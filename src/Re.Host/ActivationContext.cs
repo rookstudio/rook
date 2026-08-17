@@ -1,0 +1,50 @@
+using Microsoft.Extensions.Logging;
+using Re.Abi;
+
+namespace Re.Host;
+
+/// <summary>What a plugin sees during activation, closing over the broker and its own
+/// registered plugin record.</summary>
+internal sealed class ActivationContext : IActivationContext
+{
+    private readonly PluginHost _host;
+    private readonly RegisteredPlugin _plugin;
+    private readonly ILogger _logger;
+
+    public ActivationContext(PluginHost host, RegisteredPlugin plugin, ILogger logger)
+    {
+        _host = host;
+        _plugin = plugin;
+        _logger = logger;
+    }
+
+    public PluginId Id => _plugin.Id;
+
+    public string Version => _plugin.Version;
+
+    public TrustLevel Trust => _plugin.Trust;
+
+    public ILogger Log => _logger;
+
+    public IStore Store => _host.Store;
+
+    public IEvents Events => _host.Events;
+
+    public IJobs Jobs => _host.Jobs;
+
+    public ISecretVault Secrets => _host.Secrets;
+
+    public IServiceProvider Services => _host.Services(_plugin.Id);
+
+    public CancellationToken Lifetime => _plugin.Lifetime;
+
+    public IExtensionPoint<TContribution> ExtensionPoint<TContribution>(ExtensionPointId id)
+        => _host.ExtensionPoint<TContribution>(id);
+
+    public IDisposable Contribute<TContribution>(ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null)
+        => _host.Contribute(_plugin.Id, id, contribution, meta);
+
+    public bool HasPermission(PermissionId permission) => true;
+
+    public IReadOnlyList<ContributionStatus> Diagnostics => _host.Diagnostics(_plugin.Id);
+}

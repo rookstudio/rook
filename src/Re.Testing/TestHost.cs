@@ -11,11 +11,10 @@ public sealed class TestHostBuilder
     private readonly PluginHost _host = new(
         new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
 
-    /// <summary>Registers a plugin with a trust tier. The plugin id is derived from its CLR type,
-    /// matching the broker's v0 convention.</summary>
-    public TestHostBuilder AddPlugin(IPlugin plugin, TrustLevel trust)
+    /// <summary>Registers a plugin under an explicit id with a trust tier.</summary>
+    public TestHostBuilder AddPlugin(PluginId id, IPlugin plugin, TrustLevel trust)
     {
-        _host.AddPlugin(plugin, trust);
+        _host.AddPlugin(id, plugin, trust);
         return this;
     }
 
@@ -48,6 +47,13 @@ public sealed class TestHost
     /// <summary>A plugin's private container.</summary>
     public IServiceProvider Services(PluginId id) => _host.Services(id);
 
+    /// <summary>A plugin's current lifecycle state.</summary>
+    public PluginState State(PluginId id) => _host.State(id);
+
     /// <summary>Deactivates every active plugin.</summary>
     public Task DeactivateAsync(CancellationToken ct = default) => _host.DeactivateAsync(ct);
+
+    /// <summary>The shared platform event bus, for publishing and asserting after lifecycle
+    /// transitions.</summary>
+    public IEvents Events => _host.SharedEvents;
 }

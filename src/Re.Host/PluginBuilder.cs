@@ -27,6 +27,8 @@ internal sealed class PluginBuilder : IPluginBuilder
 
     internal Dictionary<CommandId, Type> Commands { get; } = new();
 
+    internal List<IComponentRegistration> Components { get; } = new();
+
     public void DefineExtensionPoint<TContribution>(ExtensionPointId id, ExtensionPointPolicy policy)
         => DeclaredExtensionPoints.Add((id, policy, typeof(TContribution)));
 
@@ -68,13 +70,34 @@ internal sealed class PluginBuilder : IPluginBuilder
         => Services.AddTransient(typeof(TService), typeof(TImplementation));
 
     public IComponentBuilder<TComponent> Component<TComponent>() where TComponent : class
-        => new ComponentBuilderImpl<TComponent>();
+    {
+        var impl = new ComponentBuilderImpl<TComponent>();
+        Components.Add(impl);
+        return impl;
+    }
 }
 
-/// <summary>Migration chain accumulated by <see cref="ComponentBuilderImpl{TComponent}"/>.</summary>
-internal sealed class ComponentBuilderImpl<TComponent> : IComponentBuilder<TComponent> where TComponent : class
+/// <summary>Migration chain accumulated by <see cref="ComponentBuilderImpl{TComponent}"/>, read
+/// back by the broker as an <see cref="IComponentRegistration"/>.</summary>
+internal sealed class ComponentBuilderImpl<TComponent> : IComponentBuilder<TComponent>, IComponentRegistration
+    where TComponent : class
 {
-    private readonly List<(int From, int To, Func<JsonObject, JsonObject> Migration)> _migrations = new();
+    private readonly List<(int From, int To, Func<JsonObject, JsonObject> Apply)> _migrations = new();
+    private readonly ComponentAttribute _attribute;
+
+    public ComponentBuilderImpl()
+    {
+        _attribute = typeof(TComponent).GetCustomAttribute<ComponentAttribute>()
+            ?? throw new InvalidOperationException(
+                $"{typeof(TComponent).Name} is declared as a component but lacks a [Component] attribute.");
+    }
+
+    public string Id => _attribute.Id;
+
+    public int CurrentVersion => _attribute.Version;
+
+    public IReadOnlyList<ComponentMigration> Migrations =>
+        _migrations.Select(m => new ComponentMigration(m.From, m.To, m.Apply)).ToList();
 
     public IComponentBuilder<TComponent> Migrate(int from, int to, Func<JsonObject, JsonObject> migration)
     {

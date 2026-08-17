@@ -10,28 +10,41 @@ public class BrokerTests
 
     private sealed class DeclaresFoo : TestPlugin
     {
+        public static readonly PluginId Id = new("test.declares-foo");
+
         public override void Configure(IPluginBuilder builder)
             => builder.DefineExtensionPoint<IFoo>(Points.Foo, new ExtensionPointPolicy());
     }
 
     private sealed class ContributesFoo : TestPlugin
     {
+        public static readonly PluginId Id = new("test.contributes-foo");
+        public bool Activated;
+
         public override void Configure(IPluginBuilder builder)
             => builder.Contribute<IFoo>(Points.Foo, new Foo());
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+        {
+            Activated = true;
+            return Task.CompletedTask;
+        }
     }
 
     [Fact]
     public async Task Contribution_IsHonored_AndVisibleInPoint()
     {
-        var host = await HostWith(new DeclaresFoo(), new ContributesFoo());
+        var host = await HostWith(
+            (DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted),
+            (ContributesFoo.Id, new ContributesFoo(), TrustLevel.Trusted));
 
         var point = host.ExtensionPoint<IFoo>(Points.Foo);
 
         point.Contributions.Should().HaveCount(1);
         point.Contributions[0].Value.Should().BeOfType<Foo>();
-        point.Contributions[0].Source.Should().Be(TestPlugin.Id<ContributesFoo>());
+        point.Contributions[0].Source.Should().Be(ContributesFoo.Id);
 
-        host.Diagnostics(TestPlugin.Id<ContributesFoo>())
+        host.Diagnostics(ContributesFoo.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.Honored && s.Point == Points.Foo);
     }
 
@@ -39,12 +52,16 @@ public class BrokerTests
 
     private sealed class ContributorLow : TestPlugin
     {
+        public static readonly PluginId Id = new("test.contrib-low");
+
         public override void Configure(IPluginBuilder builder)
             => builder.Contribute<IFoo>(Points.Foo, new Foo(), new ContributionMeta(Priority: 0));
     }
 
     private sealed class ContributorHigh : TestPlugin
     {
+        public static readonly PluginId Id = new("test.contrib-high");
+
         public override void Configure(IPluginBuilder builder)
             => builder.Contribute<IFoo>(Points.Foo, new Foo(), new ContributionMeta(Priority: 10));
     }
@@ -52,7 +69,10 @@ public class BrokerTests
     [Fact]
     public async Task Contributions_AreOrderedByPriorityDescending()
     {
-        var host = await HostWith(new DeclaresFoo(), new ContributorLow(), new ContributorHigh());
+        var host = await HostWith(
+            (DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted),
+            (ContributorLow.Id, new ContributorLow(), TrustLevel.Trusted),
+            (ContributorHigh.Id, new ContributorHigh(), TrustLevel.Trusted));
 
         var point = host.ExtensionPoint<IFoo>(Points.Foo);
 
@@ -65,6 +85,8 @@ public class BrokerTests
 
     private sealed class DeclaresSingletonFail : TestPlugin
     {
+        public static readonly PluginId Id = new("test.singleton-fail");
+
         public override void Configure(IPluginBuilder builder)
             => builder.DefineExtensionPoint<IFoo>(Points.Foo,
                 new ExtensionPointPolicy(Cardinality: Cardinality.One, Conflict: OnConflict.Fail));
@@ -72,12 +94,16 @@ public class BrokerTests
 
     private sealed class ContributorA : TestPlugin
     {
+        public static readonly PluginId Id = new("test.contrib-a");
+
         public override void Configure(IPluginBuilder builder)
             => builder.Contribute<IFoo>(Points.Foo, new Foo());
     }
 
     private sealed class ContributorB : TestPlugin
     {
+        public static readonly PluginId Id = new("test.contrib-b");
+
         public override void Configure(IPluginBuilder builder)
             => builder.Contribute<IFoo>(Points.Foo, new Foo());
     }
@@ -85,15 +111,18 @@ public class BrokerTests
     [Fact]
     public async Task SingletonConflict_WithFail_YieldsNothingAndConflictsBoth()
     {
-        var host = await HostWith(new DeclaresSingletonFail(), new ContributorA(), new ContributorB());
+        var host = await HostWith(
+            (DeclaresSingletonFail.Id, new DeclaresSingletonFail(), TrustLevel.Trusted),
+            (ContributorA.Id, new ContributorA(), TrustLevel.Trusted),
+            (ContributorB.Id, new ContributorB(), TrustLevel.Trusted));
 
         var point = host.ExtensionPoint<IFoo>(Points.Foo);
         point.Contributions.Should().BeEmpty();
         point.TryGetSingle(out _).Should().BeFalse();
 
-        host.Diagnostics(TestPlugin.Id<ContributorA>())
+        host.Diagnostics(ContributorA.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.Conflicted);
-        host.Diagnostics(TestPlugin.Id<ContributorB>())
+        host.Diagnostics(ContributorB.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.Conflicted);
     }
 
@@ -101,6 +130,8 @@ public class BrokerTests
 
     private sealed class DeclaresSingletonHonored : TestPlugin
     {
+        public static readonly PluginId Id = new("test.singleton-honored");
+
         public override void Configure(IPluginBuilder builder)
             => builder.DefineExtensionPoint<IFoo>(Points.Foo,
                 new ExtensionPointPolicy(Cardinality: Cardinality.One, Conflict: OnConflict.AllHonored));
@@ -108,12 +139,16 @@ public class BrokerTests
 
     private sealed class TopPriority : TestPlugin
     {
+        public static readonly PluginId Id = new("test.top");
+
         public override void Configure(IPluginBuilder builder)
             => builder.Contribute<IFoo>(Points.Foo, new Foo(), new ContributionMeta(Priority: 10));
     }
 
     private sealed class LowPriority : TestPlugin
     {
+        public static readonly PluginId Id = new("test.low");
+
         public override void Configure(IPluginBuilder builder)
             => builder.Contribute<IFoo>(Points.Foo, new Foo(), new ContributionMeta(Priority: 0));
     }
@@ -121,17 +156,20 @@ public class BrokerTests
     [Fact]
     public async Task SingletonConflict_WithAllHonored_PicksTopAndSupersedesRest()
     {
-        var host = await HostWith(new DeclaresSingletonHonored(), new LowPriority(), new TopPriority());
+        var host = await HostWith(
+            (DeclaresSingletonHonored.Id, new DeclaresSingletonHonored(), TrustLevel.Trusted),
+            (LowPriority.Id, new LowPriority(), TrustLevel.Trusted),
+            (TopPriority.Id, new TopPriority(), TrustLevel.Trusted));
 
         var point = host.ExtensionPoint<IFoo>(Points.Foo);
         point.Contributions.Should().HaveCount(1);
-        point.Contributions[0].Source.Should().Be(TestPlugin.Id<TopPriority>());
+        point.Contributions[0].Source.Should().Be(TopPriority.Id);
         point.TryGetSingle(out var only).Should().BeTrue();
-        only!.Source.Should().Be(TestPlugin.Id<TopPriority>());
+        only!.Source.Should().Be(TopPriority.Id);
 
-        host.Diagnostics(TestPlugin.Id<TopPriority>())
+        host.Diagnostics(TopPriority.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.Honored);
-        host.Diagnostics(TestPlugin.Id<LowPriority>())
+        host.Diagnostics(LowPriority.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.Superseded);
     }
 
@@ -139,6 +177,8 @@ public class BrokerTests
 
     private sealed class DeclaresSignedOnly : TestPlugin
     {
+        public static readonly PluginId Id = new("test.signed-only");
+
         public override void Configure(IPluginBuilder builder)
             => builder.DefineExtensionPoint<IFoo>(Points.Foo,
                 new ExtensionPointPolicy(MinimumTrust: TrustLevel.Signed));
@@ -146,6 +186,8 @@ public class BrokerTests
 
     private sealed class UnsignedContributor : TestPlugin
     {
+        public static readonly PluginId Id = new("test.unsigned");
+
         public override void Configure(IPluginBuilder builder)
             => builder.Contribute<IFoo>(Points.Foo, new Foo());
     }
@@ -153,23 +195,24 @@ public class BrokerTests
     [Fact]
     public async Task Contribution_BelowMinimumTrust_IsDeniedAndExcluded()
     {
-        var host = await HostWithTrust(
-            (new DeclaresSignedOnly(), TrustLevel.Trusted),
-            (new UnsignedContributor(), TrustLevel.Unsigned),
-            (new ContributesFoo(), TrustLevel.Trusted));
+        var host = await HostWith(
+            (DeclaresSignedOnly.Id, new DeclaresSignedOnly(), TrustLevel.Trusted),
+            (UnsignedContributor.Id, new UnsignedContributor(), TrustLevel.Unsigned),
+            (ContributesFoo.Id, new ContributesFoo(), TrustLevel.Trusted));
 
         var point = host.ExtensionPoint<IFoo>(Points.Foo);
         point.Contributions.Should().HaveCount(1);
-        point.Contributions[0].Source.Should().Be(TestPlugin.Id<ContributesFoo>());
+        point.Contributions[0].Source.Should().Be(ContributesFoo.Id);
 
-        host.Diagnostics(TestPlugin.Id<UnsignedContributor>())
+        host.Diagnostics(UnsignedContributor.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.DeniedByTrust && s.Point == Points.Foo);
     }
 
-    // ---- 6. UnknownToHost ----
+    // ---- 6. UnknownToHost (static path) ----
 
     private sealed class UnknownContributor : TestPlugin
     {
+        public static readonly PluginId Id = new("test.unknown");
         public bool Activated;
 
         public override void Configure(IPluginBuilder builder)
@@ -186,9 +229,11 @@ public class BrokerTests
     public async Task Contribution_ToUndeclaredPoint_IsUnknownToHost_AndPluginStaysActive()
     {
         var unknown = new UnknownContributor();
-        var host = await HostWith(new DeclaresFoo(), unknown);
+        var host = await HostWith(
+            (DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted),
+            (UnknownContributor.Id, unknown, TrustLevel.Trusted));
 
-        host.Diagnostics(TestPlugin.Id<UnknownContributor>())
+        host.Diagnostics(UnknownContributor.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.UnknownToHost && s.Point == Points.Undeclared);
         unknown.Activated.Should().BeTrue();
     }
@@ -197,6 +242,7 @@ public class BrokerTests
 
     private sealed class ImportingPlugin : TestPlugin
     {
+        public static readonly PluginId Id = new("test.importer");
         public IImport<IService>? Import;
         public bool Activated;
 
@@ -212,6 +258,8 @@ public class BrokerTests
 
     private sealed class ExportingPlugin : TestPlugin
     {
+        public static readonly PluginId Id = new("test.exporter");
+
         public override void Configure(IPluginBuilder builder)
             => builder.Export<IService>(_ => new Service());
     }
@@ -219,17 +267,18 @@ public class BrokerTests
     [Fact]
     public async Task RequiredImport_Missing_FailsPlugin_AndExported_ActivatesIt()
     {
-        // No exporter -> plugin fails at resolve; activation never runs.
         var lonely = new ImportingPlugin();
-        var lonelyHost = await HostWith(lonely);
+        var lonelyHost = await HostWith((ImportingPlugin.Id, lonely, TrustLevel.Trusted));
         lonely.Activated.Should().BeFalse();
-        lonelyHost.Diagnostics(TestPlugin.Id<ImportingPlugin>())
+        lonelyHost.State(ImportingPlugin.Id).Should().Be(PluginState.Failed);
+        lonelyHost.Diagnostics(ImportingPlugin.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.Misconfigured
                                    && s.Reason!.Contains("required import of Re.Host.Tests.IService"));
 
-        // Exporter present -> plugin activates and the import resolves.
         var paired = new ImportingPlugin();
-        await HostWith(new ExportingPlugin(), paired);
+        var pairedHost = await HostWith(
+            (ExportingPlugin.Id, new ExportingPlugin(), TrustLevel.Trusted),
+            (ImportingPlugin.Id, paired, TrustLevel.Trusted));
         paired.Activated.Should().BeTrue();
         paired.Import!.IsAvailable.Should().BeTrue();
         paired.Import.Value.Should().BeOfType<Service>();
@@ -239,6 +288,7 @@ public class BrokerTests
 
     private sealed class StaticAndDynamicContributor : TestPlugin
     {
+        public static readonly PluginId Id = new("test.sd-contrib");
         public bool Deactivated;
 
         public override void Configure(IPluginBuilder builder)
@@ -261,7 +311,9 @@ public class BrokerTests
     public async Task Deactivate_RunsPluginHook_AndWithdrawsContributions()
     {
         var contributor = new StaticAndDynamicContributor();
-        var host = await HostWith(new DeclaresFoo(), contributor);
+        var host = await HostWith(
+            (DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted),
+            (StaticAndDynamicContributor.Id, contributor, TrustLevel.Trusted));
 
         host.ExtensionPoint<IFoo>(Points.Foo).Contributions.Should().HaveCount(2);
 
@@ -275,6 +327,7 @@ public class BrokerTests
 
     private sealed class DynamicContributor : TestPlugin
     {
+        public static readonly PluginId Id = new("test.dynamic");
         public IDisposable? DynamicHandle;
 
         public override void Configure(IPluginBuilder builder)
@@ -292,7 +345,9 @@ public class BrokerTests
     public async Task DynamicContribution_VisibleUntilDisposed()
     {
         var contributor = new DynamicContributor();
-        var host = await HostWith(new DeclaresFoo(), contributor);
+        var host = await HostWith(
+            (DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted),
+            (DynamicContributor.Id, contributor, TrustLevel.Trusted));
 
         host.ExtensionPoint<IFoo>(Points.Foo).Contributions.Should().HaveCount(1);
 
@@ -301,21 +356,142 @@ public class BrokerTests
         host.ExtensionPoint<IFoo>(Points.Foo).Contributions.Should().BeEmpty();
     }
 
-    // ---- helpers ----
+    // ---- 10. Build / ApplyAsync idempotency and reconciliation ----
 
-    private static async Task<TestHost> HostWith(params IPlugin[] plugins)
+    [Fact]
+    public async Task ApplyAsync_Reconciles_Idempotently()
     {
-        var builder = TestHost.CreateBuilder();
-        foreach (var plugin in plugins)
-            builder.AddPlugin(plugin, TrustLevel.Trusted);
-        return await builder.BuildAsync();
+        var host = new Re.Host.PluginHost(
+            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+        host.AddPlugin(DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted);
+        host.AddPlugin(ContributesFoo.Id, new ContributesFoo(), TrustLevel.Trusted);
+
+        var point = () => host.ExtensionPoint<IFoo>(Points.Foo);
+
+        await host.BuildAsync();
+        point().Contributions.Should().HaveCount(1);
+
+        // Re-applying the same desired set is a no-op — nothing is configured or contributed twice.
+        await host.ApplyAsync(new[] { DeclaresFoo.Id, ContributesFoo.Id });
+        point().Contributions.Should().HaveCount(1);
+
+        // Toggle off: both deactivated, contributions withdrawn.
+        await host.ApplyAsync(Array.Empty<PluginId>());
+        point().Contributions.Should().BeEmpty();
+        host.State(ContributesFoo.Id).Should().Be(PluginState.Disabled);
+
+        // Toggle on: re-activated, point repopulated exactly once (no duplicate Configure).
+        await host.ApplyAsync(new[] { DeclaresFoo.Id, ContributesFoo.Id });
+        point().Contributions.Should().HaveCount(1);
+        host.State(ContributesFoo.Id).Should().Be(PluginState.Active);
     }
 
-    private static async Task<TestHost> HostWithTrust(params (IPlugin Plugin, TrustLevel Trust)[] plugins)
+    // ---- 11. Activation failure isolation ----
+
+    private sealed class FailingActivator : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.failing-activator");
+
+        public override void Configure(IPluginBuilder builder)
+        {
+        }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+            => throw new InvalidOperationException("boom");
+    }
+
+    [Fact]
+    public async Task ActivateFailure_IsIsolated_AndOthersStillActivate()
+    {
+        var contributor = new ContributesFoo();
+        var host = await HostWith(
+            (DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted),
+            (ContributesFoo.Id, contributor, TrustLevel.Trusted),
+            (FailingActivator.Id, new FailingActivator(), TrustLevel.Trusted));
+
+        contributor.Activated.Should().BeTrue();
+        host.State(FailingActivator.Id).Should().Be(PluginState.Failed);
+        host.ExtensionPoint<IFoo>(Points.Foo).Contributions.Should().HaveCount(1);
+    }
+
+    // ---- 12. Dynamic contribution to an undeclared point (runtime path) ----
+
+    private sealed class DynamicUnknownContributor : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.dynamic-unknown");
+        public bool Activated;
+        public IDisposable? Handle;
+
+        public override void Configure(IPluginBuilder builder)
+        {
+        }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+        {
+            Activated = true;
+            Handle = context.Contribute<IFoo>(Points.Undeclared, new Foo());
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task DynamicContribution_ToUndeclaredPoint_IsUnknownToHost()
+    {
+        var contributor = new DynamicUnknownContributor();
+        var host = await HostWith(
+            (DeclaresFoo.Id, new DeclaresFoo(), TrustLevel.Trusted),
+            (DynamicUnknownContributor.Id, contributor, TrustLevel.Trusted));
+
+        contributor.Activated.Should().BeTrue();
+        host.Diagnostics(DynamicUnknownContributor.Id)
+            .Should().Contain(s => s.Verdict == ContributionVerdict.UnknownToHost && s.Point == Points.Undeclared);
+    }
+
+    // ---- 13. Deactivation unsubscribes plugin events ----
+
+    private sealed class SubscribingPlugin : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.subscriber");
+        public int Calls;
+
+        public override void Configure(IPluginBuilder builder)
+        {
+        }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+        {
+            context.Events.Subscribe<EvtMsg>((_, _) =>
+            {
+                Calls++;
+                return Task.CompletedTask;
+            });
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task Deactivate_UnsubscribesPluginEvents()
+    {
+        var subscriber = new SubscribingPlugin();
+        var host = await HostWith((SubscribingPlugin.Id, subscriber, TrustLevel.Trusted));
+
+        await host.Events.PublishAsync(new EvtMsg());
+        subscriber.Calls.Should().Be(1);
+
+        await host.DeactivateAsync();
+
+        await host.Events.PublishAsync(new EvtMsg());
+        subscriber.Calls.Should().Be(1); // handler must not fire for a deactivated plugin
+    }
+
+    // ---- Degenerate-public-API guard: PluginHost.ApplyAsync is reachable via reflection notes ----
+    // (Re.Host is not exposed through TestHost BuildByIdentity yet; covered above.)
+
+    private static async Task<TestHost> HostWith(params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)
     {
         var builder = TestHost.CreateBuilder();
-        foreach (var (plugin, trust) in plugins)
-            builder.AddPlugin(plugin, trust);
+        foreach (var (id, plugin, trust) in plugins)
+            builder.AddPlugin(id, plugin, trust);
         return await builder.BuildAsync();
     }
 }

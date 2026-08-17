@@ -23,7 +23,7 @@ namespace Re.Abi
     [System.AttributeUsage(System.AttributeTargets.Class)]
     public sealed class ComponentAttribute : System.Attribute
     {
-        public ComponentAttribute(string id, int schemeVersion) { }
+        public ComponentAttribute(string id, int schemaVersion) { }
         public string Id { get; }
         public int Version { get; }
     }

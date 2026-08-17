@@ -22,5 +22,6 @@
     </PackageReference>
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="PublicApiGenerator" />
+    <PackageReference Include="FluentAssertions" />
   </ItemGroup>
 </Project>

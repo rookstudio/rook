@@ -2,7 +2,8 @@ using Re.Abi;
 
 namespace Re.Host;
 
-/// <summary>A plugin tracked by the broker, with its per-instance state and lifetime token.</summary>
+/// <summary>A plugin tracked by the broker, with its per-instance state, lifetime token, event
+/// view and active subscriptions.</summary>
 internal sealed class RegisteredPlugin
 {
     public required IPlugin Plugin { get; init; }
@@ -13,13 +14,19 @@ internal sealed class RegisteredPlugin
 
     public required TrustLevel Trust { get; init; }
 
-    public PluginState State { get; set; }
-
     public required PluginBuilder Builder { get; init; }
+
+    public required PluginEvents Events { get; init; }
+
+    public PluginState State { get; set; }
 
     public IServiceProvider? Container { get; set; }
 
     public ActivationContext? Context { get; set; }
+
+    /// <summary>Handles returned by the shared bus for this plugin's subscriptions; disposed and
+    /// cleared on deactivation.</summary>
+    public List<IDisposable> Subscriptions { get; } = new();
 
     private readonly CancellationTokenSource _lifecycleCts = new();
 
@@ -41,8 +48,13 @@ internal sealed class ExtensionPointState
 
     public List<PendingContribution> Pending { get; } = new();
 
-    /// <summary>Honored contributions in final order, boxed as <c>Contribution&lt;T&gt;</c>.</summary>
-    public List<ContributionEntry> Entries { get; } = new();
+    /// <summary>Contributions resolved from <see cref="Pending"/> for the currently enabled set,
+    /// rebuildable on every reconciliation.</summary>
+    public List<ContributionEntry> StaticEntries { get; } = new();
+
+    /// <summary>Runtime contributions added via <c>Contribute</c> during activation; kept across
+    /// reconciliations and revoked per plugin on deactivation.</summary>
+    public List<ContributionEntry> DynamicEntries { get; } = new();
 }
 
 /// <summary>A contribution awaiting resolve; either a value or a lazy factory.</summary>
@@ -77,13 +89,15 @@ internal sealed class LiveExtensionPoint<TContribution> : IExtensionPoint<TContr
     public ExtensionPointId Id => _state.Id;
 
     public IReadOnlyList<Contribution<TContribution>> Contributions =>
-        _state.Entries.Select(e => (Contribution<TContribution>)e.Boxed).ToList();
+        _state.StaticEntries.Concat(_state.DynamicEntries)
+            .Select(e => (Contribution<TContribution>)e.Boxed).ToList();
 
     public bool TryGetSingle(out Contribution<TContribution>? only)
     {
-        if (_state.Entries.Count == 1)
+        var all = _state.StaticEntries.Concat(_state.DynamicEntries).ToList();
+        if (all.Count == 1)
         {
-            only = (Contribution<TContribution>)_state.Entries[0].Boxed;
+            only = (Contribution<TContribution>)all[0].Boxed;
             return true;
         }
 

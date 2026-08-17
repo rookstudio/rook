@@ -6,12 +6,12 @@ namespace Re.Abi;
 [AttributeUsage(AttributeTargets.Class)]
 public sealed class ComponentAttribute : Attribute
 {
-    /// <summary>Declares a component with <paramref name="id"/> at scheme version
-    /// <paramref name="schemeVersion"/>.</summary>
-    public ComponentAttribute(string id, int schemeVersion)
+    /// <summary>Declares a component with <paramref name="id"/> at schema version
+    /// <paramref name="schemaVersion"/>.</summary>
+    public ComponentAttribute(string id, int schemaVersion)
     {
         Id = id;
-        Version = schemeVersion;
+        Version = schemaVersion;
     }
 
     /// <summary>The component's stable id.</summary>

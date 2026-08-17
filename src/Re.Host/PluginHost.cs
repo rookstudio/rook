@@ -10,7 +10,7 @@ namespace Re.Host;
 /// the platform — plugins never reference it.</summary>
 public sealed class PluginHost
 {
-    private readonly IStore _store;
+    private readonly ComponentStore _store;
     private readonly IEvents _events;
     private readonly IJobs _jobs;
     private readonly ISecretVault _secrets;
@@ -19,6 +19,8 @@ public sealed class PluginHost
     private readonly Dictionary<ExtensionPointId, ExtensionPointState> _extensionPoints = new();
     private readonly Dictionary<PluginId, List<ContributionStatus>> _diagnostics = new();
     private readonly Dictionary<Type, List<ExportEntry>> _exports = new();
+    private readonly HashSet<PluginId> _enabled = new();
+    private bool _configured;
     private int _order;
 
     internal IStore Store => _store;
@@ -26,25 +28,30 @@ public sealed class PluginHost
     internal IJobs Jobs => _jobs;
     internal ISecretVault Secrets => _secrets;
 
+    /// <summary>The shared platform event bus. Plugins reach it through their per-plugin view
+    /// (<see cref="IActivationContext.Events"/>) so their subscriptions die on deactivation; the
+    /// raw bus is exposed here for host-side publishing and test observation.</summary>
+    public IEvents SharedEvents => _events;
+
     /// <summary>Creates a broker over externally-provided platform services. Real implementations
-    /// arrive in a later plan; <c>Re.Testing</c> supplies in-memory ones.</summary>
+    /// arrive in a later plan; <c>Re.Testing</c> supplies in-memory ones. The store is wrapped in
+    /// the migration-aware <see cref="ComponentStore"/>.</summary>
     public PluginHost(
         IStore store, IEvents events, IJobs jobs, ISecretVault secrets, ILogger? logger = null)
     {
-        _store = store;
+        _store = new ComponentStore(store);
         _events = events;
         _jobs = jobs;
         _secrets = secrets;
         _logger = logger ?? NullLogger.Instance;
     }
 
-    /// <summary>Registers a plugin with a trust tier. In v0 the plugin id is derived from its CLR
-    /// type; the production manifest (§6 of the design doc) will supply id and version.</summary>
-    public void AddPlugin(IPlugin plugin, TrustLevel trust)
+    /// <summary>Registers a plugin under an explicit identity and trust tier. The id is the source
+    /// of store keys, secret scope and permissions — provided by the caller (the manifest in
+    /// production, the test in <c>Re.Testing</c>), never derived.</summary>
+    public void AddPlugin(PluginId id, IPlugin plugin, TrustLevel trust)
     {
-        var id = new PluginId(plugin.GetType().FullName ?? plugin.GetType().Name);
         var version = plugin.GetType().Assembly.GetName().Version?.ToString() ?? "0.0.0";
-        var builder = new PluginBuilder(id);
         _plugins.Add(new RegisteredPlugin
         {
             Plugin = plugin,
@@ -52,135 +59,40 @@ public sealed class PluginHost
             Version = version,
             Trust = trust,
             State = PluginState.Discovered,
-            Builder = builder,
+            Builder = new PluginBuilder(id),
+            Events = new PluginEvents(this, id),
         });
         _diagnostics[id] = new List<ContributionStatus>();
     }
 
-    /// <summary>Runs the three build phases: Configure for every plugin, resolve of all extension
-    /// points (policy + trust + conflicts) and required imports, then activate each resolved
-    /// plugin.</summary>
-    public async Task BuildAsync(CancellationToken ct)
+    /// <summary>Build + activate every registered plugin. Delegates to
+    /// <see cref="ApplyAsync"/> with the full registered set, hence idempotent.</summary>
+    public Task BuildAsync(CancellationToken ct = default) => ApplyAsync(
+        _plugins.Select(p => p.Id).ToList(), ct);
+
+    /// <summary>Idempotent reconciliation to a desired set of enabled plugin ids: deactivates any
+    /// active plugin not in <paramref name="desired"/>, activates any desired plugin that is not
+    /// yet active, and rebuilds extension-point contributions from the enabled set. Applying the
+    /// same set twice is a no-op. This is the runtime enable/disable seam (90% of hot-reload value
+    /// without ALC unloading).</summary>
+    public async Task ApplyAsync(IReadOnlyCollection<PluginId> desired, CancellationToken ct = default)
     {
-        // Phase 1 — synchronous registration, no side effects.
-        foreach (var plugin in _plugins)
-        {
-            plugin.Plugin.Configure(plugin.Builder);
-            plugin.State = PluginState.Resolved;
-        }
+        await EnsureResolvedAsync(ct);
 
-        // Build per-plugin containers and populate the shared export registry.
-        foreach (var plugin in _plugins)
-        {
-            foreach (var (type, factory) in plugin.Builder.Exports)
-            {
-                if (!_exports.TryGetValue(type, out var entries))
-                {
-                    entries = new List<ExportEntry>();
-                    _exports[type] = entries;
-                }
+        var desiredSet = desired.ToHashSet();
 
-                entries.Add(new ExportEntry(factory, plugin.Id));
-                plugin.Builder.Services.AddTransient(type, sp => factory(sp));
-            }
+        foreach (var plugin in _plugins.Where(p => _enabled.Contains(p.Id) && !desiredSet.Contains(p.Id)).ToList())
+            await DeactivatePluginAsync(plugin, ct);
 
-            plugin.Container = plugin.Builder.Services.BuildServiceProvider();
-        }
-
-        // Phase 2 — resolve. Declare points (first declaration of an id wins the policy).
-        foreach (var plugin in _plugins)
-            foreach (var (id, policy, contributionType) in plugin.Builder.DeclaredExtensionPoints)
-                if (!_extensionPoints.ContainsKey(id))
-                    _extensionPoints[id] = new ExtensionPointState
-                    {
-                        Id = id,
-                        ContributionType = contributionType,
-                        Policy = policy,
-                        DeclaredBy = plugin.Id,
-                    };
-
-        // Collect contributions; an id nobody declared surfaces as UnknownToHost, never an exception.
-        foreach (var plugin in _plugins)
-            foreach (var (id, pending) in plugin.Builder.StaticContributions)
-            {
-                if (_extensionPoints.TryGetValue(id, out var state))
-                {
-                    pending.Order = ++_order;
-                    state.Pending.Add(pending);
-                }
-                else
-                {
-                    _diagnostics[plugin.Id].Add(new(id, plugin.Id, ContributionVerdict.UnknownToHost,
-                        "no extension point is declared for this id"));
-                }
-            }
-
-        foreach (var state in _extensionPoints.Values)
-            ResolveExtensionPoint(state);
-
-        // Wire imports and fail Required ones before activation.
-        foreach (var plugin in _plugins)
-        {
-            foreach (var import in plugin.Builder.Imports)
-            {
-                import.SetResolver(() => ResolveService(import.ServiceType, plugin.Container!));
-                if (import.Policy == ImportPolicy.Required && !import.IsResolvable)
-                {
-                    plugin.State = PluginState.Failed;
-                    _diagnostics[plugin.Id].Add(new(
-                        new ExtensionPointId("re.import"), plugin.Id, ContributionVerdict.Misconfigured,
-                        $"required import of {import.ServiceType} is unavailable"));
-                }
-            }
-        }
-
-        // Phase 3 — activate every plugin that survived resolve.
-        foreach (var plugin in _plugins)
-        {
-            if (plugin.State == PluginState.Failed)
-                continue;
-
-            var context = new ActivationContext(this, plugin, _logger);
-            plugin.Context = context;
-            plugin.State = PluginState.Activating;
-            try
-            {
-                await plugin.Plugin.ActivateAsync(context, ct);
-                plugin.State = PluginState.Active;
-            }
-            catch (Exception ex)
-            {
-                plugin.State = PluginState.Failed;
-                _logger.LogError(ex, "Plugin {Id} failed to activate", plugin.Id.Value);
-            }
-        }
+        foreach (var plugin in _plugins.Where(
+            p => desiredSet.Contains(p.Id)
+                 && !_enabled.Contains(p.Id)
+                 && p.State != PluginState.Failed).ToList())
+            await ActivatePluginAsync(plugin, ct);
     }
 
-    /// <summary>Deactivates every active plugin and withdraws all of their contributions (static
-    /// and dynamic), so points they populated go empty.</summary>
-    public async Task DeactivateAsync(CancellationToken ct)
-    {
-        var active = _plugins.Where(p => p.State == PluginState.Active).ToList();
-        var deactivatedIds = new HashSet<PluginId>(active.Select(p => p.Id));
-
-        foreach (var plugin in active)
-        {
-            try
-            {
-                await plugin.Plugin.DeactivateAsync(ct);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Plugin {Id} failed to deactivate", plugin.Id.Value);
-            }
-
-            plugin.CancelLifetime();
-            plugin.State = PluginState.Disabled;
-        }
-
-        foreach (var state in _extensionPoints.Values)
-            state.Entries.RemoveAll(e => deactivatedIds.Contains(e.Source));
-    }
+    /// <summary>Deactivates every enabled plugin and withdraws their contributions.</summary>
+    public Task DeactivateAsync(CancellationToken ct = default) => ApplyAsync(Array.Empty<PluginId>(), ct);
 
     /// <summary>Resolves a live view of a declared extension point.</summary>
     public IExtensionPoint<TContribution> ExtensionPoint<TContribution>(ExtensionPointId id)
@@ -198,6 +110,9 @@ public sealed class PluginHost
     /// <summary>A plugin's private container.</summary>
     public IServiceProvider Services(PluginId id) =>
         _plugins.First(p => p.Id == id).Container!;
+
+    /// <summary>A plugin's current lifecycle state.</summary>
+    public PluginState State(PluginId id) => _plugins.First(p => p.Id == id).State;
 
     /// <summary>Verdicts for a plugin's contributions. Basis for <c>rl plugins doctor</c>.</summary>
     public IReadOnlyList<ContributionStatus> Diagnostics(PluginId id) => _diagnostics[id];
@@ -234,15 +149,169 @@ public sealed class PluginHost
             Boxed = Box(state.ContributionType, contribution!, source, meta ?? new ContributionMeta()),
             Source = source,
         };
-        state.Entries.Add(entry);
+        state.DynamicEntries.Add(entry);
         return new RevokeHandle(state, entry);
+    }
+
+    internal Task Publish<TEvent>(PluginId plugin, TEvent evt, CancellationToken ct) where TEvent : class
+        => _events.PublishAsync(evt, ct);
+
+    internal IDisposable SubscribeEvents<TEvent>(PluginId plugin, Func<TEvent, CancellationToken, Task> handler)
+        where TEvent : class
+    {
+        var owner = _plugins.First(p => p.Id == plugin);
+        var handle = _events.Subscribe(handler);
+        owner.Subscriptions.Add(handle);
+        return new UnsubscribeHandle(owner, handle);
+    }
+
+    private async Task EnsureResolvedAsync(CancellationToken ct)
+    {
+        if (_configured)
+            return;
+
+        // Phase 1 — synchronous registration, no side effects.
+        foreach (var plugin in _plugins)
+        {
+            plugin.Plugin.Configure(plugin.Builder);
+            plugin.State = PluginState.Resolved;
+        }
+
+        // Build per-plugin containers and populate the shared export registry.
+        foreach (var plugin in _plugins)
+        {
+            foreach (var (type, factory) in plugin.Builder.Exports)
+            {
+                if (!_exports.TryGetValue(type, out var entries))
+                {
+                    entries = new List<ExportEntry>();
+                    _exports[type] = entries;
+                }
+
+                entries.Add(new ExportEntry(factory, plugin.Id));
+                plugin.Builder.Services.AddTransient(type, sp => factory(sp));
+            }
+
+            plugin.Container = plugin.Builder.Services.BuildServiceProvider();
+        }
+
+        // Register component definitions into the migration-aware store.
+        foreach (var plugin in _plugins)
+            foreach (var component in plugin.Builder.Components)
+                _store.Register(component);
+
+        // Declare points (first declaration of an id wins the policy).
+        foreach (var plugin in _plugins)
+            foreach (var (id, policy, contributionType) in plugin.Builder.DeclaredExtensionPoints)
+                if (!_extensionPoints.ContainsKey(id))
+                    _extensionPoints[id] = new ExtensionPointState
+                    {
+                        Id = id,
+                        ContributionType = contributionType,
+                        Policy = policy,
+                        DeclaredBy = plugin.Id,
+                    };
+
+        // Collect contributions; an id nobody declared surfaces as UnknownToHost, never an exception.
+        // Pending is retained so reconciliation can rebuild static entries on re-enable.
+        foreach (var plugin in _plugins)
+            foreach (var (id, pending) in plugin.Builder.StaticContributions)
+            {
+                if (_extensionPoints.TryGetValue(id, out var state))
+                {
+                    pending.Order = ++_order;
+                    state.Pending.Add(pending);
+                }
+                else
+                {
+                    _diagnostics[plugin.Id].Add(new(id, plugin.Id, ContributionVerdict.UnknownToHost,
+                        "no extension point is declared for this id"));
+                }
+            }
+
+        // Wire imports and fail Required ones before activation.
+        foreach (var plugin in _plugins)
+        {
+            foreach (var import in plugin.Builder.Imports)
+            {
+                import.SetResolver(() => ResolveService(import.ServiceType, plugin.Container!));
+                if (import.Policy == ImportPolicy.Required && !import.IsResolvable)
+                {
+                    plugin.State = PluginState.Failed;
+                    _diagnostics[plugin.Id].Add(new(
+                        new ExtensionPointId("re.import"), plugin.Id, ContributionVerdict.Misconfigured,
+                        $"required import of {import.ServiceType} is unavailable"));
+                }
+            }
+        }
+
+        _configured = true;
+    }
+
+    private async Task ActivatePluginAsync(RegisteredPlugin plugin, CancellationToken ct)
+    {
+        var context = new ActivationContext(this, plugin, _logger);
+        plugin.Context = context;
+        plugin.State = PluginState.Activating;
+        try
+        {
+            await plugin.Plugin.ActivateAsync(context, ct);
+            plugin.State = PluginState.Active;
+            _enabled.Add(plugin.Id);
+            ReconcilePoints();
+        }
+        catch (Exception ex)
+        {
+            plugin.State = PluginState.Failed;
+            _logger.LogError(ex, "Plugin {Id} failed to activate", plugin.Id.Value);
+        }
+    }
+
+    private async Task DeactivatePluginAsync(RegisteredPlugin plugin, CancellationToken ct)
+    {
+        try
+        {
+            await plugin.Plugin.DeactivateAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Plugin {Id} failed to deactivate", plugin.Id.Value);
+        }
+
+        plugin.CancelLifetime();
+
+        foreach (var subscription in plugin.Subscriptions.ToList())
+            subscription.Dispose();
+        plugin.Subscriptions.Clear();
+
+        _enabled.Remove(plugin.Id);
+
+        // Drop the plugin's runtime contributions; static ones are rebuilt by reconciliation.
+        foreach (var state in _extensionPoints.Values)
+            state.DynamicEntries.RemoveAll(e => e.Source == plugin.Id);
+
+        plugin.State = PluginState.Disabled;
+        ReconcilePoints();
+    }
+
+    /// <summary>Rebuilds every extension point's static contributions from the currently enabled
+    /// set, regenerating diagnostic verdicts in the process. Dynamic (runtime) contributions are
+    /// untouched.</summary>
+    private void ReconcilePoints()
+    {
+        foreach (var state in _extensionPoints.Values)
+        {
+            foreach (var plug in _plugins)
+                _diagnostics[plug.Id].RemoveAll(s => s.Point == state.Id);
+            ResolveExtensionPoint(state);
+        }
     }
 
     private void ResolveExtensionPoint(ExtensionPointState state)
     {
         // Trust gate — checked at activation/resolve, not scan.
         var eligible = new List<PendingContribution>();
-        foreach (var pending in state.Pending)
+        foreach (var pending in state.Pending.Where(p => _enabled.Contains(p.Source)))
         {
             var sourcePlugin = _plugins.First(p => p.Id == pending.Source);
             if (state.Policy.MinimumTrust > sourcePlugin.Trust)
@@ -281,7 +350,8 @@ public sealed class PluginHost
             }
             else
             {
-                // Cardinality.One with several candidates. AskUser has no UI in v0 -> behaves as Fail.
+                // Cardinality.One with several candidates. AskUser has no demand channel in v0
+                // (IPrompt lives only on IExecutionContext) -> backlogged, behaves as Fail.
                 if (state.Policy.Conflict == OnConflict.AllHonored)
                 {
                     honored = new List<PendingContribution> { sequence[0] };
@@ -303,21 +373,19 @@ public sealed class PluginHost
             }
         }
 
-        // Materialize honored contributions into the live entries.
+        // Rebuild static (honored) entries; dynamic entries are preserved separately.
+        state.StaticEntries.Clear();
         foreach (var pending in honored)
         {
             var value = pending.Factory is null
                 ? pending.Value
                 : pending.Factory(Container(pending.Source));
-            var entry = new ContributionEntry
+            state.StaticEntries.Add(new ContributionEntry
             {
                 Boxed = Box(state.ContributionType, value!, pending.Source, pending.Meta),
                 Source = pending.Source,
-            };
-            state.Entries.Add(entry);
+            });
         }
-
-        state.Pending.Clear();
     }
 
     private IServiceProvider Container(PluginId id) => _plugins.First(p => p.Id == id).Container!;
@@ -363,6 +431,24 @@ public sealed class PluginHost
             _entry = entry;
         }
 
-        public void Dispose() => _state.Entries.Remove(_entry);
+        public void Dispose() => _state.DynamicEntries.Remove(_entry);
+    }
+
+    private sealed class UnsubscribeHandle : IDisposable
+    {
+        private readonly RegisteredPlugin _owner;
+        private readonly IDisposable _handle;
+
+        public UnsubscribeHandle(RegisteredPlugin owner, IDisposable handle)
+        {
+            _owner = owner;
+            _handle = handle;
+        }
+
+        public void Dispose()
+        {
+            _owner.Subscriptions.Remove(_handle);
+            _handle.Dispose();
+        }
     }
 }

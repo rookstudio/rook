@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageDescription>Re.Abi — the frozen, game-agnostic mechanism API of the ReLauncherEx platform. Ids, plugin lifecycle, extension points, imports/exports, hooks, commands, the component store, jobs, events, trust and secrets. The plugin-facing contract the core and every plugin share.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+</Project>

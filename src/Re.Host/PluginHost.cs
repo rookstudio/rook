@@ -20,6 +20,7 @@ public sealed class PluginHost
     private readonly Dictionary<PluginId, List<ContributionStatus>> _diagnostics = new();
     private readonly Dictionary<Type, List<ExportEntry>> _exports = new();
     private readonly HashSet<PluginId> _enabled = new();
+    private readonly CommandDispatcher _dispatcher;
     private bool _configured;
     private int _order;
 
@@ -44,6 +45,7 @@ public sealed class PluginHost
         _jobs = jobs;
         _secrets = secrets;
         _logger = logger ?? NullLogger.Instance;
+        _dispatcher = new CommandDispatcher(this);
     }
 
     /// <summary>Registers a plugin under an explicit identity and trust tier. The id is the source
@@ -113,6 +115,26 @@ public sealed class PluginHost
 
     /// <summary>A plugin's current lifecycle state.</summary>
     public PluginState State(PluginId id) => _plugins.First(p => p.Id == id).State;
+
+    /// <summary>Read-only snapshot of every registered plugin, for CLI/help surfaces.
+    /// Deactivated and failed plugins are included with their current state.</summary>
+    public IReadOnlyList<PluginDescriptor> InstalledPlugins =>
+        _plugins.Select(p => new PluginDescriptor(p.Id, p.State, p.Trust)).ToList();
+
+    /// <summary>Ids of the commands a plugin registered via
+    /// <see cref="IPluginBuilder.AddCommand{TCommand,TIn,TOut}"/> — the CLI help surface.</summary>
+    public IReadOnlyList<CommandId> CommandIds(PluginId id) =>
+        _plugins.First(p => p.Id == id).Builder.Commands.Keys.ToList();
+
+    /// <summary>Dispatches a plugin-registered command. <paramref name="source"/> is the plugin
+    /// whose command registry is consulted; the command activates through that plugin's private
+    /// container and runs with an execution context bound to it. The broker does not swallow
+    /// command errors — a plugin command owns its failures.</summary>
+    public Task<TOut> DispatchAsync<TIn, TOut>(
+        PluginId source, CommandId id, TIn input, CancellationToken ct = default)
+        => _dispatcher.DispatchAsync<TIn, TOut>(source, id, input, ct);
+
+    /// <summary>A plugin's private container.</summary>
 
     /// <summary>Verdicts for a plugin's contributions. Basis for <c>rl plugins doctor</c>.</summary>
     public IReadOnlyList<ContributionStatus> Diagnostics(PluginId id) => _diagnostics[id];
@@ -389,6 +411,10 @@ public sealed class PluginHost
     }
 
     private IServiceProvider Container(PluginId id) => _plugins.First(p => p.Id == id).Container!;
+
+    internal RegisteredPlugin Plugin(PluginId id) => _plugins.First(p => p.Id == id);
+
+    internal ILogger PluginLogger(PluginId id) => _logger;
 
     private object? ResolveService(Type serviceType, IServiceProvider container)
     {

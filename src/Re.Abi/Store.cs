@@ -7,11 +7,11 @@ namespace Re.Abi;
 public sealed class ComponentAttribute : Attribute
 {
     /// <summary>Declares a component with <paramref name="id"/> at schema version
-    /// <paramref name="schemaVersion"/>.</summary>
-    public ComponentAttribute(string id, int schemaVersion)
+    /// <paramref name="version"/>.</summary>
+    public ComponentAttribute(string id, int version)
     {
         Id = id;
-        Version = schemaVersion;
+        Version = version;
     }
 
     /// <summary>The component's stable id.</summary>

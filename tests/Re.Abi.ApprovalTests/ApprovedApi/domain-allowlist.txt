@@ -1,13 +1,8 @@
-# Legitimate domain-shaped tokens in the frozen Re.Abi surface. Each token is removed before the
-# domain-word check; a token that is not actually present in the API fails the test (dead entries
-# are forbidden). Only the token after the last '.' is matched — qualified lines read better.
-#
-# The ABI's plugin-version and component-schema-version members legitimately carry the word
-# 'version' (capitalised or as the schemaVersion parameter). These are properties of the mechanism,
-# not game-domain concepts; allowlist them rather than renaming the API (design doc §12.1).
+# Legitimate domain-shaped identifiers in the frozen Re.Abi surface. Each token must match a real
+# public type-or-member identifier collected by reflection; a token that matches nothing fails the
+# test (dead entries are forbidden). Matched verbatim — qualified lines read like
+# IActivationContext.Version. Only types and members are matched: constructor parameter names are
+# out of scope and need no allowlisting (design doc §12.1).
 
 IActivationContext.Version   # plugin manifest version (design §4.2)
 ComponentAttribute.Version   # component schema version (design §4.7)
-schemaVersion                # ComponentAttribute ctor param: the component SCHEMA version
-ReLauncher                   # product/org name in pack metadata (RepositoryUrl assembly metadata), not a domain type
-WireMode                     # 'Mode' shares the 'mod' stem but is a wire-transport mode, not a game mod

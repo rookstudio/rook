@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageDescription>Re.Contracts.Games — the game-domain contract package: the GameDefinition contribution type and the re.games/definitions extension point. Game-agnostic platform contracts (instances, content) are deferred to their own packages in a later slice.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Re.Abi\Re.Abi.csproj" />
+  </ItemGroup>
+</Project>

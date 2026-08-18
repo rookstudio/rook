@@ -1,6 +1,36 @@
+# Cloudsmith Upload Cache
+*.tmp
+uploads/
+*.pkg
+
+# --- .NET / NuGet ---
 bin/
 obj/
 *.user
-.vs/
-.idea/
 artifacts/
+*.nupkg
+*.snupkg
+*.dll
+*.pdb
+*.exe
+*.deps.json
+*.runtimeconfig.json
+*.runtimeconfig.dev.json
+NuGet.Config.bak
+.nuget/
+packages/
+
+# --- IDE / Editor ---
+.idea/
+.vs/
+.vscode/!/**/tags
+*.swp
+*.swo
+*~
+
+# --- OS / misc ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.log
+core

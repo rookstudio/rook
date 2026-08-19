@@ -115,6 +115,22 @@ Notes:
   (built-in commands / composition root), authored with Ui primitives. Deprecated `Re.Cli.deprecated`
   still untouched. Tests merged into one Re.Cli.Tests (45; suite 71 green).
 
+### Resolved design fork (naming + the plugin-styling goal — session correction)
+
+- **Goal was misread once**: the real point of a UI layer is that *third-party plugins* render a
+  unified interface (like iOS), not that the surface is replaceable. Collapsing Ui into Re.Cli
+  hid the toolkit from plugins (Re.Cli → Re.Host → hard-lint). Corrected.
+- **Naming pattern `<Surface>.Kit`**: bare `Ui` is non-obvious when many surfaces exist. Agreed:
+  `Re.Cli.UiKit` now, later `Re.Gui.UiKit`, `Re.Tui.UiKit`, `Re.Web.UiKit`. Prefix = surface,
+  suffix = kind. Public surface, must be self-describing.
+- **Extraction (commit `49e17e0`)**: `src/Re.Cli.UiKit` — packable, clean (Spectre + ImageSharp,
+  no Re.Host, no contract packages), so plugins CAN reference it without violating hard-lint.
+  Carries Ui primitives (Theme-aware borders), `Skin.Head`, the shared `RendererRegistry.Default`
+  (the CLI resolves against it; closing the old host-side-reachability gap), and the
+  property-table `Fallback`. `Re.Cli` SpectreRenderer consults the shared registry.
+  Plugin-side demo: a plugin registers its `AccountInfo` renderer in its own `Configure` and
+  draws a skin+account card in the unified style. Tests merged into Re.Cli.Tests (46; suite 72).
+
 ---
 
 ## Plans (location)

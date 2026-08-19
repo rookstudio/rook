@@ -13,7 +13,5 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Host.Tests" />
     <InternalsVisibleTo Include="Re.Cli.Tests" />
-    <InternalsVisibleTo Include="Re.Surface.Tests" />
-    <InternalsVisibleTo Include="Re.Surface.Spectre.Tests" />
   </ItemGroup>
 </Project>

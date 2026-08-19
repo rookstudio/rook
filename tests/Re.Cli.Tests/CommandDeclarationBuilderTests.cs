@@ -3,7 +3,7 @@ using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Host;
 
-namespace Re.Surface.Tests;
+namespace Re.Cli.Tests;
 
 /// <summary>Locks the declaration builder: correct declarations from attributes, id-type
 /// detection, and the fail-fast registration errors (malformed TIn throws at registration,

@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Re.Contracts.Games;
 
-namespace Re.Surface;
+namespace Re.Cli;
 
 /// <summary>Resolves the active game context per the rule: <c>--game</c> flag &gt; persistent
 /// file &gt; none. The persistent file is a small JSON document under the config dir (default

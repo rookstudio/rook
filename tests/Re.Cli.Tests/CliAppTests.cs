@@ -2,10 +2,10 @@ using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
 using Re.Contracts.Games;
-using Re.Surface.Commands;
-using Re.Surface.Spectre;
+using Re.Cli.Commands;
+using Re.Cli;
 
-namespace Re.Surface.Tests;
+namespace Re.Cli.Tests;
 
 /// <summary>End-to-end CLI behavior: built-in and third-party commands run through the same
 /// dispatch path, global flags switch render strategies, context rules hold, and unknown input
@@ -69,8 +69,8 @@ public class CliAppTests
         var ids = doc.RootElement.GetProperty("plugins").EnumerateArray()
             .Select(p => p.GetProperty("id").GetProperty("value").GetString())
             .ToList();
-        ids.Should().HaveCount(3); // two fixtures + the built-in re.surface plugin.
-        ids.Should().Contain("test.plugin").And.Contain("game.minecraft").And.Contain("re.surface");
+        ids.Should().HaveCount(3); // two fixtures + the built-in re.cli plugin.
+        ids.Should().Contain("test.plugin").And.Contain("game.minecraft").And.Contain("re.cli");
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public class CliAppTests
         var game = await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["game"]));
         game.Exit.Should().Be(0);
 
-        harness.Host.Declarations(ReSurfacePlugin.PluginId)
+        harness.Host.Declarations(ReCliPlugin.PluginId)
             .Select(d => d.Id.Value).Should().Contain("re.cli/game.show");
         harness.Host.Declarations(SurfaceFixture.TestPlugin.Id)
             .Select(d => d.Id.Value).Should().Contain("test.echo");

@@ -7,7 +7,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Re.Surface.Spectre\Re.Surface.Spectre.csproj" />
+    <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" />
     <ProjectReference Include="..\Re.Testing\Re.Testing.csproj" />
   </ItemGroup>
 </Project>

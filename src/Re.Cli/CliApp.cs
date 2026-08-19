@@ -3,42 +3,31 @@ using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Host;
 
-namespace Re.Surface;
+namespace Re.Cli;
 
-/// <summary>The command surface orchestrator: strips global flags, parses argv through an
-/// <see cref="ICommandLineParser"/>, builds the command's <c>TIn</c> from the parsed values,
-/// dispatches through the host, and renders the result through the active
-/// <see cref="ISurfaceRenderer"/> strategy. The host must be built (plugins resolved and
-/// activated) before the first run — plugin commands and the built-in surface commands are
-/// found the same way, from the same registries.</summary>
+/// <summary>The command-line entry point: strips global flags, parses argv against the
+/// declarations aggregated from every installed plugin, builds the command's <c>TIn</c> from the
+/// parsed values, dispatches through the host, and renders the result. Rendering is a format
+/// choice, not a seam: <c>--json</c> switches from the Spectre terminal renderer to JSON, both of
+/// which live here as concrete collaborators. The host must be built (plugins resolved and
+/// activated) before the first run — plugin commands and the built-in ReCli commands are found
+/// the same way, from the same registries.</summary>
 public sealed class CliApp
 {
     private readonly PluginHost _host;
-    private readonly ICommandLineParser _parser;
-    private readonly ISurfaceRenderer _renderer;
-    private readonly ISurfaceRenderer _jsonRenderer;
-    private readonly IRendererRegistry _rendererRegistry;
-    private readonly GameContextResolver _context;
+    private readonly CommandLineParser _parser = new();
+    private readonly SpectreRenderer _spectre = new();
+    private readonly JsonRenderer _json = new();
 
-    /// <summary>Creates the surface over a live host and its seams: a parser, a default and a
-    /// JSON renderer strategy, a typed-renderer registry (domains register their renderers here;
-    /// the surface falls back to a property table) and the game-context resolver shared with the
-    /// built-in surface plugin.</summary>
-    public CliApp(
-        PluginHost host,
-        ICommandLineParser parser,
-        ISurfaceRenderer renderer,
-        ISurfaceRenderer jsonRenderer,
-        IRendererRegistry rendererRegistry,
-        GameContextResolver context)
-    {
-        _host = host;
-        _parser = parser;
-        _renderer = renderer;
-        _jsonRenderer = jsonRenderer;
-        _rendererRegistry = rendererRegistry;
-        _context = context;
-    }
+    /// <summary>Creates the CLI over a live, built host.</summary>
+    public CliApp(PluginHost host) => _host = host;
+
+    /// <summary>Registers a typed renderer for one output type. A renderer decorates the fallback
+    /// property table for a specific <c>TOut</c>; the Spectre renderer consults it before the
+    /// reflective fallback. Used by the composition root and built-in commands to draw rich
+    /// terminal output (a skin beside an account table).</summary>
+    public void RegisterRenderer<TOut>(Action<TOut, CancellationToken> renderer)
+        => _spectre.Register(renderer);
 
     /// <summary>Runs one command-line invocation, returning the process exit code: 0 on success
     /// (including <c>--help</c>), 1 on parse, resolution or command failure.</summary>
@@ -55,11 +44,12 @@ public sealed class CliApp
                 sources.TryAdd(declaration.Id, plugin.Id);
             }
 
-        var active = flags.Json ? _jsonRenderer : _renderer;
-
         if (flags.Help)
         {
-            await active.RenderHelpAsync(declarations, ct);
+            if (flags.Json)
+                await _json.RenderHelpAsync(declarations, ct);
+            else
+                await _spectre.RenderHelpAsync(declarations, ct);
             return 0;
         }
 
@@ -68,13 +58,21 @@ public sealed class CliApp
             var parse = await _parser.ParseAsync(positional, declarations, ct);
             if (parse is not ParseResult.Ok ok)
             {
-                await active.RenderErrorAsync(new CommandParseException(((ParseResult.Error)parse).Message), ct);
+                var error = new CommandParseException(((ParseResult.Error)parse).Message);
+                if (flags.Json)
+                    await _json.RenderErrorAsync(error, ct);
+                else
+                    await _spectre.RenderErrorAsync(error, ct);
                 return 1;
             }
 
             if (!sources.TryGetValue(ok.Id, out var source))
             {
-                await active.RenderErrorAsync(new CommandParseException($"unknown command '{ok.Id.Value}'"), ct);
+                var error = new CommandParseException($"unknown command '{ok.Id.Value}'");
+                if (flags.Json)
+                    await _json.RenderErrorAsync(error, ct);
+                else
+                    await _spectre.RenderErrorAsync(error, ct);
                 return 1;
             }
 
@@ -82,12 +80,18 @@ public sealed class CliApp
             var values = InjectContextFlag(ok.Values, descriptor.Declaration, flags.Game);
             var input = BuildInput(descriptor, values);
             var result = await _host.DispatchObjectAsync(source, ok.Id, input, ct);
-            await active.RenderResultAsync(result, descriptor.TOut, ct);
+            if (flags.Json)
+                await _json.RenderResultAsync(result, descriptor.TOut, ct);
+            else
+                await _spectre.RenderResultAsync(result, descriptor.TOut, ct);
             return 0;
         }
         catch (Exception error)
         {
-            await active.RenderErrorAsync(error, ct);
+            if (flags.Json)
+                await _json.RenderErrorAsync(error, ct);
+            else
+                await _spectre.RenderErrorAsync(error, ct);
             return 1;
         }
     }
@@ -173,7 +177,7 @@ public sealed class CliApp
         return builder.ToString();
     }
 
-    /// <summary>Strips the surface-global flags — <c>--json</c>, <c>--game &lt;id&gt;</c>,
+    /// <summary>Strips the CLI-global flags — <c>--json</c>, <c>--game &lt;id&gt;</c>,
     /// <c>--help</c>/<c>-h</c> — from anywhere in argv, returning the command tail.</summary>
     private static (string[] Positional, GlobalFlags Flags) ExtractGlobalFlags(string[] args)
     {

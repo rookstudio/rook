@@ -1,15 +1,15 @@
 using Re.Abi;
+using Re.Cli;
+using Re.Cli.Commands;
 using Re.Contracts.Commands;
 using Re.Contracts.Games;
 using Re.Host;
-using Re.Surface;
-using Re.Surface.Spectre;
 using Re.Testing;
 using Spectre.Console;
 
-namespace Re.Surface.Tests;
+namespace Re.Cli.Tests;
 
-/// <summary>Fixture plugins, commands, completion sources and capture helpers for surface tests.</summary>
+/// <summary>Fixture plugins, commands, completion sources and capture helpers for CLI tests.</summary>
 public static class SurfaceFixture
 {
     /// <summary>A game plugin that declares <c>re.games/definitions</c> and contributes a
@@ -120,24 +120,20 @@ public static class SurfaceFixture
         return host;
     }
 
-    /// <summary>Builds the standard CLI fixture: surface plugin + optional game/test plugins,
-    /// live host, parser, renderers, registry and a CliApp over a temp config dir.</summary>
+    /// <summary>Builds the standard CLI fixture: the built-in ReCli plugin plus optional game/test
+    /// plugins, a live host and a CliApp over a temp config dir.</summary>
     public static async Task<CliHarness> BuildCliAsync(
         string configDir, params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] extraPlugins)
     {
         var context = new GameContextResolver(configDir);
         var host = NewHost();
-        host.AddPlugin(ReSurfacePlugin.PluginId, new ReSurfacePlugin(host, context), TrustLevel.Trusted);
+        host.AddPlugin(ReCliPlugin.PluginId, new ReCliPlugin(host, context), TrustLevel.Trusted);
         foreach (var (id, plugin, trust) in extraPlugins)
             host.AddPlugin(id, plugin, trust);
 
-        var registry = new RendererRegistry();
-        var renderer = new SpectreRenderer(registry);
-        var parser = new SpectreCommandLineParser();
-        var json = new JsonRenderer();
-        var app = new CliApp(host, parser, renderer, json, registry, context);
+        var app = new CliApp(host);
         await host.BuildAsync();
-        return new CliHarness(app, host, context, registry);
+        return new CliHarness(app, host, context);
     }
 
     /// <summary>Captures stdout/stderr (and Spectre's console) while running the app.</summary>
@@ -167,12 +163,12 @@ public static class SurfaceFixture
         }
     }
 
-    public sealed record CliHarness(CliApp App, PluginHost Host, GameContextResolver Context, IRendererRegistry Registry);
+    public sealed record CliHarness(CliApp App, PluginHost Host, GameContextResolver Context);
 
     public sealed record Captured(string Written, int Exit, string Error);
 
     public static string ConfigDir()
-        => Path.Combine(Path.GetTempPath(), "relauncher-surface-tests", Guid.NewGuid().ToString("N"));
+        => Path.Combine(Path.GetTempPath(), "relauncher-cli-tests", Guid.NewGuid().ToString("N"));
 }
 
 /// <summary>An id-type for builder tests: a record struct with a single public string ctor.</summary>

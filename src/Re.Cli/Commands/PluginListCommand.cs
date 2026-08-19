@@ -2,7 +2,7 @@ using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Host;
 
-namespace Re.Surface.Commands;
+namespace Re.Cli.Commands;
 
 /// <summary>Lists installed plugins from the host's <see cref="PluginHost.InstalledPlugins"/>:
 /// id, lifecycle state and trust tier. Off the host state, not a repo registry (which is a

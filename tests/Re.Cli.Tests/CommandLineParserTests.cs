@@ -2,10 +2,10 @@ using FluentAssertions;
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Host;
-using Re.Surface;
-using Re.Surface.Commands;
+using Re.Cli;
+using Re.Cli.Commands;
 
-namespace Re.Surface.Spectre.Tests;
+namespace Re.Cli.Tests;
 
 /// <summary>An id-type for parser tests: a record struct with a single public string ctor.</summary>
 public readonly record struct TaskRef(string Value)
@@ -15,7 +15,7 @@ public readonly record struct TaskRef(string Value)
 
 /// <summary>Locks the declarative tokenizer: verb resolution (family words, exact verbs),
 /// options/flags, positional binding, value typing and the failure modes.</summary>
-public class SpectreCommandLineParserTests
+public class CommandLineParserTests
 {
     [Command("test.types", Summary = "typed")]
     public sealed record TypesInput(
@@ -33,7 +33,7 @@ public class SpectreCommandLineParserTests
     };
 
     private static Task<ParseResult> Parse(params string[] args)
-        => new SpectreCommandLineParser().ParseAsync(args, Declarations(), CancellationToken.None);
+        => new CommandLineParser().ParseAsync(args, Declarations(), CancellationToken.None);
 
     [Fact]
     public async Task BareGameWord_ResolvesGameShow()

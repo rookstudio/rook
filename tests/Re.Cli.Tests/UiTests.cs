@@ -1,10 +1,11 @@
 using FluentAssertions;
+using Re.Cli;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Spectre.Console;
 using Spectre.Console.Rendering;
 
-namespace Re.Ui.Tests;
+namespace Re.Cli.Tests;
 
 /// <summary>Smoke-locks the component toolkit: primitives render without throwing, the row
 /// composition produces side-by-side frames, and the skin head renders a real image into a

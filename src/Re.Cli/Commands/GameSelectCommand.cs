@@ -3,7 +3,7 @@ using Re.Contracts.Commands;
 using Re.Contracts.Games;
 using Re.Host;
 
-namespace Re.Surface.Commands;
+namespace Re.Cli.Commands;
 
 /// <summary>Selects the active game context. Validates the requested id against the
 /// <c>re.games/definitions</c> contributions (a game plugin must have registered a

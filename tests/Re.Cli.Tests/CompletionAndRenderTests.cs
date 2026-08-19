@@ -1,11 +1,12 @@
 using FluentAssertions;
 using Re.Abi;
-using Re.Surface.Commands;
+using Re.Cli.Commands;
+using Re.Contracts.Commands;
 
-namespace Re.Surface.Tests;
+namespace Re.Cli.Tests;
 
 /// <summary>The completion seam: the host resolves the provider, wires sibling dependencies and
-/// the per-command config into the request, and the typed-renderer registry routes results.</summary>
+/// the per-command config into the request, and the CLI's typed renderer hook routes results.</summary>
 public class CompletionAndRenderTests
 {
     [Fact]
@@ -38,22 +39,13 @@ public class CompletionAndRenderTests
         completions.Should().BeEmpty();
     }
 
-    private sealed class MarkerRenderer : IRenderer<PluginListOutput>
-    {
-        public Task RenderAsync(PluginListOutput output, CancellationToken ct)
-        {
-            Console.WriteLine("MARKER_RENDERED");
-            return Task.CompletedTask;
-        }
-    }
-
     [Fact]
     public async Task RegisteredRenderer_IsUsed()
     {
         var harness = await SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),
             (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted));
-        harness.Registry.Register<PluginListOutput>(new MarkerRenderer());
+        harness.App.RegisterRenderer<PluginListOutput>((_, _) => Console.WriteLine("MARKER_RENDERED"));
 
         var captured = await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["plugin", "list"]));
 

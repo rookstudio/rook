@@ -2,12 +2,12 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Re.Contracts.Commands;
 
-namespace Re.Surface;
+namespace Re.Cli;
 
-/// <summary>JSON surface strategy: every surface channel renders as machine-consumable JSON.
-/// Results serialize camelCase and compact; enum values serialize as strings. This is a render
-/// strategy, not a parser branch — <c>--json</c> simply swaps the active renderer.</summary>
-public sealed class JsonRenderer : ISurfaceRenderer
+/// <summary>The JSON terminal strategy: every output channel renders as machine-consumable JSON.
+/// Results serialize camelCase and compact; enum values serialize as strings. Selected by
+/// <c>--json</c> in place of the Spectre renderer — a format choice, not a renderer seam.</summary>
+public sealed class JsonRenderer
 {
     private static readonly JsonSerializerOptions Options = new()
     {

@@ -1,15 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <AssemblyName>Re.Ui.Tests</AssemblyName>
-    <RootNamespace>Re.Ui.Tests</RootNamespace>
+    <AssemblyName>Re.Cli.Tests</AssemblyName>
+    <RootNamespace>Re.Cli.Tests</RootNamespace>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Re.Ui\Re.Ui.csproj" />
+    <ProjectReference Include="..\..\src\Re.Cli\Re.Cli.csproj" />
+    <ProjectReference Include="..\..\src\Re.Testing\Re.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" />

@@ -1,17 +1,17 @@
 using Re.Contracts.Commands;
-using Re.Surface;
 
-namespace Re.Surface.Spectre;
+namespace Re.Cli;
 
 /// <summary>The declarative command-line parser. A thin tokenizer over
-/// <see cref="CommandDeclaration"/>s (Spectre.Console.Cli cannot register dynamic commands, so the
-/// adapter splits argv itself against the declarations), exposed behind
-/// <see cref="ICommandLineParser"/> so a System.CommandLine adapter could replace it unchanged.
-/// Verbs map to the last id segment word-wise; a bare family word picks the command whose verb is
-/// the shortest extension (e.g. <c>game</c> → <c>game.show</c>, <c>game select</c> → <c>game.select</c>).</summary>
-public sealed class SpectreCommandLineParser : ICommandLineParser
+/// <see cref="CommandDeclaration"/>s — Spectre.Console.Cli cannot register dynamic commands, so
+/// the parser splits argv itself against the declarations. A concrete collaborator of
+/// <see cref="CliApp"/>, not an interface seam. Verbs map to the last id segment word-wise; a bare
+/// family word picks the command whose verb is the shortest extension (e.g. <c>game</c> →
+/// <c>game.show</c>, <c>game select</c> → <c>game.select</c>).</summary>
+public sealed class CommandLineParser
 {
-    /// <inheritdoc />
+    /// <summary>Parses <paramref name="args"/> against <paramref name="commands"/> into a
+    /// <see cref="ParseResult"/>.</summary>
     public Task<ParseResult> ParseAsync(string[] args, IReadOnlyList<CommandDeclaration> commands, CancellationToken ct)
     {
         var verbs = commands.ToDictionary(c => c, VerbWords);
@@ -142,7 +142,7 @@ public sealed class SpectreCommandLineParser : ICommandLineParser
         => type.GetConstructors().Length == 1
             && type.GetConstructor(new[] { typeof(string) }) is not null;
 
-    /// <summary>The surface-global flag vocabulary (<c>--json</c>, <c>--game &lt;id&gt;</c>,
+    /// <summary>The CLI-global flag vocabulary (<c>--json</c>, <c>--game &lt;id&gt;</c>,
     /// <c>--help</c>/<c>-h</c>) is consumed by <see cref="CliApp"/> before parsing; the parser
     /// tolerates it anyway so it can be unit-tested against raw argv.</summary>
     private static string[] FilterGlobalFlags(string[] args)

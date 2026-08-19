@@ -1,13 +1,14 @@
 using Spectre.Console;
 using Spectre.Console.Rendering;
 
-namespace Re.Ui;
+namespace Re.Cli;
 
-/// <summary>Composable rendering primitives on Spectre.Console for plugins: framed panels,
-/// side-by-side rows, vertical stacks and key-value grids. A plugin builds an
-/// <c>IRenderable</c> with these and hands it to a typed result renderer, so rich domain
-/// output (a skin beside an account table, an instance card, a mod list) is expressed without
-/// touching the harness.</summary>
+/// <summary>Composable rendering primitives on Spectre.Console: framed panels, side-by-side rows,
+/// vertical stacks and key-value grids, plus a skin-head renderer. Authoring rich output with
+/// these is a CLI-side concern — built-in and composition-root renderers build an
+/// <c>IRenderable</c> and hand it to a <see cref="CliApp.RegisterRenderer{TOut}"/> delegate, so
+/// domain output (a skin beside an account table, an instance card, a mod list) needs no
+/// renderer seam or plugin-facing interface.</summary>
 public static class Ui
 {
     /// <summary>A titled panel around <paramref name="content"/>.</summary>

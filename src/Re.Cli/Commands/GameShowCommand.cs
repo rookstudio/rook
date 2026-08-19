@@ -1,7 +1,7 @@
 using Re.Abi;
 using Re.Contracts.Commands;
 
-namespace Re.Surface.Commands;
+namespace Re.Cli.Commands;
 
 /// <summary>Shows the resolved game context (<c>--game</c> flag &gt; persistent file &gt; none).
 /// Reads context; never mutates the persistent file.</summary>

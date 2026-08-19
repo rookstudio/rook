@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageDescription>Re.Ui — a packable Spectre.Console component toolkit for plugins: framed panels, side-by-side rows, key-value grids and the Minecraft-skin head renderer. Plugins write rich IRenderer&lt;TOut&gt; output with these primitives; the harness renders whatever a renderer builds.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Spectre.Console" />
+    <PackageReference Include="SixLabors.ImageSharp" />
+  </ItemGroup>
+</Project>

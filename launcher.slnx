@@ -8,6 +8,7 @@
     <Project Path="src/Re.Surface/Re.Surface.csproj" />
     <Project Path="src/Re.Surface.Spectre/Re.Surface.Spectre.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
+    <Project Path="src/Re.Ui/Re.Ui.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/Re.Abi.ApprovalTests/Re.Abi.ApprovalTests.csproj" />
@@ -15,5 +16,6 @@
     <Project Path="tests/Re.Contracts.Commands.ApprovalTests/Re.Contracts.Commands.ApprovalTests.csproj" />
     <Project Path="tests/Re.Surface.Tests/Re.Surface.Tests.csproj" />
     <Project Path="tests/Re.Surface.Spectre.Tests/Re.Surface.Spectre.Tests.csproj" />
+    <Project Path="tests/Re.Ui.Tests/Re.Ui.Tests.csproj" />
   </Folder>
 </Solution>

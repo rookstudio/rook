@@ -37,6 +37,7 @@ public static class SurfaceFixture
         {
             builder.AddCommand<EchoCommand, EchoInput, EchoOutput>();
             builder.AddCommand<ModEnableCommand, ModEnableInput, ModEnableOutput>();
+            builder.AddCommand<BoomCommand, BoomInput, BoomOutput>();
         }
 
         public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
@@ -87,6 +88,19 @@ public static class SurfaceFixture
         [property: Option("--mods")] string Mods);
 
     public sealed record ModEnableOutput(string ModId);
+
+    /// <summary>A command that throws synchronously — regression coverage for the object-dispatch
+    /// path unwrapping reflection wrappers so the real message reaches the renderer.</summary>
+    [Command("test.boom", Summary = "throws")]
+    public sealed class BoomCommand : ICommand<BoomInput, BoomOutput>
+    {
+        public Task<BoomOutput> HandleAsync(BoomInput input, IExecutionContext context, CancellationToken ct)
+            => throw new InvalidOperationException($"boom '{input.Value}'");
+    }
+
+    public sealed record BoomInput([property: Argument("value")] string Value);
+
+    public sealed record BoomOutput(string Value);
 
     /// <summary>Builds a live host with the given plugins already registered and activated.</summary>
     public static async Task<PluginHost> BuildHostAsync(params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)

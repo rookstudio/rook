@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.DependencyInjection;
 using Re.Abi;
 using Re.Contracts.Commands;
@@ -56,7 +58,19 @@ internal sealed class CommandDispatcher
         var context = new ExecutionContext(_host, plugin);
         var handle = registration.CommandType
             .GetMethod(nameof(ICommand<object, object>.HandleAsync))!;
-        var task = (Task)handle.Invoke(command, new[] { input, context, ct })!;
+        Task task;
+        try
+        {
+            task = (Task)handle.Invoke(command, new[] { input, context, ct })!;
+        }
+        catch (TargetInvocationException ex) when (ex.InnerException is not null)
+        {
+            // Reflection wraps synchronous command throws; surface the command's own exception
+            // so its message reaches the renderer instead of the wrapper's boilerplate.
+            ExceptionDispatchInfo.Capture(ex.InnerException).Throw();
+            throw; // unreachable
+        }
+
         await task.ConfigureAwait(false);
 
         // Task<TOut> — the result property holds the command's output.

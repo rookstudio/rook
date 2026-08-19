@@ -119,6 +119,19 @@ public class CliAppTests
     }
 
     [Fact]
+    public async Task Json_CommandFailure_CarriesRealMessage()
+    {
+        var harness = await SurfaceFixture.BuildCliAsync(
+            SurfaceFixture.ConfigDir(),
+            (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted));
+        var captured = await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["--json", "boom", "x"]));
+
+        captured.Exit.Should().Be(1);
+        using var doc = JsonDocument.Parse(captured.Error);
+        doc.RootElement.GetProperty("error").GetProperty("message").GetString().Should().Contain("boom 'x'");
+    }
+
+    [Fact]
     public async Task Select_UnknownGame_Refused_NoPersist()
     {
         var dir = SurfaceFixture.ConfigDir();

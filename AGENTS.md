@@ -6,11 +6,11 @@ Rules for humans and agents working in `launcher/` (a git repository).
 
 Two repositories in `/home/hoshi/Projects/ReLauncherEx/`:
 - `launcher/` (this) — the app: `Re.Host`, `Re.Cli.UiKit`, `Re.Cli`, `Re.Cli.App`. What a user downloads.
-- `launcher-sdk/` — the SDK: `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`, `Re.Testing`
+- `launcher-core/` — the SDK: `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`, `Re.Testing`
   (autonomous conformance stub-host). What a plugin author references.
 
 Dependency rule: **SDK never references the app. App references SDK** — in development by
-project-ref at `../../../launcher-sdk/src/...` (relative to `src/<proj>/`), on publish by nupkg.
+project-ref at `../../../launcher-core/src/...` (relative to `src/<proj>/`), on publish by nupkg.
 `Re.Cli.App` uses app-local in-memory services (namespace `Re.Cli.App.InMemory`), never `Re.Testing`
 — that package is the plugin-conformance host, not a production dependency. App tests (`Re.Host.Tests`,
 `Re.Cli.Tests`) test the real `PluginHost` via direct fixtures and take `InMemory*` from the SDK by

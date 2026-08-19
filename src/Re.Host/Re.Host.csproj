@@ -4,8 +4,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\launcher-sdk\src\Re.Abi\Re.Abi.csproj" />
-    <ProjectReference Include="..\..\..\launcher-sdk\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />

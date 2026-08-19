@@ -9,10 +9,10 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\launcher-sdk\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\src\Re.Host\Re.Host.csproj" />
     <ProjectReference Include="..\..\src\Re.Testing\Re.Testing.csproj" />
-    <ProjectReference Include="..\..\..\launcher-sdk\src\Re.Contracts.Games\Re.Contracts.Games.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Contracts.Games\Re.Contracts.Games.csproj" />
     <ProjectReference Include="..\..\src\Re.Cli\Re.Cli.csproj" />
   </ItemGroup>
   <ItemGroup>

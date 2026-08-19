@@ -25,7 +25,7 @@ internal sealed class PluginBuilder : IPluginBuilder
 
     internal ServiceCollection Services { get; } = new();
 
-    internal Dictionary<CommandId, Type> Commands { get; } = new();
+    internal Dictionary<CommandId, CommandRegistration> Commands { get; } = new();
 
     internal List<IComponentRegistration> Components { get; } = new();
 
@@ -63,7 +63,11 @@ internal sealed class PluginBuilder : IPluginBuilder
         var attribute = typeof(TCommand).GetCustomAttribute<CommandAttribute>()
             ?? throw new InvalidOperationException(
                 $"{typeof(TCommand).Name} is registered as a command but lacks a [Command] attribute.");
-        Commands[new CommandId(attribute.Id)] = typeof(TCommand);
+        var declaration = CommandDeclarationBuilder.Build<TIn>(attribute);
+        var registration = new CommandRegistration(
+            declaration, typeof(TCommand), typeof(TIn), typeof(TOut),
+            CommandDeclarationBuilder.CompleterConfig<TIn>());
+        Commands[new CommandId(attribute.Id)] = registration;
     }
 
     public void AddService<TService, TImplementation>() where TImplementation : class, TService

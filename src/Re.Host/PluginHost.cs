@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Re.Abi;
+using Re.Contracts.Commands;
 
 namespace Re.Host;
 
@@ -125,6 +126,34 @@ public sealed class PluginHost
     /// <see cref="IPluginBuilder.AddCommand{TCommand,TIn,TOut}"/> — the CLI help surface.</summary>
     public IReadOnlyList<CommandId> CommandIds(PluginId id) =>
         _plugins.First(p => p.Id == id).Builder.Commands.Keys.ToList();
+
+    /// <summary>The derived declaration of every command a plugin registered — the data the
+    /// surface parses and renders from.</summary>
+    public IReadOnlyList<CommandDeclaration> Declarations(PluginId id) =>
+        _plugins.First(p => p.Id == id).Builder.Commands.Values.Select(r => r.Declaration).ToList();
+
+    /// <summary>The declaration and strong input/output types of one command; throws
+    /// <see cref="CommandResolutionException"/> when the plugin registered no such command.</summary>
+    public CommandDescriptor CommandDescriptor(PluginId id, CommandId commandId)
+    {
+        var plugin = _plugins.First(p => p.Id == id);
+        if (!plugin.Builder.Commands.TryGetValue(commandId, out var registration))
+            throw new CommandResolutionException(commandId, plugin.Builder.Commands.Keys);
+        return new CommandDescriptor(registration.Declaration, registration.TIn, registration.TOut);
+    }
+
+    /// <summary>Dispatches a plugin-registered command whose input is boxed. The surface builds
+    /// the input from the declaration; the command's <c>TIn</c>/<c>TOut</c> are invoked
+    /// reflectively. Returns the untyped result.</summary>
+    public Task<object?> DispatchObjectAsync(
+        PluginId source, CommandId id, object input, CancellationToken ct = default)
+        => _dispatcher.DispatchObjectAsync(source, id, input, ct);
+
+    /// <summary>Completes a command parameter against its declared <see cref="ICompletionSource"/>.
+    /// Unknown command, missing completer or unresolvable provider yields an empty list.</summary>
+    public Task<IReadOnlyList<string>> CompleteAsync(
+        PluginId source, CommandId id, string paramName, string prefix, CancellationToken ct = default)
+        => _dispatcher.CompleteAsync(source, id, paramName, prefix, ct);
 
     /// <summary>Dispatches a plugin-registered command. <paramref name="source"/> is the plugin
     /// whose command registry is consulted; the command activates through that plugin's private

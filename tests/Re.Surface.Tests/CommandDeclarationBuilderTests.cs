@@ -1,0 +1,137 @@
+using FluentAssertions;
+using Re.Abi;
+using Re.Contracts.Commands;
+using Re.Host;
+
+namespace Re.Surface.Tests;
+
+/// <summary>Locks the declaration builder: correct declarations from attributes, id-type
+/// detection, and the fail-fast registration errors (malformed TIn throws at registration,
+/// never at runtime).</summary>
+public class CommandDeclarationBuilderTests
+{
+    public enum Flavor
+    {
+        Vanilla,
+        Fabric,
+    }
+
+    [Command("test.sample", Summary = "sample")]
+    public sealed record SampleInput(
+        [property: Argument("name")] string Name,
+        [property: Option("--flavor", "-f")] Flavor Flavor,
+        [property: Flag("--force", "-x")] bool Force,
+        [property: Argument("mod")] ModRef Mod,
+        [property: Option("--id")] Guid Id,
+        [property: Argument("count")] int Count);
+
+    [Fact]
+    public void BuildsDeclaration_FromAttributes()
+    {
+        var declaration = CommandDeclarationBuilder.Build<SampleInput>(new CommandAttribute("test.sample") { Summary = "sample" });
+
+        declaration.Id.Value.Should().Be("test.sample");
+        declaration.Summary.Should().Be("sample");
+        declaration.Stability.Should().Be(Stability.Stable);
+
+        declaration.Params.Should().HaveCount(6);
+
+        var name = declaration.Params.Single(p => p.Name == "name");
+        name.Kind.Should().Be(ParamKind.Argument);
+        name.WireType.Should().Be(WireType.String);
+        name.Required.Should().BeTrue();
+        name.Position.Should().Be(0);
+
+        var flavor = declaration.Params.Single(p => p.Name == "flavor");
+        flavor.Kind.Should().Be(ParamKind.Option);
+        flavor.WireType.Should().Be(WireType.Enum);
+        flavor.LongName.Should().Be("--flavor");
+        flavor.ShortName.Should().Be("-f");
+        flavor.Position.Should().BeNull();
+
+        var force = declaration.Params.Single(p => p.Name == "force");
+        force.Kind.Should().Be(ParamKind.Flag);
+        force.WireType.Should().Be(WireType.Boolean);
+        force.LongName.Should().Be("--force");
+        force.Required.Should().BeFalse();
+
+        var id = declaration.Params.Single(p => p.Name == "id");
+        id.WireType.Should().Be(WireType.Guid);
+
+        var count = declaration.Params.Single(p => p.Name == "count");
+        count.WireType.Should().Be(WireType.Int32);
+        count.Position.Should().Be(2);
+    }
+
+    [Fact]
+    public void IdType_DetectedAsWireId()
+    {
+        var declaration = CommandDeclarationBuilder.Build<SampleInput>(new CommandAttribute("test.sample") { Summary = "sample" });
+
+        var mod = declaration.Params.Single(p => p.Name == "mod");
+        mod.Kind.Should().Be(ParamKind.Argument);
+        mod.WireType.Should().Be(WireType.Id);
+        mod.IdTypeName.Should().Be(typeof(ModRef).AssemblyQualifiedName);
+        mod.Position.Should().Be(1);
+    }
+
+    [Command("test.completing", Summary = "completing")]
+    public sealed record CompletingInput(
+        [property: Argument("mod-id"),
+         Completer(typeof(SurfaceFixture.DisabledModsSource), Config = SurfaceFixture.EnabledFilter.Disabled, Dependencies = new[] { "mods" })]
+        string ModId);
+
+    [Fact]
+    public void Completer_LandsOnDeclaration_ConfigOnRegistration()
+    {
+        var declaration = CommandDeclarationBuilder.Build<CompletingInput>(new CommandAttribute("test.completing"));
+
+        var parameter = declaration.Params.Single();
+        parameter.CompleterTypeName.Should().Be(typeof(SurfaceFixture.DisabledModsSource).AssemblyQualifiedName);
+        parameter.Dependencies.Should().BeEquivalentTo(new[] { "mods" });
+
+        CommandDeclarationBuilder.CompleterConfig<CompletingInput>().Should().Be(SurfaceFixture.EnabledFilter.Disabled);
+    }
+
+    [Command("test.bad", Summary = "bad")]
+    public sealed record MissingAttributeInput(string Name);
+
+    [Command("test.bad", Summary = "bad")]
+    public sealed record UnsupportedTypeInput([property: Argument("when")] DateTime When);
+
+    [Command("test.bad", Summary = "bad")]
+    public sealed record FlagOnStringInput([property: Flag("--force")] string Force);
+
+    [Command("test.bad", Summary = "bad")]
+    public sealed record DuplicatePositionInput(
+        [property: Argument("a", Position = 1)] string A,
+        [property: Argument("b", Position = 1)] string B);
+
+    [Fact]
+    public void PropertyWithoutAttribute_Throws()
+    {
+        var act = () => CommandDeclarationBuilder.Build<MissingAttributeInput>(new CommandAttribute("test.bad"));
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Name*");
+    }
+
+    [Fact]
+    public void UnsupportedPropertyType_Throws()
+    {
+        var act = () => CommandDeclarationBuilder.Build<UnsupportedTypeInput>(new CommandAttribute("test.bad"));
+        act.Should().Throw<InvalidOperationException>().WithMessage("*When*");
+    }
+
+    [Fact]
+    public void FlagOnNonBool_Throws()
+    {
+        var act = () => CommandDeclarationBuilder.Build<FlagOnStringInput>(new CommandAttribute("test.bad"));
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Force*");
+    }
+
+    [Fact]
+    public void DuplicateArgumentPosition_Throws()
+    {
+        var act = () => CommandDeclarationBuilder.Build<DuplicatePositionInput>(new CommandAttribute("test.bad"));
+        act.Should().Throw<InvalidOperationException>().WithMessage("*position 1*");
+    }
+}

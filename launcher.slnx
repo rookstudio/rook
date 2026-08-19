@@ -4,9 +4,15 @@
     <Project Path="src/Re.Host/Re.Host.csproj" />
     <Project Path="src/Re.Testing/Re.Testing.csproj" />
     <Project Path="src/Re.Contracts.Games/Re.Contracts.Games.csproj" />
+    <Project Path="src/Re.Contracts.Commands/Re.Contracts.Commands.csproj" />
+    <Project Path="src/Re.Surface/Re.Surface.csproj" />
+    <Project Path="src/Re.Surface.Spectre/Re.Surface.Spectre.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/Re.Abi.ApprovalTests/Re.Abi.ApprovalTests.csproj" />
     <Project Path="tests/Re.Host.Tests/Re.Host.Tests.csproj" />
+    <Project Path="tests/Re.Contracts.Commands.ApprovalTests/Re.Contracts.Commands.ApprovalTests.csproj" />
+    <Project Path="tests/Re.Surface.Tests/Re.Surface.Tests.csproj" />
+    <Project Path="tests/Re.Surface.Spectre.Tests/Re.Surface.Spectre.Tests.csproj" />
   </Folder>
 </Solution>

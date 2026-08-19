@@ -30,15 +30,28 @@ In progress:
 
 Plan: `../relauncher-cli-dispatcher-plan.md`.
 
+Done:
+- [x] Re.Host command dispatcher (AddCommand consumer) — commit `66d7d31`
+- [x] Re.Contracts.Games: GameDefinition + point re.games/definitions — commit `ac53e3a`
+- [x] Re.Cli project + Spectre.Console as-is — commit `938437c`
+- [x] Context resolution --game (flag > persistent > none)
+- [x] Commands rl game / rl game select / rl plugin list / rl hello
+- [x] --json output
+- [x] Re.Cli.Tests (12 cases: dispatcher, context, e2e, json, plugin list, prompt invariant) — commit `6a217d1`
+- [x] Update launcher.slnx (Re.Cli, Re.Contracts.Games, Re.Cli.Tests)
+
 In progress:
-- [ ] Re.Host command dispatcher (AddCommand consumer)
-- [ ] Re.Cli project + Spectre.Console as-is
-- [ ] Re.Contracts.Games: GameDefinition + point re.games/definitions (moved from Instances)
-- [ ] Context resolution --game (flag > persistent > none)
-- [ ] Commands rl game / rl game select / rl plugin list / rl hello
-- [ ] --json output
-- [ ] Re.Cli.Tests (6 cases)
-- [ ] Update launcher.slnx (Re.Cli, Re.Contracts.Games, Re.Cli.Tests)
+- [ ] (closed) — slice complete
+
+Notes:
+- `GameDefinition` self-contained (own `GameId`); Instances/Content contract packages deferred to
+  the instances slice (plan §2.5 dependency did not exist in repo).
+- CLI commands ride the same dispatcher as plugin commands: `CliApp` registers a built-in
+  `re.cli` plugin via `AddCommand`; Spectre adapters dispatch through `host.DispatchAsync`.
+- `IPrompt` stays a `NotSupportedException` stub (GUI slice); recorded as skipped PendingInvariant
+  in Re.Cli.Tests.
+- Spectre autocomplete fork (`Spectre.Console.AutoCompletion` in ReProject) still undecided — not
+  wired in v0.2.
 
 ---
 

@@ -1,5 +1,5 @@
 using FluentAssertions;
-using Re.Cli;
+using Re.Cli.UiKit;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Spectre.Console;

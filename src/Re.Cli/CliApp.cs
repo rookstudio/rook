@@ -1,5 +1,6 @@
 using System.Reflection;
 using Re.Abi;
+using Re.Cli.UiKit;
 using Re.Contracts.Commands;
 using Re.Host;
 
@@ -22,10 +23,11 @@ public sealed class CliApp
     /// <summary>Creates the CLI over a live, built host.</summary>
     public CliApp(PluginHost host) => _host = host;
 
-    /// <summary>Registers a typed renderer for one output type. A renderer decorates the fallback
-    /// property table for a specific <c>TOut</c>; the Spectre renderer consults it before the
-    /// reflective fallback. Used by the composition root and built-in commands to draw rich
-    /// terminal output (a skin beside an account table).</summary>
+    /// <summary>Registers a typed renderer for one output type in the shared UiKit registry. A
+    /// renderer decorates the fallback property table for a specific <c>TOut</c>; the CLI consults
+    /// the registry before the reflective fallback. Equivalent to
+    /// <see cref="RendererRegistry.Default"/>.Register — plugins register directly against the
+    /// shared registry; this is the composition-root convenience.</summary>
     public void RegisterRenderer<TOut>(Action<TOut, CancellationToken> renderer)
         => _spectre.Register(renderer);
 

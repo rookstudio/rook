@@ -4,7 +4,7 @@ using SixLabors.ImageSharp.Processing;
 using Spectre.Console;
 using SpectreColor = Spectre.Console.Color;
 
-namespace Re.Cli;
+namespace Re.Cli.UiKit;
 
 /// <summary>Renders the head portion of a Minecraft skin as a Spectre canvas. A 64×64 skin
 /// layout has the head in the 8×8 block at (8,8); it is cropped, upscaled with nearest

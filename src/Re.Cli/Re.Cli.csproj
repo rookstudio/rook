@@ -8,11 +8,11 @@
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
     <ProjectReference Include="..\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
     <ProjectReference Include="..\Re.Contracts.Games\Re.Contracts.Games.csproj" />
+    <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Spectre.Console" />
     <PackageReference Include="Spectre.Console.Cli" />
-    <PackageReference Include="SixLabors.ImageSharp" />
   </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Re.Abi;
 using Re.Cli.Commands;
+using Re.Cli.UiKit;
 using Re.Contracts.Commands;
 
 namespace Re.Cli.Tests;
@@ -51,6 +52,23 @@ public class CompletionAndRenderTests
 
         captured.Exit.Should().Be(0);
         captured.Written.Should().Contain("MARKER_RENDERED");
+    }
+
+    [Fact]
+    public async Task PluginRegisteredIntoDefaultRegistry_IsUsed()
+    {
+        // The original reachability gap: a host-side registry was unreachable from plugins, so a
+        // third-party output could never get a custom renderer. The shared UiKit Default registry
+        // is referenced directly by plugins; the CLI (constructed over the same Default) picks it up.
+        var harness = await SurfaceFixture.BuildCliAsync(
+            SurfaceFixture.ConfigDir(),
+            (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted));
+        RendererRegistry.Default.Register<PluginListOutput>((_, _) => Console.WriteLine("DEFAULT_MARKER"));
+
+        var captured = await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["plugin", "list"]));
+
+        captured.Exit.Should().Be(0);
+        captured.Written.Should().Contain("DEFAULT_MARKER");
     }
 
     [Fact]

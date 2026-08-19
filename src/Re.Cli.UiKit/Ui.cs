@@ -1,20 +1,19 @@
 using Spectre.Console;
 using Spectre.Console.Rendering;
 
-namespace Re.Cli;
+namespace Re.Cli.UiKit;
 
-/// <summary>Composable rendering primitives on Spectre.Console: framed panels, side-by-side rows,
-/// vertical stacks and key-value grids, plus a skin-head renderer. Authoring rich output with
-/// these is a CLI-side concern — built-in and composition-root renderers build an
-/// <c>IRenderable</c> and hand it to a <see cref="CliApp.RegisterRenderer{TOut}"/> delegate, so
-/// domain output (a skin beside an account table, an instance card, a mod list) needs no
-/// renderer seam or plugin-facing interface.</summary>
+/// <summary>Composable rendering primitives: framed panels, side-by-side rows, vertical stacks
+/// and key-value grids. These are the shared visual vocabulary a plugin's <c>IRenderable</c> is
+/// built from and handed to its registered <see cref="RendererRegistry"/> renderer — so every
+/// surface (CLI, GUI, TUI, web) and every plugin renders domain output in one unified style.
+/// Theme-aware: default border and emphasis colors come from <see cref="Theme"/>.</summary>
 public static class Ui
 {
     /// <summary>A titled panel around <paramref name="content"/>.</summary>
     /// <param name="content">The inner renderable.</param>
     /// <param name="title">Optional panel header; may contain markup.</param>
-    /// <param name="borderColor">Optional border color.</param>
+    /// <param name="borderColor">Optional border color; defaults to the theme's border color.</param>
     /// <param name="expand">Whether the panel should expand to the full width.</param>
     public static IRenderable Frame(
         IRenderable content, string? title = null, Color? borderColor = null, bool expand = false)
@@ -24,6 +23,8 @@ public static class Ui
             panel.Header(title);
         if (borderColor is { } color)
             panel.BorderColor(color);
+        else if (Theme.Current.BorderColor is { } themed)
+            panel.BorderColor(themed);
         if (expand)
             panel.Expand();
         return panel;
@@ -51,7 +52,7 @@ public static class Ui
 
     /// <summary>A two-column key/value grid of <paramref name="pairs"/>. Labels are escaped;
     /// values may contain markup so callers can color them (e.g. <c>[cyan]Ely.by[/]</c>); null
-    /// values render as an em dash.</summary>
+    /// values render as a themed dimmed dash.</summary>
     public static IRenderable Pairs(params (string Label, string? Value)[] pairs)
     {
         var grid = new Grid().AddColumn().AddColumn();

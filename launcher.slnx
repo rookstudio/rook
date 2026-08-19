@@ -5,6 +5,7 @@
     <Project Path="src/Re.Testing/Re.Testing.csproj" />
     <Project Path="src/Re.Contracts.Games/Re.Contracts.Games.csproj" />
     <Project Path="src/Re.Contracts.Commands/Re.Contracts.Commands.csproj" />
+    <Project Path="src/Re.Cli.UiKit/Re.Cli.UiKit.csproj" />
     <Project Path="src/Re.Cli/Re.Cli.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
   </Folder>

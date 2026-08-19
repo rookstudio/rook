@@ -1,27 +1,32 @@
-using System.Collections;
 using Re.Abi;
+using Re.Cli.UiKit;
 using Re.Contracts.Commands;
 using Spectre.Console;
 
 namespace Re.Cli;
 
-/// <summary>The terminal renderer. Every channel renders through Spectre.Console; a result goes
-/// through a renderer registered for its type via <see cref="Register{TOut}"/>, falling back to
-/// a reflective property table. A concrete collaborator of <see cref="CliApp"/> — no renderer
-/// interface, no registry abstraction.</summary>
+/// <summary>The terminal renderer. Every channel renders through Spectre.Console; a command
+/// result goes through the plugin-registered renderer from <see cref="RendererRegistry.Default"/>,
+/// falling back to the UiKit property table. Registration lives in the shared UiKit registry so
+/// plugins and the CLI agree on one renderer per output type.</summary>
 public sealed class SpectreRenderer
 {
-    private readonly Dictionary<Type, Func<object?, CancellationToken, Task>> _renderers = new();
+    private readonly RendererRegistry _registry;
 
-    /// <summary>Registers a typed renderer for <typeparamref name="TOut"/>. A single concrete
-    /// registration replaces the old typed-renderer registry: the delegate is invoked for exactly
-    /// that output type, before the reflective fallback.</summary>
+    /// <summary>Creates the renderer over the shared <see cref="RendererRegistry.Default"/>.</summary>
+    public SpectreRenderer()
+        : this(RendererRegistry.Default)
+    {
+    }
+
+    /// <summary>Creates the renderer over an explicit registry (test seam).</summary>
+    public SpectreRenderer(RendererRegistry registry) => _registry = registry;
+
+    /// <summary>Registers a typed renderer for <typeparamref name="TOut"/> in the shared registry.
+    /// Convenience for the composition root; plugins register via
+    /// <see cref="RendererRegistry.Default"/> directly.</summary>
     public void Register<TOut>(Action<TOut, CancellationToken> renderer)
-        => _renderers[typeof(TOut)] = (result, ct) =>
-        {
-            renderer((TOut)result!, ct);
-            return Task.CompletedTask;
-        };
+        => _registry.Register(renderer);
 
     /// <summary>Renders the help surface: a table of commands with their parameters.</summary>
     public Task RenderHelpAsync(IReadOnlyList<CommandDeclaration> commands, CancellationToken ct)
@@ -46,12 +51,12 @@ public sealed class SpectreRenderer
         return Task.CompletedTask;
     }
 
-    /// <summary>Renders a command's typed result: the registered renderer for its type, or the
-    /// reflective property-table fallback when none is registered.</summary>
+    /// <summary>Renders a command's typed result: the renderer registered for its type in the
+    /// shared registry, or the UiKit property-table fallback when none is registered.</summary>
     public Task RenderResultAsync(object? result, Type resultType, CancellationToken ct)
-        => _renderers.TryGetValue(resultType, out var renderer)
+        => _registry.TryGet(resultType) is { } renderer
             ? renderer(result, ct)
-            : TableFallbackRenderAsync(result, ct);
+            : Fallback.RenderAsync(result, ct);
 
     /// <summary>Renders a failure message, plus the inner cause when present.</summary>
     public Task RenderErrorAsync(Exception error, CancellationToken ct)
@@ -96,78 +101,6 @@ public sealed class SpectreRenderer
     {
         AnsiConsole.MarkupLine(Markup.Escape(message));
         return Task.CompletedTask;
-    }
-
-    /// <summary>The reflective fallback: renders a record as a property table (name → value;
-    /// enums and id-structs as strings). The record itself, or the items of its single collection
-    /// property, renders one row per item; two collection properties fall back to the whole record
-    /// so a single row carries both columns.</summary>
-    private static Task TableFallbackRenderAsync(object? output, CancellationToken ct)
-    {
-        if (output is null)
-        {
-            AnsiConsole.MarkupLine("[grey](none)[/]");
-            return Task.CompletedTask;
-        }
-
-        TableFallbackRenderRows(ResolveItems(output));
-        return Task.CompletedTask;
-    }
-
-    /// <summary>The record itself, or the items of its single collection property (matching the
-    /// old fallback's shape: a list output renders one row per list item).</summary>
-    private static IReadOnlyList<object> ResolveItems(object output)
-    {
-        var collectionValue = FindSingleCollection(output);
-        if (collectionValue is IEnumerable enumerable && output is not string)
-            return enumerable.Cast<object>().ToList();
-        return new[] { output };
-    }
-
-    private static object? FindSingleCollection(object output)
-    {
-        var props = output.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-        var enumerables = props.Select(p => p.GetValue(output)).Where(v => v is IEnumerable and not string).ToList();
-        return enumerables.Count == 1 ? enumerables[0] : null;
-    }
-
-    private static void TableFallbackRenderRows(IReadOnlyList<object> items)
-    {
-        if (items.Count == 0)
-        {
-            AnsiConsole.MarkupLine("[grey](empty)[/]");
-            return;
-        }
-
-        var columns = items
-            .SelectMany(item => item.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
-            .Select(p => p.Name)
-            .Distinct()
-            .ToArray();
-
-        if (columns.Length == 0)
-        {
-            AnsiConsole.MarkupLine(Escape(items[0].ToString() ?? string.Empty));
-            return;
-        }
-
-        var table = new Table();
-        foreach (var column in columns)
-            table.AddColumn(new TableColumn(column));
-
-        foreach (var item in items)
-        {
-            var props = item.GetType().GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-            var row = columns.Select(column =>
-            {
-                var prop = props.FirstOrDefault(p => p.Name == column);
-                var value = prop?.GetValue(item);
-                return value is null ? "(none)" : Escape(value.ToString() ?? string.Empty);
-            });
-            table.AddRow(row.ToArray());
-        }
-
-        AnsiConsole.Write(table);
     }
 
     private static string RenderParam(ParamDeclaration parameter)

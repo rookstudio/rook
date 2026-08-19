@@ -7,6 +7,7 @@
     <Project Path="src/Re.Contracts.Commands/Re.Contracts.Commands.csproj" />
     <Project Path="src/Re.Surface/Re.Surface.csproj" />
     <Project Path="src/Re.Surface.Spectre/Re.Surface.Spectre.csproj" />
+    <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/Re.Abi.ApprovalTests/Re.Abi.ApprovalTests.csproj" />

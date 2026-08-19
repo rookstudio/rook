@@ -68,6 +68,43 @@ Notes:
 
 ---
 
+## Slice: v0.3 — declarative command layer (Re.Contracts.Commands + Re.Surface + Re.Surface.Spectre)
+
+Plan: `local://relauncher-command-surface-plan.md` (approved).
+
+Done:
+- [x] Re.Contracts.Commands: ParamDeclaration/CommandDeclaration/CompletionRequest + ICompletionSource
+      + [Argument]/[Option]/[Flag]/[Completer] attributes; JSON-serializable declaration invariant
+- [x] Re.Host: registry carries CommandRegistration (declaration + types + CompleterConfig);
+      CommandDeclarationBuilder (fail-fast: missing attribute, unsupported type, duplicate wire
+      name, duplicate position, non-bool flag); Declarations/CommandDescriptor/DispatchObjectAsync/CompleteAsync
+- [x] Re.Surface: ISurfaceRenderer, IRenderer<TOut>/IRendererRegistry, ICommandLineParser + ParseResult,
+      JsonRenderer (enum-as-string, camelCase), GameContextResolver (moved from Re.Cli.deprecated),
+      CliApp (global flags, aggregate declarations, TIn construction by wire-name), ReSurfacePlugin
+      (builtin game/game select/plugin list as ordinary plugin commands)
+- [x] Re.Surface.Spectre: SpectreRenderer (registry-aware, property-table fallback),
+      SpectreCommandLineParser (declarative tokenizer; verb = id words; ambiguous family word →
+      shortest trailing word)
+- [x] Tests: Contracts approval + serializability; Surface 21 (builder, fail-fast, CliApp e2e,
+      context rules, builtin==plugin, completion, renderer registry); Spectre 17 (parser, renderer)
+- [x] Re.Cli.deprecated untouched (dead snapshot, still excluded from slnx)
+
+In progress:
+- [ ] (closed) — slice complete
+
+Notes:
+- `--json` is a render strategy (global flag), not a parser branch; `--game` global flag injects
+  into the command's `game` wire parameter so flag > persistent holds anywhere in argv.
+- Completion engine (autosuggest fork) not wired — contract + host CompleteAsync ready; sibling
+  values currently unbound (null) per dependency key, fed by the future engine.
+- `RendererRegistry` wraps typed renderers in an untyped adapter: `IRenderer<in TOut>` variance
+  forbids a direct cast to `IRenderer<object?>`.
+- Spectre.Console.Cli lacks dynamic command registration → SpectreCommandLineParser is a thin
+  tokenizer over declarations (the planned fallback); ICommandLineParser keeps the
+  System.CommandLine swap open.
+
+---
+
 ## Plans (location)
 
 - `../relauncher-v0-foundation-plan.md` — v0 foundation (done)

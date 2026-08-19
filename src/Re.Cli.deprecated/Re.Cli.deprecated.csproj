@@ -4,9 +4,9 @@
     <PackageDescription>Re.Cli — the command-driven CLI surface of the ReLauncherEx platform: CliApp entry point, Spectre.Console-based parsing/rendering, --json output, and the first commands (game, game select, plugin list, hello) that dispatch through the Re.Host broker. Library in v0.2; the executable rl composition root lands in a later slice.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\launcher-sdk\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
-    <ProjectReference Include="..\Re.Contracts.Games\Re.Contracts.Games.csproj" />
+    <ProjectReference Include="..\..\..\launcher-sdk\src\Re.Contracts.Games\Re.Contracts.Games.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Spectre.Console" />

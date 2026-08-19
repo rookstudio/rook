@@ -8,6 +8,5 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" />
-    <ProjectReference Include="..\Re.Testing\Re.Testing.csproj" />
   </ItemGroup>
 </Project>

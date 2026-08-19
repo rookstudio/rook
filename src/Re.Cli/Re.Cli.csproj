@@ -4,10 +4,10 @@
     <PackageDescription>Re.Cli — the command-line layer of ReLauncherEx: the CliApp orchestrator, a declarative argv tokenizer, Spectre + JSON result renderers with a typed rich-render hook, the Ui/Skin composable rendering primitives, the game-context resolver and the built-in re.cli plugin. Spectre.Console is a direct collaborator here, not a seam — this single packable project is how the CLI renders and is how built-in command-rich output is authored.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\launcher-sdk\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
-    <ProjectReference Include="..\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
-    <ProjectReference Include="..\Re.Contracts.Games\Re.Contracts.Games.csproj" />
+    <ProjectReference Include="..\..\..\launcher-sdk\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
+    <ProjectReference Include="..\..\..\launcher-sdk\src\Re.Contracts.Games\Re.Contracts.Games.csproj" />
     <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" />
   </ItemGroup>
   <ItemGroup>

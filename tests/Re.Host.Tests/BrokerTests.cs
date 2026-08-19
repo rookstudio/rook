@@ -475,23 +475,25 @@ public class BrokerTests
         var subscriber = new SubscribingPlugin();
         var host = await HostWith((SubscribingPlugin.Id, subscriber, TrustLevel.Trusted));
 
-        await host.Events.PublishAsync(new EvtMsg());
+        await host.SharedEvents.PublishAsync(new EvtMsg());
         subscriber.Calls.Should().Be(1);
 
         await host.DeactivateAsync();
 
-        await host.Events.PublishAsync(new EvtMsg());
+        await host.SharedEvents.PublishAsync(new EvtMsg());
         subscriber.Calls.Should().Be(1); // handler must not fire for a deactivated plugin
     }
 
     // ---- Degenerate-public-API guard: PluginHost.ApplyAsync is reachable via reflection notes ----
     // (Re.Host is not exposed through TestHost BuildByIdentity yet; covered above.)
 
-    private static async Task<TestHost> HostWith(params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)
+    private static async Task<Re.Host.PluginHost> HostWith(params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)
     {
-        var builder = TestHost.CreateBuilder();
+        var h = new Re.Host.PluginHost(
+            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
         foreach (var (id, plugin, trust) in plugins)
-            builder.AddPlugin(id, plugin, trust);
-        return await builder.BuildAsync();
+            h.AddPlugin(id, plugin, trust);
+        await h.BuildAsync();
+        return h;
     }
 }

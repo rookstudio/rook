@@ -1,15 +1,15 @@
 using Re.Abi;
 using Re.Cli;
+using Re.Cli.App.InMemory;
 using Re.Host;
-using Re.Testing;
 
 // Composition root. The platform's real store/events/jobs/secret vault arrive in a later slice;
-// until then the root wires the in-memory implementations from Re.Testing so the CLI runs
-// stand-alone. Third-party plugin loading (manifests, signatures) is also a later slice — the
-// root registers the built-in ReCli plugin only.
+// until then the root wires the app-local in-memory implementations so the CLI runs stand-alone.
+// Third-party plugin loading (manifests, signatures) is also a later slice — the root registers
+// the built-in ReCli plugin only.
 
 var host = new PluginHost(
-    new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+    new AppStore(), new AppEvents(), new AppJobs(), new AppSecrets());
 
 var context = new GameContextResolver();
 host.AddPlugin(ReCliPlugin.PluginId, new ReCliPlugin(host, context), TrustLevel.Trusted);

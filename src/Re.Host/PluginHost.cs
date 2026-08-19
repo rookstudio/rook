@@ -36,7 +36,7 @@ public sealed class PluginHost
     public IEvents SharedEvents => _events;
 
     /// <summary>Creates a broker over externally-provided platform services. Real implementations
-    /// arrive in a later plan; <c>Re.Testing</c> supplies in-memory ones. The store is wrapped in
+    /// arrive in a later plan; the app root supplies in-memory ones. The store is wrapped in
     /// the migration-aware <see cref="ComponentStore"/>.</summary>
     public PluginHost(
         IStore store, IEvents events, IJobs jobs, ISecretVault secrets, ILogger? logger = null)
@@ -51,7 +51,7 @@ public sealed class PluginHost
 
     /// <summary>Registers a plugin under an explicit identity and trust tier. The id is the source
     /// of store keys, secret scope and permissions — provided by the caller (the manifest in
-    /// production, the test in <c>Re.Testing</c>), never derived.</summary>
+    /// production, the app root in development), never derived.</summary>
     public void AddPlugin(PluginId id, IPlugin plugin, TrustLevel trust)
     {
         var version = plugin.GetType().Assembly.GetName().Version?.ToString() ?? "0.0.0";

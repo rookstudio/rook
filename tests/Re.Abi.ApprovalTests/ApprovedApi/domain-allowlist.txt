@@ -1,8 +1,0 @@
-# Legitimate domain-shaped identifiers in the frozen Re.Abi surface. Each token must match a real
-# public type-or-member identifier collected by reflection; a token that matches nothing fails the
-# test (dead entries are forbidden). Matched verbatim — qualified lines read like
-# IActivationContext.Version. Only types and members are matched: constructor parameter names are
-# out of scope and need no allowlisting (design doc §12.1).
-
-IActivationContext.Version   # plugin manifest version (design §4.2)
-ComponentAttribute.Version   # component schema version (design §4.7)

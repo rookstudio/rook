@@ -68,9 +68,11 @@ Notes:
 
 ---
 
-## Slice: v0.3 — declarative command layer (Re.Contracts.Commands + Re.Surface + Re.Surface.Spectre)
+## Slice: v0.3 — declarative command layer (Re.Contracts.Commands + Re.Cli)
 
-Plan: `local://relauncher-command-surface-plan.md` (approved).
+Plan: `local://relauncher-command-surface-plan.md` (approved; structure superseded by the
+collapse fork below — the plan's contracts and host work shipped, its surface layer was merged
+into Re.Cli).
 
 Done:
 - [x] Re.Contracts.Commands: ParamDeclaration/CommandDeclaration/CompletionRequest + ICompletionSource
@@ -78,15 +80,14 @@ Done:
 - [x] Re.Host: registry carries CommandRegistration (declaration + types + CompleterConfig);
       CommandDeclarationBuilder (fail-fast: missing attribute, unsupported type, duplicate wire
       name, duplicate position, non-bool flag); Declarations/CommandDescriptor/DispatchObjectAsync/CompleteAsync
-- [x] Re.Surface: ISurfaceRenderer, IRenderer<TOut>/IRendererRegistry, ICommandLineParser + ParseResult,
-      JsonRenderer (enum-as-string, camelCase), GameContextResolver (moved from Re.Cli.deprecated),
-      CliApp (global flags, aggregate declarations, TIn construction by wire-name), ReSurfacePlugin
-      (builtin game/game select/plugin list as ordinary plugin commands)
-- [x] Re.Surface.Spectre: SpectreRenderer (registry-aware, property-table fallback),
-      SpectreCommandLineParser (declarative tokenizer; verb = id words; ambiguous family word →
-      shortest trailing word)
-- [x] Tests: Contracts approval + serializability; Surface 21 (builder, fail-fast, CliApp e2e,
-      context rules, builtin==plugin, completion, renderer registry); Spectre 17 (parser, renderer)
+- [x] Re.Cli (packable, one project): CommandLineParser (declarative tokenizer; verb = id words;
+      ambiguous family word → shortest trailing word), SpectreRenderer + JsonRenderer (selected by
+      `--json`, `Register{TOut}` hook replacing the typed registry, property-table fallback),
+      Ui/Skin component toolkit, GameContextResolver (moved from Re.Cli.deprecated), CliApp
+      (global flags, aggregate declarations, TIn construction by wire-name), ReCliPlugin
+      (id re.cli; builtin game/game select/plugin list as ordinary plugin commands)
+- [x] Tests: Contracts approval + serializability; Re.Cli.Tests 45 (builder, fail-fast, CliApp e2e,
+      context rules, builtin==plugin, completion, renderer hook, tokenizer, renderer smoke, Ui)
 - [x] Re.Cli.deprecated untouched (dead snapshot, still excluded from slnx)
 
 In progress:
@@ -97,11 +98,22 @@ Notes:
   into the command's `game` wire parameter so flag > persistent holds anywhere in argv.
 - Completion engine (autosuggest fork) not wired — contract + host CompleteAsync ready; sibling
   values currently unbound (null) per dependency key, fed by the future engine.
-- `RendererRegistry` wraps typed renderers in an untyped adapter: `IRenderer<in TOut>` variance
-  forbids a direct cast to `IRenderer<object?>`.
-- Spectre.Console.Cli lacks dynamic command registration → SpectreCommandLineParser is a thin
-  tokenizer over declarations (the planned fallback); ICommandLineParser keeps the
-  System.CommandLine swap open.
+- Spectre.Console.Cli lacks dynamic command registration → CommandLineParser is a thin
+  tokenizer over declarations.
+
+### Resolved design fork (post-slice, committing to the pre-compaction decision)
+
+- **Collapse (commit `513d087`)**: Re.Surface + Re.Surface.Spectre + Re.Ui merged into ONE
+  packable `Re.Cli`; `ISurfaceRenderer`/`ICommandLineParser`/`IRenderer{T}`/`IRendererRegistry`
+  deleted. Replaceability never materialized (Spectre is the only terminal here), the layers
+  added boilerplate, and plugins could not reach the host-side registry anyway (hard-lint: a
+  plugin references only contracts). Re.Cli now holds the tokenizer, Spectre + JSON renderers
+  (identified by `--json`), a concrete `CliApp.RegisterRenderer{TOut}` hook replacing the typed
+  registry, the Ui/Skin component toolkit, GameContextResolver and the built-in ReCliPlugin
+  (id `re.cli`, renamed from ReSurfacePlugin). ReCli is packable but references Re.Host, so
+  third-party plugins still never see it — rich per-type rendering is a CLI-side concern
+  (built-in commands / composition root), authored with Ui primitives. Deprecated `Re.Cli.deprecated`
+  still untouched. Tests merged into one Re.Cli.Tests (45; suite 71 green).
 
 ---
 

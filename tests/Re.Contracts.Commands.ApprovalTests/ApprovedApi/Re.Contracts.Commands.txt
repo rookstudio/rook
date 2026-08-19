@@ -1,0 +1,88 @@
+[assembly: System.Reflection.AssemblyMetadata("RepositoryUrl", "https://github.com/ReLauncherMC/ReLauncherEx")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETCoreApp,Version=v10.0", FrameworkDisplayName=".NET 10.0")]
+namespace Re.Contracts.Commands
+{
+    [System.AttributeUsage(System.AttributeTargets.Property)]
+    public sealed class ArgumentAttribute : System.Attribute
+    {
+        public ArgumentAttribute(string name, int position = 0, bool required = true, string? help = null) { }
+        public string? Help { get; }
+        public string Name { get; }
+        public int Position { get; init; }
+        public bool Required { get; }
+    }
+    public sealed class CommandDeclaration : System.IEquatable<Re.Contracts.Commands.CommandDeclaration>
+    {
+        public CommandDeclaration(Re.Abi.CommandId Id, string? Summary, Re.Abi.Stability Stability, System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.ParamDeclaration> Params) { }
+        public Re.Abi.CommandId Id { get; init; }
+        public System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.ParamDeclaration> Params { get; init; }
+        public Re.Abi.Stability Stability { get; init; }
+        public string? Summary { get; init; }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Property)]
+    public sealed class CompleterAttribute : System.Attribute
+    {
+        public CompleterAttribute(System.Type completerType) { }
+        public System.Type CompleterType { get; }
+        public object? Config { get; set; }
+        public string[]? Dependencies { get; set; }
+    }
+    public sealed class CompletionRequest : System.IEquatable<Re.Contracts.Commands.CompletionRequest>
+    {
+        public CompletionRequest(string Prefix, System.Collections.Generic.IReadOnlyDictionary<string, object?> SiblingValues, object? Config) { }
+        public object? Config { get; init; }
+        public string Prefix { get; init; }
+        public System.Collections.Generic.IReadOnlyDictionary<string, object?> SiblingValues { get; init; }
+    }
+    [System.AttributeUsage(System.AttributeTargets.Property)]
+    public sealed class FlagAttribute : System.Attribute
+    {
+        public FlagAttribute(string name, string? shortName = null, string? help = null) { }
+        public string? Help { get; }
+        public string LongName { get; }
+        public string? ShortName { get; }
+    }
+    public interface ICompletionSource
+    {
+        System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string>> CompleteAsync(Re.Contracts.Commands.CompletionRequest request, System.Threading.CancellationToken ct);
+    }
+    [System.AttributeUsage(System.AttributeTargets.Property)]
+    public sealed class OptionAttribute : System.Attribute
+    {
+        public OptionAttribute(string name, string? shortName = null, bool required = false, string? help = null) { }
+        public string? Help { get; }
+        public string LongName { get; }
+        public bool Required { get; }
+        public string? ShortName { get; }
+    }
+    public sealed class ParamDeclaration : System.IEquatable<Re.Contracts.Commands.ParamDeclaration>
+    {
+        public ParamDeclaration(string Name, Re.Contracts.Commands.ParamKind Kind, Re.Contracts.Commands.WireType WireType, bool Required, int? Position, string? LongName, string? ShortName, string? Help, string? CompleterTypeName, string[]? Dependencies, string? IdTypeName) { }
+        public string? CompleterTypeName { get; init; }
+        public string[]? Dependencies { get; init; }
+        public string? Help { get; init; }
+        public string? IdTypeName { get; init; }
+        public Re.Contracts.Commands.ParamKind Kind { get; init; }
+        public string? LongName { get; init; }
+        public string Name { get; init; }
+        public int? Position { get; init; }
+        public bool Required { get; init; }
+        public string? ShortName { get; init; }
+        public Re.Contracts.Commands.WireType WireType { get; init; }
+    }
+    public enum ParamKind
+    {
+        Argument = 0,
+        Option = 1,
+        Flag = 2,
+    }
+    public enum WireType
+    {
+        String = 0,
+        Int32 = 1,
+        Boolean = 2,
+        Guid = 3,
+        Enum = 4,
+        Id = 5,
+    }
+}

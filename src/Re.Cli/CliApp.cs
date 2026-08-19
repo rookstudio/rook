@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using Re.Abi;
-using Re.Cli.Commands;
 using Re.Host;
-using Spectre.Console;
 using Spectre.Console.Cli;
 
 namespace Re.Cli;
@@ -54,6 +52,7 @@ public sealed class CliApp
         app.Configure(config =>
         {
             config.Settings.ApplicationName = "rl";
+            config.Settings.PropagateExceptions = true;
             config.AddCommand<HelloCli>("hello");
             config.AddBranch("game", branch =>
             {
@@ -109,8 +108,8 @@ public sealed class CliApp
         public string? Game { get; } = Game;
     }
 
-    /// <summary>Base settings for every CLI command; declares the global <c>--json</c> flag so it
-    /// parses on any command.</summary>
+    /// <summary>Base settings for every CLI command; declares the <c>--json</c> flag so it parses
+    /// on any command.</summary>
     internal class CliSettings : CommandSettings
     {
         /// <summary>Emit JSON instead of human-readable output.</summary>
@@ -119,7 +118,7 @@ public sealed class CliApp
         public bool Json { get; set; }
     }
 
-    // ---- Global flags -----------------------------------------------------------
+    // ---- Global flag extraction --------------------------------------------------
 
     private sealed record ExtractedArgs(string[] Positional, (bool Json, string? Game) Flags);
 
@@ -153,94 +152,6 @@ public sealed class CliApp
             }
 
             return new ExtractedArgs(rest.ToArray(), (json, game));
-        }
-    }
-
-    // ---- Spectre command adapters: settings -> TIn -> dispatch -> render TOut -------
-
-    private sealed class HelloSettings : CliSettings
-    {
-        [CommandArgument(0, "<NAME>")]
-        public string Name { get; set; } = "";
-    }
-
-    private sealed class HelloCli(CliCommandContext context, CliGlobals globals) : Command<HelloSettings>
-    {
-        protected override int Execute(CommandContext commandContext, HelloSettings settings, CancellationToken ct)
-        {
-            var output = context.Host.DispatchAsync<HelloInput, HelloOutput>(
-                CliPluginId, new CommandId("re.cli/hello"), new HelloInput(settings.Name), CancellationToken.None).GetAwaiter().GetResult();
-            if (globals.Json)
-                Console.WriteLine(JsonOutput.Serialize(output));
-            else
-                AnsiConsole.MarkupLine(output.Message);
-            return 0;
-        }
-    }
-
-    private sealed class GameShowSettings : CliSettings
-    {
-    }
-
-    private sealed class GameShowCli(CliCommandContext context, CliGlobals globals) : Command<GameShowSettings>
-    {
-        protected override int Execute(CommandContext commandContext, GameShowSettings settings, CancellationToken ct)
-        {
-            var output = context.Host.DispatchAsync<GameShowInput, GameShowOutput>(
-                CliPluginId, new CommandId("re.cli/game.show"), new GameShowInput(globals.Game), CancellationToken.None).GetAwaiter().GetResult();
-            if (globals.Json)
-                Console.WriteLine(JsonOutput.Serialize(output));
-            else
-                AnsiConsole.MarkupLine(output.Game is null ? "не выбран" : output.Game);
-            return 0;
-        }
-    }
-
-    private sealed class GameSelectSettings : CliSettings
-    {
-        [CommandArgument(0, "<ID>")]
-        public string Id { get; set; } = "";
-    }
-
-    private sealed class GameSelectCli(CliCommandContext context, CliGlobals globals) : Command<GameSelectSettings>
-    {
-        protected override int Execute(CommandContext commandContext, GameSelectSettings settings, CancellationToken ct)
-        {
-            var output = context.Host.DispatchAsync<GameSelectInput, GameSelectOutput>(
-                CliPluginId, new CommandId("re.cli/game.select"),
-                new GameSelectInput(settings.Id), CancellationToken.None).GetAwaiter().GetResult();
-            if (globals.Json)
-                Console.WriteLine(JsonOutput.Serialize(output));
-            else
-                AnsiConsole.MarkupLine($"Контекст: {output.Game}");
-            return 0;
-        }
-    }
-
-    private sealed class PluginListSettings : CliSettings
-    {
-    }
-
-    private sealed class PluginListCli(CliCommandContext context, CliGlobals globals) : Command<PluginListSettings>
-    {
-        protected override int Execute(CommandContext commandContext, PluginListSettings settings, CancellationToken ct)
-        {
-            var output = context.Host.DispatchAsync<PluginListInput, PluginListOutput>(
-                CliPluginId, new CommandId("re.cli/plugin.list"), new PluginListInput(), CancellationToken.None).GetAwaiter().GetResult();
-            if (globals.Json)
-            {
-                Console.WriteLine(JsonOutput.Serialize(output));
-                return 0;
-            }
-
-            var table = new Table();
-            table.AddColumn("Id");
-            table.AddColumn("State");
-            table.AddColumn("Trust");
-            foreach (var row in output.Plugins)
-                table.AddRow(row.Id, row.State, row.Trust);
-            AnsiConsole.Write(table);
-            return 0;
         }
     }
 }

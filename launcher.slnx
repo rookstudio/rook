@@ -3,7 +3,7 @@
     <Project Path="src/Re.Host/Re.Host.csproj" />
     <Project Path="src/Re.Cli.UiKit/Re.Cli.UiKit.csproj" />
     <Project Path="src/Re.Cli/Re.Cli.csproj" />
-    <Project Path="src/Re.Sample.Mods/Re.Sample.Mods.csproj" />
+    <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
   </Folder>
   <Folder Name="/Tests/">

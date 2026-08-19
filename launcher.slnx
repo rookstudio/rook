@@ -4,11 +4,9 @@
     <Project Path="src/Re.Host/Re.Host.csproj" />
     <Project Path="src/Re.Testing/Re.Testing.csproj" />
     <Project Path="src/Re.Contracts.Games/Re.Contracts.Games.csproj" />
-    <Project Path="src/Re.Cli/Re.Cli.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="tests/Re.Abi.ApprovalTests/Re.Abi.ApprovalTests.csproj" />
     <Project Path="tests/Re.Host.Tests/Re.Host.Tests.csproj" />
-    <Project Path="tests/Re.Cli.Tests/Re.Cli.Tests.csproj" />
   </Folder>
 </Solution>

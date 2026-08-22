@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Re.Abi;
 using Re.Cli;
 using Re.Cli.Commands;
@@ -5,6 +6,8 @@ using Re.Contracts.Commands;
 using Re.Contracts.Games;
 using Re.Host;
 using Re.Testing;
+using Respect.CommandLine;
+using ContractsCompletionRequest = Re.Contracts.Commands.CompletionRequest;
 using Spectre.Console;
 
 namespace Re.Cli.Tests;
@@ -68,7 +71,7 @@ public static class SurfaceFixture
     {
         public static (IReadOnlyDictionary<string, object?> SiblingValues, object? Config)? Captured;
 
-        public Task<IReadOnlyList<string>> CompleteAsync(CompletionRequest request, CancellationToken ct)
+        public Task<IReadOnlyList<string>> CompleteAsync(ContractsCompletionRequest request, CancellationToken ct)
         {
             Captured = (request.SiblingValues, request.Config);
             return Task.FromResult<IReadOnlyList<string>>(new[] { "stonecutter" });
@@ -121,7 +124,7 @@ public static class SurfaceFixture
     }
 
     /// <summary>Builds the standard CLI fixture: the built-in ReCli plugin plus optional game/test
-    /// plugins, a live host and a CliApp over a temp config dir.</summary>
+    /// plugins, a live host and a Respect CommandLineApplication.</summary>
     public static async Task<CliHarness> BuildCliAsync(
         string configDir, params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] extraPlugins)
     {
@@ -131,13 +134,58 @@ public static class SurfaceFixture
         foreach (var (id, plugin, trust) in extraPlugins)
             host.AddPlugin(id, plugin, trust);
 
-        var app = new CliApp(host);
         await host.BuildAsync();
+
+        // Build Respect.CommandLine registry + application from plugin declarations.
+        var registry = new CommandRegistry();
+        var handlers = new CommandHandlerRegistry();
+        var completionProviders = new List<ICompletionProvider>();
+
+        foreach (var plugin in host.InstalledPlugins)
+        {
+            var pluginId = new PluginId(plugin.Id.Value);
+            registry.RegisterSource(new RespectAdapter.PluginCommandProvider(host, pluginId));
+
+            foreach (var commandId in host.CommandIds(pluginId))
+            {
+                var descriptor = host.CommandDescriptor(pluginId, commandId);
+                var handler = new RespectAdapter.PluginHandler(
+                    host, pluginId, commandId, descriptor.Declaration, descriptor.TIn);
+                handlers.Add(RespectAdapter.ToRespectId(commandId), handler);
+            }
+
+            // Collect completion providers from completer attributes.
+            foreach (var decl in host.Declarations(pluginId))
+            {
+                foreach (var param in decl.Params)
+                {
+                    if (string.IsNullOrEmpty(param.CompleterTypeName))
+                        continue;
+
+                    var completerType = Type.GetType(param.CompleterTypeName, throwOnError: false);
+                    if (completerType is null) continue;
+
+                    var key = completerType.Name;
+                    if (completionProviders.Any(p => p.Name == key))
+                        continue;
+
+                    completionProviders.Add(new RespectAdapter.CompletionProviderAdapter(
+                        host, completerType, pluginId, key));
+                }
+            }
+        }
+
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "rl-test",
+            Handlers = handlers,
+        });
+
         return new CliHarness(app, host, context);
     }
 
     /// <summary>Captures stdout/stderr (and Spectre's console) while running the app.</summary>
-    public static async Task<Captured> CaptureAsync(Func<Task<int>> run)
+    public static async Task<Captured> CaptureAsync(Func<ValueTask<int>> run)
     {
         var stdout = Console.Out;
         var stderr = Console.Error;
@@ -163,7 +211,7 @@ public static class SurfaceFixture
         }
     }
 
-    public sealed record CliHarness(CliApp App, PluginHost Host, GameContextResolver Context);
+    public sealed record CliHarness(CommandLineApplication App, PluginHost Host, GameContextResolver Context);
 
     public sealed record Captured(string Written, int Exit, string Error);
 

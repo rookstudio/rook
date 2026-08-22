@@ -155,6 +155,19 @@ public sealed class PluginHost
         PluginId source, CommandId id, string paramName, string prefix, CancellationToken ct = default)
         => _dispatcher.CompleteAsync(source, id, paramName, prefix, ct);
 
+    /// <summary>Completes a command parameter with what a caller has already read off the command
+    /// line, keyed by wire name. The source sees only the keys its parameter declared as
+    /// dependencies, so the caller can hand over the whole line without knowing what any one
+    /// completer wants. Unknown command, missing completer or unresolvable provider yields an
+    /// empty list.</summary>
+    /// <remarks>The token is not optional here on purpose: with a default it would make the
+    /// four-argument call ambiguous against the overload above, and the error would land on the
+    /// caller rather than here.</remarks>
+    public Task<IReadOnlyList<string>> CompleteAsync(
+        PluginId source, CommandId id, string paramName, string prefix,
+        IReadOnlyDictionary<string, object?>? typed, CancellationToken ct)
+        => _dispatcher.CompleteAsync(source, id, paramName, prefix, typed, ct);
+
     /// <summary>Dispatches a plugin-registered command. <paramref name="source"/> is the plugin
     /// whose command registry is consulted; the command activates through that plugin's private
     /// container and runs with an execution context bound to it. The broker does not swallow

@@ -1,4 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Text.Json;
@@ -39,10 +38,10 @@ internal static class RespectAdapter
             switch (p.Kind)
             {
                 case ParamKind.Argument:
-                    arguments.Add(ToArgument(p));
+                    arguments.Add(ToArgument(pluginId, decl.Id, p));
                     break;
                 case ParamKind.Option:
-                    options.Add(ToOption(p));
+                    options.Add(ToOption(pluginId, decl.Id, p));
                     break;
                 case ParamKind.Flag:
                     options.Add(ToFlag(p));
@@ -133,12 +132,15 @@ internal static class RespectAdapter
     /// so a descriptor and its handler are always filed under the same key.</summary>
     public static RespectCommandId ToRespectId(AbiCommandId id) => Route(id).Id;
 
-    /// <summary>The completion provider key for one parameter. One provider per (command,
-    /// parameter) pair: the same string is written into the descriptor's hint and used to register
-    /// the provider, because a key that only one side knows completes to nothing and says
-    /// nothing.</summary>
-    public static string ProviderName(AbiCommandId id, string paramName)
-        => $"{ToRespectId(id).Value}:{paramName}";
+    /// <summary>The completion provider key for one parameter. One provider per (plugin, command,
+    /// parameter): the same string is written into the descriptor's hint and used to register the
+    /// provider, because a key only one side knows completes to nothing and says nothing. The
+    /// plugin is part of it because provider names are one flat namespace, while command ids are
+    /// per plugin — two plugins declaring one id is a conflict the catalog diagnoses and drops one
+    /// side of, whereas a shared key would either abort startup or quietly answer the surviving
+    /// command with the dropped plugin's completer.</summary>
+    public static string ProviderName(PluginId pluginId, AbiCommandId id, string paramName)
+        => $"{pluginId.Value}:{ToRespectId(id).Value}:{paramName}";
 
     private static string Compose(string prefix, IEnumerable<string> segments)
     {
@@ -146,16 +148,18 @@ internal static class RespectAdapter
         return prefix.Length == 0 ? tail : $"{prefix}.{tail}";
     }
 
-    private static ArgumentDescriptor ToArgument(ParamDeclaration p) => new()
+    private static ArgumentDescriptor ToArgument(
+        PluginId pluginId, AbiCommandId commandId, ParamDeclaration p) => new()
     {
         Name = p.Name,
         ValueType = MapWireType(p),
         Arity = p.Required ? Arity.ExactlyOne : Arity.ZeroOrOne,
         Summary = p.Help,
-        Completion = MapCompletionHint(p),
+        Completion = MapCompletionHint(pluginId, commandId, p),
     };
 
-    private static OptionDescriptor ToOption(ParamDeclaration p) => new()
+    private static OptionDescriptor ToOption(
+        PluginId pluginId, AbiCommandId commandId, ParamDeclaration p) => new()
     {
         Name = p.Name,
         Short = ShortName(p),
@@ -166,7 +170,7 @@ internal static class RespectAdapter
         Arity = Arity.ExactlyOne,
         Required = p.Required,
         Summary = p.Help,
-        Completion = MapCompletionHint(p),
+        Completion = MapCompletionHint(pluginId, commandId, p),
     };
 
     private static OptionDescriptor ToFlag(ParamDeclaration p) => new()
@@ -199,17 +203,19 @@ internal static class RespectAdapter
         _ => ValueTypeRef.String,
     };
 
-    private static CompletionHint? MapCompletionHint(ParamDeclaration p)
-    {
-        if (string.IsNullOrEmpty(p.CompleterTypeName))
-            return null;
-
-        var key = p.CompleterTypeName.Contains(',')
-            ? p.CompleterTypeName[..p.CompleterTypeName.IndexOf(',')].Split('.').Last()
-            : p.CompleterTypeName;
-
-        return new CompletionHint { Kind = CompletionKind.Custom, Provider = key };
-    }
+    /// <summary>The hint naming the provider registered for this parameter, or none when the
+    /// parameter declares no completer. The completer's type name is deliberately not part of the
+    /// key: the type is the host's business to resolve and activate, and a key derived from it was
+    /// how the two sides last drifted apart.</summary>
+    private static CompletionHint? MapCompletionHint(
+        PluginId pluginId, AbiCommandId commandId, ParamDeclaration p)
+        => string.IsNullOrEmpty(p.CompleterTypeName)
+            ? null
+            : new CompletionHint
+            {
+                Kind = CompletionKind.Custom,
+                Provider = ProviderName(pluginId, commandId, p.Name),
+            };
 
     // ──────────────────── ICommand<TIn,TOut> → ICommandHandler ────────────────────
 
@@ -402,19 +408,27 @@ internal static class RespectAdapter
 
     // ──────────────────── ICompletionSource → ICompletionProvider ─────────────────
 
+    /// <summary>Serves one parameter's completions by asking the host for them.</summary>
+    /// <remarks>The source itself is never touched here. Activating it would mean reaching into the
+    /// plugin's container from the surface, and the per-command <c>[Completer(Config = …)]</c> —
+    /// which only the registration knows — would have nowhere to come from. So this carries the
+    /// coordinates of a parameter and nothing else, and the host stays the one place a plugin's
+    /// code is resolved and run.</remarks>
     internal sealed class CompletionProviderAdapter : ICompletionProvider
     {
         private readonly PluginHost _host;
-        private readonly Type _sourceType;
         private readonly PluginId _pluginId;
+        private readonly AbiCommandId _commandId;
+        private readonly string _paramName;
 
         public CompletionProviderAdapter(
-            PluginHost host, Type sourceType, PluginId pluginId, string name)
+            PluginHost host, PluginId pluginId, AbiCommandId commandId, string paramName)
         {
             _host = host;
-            _sourceType = sourceType;
             _pluginId = pluginId;
-            Name = name;
+            _commandId = commandId;
+            _paramName = paramName;
+            Name = ProviderName(pluginId, commandId, paramName);
         }
 
         public string Name { get; }
@@ -422,17 +436,32 @@ internal static class RespectAdapter
         public async ValueTask<ImmutableArray<CompletionItem>> GetItemsAsync(
             CompletionContext context, CancellationToken cancellationToken)
         {
-            var source = (ICompletionSource)ActivatorUtilities.CreateInstance(
-                _host.Services(_pluginId), _sourceType);
+            var results = await _host.CompleteAsync(
+                _pluginId, _commandId, _paramName, context.Word, Typed(context), cancellationToken);
+            return [.. results.Select(r => CompletionItem.For(r))];
+        }
 
-            var siblingValues = new Dictionary<string, object?>();
-            foreach (var v in context.Values)
-                siblingValues[v.Name] = v.Value;
+        /// <summary>What the parser read off the line, as text, keyed by wire name — the host keeps
+        /// whichever keys the parameter declared as dependencies and drops the rest.</summary>
+        /// <remarks>Text, not a converted value: the line is half-typed, so a conversion could fail
+        /// and completion has no channel to report a failure through. A repeated option arrives as
+        /// its last value, the occurrence that would bind. A flag carries no text at all — presence
+        /// is the whole of what it says — so it arrives as the text a boolean option would have been
+        /// given, <c>--no-</c> forms included. Options and operands share one dictionary because the
+        /// request keys by wire name alone, so a command declaring both under one name has one of
+        /// them hidden here; that is the shape of the request, not a choice made here.</remarks>
+        private static Dictionary<string, object?> Typed(CompletionContext context)
+        {
+            var values = new Dictionary<string, object?>(context.Values.Length, StringComparer.Ordinal);
 
-            var request = new Re.Contracts.Commands.CompletionRequest(context.Word, siblingValues, null);
+            foreach (var value in context.Values)
+            {
+                values[value.Name] = value.Values.IsEmpty && value.IsOption
+                    ? value.Negated ? "false" : "true"
+                    : value.Value;
+            }
 
-            var results = await source.CompleteAsync(request, cancellationToken);
-            return results.Select(r => CompletionItem.For(r)).ToImmutableArray();
+            return values;
         }
     }
 

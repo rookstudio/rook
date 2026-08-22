@@ -92,8 +92,8 @@ public sealed record EnableModOutput(string ModId, string Category, bool Enabled
 /// it receives the same catalog the command uses.</summary>
 public sealed class ModsCompleter : ICompletionSource
 {
-    /// <summary>Last sibling keys received, for tests proving the dependency wiring reaches the
-    /// provider (values arrive unbound until the autosuggest engine lands).</summary>
+    /// <summary>Last sibling values received, for tests proving the dependency wiring reaches the
+    /// provider. A key whose value is null was declared as a dependency but not typed.</summary>
     public static IReadOnlyDictionary<string, object?> LastSiblings { get; private set; } =
         new Dictionary<string, object?>();
 

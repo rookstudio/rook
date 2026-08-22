@@ -118,8 +118,13 @@ public static class ReCliApplication
         }
     }
 
-    /// <summary>Adds one provider per completer type named by the plugin's declarations, under
-    /// the same key the adapter writes into the descriptor's completion hint.</summary>
+    /// <summary>Adds one provider per parameter that declares a completer, under the same key the
+    /// adapter writes into that parameter's completion hint.</summary>
+    /// <remarks>One per parameter rather than one per completer type, because the per-command
+    /// <c>[Completer(Config = …)]</c> makes two parameters naming one type two different providers.
+    /// The type itself is not resolved here: whether it loads, and what it is activated with, is
+    /// the host's answer to give, and a provider that skipped registration because a type failed to
+    /// load would leave the hint naming nothing at all.</remarks>
     private static void AddCompletionProviders(
         PluginHost host, PluginId pluginId, List<ICompletionProvider> providers)
     {
@@ -130,16 +135,8 @@ public static class ReCliApplication
                 if (string.IsNullOrEmpty(param.CompleterTypeName))
                     continue;
 
-                var completerType = Type.GetType(param.CompleterTypeName, throwOnError: false);
-                if (completerType is null)
-                    continue;
-
-                var name = completerType.Name;
-                if (providers.Any(p => p.Name == name))
-                    continue;
-
                 providers.Add(new RespectAdapter.CompletionProviderAdapter(
-                    host, completerType, pluginId, name));
+                    host, pluginId, declaration.Id, param.Name));
             }
         }
     }

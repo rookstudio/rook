@@ -11,7 +11,8 @@ namespace Re.Host;
 /// registration, activates it through the source plugin's container, and runs it with an execution
 /// context derived from that plugin. Re.Host's dispatch goes through this dispatcher; the surface
 /// layer reaches it via <see cref="PluginHost.DispatchObjectAsync"/> and
-/// <see cref="PluginHost.CompleteAsync"/>.</summary>
+/// <see cref="PluginHost.CompleteAsync(PluginId, CommandId, string, string,
+/// IReadOnlyDictionary{string, object}, CancellationToken)"/>.</summary>
 internal sealed class CommandDispatcher
 {
     private readonly PluginHost _host;
@@ -77,14 +78,24 @@ internal sealed class CommandDispatcher
         return task.GetType().GetProperty(nameof(Task<object>.Result))?.GetValue(task);
     }
 
-    /// <summary>Completes a parameter value against its <see cref="ICompletionSource"/> (when one
-    /// is declared). Sibling values are filled from a default <c>TIn</c> by the completer's
-    /// declared dependencies — the autosuggest engine that feeds real, already-typed values lands
-    /// in a later slice, so the host currently reconstructs defaults and passes the completer's
-    /// per-command config. Unknown command or parameter, or a type that resolves no source, yields
-    /// an empty list rather than failing the completion request.</summary>
-    public async Task<IReadOnlyList<string>> CompleteAsync(
+    /// <summary>Completes a parameter value with nothing read off the command line — the shape a
+    /// caller that has no line to read uses. Same as passing <see langword="null"/> for the typed
+    /// values.</summary>
+    public Task<IReadOnlyList<string>> CompleteAsync(
         PluginId source, CommandId id, string paramName, string prefix, CancellationToken ct)
+        => CompleteAsync(source, id, paramName, prefix, null, ct);
+
+    /// <summary>Completes a parameter value against its <see cref="ICompletionSource"/> (when one
+    /// is declared). <paramref name="typed"/> is what the caller read off the command line, keyed
+    /// by wire name; the source is handed only the entries its parameter declared as dependencies,
+    /// so it cannot come to rely on a sibling it never asked for and the caller does not have to
+    /// know which those are. An unknown command, a parameter that declares no completer, or a
+    /// completer type that no longer resolves yields an empty list — a keypress is no place to
+    /// raise an error. A parameter name the command does not declare does throw: that is the
+    /// caller asking about something which was never there.</summary>
+    public async Task<IReadOnlyList<string>> CompleteAsync(
+        PluginId source, CommandId id, string paramName, string prefix,
+        IReadOnlyDictionary<string, object?>? typed, CancellationToken ct)
     {
         var plugin = _host.Plugin(source);
         if (!plugin.Builder.Commands.TryGetValue(id, out var registration))
@@ -106,16 +117,20 @@ internal sealed class CommandDispatcher
             return Array.Empty<string>();
 
         var request = new CompletionRequest(
-            prefix, BuildSiblingValues(registration.Declaration, parameter), registration.CompleterConfig);
+            prefix,
+            BuildSiblingValues(registration.Declaration, parameter, typed),
+            registration.CompleterConfig);
         return await source2.CompleteAsync(request, ct);
     }
 
-    /// <summary>Fills sibling values by wire name from the completer's declared dependencies.
-    /// The autosuggest engine that feeds already-typed values into the request arrives in a later
-    /// slice, so the values themselves are unbound (null) — the dependency wiring still reaches
-    /// the provider, keyed by wire name.</summary>
+    /// <summary>Fills sibling values by wire name from the completer's declared dependencies,
+    /// taking each one from <paramref name="typed"/>. A dependency nothing was typed for stays
+    /// present and null: a source reads "declared, not given" off the null, where an absent key
+    /// would read as "never a dependency". Anything typed that the parameter did not declare is
+    /// dropped here rather than at the source.</summary>
     private static IReadOnlyDictionary<string, object?> BuildSiblingValues(
-        CommandDeclaration declaration, ParamDeclaration parameter)
+        CommandDeclaration declaration, ParamDeclaration parameter,
+        IReadOnlyDictionary<string, object?>? typed)
     {
         var values = new Dictionary<string, object?>();
         if (parameter.Dependencies is null)
@@ -123,7 +138,7 @@ internal sealed class CommandDispatcher
 
         foreach (var dependency in parameter.Dependencies)
             if (declaration.Params.Any(p => p.Name == dependency))
-                values[dependency] = null;
+                values[dependency] = typed?.GetValueOrDefault(dependency);
 
         return values;
     }

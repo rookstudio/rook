@@ -57,10 +57,9 @@ public class SampleModsPluginTests
             ModsPlugin.Id, new CommandId("sample/mods.enable"), "mod-id", "s", CancellationToken.None);
         prefixed.Should().Contain("sodium").And.NotContain("iris");
 
-        // The sibling dependency key reaches the provider by wire name. The autosuggest engine
-        // that feeds already-typed values lands in a later slice, so the value is unbound (null)
-        // — wiring is proven, value-based category filtering is proven by the completer's own unit
-        // logic when the engine arrives.
+        // The sibling dependency key reaches the provider by wire name. This call reads no command
+        // line, so the value is null — the key is what is being proven here. That a typed
+        // --category actually filters is proven through the application, where a line exists.
         await harness.Host.CompleteAsync(
             ModsPlugin.Id, new CommandId("sample/mods.enable"), "mod-id", string.Empty, CancellationToken.None);
         ModsCompleter.LastSiblings.Keys.Should().Contain("category");

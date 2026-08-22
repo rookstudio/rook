@@ -22,7 +22,7 @@ public class SampleModsPluginTests
     public async Task EnableMod_Dispatches_AndRendersViaUiKit()
     {
         var harness = await BuildAsync();
-        var captured = await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["mods", "enable", "sodium"]));
+        var captured = await harness.RunAsync(["mods", "enable", "sodium"]);
 
         captured.Exit.Should().Be(0);
         captured.Written.Should().Contain("sodium").And.Contain("enabled").And.Contain("Mod");
@@ -32,10 +32,13 @@ public class SampleModsPluginTests
     public async Task EnableMod_UnknownMod_FailsWithMessage()
     {
         var harness = await BuildAsync();
-        var captured = await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["mods", "enable", "nope"]));
+        var captured = await harness.RunAsync(["mods", "enable", "nope"]);
 
         captured.Exit.Should().Be(1);
-        captured.Written.Should().Contain("not in the sample catalog");
+
+        // On standard error, because a failing command produces no result: the renderer never ran,
+        // and what a person needs to read is a diagnostic rather than an output.
+        captured.Error.Should().Contain("not in the sample catalog");
     }
 
     [Fact]

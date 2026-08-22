@@ -21,8 +21,7 @@ public class BindingTests
     {
         var harness = await Fixture();
 
-        var captured = await SurfaceFixture.CaptureAsync(
-            () => harness.App.RunAsync(["bind", "widget", "-l", "high"]));
+        var captured = await harness.RunAsync(["bind", "widget", "-l", "high"]);
 
         captured.Exit.Should().Be(0);
         SurfaceFixture.BindCommand.Last!.TargetIdentifier.Should().Be("widget");
@@ -33,10 +32,10 @@ public class BindingTests
     {
         var harness = await Fixture();
 
-        await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["bind", "a", "--level", "high"]));
+        await harness.RunAsync(["bind", "a", "--level", "high"]);
         SurfaceFixture.BindCommand.Last!.Level.Should().Be("high");
 
-        await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["bind", "a", "-l", "low"]));
+        await harness.RunAsync(["bind", "a", "-l", "low"]);
         SurfaceFixture.BindCommand.Last!.Level.Should().Be("low");
     }
 
@@ -45,7 +44,7 @@ public class BindingTests
     {
         var harness = await Fixture();
 
-        var captured = await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["bind", "widget"]));
+        var captured = await harness.RunAsync(["bind", "widget"]);
 
         captured.Exit.Should().Be(2);
         captured.Error.Should().Contain("level");
@@ -53,12 +52,25 @@ public class BindingTests
     }
 
     [Fact]
+    public async Task RequiredOption_WithoutItsValue_IsAUsageError()
+    {
+        var harness = await Fixture();
+
+        // The option is there and its value is not. Binding the next token would silently eat the
+        // argument, and binding nothing would hand the command an empty level it never checked.
+        var captured = await harness.RunAsync(["bind", "widget", "--level"]);
+
+        captured.Exit.Should().Be(2);
+        captured.Error.Should().Contain("level");
+        SurfaceFixture.BindCommand.Last.Should().BeNull();
+    }
+
+    [Fact]
     public async Task EnumValue_BindsCaseInsensitively()
     {
         var harness = await Fixture();
 
-        var captured = await SurfaceFixture.CaptureAsync(
-            () => harness.App.RunAsync(["bind", "a", "-l", "x", "--mode", "careful"]));
+        var captured = await harness.RunAsync(["bind", "a", "-l", "x", "--mode", "careful"]);
 
         captured.Exit.Should().Be(0);
         SurfaceFixture.BindCommand.Last!.Mode.Should().Be(SurfaceFixture.BindMode.Careful);
@@ -69,8 +81,7 @@ public class BindingTests
     {
         var harness = await Fixture();
 
-        var captured = await SurfaceFixture.CaptureAsync(
-            () => harness.App.RunAsync(["bind", "a", "-l", "x", "--mode", "sideways"]));
+        var captured = await harness.RunAsync(["bind", "a", "-l", "x", "--mode", "sideways"]);
 
         captured.Exit.Should().Be(2);
         captured.Error.Should().Contain("Careful");
@@ -81,8 +92,7 @@ public class BindingTests
     {
         var harness = await Fixture();
 
-        var captured = await SurfaceFixture.CaptureAsync(
-            () => harness.App.RunAsync(["bind", "a", "-l", "x"]));
+        var captured = await harness.RunAsync(["bind", "a", "-l", "x"]);
 
         captured.Exit.Should().Be(0);
         SurfaceFixture.BindCommand.Last!.Mode.Should().Be(SurfaceFixture.BindMode.Fast);
@@ -94,15 +104,13 @@ public class BindingTests
     {
         var harness = await Fixture();
 
-        var set = await SurfaceFixture.CaptureAsync(
-            () => harness.App.RunAsync(["bind", "a", "-l", "x", "--dry-run"]));
+        var set = await harness.RunAsync(["bind", "a", "-l", "x", "--dry-run"]);
         set.Exit.Should().Be(0);
         SurfaceFixture.BindCommand.Last!.DryRun.Should().BeTrue();
 
         // Nothing declared --no-dry-run, so it must not exist: an invented negation is a CLI
         // contract nobody wrote and could never be withdrawn.
-        var negated = await SurfaceFixture.CaptureAsync(
-            () => harness.App.RunAsync(["bind", "a", "-l", "x", "--no-dry-run"]));
+        var negated = await harness.RunAsync(["bind", "a", "-l", "x", "--no-dry-run"]);
         negated.Exit.Should().Be(2);
     }
 }

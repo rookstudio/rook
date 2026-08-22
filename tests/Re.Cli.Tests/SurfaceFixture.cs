@@ -185,39 +185,62 @@ public static class SurfaceFixture
 
         await host.BuildAsync();
 
-        var app = ReCliApplication.Create(host, new ApplicationOptions { Name = "rl-test" });
-
-        return new CliHarness(app, host, context);
-    }
-
-    /// <summary>Captures stdout/stderr (and Spectre's console) while running the app.</summary>
-    public static async Task<Captured> CaptureAsync(Func<ValueTask<int>> run)
-    {
-        var stdout = Console.Out;
-        var stderr = Console.Error;
-        var outWriter = new StringWriter();
-        var errWriter = new StringWriter();
-        var prevAnsi = AnsiConsole.Console;
-        Console.SetOut(outWriter);
-        Console.SetError(errWriter);
-        AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var app = ReCliApplication.Create(host, new ApplicationOptions
         {
-            Out = new AnsiConsoleOutput(outWriter),
+            Name = "rl-test",
+            StandardOutput = output,
+            StandardError = error,
+
+            // Stated rather than detected: detection asks the real standard output, which under a
+            // test runner is a redirected handle of no particular width and on a developer's
+            // machine is whatever their terminal happens to be. Plain is the 80-column pipe every
+            // assertion here is written against, on every machine.
+            Terminal = TerminalCapabilities.Plain,
         });
-        try
-        {
-            var exit = await run();
-            return new Captured(outWriter.ToString(), exit, errWriter.ToString());
-        }
-        finally
-        {
-            Console.SetOut(stdout);
-            Console.SetError(stderr);
-            AnsiConsole.Console = prevAnsi;
-        }
+
+        return new CliHarness(app, host, context, output, error);
     }
 
-    public sealed record CliHarness(CommandLineApplication App, PluginHost Host, GameContextResolver Context);
+    /// <summary>A built application over a live host, together with the two writers it prints
+    /// through.</summary>
+    public sealed record CliHarness(
+        CommandLineApplication App,
+        PluginHost Host,
+        GameContextResolver Context,
+        StringWriter Output,
+        StringWriter Error)
+    {
+        /// <summary>Runs the application once and returns what each lane received.</summary>
+        /// <remarks>The writers belong to the application, handed over when it was built: the
+        /// framework's output takes its two streams once, at construction, so redirecting
+        /// <see cref="Console"/> around the run would catch only whatever the run wrote through a
+        /// stream it looked up later — which is to say, by coincidence. Spectre is still swapped
+        /// globally, because a UiKit renderer callback is given no console to write to, and into
+        /// the same buffer as standard output, which is where a terminal would have put both.
+        /// Buffers are cleared per run so one harness can serve several.</remarks>
+        public async Task<Captured> RunAsync(params string[] args)
+        {
+            Output.GetStringBuilder().Clear();
+            Error.GetStringBuilder().Clear();
+
+            var previous = AnsiConsole.Console;
+            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+            {
+                Out = new AnsiConsoleOutput(Output),
+            });
+            try
+            {
+                var exit = await App.RunAsync(args);
+                return new Captured(Output.ToString(), exit, Error.ToString());
+            }
+            finally
+            {
+                AnsiConsole.Console = previous;
+            }
+        }
+    }
 
     public sealed record Captured(string Written, int Exit, string Error);
 

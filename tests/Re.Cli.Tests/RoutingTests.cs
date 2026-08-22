@@ -14,8 +14,7 @@ public class RoutingTests
     {
         var harness = await Fixture();
 
-        var captured = await SurfaceFixture.CaptureAsync(
-            () => harness.App.RunAsync(["mod", "enable", "stonecutter"]));
+        var captured = await harness.RunAsync(["mod", "enable", "stonecutter"]);
 
         captured.Exit.Should().Be(0);
         captured.Written.Should().Contain("stonecutter");
@@ -26,8 +25,7 @@ public class RoutingTests
     {
         var harness = await Fixture();
 
-        var captured = await SurfaceFixture.CaptureAsync(
-            () => harness.App.RunAsync(["tool", "cache", "clear"]));
+        var captured = await harness.RunAsync(["tool", "cache", "clear"]);
 
         captured.Exit.Should().Be(0);
         captured.Written.Should().Contain("cleared");
@@ -38,7 +36,7 @@ public class RoutingTests
     {
         var harness = await Fixture();
 
-        var captured = await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["mod"]));
+        var captured = await harness.RunAsync(["mod"]);
 
         captured.Exit.Should().Be(2);
         captured.Error.Should().Contain("requires a subcommand");
@@ -77,7 +75,7 @@ public class RoutingTests
     {
         var harness = await Fixture();
 
-        var captured = await SurfaceFixture.CaptureAsync(() => harness.App.RunAsync(["--help"]));
+        var captured = await harness.RunAsync(["--help"]);
 
         captured.Exit.Should().Be(0);
         Mentions(captured.Written, "mod").Should().Be(1);

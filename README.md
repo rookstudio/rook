@@ -1,32 +1,67 @@
 # ReLauncherEx — launcher
 
-Multi-game platform launcher foundation (v0 atomic slice): the full `Re.Abi` surface
-(39 types), a minimal extension-point broker (`Re.Host`), and a plugin-testing stub host
-(`Re.Testing`). The core knows no game domain.
-
-The ABI is **not frozen yet**: per design §12.11 (freeze-late), freezing requires the green
-v0.3/v0.4 gates (a structurally different second game + external conformance against published
-nupkgs). Until then the surface can still change — and it should, while it is cheap.
+The **app** half of the platform: the extension-point broker, the command-line surface, and the
+`rl` executable. What a user downloads. The **SDK** half — `Re.Abi`, the contract packages and the
+conformance host — lives in the sibling repository `../launcher-core/`, which a plugin author
+references and which never references anything here.
 
 | Project | Kind | Purpose |
 |---|---|---|
-| `Re.Abi` | packable | Mechanism API — ids, lifecycle, extension points, imports, hooks, commands, store, jobs, events, trust, secrets. ≤45 public types. Not frozen until v0.3/v0.4 gates (§12.11, §12.6 two-implementations rule). |
-| `Re.Host` | internal | Extension-point broker: plugin registration, resolve with policy+trust, idempotent `BuildAsync`/`ApplyAsync` reconciliation, component migrations, diagnostics, command dispatcher. Never referenced by plugins. |
-| `Re.Contracts.Games` | packable | Game-domain contract: `GameDefinition` + `re.games/definitions` point. Game-agnostic platform contracts stay out of the ABI. |
-| `Re.Cli` | packable | Command-line surface: `CliApp` (Spectre.Console parsing/rendering), `--json` output, first commands (`rl game`, `rl game select`, `rl plugin list`, `rl hello`) dispatched through the host. Library in v0.2; executable `rl` is a later slice. |
-| `Re.Testing` | packable | In-memory store/jobs/events/vault + `TestHost` for conformance tests. |
-| `Re.Abi.ApprovalTests` | tests | Locks the ABI: API approval file, type budget, domain-word grep (with negative-probe tests proving each lock can turn red). |
-| `Re.Host.Tests` | tests | Behavioral broker tests, component-migration tests, and an honest `PendingInvariants` inventory of deferred guarantees. |
-| `Re.Cli.Tests` | tests | Dispatcher, game-context resolution, CLI end-to-end (incl. `--json`), plugin list, and the `IPrompt` PendingInvariant. |
+| `src/Re.Host` | internal | Extension-point broker: plugin registration, resolve with policy+trust, idempotent `BuildAsync`/`ApplyAsync` reconciliation, component migrations, diagnostics, the command registry and dispatcher. Never referenced by plugins. |
+| `src/Re.Cli.UiKit` | packable | The unified CLI visual language: composable Spectre primitives, the skin head, the shared `RendererRegistry.Default` a plugin registers its `TOut` renderers into, the property-table `Fallback`, and the Theme tokens. Clean of `Re.Host` and of the contract packages, so a plugin may reference it. |
+| `src/Re.Cli` | packable | The surface: `ReCliApplication.Create(host, options)` builds a `Respect.CommandLine` application over a live host — declarations become descriptors, commands mount by their declaration path, completion resolves through the host — plus `GameContextResolver` and the built-in `re.cli` plugin (`game`, `game select`, `plugin list`). |
+| `src/Re.Cli.App` | exe (`rl`) | Composition root: constructs the host with app-local in-memory services (`Re.Cli.App.InMemory`), registers the built-in and sample plugins, hands argv to the application. |
+| `samples/Re.Sample.Mods` | packable | A reference third-party plugin: a mod-enable command whose argument completes against a plugin-owned catalog and whose result renders through UiKit. References only contracts + UiKit — the shape hard-lint requires of a real plugin. |
+| `tests/Re.Host.Tests` | tests | Behavioral broker tests, component migrations, and a `PendingInvariants` inventory of deferred guarantees (each a skipped test carrying its reason). |
+| `tests/Re.Cli.Tests` | tests | The surface end to end against the real `PluginHost`: routing and group synthesis, binding from wire names, the `--json` envelope, completion driven the way a shell drives it, and the UiKit renderers. |
 
-Build: `dotnet build`. Test: `dotnet test`.
+Build: `dotnet build` (0 warning / 0 error — `TreatWarningsAsErrors`). Test: `dotnet test`.
 
-Domain-word lock: the `Re.Abi` public API must stay game-agnostic. The check is
-case-insensitive and matches stems (so `Instances`, `IInstanceLayout`, `ModRef`, `LaunchPlan`,
-`GameKind` all trip), with legitimate non-domain tokens (e.g. `IActivationContext.Version`,
-the `WireMode` transport) allowlisted in `tests/Re.Abi.ApprovalTests/ApprovedApi/domain-allowlist.txt`.
+## Surface
 
-Known deferred-surface caveat: `IPluginBuilder.AddCommand` registers commands into the host's
-command registry; `PluginHost.DispatchAsync` executes them (built-in CLI commands ride the same
-dispatcher). The executable `rl` composition root and the repo registry (`rl game list`/`install`,
-manifest, signing) land in later slices — v0.2 ships `Re.Cli` as a library with the first commands.
+```
+rl game                     show the selected game context
+rl game select <game-id>    persist a selection (refused unless a plugin contributed a GameDefinition)
+rl plugin list              installed plugins, states and trust levels
+rl mods enable <mod-id>     the sample plugin's command, with a completing argument
+rl completion bash|zsh      the completion script for a shell (also fish, powershell)
+```
+
+Global options come from the framework: `--help`, `--version`, `--json`, `--no-color`. Exit codes are
+POSIX — 0 success, 1 the command ran and failed, 2 the command line was not understood and nothing
+ran, 130 interrupted.
+
+`--json` is the framework's envelope, not a per-command shape: the command's own result is the
+`data` member, and a failure is reported through `diagnostics` rather than in place of the payload.
+
+```json
+{ "contractVersion": 1, "command": "plugin list", "commandId": "re.cli.plugin.list",
+  "status": "Success", "exitCode": 0,
+  "data": { "plugins": [ { "id": { "value": "re.cli" }, "state": "Active", "trust": "Trusted" } ] },
+  "diagnostics": [] }
+```
+
+Nothing else reaches standard output in machine mode: the renderer is not called at all, so no
+table can break the JSON. Usage errors and diagnostics go to standard error.
+
+## Respect.CommandLine
+
+Parsing, routing, help, exit codes and completion come from `Respect.CommandLine`
+(`../../Respect.CommandLine`, v0.1.0-preview.1) — a framework of this project's own, because
+`Spectre.Console.Cli` cannot register a command while the process is running, and "commands as
+data" means a `CommandDeclaration` may arrive from a plugin at any time. Rendering stays in
+`Re.Cli.UiKit`.
+
+`Re.Cli` is packable and reaches Respect through three `ProjectReference`s into that repository.
+**Before publishing**, each must become a `PackageReference` with a matching entry in
+`Directory.Packages.props`: a project reference across repositories does not survive packing.
+
+## Deferred surface
+
+`IPluginBuilder.AddCommand` registers commands into the host's registry and `PluginHost.DispatchAsync`
+executes them — built-in commands ride the same dispatcher as plugin commands, and a test asserts it.
+Still ahead: loading third-party plugins at runtime (manifests, signatures) instead of the composition
+root's two static registrations, and the repo registry (`rl game list`/`install`). Group synthesis is
+early for the same reason, so a plugin installed after the catalog is built brings children whose
+parent group does not yet exist — recorded, with the rest of what this slice deliberately left open,
+in `docs/workmap/WORKMAP.md`.

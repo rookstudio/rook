@@ -96,10 +96,16 @@ In progress:
 Notes:
 - `--json` is a render strategy (global flag), not a parser branch; `--game` global flag injects
   into the command's `game` wire parameter so flag > persistent holds anywhere in argv.
+  **Superseded in v0.4** (decision A3): `--json` is the framework's envelope, and `--game` is an
+  ordinary parameter of the commands that declare it — so it is written after the command, not
+  anywhere in argv.
 - Completion engine (autosuggest fork) not wired — contract + host CompleteAsync ready; sibling
   values currently unbound (null) per dependency key, fed by the future engine.
+  **Superseded in v0.4**: Respect's completion engine is wired, and sibling values arrive as the
+  text that was typed (decision A5).
 - Spectre.Console.Cli lacks dynamic command registration → CommandLineParser is a thin
-  tokenizer over declarations.
+  tokenizer over declarations. **Superseded in v0.4**: that is the reason the tokenizer existed,
+  and the reason Respect replaced both.
 
 ### Resolved design fork (post-slice, committing to the pre-compaction decision)
 
@@ -133,9 +139,120 @@ Notes:
 
 ---
 
+## Slice: v0.4 — Respect.CommandLine (own framework replaces Spectre.Console.Cli)
+
+Plan: `local://drifting-forging-crescent.md` (approved; 11 steps, all shipped). Companion
+repository: `../../Respect.CommandLine` (v0.1.0-preview.1), consumed by three `ProjectReference`s.
+
+Why: `Spectre.Console.Cli` cannot register commands at runtime, and "commands as data" is the whole
+point — a `CommandDeclaration` is derived by reflection from a `TIn` record and may arrive from a
+plugin while the process is running. The v0.3 answer was a hand-written tokenizer over declarations;
+Respect replaces it with descriptors separate from handlers, contributions carrying a `ParentPath`,
+a two-lane `IOutput`, POSIX exit codes, help, and completion.
+
+Done:
+- [x] `Re.Sample.Mods` moved out of `src/` into `samples/` — commit `5cb6072`
+- [x] ABI command ids translated in one place (`RespectAdapter.ToRespectId`/`SplitPath`/
+      `ProviderName`) — commit `495fd09`
+- [x] `Spectre.Console.Cli` orchestrator removed (`CliApp`, `CommandLineParser`, `ParseResult`,
+      `SpectreRenderer`, `JsonRenderer`, `Re.Cli.deprecated/`) — commit `3587c6d`
+- [x] One factory for the application: `ReCliApplication.Create(host, options)` — commit `698a016`
+- [x] Commands mounted by declaration path, with the ancestor groups synthesized — commit `80d5cf4`
+- [x] Built-in `re.cli/game.show` renamed to `re.cli/game` — commit `377b58f`
+- [x] Input bound from the declaration's wire names, not from CLR names — commit `08957c7`
+- [x] Handler failures left to the invoker (cancellation is 130, not 1) — commit `08f70e8`
+- [x] Machine output through the envelope; no Spectre in machine mode — commit `f198c64`
+- [x] Completion resolved by the host, with sibling values and `[Completer(Config = …)]`
+      — commit `a3d36a8`, contracts documented in launcher-core `fb49486`
+- [x] Output contract asserted end-to-end: capture through `ApplicationOptions.StandardOutput`/
+      `StandardError`, completion driven as a shell drives it — commit `045eb33`
+- [x] `Spectre.Console.Cli` version dropped from both repositories — commits `b36747e`,
+      launcher-core `567b05b`
+- [x] `rl game select` refuses in the plugin's own words when nothing declares the games point
+      (`PluginHost.TryExtensionPoint`) — commit `66843c7`
+- [x] Fallback table renders a single-value wrapper as its value, not as
+      `PluginId { Value = re.cli }` — commit `3524aed`
+- [x] `tests/Re.Cli.deprecated.Tests` deleted: it covered the `CliApp` removed in `3587c6d`, and
+      could not have built since the repo split (it project-references `src/Re.Testing`) — commit
+      `fd7d1db`
+- [x] `README.md` rewritten for the split repositories and the envelope form of `--json`; both
+      `AGENTS.md` corrected to `master`
+
+In progress:
+- [ ] (closed) — slice complete. Gates: `dotnet build` 0W/0E in both repositories;
+      launcher-core 9, `Re.Host.Tests` 17 (+4 skipped), `Re.Cli.Tests` 53.
+
+### Decisions
+
+- **A1. Mounting is mechanical.** A command's path is the dotted segments of the local part of its
+  id: with a `/`, the part after the last one; without, the whole id minus its first word. The last
+  word is the descriptor's name, the rest is the contribution's `ParentPath`, and every ancestor
+  without a command of its own gets a handler-less group (a bare call then answers
+  `MissingSubcommand`/exit 2). The old tokenizer resolved `game` to `game.show` by "shortest
+  trailing word", which was an accident of `show` being shorter than `select`, not a design.
+  Group synthesis runs **once over all plugins** under a fixed `SourceId`, because
+  `CommandRegistry` re-attributes a contribution to the registering provider's `SourceId` — from a
+  per-plugin provider, two plugins needing one group name produce two roots and one is shadowed.
+- **A2. `rl game` is kept** by renaming the built-in command's id rather than moving the surface to
+  `rl game show`. The command is then a root that both answers and hosts `select`.
+- **A3. `--game` stays a command parameter**, no global option. `GameContextResolver.Resolve`
+  already implements flag > persistent file > none, and a global option of the same name would
+  print `ShadowedGlobalOption` on every run of every command declaring it.
+- **A4. `--json` is the Respect envelope.** The payload moved from the root into `.data`, usage
+  errors are exit 2 on standard error, and a command failure arrives in `diagnostics` instead of a
+  hand-rolled `{"error":{…}}`. Ids keep their object form (`{"id":{"value":"…"}}`) because that
+  shape already shipped; flattening it is a separate decision.
+- **A5. Sibling values for completion are text, as typed.** Completion runs on a line that is not
+  finished, so converting a value by its `WireType` would require a half-typed value to be valid.
+  `CompletionRequest.SiblingValues` is `IReadOnlyDictionary<string, object?>` already; only the
+  documentation changed.
+- **A6. `RendererRegistry` keeps its shape.** A renderer callback is handed no `IAnsiConsole` and
+  writes to the process-global `AnsiConsole`, so it cannot be pointed at a test buffer by
+  parameter. In machine mode the renderer is not called at all (the branch is before the call), and
+  breaking a public UiKit signature for the migration is not worth it. The price is that
+  prose-lane tests swap the global console and must not run in parallel — which they already did
+  not.
+
+### Not done, deliberately
+
+- **A global `--game` anywhere in argv.** `rl --game mc mods list` is now written
+  `rl mods list --game mc`. The deleted `FilterGlobalFlags` accepted the flag anywhere and stripped
+  it out of argv; the WORKMAP sentence about "a global flag anywhere in argv" no longer holds. To
+  restore it: an entry in `ParserOptions.GlobalOptions` plus a rule that no `OptionDescriptor` is
+  emitted for a parameter whose name matches a global option.
+- **The closed set of an enum's values.** `ParamDeclaration` does not carry the members of an enum,
+  so the allowed values appear neither in help nor in completion, and a wrong one is caught when
+  binding rather than by the parser. The full fix is a new member on the **frozen ABI** with the
+  approval tests re-approved; reflecting the enum off `TIn` inside the bridge would work only for
+  in-process plugins and would quietly disagree with "a declaration is data".
+- **A childless synthesized group.** If a group's only child is dropped by an id conflict, the
+  group survives in help and a bare call answers `NoHandler`/exit 1 instead of exit 2. Closing it
+  means synthesizing after contributions are accepted, i.e. inside `CatalogBuilder`.
+- **Dynamic plugin loading against early group synthesis.** Because synthesis must see every
+  plugin's declarations at once (A1), it happens when the catalog is first built. A plugin
+  installed later brings children whose parent group does not exist (`UnknownParentPath`, children
+  dropped with a warning). Static composition hides this today; when loading becomes dynamic, the
+  per-plugin providers must become one provider per host.
+- **A machine-mode failure says nothing on standard error.** A diagnostic the handler never wrote
+  itself reaches the envelope and stops there, so `cmd --json >/dev/null` shows a person nothing.
+  Prose mode does write it. This is framework behaviour, asserted as it is rather than argued with.
+
+Notes:
+- `Re.Cli` is packable and Respect arrives through three `ProjectReference`s into a sibling
+  repository. **Before publishing**, each must become a `PackageReference` with a matching entry in
+  `Directory.Packages.props`; a project reference across repositories does not survive packing.
+- `CompletionService` throws when two providers share a name, so a provider key carries the plugin
+  id as well as the command id and parameter name (`plugin:command:param`): two plugins declaring
+  one command id is a conflict the catalog diagnoses by dropping one side, and a shared key would
+  either abort startup or answer the surviving command with the dropped plugin's completer.
+
+---
+
 ## Plans (location)
 
 - `../relauncher-v0-foundation-plan.md` — v0 foundation (done)
-- `../relauncher-cli-dispatcher-plan.md` — v0.2 (in progress)
+- `../relauncher-cli-dispatcher-plan.md` — v0.2 (done)
+- `local://relauncher-command-surface-plan.md` — v0.3 (done; structure superseded, see the slice)
+- `local://drifting-forging-crescent.md` — v0.4 Respect.CommandLine (done)
 - Design doc: `../relauncher-platform-design-doc.md` (in ReProject.Repos)
 - Change context: `../CHANGE_CONTEXT.md`

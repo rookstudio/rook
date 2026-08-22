@@ -5,7 +5,9 @@ Rules for humans and agents working in `launcher/` (a git repository).
 ## Repo layout (sdk/app split)
 
 Two repositories in `/home/hoshi/Projects/ReLauncherEx/`:
-- `launcher/` (this) — the app: `Re.Host`, `Re.Cli.UiKit`, `Re.Cli`, `Re.Cli.App`. What a user downloads.
+- `launcher/` (this) — the app: `Re.Host`, `Re.Cli.UiKit`, `Re.Cli`, `Re.Cli.App` (the `rl` binary),
+  plus `samples/Re.Sample.Mods`, the reference plugin the composition root registers. What a user
+  downloads.
 - `launcher-core/` — the SDK: `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`, `Re.Testing`
   (autonomous conformance stub-host). What a plugin author references.
 
@@ -55,8 +57,8 @@ Rules:
   compile without the other).
 - Do not accumulate uncommitted working debris; either commit or leave it alone.
 - Clean history; no "wip", "fix test", "oops" — decide and commit once.
-- Main branch `main`. Feature/slice work on short kebab-case branches (`feat/cli-dispatcher`),
-  merged to `main` after green gates.
+- Main branch `master`. Feature/slice work on short kebab-case branches (`feat/cli-dispatcher`),
+  merged to `master` after green gates.
 
 ## Hard boundaries
 
@@ -65,6 +67,10 @@ Rules:
 - **Contract packages**: interfaces/records/static points only, zero implementation (§12.3).
 - **`Re.Host` is invisible to plugins** (hard-lint §3). A plugin references only contract packages.
 - Wire-first: immutable positional records, no setters, CancellationToken in async.
+- **`Re.Cli` and `Re.Cli.UiKit` are packable, and Respect.CommandLine arrives through three
+  `ProjectReference`s into `../../Respect.CommandLine`.** A project reference across repositories
+  does not survive packing, so before publishing each must become a `PackageReference` with a
+  matching entry in `Directory.Packages.props` — same treatment the launcher-core references get.
 
 ## Workmap
 

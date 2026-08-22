@@ -1,4 +1,3 @@
-#pragma warning disable CS1591 // Bridge adapter — public members documented at class level
 using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Immutable;
 using System.Reflection;
@@ -14,7 +13,7 @@ namespace Re.Cli;
 
 /// <summary>Bridges the ReLauncherEx plugin model to Respect.CommandLine: declarations →
 /// contributions, ICommand → ICommandHandler, ICompletionSource → ICompletionProvider.</summary>
-public static class RespectAdapter
+internal static class RespectAdapter
 {
     // ───────────────────── Declaration → CommandContribution ──────────────────────
 
@@ -76,7 +75,7 @@ public static class RespectAdapter
     /// namespace prefix it starts with, and the path words the user actually types. Derived once
     /// so the descriptor, the handler key and the completion provider key cannot drift apart —
     /// a mismatch between any two of them is silent, not a startup failure.</summary>
-    public readonly record struct CommandRoute(
+    internal readonly record struct CommandRoute(
         RespectCommandId Id, string Prefix, ImmutableArray<string> Path)
     {
         /// <summary>The word the command answers to.</summary>
@@ -198,7 +197,7 @@ public static class RespectAdapter
 
     // ──────────────────── ICommand<TIn,TOut> → ICommandHandler ────────────────────
 
-    public sealed class PluginHandler : ICommandHandler
+    internal sealed class PluginHandler : ICommandHandler
     {
         private readonly PluginHost _host;
         private readonly PluginId _pluginId;
@@ -315,7 +314,7 @@ public static class RespectAdapter
 
     // ──────────────────── ICompletionSource → ICompletionProvider ─────────────────
 
-    public sealed class CompletionProviderAdapter : ICompletionProvider
+    internal sealed class CompletionProviderAdapter : ICompletionProvider
     {
         private readonly PluginHost _host;
         private readonly Type _sourceType;
@@ -351,7 +350,7 @@ public static class RespectAdapter
 
     // ──────────────────── ICommandProvider from PluginHost ────────────────────────
 
-    public sealed class PluginCommandProvider : ICommandProvider
+    internal sealed class PluginCommandProvider : ICommandProvider
     {
         private readonly PluginHost _host;
         private readonly PluginId _pluginId;

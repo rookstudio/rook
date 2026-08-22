@@ -136,50 +136,7 @@ public static class SurfaceFixture
 
         await host.BuildAsync();
 
-        // Build Respect.CommandLine registry + application from plugin declarations.
-        var registry = new CommandRegistry();
-        var handlers = new CommandHandlerRegistry();
-        var completionProviders = new List<ICompletionProvider>();
-
-        foreach (var plugin in host.InstalledPlugins)
-        {
-            var pluginId = new PluginId(plugin.Id.Value);
-            registry.RegisterSource(new RespectAdapter.PluginCommandProvider(host, pluginId));
-
-            foreach (var commandId in host.CommandIds(pluginId))
-            {
-                var descriptor = host.CommandDescriptor(pluginId, commandId);
-                var handler = new RespectAdapter.PluginHandler(
-                    host, pluginId, commandId, descriptor.Declaration, descriptor.TIn);
-                handlers.Add(RespectAdapter.ToRespectId(commandId), handler);
-            }
-
-            // Collect completion providers from completer attributes.
-            foreach (var decl in host.Declarations(pluginId))
-            {
-                foreach (var param in decl.Params)
-                {
-                    if (string.IsNullOrEmpty(param.CompleterTypeName))
-                        continue;
-
-                    var completerType = Type.GetType(param.CompleterTypeName, throwOnError: false);
-                    if (completerType is null) continue;
-
-                    var key = completerType.Name;
-                    if (completionProviders.Any(p => p.Name == key))
-                        continue;
-
-                    completionProviders.Add(new RespectAdapter.CompletionProviderAdapter(
-                        host, completerType, pluginId, key));
-                }
-            }
-        }
-
-        var app = new CommandLineApplication(registry, new ApplicationOptions
-        {
-            Name = "rl-test",
-            Handlers = handlers,
-        });
+        var app = ReCliApplication.Create(host, new ApplicationOptions { Name = "rl-test" });
 
         return new CliHarness(app, host, context);
     }

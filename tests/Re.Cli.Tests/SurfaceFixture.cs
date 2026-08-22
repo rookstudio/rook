@@ -42,6 +42,7 @@ public static class SurfaceFixture
             builder.AddCommand<ModEnableCommand, ModEnableInput, ModEnableOutput>();
             builder.AddCommand<BoomCommand, BoomInput, BoomOutput>();
             builder.AddCommand<ToolCacheClearCommand, ToolCacheClearInput, ToolCacheClearOutput>();
+            builder.AddCommand<BindCommand, BindInput, BindOutput>();
         }
 
         public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
@@ -105,6 +106,39 @@ public static class SurfaceFixture
     public sealed record BoomInput([property: Argument("value")] string Value);
 
     public sealed record BoomOutput(string Value);
+
+    /// <summary>How a mod is picked in <see cref="BindCommand"/>.</summary>
+    public enum BindMode
+    {
+        Fast,
+        Careful,
+    }
+
+    /// <summary>Every binding rule the surface has, in one command: an argument whose wire name is
+    /// nothing like its CLR name, a required option carrying a short alias, an enum, and a flag.
+    /// Nothing else in the surface declares a required option or a short alias, so without this
+    /// command those two rules are unprovable either way.</summary>
+    [Command("test.bind", Summary = "Report what was bound")]
+    public sealed class BindCommand : ICommand<BindInput, BindOutput>
+    {
+        /// <summary>What the last run bound. Asserting on the input rather than on rendered text
+        /// keeps these tests about binding; the renderer has its own.</summary>
+        public static BindInput? Last;
+
+        public Task<BindOutput> HandleAsync(BindInput input, IExecutionContext context, CancellationToken ct)
+        {
+            Last = input;
+            return Task.FromResult(new BindOutput(input.TargetIdentifier));
+        }
+    }
+
+    public sealed record BindInput(
+        [property: Argument("target")] string TargetIdentifier,
+        [property: Option("--level", "-l", required: true)] string Level,
+        [property: Option("--mode")] BindMode Mode,
+        [property: Flag("--dry-run")] bool DryRun);
+
+    public sealed record BindOutput(string Target);
 
     /// <summary>A three-word command. Nothing declares <c>tool</c> or <c>tool cache</c>, so it only
     /// routes if the whole ancestor chain is synthesized — not just the word above the leaf.</summary>

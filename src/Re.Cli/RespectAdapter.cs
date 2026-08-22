@@ -156,9 +156,13 @@ internal static class RespectAdapter
     private static OptionDescriptor ToOption(ParamDeclaration p) => new()
     {
         Name = p.Name,
-        Short = p.ShortName is { Length: 1 } s ? s[0] : null,
+        Short = ShortName(p),
         ValueType = MapWireType(p),
+        // Arity on an option is how many values it takes when present, not whether it has to be
+        // there at all; requiredness is its own flag, so it has to be carried over separately or
+        // a mandatory option silently becomes optional.
         Arity = Arity.ExactlyOne,
+        Required = p.Required,
         Summary = p.Help,
         Completion = MapCompletionHint(p),
     };
@@ -166,12 +170,18 @@ internal static class RespectAdapter
     private static OptionDescriptor ToFlag(ParamDeclaration p) => new()
     {
         Name = p.Name,
-        Short = p.ShortName is { Length: 1 } s ? s[0] : null,
+        Short = ShortName(p),
         ValueType = ValueTypeRef.Boolean,
         Arity = Arity.Zero,
         Summary = p.Help,
-        SupportsNegation = true,
     };
+
+    /// <summary>The short alias as a bare character. The ABI attribute documents it with its dash
+    /// (<c>-v</c>) and the declaration keeps that text verbatim, so the dash is trimmed here: a
+    /// two-character <c>"-v"</c> would otherwise fail the "exactly one character" shape and the
+    /// alias would disappear without a word from anyone.</summary>
+    private static char? ShortName(ParamDeclaration p)
+        => p.ShortName?.TrimStart('-') is { Length: 1 } s ? s[0] : null;
 
     private static ValueTypeRef MapWireType(ParamDeclaration p) => p.WireType switch
     {
@@ -179,7 +189,10 @@ internal static class RespectAdapter
         WireType.Int32 => ValueTypeRef.Int32,
         WireType.Boolean => ValueTypeRef.Boolean,
         WireType.Guid => new ValueTypeRef(ValueTypeNames.Guid),
-        WireType.Enum => new ValueTypeRef(ValueTypeNames.String), // closed set via AllowedValues
+        // Respect has no enum value type by design: a closed set is a string plus AllowedValues.
+        // The declaration carries no member list, so the set stays invisible to the parser and to
+        // help, and a bad value is caught when the input record is built instead.
+        WireType.Enum => ValueTypeRef.String,
         WireType.Id => ValueTypeRef.String,
         _ => ValueTypeRef.String,
     };
@@ -220,9 +233,20 @@ internal static class RespectAdapter
         public async ValueTask<CommandResult> ExecuteAsync(
             CommandContext context, CancellationToken cancellationToken)
         {
+            object input;
             try
             {
-                var input = BuildInput(context.Values);
+                input = BuildInput(context.Values);
+            }
+            catch (InvalidValueException ex)
+            {
+                // Something the user typed, not a fault inside the command: exit 2, not exit 1.
+                return CommandResult.Failure(
+                    Diagnostic.Error(DiagnosticCodes.InvalidValue, ex.Message), ExitCodes.UsageError);
+            }
+
+            try
+            {
                 var result = await _host.DispatchObjectAsync(
                     _pluginId, _commandId, input, cancellationToken);
 
@@ -245,72 +269,114 @@ internal static class RespectAdapter
             }
         }
 
+        /// <summary>Builds the command's <c>TIn</c> out of the parsed values: each constructor
+        /// parameter is paired with the property of the same name, and the wire name is read from
+        /// that property's own binding attribute — the same text <c>CommandDeclarationBuilder</c>
+        /// built the declaration from. Deriving the name from the CLR name instead agrees with the
+        /// declaration only by luck and disagrees in silence: the lookup misses and the command
+        /// receives a default value it never asked for.</summary>
+        /// <exception cref="InvalidValueException">A value on the command line cannot become the
+        /// type the parameter declares.</exception>
+        /// <exception cref="InvalidOperationException">The input record itself is malformed — a
+        /// registration-time fault that reached the runtime.</exception>
         private object BuildInput(IParsedValues values)
         {
             var ctor = _tIn.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Single();
-            var args = new object?[ctor.GetParameters().Length];
-            var props = _tIn.GetProperties(BindingFlags.Public | BindingFlags.Instance);
+            var parameters = ctor.GetParameters();
+            var args = new object?[parameters.Length];
 
-            for (var i = 0; i < args.Length; i++)
+            for (var i = 0; i < parameters.Length; i++)
             {
-                var param = ctor.GetParameters()[i];
-                var wireName = Kebab(param.Name!);
-                args[i] = ResolveValue(values, props, param, wireName);
+                var parameter = parameters[i];
+                var property = _tIn.GetProperty(
+                    parameter.Name!, BindingFlags.Public | BindingFlags.Instance)
+                    ?? throw new InvalidOperationException(
+                        $"command '{_commandId.Value}': constructor parameter '{parameter.Name}' " +
+                        $"of {_tIn.Name} has no matching property, so its wire name is unknown.");
+
+                args[i] = Resolve(values, parameter, WireName(property));
             }
 
             return ctor.Invoke(args);
         }
 
-        private object? ResolveValue(
-            IParsedValues values, PropertyInfo[] props,
-            ParameterInfo param, string wireName)
+        /// <summary>The wire name of one input property, by the same rules the declaration used:
+        /// an argument's name verbatim, an option's or flag's long name without its dashes.</summary>
+        private static string WireName(PropertyInfo property)
         {
-            // Game context injection: if the command declares "game" and --game was
-            // parsed as a global option, inject it when the param wasn't supplied.
-            if (wireName == "game" && !values.WasSpecified(wireName))
+            if (property.GetCustomAttribute<ArgumentAttribute>() is { } argument)
+                return argument.Name;
+            if (property.GetCustomAttribute<OptionAttribute>() is { } option)
+                return option.LongName.TrimStart('-');
+            if (property.GetCustomAttribute<FlagAttribute>() is { } flag)
+                return flag.LongName.TrimStart('-');
+
+            throw new InvalidOperationException(
+                $"command input property '{property.Name}' carries no binding attribute.");
+        }
+
+        private object? Resolve(IParsedValues values, ParameterInfo parameter, string wireName)
+        {
+            if (!values.TryGetRawValue(wireName, out var raw) || raw is null)
             {
-                if (values.TryGetRawValue("game", out var g) && g is string gs)
-                    return gs;
+                return parameter.HasDefaultValue
+                    ? parameter.DefaultValue
+                    : parameter.ParameterType.IsValueType
+                        ? Activator.CreateInstance(parameter.ParameterType) : null;
             }
 
-            if (!values.TryGetRawValue(wireName, out var raw))
+            // Respect already converted the token to the value type the descriptor named. Enums
+            // and id-types were declared as plain strings there, so they are the two left to build.
+            var declared = _declaration.Params.FirstOrDefault(p => p.Name == wireName);
+            return declared?.WireType switch
             {
-                return param.HasDefaultValue
-                    ? param.DefaultValue
-                    : param.ParameterType.IsValueType
-                        ? Activator.CreateInstance(param.ParameterType) : null;
-            }
-
-            // Resolve enum and id-type conversions from the declaration.
-            var paramDecl = _declaration.Params
-                .FirstOrDefault(p => p.Name == wireName);
-            if (paramDecl is null) return raw;
-
-            var targetType = props
-                .FirstOrDefault(p => Kebab(p.Name) == wireName)?.PropertyType
-                ?? param.ParameterType;
-
-            return paramDecl.WireType switch
-            {
-                WireType.Enum => Enum.Parse(targetType, (string)raw!),
-                WireType.Id when !string.IsNullOrEmpty(paramDecl.IdTypeName)
-                    => Activator.CreateInstance(
-                        Type.GetType(paramDecl.IdTypeName!, throwOnError: false) ?? throw new InvalidOperationException($"Unknown id type '{paramDecl.IdTypeName}'"),
-                        (string)raw!)!,
-                _ => raw!,
+                WireType.Enum => ToEnum(parameter.ParameterType, raw, wireName),
+                WireType.Id => ToId(declared, raw, wireName),
+                _ => raw,
             };
         }
 
-        private static string Kebab(string name)
+        /// <summary>Case-insensitive by design — <c>--mode careful</c> is how a shell user writes
+        /// it. A numeric string that lands outside the enum is refused rather than cast.</summary>
+        private static object ToEnum(Type target, object raw, string wireName)
         {
-            var sb = new System.Text.StringBuilder();
-            foreach (var ch in name)
+            var text = raw as string ?? raw.ToString()!;
+            if (Enum.TryParse(target, text, ignoreCase: true, out var value)
+                && value is not null && Enum.IsDefined(target, value))
             {
-                if (char.IsUpper(ch) && sb.Length > 0) sb.Append('-');
-                sb.Append(char.ToLowerInvariant(ch));
+                return value;
             }
-            return sb.ToString();
+
+            throw new InvalidValueException(
+                $"'{text}' is not a valid value for '{wireName}'. " +
+                $"Expected one of: {string.Join(", ", Enum.GetNames(target))}.");
         }
+
+        private static object ToId(ParamDeclaration declared, object raw, string wireName)
+        {
+            var idType = declared.IdTypeName is { Length: > 0 } name
+                ? Type.GetType(name, throwOnError: false)
+                : null;
+            if (idType is null)
+                throw new InvalidOperationException(
+                    $"parameter '{wireName}' declares id type '{declared.IdTypeName}', which this " +
+                    "process cannot load.");
+
+            var text = raw as string ?? raw.ToString()!;
+            try
+            {
+                return Activator.CreateInstance(idType, text)!;
+            }
+            catch (TargetInvocationException ex) when (ex.InnerException is ArgumentException inner)
+            {
+                // An id type that validates its own text makes a bad value a usage error.
+                throw new InvalidValueException($"'{text}' is not a valid {idType.Name}: {inner.Message}");
+            }
+        }
+
+        /// <summary>A value on the command line that cannot become the type it is bound to. Held
+        /// apart from every other fault so that it can answer with exit 2 instead of exit 1.</summary>
+        private sealed class InvalidValueException(string message) : Exception(message);
     }
 
     // ──────────────────── ICompletionSource → ICompletionProvider ─────────────────

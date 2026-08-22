@@ -1,6 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Cli.UiKit;
 using Re.Contracts.Commands;
@@ -213,6 +215,17 @@ internal static class RespectAdapter
 
     internal sealed class PluginHandler : ICommandHandler
     {
+        /// <summary>How a result becomes the envelope's <c>data</c>: camelCase members and enum
+        /// names as strings — the shape <c>--json</c> has emitted since the first release.
+        /// Reflection-based on purpose: the result type is only known at run time, which is also
+        /// why the payload goes in as a <see cref="System.Text.Json.Nodes.JsonNode"/> rather than
+        /// through the source-generated overload.</summary>
+        private static readonly JsonSerializerOptions MachineJson = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Converters = { new JsonStringEnumConverter() },
+        };
+
         private readonly PluginHost _host;
         private readonly PluginId _pluginId;
         private readonly AbiCommandId _commandId;
@@ -252,14 +265,26 @@ internal static class RespectAdapter
             var result = await _host.DispatchObjectAsync(
                 _pluginId, _commandId, input, cancellationToken);
 
-            // Render through the shared UiKit registry (typed renderer or fallback).
             if (result is not null)
             {
-                var resultType = result.GetType();
-                if (RendererRegistry.Default.TryGet(resultType) is { } renderer)
+                if (context.Output.IsMachineReadable)
+                {
+                    // In machine mode the envelope owns standard output, and the UiKit renderers
+                    // write to the process console instead of going through IOutput — a table
+                    // drawn here would tear the JSON in half. So the result is handed over as
+                    // data and nothing is drawn at all.
+                    context.Output.SetData(
+                        JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson));
+                }
+                else if (RendererRegistry.Default.TryGet(result.GetType()) is { } renderer)
+                {
+                    // The shared UiKit registry: a typed renderer when the plugin registered one.
                     await renderer(result, cancellationToken);
+                }
                 else
+                {
                     await Fallback.RenderAsync(result, cancellationToken);
+                }
             }
 
             return CommandResult.Success;

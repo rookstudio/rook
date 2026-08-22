@@ -160,7 +160,7 @@ public class CliAppTests
         game.Exit.Should().Be(0);
 
         harness.Host.Declarations(ReCliPlugin.PluginId)
-            .Select(d => d.Id.Value).Should().Contain("re.cli/game.show");
+            .Select(d => d.Id.Value).Should().Contain("re.cli/game");
         harness.Host.Declarations(SurfaceFixture.TestPlugin.Id)
             .Select(d => d.Id.Value).Should().Contain("test.echo");
     }

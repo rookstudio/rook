@@ -245,28 +245,24 @@ internal static class RespectAdapter
                     Diagnostic.Error(DiagnosticCodes.InvalidValue, ex.Message), ExitCodes.UsageError);
             }
 
-            try
-            {
-                var result = await _host.DispatchObjectAsync(
-                    _pluginId, _commandId, input, cancellationToken);
+            // Nothing is caught around the command itself. InProcessInvoker already maps an
+            // interrupt to exit 130 and any other throw to RCL3002 with the exception type in the
+            // message, and it honours RethrowHandlerExceptions so a debugger can see the throw. A
+            // catch here would turn an interrupt into a plain failure and take that switch away.
+            var result = await _host.DispatchObjectAsync(
+                _pluginId, _commandId, input, cancellationToken);
 
-                // Render through the shared UiKit registry (typed renderer or fallback).
-                if (result is not null)
-                {
-                    var resultType = result.GetType();
-                    if (RendererRegistry.Default.TryGet(resultType) is { } renderer)
-                        await renderer(result, cancellationToken);
-                    else
-                        await Fallback.RenderAsync(result, cancellationToken);
-                }
-
-                return CommandResult.Success;
-            }
-            catch (Exception ex)
+            // Render through the shared UiKit registry (typed renderer or fallback).
+            if (result is not null)
             {
-                return CommandResult.Failure(
-                    Diagnostic.Error("command.failed", ex.Message), ExitCodes.Failure);
+                var resultType = result.GetType();
+                if (RendererRegistry.Default.TryGet(resultType) is { } renderer)
+                    await renderer(result, cancellationToken);
+                else
+                    await Fallback.RenderAsync(result, cancellationToken);
             }
+
+            return CommandResult.Success;
         }
 
         /// <summary>Builds the command's <c>TIn</c> out of the parsed values: each constructor

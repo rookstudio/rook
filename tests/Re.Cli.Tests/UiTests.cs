@@ -82,6 +82,35 @@ public class UiTests
         Skin.Head("/does/not/exist.png").Should().BeNull();
     }
 
+    /// <summary>A record struct over one string is what every id in this project is, and the table
+    /// is where they are read. The synthesized <c>ToString</c> names the type and the property as
+    /// well, which turns a column of ids into a column of debugger output.</summary>
+    [Fact]
+    public void Fallback_RendersASingleValueWrapper_AsItsValue()
+    {
+        var written = Capture(() => Fallback.RenderAsync(
+            new FallbackRow(new ModRef("sodium")), CancellationToken.None).GetAwaiter().GetResult());
+
+        written.Should().Contain("sodium").And.NotContain("ModRef {");
+    }
+
+    /// <summary>Two members and no <c>ToString</c> of its own: nothing here is entitled to pick which
+    /// of them the cell means, so the record is left to speak for itself.</summary>
+    [Fact]
+    public void Fallback_LeavesAMultiMemberRecord_AsItWroteItself()
+    {
+        var written = Capture(() => Fallback.RenderAsync(
+            new FallbackRow(new Pair("a", "b")), CancellationToken.None).GetAwaiter().GetResult());
+
+        written.Should().Contain("Pair {");
+    }
+
+    /// <summary>One cell, so the table has one column and the cell's own rendering is all that is
+    /// under test.</summary>
+    private sealed record FallbackRow(object Cell);
+
+    private readonly record struct Pair(string Left, string Right);
+
     private static string Capture(Action write)
     {
         var writer = new StringWriter();

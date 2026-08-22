@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Reflection;
 using Spectre.Console;
 
 namespace Re.Cli.UiKit;
@@ -56,7 +57,7 @@ public static class Fallback
 
         if (columns.Length == 0)
         {
-            AnsiConsole.MarkupLine(Markup.Escape(items[0].ToString() ?? string.Empty));
+            AnsiConsole.MarkupLine(Markup.Escape(Display(items[0])));
             return;
         }
 
@@ -71,11 +72,31 @@ public static class Fallback
             {
                 var prop = props.FirstOrDefault(p => p.Name == column);
                 var value = prop?.GetValue(item);
-                return value is null ? "(none)" : Markup.Escape(value.ToString() ?? string.Empty);
+                return value is null ? "(none)" : Markup.Escape(Display(value));
             });
             table.AddRow(row.ToArray());
         }
 
         AnsiConsole.Write(table);
+    }
+
+    /// <summary>A cell's text: a single-value wrapper renders as the value it wraps.</summary>
+    /// <remarks>The ids in this project are record structs over one string, and a record's
+    /// synthesized <c>ToString</c> spells out the type and the property name as well —
+    /// <c>PluginId { Value = re.cli }</c> is a debugger's answer, not a table cell's. Only that
+    /// exact shape is unwrapped, so a type that wrote its own <c>ToString</c> is left to say what it
+    /// meant to say, and a record with more than one member is left whole rather than have one of
+    /// its members chosen for it.</remarks>
+    private static string Display(object value)
+    {
+        var text = value.ToString() ?? string.Empty;
+        var type = value.GetType();
+        if (!text.StartsWith($"{type.Name} {{ ", StringComparison.Ordinal))
+            return text;
+
+        return type.GetProperties(BindingFlags.Public | BindingFlags.Instance) is [var single]
+            && single.GetValue(value) is { } inner
+                ? inner.ToString() ?? string.Empty
+                : text;
     }
 }

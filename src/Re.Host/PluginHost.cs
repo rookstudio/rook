@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -108,6 +109,28 @@ public sealed class PluginHost
                 $"Extension point '{id.Value}' is declared for {state.ContributionType.Name}, not {typeof(TContribution).Name}.");
 
         return new LiveExtensionPoint<TContribution>(state);
+    }
+
+    /// <summary>Resolves a live view of an extension point, or reports that nothing declared
+    /// it.</summary>
+    /// <remarks>"No plugin defines this point" is an answer to a question, not a fault. A caller
+    /// asking whether any game was contributed has to be able to hear "nothing here defines games"
+    /// and say so in its own words; through
+    /// <see cref="ExtensionPoint{TContribution}(ExtensionPointId)"/> that answer arrives as an
+    /// exception, and what the user reads is the name of a .NET type. That call stays the one to use
+    /// where the point's absence really is a programming error. A point declared for a different
+    /// contribution type still throws here: that is a mistake under either reading.</remarks>
+    public bool TryExtensionPoint<TContribution>(
+        ExtensionPointId id, [NotNullWhen(true)] out IExtensionPoint<TContribution>? point)
+    {
+        if (!_extensionPoints.ContainsKey(id))
+        {
+            point = null;
+            return false;
+        }
+
+        point = ExtensionPoint<TContribution>(id);
+        return true;
     }
 
     /// <summary>A plugin's private container.</summary>

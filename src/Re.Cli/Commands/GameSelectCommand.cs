@@ -35,12 +35,13 @@ public sealed class GameSelectCommand : ICommand<GameSelectInput, GameSelectOutp
         return Task.FromResult(new GameSelectOutput(input.GameId));
     }
 
+    // The point is declared by the game-contract owner; if nothing declared it, no game exists —
+    // which is the refusal above and not a fault, so the question is asked in the form that has "no"
+    // among its answers. Asking the other way put a KeyNotFoundException in front of anyone running
+    // the launcher before a game plugin was installed, which is every first run.
     private bool IsKnownGame(GameId id)
-    {
-        // The point is declared by the game-contract owner; if nothing declared it, no game exists.
-        var point = _host.ExtensionPoint<GameDefinition>(GameExtensionPoints.Definitions);
-        return point.Contributions.Any(c => c.Value.Id == id);
-    }
+        => _host.TryExtensionPoint<GameDefinition>(GameExtensionPoints.Definitions, out var point)
+            && point.Contributions.Any(c => c.Value.Id == id);
 }
 
 /// <summary>Input for <see cref="GameSelectCommand"/>: the game id to persist, a positional

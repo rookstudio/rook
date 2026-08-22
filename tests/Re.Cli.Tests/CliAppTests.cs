@@ -199,6 +199,22 @@ public class CliAppTests
         harness.Context.Current.Should().BeNull();
     }
 
+    /// <summary>The state every launcher is in before a game plugin is installed: nothing declares
+    /// the games extension point at all. The refusal has to read the same as for an unknown game —
+    /// the alternative, and what happened until the point was queried in the form that permits "no",
+    /// was the name of a .NET exception type on the first run anyone ever makes.</summary>
+    [Fact]
+    public async Task Select_WithNoGamePluginInstalled_RefusesInThePluginsWords()
+    {
+        var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir());
+
+        var captured = await harness.RunAsync(["game", "select", "minecraft"]);
+
+        captured.Exit.Should().Be(1);
+        captured.Error.Should().Contain("is not registered").And.NotContain("KeyNotFound");
+        harness.Context.Current.Should().BeNull();
+    }
+
     [Fact]
     public async Task BuiltinAndPluginCommands_RunThroughSamePath()
     {

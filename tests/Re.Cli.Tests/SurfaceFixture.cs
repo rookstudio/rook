@@ -41,6 +41,7 @@ public static class SurfaceFixture
             builder.AddCommand<EchoCommand, EchoInput, EchoOutput>();
             builder.AddCommand<ModEnableCommand, ModEnableInput, ModEnableOutput>();
             builder.AddCommand<BoomCommand, BoomInput, BoomOutput>();
+            builder.AddCommand<ToolCacheClearCommand, ToolCacheClearInput, ToolCacheClearOutput>();
         }
 
         public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
@@ -104,6 +105,20 @@ public static class SurfaceFixture
     public sealed record BoomInput([property: Argument("value")] string Value);
 
     public sealed record BoomOutput(string Value);
+
+    /// <summary>A three-word command. Nothing declares <c>tool</c> or <c>tool cache</c>, so it only
+    /// routes if the whole ancestor chain is synthesized — not just the word above the leaf.</summary>
+    [Command("test.tool.cache.clear", Summary = "Clear the tool cache")]
+    public sealed class ToolCacheClearCommand : ICommand<ToolCacheClearInput, ToolCacheClearOutput>
+    {
+        public Task<ToolCacheClearOutput> HandleAsync(
+            ToolCacheClearInput input, IExecutionContext context, CancellationToken ct)
+            => Task.FromResult(new ToolCacheClearOutput("cleared"));
+    }
+
+    public sealed record ToolCacheClearInput();
+
+    public sealed record ToolCacheClearOutput(string State);
 
     /// <summary>Builds a live host with the given plugins already registered and activated.</summary>
     public static async Task<PluginHost> BuildHostAsync(params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)

@@ -66,6 +66,7 @@ internal static class RespectAdapter
         {
             Descriptor = descriptor,
             SourceId = pluginId.Value,
+            ParentPath = route.ParentPath,
         };
     }
 

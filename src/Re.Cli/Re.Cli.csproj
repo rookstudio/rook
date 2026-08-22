@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <PackageDescription>Re.Cli — the command-line layer of ReLauncherEx: the CliApp orchestrator, a declarative argv tokenizer, Spectre + JSON result renderers with a typed rich-render hook, the Ui/Skin composable rendering primitives, the game-context resolver and the built-in re.cli plugin. Spectre.Console is a direct collaborator here, not a seam — this single packable project is how the CLI renders and is how built-in command-rich output is authored.</PackageDescription>
+    <PackageDescription>Re.Cli — the command-line layer of ReLauncherEx: orchestration via Respect.CommandLine, the built-in re.cli plugin, game-context resolver, the typed-render hook (RendererRegistry) and the Spectre-based result renderers. Respect.CommandLine handles parsing, routing, help and completion; Spectre.Console renders the result surface.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
@@ -11,8 +11,9 @@
     <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <ProjectReference Include="..\..\..\..\Respect.CommandLine\src\Respect.CommandLine.Abstractions\Respect.CommandLine.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\..\Respect.CommandLine\src\Respect.CommandLine\Respect.CommandLine.csproj" />
+    <ProjectReference Include="..\..\..\..\Respect.CommandLine\src\Respect.CommandLine.Completion\Respect.CommandLine.Completion.csproj" />
     <PackageReference Include="Spectre.Console" />
-    <PackageReference Include="Spectre.Console.Cli" />
   </ItemGroup>
 </Project>

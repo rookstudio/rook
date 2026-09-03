@@ -27,6 +27,10 @@ public sealed class PluginHost
     private readonly Dictionary<Type, List<ExportEntry>> _exports = new();
     private readonly HashSet<PluginId> _enabled = new();
     private readonly CommandDispatcher _dispatcher;
+
+    // Consecutive activation failures, per plugin. Failed means one bad attempt and stays
+    // retryable; Quarantined means the broker stopped trying, which only a person undoes.
+    private readonly Dictionary<PluginId, int> _activationFailures = new();
     private bool _configured;
     private int _order;
 
@@ -95,7 +99,8 @@ public sealed class PluginHost
         foreach (var plugin in _plugins.Where(
             p => desiredSet.Contains(p.Id)
                  && !_enabled.Contains(p.Id)
-                 && p.State != PluginState.Failed).ToList())
+                 && p.State != PluginState.Failed
+                 && p.State != PluginState.Quarantined).ToList())
             await ActivatePluginAsync(plugin, ct);
     }
 
@@ -238,6 +243,46 @@ public sealed class PluginHost
     public bool IsGranted(PluginId plugin, PermissionId permission) =>
         _granted.TryGetValue(plugin, out var set) && set.Contains(permission);
 
+    /// <summary>How many consecutive activation failures quarantine a plugin. Three is enough to
+    /// rule out a transient fault and few enough that a broken plugin cannot hammer the broker on
+    /// every reconciliation.</summary>
+    public const int QuarantineThreshold = 3;
+
+    /// <summary>Retries a plugin whose activation failed. This is the only automatic path back from
+    /// <see cref="PluginState.Failed"/>: reconciliation deliberately does not retry on its own, so a
+    /// failing plugin cannot turn every ApplyAsync into an activation loop.</summary>
+    /// <param name="id">The plugin to retry.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task RetryAsync(PluginId id, CancellationToken ct = default)
+    {
+        var plugin = _plugins.First(p => p.Id == id);
+
+        if (plugin.State == PluginState.Quarantined)
+            throw new InvalidOperationException(
+                $"plugin {id.Value} is quarantined after {QuarantineThreshold} consecutive " +
+                "activation failures; lifting quarantine is a person's decision " +
+                "(LiftQuarantine), not a retry");
+
+        return plugin.State == PluginState.Failed
+            ? ActivatePluginAsync(plugin, ct)
+            : Task.CompletedTask;
+    }
+
+    /// <summary>Lifts quarantine: the deliberate, person-made decision to let a quarantined plugin
+    /// be enabled again. Returns the plugin to <see cref="PluginState.Disabled"/> and clears the
+    /// failure count; the next ApplyAsync that names it will activate it. A no-op for a plugin that
+    /// is not quarantined, like <see cref="Revoke"/> on a permission never granted.</summary>
+    /// <param name="id">The plugin to release.</param>
+    public void LiftQuarantine(PluginId id)
+    {
+        var plugin = _plugins.First(p => p.Id == id);
+        if (plugin.State != PluginState.Quarantined)
+            return;
+
+        plugin.State = PluginState.Disabled;
+        _activationFailures.Remove(id);
+    }
+
     /// <summary>Runtime contribution published from an activation context. The returned handle
     /// revokes it when disposed.</summary>
     internal IDisposable Contribute<TContribution>(
@@ -379,12 +424,27 @@ public sealed class PluginHost
             await plugin.Plugin.ActivateAsync(context, ct);
             plugin.State = PluginState.Active;
             _enabled.Add(plugin.Id);
+            _activationFailures.Remove(plugin.Id);
             ReconcilePoints();
         }
         catch (Exception ex)
         {
             plugin.State = PluginState.Failed;
             _logger.LogError(ex, "Plugin {Id} failed to activate", plugin.Id.Value);
+
+            // The circuit breaker. Failed means one bad attempt and stays retryable — a failure can
+            // be transient, and one bad attempt must not exile a plugin. After enough consecutive
+            // failures the broker stops trying on its own: the state becomes Quarantined, ApplyAsync
+            // no longer reaches it, and only LiftQuarantine (a person's decision) lets it back.
+            var failures = _activationFailures.GetValueOrDefault(plugin.Id) + 1;
+            _activationFailures[plugin.Id] = failures;
+            if (failures >= QuarantineThreshold)
+            {
+                plugin.State = PluginState.Quarantined;
+                _logger.LogError(
+                    "Plugin {Id} quarantined after {Failures} consecutive activation failures",
+                    plugin.Id.Value, failures);
+            }
         }
     }
 

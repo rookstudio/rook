@@ -81,6 +81,104 @@ public class BrokerGuaranteesTests
             "the refusal names who was refused, so it is attributable rather than a bare failure");
     }
 
+    // ---- Quarantine: the circuit breaker over repeated activation failures ----
+
+    private sealed class FailingPlugin : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.failing");
+
+        public override void Configure(IPluginBuilder builder)
+        {
+        }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+            => throw new InvalidOperationException("activation is broken");
+    }
+
+    /// <summary>Fails on the given attempt numbers and succeeds on every other — so one plugin can
+    /// play both the transient case the breaker must NOT trip on and the reset case.</summary>
+    private sealed class FlakyPlugin(params int[] failingAttempts) : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.flaky");
+
+        public int Attempts { get; private set; }
+
+        public override void Configure(IPluginBuilder builder)
+        {
+        }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+            => failingAttempts.Contains(++Attempts)
+                ? throw new InvalidOperationException("transient failure")
+                : Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task RepeatedActivationFailuresQuarantineThePluginUntilALift()
+    {
+        var host = await HostWith((FailingPlugin.Id, new FailingPlugin(), TrustLevel.Trusted));
+
+        host.State(FailingPlugin.Id).Should().Be(PluginState.Failed,
+            "one bad attempt is a failure, not an exile");
+
+        await host.RetryAsync(FailingPlugin.Id);
+        host.State(FailingPlugin.Id).Should().Be(PluginState.Failed, "the second attempt failed too");
+
+        await host.RetryAsync(FailingPlugin.Id);
+        host.State(FailingPlugin.Id).Should().Be(PluginState.Quarantined,
+            "three consecutive failures trip the breaker: the broker stops trying on its own");
+
+        var act = () => host.RetryAsync(FailingPlugin.Id);
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .Where(e => e.Message.Contains("quarantined"),
+                "retrying a quarantined plugin would be the broker overruling the breaker");
+
+        // Reconciliation must not smuggle the plugin back either.
+        await host.ApplyAsync(new[] { FailingPlugin.Id });
+        host.State(FailingPlugin.Id).Should().Be(PluginState.Quarantined,
+            "ApplyAsync does not reach a quarantined plugin");
+
+        host.LiftQuarantine(FailingPlugin.Id);
+        host.State(FailingPlugin.Id).Should().Be(PluginState.Disabled,
+            "the lift is a person's decision and returns the plugin to the normal lifecycle");
+
+        await host.ApplyAsync(new[] { FailingPlugin.Id });
+        host.State(FailingPlugin.Id).Should().Be(PluginState.Failed,
+            "the lift cleared the count: a released plugin gets a fresh set of attempts, not a trap");
+
+        await host.RetryAsync(FailingPlugin.Id);
+        await host.RetryAsync(FailingPlugin.Id);
+        host.State(FailingPlugin.Id).Should().Be(PluginState.Quarantined,
+            "still broken — three more failures trip the breaker again");
+    }
+
+    [Fact]
+    public async Task ASuccessfulActivationResetsTheBreaker()
+    {
+        // Attempts 1 and 2 fail; attempt 3 succeeds; attempts 4–6 fail. Without a reset the plugin
+        // would quarantine on attempt 4 — with one, only on attempt 6. The state after attempt 4 is
+        // the whole proof.
+        var flaky = new FlakyPlugin(1, 2, 4, 5, 6);
+        var host = await HostWith((FlakyPlugin.Id, flaky, TrustLevel.Trusted));
+
+        host.State(FlakyPlugin.Id).Should().Be(PluginState.Failed, "attempt 1 failed");
+        await host.RetryAsync(FlakyPlugin.Id);
+        host.State(FlakyPlugin.Id).Should().Be(PluginState.Failed, "attempt 2 failed");
+        await host.RetryAsync(FlakyPlugin.Id);
+        host.State(FlakyPlugin.Id).Should().Be(PluginState.Active,
+            "attempt 3 succeeded: a transient failure is not an exile");
+
+        await host.DeactivateAsync();
+        await host.ApplyAsync(new[] { FlakyPlugin.Id });
+        host.State(FlakyPlugin.Id).Should().Be(PluginState.Failed,
+            "attempt 4 failed but did not quarantine — the success in between reset the count");
+
+        await host.RetryAsync(FlakyPlugin.Id);
+        await host.RetryAsync(FlakyPlugin.Id);
+        host.State(FlakyPlugin.Id).Should().Be(PluginState.Quarantined,
+            "attempts 5 and 6 trip the breaker: counting resumed from the reset, not from attempt 1");
+    }
+
     private static async Task<Re.Host.PluginHost> HostWith(
         params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)
     {

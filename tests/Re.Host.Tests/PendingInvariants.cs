@@ -8,12 +8,11 @@ namespace Re.Host.Tests;
 ///
 /// <para>HasPermission left this list: it no longer grants everything. See
 /// <see cref="KernelInvariants.Inv05_APermissionIsDeniedUntilTheUserGrantsIt"/>. Secret scoping
-/// left it too: <see cref="BrokerGuaranteesTests.ASecretRefusalOnlyReachesItsOwnersVaultView"/>.</para></summary>
+/// and the quarantine circuit breaker left it too:
+/// <see cref="BrokerGuaranteesTests.ASecretRefusalOnlyReachesItsOwnersVaultView"/>,
+/// <see cref="BrokerGuaranteesTests.RepeatedActivationFailuresQuarantineThePluginUntilALift"/>.</para></summary>
 public class PendingInvariants
 {
-    [Fact(Skip = "v0.2: PluginState.Quarantined is never set by the broker. Component quarantine exists (ComponentStore); plugin quarantine needs a circuit-breaker surface (§7).")]
-    public void PluginQuarantine_IsSet() => Assert.Fail("not implemented");
-
     [Fact(Skip = "v0.2: OnConflict.AskUser has no demand channel during activation — IPrompt exists only on IExecutionContext. Declared 'value for the future' in design doc §4.3; resolves as Fail until then.")]
     public void AskUser_ResolvesConflict() => Assert.Fail("not implemented");
 }

@@ -7,6 +7,37 @@ Statuses: [x] done · [~] in progress · [ ] not started · [B] blocked (reason)
 
 ---
 
+## Slice: чистка Skip'ов — the three broker debts
+
+Plan: none (directed: "Чисти скипы, добивай что осталось"). All three red Skips that sat in
+`PendingInvariants` since v0.2 are now real, in `BrokerGuaranteesTests`.
+
+Done:
+- [x] **Secret scoping** — `ScopedSecretVault`: a reference is prefixed with its owner's id, and a
+      view refuses a reference any other plugin stored. The wrapper is the whole mechanism, so any
+      vault implementation gets scoping for free. The stub host matches (`Re.Testing`), so a plugin
+      author meets the ownership refusal in their own conformance run. Commits: launcher-core
+      `acaa0ea`, launcher `2ed837a`.
+- [x] **Plugin quarantine circuit breaker** — three consecutive activation failures quarantine a
+      plugin; ApplyAsync and RetryAsync stop reaching it; only `LiftQuarantine` (a person's
+      decision) releases it, with the count cleared. Failed stays one-bad-attempt-retryable, and
+      `RetryAsync` is the only automatic path back, so a broken plugin cannot turn every
+      reconciliation into an activation loop. A successful activation resets the count. Commit:
+      `b20bd4b`.
+- [x] **AskUser demand channel** — `IConflictDemand`, supplied by the composition root. The broker
+      authors the question (point and candidates, nothing else) and the channel answers; no
+      answer, or an answer naming a non-candidate, degrades to Fail rather than defaulting —
+      choosing on a person's behalf is the opposite of asking. The CLI composition root supplies
+      none, so headless behaviour is unchanged. Commit: `228e7dd`.
+- [x] `PendingInvariants` is empty of facts and stays that way on purpose: the next promise the
+      platform cannot keep lands there as a Skip with its reason.
+
+Gates:
+- launcher: 0 warning / 0 error, **116 green, 0 skipped** (29 Host + 61 Cli + 26 Kernel).
+- launcher-core: 0 warning / 0 error, 19 green, 0 skipped.
+
+---
+
 ## Slice: rl → ядро — the surface-to-kernel bridge
 
 Plan: none (directed: "Делай мостик rl → ядро"). Canon: `../../docs/architecture.md` §6, §7.1.
@@ -98,10 +129,8 @@ Also done:
       its stage is approved, and **the kernel authors the consent text**. A plugin that wrote its own
       could describe an irreversible overwrite as a routine update.
 
-Remaining Skips (pre-existing debts, none of them invariants):
-- [ ] `PluginState.Quarantined` is never set by the broker (plugin quarantine needs a circuit breaker).
-- [ ] `OnConflict.AskUser` has no demand channel during activation.
-- [ ] Secrets are not scoped per plugin in the in-memory vault.
+Former Skips (closed in the "чистка Skip'ов" slice above): plugin quarantine circuit breaker,
+OnConflict.AskUser demand channel, per-plugin secret scoping.
 
 [B] Blocked, needs hardware: **Windows enforcement.** Measured and working on Linux (bubblewrap:
 3 ms spawn, write outside the granted area refused, granted write lands). Unverified on Windows,

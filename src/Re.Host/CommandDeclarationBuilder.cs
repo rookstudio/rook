@@ -144,7 +144,11 @@ internal static class CommandDeclarationBuilder
 
     private static WireType ResolveWireType(PropertyInfo property, out string? idTypeName)
     {
-        var type = property.PropertyType;
+        // An optional value-typed option is spelled int?/Guid?/SomeEnum? — the wire type is the
+        // underlying one, and absence is carried by the null rather than by a sentinel value. Without
+        // this unwrap there is no way to express "--tail is optional and numeric" at all: a plain int
+        // cannot distinguish "not given" from "given as zero".
+        var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
         if (type == typeof(string))
         {
             idTypeName = null;

@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/Launcher/">
     <Project Path="src/Re.Host/Re.Host.csproj" />
+    <Project Path="src/Re.Kernel/Re.Kernel.csproj" />
     <Project Path="src/Re.Cli.UiKit/Re.Cli.UiKit.csproj" />
     <Project Path="src/Re.Cli/Re.Cli.csproj" />
     <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
@@ -9,5 +10,7 @@
   <Folder Name="/Tests/">
     <Project Path="tests/Re.Host.Tests/Re.Host.Tests.csproj" />
     <Project Path="tests/Re.Cli.Tests/Re.Cli.Tests.csproj" />
+    <Project Path="tests/Re.Kernel.Tests/Re.Kernel.Tests.csproj" />
+    <Project Path="tests/Re.Kernel.CrashHarness/Re.Kernel.CrashHarness.csproj" />
   </Folder>
 </Solution>

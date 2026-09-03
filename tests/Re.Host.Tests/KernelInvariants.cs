@@ -8,7 +8,9 @@ namespace Re.Host.Tests;
 /// is a promise the platform keeps for its whole life; prose cannot hold one, so each lives here as a
 /// test. Two are green today. The other eight are real <c>[Fact]</c>s marked Skip, each naming the
 /// slice that closes it — the same discipline as <see cref="PendingInvariants"/>: a gap stays in test
-/// output and greppable rather than living only in a comment.
+/// output and greppable rather than living only in a comment. Invariants 3, 4 and 7 have moved to
+/// <c>Re.Kernel.Tests.RecoveryHarnessTests</c>, where their evidence is; an invariant is kept next to
+/// its proof, never copied.
 ///
 /// <para>Rule for editing this file: an invariant is never deleted to make the suite green. Either it
 /// turns green because the mechanism arrived, or it is rewritten because the invariant itself was
@@ -81,19 +83,14 @@ public class KernelInvariants
                 .Should().BeFalse($"'{probe}' must come from a plugin, never from the host");
     }
 
-    // ---- Invariants closed by K2 (journal, plan, apply, recover) ----
+    // ---- Invariants 3, 4 and 7: closed, and living where their proof lives ----
+    //
+    // Re.Kernel.Tests.RecoveryHarnessTests kills a real reconcile with SIGKILL 100 times and requires
+    // every trial to converge with zero quarantine. Those three facts are not duplicated here: an
+    // invariant belongs next to the evidence for it, and a copy in this file could only ever go stale.
 
-    [Fact(Skip = "K2: no StepEnvelope is executed yet. Closes when Re.Kernel hands a step a handle covering exactly its declared Effects and refuses anything wider.")]
+    [Fact(Skip = "K3: the harness broker grants what a step declared, but nothing yet REFUSES a wider reach. Closes when a realm handle rejects a write outside the declared effect set at the moment of the call.")]
     public void Inv02_NoEffectWithoutADeclaredEffectSet() => Assert.Fail("not implemented");
-
-    [Fact(Skip = "K2: no journal exists yet. Closes when the intent record is durable before the first external byte of its barrier — measured design: one fsync per barrier of K steps, K=128.")]
-    public void Inv03_IntentIsDurableBeforeAnyEffect() => Assert.Fail("not implemented");
-
-    [Fact(Skip = "K2: Recover() does not exist. Closes with the kill -9 harness at its measured threshold — 100 of 100 trials converge, zero quarantine — distinguishing all four cases (not started / staged orphan / adopt / unexplainable).")]
-    public void Inv04_UnclosedOperationHasExactlyOneTypedOutcome() => Assert.Fail("not implemented");
-
-    [Fact(Skip = "K2: OperationId is a carrier with no operation behind it. Closes when an operation started by one surface is observable and resumable from another, across a process restart.")]
-    public void Inv07_OperationOutlivesItsProcessAndSurface() => Assert.Fail("not implemented");
 
     // ---- Invariants closed by K3 (realms, handles, seals, enforcement) ----
 

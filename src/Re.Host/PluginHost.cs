@@ -16,6 +16,7 @@ public sealed class PluginHost
     private readonly IEvents _events;
     private readonly IJobs _jobs;
     private readonly ISecretVault _secrets;
+    private readonly IConflictDemand? _conflictDemand;
     private readonly ILogger _logger;
     private readonly List<RegisteredPlugin> _plugins = new();
     private readonly Dictionary<ExtensionPointId, ExtensionPointState> _extensionPoints = new();
@@ -47,13 +48,24 @@ public sealed class PluginHost
     /// <summary>Creates a broker over externally-provided platform services. Real implementations
     /// arrive in a later plan; the app root supplies in-memory ones. The store is wrapped in
     /// the migration-aware <see cref="ComponentStore"/>.</summary>
+    /// <param name="store">Component storage.</param>
+    /// <param name="events">The shared event bus.</param>
+    /// <param name="jobs">The background-job runner.</param>
+    /// <param name="secrets">Secret storage.</param>
+    /// <param name="conflictDemand">How to ask a person which candidate wins an
+    /// <see cref="OnConflict.AskUser"/> slot. Null (the default) degrades AskUser to
+    /// <see cref="OnConflict.Fail"/>: a headless run must never block on a question nobody can
+    /// hear.</param>
+    /// <param name="logger">Optional logger.</param>
     public PluginHost(
-        IStore store, IEvents events, IJobs jobs, ISecretVault secrets, ILogger? logger = null)
+        IStore store, IEvents events, IJobs jobs, ISecretVault secrets,
+        IConflictDemand? conflictDemand = null, ILogger? logger = null)
     {
         _store = new ComponentStore(store);
         _events = events;
         _jobs = jobs;
         _secrets = secrets;
+        _conflictDemand = conflictDemand;
         _logger = logger ?? NullLogger.Instance;
         _dispatcher = new CommandDispatcher(this);
     }
@@ -425,7 +437,7 @@ public sealed class PluginHost
             plugin.State = PluginState.Active;
             _enabled.Add(plugin.Id);
             _activationFailures.Remove(plugin.Id);
-            ReconcilePoints();
+            await ReconcilePointsAsync(ct);
         }
         catch (Exception ex)
         {
@@ -472,23 +484,24 @@ public sealed class PluginHost
             state.DynamicEntries.RemoveAll(e => e.Source == plugin.Id);
 
         plugin.State = PluginState.Disabled;
-        ReconcilePoints();
+        await ReconcilePointsAsync(ct);
     }
 
     /// <summary>Rebuilds every extension point's static contributions from the currently enabled
     /// set, regenerating diagnostic verdicts in the process. Dynamic (runtime) contributions are
-    /// untouched.</summary>
-    private void ReconcilePoints()
+    /// untouched. Async because an <see cref="OnConflict.AskUser"/> point may have to ask a person
+    /// before it knows who wins.</summary>
+    private async Task ReconcilePointsAsync(CancellationToken ct)
     {
         foreach (var state in _extensionPoints.Values)
         {
             foreach (var plug in _plugins)
                 _diagnostics[plug.Id].RemoveAll(s => s.Point == state.Id);
-            ResolveExtensionPoint(state);
+            await ResolveExtensionPointAsync(state, ct);
         }
     }
 
-    private void ResolveExtensionPoint(ExtensionPointState state)
+    private async Task ResolveExtensionPointAsync(ExtensionPointState state, CancellationToken ct)
     {
         // Trust gate — checked at activation/resolve, not scan.
         var eligible = new List<PendingContribution>();
@@ -531,8 +544,7 @@ public sealed class PluginHost
             }
             else
             {
-                // Cardinality.One with several candidates. AskUser has no demand channel in v0
-                // (IPrompt lives only on IExecutionContext) -> backlogged, behaves as Fail.
+                // Cardinality.One with several candidates.
                 if (state.Policy.Conflict == OnConflict.AllHonored)
                 {
                     honored = new List<PendingContribution> { sequence[0] };
@@ -543,8 +555,44 @@ public sealed class PluginHost
                             new(state.Id, pending.Source, ContributionVerdict.Superseded,
                                 "superseded by a higher-priority winner on a single slot"));
                 }
+                else if (state.Policy.Conflict == OnConflict.AskUser && _conflictDemand is not null)
+                {
+                    // The broker authors the question — point and candidates, nothing else — and the
+                    // channel answers. No answer, or an answer naming nobody in the slot, is treated
+                    // as no answer rather than as a default: choosing on a person's behalf is not a
+                    // degradation of asking, it is its opposite.
+                    var candidates = sequence
+                        .Select(p => new ConflictCandidate(p.Source, p.Meta.Description))
+                        .ToList();
+                    var chosen = await _conflictDemand.ChooseAsync(state.Id, candidates, ct);
+                    var picked = chosen is { } winner
+                        ? sequence.FirstOrDefault(p => p.Source == winner)
+                        : null;
+
+                    if (picked is not null)
+                    {
+                        honored = new List<PendingContribution> { picked };
+                        _diagnostics[picked.Source].Add(
+                            new(state.Id, picked.Source, ContributionVerdict.Honored,
+                                "the user chose this contribution for the single slot"));
+                        foreach (var pending in sequence.Where(p => p != picked))
+                            _diagnostics[pending.Source].Add(
+                                new(state.Id, pending.Source, ContributionVerdict.Superseded,
+                                    $"superseded: the user chose {picked.Source.Value} for this slot"));
+                    }
+                    else
+                    {
+                        honored = new List<PendingContribution>();
+                        foreach (var pending in sequence)
+                            _diagnostics[pending.Source].Add(new(state.Id, pending.Source,
+                                ContributionVerdict.Conflicted,
+                                "the choice question went unanswered, so the slot yields nothing"));
+                    }
+                }
                 else
                 {
+                    // Fail, or AskUser with no channel: a headless run must never block on a
+                    // question nobody can hear.
                     honored = new List<PendingContribution>();
                     foreach (var pending in sequence)
                         _diagnostics[pending.Source].Add(new(state.Id, pending.Source,

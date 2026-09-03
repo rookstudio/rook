@@ -179,11 +179,103 @@ public class BrokerGuaranteesTests
             "attempts 5 and 6 trip the breaker: counting resumed from the reset, not from attempt 1");
     }
 
+    // ---- AskUser: the demand channel for a contested single slot ----
+
+    private sealed class SingleSlotDeclarer : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.slot-declarer");
+        public static readonly ExtensionPointId Slot = new("test/single-slot");
+
+        public override void Configure(IPluginBuilder builder)
+            => builder.DefineExtensionPoint<IFoo>(Slot, new ExtensionPointPolicy(
+                Cardinality.One, Ordering.Priority, OnConflict.AskUser));
+    }
+
+    private sealed class SlotContributor : TestPlugin
+    {
+        public override void Configure(IPluginBuilder builder)
+            => builder.Contribute<IFoo>(SingleSlotDeclarer.Slot, new Foo());
+    }
+
+    /// <summary>Answers what it was told to answer and records what it was asked.</summary>
+    private sealed class RecordingDemand(PluginId? answer) : IConflictDemand
+    {
+        public (ExtensionPointId Point, IReadOnlyList<ConflictCandidate> Candidates)? Asked;
+
+        public Task<PluginId?> ChooseAsync(
+            ExtensionPointId point, IReadOnlyList<ConflictCandidate> candidates, CancellationToken ct)
+        {
+            Asked = (point, candidates);
+            return Task.FromResult(answer);
+        }
+    }
+
+    [Fact]
+    public async Task AskUserHonorsTheChosenCandidateAndRecordsTheQuestion()
+    {
+        var alpha = new PluginId("test.slot-alpha");
+        var beta = new PluginId("test.slot-beta");
+        var demand = new RecordingDemand(beta);
+
+        var host = await HostWith(demand,
+            (SingleSlotDeclarer.Id, new SingleSlotDeclarer(), TrustLevel.Trusted),
+            (alpha, new SlotContributor(), TrustLevel.Signed),
+            (beta, new SlotContributor(), TrustLevel.Signed));
+
+        var point = host.ExtensionPoint<IFoo>(SingleSlotDeclarer.Slot);
+        point.Contributions.Should().ContainSingle("the slot is Cardinality.One")
+            .Which.Source.Should().Be(beta, "the channel chose beta, and the broker honors it");
+
+        host.Diagnostics(alpha).Should().ContainSingle(s => s.Point == SingleSlotDeclarer.Slot)
+            .Which.Reason.Should().Contain("chose test.slot-beta",
+                "the loser's verdict names who won, so a plugin author can see why they lost");
+
+        demand.Asked.Should().NotBeNull("the broker asked before resolving");
+        demand.Asked!.Value.Point.Should().Be(SingleSlotDeclarer.Slot,
+            "the broker authors the question: the point, exactly");
+        demand.Asked!.Value.Candidates.Select(c => c.Source)
+            .Should().Equal(new[] { alpha, beta }, "both candidates, in the point's declared order");
+    }
+
+    [Fact]
+    public async Task AnUnansweredChoiceYieldsTheSlotToNobody()
+    {
+        var alpha = new PluginId("test.slot-alpha");
+        var beta = new PluginId("test.slot-beta");
+
+        // No answer at all.
+        var silent = await HostWith(new RecordingDemand(answer: null),
+            (SingleSlotDeclarer.Id, new SingleSlotDeclarer(), TrustLevel.Trusted),
+            (alpha, new SlotContributor(), TrustLevel.Signed),
+            (beta, new SlotContributor(), TrustLevel.Signed));
+
+        silent.ExtensionPoint<IFoo>(SingleSlotDeclarer.Slot).Contributions.Should().BeEmpty(
+            "an unanswered question is not a default: choosing on a person's behalf is the opposite of asking");
+
+        // An answer naming nobody in the slot.
+        var stray = await HostWith(new RecordingDemand(new PluginId("test.nobody")),
+            (SingleSlotDeclarer.Id, new SingleSlotDeclarer(), TrustLevel.Trusted),
+            (alpha, new SlotContributor(), TrustLevel.Signed),
+            (beta, new SlotContributor(), TrustLevel.Signed));
+
+        stray.ExtensionPoint<IFoo>(SingleSlotDeclarer.Slot).Contributions.Should().BeEmpty(
+            "an answer naming a non-candidate is treated as no answer, not as a wildcard");
+        stray.Diagnostics(alpha).Should().ContainSingle(s => s.Point == SingleSlotDeclarer.Slot)
+            .Which.Reason.Should().Contain("unanswered",
+                "the verdict says the question went unanswered rather than pretending a contest happened");
+    }
+
     private static async Task<Re.Host.PluginHost> HostWith(
+        params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)
+        => await HostWith(null, plugins);
+
+    private static async Task<Re.Host.PluginHost> HostWith(
+        IConflictDemand? demand,
         params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)
     {
         var h = new Re.Host.PluginHost(
-            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault(),
+            conflictDemand: demand);
         foreach (var (id, plugin, trust) in plugins)
             h.AddPlugin(id, plugin, trust);
         await h.BuildAsync();

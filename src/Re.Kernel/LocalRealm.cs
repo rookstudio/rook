@@ -27,7 +27,11 @@ public sealed class LocalRealm : IRealm
         _kind = kind;
         Directory.CreateDirectory(_root);
         Directory.CreateDirectory(_stage);
-        Features = Probe(_root);
+
+        // The probe lives in the staging area, not the world: it must share the world's volume for
+        // commits to be renames at all, so it measures the volume that matters — and the world
+        // stays byte-free by construction, not by cleanup.
+        Features = Probe(_stage);
     }
 
     /// <inheritdoc />

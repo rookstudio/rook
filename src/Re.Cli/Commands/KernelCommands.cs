@@ -74,7 +74,7 @@ internal static class ReconcilableSubjects
 /// <summary>Shows what would happen and stops. Same pipeline as apply, minus the approval — which is
 /// the point: a dry-run is not a separate code path that could drift from the real one, it is the real
 /// one halted before consent.</summary>
-[Command("re.cli/plan.show", Summary = "Show the plan for a subject without touching anything")]
+[Command("re.cli/plan.show", Summary = "Show what applying would do, without writing the world or the journal")]
 public sealed class PlanShowCommand : ICommand<PlanShowInput, PlanShowOutput>
 {
     private readonly PluginHost _host;

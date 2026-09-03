@@ -30,7 +30,9 @@ public sealed record KernelWorkspace(string Root)
 /// <summary>Assembles the kernel for one command and drives it. This is the bridge between the surface
 /// and the convergence engine, and it is deliberately thin: a command asks an ecosystem for a plan,
 /// hands it to the kernel, and reports. Nothing here decides what should happen, and nothing here
-/// touches the world — both belong to layers on either side.
+/// writes the world — both belong to layers on either side. Opening a session is still bookkeeping,
+/// not nothing: it materializes the workspace directories and an empty journal database, and the
+/// realm probes its staging area (never the world) for what the filesystem can do.
 ///
 /// <para>Every path goes through propose → approve → apply, including <c>--dry-run</c>, which simply
 /// stops before approving. There is no second, shorter route for the CLI to take, which is what keeps

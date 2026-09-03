@@ -7,6 +7,39 @@ Statuses: [x] done · [~] in progress · [ ] not started · [B] blocked (reason)
 
 ---
 
+## Slice: dropped-находки — the four minors the panel did not reach
+
+Plan: none (directed: "Ну давай" after offering to work the panel's unverified findings). Four
+findings the adversarial panel surfaced but verification never reached. Each was verified by hand
+first; all four held and are fixed.
+
+Done:
+- [x] **Refused for a run that changed the world** — a plan where every step executed and then failed
+      its post-check was labelled Refused ("before any external effect") while the targets held the
+      executor's bytes. The reconciler now remembers whether any step reached its executor; a run
+      with effects in the world is Partial. Commit: `1a88e0a`.
+- [x] **'plan show without touching anything' overstated** — the capability probe wrote bytes into
+      the WORLD directory and deleted them best-effort, and opening a session materializes workspace
+      dirs and an empty journal.db. The probe now lives in the staging area (the volume commits
+      rename across, so it measures what matters) and the world stays byte-free by construction;
+      the command summary and session doc say exactly what a dry-run does. Commit: `82b786c`.
+- [x] **Hardlink probed by creating a symlink** — on Windows without developer mode the flag read
+      false although NTFS hard links need no privilege; CaseSensitive was derived from the OS, not
+      the volume. `CreateHardLink` does the real operation (link(2)/CreateHardLinkW), case is asked
+      of the filesystem, and the mechanism is pinned by a test (no LinkTarget, one inode). Commit:
+      `00ec71e`.
+- [x] **Budget probe was a tautology, nested types were free** (launcher-core `9471306`) — the
+      negative probe evaluated `16 <= 15` on its own, never the real check, and the real check
+      skipped nested public types (Re.Abi: 39 top-level + 3 nested). FitsBudget now counts every
+      exported type and the probes run that same pipeline; ADR 0001 amended with dated numbers
+      (Re.Abi 42 of 45, Re.Kernel.Contracts 10 of 15 — no type added or removed).
+
+Gates:
+- launcher: 0 warning / 0 error, **132 green, 0 skipped** (31 Host + 63 Cli + 38 Kernel).
+- launcher-core: 0 warning / 0 error, **19 green, 0 skipped** (7 + 2 + 10).
+
+---
+
 ## Slice: панель критиков — adversarial review
 
 Plan: none (directed: "А запусти workflow для этого. Уже можно"). A 15-agent workflow over both

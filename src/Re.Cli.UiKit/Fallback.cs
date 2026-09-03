@@ -24,6 +24,21 @@ public static class Fallback
         return Task.CompletedTask;
     }
 
+    /// <summary>Renders labelled values a result described for itself. Takes plain tuples rather than
+    /// a vocabulary type on purpose: the UiKit draws, and it should not need to know which vocabulary
+    /// version described the fields.</summary>
+    /// <param name="fields">Label and value pairs, in display order. A null value shows as a dash.</param>
+    public static void RenderFields(IReadOnlyList<(string Label, string? Value)> fields)
+    {
+        if (fields.Count == 0)
+        {
+            AnsiConsole.MarkupLine("[grey](none)[/]");
+            return;
+        }
+
+        Ui.Write(Ui.Pairs(fields.Select(f => (f.Label, f.Value)).ToArray()));
+    }
+
     /// <summary>The record itself, or the items of its single collection property (a list output
     /// renders one row per list item).</summary>
     private static IReadOnlyList<object> ResolveItems(object output)

@@ -12,6 +12,9 @@
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\src\Re.Host\Re.Host.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Testing\Re.Testing.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <ProjectReference Include="..\..\samples\Re.Sample.Foreign\Re.Sample.Foreign.csproj" />
+    <ProjectReference Include="..\..\samples\Re.Sample.Backup\Re.Sample.Backup.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" />

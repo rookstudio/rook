@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Re.Sample.Foreign</AssemblyName>
+    <RootNamespace>Re.Sample.Foreign</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Contracts and the vocabulary only. No Re.Host, and no surface assembly: this is the shape of
+         a real plugin, and the reference list is the proof. -->
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+  </ItemGroup>
+</Project>

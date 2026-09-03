@@ -152,13 +152,10 @@ public class KernelInvariants
     [Fact(Skip = "K4: there is no Propose/Approve path, so a surface still calls the host directly. Closes when changing the world requires a proposal and a consent whose text the kernel authors.")]
     public void Inv08_ASurfaceChangesTheWorldOnlyByProposeThenApprove() => Assert.Fail("not implemented");
 
-    /// <summary>Enforcement of the decision recorded in ADR 0007: contributed code contributes a
-    /// presentation SCHEMA, and surfaces render it. Today Re.Sample.Mods registers a renderer in
-    /// RendererRegistry.Default and pulls Spectre through Re.Cli.UiKit, which ties a plugin to one
-    /// surface and makes a GUI-only feature expressible — the thing invariant 8 forbids. Kept here as
-    /// a red fact so the decision is enforceable rather than merely written down.</summary>
-    [Fact(Skip = "K4: moves to Re.Cli.Tests once Re.Vocab.Presentable exists — asserts Re.Sample.Mods references no surface assembly (ADR 0007).")]
-    public void Inv08b_ContributedCodeReferencesNoSurfaceAssembly() => Assert.Fail("not implemented");
+    // Invariant 8b (ADR 0004: contributed code describes, surfaces draw) is green and lives with its
+    // evidence in Re.Cli.Tests.ContributedCodeIsSurfaceAgnosticTests, which checks the reference list
+    // of the sample plugin and of every plugin-facing assembly. A reference-list test is the only kind
+    // of surface-agnosticism claim that cannot be argued with.
 
     private static async Task<Re.Host.PluginHost> HostWith(
         params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)

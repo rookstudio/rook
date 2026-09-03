@@ -7,6 +7,63 @@ Statuses: [x] done · [~] in progress · [ ] not started · [B] blocked (reason)
 
 ---
 
+## Slice: K2–K4 — the convergence layer, enforcement, and the first ecosystems
+
+Plan: `~/.claude/plans/fizzy-swinging-ripple.md`. Canon: `../../docs/architecture.md`.
+
+Done:
+- [x] **K2 · Re.Kernel** — `SqliteJournal` (WAL, `synchronous=FULL`, the **barrier** as the unit of
+      both atomicity and fsync), `Reconciler` (the one place an external effect happens: idempotence
+      checked before the intent is journalled, a handle covering exactly the declared effects and
+      dying with the step on every path, a post-check that overrules the executor), `Recovery` (four
+      cases from evidence, no fifth and no "probably fine").
+- [x] **K2 gate** — `Re.Kernel.CrashHarness` + `RecoveryHarnessTests`: 100 trials, real SIGKILL at a
+      random instant, **every trial converged, zero quarantine**. Closes invariants 3, 4 and 7.
+- [x] **K2 budget guard** — `JournalBudgetTests`: batching beats per-step journalling by >5x and a
+      projected 100k-step plan stays under 10 s. The regression it guards is silent — the platform
+      stays correct and simply becomes unusable at scale.
+- [x] **K3 · enforcement** — `IRealm` declares what a storage area can honestly do (`LocalRealm`
+      probes reflink instead of assuming it), `CapabilityBroker` refuses a plan before the first byte,
+      and only a handle the kernel issued authorizes anything, so forging `ICapability` buys nothing.
+- [x] **K3 · seals** — a seal enumerates what is FORBIDDEN and does not grow, where a narrow handle
+      enumerates what is ALLOWED and grows with every operation. Reads still pass, so a backup plugin
+      can read what it may not change. Closes invariants 1, 2 and 5.
+- [x] **K3 · permissions** — `ActivationContext.HasPermission` no longer returns literal `true`.
+      Grant/Revoke on the broker, denial by default, and the trust tier deliberately not consulted.
+      `Re.Testing` matches, so a plugin author meets a refusal in their own test run.
+- [x] **K4 · Re.Vocab.Core** — the verb vocabulary (launchable, reconcilable, snapshotable,
+      presentable, enumerable) plus `Promises(Custody, Verification)`, which COMPUTES honest
+      degradation instead of advertising it.
+- [x] **K4 · two ecosystems** — `Re.Sample.Foreign` (the deliberately inconvenient one: foreign root,
+      DRM, payload not mutable, launch by handoff) and `Re.Sample.Backup` (a plugin that names no
+      game). `CrossEcosystemPayoffTests` proves the payoff: one plugin serves two dissimilar
+      ecosystems and the foreign one's limits reach the report instead of being flattened.
+- [x] **K4 · ADR 0004 implemented** — `IPresentableResult`: a result describes itself, a surface
+      draws it. `Re.Sample.Mods` dropped its renderer and its references to `Re.Cli.UiKit` and
+      Spectre, with output unchanged. Enforced by a reference-list test, transitively.
+
+Gates:
+- launcher-core: 0 warning / 0 error, 19 tests green.
+- launcher: 0 warning / 0 error, **98 green, 5 skipped**.
+- Invariants: **8 of 10 green** (1, 2, 3, 4, 5, 7, 9, 10) plus 8b. Each lives next to its evidence.
+
+Remaining Skips, all K5:
+- [ ] Invariant 6 — the only channel to a human is `Question`. `IPrompt` is still a
+      `NotSupportedException` stub in the CLI and nothing sits behind `Question`.
+- [ ] Invariant 8 — `Propose` → `Approve`. A surface still calls the host directly, so there is no
+      consent whose text the kernel authors.
+- [ ] `PluginState.Quarantined` is never set by the broker (plugin quarantine needs a circuit breaker).
+- [ ] `OnConflict.AskUser` has no demand channel during activation.
+- [ ] Secrets are not scoped per plugin in the in-memory vault.
+
+[B] Blocked, needs hardware: **Windows enforcement.** Measured and working on Linux (bubblewrap:
+3 ms spawn, write outside the granted area refused, granted write lands). Unverified on Windows,
+which is what invariant 1 rests on — and note that K3's enforcement is in-process, which is the right
+first line but not the sandbox. Until answered, invariant 1 holds on Linux only, and that belongs in
+the refusals rather than in silence.
+
+---
+
 ## Slice: K0+K1 — invariants as tests + Re.Kernel.Contracts
 
 Plan: `~/.claude/plans/fizzy-swinging-ripple.md`. Canon: `../../docs/architecture.md`,

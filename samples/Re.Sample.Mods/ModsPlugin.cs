@@ -1,16 +1,17 @@
 using Re.Abi;
-using Re.Cli.UiKit;
 using Re.Contracts.Commands;
-using Spectre.Console;
+using Re.Vocab.Core;
 
 namespace Re.Sample.Mods;
 
-/// <summary>A sample third-party plugin. Registers a <c>mods.enable</c> command whose
-/// <c>mod-id</c> argument completes from a plugin-owned catalog (filtered by the sibling
-/// <c>--category</c> value), renders its result through the unified Re.Cli.UiKit (registering the
-/// renderer in the shared <see cref="RendererRegistry.Default"/>), and exposes the catalog as a
-/// service for its command and completer. References only launcher-core contracts + UiKit — no
-/// Re.Host — which is the hard-lint shape of any real plugin.</summary>
+/// <summary>A sample third-party plugin. Registers a <c>mods.enable</c> command whose <c>mod-id</c>
+/// argument completes from a plugin-owned catalog (filtered by the sibling <c>--category</c> value),
+/// and exposes the catalog as a service for its command and completer.
+///
+/// <para>It references launcher-core contracts and the vocabulary — and NO surface assembly. Its
+/// result describes itself as fields and a surface draws them (ADR 0004). It used to register a
+/// renderer against the CLI's UiKit, which bound it to one surface and made a GUI-only feature
+/// expressible; the reference list is the proof that it no longer does.</para></summary>
 public sealed class ModsPlugin : IPlugin
 {
     /// <summary>The plugin's identity; the app's composition root registers it under this id.</summary>
@@ -32,17 +33,6 @@ public sealed class ModsPlugin : IPlugin
         builder.Export<ModSpec[]>(_ => Catalog);
 
         builder.AddCommand<EnableModCommand, EnableModInput, EnableModOutput>();
-
-        // Rich result renderer, registered in the shared UiKit registry — the same visual
-        // language any other plugin uses, reached from plugin code (no Re.Host on the path).
-        RendererRegistry.Default.Register<EnableModOutput>((output, _) =>
-        {
-            var state = output.Enabled ? "[green]enabled[/]" : "[red]disabled[/]";
-            var card = Ui.Frame(
-                Ui.Pairs(("Mod", $"[bold]{output.ModId}[/]"), ("State", state), ("Category", output.Category)),
-                title: "Mod");
-            Ui.Write(card);
-        });
     }
 
     /// <inheritdoc />
@@ -84,8 +74,19 @@ public sealed record EnableModInput(
     string ModId,
     [property: Option("--category")] string? Category);
 
-/// <summary>Output of <see cref="EnableModCommand"/>.</summary>
-public sealed record EnableModOutput(string ModId, string Category, bool Enabled);
+/// <summary>Output of <see cref="EnableModCommand"/>. Describes itself as labelled fields so any
+/// surface can present it: the CLI draws a table, a GUI would draw a card, and neither needs this
+/// assembly to know they exist.</summary>
+public sealed record EnableModOutput(string ModId, string Category, bool Enabled) : IPresentableResult
+{
+    /// <inheritdoc />
+    public IReadOnlyList<ResultField> Describe() => new[]
+    {
+        new ResultField("Mod", ModId),
+        new ResultField("State", Enabled ? "enabled" : "disabled"),
+        new ResultField("Category", Category),
+    };
+}
 
 /// <summary>Completes <c>mod-id</c> against the plugin's catalog, optionally narrowed by the
 /// sibling <c>--category</c> value already on the line. Resolved from the plugin's container, so

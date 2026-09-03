@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Cli.UiKit;
+using Re.Vocab.Core;
 using Re.Contracts.Commands;
 using Re.Host;
 using Respect.CommandLine;
@@ -282,9 +283,20 @@ internal static class RespectAdapter
                     context.Output.SetData(
                         JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson));
                 }
+                else if (result is IPresentableResult presentable)
+                {
+                    // The result describes itself as data and the surface draws it (ADR 0004). This
+                    // path comes FIRST among the drawing paths on purpose: it is the one a plugin can
+                    // take without referencing a surface assembly, which is what keeps a feature from
+                    // existing in one surface and nowhere else.
+                    Fallback.RenderFields(
+                        presentable.Describe().Select(f => (f.Label, f.Value)).ToList());
+                }
                 else if (RendererRegistry.Default.TryGet(result.GetType()) is { } renderer)
                 {
-                    // The shared UiKit registry: a typed renderer when the plugin registered one.
+                    // Legacy path: a plugin that registered a typed renderer against the UiKit. Kept
+                    // working for existing code, but it binds the plugin to this surface — see ADR 0004
+                    // and Inv08b.
                     await renderer(result, cancellationToken);
                 }
                 else

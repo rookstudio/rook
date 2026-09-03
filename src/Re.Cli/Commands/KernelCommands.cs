@@ -32,6 +32,43 @@ internal static class ReconcilableSubjects
 
         return found;
     }
+
+    /// <summary>Picks the planner for a subject: the only reconcilable ecosystem there is, the one a
+    /// person named with <c>--kind</c>, or a refusal. Never a guess: with several ecosystems
+    /// installed, a bare subject id does not say which one owns it, and routing one ecosystem's
+    /// writes through another's planner would land them inside the wrong granted area — silently,
+    /// because both planners build targets as <c>{subject}/...</c>.</summary>
+    /// <param name="host">The broker holding resolved contributions.</param>
+    /// <param name="kind">The kind a person named, or null to accept the only one.</param>
+    /// <param name="verb">What the calling command is doing, for its refusal message.</param>
+    /// <returns>The named kind and its planner.</returns>
+    internal static (string Kind, IReconcilable Planner) Route(PluginHost host, string? kind, string verb)
+    {
+        var planners = Resolve(host);
+        if (planners.Count == 0)
+            throw new InvalidOperationException(
+                $"no installed ecosystem claims the reconcile verb, so there is nothing to {verb}");
+
+        if (kind is null)
+        {
+            if (planners.Count > 1)
+                throw new InvalidOperationException(
+                    "several installed ecosystems claim the reconcile verb ("
+                    + string.Join(", ", planners.Select(p => $"'{p.Kind}'"))
+                    + $"); name one with --kind so the {verb} goes to a chosen ecosystem, not to "
+                    + "whichever registered first");
+
+            return planners[0];
+        }
+
+        var named = planners.FirstOrDefault(p => string.Equals(p.Kind, kind, StringComparison.Ordinal));
+        if (named == default)
+            throw new InvalidOperationException(
+                $"no installed ecosystem declares the kind '{kind}' (installed: "
+                + string.Join(", ", planners.Select(p => $"'{p.Kind}'")) + ")");
+
+        return named;
+    }
 }
 
 /// <summary>Shows what would happen and stops. Same pipeline as apply, minus the approval — which is
@@ -57,12 +94,7 @@ public sealed class PlanShowCommand : ICommand<PlanShowInput, PlanShowOutput>
     public async Task<PlanShowOutput> HandleAsync(
         PlanShowInput input, IExecutionContext context, CancellationToken ct)
     {
-        var planners = ReconcilableSubjects.Resolve(_host);
-        if (planners.Count == 0)
-            throw new InvalidOperationException(
-                "no installed ecosystem claims the reconcile verb, so there is nothing to plan");
-
-        var (kind, planner) = planners[0];
+        var (kind, planner) = ReconcilableSubjects.Route(_host, input.Kind, verb: "plan");
         var subject = new EntityRef(kind, input.Subject);
 
         // Granted: this subject's own area, and nothing else. A seal keeps the ecosystem out of its
@@ -101,7 +133,11 @@ public sealed class PlanShowCommand : ICommand<PlanShowInput, PlanShowOutput>
 
 /// <summary>Input for <see cref="PlanShowCommand"/>.</summary>
 /// <param name="Subject">The subject id to plan for.</param>
-public sealed record PlanShowInput([property: Argument("subject")] string Subject);
+/// <param name="Kind">The subject kind (an ecosystem's own name for its subjects), required when
+/// several reconcilable ecosystems are installed so the planner is chosen, not guessed.</param>
+public sealed record PlanShowInput(
+    [property: Argument("subject")] string Subject,
+    [property: Option("--kind")] string? Kind = null);
 
 /// <summary>One stage of a proposal, as a surface shows it.</summary>
 /// <param name="Stage">Position in the proposal.</param>
@@ -167,12 +203,7 @@ public sealed class PlanApplyCommand : ICommand<PlanApplyInput, PlanApplyOutput>
     public async Task<PlanApplyOutput> HandleAsync(
         PlanApplyInput input, IExecutionContext context, CancellationToken ct)
     {
-        var planners = ReconcilableSubjects.Resolve(_host);
-        if (planners.Count == 0)
-            throw new InvalidOperationException(
-                "no installed ecosystem claims the reconcile verb, so there is nothing to apply");
-
-        var (kind, planner) = planners[0];
+        var (kind, planner) = ReconcilableSubjects.Route(_host, input.Kind, verb: "apply");
         var subject = new EntityRef(kind, input.Subject);
 
         await using var session = new KernelSession(
@@ -220,9 +251,12 @@ public sealed class PlanApplyCommand : ICommand<PlanApplyInput, PlanApplyOutput>
 /// <param name="Subject">The subject id to converge.</param>
 /// <param name="AllowIrreversible">Comma-separated stage numbers whose irreversible work is
 /// consented to. Absent means none, so nothing destructive happens without being named.</param>
+/// <param name="Kind">The subject kind, required when several reconcilable ecosystems are
+/// installed so the planner is chosen, not guessed.</param>
 public sealed record PlanApplyInput(
     [property: Argument("subject")] string Subject,
-    [property: Option("--allow-irreversible")] string? AllowIrreversible);
+    [property: Option("--allow-irreversible")] string? AllowIrreversible = null,
+    [property: Option("--kind")] string? Kind = null);
 
 /// <summary>Output of <see cref="PlanApplyCommand"/>.</summary>
 /// <param name="Kind">The subject kind.</param>

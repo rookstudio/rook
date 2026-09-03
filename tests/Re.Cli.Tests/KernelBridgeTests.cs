@@ -1,11 +1,14 @@
+using System.Text;
 using FluentAssertions;
 using Re.Abi;
 using Re.Cli;
 using Re.Cli.Commands;
 using Re.Contracts.Commands;
 using Re.Host;
+using Re.Kernel.Contracts;
 using Re.Sample.Managed;
 using Re.Testing;
+using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
 
@@ -109,16 +112,106 @@ public class KernelBridgeTests
             "every journal row names the target it declared it would write — the audit answer");
     }
 
+    // ---- Several ecosystems, one subject id: the planner is chosen, never guessed ----
+
+    /// <summary>A second reconcilable ecosystem, so the bridge faces the case the vocabulary allows.
+    /// Its planner writes one file with different content, so routing to the wrong ecosystem is
+    /// observable in the world rather than in a log line.</summary>
+    private sealed class RivalEcosystem : IPlugin
+    {
+        public static readonly PluginId Id = new("test.rival-eco");
+        public const string Kind = "eco:test.rival/profile";
+
+        public void Configure(IPluginBuilder builder)
+        {
+            builder.Contribute(
+                VocabularyPoints.SubjectKinds,
+                new SubjectKindDeclaration(Kind, new[] { Aspects.Reconcilable }, DisplayName: "Rival"));
+            builder.Export<IReconcilable>(_ => new RivalPlan());
+        }
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class RivalPlan : IReconcilable
+    {
+        public Task<IReadOnlyList<PlannedStep>> PlanAsync(EntityRef subject, CancellationToken ct)
+        {
+            var target = $"{subject.Id}/rival.bin";
+            var bytes = Encoding.UTF8.GetBytes("rival payload");
+            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..16];
+
+            return Task.FromResult<IReadOnlyList<PlannedStep>>(new[]
+            {
+                new PlannedStep(
+                    new StepEnvelope(
+                        new StepId($"{subject.Id}:rival"),
+                        new[] { new Effect("fs", target, Write: true) },
+                        Reversibility.Compensable,
+                        Interruptible: true,
+                        new Payload("test.rival/write@1", bytes)),
+                    new Dictionary<string, string> { [target] = digest }),
+            });
+        }
+    }
+
+    [Fact]
+    public async Task WithSeveralEcosystemsABareSubjectRefusesRatherThanGuesses()
+    {
+        var (host, workspace) = await HostAsync(rival: true);
+
+        var bare = () => new PlanApplyCommand(host, workspace).HandleAsync(
+            new PlanApplyInput(Subject, AllowIrreversible: null), new NoContext(), CancellationToken.None);
+
+        (await bare.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*--kind*",
+                "with two reconcilable ecosystems the subject's planner is a choice, not the order " +
+                "the plugins registered in — the wrong one's writes would land in this subject's " +
+                "granted area, silently");
+
+        var unknown = () => new PlanShowCommand(host, workspace).HandleAsync(
+            new PlanShowInput(Subject, Kind: "eco:nobody/profile"), new NoContext(), CancellationToken.None);
+
+        (await unknown.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("*eco:nobody/profile*",
+                "a kind no installed ecosystem declares is a refusal naming what IS installed");
+    }
+
+    [Fact]
+    public async Task AKindedSubjectGoesToTheNamedEcosystem()
+    {
+        var (host, workspace) = await HostAsync(rival: true);
+
+        var output = await new PlanApplyCommand(host, workspace).HandleAsync(
+            new PlanApplyInput(Subject, AllowIrreversible: null, Kind: RivalEcosystem.Kind),
+            new NoContext(), CancellationToken.None);
+
+        output.Kind.Should().Be(RivalEcosystem.Kind, "the named ecosystem planned this run");
+        output.Applied.Should().Be(1, "the rival plan is a single reversible step");
+
+        Directory.EnumerateFiles(Path.Combine(workspace.World, Subject), "*", SearchOption.AllDirectories)
+            .Should().ContainSingle("only the named ecosystem wrote, and only what it declared")
+            .Which.Should().EndWith("rival.bin");
+    }
+
     /// <summary>A live host carrying the vocabulary points and the managed sample, over a throwaway
     /// workspace. The real composition root, minus the user's real data.</summary>
-    private static async Task<(PluginHost Host, KernelWorkspace Workspace)> HostAsync()
+    private static async Task<(PluginHost Host, KernelWorkspace Workspace)> HostAsync(bool rival = false)
     {
         var workspace = new KernelWorkspace(
             Path.Combine(Path.GetTempPath(), $"re-bridge-{Guid.NewGuid():N}"));
 
-        var host = SurfaceFixture.NewHost(
+        var plugins = new List<(PluginId Id, IPlugin Plugin, TrustLevel Trust)>
+        {
             (PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted),
-            (ManagedProfilePlugin.Id, new ManagedProfilePlugin(), TrustLevel.Signed));
+            (ManagedProfilePlugin.Id, new ManagedProfilePlugin(), TrustLevel.Signed),
+        };
+        if (rival)
+            plugins.Add((RivalEcosystem.Id, new RivalEcosystem(), TrustLevel.Signed));
+
+        var host = SurfaceFixture.NewHost(plugins.ToArray());
         await host.BuildAsync();
 
         return (host, workspace);

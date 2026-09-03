@@ -33,6 +33,14 @@ public sealed class ReCliPlugin : IPlugin
         builder.AddCommand<GameShowCommand, GameShowInput, GameShowOutput>();
         builder.AddCommand<GameSelectCommand, GameSelectInput, GameSelectOutput>();
         builder.AddCommand<PluginListCommand, PluginListInput, PluginListOutput>();
+
+        // The kernel commands ride the same dispatcher as every other command: the surface gets no
+        // private route to the convergence engine, which is what keeps a feature from existing here
+        // and nowhere else.
+        builder.AddCommand<PlanShowCommand, PlanShowInput, PlanShowOutput>();
+        builder.AddCommand<PlanApplyCommand, PlanApplyInput, PlanApplyOutput>();
+        builder.AddCommand<JournalShowCommand, JournalShowInput, JournalShowOutput>();
+        builder.AddCommand<KernelRecoverCommand, KernelRecoverInput, KernelRecoverOutput>();
     }
 
     /// <inheritdoc />

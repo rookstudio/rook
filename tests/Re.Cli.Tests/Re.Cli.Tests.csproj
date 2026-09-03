@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Cli\Re.Cli.csproj" />
     <ProjectReference Include="..\..\samples\Re.Sample.Mods\Re.Sample.Mods.csproj" />
+    <ProjectReference Include="..\..\samples\Re.Sample.Managed\Re.Sample.Managed.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Testing\Re.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>

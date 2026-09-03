@@ -9,5 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" />
     <ProjectReference Include="..\..\samples\Re.Sample.Mods\Re.Sample.Mods.csproj" />
+    <ProjectReference Include="..\..\samples\Re.Sample.Managed\Re.Sample.Managed.csproj" />
+    <ProjectReference Include="..\..\samples\Re.Sample.Foreign\Re.Sample.Foreign.csproj" />
   </ItemGroup>
 </Project>

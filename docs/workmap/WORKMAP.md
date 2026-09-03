@@ -7,6 +7,48 @@ Statuses: [x] done · [~] in progress · [ ] not started · [B] blocked (reason)
 
 ---
 
+## Slice: rl → ядро — the surface-to-kernel bridge
+
+Plan: none (directed: "Делай мостик rl → ядро"). Canon: `../../docs/architecture.md` §6, §7.1.
+
+Done:
+- [x] `IReconcilable`/`PlannedStep` in `Re.Vocab.Core` — an ecosystem states what it wants as steps
+      plus promised fingerprints; the platform decides when and whether. Without the promise a step
+      cannot be post-checked, skipped, or adopted — so an ecosystem that declines gets no
+      idempotence, and the platform says so rather than pretending.
+- [x] `KernelSession` (`src/Re.Cli/KernelSession.cs`) — the deliberately thin bridge: a command
+      asks an ecosystem for a plan, hands it to the kernel, reports. **No ambient grant**: the
+      constructor requires the granted areas, and an empty list grants nothing.
+- [x] Commands ride the ordinary dispatcher (`ReCliPlugin`), so the surface has no private route to
+      the engine: `rl plan show` (stages, kernel-authored consent, refusal codes, reflink report),
+      `rl plan apply [--allow-irreversible N]` (recovery first, irreversible stages declined unless
+      named), `rl journal show [--tail N]`, `rl kernel recover`.
+- [x] `PlatformVocabularyPlugin` declares the vocabulary points where the host is assembled. A
+      contracts package carries zero implementation, so declaring them is a composition concern.
+      **Recorded move**: when a second surface exists this class goes to a surface-independent
+      composition package rather than being duplicated.
+- [x] `Re.Sample.Managed` — the counterpart to `Re.Sample.Foreign`: an ecosystem that owns its
+      bytes, claims reconcilable, and gets dry-run/idempotence/recovery without writing any of
+      them. Declares one irreversible step so the consent boundary is real.
+- [x] Subjects resolve by asking the vocabulary (`ReconcilableSubjects.Resolve`), never by knowing
+      a game — the bridge is game-agnostic for the same reason everything else is.
+- [x] `KernelBridgeTests` (5): show places not one byte and leaves no audit footprint; apply
+      without consent leaves the irreversible target untouched; the second apply skips everything
+      satisfied; naming the stage applies it; the journal records every intent and outcome. Proven
+      against a throwaway workspace via an optional command parameter, never real data.
+- [x] Dispatcher fix along the way: `CommandDeclarationBuilder.ResolveWireType` unwraps
+      `Nullable<T>`, so `int?` options (`--tail`) bind instead of failing fail-fast.
+
+Gates:
+- launcher-core: 0 warning / 0 error, 19 green.
+- launcher: 0 warning / 0 error, **111 green, 3 skipped** (61 Re.Cli + 26 Re.Kernel + 24 Re.Host).
+
+Driven by hand before the tests existed: plan show → apply (irreversible declined) → re-run
+(0 applied, 3 skipped) → `--allow-irreversible 1` (config.cfg lands) → journal show. The tests
+now hold the same line.
+
+---
+
 ## Slice: K2–K4 — the convergence layer, enforcement, and the first ecosystems
 
 Plan: `~/.claude/plans/fizzy-swinging-ripple.md`. Canon: `../../docs/architecture.md`.

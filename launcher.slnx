@@ -7,6 +7,7 @@
     <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
     <Project Path="samples/Re.Sample.Foreign/Re.Sample.Foreign.csproj" />
     <Project Path="samples/Re.Sample.Backup/Re.Sample.Backup.csproj" />
+    <Project Path="samples/Re.Sample.Managed/Re.Sample.Managed.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
   </Folder>
   <Folder Name="/Tests/">

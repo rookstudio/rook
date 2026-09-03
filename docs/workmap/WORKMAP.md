@@ -45,13 +45,18 @@ Done:
 Gates:
 - launcher-core: 0 warning / 0 error, 19 tests green.
 - launcher: 0 warning / 0 error, **98 green, 5 skipped**.
-- Invariants: **8 of 10 green** (1, 2, 3, 4, 5, 7, 9, 10) plus 8b. Each lives next to its evidence.
+- Invariants: **all ten green**, plus 8b. Each lives next to its evidence, never copied.
 
-Remaining Skips, all K5:
-- [ ] Invariant 6 — the only channel to a human is `Question`. `IPrompt` is still a
-      `NotSupportedException` stub in the CLI and nothing sits behind `Question`.
-- [ ] Invariant 8 — `Propose` → `Approve`. A surface still calls the host directly, so there is no
-      consent whose text the kernel authors.
+Also done:
+- [x] **Invariant 6** — `QuestionChannel`: the only path from contributed code to a person. An
+      unanswered question ends with a stated reason instead of hanging (the normal failure of every
+      scheduled job on platforms that treat asking as an afterthought), an `IAnswerPolicy` lets a
+      headless run decide in advance, and a question survives for a surface that attaches later.
+- [x] **Invariant 8** — `Proposal`: cut into stages at irreversibility boundaries, nothing runs until
+      its stage is approved, and **the kernel authors the consent text**. A plugin that wrote its own
+      could describe an irreversible overwrite as a routine update.
+
+Remaining Skips (pre-existing debts, none of them invariants):
 - [ ] `PluginState.Quarantined` is never set by the broker (plugin quarantine needs a circuit breaker).
 - [ ] `OnConflict.AskUser` has no demand channel during activation.
 - [ ] Secrets are not scoped per plugin in the in-memory vault.

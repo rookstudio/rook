@@ -8,10 +8,13 @@ namespace Re.Host.Tests;
 /// is a promise the platform keeps for its whole life; prose cannot hold one, so each lives here as a
 /// test. Two are green today. The other eight are real <c>[Fact]</c>s marked Skip, each naming the
 /// slice that closes it — the same discipline as <see cref="PendingInvariants"/>: a gap stays in test
-/// output and greppable rather than living only in a comment. Invariants 3, 4 and 7 have moved to
-/// <c>Re.Kernel.Tests.RecoveryHarnessTests</c>, where their evidence is; an invariant is kept next to
-/// its proof, never copied — the same is true of 1, 2 and 5 in
-/// <c>Re.Kernel.Tests.EnforcementTests</c>.
+/// output and greppable rather than living only in a comment.
+///
+/// <para>An invariant is kept next to its proof, never copied. The map:
+/// 1, 2, 5 → <c>Re.Kernel.Tests.EnforcementTests</c>; 3, 4, 7 →
+/// <c>Re.Kernel.Tests.RecoveryHarnessTests</c>; 6, 8 → <c>Re.Kernel.Tests.SurfaceContractTests</c>;
+/// 8b → <c>Re.Cli.Tests.ContributedCodeIsSurfaceAgnosticTests</c>; 9, 10 and the permission half of 5
+/// are here.</para>
 ///
 /// <para>Rule for editing this file: an invariant is never deleted to make the suite green. Either it
 /// turns green because the mechanism arrived, or it is rewritten because the invariant itself was
@@ -144,18 +147,14 @@ public class KernelInvariants
             "a right that cannot be taken back is not a right, it is a transfer");
     }
 
-    // ---- Invariants closed by K4 (vocabularies and the first ecosystem) ----
-
-    [Fact(Skip = "K4: IPrompt is a NotSupportedException stub in the CLI (see PendingInvariants) and Question has no channel behind it. Closes when contributed code can ask only through Question, with no stdin, console or window of its own.")]
-    public void Inv06_TheOnlyChannelToAHumanIsAQuestion() => Assert.Fail("not implemented");
-
-    [Fact(Skip = "K4: there is no Propose/Approve path, so a surface still calls the host directly. Closes when changing the world requires a proposal and a consent whose text the kernel authors.")]
-    public void Inv08_ASurfaceChangesTheWorldOnlyByProposeThenApprove() => Assert.Fail("not implemented");
-
-    // Invariant 8b (ADR 0004: contributed code describes, surfaces draw) is green and lives with its
-    // evidence in Re.Cli.Tests.ContributedCodeIsSurfaceAgnosticTests, which checks the reference list
-    // of the sample plugin and of every plugin-facing assembly. A reference-list test is the only kind
-    // of surface-agnosticism claim that cannot be argued with.
+    // ---- Invariants 6 and 8: closed, and living where their proof lives ----
+    //
+    // Re.Kernel.Tests.SurfaceContractTests holds them. Invariant 6: a QuestionChannel is the only path
+    // from contributed code to a person, an unanswered question ends with a stated reason instead of
+    // hanging, and it survives for a surface that attaches later. Invariant 8: a Proposal is cut into
+    // stages at irreversibility boundaries, nothing runs until its stage is approved, and the kernel
+    // authors the consent text — a plugin that wrote its own could describe an irreversible overwrite
+    // as a routine update.
 
     private static async Task<Re.Host.PluginHost> HostWith(
         params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)

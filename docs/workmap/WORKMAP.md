@@ -7,6 +7,58 @@ Statuses: [x] done · [~] in progress · [ ] not started · [B] blocked (reason)
 
 ---
 
+## Slice: K0+K1 — invariants as tests + Re.Kernel.Contracts
+
+Plan: `~/.claude/plans/fizzy-swinging-ripple.md`. Canon: `../../docs/architecture.md`,
+measurements: `../../docs/validation.md`.
+
+Done:
+- [x] Read both repos against the canon. Finding: `Re.Abi` (39 types) is the finished **mechanics of
+      meeting** — extension points with policy already ARE the canon's "sockets", `EntityRef` already
+      gives opaque subject addressing. What is absent is the **mechanics of convergence**; `Re.Abi`
+      has zero effect surface, and `ActivationContext.HasPermission` returns literal `true`.
+- [x] `Re.Kernel.Contracts`: 10 carriers in 15 slots — `ICapability`, `Effect`, `Payload`,
+      `StepEnvelope`, `StepId`, `Reversibility`, `Question`, `QuestionId`, `Diagnostic`,
+      `OperationId`. `Re.Abi` untouched at 39.
+- [x] Shared api-lock (`launcher-core/tests/shared/ApiLock.cs`): budget + domain grep in one place
+      for both packages.
+- [x] Approval lock for the new package: budget 15, domain grep (allowlist empty on purpose),
+      `EnumsStayClosed` (ceiling 3), wire round-trip for every carrier.
+- [x] `KernelInvariants.cs`: ten §7.1 invariants as facts — 2 green (09 attribution, 10 host ships no
+      built-in point), 8 red `Skip` each naming its closing slice, plus `Inv08b` enforcing ADR 0004.
+- [x] ADR 0001–0004, including 0003 (five refusals) — the K1 gate.
+
+Gates passed:
+- launcher-core: 0 warning / 0 error, 19 tests green (7 abi + 2 commands + 10 kernel.contracts).
+- launcher: 0 warning / 0 error, 19 green + 13 skipped in Re.Host.Tests, 53 green in Re.Cli.Tests.
+- K1 gate: a recorded refusal exists (ADR 0003), so the admission criterion was applied, not
+  rewritten to fit.
+
+Resolved forks:
+- **Placement of the convergence types** (architecture §13.7, previously open): a second package, not
+  +5 to `Re.Abi`. The boundary is **lifetime** — activation hands out long-lived services, a
+  capability is handed out per step. `Capability` is per-step, so the line held on the first type
+  that tested it.
+- **`Grant` is not a type**: a right IS the handle; the record of its issuance is a journal row.
+  Six candidates became five.
+- **Presentation**: contributed code contributes a schema, surfaces render (ADR 0004). Implementation
+  deferred to the vocabulary slice; enforced meanwhile by a red fact, not by prose.
+
+Next (not started):
+- [ ] K2 — `Re.Kernel`: sqlite-WAL journal with **barrier batches** (measured: K=128 gives 3.3 s vs
+      407 s of journalling on a 100 000-step plan; hardware ceiling 511 fsync/s), step cycle, and
+      `Recover()` with the kill -9 harness at its measured threshold (100/100, zero quarantine).
+- [ ] K3 — `IRealm` with honest `features`, handles, seals, CoW quarantine tied to `features` not to
+      trust (measured: 1% of tree via reflink); `HasPermission` stops returning `true`.
+- [ ] K4 — `Re.Vocab.*` out of `Re.Contracts.Games`; first ecosystem = the **inconvenient** one
+      (foreign root with DRM). Turns invariants 06, 08, 08b green.
+
+[B] Blocked, needs hardware: **Windows enforcement.** Measured and working on Linux (bubblewrap:
+3 ms spawn, write outside the granted area refused, granted write lands). Unverified on Windows,
+which is what invariant 01 rests on. Until answered, K3 closes invariant 01 on Linux only and that
+must be written in the refusals, not left silent.
+
+---
 ## Slice: v0 — foundation (Re.Abi + broker + lock)
 
 Plan: `../relauncher-v0-foundation-plan.md` (moved to ReLauncherEx root).

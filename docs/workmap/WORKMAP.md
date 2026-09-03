@@ -7,6 +7,50 @@ Statuses: [x] done · [~] in progress · [ ] not started · [B] blocked (reason)
 
 ---
 
+## Slice: панель критиков — adversarial review
+
+Plan: none (directed: "А запусти workflow для этого. Уже можно"). A 15-agent workflow over both
+repos: 5 review dimensions (contracts, engine, broker, bridge, docs), every finding verified by an
+adversarial skeptic that had to reproduce it against real assemblies to confirm it. Outcome:
+4 confirmed (1 critical, 3 major), 6 refuted, 5 dropped-unverified. All four confirmed defects are
+fixed; one dropped-but-real finding (the lifetime token) was fixed alongside because it sat in the
+same activation path as a confirmed one.
+
+Done:
+- [x] **[critical] Traversal targets defeat seal/grant** — `Covers` matched raw strings while
+      `LocalRealm.Resolve` normalized with `GetFullPath` only after every check, so
+      `mygame/x/../user-data/...` passed validation and wrote into the sealed area. A target with a
+      whole `.`/`..` component is now covered by nothing: refused at `Validate`
+      (`capability.relative-target`), rejected by `Covers` (so no handle can be issued for,
+      attenuated to, or honored with one), and refused again at the realm. Commit: `ae315e1`.
+- [x] **[major] Failed activation left live state** — subscriptions stayed on the shared bus and
+      dynamic contributions stayed served, unreachable by deactivation, duplicating on every retry.
+      The catch path now withdraws what the attempt registered via the same `WithdrawRuntimeState`
+      deactivation uses; the lifetime token also became per-attempt (`RenewLifetime`), so a
+      re-enabled plugin no longer runs Active on the token its last deactivation fired. Commits:
+      `e1bd016`.
+- [x] **[major] `planners[0]` routing** — with two reconcilable ecosystems installed, every subject
+      was planned by whichever registered first, and its writes landed in the other's granted area
+      silently. Both commands now refuse an ambiguous subject and accept `--kind`. Commit:
+      `b678ece`.
+- [x] **[major] Journal closure by step id alone** — an interrupted re-application of a completed
+      step was closed by the step's OLD outcome, so recovery reported 0 interrupted for a step the
+      platform was in the middle of. An intent now closes only with an outcome recorded after it
+      (`o.seq > i.seq`); operation identity stays out of the key deliberately, because the re-run
+      that closes an interrupted intent runs under a new operation id. Commit: `fd9f350`.
+
+Gates:
+- launcher: 0 warning / 0 error, **129 green, 0 skipped** (31 Host + 63 Cli + 35 Kernel).
+- launcher-core: untouched by this slice (19 green, 0 skipped at its last gate).
+
+Not refuted, worth keeping: the panel's refutations are as informative as its confirmations —
+notably the ScopedSecretVault "forgeable prefix" finding was refuted because the inner vaults issue
+unguessable GUID refs (a conforming vault's opaque handles are the ABI's own contract), with a
+recorded forward note: when a persistent vault lands, key it by (owner, guid) rather than relying on
+the prefix.
+
+---
+
 ## Slice: чистка Skip'ов — the three broker debts
 
 Plan: none (directed: "Чисти скипы, добивай что осталось"). All three red Skips that sat in

@@ -46,7 +46,10 @@ internal sealed class ActivationContext : IActivationContext
     public IDisposable Contribute<TContribution>(ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null)
         => _host.Contribute(_plugin.Id, id, contribution, meta);
 
-    public bool HasPermission(PermissionId permission) => true;
+    // Deny by default, and consult only what the user actually granted. The old `=> true` made every
+    // permission check a formality: a plugin asking politely was told yes, which taught authors that
+    // the question is decoration. A capability system whose default is "yes" has no default at all.
+    public bool HasPermission(PermissionId permission) => _host.IsGranted(_plugin.Id, permission);
 
     public IReadOnlyList<ContributionStatus> Diagnostics => _host.Diagnostics(_plugin.Id);
 }

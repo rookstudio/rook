@@ -10,7 +10,8 @@ namespace Re.Host.Tests;
 /// slice that closes it — the same discipline as <see cref="PendingInvariants"/>: a gap stays in test
 /// output and greppable rather than living only in a comment. Invariants 3, 4 and 7 have moved to
 /// <c>Re.Kernel.Tests.RecoveryHarnessTests</c>, where their evidence is; an invariant is kept next to
-/// its proof, never copied.
+/// its proof, never copied — the same is true of 1, 2 and 5 in
+/// <c>Re.Kernel.Tests.EnforcementTests</c>.
 ///
 /// <para>Rule for editing this file: an invariant is never deleted to make the suite green. Either it
 /// turns green because the mechanism arrived, or it is rewritten because the invariant itself was
@@ -83,22 +84,65 @@ public class KernelInvariants
                 .Should().BeFalse($"'{probe}' must come from a plugin, never from the host");
     }
 
-    // ---- Invariants 3, 4 and 7: closed, and living where their proof lives ----
+    // ---- Invariants 2, 3, 4 and 7: closed, and living where their proof lives ----
     //
     // Re.Kernel.Tests.RecoveryHarnessTests kills a real reconcile with SIGKILL 100 times and requires
     // every trial to converge with zero quarantine. Those three facts are not duplicated here: an
     // invariant belongs next to the evidence for it, and a copy in this file could only ever go stale.
 
-    [Fact(Skip = "K3: the harness broker grants what a step declared, but nothing yet REFUSES a wider reach. Closes when a realm handle rejects a write outside the declared effect set at the moment of the call.")]
-    public void Inv02_NoEffectWithoutADeclaredEffectSet() => Assert.Fail("not implemented");
+    // ---- Invariants 1, 2 and 5: closed, and living where their proof lives ----
+    //
+    // Re.Kernel.Tests.EnforcementTests holds them: a step reaching outside every grant is refused
+    // before it runs, a handle authorizes only what its own step declared, a forged ICapability
+    // authorizes nothing, a seal refuses a write the grant would have allowed, revocation bites
+    // immediately, attenuation only narrows, and a read right never becomes a write right.
 
-    // ---- Invariants closed by K3 (realms, handles, seals, enforcement) ----
+    // ---- Invariant 5, activation half: a permission is granted, never assumed ----
 
-    [Fact(Skip = "K3: ActivationContext.HasPermission returns literal true and contributed code reaches System.IO directly. Closes when an effect is unreachable without a handle — measured on Linux via bubblewrap: write outside the granted area, read of foreign data, and use after revocation all refused.")]
-    public void Inv01_NoPathToAnEffectWithoutAHandle() => Assert.Fail("not implemented");
+    private sealed class AsksForPermission : TestPlugin
+    {
+        public static readonly PluginId Id = new("inv.asks-for-permission");
+        public static readonly PermissionId Spawn = new("re.process.spawn");
 
-    [Fact(Skip = "K3: no broker issues capabilities yet. Closes when a right is revocable and attenuable and is derived from neither package name, signature, nor history.")]
-    public void Inv05_RightIsRevocableAttenuableAndNotDerivedFromIdentity() => Assert.Fail("not implemented");
+        public bool Held { get; private set; }
+
+        public override void Configure(IPluginBuilder builder)
+        {
+            // nothing to declare: this plugin exists to ask a question at activation
+        }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+        {
+            Held = context.HasPermission(Spawn);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Invariant 5 at the activation boundary. <c>HasPermission</c> used to return literal
+    /// <c>true</c>, which made every check a formality and taught plugin authors that the question is
+    /// decoration. A capability system whose default answer is yes has no default at all — and note
+    /// the trust tier here is <see cref="TrustLevel.Trusted"/>, because a right is derived from
+    /// neither signature nor identity.</summary>
+    [Fact]
+    public async Task Inv05_APermissionIsDeniedUntilTheUserGrantsIt()
+    {
+        var denied = new AsksForPermission();
+        await HostWith((AsksForPermission.Id, denied, TrustLevel.Trusted));
+        denied.Held.Should().BeFalse("nothing is granted by being installed, signed, or asking");
+
+        var allowed = new AsksForPermission();
+        var host = new Re.Host.PluginHost(
+            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+        host.AddPlugin(AsksForPermission.Id, allowed, TrustLevel.Unsigned);
+        host.Grant(AsksForPermission.Id, AsksForPermission.Spawn);
+        await host.BuildAsync();
+
+        allowed.Held.Should().BeTrue("a user decision, and only a user decision, grants a right");
+
+        host.Revoke(AsksForPermission.Id, AsksForPermission.Spawn);
+        host.IsGranted(AsksForPermission.Id, AsksForPermission.Spawn).Should().BeFalse(
+            "a right that cannot be taken back is not a right, it is a transfer");
+    }
 
     // ---- Invariants closed by K4 (vocabularies and the first ecosystem) ----
 

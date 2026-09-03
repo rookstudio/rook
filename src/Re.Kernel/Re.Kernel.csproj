@@ -8,6 +8,11 @@
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Prefix containment and the authorizing-handle interface are kernel internals, not API: they
+         must be testable without becoming a surface anyone can build on. -->
+    <InternalsVisibleTo Include="Re.Kernel.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />

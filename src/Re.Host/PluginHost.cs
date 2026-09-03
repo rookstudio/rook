@@ -20,6 +20,10 @@ public sealed class PluginHost
     private readonly List<RegisteredPlugin> _plugins = new();
     private readonly Dictionary<ExtensionPointId, ExtensionPointState> _extensionPoints = new();
     private readonly Dictionary<PluginId, List<ContributionStatus>> _diagnostics = new();
+
+    // Permissions the user granted, per plugin. Absent means denied: nothing is granted by being
+    // installed, by being signed, or by asking.
+    private readonly Dictionary<PluginId, HashSet<PermissionId>> _granted = new();
     private readonly Dictionary<Type, List<ExportEntry>> _exports = new();
     private readonly HashSet<PluginId> _enabled = new();
     private readonly CommandDispatcher _dispatcher;
@@ -203,6 +207,36 @@ public sealed class PluginHost
 
     /// <summary>Verdicts for a plugin's contributions. Basis for <c>rl plugins doctor</c>.</summary>
     public IReadOnlyList<ContributionStatus> Diagnostics(PluginId id) => _diagnostics[id];
+
+    /// <summary>Records that the user granted <paramref name="permission"/> to
+    /// <paramref name="plugin"/>. Only a user decision reaches here: a right is derived from neither
+    /// package name, signature, nor history.</summary>
+    /// <param name="plugin">Who was granted.</param>
+    /// <param name="permission">What was granted.</param>
+    public void Grant(PluginId plugin, PermissionId permission)
+    {
+        if (!_granted.TryGetValue(plugin, out var set))
+            _granted[plugin] = set = new HashSet<PermissionId>();
+        set.Add(permission);
+    }
+
+    /// <summary>Revokes a previously granted permission. A right that cannot be taken back is not a
+    /// right, it is a transfer.</summary>
+    /// <param name="plugin">Whose grant to revoke.</param>
+    /// <param name="permission">Which grant to revoke.</param>
+    public void Revoke(PluginId plugin, PermissionId permission)
+    {
+        if (_granted.TryGetValue(plugin, out var set))
+            set.Remove(permission);
+    }
+
+    /// <summary>Whether <paramref name="plugin"/> currently holds <paramref name="permission"/>.
+    /// Denied unless explicitly granted.</summary>
+    /// <param name="plugin">Who is asking.</param>
+    /// <param name="permission">What is being asked for.</param>
+    /// <returns>True only when the user granted it and has not revoked it.</returns>
+    public bool IsGranted(PluginId plugin, PermissionId permission) =>
+        _granted.TryGetValue(plugin, out var set) && set.Contains(permission);
 
     /// <summary>Runtime contribution published from an activation context. The returned handle
     /// revokes it when disposed.</summary>

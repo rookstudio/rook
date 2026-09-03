@@ -431,6 +431,7 @@ public sealed class PluginHost
         var context = new ActivationContext(this, plugin, _logger);
         plugin.Context = context;
         plugin.State = PluginState.Activating;
+        plugin.RenewLifetime();
         try
         {
             await plugin.Plugin.ActivateAsync(context, ct);
@@ -441,6 +442,13 @@ public sealed class PluginHost
         }
         catch (Exception ex)
         {
+            // Rollback: an activation may subscribe and contribute before it fails, and those live on
+            // shared state the plugin no longer controls — the bus serves its handler and the points
+            // serve its entries long after the attempt died. Deactivation cannot clean this up (it
+            // only reaches enabled plugins), so the failed attempt would stay live and duplicate on
+            // every retry. What a failed attempt registered, the failed attempt loses.
+            WithdrawRuntimeState(plugin);
+
             plugin.State = PluginState.Failed;
             _logger.LogError(ex, "Plugin {Id} failed to activate", plugin.Id.Value);
 
@@ -471,20 +479,29 @@ public sealed class PluginHost
             _logger.LogError(ex, "Plugin {Id} failed to deactivate", plugin.Id.Value);
         }
 
+        WithdrawRuntimeState(plugin);
+
+        _enabled.Remove(plugin.Id);
+
+        plugin.State = PluginState.Disabled;
+        await ReconcilePointsAsync(ct);
+    }
+
+    /// <summary>Withdraws a plugin's runtime footprint: its lifetime token fires, its event
+    /// subscriptions come off the shared bus, its dynamic contributions leave their points.
+    /// Shared by deactivation and the rollback of a failed activation — afterwards the plugin is
+    /// not live, whatever state it lands in.</summary>
+    private void WithdrawRuntimeState(RegisteredPlugin plugin)
+    {
         plugin.CancelLifetime();
 
         foreach (var subscription in plugin.Subscriptions.ToList())
             subscription.Dispose();
         plugin.Subscriptions.Clear();
 
-        _enabled.Remove(plugin.Id);
-
         // Drop the plugin's runtime contributions; static ones are rebuilt by reconciliation.
         foreach (var state in _extensionPoints.Values)
             state.DynamicEntries.RemoveAll(e => e.Source == plugin.Id);
-
-        plugin.State = PluginState.Disabled;
-        await ReconcilePointsAsync(ct);
     }
 
     /// <summary>Rebuilds every extension point's static contributions from the currently enabled

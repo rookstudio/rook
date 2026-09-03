@@ -265,6 +265,105 @@ public class BrokerGuaranteesTests
                 "the verdict says the question went unanswered rather than pretending a contest happened");
     }
 
+    // ---- Failed activation: what the attempt registered, the attempt loses ----
+
+    /// <summary>Registers everything an activation can register — a subscription, a dynamic
+    /// contribution, a lifetime observation — and only then fails, so the rollback has real
+    /// state to withdraw.</summary>
+    private sealed class HalfActivatedThenBroken : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.half-activated");
+        public int EventsHandled;
+        public CancellationToken? LifetimeSeen;
+
+        public override void Configure(IPluginBuilder builder)
+        {
+        }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+        {
+            LifetimeSeen = context.Lifetime;
+            context.Events.Subscribe<EvtMsg>((_, _) =>
+            {
+                EventsHandled++;
+                return Task.CompletedTask;
+            });
+            context.Contribute(SingleSlotDeclarer.Slot, new Foo());
+            throw new InvalidOperationException("broke after registering");
+        }
+    }
+
+    [Fact]
+    public async Task AFailedActivationWithdrawsWhatItRegistered()
+    {
+        var broken = new HalfActivatedThenBroken();
+        var host = await HostWith(
+            (SingleSlotDeclarer.Id, new SingleSlotDeclarer(), TrustLevel.Trusted),
+            (HalfActivatedThenBroken.Id, broken, TrustLevel.Trusted));
+
+        host.State(HalfActivatedThenBroken.Id).Should().Be(PluginState.Failed);
+
+        await host.SharedEvents.PublishAsync(new EvtMsg());
+        broken.EventsHandled.Should().Be(0,
+            "a failed plugin is not live: its handler must not sit on the shared bus");
+
+        host.ExtensionPoint<IFoo>(SingleSlotDeclarer.Slot).Contributions.Should().BeEmpty(
+            "a failed plugin contributes nothing, however far its activation got");
+
+        broken.LifetimeSeen!.Value.IsCancellationRequested.Should().BeTrue(
+            "the failed attempt is over, so its token fires rather than outliving it");
+
+        // And the next attempt does not stack on the corpse of the last one: it registers again,
+        // fails again, and still leaves nothing live.
+        await host.RetryAsync(HalfActivatedThenBroken.Id);
+        await host.SharedEvents.PublishAsync(new EvtMsg());
+
+        broken.EventsHandled.Should().Be(0, "a retry does not resurrect the withdrawn handler");
+        host.ExtensionPoint<IFoo>(SingleSlotDeclarer.Slot).Contributions.Should().BeEmpty(
+            "each failed attempt withdraws itself, so retries do not duplicate");
+    }
+
+    // ---- Lifetime: the token describes this attempt, not the plugin's whole registration ----
+
+    private sealed class LifetimeWitness : TestPlugin
+    {
+        public static readonly PluginId Id = new("test.lifetime");
+        public CancellationToken? Seen;
+
+        public override void Configure(IPluginBuilder builder)
+        {
+        }
+
+        public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
+        {
+            Seen = context.Lifetime;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task AReEnabledPluginRunsOnAFreshLifetimeToken()
+    {
+        var witness = new LifetimeWitness();
+        var host = await HostWith((LifetimeWitness.Id, witness, TrustLevel.Trusted));
+        var first = witness.Seen;
+        first.Should().NotBeNull("the first activation handed the plugin its token");
+
+        await host.DeactivateAsync();
+        first!.Value.IsCancellationRequested.Should().BeTrue(
+            "cancellation on deactivation is the ABI's promise");
+
+        await host.ApplyAsync(new[] { LifetimeWitness.Id });
+        host.State(LifetimeWitness.Id).Should().Be(PluginState.Active);
+        var second = witness.Seen;
+
+        second!.Value.IsCancellationRequested.Should().BeFalse(
+            "a re-enabled plugin is running, so its token must not be the corpse of the last life");
+        second.Value.Equals(first.Value).Should().BeFalse(
+            "each activation attempt gets its own token, so a stale observer cannot be mistaken " +
+            "for a live one");
+    }
+
     private static async Task<Re.Host.PluginHost> HostWith(
         params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)
         => await HostWith(null, plugins);

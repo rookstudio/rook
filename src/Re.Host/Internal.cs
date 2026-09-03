@@ -28,11 +28,21 @@ internal sealed class RegisteredPlugin
     /// cleared on deactivation.</summary>
     public List<IDisposable> Subscriptions { get; } = new();
 
-    private readonly CancellationTokenSource _lifecycleCts = new();
+    private CancellationTokenSource _lifecycleCts = new();
 
     public CancellationToken Lifetime => _lifecycleCts.Token;
 
     public void CancelLifetime() => _lifecycleCts.Cancel();
+
+    /// <summary>Starts a fresh lifetime for a new activation attempt. A plugin re-enabled after a
+    /// deactivation must not inherit a token that already fired, and a retried failure must not
+    /// inherit the token its own failed attempt burned: the token describes THIS attempt.</summary>
+    public void RenewLifetime()
+    {
+        _lifecycleCts.Cancel();
+        _lifecycleCts.Dispose();
+        _lifecycleCts = new CancellationTokenSource();
+    }
 }
 
 /// <summary>Resolved state of a declared extension point.</summary>

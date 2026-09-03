@@ -121,6 +121,14 @@ public sealed class LocalRealm : IRealm
     /// that alone would be one symlink away from a breach.</summary>
     private string Resolve(string target)
     {
+        // Relative components are refused before GetFullPath can collapse them: the broker refuses
+        // them at validation, and this second check is what makes that true even for a caller that
+        // somehow holds a handle.
+        if (CapabilityBroker.IsRelative(target))
+            throw new CapabilityRefusedException(new Diagnostic(
+                "realm.relative-target", null, null,
+                $"'{target}' contains relative path components; the realm writes canonical paths only"));
+
         var path = Path.GetFullPath(Path.Combine(_root, target));
         if (path != _root && !path.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             throw new CapabilityRefusedException(new Diagnostic(

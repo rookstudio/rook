@@ -151,29 +151,98 @@ public class EnforcementTests
     [InlineData("area/one", "area/one/deep/er", true)]
     [InlineData("area/one", "area", false)]
     [InlineData("area/", "area/x", true)]
+    [InlineData("area/one", "area/one/../two", false)] // a relative component is covered by nothing
+    [InlineData("area/one", "area/./one", false)]
     public void PrefixContainmentRespectsBoundaries(string prefix, string target, bool covered) =>
         CapabilityBroker.Covers(prefix, target).Should().Be(covered,
             "prefix containment is the kernel's only spatial reasoning, so 'area/one' covering " +
             "'area/oneother' would be a silent breach rather than a bug");
 
     [Fact]
+    public void Inv01_ATraversalTargetIsRefusedBeforeItRuns()
+    {
+        // The seal and the grant are both defeated by the raw-string-vs-resolved-path gap: a target
+        // like 'mygame/x/../user-data' is prefix-wise inside the grant and outside the seal, while
+        // the path the realm would actually write sits in the sealed area. Refusing the target
+        // itself — before any seal or grant is even consulted — closes the whole class.
+        var broker = Broker(
+            new[] { "mygame" },
+            new[] { new Seal(Kind, "mygame/user-data", "user-data") });
+
+        var intoTheSeal = broker.Validate(
+            Step(new Effect(Kind, "mygame/x/../user-data/saves.dat", Write: true)));
+
+        intoTheSeal.Should().NotBeNull("a non-canonical target is not a place, so it cannot be granted");
+        intoTheSeal!.Code.Should().Be("capability.relative-target");
+
+        var intoAnotherSubject = broker.Validate(
+            Step(new Effect(Kind, "mygame/../othergame/shared.cfg", Write: true)));
+
+        intoAnotherSubject.Should().NotBeNull(
+            "crossing into another subject's area through '..' is the same class of target");
+        intoAnotherSubject!.Code.Should().Be("capability.relative-target");
+    }
+
+    [Fact]
+    public async Task Inv01_AHandleCannotDetourThroughRelativeComponents()
+    {
+        // The handle path is the second half of the same attack: an executor that holds a wide
+        // handle must not be able to name a relative target whose raw string is inside what it
+        // holds. Attenuation and authorization must both refuse it.
+        var broker = Broker(new[] { "area/mine" });
+        using var handle = await broker.IssueAsync(
+            Step(new Effect(Kind, "area/mine", Write: true)), CancellationToken.None);
+
+        var demand = () => CapabilityGuard.Demand(handle, Kind, "area/mine/../theirs", write: true);
+        demand.Should().Throw<CapabilityRefusedException>(
+            "authorization compares the same opaque strings validation did, so a target validation " +
+            "would not issue must be one authorization will not honor");
+
+        var attenuate = () => handle.Attenuate(
+            new[] { new Effect(Kind, "area/mine/../theirs", Write: true) });
+        attenuate.Should().Throw<InvalidOperationException>(
+            "a relative target is not inside what the handle holds, whatever its raw prefix says");
+    }
+
+    [Fact]
+    public void Realm_RefusesARelativeTargetOutright()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-realm-{Guid.NewGuid():N}");
+        var realm = new LocalRealm(Path.Combine(root, "world"), Path.Combine(root, "stage"));
+        try
+        {
+            // Through the realm's own commit seam, no handle involved: the second refusal layer
+            // must hold even if the first somehow did not.
+            var commit = () => realm.CommitAsync(
+                new StepId("s1"), "world/x/../saves.dat", CancellationToken.None)
+                .GetAwaiter().GetResult();
+
+            commit.Should().Throw<CapabilityRefusedException>()
+                .WithMessage("*relative path components*",
+                    "GetFullPath would collapse the '..' after every check has run; the realm " +
+                    "refuses the component instead of resolving it");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Realm_RefusesATargetThatEscapesItsRoot()
     {
         var root = Path.Combine(Path.GetTempPath(), $"re-realm-{Guid.NewGuid():N}");
         var realm = new LocalRealm(Path.Combine(root, "world"), Path.Combine(root, "stage"));
-        var broker = Broker(new[] { ".." });
-
         try
         {
-            var handle = broker.IssueAsync(
-                Step(new Effect(Kind, "../escaped.txt", Write: true)), CancellationToken.None)
+            // A rooted target escapes without any '..': Path.Combine discards the root entirely. The
+            // broker refuses such a target as ungranted long before this; the realm check is the
+            // belt to that braces, so it is tested through the realm's own seam.
+            var commit = () => realm.CommitAsync(
+                new StepId("s1"), "/escaped.txt", CancellationToken.None)
                 .GetAwaiter().GetResult();
 
-            var escape = () => realm.WriteAsync(
-                handle, new StepId("s1"), "../escaped.txt", new byte[] { 1 }, CancellationToken.None)
-                .GetAwaiter().GetResult();
-
-            escape.Should().Throw<CapabilityRefusedException>()
+            commit.Should().Throw<CapabilityRefusedException>()
                 .WithMessage("*outside the realm root*",
                     "even a handle that nominally covers it cannot make a realm write outside itself");
         }

@@ -53,6 +53,15 @@ public sealed class CapabilityBroker : ICapabilityBroker
     {
         foreach (var effect in step.Effects)
         {
+            // Checked before any grant or seal, because a relative target is not a place: the realm's
+            // path resolution would collapse it somewhere other than where this prefix reasoning is
+            // about to approve, and the checked path would not be the written path.
+            if (IsRelative(effect.Target))
+                return new Diagnostic(
+                    "capability.relative-target", null, null,
+                    $"'{effect.Target}' contains relative path components ('.'/'..'); a declared " +
+                    "target must be canonical so the validated path is the written path");
+
             if (effect.Write && FindSeal(effect) is { } seal)
                 return new Diagnostic(
                     "capability.sealed", null, null,
@@ -88,12 +97,29 @@ public sealed class CapabilityBroker : ICapabilityBroker
         _granted.TryGetValue(effect.Kind, out var prefixes)
         && prefixes.Any(prefix => Covers(prefix, effect.Target));
 
+    /// <summary>Whether a target carries a whole segment equal to '.' or '..' — a component the
+    /// realm's path resolution would collapse, on either separator, before the write lands. Dots
+    /// inside a filename ('config.json') are not this and stay legal.</summary>
+    internal static bool IsRelative(string target)
+    {
+        foreach (var segment in target.Split('/', '\\'))
+            if (segment is "." or "..")
+                return true;
+        return false;
+    }
+
     /// <summary>Prefix containment on opaque targets: the kernel's only spatial reasoning. It compares
-    /// strings and requires a separator boundary, so 'area/one' never covers 'area/oneother'.</summary>
+    /// strings and requires a separator boundary, so 'area/one' never covers 'area/oneother'.
+    ///
+    /// <para>A target with relative components is covered by nothing — not by a grant, a seal, or a
+    /// handle's declared effects. Without this the raw string 'area/x/../elsewhere' is prefix-wise
+    /// inside 'area' while the path it resolves to is not, and every check above would validate a
+    /// different location than the one the realm writes.</para></summary>
     internal static bool Covers(string prefix, string target) =>
-        target == prefix
-        || (target.StartsWith(prefix, StringComparison.Ordinal)
-            && (prefix.EndsWith('/') || target[prefix.Length] == '/'));
+        !IsRelative(target)
+        && (target == prefix
+            || (target.StartsWith(prefix, StringComparison.Ordinal)
+                && (prefix.EndsWith('/') || target[prefix.Length] == '/')));
 
     /// <summary>A handle over exactly the effects a step declared, minus anything sealed. Attenuation
     /// narrows and never widens; disposal revokes, and a revoked handle authorizes nothing.</summary>

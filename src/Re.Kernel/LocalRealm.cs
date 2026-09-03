@@ -172,7 +172,7 @@ public sealed class LocalRealm : IRealm
 
             try
             {
-                File.CreateSymbolicLink(link, probe);
+                CreateHardLink(link, probe);
                 hardlink = true;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
@@ -201,7 +201,50 @@ public sealed class LocalRealm : IRealm
             AtomicSwap: true, // File.Move(overwrite) is a rename on every supported platform
             Reflink: reflink,
             Hardlink: hardlink,
-            CaseSensitive: !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS(),
+            CaseSensitive: CaseSensitive(root),
             Reserve: false); // no portable preallocation yet; declared false rather than assumed
     }
+
+    /// <summary>Asks the filesystem itself whether two names differing only in case are two targets.
+    /// The OS is not the volume: an exFAT or NTFS data drive on a Linux machine is case-insensitive
+    /// whatever the kernel reports, and a realm that assumed otherwise would plan colliding
+    /// targets.</summary>
+    private static bool CaseSensitive(string root)
+    {
+        try
+        {
+            File.WriteAllBytes(Path.Combine(root, ".re-case"), new byte[] { 1 });
+            var different = !File.Exists(Path.Combine(root, ".RE-CASE"));
+            File.Delete(Path.Combine(root, ".re-case"));
+            return different;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true; // cannot ask: assume the stricter world rather than the looser one
+        }
+    }
+
+    /// <summary>Creates a real hard link — the exact operation the
+    /// <see cref="RealmFeatures.Hardlink"/> flag claims to have probed. There is no BCL API for
+    /// this, hence the two platform calls.</summary>
+    /// <param name="link">The new name for the same inode.</param>
+    /// <param name="target">The existing file.</param>
+    internal static void CreateHardLink(string link, string target)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            if (!CreateHardLinkWindows(link, target, IntPtr.Zero))
+                throw new IOException($"CreateHardLink('{link}', '{target}') failed");
+        }
+        else if (LinkUnix(target, link) != 0)
+        {
+            throw new IOException($"link('{target}', '{link}') failed");
+        }
+    }
+
+    [DllImport("libc", SetLastError = true, EntryPoint = "link")]
+    private static extern int LinkUnix(string target, string link);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateHardLink")]
+    private static extern bool CreateHardLinkWindows(string link, string target, IntPtr securityAttributes);
 }

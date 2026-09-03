@@ -265,6 +265,41 @@ public class EnforcementTests
             // Reflink is probed, not assumed: on btrfs/XFS it is true and deduplication is real, on
             // exFAT or a network share it is false and the platform must degrade honestly.
             realm.Features.Should().NotBeNull();
+
+            // Hard links need no privilege on every supported platform, so the probe's answer is
+            // true everywhere the platform runs — and this is the assertion the old probe failed
+            // on Windows without developer mode, where it created a SYMBOLIC link instead.
+            realm.Features.Hardlink.Should().BeTrue(
+                "probed by creating a real hard link, which every supported filesystem allows");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Realm_ProbesHardlinkWithARealHardLink()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-realm-{Guid.NewGuid():N}");
+        try
+        {
+            var dir = Path.Combine(root, "world");
+            Directory.CreateDirectory(dir);
+            var target = Path.Combine(dir, "target.bin");
+            var link = Path.Combine(dir, "link.bin");
+            File.WriteAllBytes(target, new byte[] { 1, 2, 3 });
+
+            LocalRealm.CreateHardLink(link, target);
+
+            File.Exists(link).Should().BeTrue("the link was created");
+            new FileInfo(link).LinkTarget.Should().BeNull(
+                "a hard link shares an inode and records no target; a symbolic link records one. " +
+                "The Hardlink flag claims to have probed one and must not have probed the other.");
+
+            File.WriteAllBytes(link, new byte[] { 9 });
+            File.ReadAllBytes(target).Should().Equal(new byte[] { 9 },
+                "one inode, many names — the property the journal records rather than remembers");
         }
         finally
         {

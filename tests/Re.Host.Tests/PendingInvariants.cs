@@ -7,7 +7,8 @@ namespace Re.Host.Tests;
 /// than living only in a comment. Removing a promise means removing its member from the ABI first.
 ///
 /// <para>HasPermission left this list: it no longer grants everything. See
-/// <see cref="KernelInvariants.Inv05_APermissionIsDeniedUntilTheUserGrantsIt"/>.</para></summary>
+/// <see cref="KernelInvariants.Inv05_APermissionIsDeniedUntilTheUserGrantsIt"/>. Secret scoping
+/// left it too: <see cref="BrokerGuaranteesTests.ASecretRefusalOnlyReachesItsOwnersVaultView"/>.</para></summary>
 public class PendingInvariants
 {
     [Fact(Skip = "v0.2: PluginState.Quarantined is never set by the broker. Component quarantine exists (ComponentStore); plugin quarantine needs a circuit-breaker surface (§7).")]
@@ -15,7 +16,4 @@ public class PendingInvariants
 
     [Fact(Skip = "v0.2: OnConflict.AskUser has no demand channel during activation — IPrompt exists only on IExecutionContext. Declared 'value for the future' in design doc §4.3; resolves as Fail until then.")]
     public void AskUser_ResolvesConflict() => Assert.Fail("not implemented");
-
-    [Fact(Skip = "v1: secrets are not scoped per plugin yet; InMemorySecretVault shares one dictionary (design §4.11 ownership invariant).")]
-    public void Secrets_AreScopedPerPlugin() => Assert.Fail("not implemented");
 }

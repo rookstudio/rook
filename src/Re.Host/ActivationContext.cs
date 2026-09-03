@@ -34,7 +34,9 @@ internal sealed class ActivationContext : IActivationContext
 
     public IJobs Jobs => _host.Jobs;
 
-    public ISecretVault Secrets => _host.Secrets;
+    // Scoped to this plugin: the vault view refuses a reference any other plugin stored, so
+    // ownership is enforced by the platform rather than promised by the plugin.
+    public ISecretVault Secrets => new ScopedSecretVault(_host.Secrets, _plugin.Id);
 
     public IServiceProvider Services => _host.Services(_plugin.Id);
 

@@ -64,8 +64,13 @@ public interface IJournal : IAsyncDisposable
         IReadOnlyList<(StepEnvelope Step, IReadOnlyDictionary<string, string> Expected)> steps,
         CancellationToken ct);
 
-    /// <summary>Every intent with no matching outcome. This is what recovery works from: the set of
-    /// steps the platform was in the middle of when it stopped existing.</summary>
+    /// <summary>Every intent not closed by an outcome recorded after it. This is what recovery works
+    /// from: the set of steps the platform was in the middle of when it stopped existing.
+    ///
+    /// <para>"After" is load-bearing: a re-application of a step that already completed writes a new
+    /// intent for the same step id, and the old outcome — recorded before this intent existed —
+    /// must not close it. Matching on the step id alone would make every interrupted re-application
+    /// invisible to recovery, which is the one case the journal exists to catch.</para></summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The unclosed intents, oldest first.</returns>
     Task<IReadOnlyList<JournalEntry>> UnclosedAsync(CancellationToken ct);
@@ -163,7 +168,9 @@ public sealed class SqliteJournal : IJournal
             """
             SELECT seq, operation, step, kind, effects, expected FROM journal i
             WHERE i.kind = 0
-              AND NOT EXISTS (SELECT 1 FROM journal o WHERE o.step = i.step AND o.kind = 1)
+              AND NOT EXISTS (
+                  SELECT 1 FROM journal o
+                  WHERE o.step = i.step AND o.kind = 1 AND o.seq > i.seq)
             ORDER BY seq
             """, ct);
 

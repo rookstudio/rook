@@ -69,6 +69,7 @@ public sealed class Reconciler
         var applied = new List<StepId>();
         var skipped = new List<StepId>();
         var failed = new List<(StepId, Diagnostic)>();
+        var reachedEffects = false;
 
         for (var offset = 0; offset < plan.Count; offset += _barrier.Steps)
         {
@@ -103,6 +104,7 @@ public sealed class Reconciler
                 {
                     capability = await _broker.IssueAsync(step, ct);
                     await _executor.ExecuteAsync(step, capability, ct);
+                    reachedEffects = true;
 
                     var mismatch = await FirstMismatchAsync(step, promise, ct);
                     if (mismatch is not null)
@@ -138,11 +140,17 @@ public sealed class Reconciler
             }
         }
 
+        // Refused means "before any external effect", so a run whose executor placed bytes that then
+        // failed their post-check is Partial, not Refused: the world changed, and telling a surface
+        // "nothing happened" when something did is the one lie the four outcomes exist to prevent.
+        // Steps that only skipped or never reached their executor leave the world untouched, so a
+        // run of pure refusals and skips is still Refused — but skipped steps alongside failures are
+        // Partial, because the plan as a whole was partly in force.
         var kind = failed.Count == 0
             ? OutcomeKind.Complete
-            : applied.Count == 0 && skipped.Count == 0
-                ? OutcomeKind.Refused
-                : OutcomeKind.Partial;
+            : applied.Count > 0 || skipped.Count > 0 || reachedEffects
+                ? OutcomeKind.Partial
+                : OutcomeKind.Refused;
 
         return new ApplyOutcome(kind, applied, skipped, failed);
     }

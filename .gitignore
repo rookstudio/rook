@@ -34,3 +34,7 @@ Thumbs.db
 Desktop.ini
 *.log
 core
+
+# --- CI / tooling ---
+*.received.txt
+/.vs/

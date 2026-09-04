@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: launcher
+
+      # The gate gates the SDK first (../launcher-core/gate.sh), so CI needs the sibling
+      # repository checked out beside this one — the same layout the gate's project
+      # references assume. launcher-core only ever appears here as a dependency; its own
+      # pipeline gates it in its own repository.
+      - uses: actions/checkout@v4
+        with:
+          repository: ReLauncherMC/ReLauncherEx.Core
+          path: launcher-core
+
+      # Respect.CommandLine is developed alongside this repository and consumed by
+      # project reference through the RespectRoot property. It is a public repository, so
+      # CI can clone it like any contributor would; the pinned ref lives here, in one
+      # place, so a breaking change there breaks this build visibly.
+      - uses: actions/checkout@v4
+        with:
+          repository: Hoxiee/Respect.CommandLine
+          path: respect
+          ref: master
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: launcher/global.json
+
+      # The gate is the single authority on green: the SDK gate first, then build with
+      # warnings as errors, all three suites, the skip baseline in both directions, and the
+      # English-only content check. CI runs exactly it and nothing of its own.
+      - run: ./gate.sh
+        working-directory: launcher
+        env:
+          RespectRoot: ${{ github.workspace }}/respect
+
+      - name: Verify the gate can fail
+        working-directory: launcher
+        run: |
+          set -euo pipefail
+          # A gate that cannot turn red is a gate nobody should trust. Re-run with a baseline
+          # the real suite cannot satisfy; the exit code must be non-zero.
+          sed 's/^EXPECTED_SKIPS=0$/EXPECTED_SKIPS=99/' gate.sh > /tmp/probe-gate.sh
+          chmod +x /tmp/probe-gate.sh
+          if /tmp/probe-gate.sh --app-only; then
+            echo "probe: the gate stayed green with an impossible baseline" >&2
+            exit 1
+          fi

@@ -16,7 +16,6 @@
     <PackageTags>launcher;plugin;multigame;extensibility</PackageTags>
     <Authors>Hoxiee</Authors>
     <RepositoryType>git</RepositoryType>
-    <!-- TODO: point at the real repository once a remote is configured. -->
     <RepositoryUrl>https://github.com/ReLauncherMC/ReLauncherEx</RepositoryUrl>
   </PropertyGroup>
 

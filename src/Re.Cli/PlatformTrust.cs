@@ -8,7 +8,7 @@ namespace Re.Cli;
 /// <para>Why a ceiling and not a lookup: trust is claimed by whoever assembles the host — the app root
 /// today, a manifest when third-party loading lands — and a claim nobody bounds is not a tier, it is a
 /// courtesy. The target model's success sign is that <em>no ecosystem ever needs</em>
-/// <see cref="TrustLevel.Trusted"/> (<c>docs/target-and-path.md</c> §3); that sign is a property of
+/// <see cref="TrustLevel.Trusted"/> (<c>docs/canon.md</c>); that sign is a property of
 /// this function, so it is checked on every run rather than reviewed at a milestone.</para>
 ///
 /// <para><strong>What this is NOT.</strong> <see cref="TrustLevel.Trusted"/> means "pinned first-party

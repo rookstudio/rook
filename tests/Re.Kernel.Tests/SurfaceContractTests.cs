@@ -3,7 +3,7 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>Invariants 6 and 8 (docs/architecture.md §7.1): the only channel from contributed code to a
+/// <summary>Invariants 6 and 8 (docs/canon.md §7.1): the only channel from contributed code to a
 /// human is a <see cref="Question"/>, and the only way a surface changes the world is propose then
 /// approve.</summary>
 public class SurfaceContractTests

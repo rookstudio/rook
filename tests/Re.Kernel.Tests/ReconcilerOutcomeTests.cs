@@ -5,7 +5,7 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>The one-outcome contract (docs/architecture.md §7.1, invariant 4's sibling):
+/// <summary>The one-outcome contract (docs/canon.md §7.1, invariant 4's sibling):
 /// <see cref="OutcomeKind.Refused"/> means "before any external effect". A run whose executor
 /// placed bytes that then failed their post-check is Partial — the world changed, and telling a
 /// surface "nothing happened" when something did is the one lie the four outcomes exist to

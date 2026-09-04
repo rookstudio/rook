@@ -3,7 +3,7 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>The journal's closure rule (invariant 4, docs/architecture.md §7.1): an intent is
+/// <summary>The journal's closure rule (invariant 4, docs/canon.md §7.1): an intent is
 /// closed only by an outcome recorded AFTER it — same step id, later sequence. Matched on the step
 /// id alone, an interrupted re-application of an already-completed step would be closed by the
 /// step's old outcome, and the one operation the journal exists to catch would be the one it

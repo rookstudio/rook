@@ -6,7 +6,7 @@ using Re.Sample.Managed;
 namespace Re.Cli.Tests;
 
 /// <summary>The trust ceiling (<see cref="PlatformTrust"/>). The target model's success sign is that
-/// no ecosystem ever needs <see cref="TrustLevel.Trusted"/> (<c>docs/target-and-path.md</c> §3), and a
+/// no ecosystem ever needs <see cref="TrustLevel.Trusted"/> (<c>docs/canon.md</c>), and a
 /// sign nothing executes is a hope; these are the executable form of it.</summary>
 public class PlatformTrustTests
 {

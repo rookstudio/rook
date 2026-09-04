@@ -5,7 +5,7 @@ using FluentAssertions;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>Invariants 3, 4 and 7 (docs/architecture.md §7.1), tested the only way they can honestly
+/// <summary>Invariants 3, 4 and 7 (docs/canon.md §7.1), tested the only way they can honestly
 /// be tested: by killing a real reconcile with SIGKILL at an arbitrary instant and requiring the
 /// platform's own recovery to bring the world to a known state without a human.
 ///

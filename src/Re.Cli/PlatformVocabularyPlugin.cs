@@ -13,7 +13,8 @@ namespace Re.Cli;
 ///
 /// <para>Provisionally here, in the CLI, because the CLI is currently the only assembled host. When a
 /// second surface exists this class moves to a surface-independent composition package rather than
-/// being duplicated — recorded in the workmap so it is a scheduled move and not a forgotten one.</para></summary>
+/// being duplicated — recorded in <c>docs/known-gaps.md</c> so it is a scheduled move, not a
+/// forgotten one.</para></summary>
 public sealed class PlatformVocabularyPlugin : IPlugin
 {
     /// <summary>Identity of the plugin that owns the platform's vocabulary points.</summary>

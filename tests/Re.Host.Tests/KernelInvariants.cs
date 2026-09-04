@@ -4,7 +4,7 @@ using Re.Testing;
 
 namespace Re.Host.Tests;
 
-/// <summary>The ten kernel invariants (docs/architecture.md §7.1) as executable facts. An invariant
+/// <summary>The ten kernel invariants (docs/canon.md §7.1) as executable facts. An invariant
 /// is a promise the platform keeps for its whole life; prose cannot hold one, so each lives here as a
 /// test. All ten are closed today and none is skipped. A skip here reads as green while proving
 /// nothing, which is why <c>gate.sh</c> holds the suite's skip count to a recorded baseline in both

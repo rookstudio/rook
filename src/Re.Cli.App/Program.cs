@@ -21,11 +21,19 @@ var host = new PluginHost(
     new AppStore(), new AppEvents(), new AppJobs(), new AppSecrets());
 
 var context = new GameContextResolver();
-host.AddPlugin(PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
-host.AddPlugin(ReCliPlugin.PluginId, new ReCliPlugin(host, context), TrustLevel.Trusted);
-host.AddPlugin(ModsPlugin.Id, new ModsPlugin(), TrustLevel.Signed);
-host.AddPlugin(ManagedProfilePlugin.Id, new ManagedProfilePlugin(), TrustLevel.Signed);
-host.AddPlugin(ForeignTitlePlugin.Id, new ForeignTitlePlugin(), TrustLevel.Signed);
+
+// Every registration goes through PlatformTrust.Clamp, never straight to AddPlugin: the host takes
+// the caller's word for a trust tier, so the root is the last place a wrong claim can be bounded. An
+// ecosystem that asked for Trusted here would silently get Signed, which is the answer the target
+// model's success sign requires — no ecosystem needs the tier at all.
+void Add(PluginId id, IPlugin plugin, TrustLevel claimed)
+    => host.AddPlugin(id, plugin, PlatformTrust.Clamp(id, claimed));
+
+Add(PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
+Add(ReCliPlugin.PluginId, new ReCliPlugin(host, context), TrustLevel.Trusted);
+Add(ModsPlugin.Id, new ModsPlugin(), TrustLevel.Signed);
+Add(ManagedProfilePlugin.Id, new ManagedProfilePlugin(), TrustLevel.Signed);
+Add(ForeignTitlePlugin.Id, new ForeignTitlePlugin(), TrustLevel.Signed);
 await host.BuildAsync();
 
 // ── Respect.CommandLine setup ──────────────────────────────────────────────────

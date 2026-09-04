@@ -28,6 +28,19 @@ if [ "${1:-}" != '--app-only' ] && [ -x ../launcher-core/gate.sh ]; then
     ../launcher-core/gate.sh || fail 'launcher-core is red; the app cannot be green over it'
 fi
 
+step 'english-only content'
+# A rule about prose is the easiest rule to forget, so it is mechanical: no Cyrillic in a tracked
+# file. Other non-ASCII is deliberate and stays — this script prints » and the docs quote §7.1.
+if git rev-parse --git-dir >/dev/null 2>&1; then
+    if offenders=$(git ls-files -z | xargs -0 grep -lP '[\x{0400}-\x{04FF}]' 2>/dev/null) &&
+       [ -n "$offenders" ]; then
+        fail "Cyrillic in tracked files (repository content is English):
+$offenders"
+    fi
+else
+    printf '  not a git repository — content check skipped\n'
+fi
+
 step 'build (warnings are errors)'
 dotnet build --nologo || fail 'build'
 

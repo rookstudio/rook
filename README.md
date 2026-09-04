@@ -63,5 +63,5 @@ executes them — built-in commands ride the same dispatcher as plugin commands,
 Still ahead: loading third-party plugins at runtime (manifests, signatures) instead of the composition
 root's two static registrations, and the repo registry (`rl game list`/`install`). Group synthesis is
 early for the same reason, so a plugin installed after the catalog is built brings children whose
-parent group does not yet exist — recorded, with the rest of what this slice deliberately left open,
-in `docs/workmap/WORKMAP.md`.
+parent group does not yet exist — recorded, with the rest of what is deliberately left open, in
+`docs/known-gaps.md`. The invariants and the success signs they answer to are in `docs/canon.md`.

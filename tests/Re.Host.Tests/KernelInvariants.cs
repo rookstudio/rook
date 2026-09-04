@@ -6,9 +6,9 @@ namespace Re.Host.Tests;
 
 /// <summary>The ten kernel invariants (docs/architecture.md §7.1) as executable facts. An invariant
 /// is a promise the platform keeps for its whole life; prose cannot hold one, so each lives here as a
-/// test. Two are green today. The other eight are real <c>[Fact]</c>s marked Skip, each naming the
-/// slice that closes it — the same discipline as <see cref="PendingInvariants"/>: a gap stays in test
-/// output and greppable rather than living only in a comment.
+/// test. All ten are closed today and none is skipped. A skip here reads as green while proving
+/// nothing, which is why <c>gate.sh</c> holds the suite's skip count to a recorded baseline in both
+/// directions: parking a promise is a decision, and so is deleting one.
 ///
 /// <para>An invariant is kept next to its proof, never copied. The map:
 /// 1, 2, 5 → <c>Re.Kernel.Tests.EnforcementTests</c>; 3, 4, 7 →

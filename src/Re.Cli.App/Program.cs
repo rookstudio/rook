@@ -72,6 +72,10 @@ Add(
     new VersionProductPlugin(minecraft),
     TrustLevel.Signed);
 Add(
+    StatusProductPlugin.Id,
+    new StatusProductPlugin(accounts, paths.Data),
+    TrustLevel.Signed);
+Add(
     ModProductPlugin.Id,
     new ModProductPlugin(minecraft, reconciliation),
     TrustLevel.Signed);

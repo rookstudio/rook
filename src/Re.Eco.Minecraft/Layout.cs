@@ -17,10 +17,10 @@ internal static class Layout
     /// <summary>Mojang's payload host: the client jar.</summary>
     public const string DataHost = "https://piston-data.mojang.com/";
 
-    /// <summary>The asset object store, addressed by the first two hex digits of an object's
-    /// SHA-1. ReLib knows the same constant but keeps it internal, so this is a second
-    /// copy.</summary>
-    public const string AssetHost = "https://resources.download.minecraft.net/";
+    /// <summary>The asset object store host, from ReLib's shared
+    /// <see cref="MinecraftAssetStore"/> so the source this launcher consents to is the one the
+    /// engine fetches from.</summary>
+    public const string AssetHost = MinecraftAssetStore.BaseUrl;
 
     /// <summary>Modrinth's version metadata API: what versions of a project exist, and each one's
     /// files, digests and dependencies. Read at plan time to resolve a desired mod set.</summary>
@@ -105,32 +105,17 @@ internal static class Layout
     /// <summary>Picks the native classifier for the platform this plan is being made on, or null
     /// when a library publishes none for it.
     ///
-    /// <para>The architecture-qualified name is tried before the bare family because metadata uses
-    /// both: LWJGL's ARM builds key on <c>linux-arm64</c> alone, while everything published before
-    /// those ports keys on the family. This is the second copy of ReLib's internal resolution, kept
-    /// for the same reason as the path algorithm below - it decides which file is fetched, and the
-    /// engine's copy decides which file the JVM is pointed at.</para></summary>
+    /// <para>The resolution — variant before family, <c>${arch}</c> bitness fill — is ReLib's own,
+    /// exposed on <see cref="NativeLibrarySpec.ResolveClassifier(string)"/> so the file this launcher
+    /// fetches and the file the engine points the JVM at are chosen by one decision, not two copies
+    /// that can drift.</para></summary>
     /// <param name="natives">OS name to classifier, as the manifest published it.</param>
     /// <param name="osName">The platform to resolve for, in the engine's own OS naming.</param>
     public static string? NativeClassifier(
-        IReadOnlyDictionary<string, string>? natives, string osName)
-    {
-        if (natives is null || natives.Count == 0)
-            return null;
-
-        if (!natives.TryGetValue(osName, out var classifier))
-        {
-            var family = Platform.OsFamily(osName);
-            if (string.Equals(family, osName, StringComparison.Ordinal)
-                || !natives.TryGetValue(family, out classifier))
-                return null;
-        }
-
-        // "natives-windows-${arch}" is bitness, not architecture: 64 and 32 are the only values
-        // Mojang ever published there.
-        return classifier?.Replace(
-            "${arch}", Environment.Is64BitOperatingSystem ? "64" : "32", StringComparison.Ordinal);
-    }
+        IReadOnlyDictionary<string, string>? natives, string osName) =>
+        natives is null || natives.Count == 0
+            ? null
+            : new NativeLibrarySpec { Natives = natives }.ResolveClassifier(osName);
 
     /// <summary>Appends a classifier to a coordinate, the way a native artifact is named.</summary>
     public static string WithClassifier(string coordinate, string classifier)
@@ -172,5 +157,5 @@ internal static class Layout
         $"{subject}/assets/objects/{hash[..2]}/{hash}";
 
     /// <summary>Where an asset object is published.</summary>
-    public static string AssetObjectUrl(string hash) => $"{AssetHost}{hash[..2]}/{hash}";
+    public static string AssetObjectUrl(string hash) => MinecraftAssetStore.ObjectUrl(hash);
 }

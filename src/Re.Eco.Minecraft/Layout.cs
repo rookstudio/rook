@@ -30,6 +30,24 @@ internal static class Layout
     /// points at, addressed under a digest-derived path.</summary>
     public const string ModrinthCdnHost = "https://cdn.modrinth.com/";
 
+    /// <summary>Mojang's Java runtime manifest: the index of runtime components and, per component,
+    /// the per-file manifest whose objects live under the already-declared Mojang meta and payload
+    /// hosts. A managed Java install from Mojang reads this first.</summary>
+    public const string MojangJavaHost = "https://launchermeta.mojang.com/";
+
+    /// <summary>Adoptium's (Eclipse Temurin) release query API: which Temurin builds exist for a
+    /// major version, platform and image type, and each one's package link, checksum and size.</summary>
+    public const string AdoptiumApiHost = "https://api.adoptium.net/";
+
+    /// <summary>Adoptium publishes its runtime archives as GitHub release assets under its own
+    /// organisation, so a managed Java install from Adoptium reaches the release download here.</summary>
+    public const string AdoptiumBinariesHost = "https://github.com/adoptium/";
+
+    /// <summary>Where GitHub serves a release asset after redirecting the download from the release
+    /// page. The bounded fetch checks every redirect hop against consent, so the destination the
+    /// Adoptium download lands on is declared alongside the release host it starts from.</summary>
+    public const string GithubReleaseAssetsHost = "https://objects.githubusercontent.com/";
+
     /// <summary>Every prefix this ecosystem needs to reach, in the order a surface shows them. The
     /// purposes are written for a person deciding whether to say yes, not for a log.</summary>
     public static IReadOnlyList<SourceDeclaration> Sources { get; } = new[]
@@ -52,6 +70,18 @@ internal static class Layout
         new SourceDeclaration(
             "net", ModrinthCdnHost,
             "the mod files you chose to install from Modrinth"),
+        new SourceDeclaration(
+            "net", MojangJavaHost,
+            "Mojang's Java runtime manifest, when an instance installs a managed runtime"),
+        new SourceDeclaration(
+            "net", AdoptiumApiHost,
+            "Adoptium's catalog of Temurin Java builds, when an instance installs a managed runtime"),
+        new SourceDeclaration(
+            "net", AdoptiumBinariesHost,
+            "the Adoptium Java runtime archive published as a GitHub release asset"),
+        new SourceDeclaration(
+            "net", GithubReleaseAssetsHost,
+            "where GitHub serves the Adoptium runtime archive after redirecting the download"),
     };
 
     /// <summary>Returns <paramref name="url"/> when a declaration covers it, and refuses otherwise.

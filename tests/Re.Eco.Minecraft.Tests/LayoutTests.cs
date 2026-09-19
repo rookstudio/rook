@@ -118,7 +118,7 @@ public sealed class LayoutTests
     [Fact]
     public void EveryDeclaredSourceIsANetPrefixWithSomethingToSayToAPerson()
     {
-        Layout.Sources.Should().HaveCount(6);
+        Layout.Sources.Should().HaveCount(10);
         Layout.Sources.Should().OnlyContain(s => s.Kind == "net");
 
         // A prefix ending at a slash is what keeps the declaration from covering a look-alike host,
@@ -137,6 +137,14 @@ public sealed class LayoutTests
 
         Layout.Declared(url).Should().Be(url);
     }
+
+    [Theory]
+    [InlineData("https://launchermeta.mojang.com/v1/products/java-runtime/abc/all.json")]
+    [InlineData("https://api.adoptium.net/v3/assets/latest/17/hotspot")]
+    [InlineData("https://github.com/adoptium/temurin17-binaries/releases/download/x/OpenJDK.tar.gz")]
+    [InlineData("https://objects.githubusercontent.com/github-production-release-asset/x/OpenJDK.tar.gz")]
+    public void AManagedJavaRuntimeAddressIsCoveredByADeclaredSource(string url) =>
+        Layout.Declared(url).Should().Be(url);
 
     [Theory]
     [InlineData("https://cdn.example.invalid/client.jar")]

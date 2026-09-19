@@ -1,0 +1,817 @@
+using Re.Abi;
+using Re.Accounts.Minecraft;
+using Re.Application;
+using Re.Application.Execution;
+using Re.Application.Launching;
+using Re.Application.Reconciliation;
+using Re.Cli.Commands.Product;
+using Re.Eco.Minecraft;
+using Re.Eco.Minecraft.Instances;
+using Re.Eco.Minecraft.Java;
+using Re.Host;
+using Re.Vocab.Core;
+
+namespace Re.Cli.App;
+
+internal sealed class AccountProductPlugin(
+    MinecraftAccountRepository accounts,
+    ReconciliationWorkflow? reconciliation = null,
+    LaunchWorkflow? launch = null,
+    MicrosoftAccountLoginProvider? microsoft = null,
+    IMinecraftAccountProviderAdapter? microsoftRefresh = null,
+    Func<IStore, MinecraftJavaRuntimeFacade>? java = null) : IPlugin
+{
+    private IStore? _store;
+    private ISecretVault? _secrets;
+    private IJobs? _jobs;
+
+    internal static readonly PluginId Id = new("re.product");
+
+    public void Configure(IPluginBuilder builder)
+    {
+        builder.Export<IAccountOperations>(_ => new AccountOperationsAdapter(
+            accounts,
+            _secrets ?? throw new InvalidOperationException(
+                "The product account credential store is not active."),
+            microsoft,
+            microsoftRefresh));
+        builder.Export<IInstanceOperations>(_ =>
+            new InstanceOperationsAdapter(
+                new MinecraftInstanceRegistry(_store ?? throw new InvalidOperationException(
+                    "The product instance registry is not active.")),
+                accounts,
+                _secrets ?? throw new InvalidOperationException(
+                    "The product account credential store is not active."),
+                reconciliation,
+                reconciliation is null || _jobs is null
+                    ? null
+                    : new ReconciliationOperationWorkflow(
+                        new OperationOrchestrator(_jobs), reconciliation),
+                launch is null || _jobs is null
+                    ? null
+                    : new LaunchOperationWorkflow(
+                        new OperationOrchestrator(_jobs), launch)));
+        builder.Export<IJavaOperations>(_ => new JavaOperationsAdapter(
+            java?.Invoke(_store ?? throw new InvalidOperationException(
+                "The product instance registry is not active."))
+                ?? throw new InvalidOperationException(
+                    "Java operations require the Minecraft runtime facade."),
+            new MinecraftInstanceRegistry(_store ?? throw new InvalidOperationException(
+                "The product instance registry is not active.")),
+            reconciliation));
+        // Managed Java installation needs a reconciliation workflow to materialize the runtime tree;
+        // list and install join select and doctor only when this build wired one.
+        if (reconciliation is null)
+            builder.AddAvailableJavaCommands();
+        else
+            builder.AddJavaCommands();
+        builder.AddAccountCommands();
+        builder.AddInstanceCommands();
+    }
+
+    public Task ActivateAsync(IActivationContext context, CancellationToken ct)
+    {
+        _store = context.Store;
+        _secrets = context.Secrets;
+        _jobs = context.Jobs;
+        return Task.CompletedTask;
+    }
+
+    public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+internal sealed class JavaOperationsAdapter(
+    MinecraftJavaRuntimeFacade java,
+    MinecraftInstanceRegistry instances,
+    ReconciliationWorkflow? reconciliation = null) : IJavaOperations
+{
+    public async Task<ProductCommandResult> ExecuteAsync(
+        string operation,
+        object input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        try
+        {
+            if ((operation, input) is ("java.install", JavaInstallInput install))
+                return await InstallAsync(install, ct);
+
+            var inspection = (operation, input) switch
+            {
+                ("java.select", JavaSelectInput value) =>
+                    await SelectAsync(value, ct),
+                ("java.list", JavaListInput) =>
+                    await java.InspectAsync(await InstanceIdAsync(requested: null, ct), ct),
+                ("java.doctor", JavaDoctorInput value) =>
+                    await java.InspectAsync(await InstanceIdAsync(value.Instance, ct), ct),
+                _ => throw new InvalidOperationException(
+                    $"Java operation '{operation}' is not available in this build."),
+            };
+            return Inspected(inspection);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ProductCommandResult.Failure(ex.Message);
+        }
+    }
+
+    private Task<MinecraftJavaInspection> SelectAsync(JavaSelectInput input, CancellationToken ct)
+    {
+        if (string.Equals(input.Runtime, "automatic", StringComparison.OrdinalIgnoreCase))
+            return java.SetAsync(input.Instance, target: null, ct);
+        if (string.Equals(input.Runtime, "managed", StringComparison.OrdinalIgnoreCase))
+            return java.SetManagedAsync(input.Instance, ct);
+        if (!Path.IsPathFullyQualified(input.Runtime))
+            throw new ArgumentException(
+                "Java runtime must be an absolute path, 'automatic', or 'managed'.");
+        return java.SetAsync(input.Instance, input.Runtime, ct);
+    }
+
+    /// <summary>Installs a managed Java runtime for the selected instance: it selects the managed
+    /// policy (resolving a pending generation over the network), applies the reconciliation that
+    /// fetches and projects the runtime tree, and only on a full success promotes that exact
+    /// pending generation to active. A refused, partial, or unsatisfied apply leaves the generation
+    /// pending, so a launch still refuses rather than trusting an unmaterialized runtime.</summary>
+    private async Task<ProductCommandResult> InstallAsync(
+        JavaInstallInput input,
+        CancellationToken ct)
+    {
+        if (reconciliation is null)
+            return ProductCommandResult.Failure(
+                "Managed Java installation is not available in this build.");
+        if (input.Major <= 0)
+            return ProductCommandResult.Failure("A Java major version must be positive.");
+
+        var instanceId = await InstanceIdAsync(requested: null, ct);
+        var selected = await java.SetManagedAsync(instanceId, ct);
+        if (selected.RequiredMajor is { } required && required != input.Major)
+        {
+            return ProductCommandResult.Failure(
+                $"Instance '{instanceId}' requires Java {required}, not {input.Major}.");
+        }
+
+        var pending = await java.PendingManagedAsync(instanceId, ct)
+            ?? throw new InvalidOperationException(
+                "No pending managed Java generation was prepared.");
+        var request = new ReconciliationApplyRequest(
+            new ReconciliationTarget(instanceId, MinecraftPlugin.Kind),
+            SourceConsent(input.AllowSources),
+            []);
+        var applied = await reconciliation.InstallAsync(request, ct);
+        if (!applied.Succeeded)
+        {
+            return new ProductCommandResult(false,
+            [
+                new ResultField("Instance", instanceId),
+                new ResultField("Status", applied.Status.ToString()),
+                new ResultField("Outcome", applied.Outcome.ToString()),
+                new ResultField("Applied", applied.Applied.ToString()),
+                new ResultField("Failed", applied.Failed.Count == 0
+                    ? "none"
+                    : string.Join("; ", applied.Failed.Select(failure =>
+                        $"{failure.Step.Value}: {failure.Code}"))),
+            ]);
+        }
+
+        var confirmed = await java.ConfirmManagedAsync(
+            instanceId, pending.State.Revision, pending.Generation.Generation, ct);
+        return new ProductCommandResult(true,
+        [
+            new ResultField("Instance", confirmed.InstanceId),
+            new ResultField("Mode", confirmed.Mode.ToString()),
+            new ResultField("Executable", confirmed.SelectedJavaPath),
+            new ResultField("Required major", confirmed.RequiredMajor?.ToString() ?? "unknown"),
+            new ResultField("Applied", applied.Applied.ToString()),
+        ]);
+    }
+
+    private static ProductCommandResult Inspected(MinecraftJavaInspection inspection) =>
+        new(true,
+        [
+            new ResultField("Instance", inspection.InstanceId),
+            new ResultField("Mode", inspection.Mode.ToString()),
+            new ResultField("Executable", inspection.SelectedJavaPath),
+            new ResultField("Required major", inspection.RequiredMajor?.ToString() ?? "unknown"),
+        ]);
+
+    private static ReconciliationSourceConsent SourceConsent(string? value)
+    {
+        var prefixes = (value ?? string.Empty).Split(
+            ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return prefixes.Any(prefix => string.Equals(
+            prefix, "all", StringComparison.OrdinalIgnoreCase))
+            ? ReconciliationSourceConsent.All
+            : new ReconciliationSourceConsent(false, prefixes);
+    }
+
+    private async Task<string> InstanceIdAsync(string? requested, CancellationToken ct) =>
+        requested ?? (await instances.SelectedAsync(ct))?.Id
+        ?? throw new InvalidOperationException(
+            "No Minecraft instance is selected. Use --instance INSTANCE or run instance use INSTANCE.");
+}
+
+internal sealed class InstanceOperationsAdapter(
+    MinecraftInstanceRegistry instances,
+    MinecraftAccountRepository accounts,
+    ISecretVault accountSecrets,
+    ReconciliationWorkflow? reconciliation = null,
+    ReconciliationOperationWorkflow? reconciliationOperations = null,
+    LaunchOperationWorkflow? launchOperations = null)
+    : IInstanceOperations
+{
+    public async Task<ProductCommandResult> ExecuteAsync(
+        string operation,
+        object input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        try
+        {
+            return (operation, input) switch
+            {
+                ("instance.create", InstanceCreateInput value) =>
+                    await CreateAsync(value, ct),
+                ("instance.list", InstanceListInput) =>
+                    await ListAsync(ct),
+                ("instance.show", InstanceShowInput value) =>
+                    await ShowAsync(value.Instance, ct),
+                ("instance.use", InstanceUseInput value) =>
+                    Result(await instances.SelectAsync(value.Instance, ct), selected: true),
+                ("instance.rename", InstanceRenameInput value) =>
+                    Result(await instances.RenameAsync(value.Instance, value.Name, ct)),
+                ("instance.delete", InstanceDeleteInput value) =>
+                    await DeleteAsync(value, ct),
+                ("instance.plan", InstancePlanInput value) when reconciliation is not null =>
+                    await PlanAsync(value, ct),
+                ("instance.install", InstanceInstallInput value)
+                    when reconciliationOperations is not null =>
+                    await ApplyAsync(value.Instance, value.AllowSources, repair: false, ct),
+                ("instance.repair", InstanceRepairInput value)
+                    when reconciliationOperations is not null =>
+                    await ApplyAsync(value.Instance, value.AllowSources, repair: true, ct),
+                ("instance.launch", InstanceLaunchInput value) when launchOperations is not null =>
+                    await LaunchAsync(value, ct),
+                _ => ProductCommandResult.Failure(
+                    $"Instance operation '{operation}' is not available in this build."),
+            };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ProductCommandResult.Failure(ex.Message);
+        }
+    }
+
+    private async Task<ProductCommandResult> LaunchAsync(
+        InstanceLaunchInput input,
+        CancellationToken ct)
+    {
+        var instance = await instances.GetAsync(input.Instance, ct)
+            ?? throw new MinecraftInstanceNotFoundException(input.Instance);
+        var account = await LaunchAccountAsync(input.Account, instance.SelectedAccountId, ct);
+        var request = new ApplicationLaunchRequest(
+            new LaunchTarget(instance.Id, MinecraftPlugin.Kind),
+            account.IsOffline
+                ? account.Username
+                : MinecraftLaunch.MicrosoftIdentity(account.Username, account.ProfileId),
+            Executable: instance.Java.Mode == MinecraftJavaMode.Explicit
+                ? instance.Java.Target
+                : null,
+            AllowLaunch: input.AllowLaunch);
+        var operationId = StableOperationId("launch", instance.Id);
+        OperationResult<ApplicationLaunchResult> operationResult;
+        if (account.IsOffline || !input.AllowLaunch)
+        {
+            operationResult = await launchOperations!.LaunchAsync(operationId, request, ct);
+        }
+        else
+        {
+            if (account.ExpiryUtc is { } expiry && expiry <= DateTimeOffset.UtcNow)
+            {
+                return ProductCommandResult.Failure(
+                    "The selected Microsoft account credential has expired. Sign in again before launching.");
+            }
+            if (string.IsNullOrWhiteSpace(account.CredentialHandle))
+            {
+                return ProductCommandResult.Failure(
+                    "The selected Microsoft account has no launch credential. Sign in again before launching.");
+            }
+
+            var credential = new SecretRef(account.CredentialHandle);
+            var projection = MinecraftAccessTokenProjection.Create(accountSecrets, credential);
+            operationResult = await launchOperations!.LaunchAsync(
+                operationId,
+                request,
+                new LaunchSecretMaterial(
+                    AccountProductPlugin.Id,
+                    projection,
+                    credential,
+                    MinecraftLaunch.AccessToken,
+                    account.ExpiryUtc),
+                ct);
+        }
+        // A failed or recovery-required launch still carries its domain result; render it so the
+        // operator sees the refusal, exit code or recovery decision rather than a bare status.
+        if (operationResult.Value is not { } result)
+            return OperationFailure(operationResult);
+
+        var fields = new List<ResultField>
+        {
+            new("Operation", operationResult.OperationId),
+            new("Status", operationResult.Status.ToString()),
+            new("Instance", result.Subject.Id),
+            new("Account", account.Id),
+            new("Approval", result.Approved ? "approved" : "not approved"),
+            new("Process", result.Started
+                ? result.Successful ? "completed successfully" : "failed"
+                : "not started"),
+            new("Consent", result.Consent),
+        };
+        if (result.Refusal is not null)
+            fields.Add(new ResultField("Refused", result.Refusal));
+        else if (!result.Approved)
+            fields.Add(new ResultField(
+                "Next", "re-run with --allow-launch to consent to the irreversible process"));
+        if (result.ExitCode is not null)
+            fields.Add(new ResultField("Exit code", result.ExitCode.Value.ToString()));
+        if (result.Error is not null)
+            fields.Add(new ResultField("Error", result.Error));
+        if (result.Caveat is not null)
+            fields.Add(new ResultField("Caveat", result.Caveat));
+        if (result.Recovered.Count > 0)
+            fields.Add(new ResultField("Recovered", string.Join("; ", result.Recovered)));
+        // Exit success needs both the domain outcome and the operation status: a declined dry run
+        // succeeds domain-side with a successful operation, while a refused launch fails either way.
+        return new ProductCommandResult(result.Succeeded && operationResult.IsSuccess, fields);
+    }
+
+    private async Task<MinecraftAccount> LaunchAccountAsync(
+        string? explicitAccount,
+        string? instanceAccount,
+        CancellationToken ct)
+    {
+        if (explicitAccount is not null)
+            return await RequiredAccountAsync(explicitAccount, "explicit launch", ct);
+        if (instanceAccount is not null)
+            return await RequiredAccountAsync(instanceAccount, "instance-selected", ct);
+        return await accounts.GetSelectedAsync(ct)
+            ?? throw new InvalidOperationException(
+                "No Minecraft account is selected. Use --account ACCOUNT, set an instance account, "
+                + "or run account use ACCOUNT.");
+    }
+
+    private async Task<MinecraftAccount?> OptionalAccountAsync(
+        string? accountId,
+        CancellationToken ct) => accountId is null
+            ? null
+            : await RequiredAccountAsync(accountId, "instance", ct);
+
+    private async Task<MinecraftAccount> RequiredAccountAsync(
+        string accountId,
+        string selection,
+        CancellationToken ct) =>
+        await accounts.GetAsync(accountId, ct)
+        ?? throw new InvalidOperationException(
+            $"The {selection} Minecraft account '{accountId}' does not exist.");
+
+    private async Task<ProductCommandResult> CreateAsync(
+        InstanceCreateInput input,
+        CancellationToken ct)
+    {
+        if (!TryLoader(input, out var loader, out var failure))
+            return ProductCommandResult.Failure(failure!);
+
+        var selectedAccount = await OptionalAccountAsync(input.Account, ct);
+        var instance = await instances.CreateAsync(new CreateMinecraftInstance(
+            Slug(input.Name), input.Name, input.Version, loader, selectedAccount?.Id), ct);
+        return Result(instance);
+    }
+
+    private async Task<ProductCommandResult> ListAsync(CancellationToken ct)
+    {
+        var selected = await instances.SelectedAsync(ct);
+        var all = await instances.ListAsync(ct);
+        if (all.Count == 0)
+            return ProductCommandResult.Success("Instances", "none");
+
+        var fields = all.Select(instance => new ResultField(
+            instance.Id,
+            $"{instance.DisplayName} — Minecraft {instance.GameVersion}"
+            + (instance.Loader is null ? string.Empty : $" + Fabric {instance.Loader.Version}")
+            + (instance.Id == selected?.Id ? " (selected)" : string.Empty)))
+            .ToArray();
+        return new ProductCommandResult(true, fields);
+    }
+
+    private async Task<ProductCommandResult> ShowAsync(string id, CancellationToken ct)
+    {
+        var instance = await instances.GetAsync(id, ct)
+            ?? throw new MinecraftInstanceNotFoundException(id);
+        return Result(instance, instance.Id == (await instances.SelectedAsync(ct))?.Id);
+    }
+
+    private async Task<ProductCommandResult> DeleteAsync(
+        InstanceDeleteInput input,
+        CancellationToken ct)
+    {
+        if (!input.Confirmed)
+            return ProductCommandResult.Failure("Instance deletion requires --yes.");
+        return await instances.DeleteAsync(input.Instance, ct)
+            ? ProductCommandResult.Success("Deleted", input.Instance)
+            : ProductCommandResult.Failure($"Minecraft instance '{input.Instance}' does not exist.");
+    }
+
+    private async Task<ProductCommandResult> PlanAsync(
+        InstancePlanInput input,
+        CancellationToken ct)
+    {
+        var plan = await reconciliation!.PlanAsync(
+            new ReconciliationTarget(input.Instance, MinecraftPlugin.Kind), ct);
+        var fields = new List<ResultField>
+        {
+            new("Instance", plan.Subject.Id),
+            new("Stages", plan.Stages.Count.ToString()),
+            new("Payload", $"{plan.Stages.Sum(stage => stage.PayloadBytes)} bytes"),
+        };
+        foreach (var source in plan.Sources)
+            fields.Add(new ResultField($"Reach ({source.Kind})", source.Prefix));
+        foreach (var stage in plan.Stages)
+            fields.Add(new ResultField(
+                $"Stage {stage.Stage}",
+                stage.RefusalCodes.Count == 0
+                    ? stage.Consent
+                    : $"REFUSED: {string.Join(", ", stage.RefusalCodes)}"));
+        return new ProductCommandResult(true, fields);
+    }
+
+    private async Task<ProductCommandResult> ApplyAsync(
+        string instance,
+        string? allowedSources,
+        bool repair,
+        CancellationToken ct)
+    {
+        var request = new ReconciliationApplyRequest(
+            new ReconciliationTarget(instance, MinecraftPlugin.Kind),
+            SourceConsent(allowedSources),
+            []);
+        var operationId = StableOperationId(repair ? "repair" : "install", instance);
+        var operationResult = repair
+            ? await reconciliationOperations!.RepairAsync(operationId, request, ct)
+            : await reconciliationOperations!.InstallAsync(operationId, request, ct);
+        // A failed or recovery-required apply still carries its applied/skipped/failed detail; render
+        // it so the operator sees exactly which steps did or did not land, not just a status.
+        if (operationResult.Value is not { } result)
+            return OperationFailure(operationResult);
+
+        var fields = new List<ResultField>
+        {
+            new("Operation", operationResult.OperationId),
+            new("Status", operationResult.Status.ToString()),
+            new("Instance", result.Subject.Id),
+            new("Outcome", result.Outcome.ToString()),
+            new("Applied", result.Applied.ToString()),
+            new("Skipped", result.Skipped.ToString()),
+        };
+        if (result.UnconsentedSources.Count > 0)
+            fields.Add(new ResultField(
+                "Not consented", string.Join(", ", result.UnconsentedSources)));
+        if (result.DeclinedStages.Count > 0)
+            fields.Add(new ResultField(
+                "Not approved", string.Join(", ", result.DeclinedStages)));
+        if (result.Failed.Count > 0)
+            fields.Add(new ResultField(
+                "Failed",
+                string.Join("; ", result.Failed.Select(failure =>
+                    $"{failure.Step.Value}: {failure.Code}"))));
+        return new ProductCommandResult(result.Succeeded && operationResult.IsSuccess, fields);
+    }
+
+    private static string StableOperationId(string operation, string instance) =>
+        $"instance:{operation}:{instance}";
+
+    private static ProductCommandResult OperationFailure<T>(OperationResult<T> result)
+    {
+        var fields = new List<ResultField>
+        {
+            new("Operation", result.OperationId),
+            new("Status", result.Status.ToString()),
+        };
+        fields.AddRange(result.Diagnostics.Select(diagnostic =>
+            new ResultField("Error", diagnostic.Item is null
+                ? diagnostic.Message
+                : $"{diagnostic.Message} ({diagnostic.Item})")));
+        if (result.Diagnostics.Count == 0)
+            fields.Add(new ResultField("Error", "The operation did not complete successfully."));
+        return new ProductCommandResult(false, fields);
+    }
+
+    private static ReconciliationSourceConsent SourceConsent(string? value)
+    {
+        var prefixes = (value ?? string.Empty).Split(
+            ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return prefixes.Any(prefix => string.Equals(
+            prefix, "all", StringComparison.OrdinalIgnoreCase))
+            ? ReconciliationSourceConsent.All
+            : new ReconciliationSourceConsent(false, prefixes);
+    }
+
+    private static ProductCommandResult Result(
+        MinecraftInstance instance,
+        bool selected = false) =>
+        new(true,
+        [
+            new ResultField("Instance", instance.Id),
+            new ResultField("Name", instance.DisplayName),
+            new ResultField("Minecraft", instance.GameVersion),
+            new ResultField("Loader", instance.Loader is null
+                ? "vanilla"
+                : $"Fabric {instance.Loader.Version}"),
+            new ResultField("Selected", selected ? "yes" : "no"),
+        ]);
+
+    private static bool TryLoader(
+        InstanceCreateInput input,
+        out MinecraftLoader? loader,
+        out string? failure)
+    {
+        loader = null;
+        failure = null;
+        if (input.Loader is null)
+        {
+            if (input.LoaderVersion is null)
+                return true;
+            failure = "--loader-version requires --loader fabric.";
+            return false;
+        }
+        if (!string.Equals(input.Loader, "fabric", StringComparison.OrdinalIgnoreCase))
+        {
+            failure = $"Loader '{input.Loader}' is unsupported; only Fabric is supported.";
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(input.LoaderVersion))
+        {
+            failure = "Fabric requires --loader-version.";
+            return false;
+        }
+        loader = MinecraftLoader.Fabric(input.LoaderVersion);
+        return true;
+    }
+
+    private static string Slug(string displayName)
+    {
+        var chars = displayName.Trim().ToLowerInvariant()
+            .Select(character => character is >= 'a' and <= 'z' or >= '0' and <= '9'
+                ? character
+                : '-')
+            .ToArray();
+        var slug = string.Join('-', new string(chars)
+            .Split('-', StringSplitOptions.RemoveEmptyEntries));
+        if (slug.Length > 64)
+            slug = slug[..64].TrimEnd('-');
+        return string.IsNullOrEmpty(slug)
+            ? throw new ArgumentException(
+                "Instance name must contain at least one ASCII letter or digit.")
+            : slug;
+    }
+}
+
+internal sealed class AccountOperationsAdapter(
+    MinecraftAccountRepository accounts,
+    ISecretVault vault,
+    MicrosoftAccountLoginProvider? microsoft = null,
+    IMinecraftAccountProviderAdapter? microsoftRefresh = null) : IAccountOperations
+{
+    private readonly OfflineAccountOperations _operations = new(accounts);
+    private readonly MinecraftAccountService _accounts = new(accounts, vault);
+
+    public async Task<ProductCommandResult> ExecuteAsync(
+        string operation,
+        object input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        var result = (operation, input) switch
+        {
+            ("account.login", AccountLoginInput value) =>
+                await LoginAsync(value, context, ct),
+            ("account.list", AccountListInput) => await _operations.ListAsync(ct),
+            ("account.show", AccountShowInput value) =>
+                await _operations.ShowAsync(value.Account, ct),
+            ("account.use", AccountUseInput value) =>
+                await _operations.UseAsync(value.Account, ct),
+            ("account.refresh", AccountRefreshInput value) =>
+                await RefreshAsync(value.Account, ct),
+            ("account.logout", AccountLogoutInput value) =>
+                await LogoutAsync(value.Account, ct),
+            _ => AccountOperationResult.Failure(
+                $"Account operation '{operation}' is unavailable."),
+        };
+
+        return new ProductCommandResult(result.Succeeded, result.Fields);
+    }
+
+    private async Task<AccountOperationResult> LoginAsync(
+        AccountLoginInput input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        if (!string.Equals(input.Provider, MinecraftAccountProviders.Microsoft,
+                StringComparison.OrdinalIgnoreCase))
+            return await _operations.LoginAsync(input.Provider, input.Name, ct);
+        if (input.Name is not null)
+            return AccountOperationResult.Failure("--name is only valid for offline accounts.");
+        if (microsoft is null)
+        {
+            return new AccountOperationResult(false,
+            [
+                new ResultField("Error code", "account.microsoft.not-configured"),
+                new ResultField("Error", "Microsoft sign-in is not configured."),
+            ]);
+        }
+
+        ProviderRefreshResult authentication;
+        try
+        {
+            authentication = await microsoft.AuthenticateAsync(
+                (code, uri, token) => context.Prompt.ShowAsync(
+                    "Microsoft sign-in",
+                    [
+                        $"Open: {uri}",
+                        $"Enter code: {code}",
+                        "Waiting for Microsoft sign-in to complete...",
+                    ],
+                    token),
+                ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (ReLib.Auth.Abstractions.AuthenticationException)
+        {
+            return AccountFailure(
+                "account.microsoft.authentication-failed",
+                "Microsoft sign-in did not complete. Start a new device-code login.");
+        }
+        catch (HttpRequestException)
+        {
+            return AccountFailure(
+                "account.microsoft.unreachable",
+                "The Microsoft authentication service could not be reached.");
+        }
+        catch (Exception)
+        {
+            return AccountFailure(
+                "account.microsoft.internal-failure",
+                "Microsoft sign-in could not be completed safely.");
+        }
+
+        MinecraftAccount account;
+        try
+        {
+            account = await _accounts.AddMicrosoftAsync(authentication, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Re.Platform.Local.Secrets.SecretVaultUnavailableException)
+        {
+            return AccountFailure(
+                "account.credential-store-unavailable",
+                "The operating-system credential store is unavailable.");
+        }
+        catch (Re.Platform.Local.Secrets.SecretVaultLockedException)
+        {
+            return AccountFailure(
+                "account.credential-store-locked",
+                "The operating-system credential store is locked.");
+        }
+        catch (Exception)
+        {
+            return AccountFailure(
+                "account.credential-store-failed",
+                "The Microsoft account could not be stored safely.");
+        }
+
+        return new AccountOperationResult(true,
+        [
+            new ResultField("Account", account.Id),
+            new ResultField("Provider", account.Provider),
+            new ResultField("Profile", account.ProfileId),
+            new ResultField("Username", account.Username),
+            new ResultField("Expiry", account.ExpiryUtc?.ToString("O") ?? "unknown"),
+        ]);
+    }
+
+    private async Task<AccountOperationResult> RefreshAsync(
+        string accountId,
+        CancellationToken ct)
+    {
+        var account = await accounts.GetAsync(accountId, ct);
+        if (account is null)
+            return AccountFailure("account.not-found", "The Minecraft account does not exist.");
+        if (account.IsOffline || !string.Equals(
+                account.Provider, MinecraftAccountProviders.Microsoft, StringComparison.Ordinal))
+        {
+            return AccountFailure(
+                "account.refresh-unavailable",
+                "This account cannot be refreshed.");
+        }
+        if (microsoftRefresh is null)
+        {
+            return AccountFailure(
+                "account.microsoft.not-configured",
+                "Microsoft account refresh is not configured.");
+        }
+        if (string.IsNullOrWhiteSpace(account.CredentialHandle))
+        {
+            return AccountFailure(
+                "account.credential-missing",
+                "The stored account credential is missing. Sign in again.");
+        }
+
+        AccountRefreshResult refreshed;
+        try
+        {
+            refreshed = await _accounts.RefreshAsync(accountId, microsoftRefresh, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Re.Platform.Local.Secrets.SecretVaultUnavailableException)
+        {
+            return AccountFailure(
+                "account.credential-store-unavailable",
+                "The operating-system credential store is unavailable.");
+        }
+        catch (Re.Platform.Local.Secrets.SecretVaultLockedException)
+        {
+            return AccountFailure(
+                "account.credential-store-locked",
+                "The operating-system credential store is locked.");
+        }
+        catch (Re.Platform.Local.Secrets.SecretNotFoundException)
+        {
+            return AccountFailure(
+                "account.credential-missing",
+                "The stored account credential is missing. Sign in again.");
+        }
+        catch (MicrosoftAccountRefreshUnavailableException)
+        {
+            return AccountFailure(
+                "account.microsoft.refresh-unavailable",
+                "This Microsoft session cannot be refreshed. Sign in again.");
+        }
+        catch (HttpRequestException)
+        {
+            return AccountFailure(
+                "account.microsoft.unreachable",
+                "The Microsoft authentication service could not be reached.");
+        }
+        catch (MicrosoftAccountRefreshException)
+        {
+            return AccountFailure(
+                "account.microsoft.refresh-failed",
+                "The Microsoft account could not be refreshed. Sign in again if the problem continues.");
+        }
+        catch (Exception)
+        {
+            return AccountFailure(
+                "account.microsoft.internal-failure",
+                "The Microsoft account could not be refreshed safely.");
+        }
+
+        return new AccountOperationResult(true,
+        [
+            new ResultField("Account", refreshed.Account.Id),
+            new ResultField("Provider", refreshed.Account.Provider),
+            new ResultField("Profile", refreshed.Account.ProfileId),
+            new ResultField("Username", refreshed.Account.Username),
+            new ResultField("Expiry", refreshed.Account.ExpiryUtc?.ToString("O") ?? "unknown"),
+            new ResultField(
+                "Credential cleanup",
+                refreshed.OldCredentialCleanupPending ? "pending" : "complete"),
+        ]);
+    }
+
+    private async Task<AccountOperationResult> LogoutAsync(
+        string accountId,
+        CancellationToken ct)
+    {
+        var account = await accounts.GetAsync(accountId, ct);
+        if (account?.IsOffline != false)
+            return await _operations.LogoutAsync(accountId, ct);
+
+        await _accounts.LogoutAsync(accountId, ct);
+        return new AccountOperationResult(
+            true,
+            [new ResultField("Logged out", accountId)]);
+    }
+
+    private static AccountOperationResult AccountFailure(string code, string message) => new(false,
+    [
+        new ResultField("Error code", code),
+        new ResultField("Error", message),
+    ]);
+}

@@ -1,43 +1,79 @@
 using Re.Abi;
+using Re.Accounts.Minecraft;
+using Re.Application.Launching;
+using Re.Application.Reconciliation;
 using Re.Cli;
-using Re.Cli.App.InMemory;
+using Re.Cli.App;
+using Re.Eco.Minecraft;
+using Re.Eco.Minecraft.Instances;
 using Re.Host;
-using Re.Sample.Foreign;
-using Re.Sample.Managed;
-using Re.Sample.Mods;
+using Re.Kernel;
+using Re.Platform.Local;
+using Re.Platform.Local.Jobs;
+using Re.Platform.Local.Secrets;
 using Respect.CommandLine;
 
-// Composition root. Respect.CommandLine replaces the hand-rolled CliApp orchestrator:
-// parsing, routing, help, completion and shell scripts come from Respect; rendering
-// stays in Re.Cli.UiKit. Third-party plugin loading (manifests, signatures) is a later
-// slice — the root registers the built-in ReCli plugin and the sample ecosystems.
-//
-// Three samples on purpose, and they are the platform's own demonstration: ModsPlugin is an ordinary
-// plugin, ManagedProfilePlugin owns its bytes and can therefore be reconciled, and ForeignTitlePlugin
-// is the inconvenient one whose payload belongs to a store behind DRM. The kernel commands serve the
-// second and say honestly that the third does not claim the verb.
-
+// Production composition root. Product state, jobs and credentials are durable platform services;
+// samples remain test fixtures and are deliberately absent from the shipping executable.
+var paths = ProductPaths.FromEnvironment();
+var workspace = new KernelWorkspace(paths.KernelWorkspace);
+var store = new SqliteAppStore(paths.Store);
 var host = new PluginHost(
-    new AppStore(), new AppEvents(), new AppJobs(), new AppSecrets());
+    store,
+    new AppEvents(),
+    new LocalJobs(),
+    new SecretServiceVault(),
+    prompt: new TerminalPrompt(Console.In, Console.Error));
+var context = new GameContextResolver(store, paths.Config);
+var accounts = new MinecraftAccountRepository(store);
+var instances = new MinecraftInstanceRegistry(store);
+using var fetcher = new HttpFetcher();
+var reconciliation = new ReconciliationWorkflow(host, workspace, fetcher);
+var launch = new LaunchWorkflow(host, workspace, reconciliation);
+using var authHttp = new HttpClient();
+var microsoftClientId = Environment.GetEnvironmentVariable("RELIB_MICROSOFT_CLIENT_ID");
+var microsoft = string.IsNullOrWhiteSpace(microsoftClientId)
+    ? null
+    : new MicrosoftAccountLoginProvider(authHttp, microsoftClientId);
+var microsoftRefresh = string.IsNullOrWhiteSpace(microsoftClientId)
+    ? null
+    : new MicrosoftAccountRefreshProvider(authHttp, microsoftClientId);
 
-var context = new GameContextResolver();
-
-// Every registration goes through PlatformTrust.Clamp, never straight to AddPlugin: the host takes
-// the caller's word for a trust tier, so the root is the last place a wrong claim can be bounded. An
-// ecosystem that asked for Trusted here would silently get Signed, which is the answer the target
-// model's success sign requires — no ecosystem needs the tier at all.
+// Every registration goes through PlatformTrust.Clamp: the host takes the caller's word for a trust
+// tier, so the root is the last place a wrong claim is bounded.
 void Add(PluginId id, IPlugin plugin, TrustLevel claimed)
     => host.AddPlugin(id, plugin, PlatformTrust.Clamp(id, claimed));
 
 Add(PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
-Add(ReCliPlugin.PluginId, new ReCliPlugin(host, context), TrustLevel.Trusted);
-Add(ModsPlugin.Id, new ModsPlugin(), TrustLevel.Signed);
-Add(ManagedProfilePlugin.Id, new ManagedProfilePlugin(), TrustLevel.Signed);
-Add(ForeignTitlePlugin.Id, new ForeignTitlePlugin(), TrustLevel.Signed);
+Add(
+    ReCliPlugin.PluginId,
+    new ReCliPlugin(host, context, workspace, fetcher),
+    TrustLevel.Trusted);
+Add(DoctorProductPlugin.Id, new DoctorProductPlugin(workspace), TrustLevel.Signed);
+var minecraft = new MinecraftPlugin(
+    http: null,
+    metadata: null,
+    metadataCache: paths.MinecraftMetadataCache);
+Add(MinecraftPlugin.Id, minecraft, TrustLevel.Signed);
+Add(
+    VersionProductPlugin.Id,
+    new VersionProductPlugin(minecraft),
+    TrustLevel.Signed);
+Add(
+    ModProductPlugin.Id,
+    new ModProductPlugin(minecraft, reconciliation),
+    TrustLevel.Signed);
+Add(
+    PackProductPlugin.Id,
+    new PackProductPlugin(minecraft, reconciliation),
+    TrustLevel.Signed);
+Add(
+    AccountProductPlugin.Id,
+    new AccountProductPlugin(
+        accounts, reconciliation, launch, microsoft, microsoftRefresh,
+        minecraft.JavaRuntimeFacade),
+    TrustLevel.Signed);
 await host.BuildAsync();
 
-// ── Respect.CommandLine setup ──────────────────────────────────────────────────
-
 var app = ReCliApplication.Create(host, new ApplicationOptions { Name = "rl" });
-
 return await app.RunAsync(args);

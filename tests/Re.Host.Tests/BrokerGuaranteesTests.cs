@@ -4,10 +4,9 @@ using Re.Testing;
 
 namespace Re.Host.Tests;
 
-/// <summary>Broker promises that spent time as red Skips in <c>PendingInvariants</c> and are now
-/// real: per-plugin secret ownership, the plugin quarantine circuit breaker, and the AskUser
-/// demand channel. They live here rather than in <c>KernelInvariants</c> because they are broker
-/// behaviour, not convergence — the invariant map in that file stays about the kernel.</summary>
+/// <summary>Broker guarantees: per-plugin secret ownership, the plugin quarantine circuit breaker,
+/// and the AskUser demand channel; they live here, not in <c>KernelInvariants</c>, because they
+/// are broker behaviour, not kernel convergence.</summary>
 public class BrokerGuaranteesTests
 {
     // ---- Secret ownership: one plugin's reference is refused in another's view ----
@@ -26,8 +25,7 @@ public class BrokerGuaranteesTests
             var stored = await context.Secrets.StoreAsync("stash-me", ct);
             Stored = stored;
 
-            // And its own reference must still work — scoping that breaks the owner is a wall,
-            // not a boundary.
+            // The owner's own reference must still work: scoping must not break the owner.
             var roundtrip = await context.Secrets.UseAsync(
                 stored, value => Task.FromResult(value), ct);
             roundtrip.Should().Be("stash-me");
@@ -45,8 +43,7 @@ public class BrokerGuaranteesTests
 
         public override Task ActivateAsync(IActivationContext context, CancellationToken ct)
         {
-            // Registered after the stasher, so its reference exists by now: this is a real
-            // cross-plugin attempt, not a race.
+            // Registered after the stasher so the reference exists: a real cross-plugin attempt, not a race.
             try
             {
                 _ = context.Secrets.UseAsync(
@@ -72,8 +69,7 @@ public class BrokerGuaranteesTests
         SecretThief.Refusal.Should().NotBeNull(
             "the thief presented another plugin's reference and the vault must refuse it");
 
-        // The refusal may arrive bare (the vault refuses before its first await) or wrapped in an
-        // aggregate; either way the message must name who was refused.
+        // The refusal may arrive bare or wrapped in an aggregate; either way it must name who was refused.
         var root = SecretThief.Refusal is AggregateException aggregate
             ? aggregate.InnerException!
             : SecretThief.Refusal!;
@@ -95,8 +91,8 @@ public class BrokerGuaranteesTests
             => throw new InvalidOperationException("activation is broken");
     }
 
-    /// <summary>Fails on the given attempt numbers and succeeds on every other — so one plugin can
-    /// play both the transient case the breaker must NOT trip on and the reset case.</summary>
+    /// <summary>Fails on the given attempt numbers, succeeds on every other - one plugin plays
+    /// both the transient case and the reset case.</summary>
     private sealed class FlakyPlugin(params int[] failingAttempts) : TestPlugin
     {
         public static readonly PluginId Id = new("test.flaky");
@@ -155,9 +151,8 @@ public class BrokerGuaranteesTests
     [Fact]
     public async Task ASuccessfulActivationResetsTheBreaker()
     {
-        // Attempts 1 and 2 fail; attempt 3 succeeds; attempts 4–6 fail. Without a reset the plugin
-        // would quarantine on attempt 4 — with one, only on attempt 6. The state after attempt 4 is
-        // the whole proof.
+        // Without a reset the plugin would quarantine on attempt 4, with one only on attempt 6:
+        // the state after attempt 4 is the whole proof.
         var flaky = new FlakyPlugin(1, 2, 4, 5, 6);
         var host = await HostWith((FlakyPlugin.Id, flaky, TrustLevel.Trusted));
 
@@ -243,7 +238,6 @@ public class BrokerGuaranteesTests
         var alpha = new PluginId("test.slot-alpha");
         var beta = new PluginId("test.slot-beta");
 
-        // No answer at all.
         var silent = await HostWith(new RecordingDemand(answer: null),
             (SingleSlotDeclarer.Id, new SingleSlotDeclarer(), TrustLevel.Trusted),
             (alpha, new SlotContributor(), TrustLevel.Signed),
@@ -252,7 +246,6 @@ public class BrokerGuaranteesTests
         silent.ExtensionPoint<IFoo>(SingleSlotDeclarer.Slot).Contributions.Should().BeEmpty(
             "an unanswered question is not a default: choosing on a person's behalf is the opposite of asking");
 
-        // An answer naming nobody in the slot.
         var stray = await HostWith(new RecordingDemand(new PluginId("test.nobody")),
             (SingleSlotDeclarer.Id, new SingleSlotDeclarer(), TrustLevel.Trusted),
             (alpha, new SlotContributor(), TrustLevel.Signed),
@@ -267,9 +260,8 @@ public class BrokerGuaranteesTests
 
     // ---- Failed activation: what the attempt registered, the attempt loses ----
 
-    /// <summary>Registers everything an activation can register — a subscription, a dynamic
-    /// contribution, a lifetime observation — and only then fails, so the rollback has real
-    /// state to withdraw.</summary>
+    /// <summary>Registers a subscription, a dynamic contribution and a lifetime observation,
+    /// then fails, so rollback has real state to withdraw.</summary>
     private sealed class HalfActivatedThenBroken : TestPlugin
     {
         public static readonly PluginId Id = new("test.half-activated");
@@ -313,8 +305,7 @@ public class BrokerGuaranteesTests
         broken.LifetimeSeen!.Value.IsCancellationRequested.Should().BeTrue(
             "the failed attempt is over, so its token fires rather than outliving it");
 
-        // And the next attempt does not stack on the corpse of the last one: it registers again,
-        // fails again, and still leaves nothing live.
+        // A retry registers again and fails again; it must not stack on the withdrawn attempt.
         await host.RetryAsync(HalfActivatedThenBroken.Id);
         await host.SharedEvents.PublishAsync(new EvtMsg());
 

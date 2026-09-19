@@ -3,10 +3,8 @@ using Re.Abi;
 
 namespace Re.Host;
 
-/// <summary>Execution context handed to a dispatched command, closing over the broker and the
-/// caller plugin. The prompt surface is a stub until a GUI lands: interactive intents throw
-/// <see cref="NotSupportedException"/> rather than silently degrade (see PendingInvariants in
-/// Re.Cli.Tests).</summary>
+/// <summary>Execution context handed to a dispatched command, closing over the broker and the caller
+/// plugin.</summary>
 internal sealed class ExecutionContext : IExecutionContext
 {
     private readonly PluginHost _host;
@@ -24,13 +22,12 @@ internal sealed class ExecutionContext : IExecutionContext
 
     public IJobs Jobs => _host.Jobs;
 
-    public IPrompt Prompt => UnavailablePrompt.Instance;
+    public IPrompt Prompt => _host.Prompt;
 
     public IServiceProvider Services => _host.Services(_plugin.Id);
 }
 
-/// <summary>Prompt intent stub. No UI layer exists in v0.2, so every intent throws with an explicit
-/// message instead of pretending to interact.</summary>
+/// <summary>Headless fallback that rejects interaction when no prompt was configured.</summary>
 internal sealed class UnavailablePrompt : IPrompt
 {
     public static readonly UnavailablePrompt Instance = new();

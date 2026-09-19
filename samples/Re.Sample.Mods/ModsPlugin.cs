@@ -4,14 +4,8 @@ using Re.Vocab.Core;
 
 namespace Re.Sample.Mods;
 
-/// <summary>A sample third-party plugin. Registers a <c>mods.enable</c> command whose <c>mod-id</c>
-/// argument completes from a plugin-owned catalog (filtered by the sibling <c>--category</c> value),
-/// and exposes the catalog as a service for its command and completer.
-///
-/// <para>It references launcher-core contracts and the vocabulary — and NO surface assembly. Its
-/// result describes itself as fields and a surface draws them (ADR 0004). It used to register a
-/// renderer against the CLI's UiKit, which bound it to one surface and made a GUI-only feature
-/// expressible; the reference list is the proof that it no longer does.</para></summary>
+/// <summary>A sample plugin: a <c>mods.enable</c> command completing from a plugin-owned catalog,
+/// referencing launcher contracts and no surface assembly (ADR 0004).</summary>
 public sealed class ModsPlugin : IPlugin
 {
     /// <summary>The plugin's identity; the app's composition root registers it under this id.</summary>
@@ -42,10 +36,7 @@ public sealed class ModsPlugin : IPlugin
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
-/// <summary>A mod definition in the sample catalog.</summary>
-/// <param name="Id">The mod's stable id.</param>
-/// <param name="Description">Human-readable one-liner.</param>
-/// <param name="Category">A coarse grouping used to filter completion and display.</param>
+/// <summary>A mod definition in the sample catalog; Category is the coarse grouping used to filter completion and display.</summary>
 public sealed record ModSpec(string Id, string Description, string Category);
 
 /// <summary>Enables a mod from the sample catalog.</summary>
@@ -66,17 +57,14 @@ public sealed class EnableModCommand : ICommand<EnableModInput, EnableModOutput>
     }
 }
 
-/// <summary>Input for <see cref="EnableModCommand"/>: a positional mod id (complete from the
-/// catalog) and an optional category filter that the completer reads as a sibling value.</summary>
+/// <summary>A positional mod id completing from the catalog, plus a category filter the completer reads as a sibling.</summary>
 public sealed record EnableModInput(
     [property: Argument("mod-id"),
      Completer(typeof(ModsCompleter), Dependencies = new[] { "category" })]
     string ModId,
     [property: Option("--category")] string? Category);
 
-/// <summary>Output of <see cref="EnableModCommand"/>. Describes itself as labelled fields so any
-/// surface can present it: the CLI draws a table, a GUI would draw a card, and neither needs this
-/// assembly to know they exist.</summary>
+/// <summary>Output that describes itself as labelled fields so any surface can present it.</summary>
 public sealed record EnableModOutput(string ModId, string Category, bool Enabled) : IPresentableResult
 {
     /// <inheritdoc />
@@ -88,13 +76,11 @@ public sealed record EnableModOutput(string ModId, string Category, bool Enabled
     };
 }
 
-/// <summary>Completes <c>mod-id</c> against the plugin's catalog, optionally narrowed by the
-/// sibling <c>--category</c> value already on the line. Resolved from the plugin's container, so
-/// it receives the same catalog the command uses.</summary>
+/// <summary>Completes <c>mod-id</c> from the catalog, narrowed by the sibling <c>--category</c> value.</summary>
 public sealed class ModsCompleter : ICompletionSource
 {
-    /// <summary>Last sibling values received, for tests proving the dependency wiring reaches the
-    /// provider. A key whose value is null was declared as a dependency but not typed.</summary>
+    /// <summary>Last siblings received, for the wiring tests; a null value means a dependency that
+    /// was declared but not typed.</summary>
     public static IReadOnlyDictionary<string, object?> LastSiblings { get; private set; } =
         new Dictionary<string, object?>();
 

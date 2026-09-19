@@ -3,9 +3,7 @@ using Re.Abi;
 
 namespace Re.Cli.Tests;
 
-/// <summary>Binding: what the user types on the line becomes the command's <c>TIn</c>. Every case
-/// here failed silently before — a wrong or missing value reached the command with no diagnostic —
-/// so each one asserts on the bound input, not on rendered text.</summary>
+/// <summary>What the user types becomes the command's <c>TIn</c>; each case asserts on the bound input, not rendered text.</summary>
 public class BindingTests
 {
     private static async Task<SurfaceFixture.CliHarness> Fixture()
@@ -56,8 +54,7 @@ public class BindingTests
     {
         var harness = await Fixture();
 
-        // The option is there and its value is not. Binding the next token would silently eat the
-        // argument, and binding nothing would hand the command an empty level it never checked.
+        // Present without its value: a usage error, not an eaten token or an empty level.
         var captured = await harness.RunAsync(["bind", "widget", "--level"]);
 
         captured.Exit.Should().Be(2);
@@ -108,8 +105,7 @@ public class BindingTests
         set.Exit.Should().Be(0);
         SurfaceFixture.BindCommand.Last!.DryRun.Should().BeTrue();
 
-        // Nothing declared --no-dry-run, so it must not exist: an invented negation is a CLI
-        // contract nobody wrote and could never be withdrawn.
+        // No negation was declared, so it must not exist.
         var negated = await harness.RunAsync(["bind", "a", "-l", "x", "--no-dry-run"]);
         negated.Exit.Should().Be(2);
     }

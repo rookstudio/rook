@@ -1,0 +1,430 @@
+using System.Text;
+using Re.Abi;
+using Re.Eco.Minecraft.Instances;
+using Re.Eco.Minecraft.Java;
+using Re.Eco.Minecraft.Mods;
+using Re.Kernel.Contracts;
+using Re.Vocab.Core;
+using ReLib;
+using ReLib.Engine.Abstractions.Java;
+using ReLib.Engine.Abstractions.Placeholders;
+using ReLib.Engine.Abstractions.Process;
+using ReLib.Meta.Abstractions;
+using ReLib.Meta.Abstractions.Profiles;
+
+namespace Re.Eco.Minecraft;
+
+/// <summary>Lets ReLib own Minecraft's full launch pipeline while replacing its final process seam
+/// with the platform boundary. Paths remain opaque targets until the supervisor resolves
+/// them.</summary>
+internal sealed class MinecraftLaunch : ILaunchable
+{
+    private const string Area = "${re_area}";
+    private const string Libraries = "${re_libraries}";
+    private const string Assets = "${re_assets}";
+    private const string Natives = "${re_natives}";
+    private const string ClientArea = "${re_client}";
+    internal const string AccessToken = "${re_minecraft_access_token}";
+    private const string Java = "${re_java}";
+    private const string Mods = "${re_mods}";
+
+    private readonly MinecraftEngine _engine;
+    private readonly BindableMinecraftInstanceResolver _instances;
+    private readonly BindableManagedJavaState _managedJava;
+    private readonly BindableMinecraftModState _mods;
+    private readonly string? _javaTarget;
+
+    public MinecraftLaunch(
+        MinecraftEngine engine,
+        BindableMinecraftInstanceResolver instances,
+        BindableManagedJavaState managedJava,
+        BindableMinecraftModState mods,
+        string? javaTarget)
+    {
+        _engine = engine;
+        _instances = instances;
+        _managedJava = managedJava;
+        _mods = mods;
+        _javaTarget = javaTarget;
+    }
+
+    public async Task<LaunchDescription> DescribeAsync(
+        EntityRef subject,
+        LaunchRequest request,
+        CancellationToken ct)
+    {
+        var resolved = await _instances.ResolveAsync(subject, ct: ct);
+        var profile = await _engine.ResolveAsync(resolved.Roots, ct);
+        var instance = resolved.Instance;
+        var managed = await ManagedRuntimeAsync(
+            instance, ct, hasExplicitOverride: request.ExecutableTarget is not null);
+
+        // A managed runtime is a confined world target, not a machine path: the override locator
+        // passes exactly it through ReLib's strict inspection, so the approved executable is the
+        // generation's own target rather than a discovered or explicit absolute path.
+        using var client = _engine.Create(locatorOverride: managed?.Locator);
+        var selected = await client.SelectJavaAsync(
+            profile,
+            managed?.Target ?? request.ExecutableTarget ?? _javaTarget,
+            ct);
+
+        return new LaunchDescription(
+            Executable: selected.JavaPath,
+            Arguments: ["<assembled by ReLib>"],
+            WorkingArea: instance.StorageRoot,
+            Areas: Areas(
+                instance.StorageRoot,
+                instance.GameVersion,
+                NativeTarget(instance.StorageRoot, profile),
+                await ActiveModsAsync(instance, ct)),
+            Secrets: new Dictionary<string, SecretRef>(),
+            Ownership: ProcessOwnership.Platform,
+            Caveat: null);
+    }
+
+    public async Task<ProcessOutcome> StartAsync(
+        EntityRef subject,
+        LaunchRequest request,
+        LaunchDescription approved,
+        IProcessStarter starter,
+        CancellationToken ct)
+    {
+        var identity = LaunchIdentity.From(request.Identity);
+        var resolved = await _instances.ResolveAsync(subject, ct: ct);
+        var instance = resolved.Instance;
+        var profile = await _engine.ResolveAsync(resolved.Roots, ct);
+        var managed = await ManagedRuntimeAsync(
+            instance, ct, hasExplicitOverride: request.ExecutableTarget is not null);
+        var mods = await ActiveModsAsync(instance, ct);
+        var adapter = new ReLibProcessStarter(
+            starter,
+            instance.StorageRoot,
+            approved.Executable,
+            approved.Areas,
+            approved.Secrets);
+
+        // The launch executor inspects context.Runtime.JavaPath again through this client's locator;
+        // for a managed runtime that is the same override that keeps the confined target intact.
+        using var client = _engine.Create(adapter, managed?.Locator);
+
+        // BuildContextAsync is deliberately not used here: it creates directories and can write
+        // options.txt. The context below names only existing, kernel-materialized targets.
+        var result = await client.LaunchAsync(
+            profile,
+            Context(instance.GameVersion, profile, identity, approved.Executable, mods),
+            Paths(instance.StorageRoot),
+            options: null,
+            waitForExit: true,
+            ct);
+
+        return adapter.Outcome ?? new ProcessOutcome(
+            result.Started,
+            result.Successful,
+            result.Started ? result.ExitCode : null,
+            result.Stdout,
+            result.Stderr,
+            result.ErrorMessage,
+            result.Duration ?? TimeSpan.Zero);
+    }
+
+    /// <summary>The managed runtime this launch should use, or null when the instance falls through
+    /// to discovery. Read from durable state confirmed by a prior apply: only an Active generation is
+    /// trusted, because a Pending one may not be on disk yet.
+    ///
+    /// <para>This encodes the default Java resolution order for the two modes that reach durable
+    /// managed state. An explicit per-launch override wins for either mode, handled by the caller
+    /// before this. <see cref="MinecraftJavaMode.Managed"/> then requires an active generation and is
+    /// refused when none is installed, never silently discovered. <see
+    /// cref="MinecraftJavaMode.Automatic"/> merely prefers a compatible installed generation; when
+    /// none exists it returns null so the caller falls through to compatible discovery. The final
+    /// tier of the order — a consented managed install — is the effectful <c>java install</c>
+    /// command, never triggered from this pure launch path.</para></summary>
+    private async Task<ManagedRuntime?> ManagedRuntimeAsync(
+        MinecraftInstance instance,
+        CancellationToken ct,
+        bool hasExplicitOverride)
+    {
+        // An explicit per-launch executable is the exact instance override: it wins over both a
+        // managed generation and discovery, so managed state is not even read.
+        if (hasExplicitOverride
+            || instance.Java.Mode is not (MinecraftJavaMode.Managed or MinecraftJavaMode.Automatic))
+            return null;
+
+        var state = await _managedJava.GetAsync(instance.Id, ct);
+        if (state.Active is not { } generation)
+        {
+            // Automatic falls through to discovery; Managed insists on its runtime being installed.
+            return instance.Java.Mode == MinecraftJavaMode.Automatic
+                ? null
+                : throw new InvalidOperationException(
+                    $"instance '{instance.Id}' selects managed Java but no runtime generation is "
+                    + "installed yet; install it before launching");
+        }
+
+        return new ManagedRuntime(
+            generation.ExecutableTarget,
+            new ManagedJavaLocator(generation.ExecutableTarget, generation.MajorVersion));
+    }
+
+    private sealed record ManagedRuntime(string Target, IJavaRuntimeLocator Locator);
+
+    /// <summary>A locator that answers only for one confined managed target, passing it through
+    /// ReLib's strict inspection unchanged and never discovering anything else. The realm resolves
+    /// the target to a concrete path at the process boundary; here it stays an opaque address.</summary>
+    private sealed class ManagedJavaLocator(string target, int majorVersion) : IJavaRuntimeLocator
+    {
+        public Task<JavaRuntimeResult?> InspectAsync(string javaPath, CancellationToken ct = default) =>
+            Task.FromResult<JavaRuntimeResult?>(
+                string.Equals(javaPath, target, StringComparison.Ordinal)
+                    ? Runtime()
+                    : null);
+
+        public Task<JavaRuntimeResult?> FindAnyAsync(CancellationToken ct = default) =>
+            Task.FromResult<JavaRuntimeResult?>(Runtime());
+
+        public Task<JavaRuntimeResult?> FindAsync(
+            JavaRequirement requirement, CancellationToken ct = default) =>
+            Task.FromResult<JavaRuntimeResult?>(
+                requirement.MajorVersions.Count == 0
+                || requirement.MajorVersions.Contains(majorVersion)
+                    ? Runtime()
+                    : null);
+
+        private JavaRuntimeResult Runtime() => new()
+        {
+            JavaPath = target,
+            Version = $"{majorVersion}.0.0",
+            MajorVersion = majorVersion,
+        };
+    }
+
+    /// <summary>The directory the loader should read this instance's mods from, or null when the
+    /// instance loads no generated mods at all.
+    ///
+    /// <para>Mods are installed into a content-addressed generation directory rather than into
+    /// <c>mods/</c> itself, because a platform apply may only ever create targets: nothing can
+    /// delete a file, so removing or disabling a mod is only honest as a new generation that
+    /// simply does not contain it. A launch therefore has to name the generation it trusts, and it
+    /// names the Active one - a Pending generation may not be on disk yet, and a launch that read
+    /// it would load a set nobody confirmed. Only a Fabric instance can be pointed at a generation,
+    /// for the same reason only a Fabric instance may search or install mods at all.</para></summary>
+    private async Task<string?> ActiveModsAsync(MinecraftInstance instance, CancellationToken ct)
+    {
+        if (instance.Loader is not { Uid: WellKnownUids.Fabric })
+            return null;
+
+        var state = await _mods.GetAsync(instance.Id, ct);
+        return state.Active is { Recipe.Items.Count: > 0 } active
+            ? Layout.ModGeneration(instance.StorageRoot, active.Recipe.Generation)
+            // An empty generation is a real state - removing or disabling the last mod produces one -
+            // but nothing materializes its directory, because a generation is created by the files
+            // written into it. Naming a directory that does not exist would be a claim about content
+            // this launch cannot make, and the loader behaves exactly as it does with no mods at all.
+            : null;
+    }
+
+    private static PlaceholderContext Context(
+        string version,
+        LaunchProfile profile,
+        LaunchIdentity identity,
+        string javaTarget,
+        string? mods) => new()
+    {
+        Player = new PlayerPlaceholders
+        {
+            Name = identity.Name,
+            Uuid = identity.Uuid,
+            AccessToken = identity.AccessToken,
+            UserType = identity.UserType,
+            UserProperties = "{}",
+        },
+        GamePaths = new GamePathsPlaceholders
+        {
+            GameDirectory = Area,
+            AssetsRoot = Assets,
+            AssetsIndexName = profile.AssetIndex?.Id ?? string.Empty,
+            NativesDirectory = Natives,
+            LibraryDirectory = Libraries,
+            ClasspathSeparator = Path.PathSeparator.ToString(),
+            ClientJarPath = ClientArea,
+        },
+        Version = new VersionPlaceholders
+        {
+            Name = version,
+            Type = "release",
+            ProfileId = version,
+        },
+        Launcher = new LauncherPlaceholders
+        {
+            Name = "ReLauncherEx",
+            Version = "preview",
+        },
+        Runtime = new RuntimePlaceholders
+        {
+            JavaPath = javaTarget,
+
+            // Fabric reads its mods directory from the game directory, so a generation somewhere
+            // else has to be named to it. fabric.addMods is the loader's own documented way to add
+            // mod paths, and it is the only launch-side way to point at a directory the game would
+            // not otherwise scan; the placeholder is resolved to a machine path at the process
+            // boundary, exactly like the areas above.
+            ExtraJvmArguments = mods is null ? null : [$"-Dfabric.addMods={Mods}"],
+
+            // No censor filter. An offline access token is the literal "0" - published, not
+            // secret - and replacing it would rewrite every zero the process ever printed: a
+            // version becomes "1.2[token].1" and a path becomes unreadable. Real secrets need no
+            // declaration here at all: the supervisor censors the values it resolved from the
+            // vault, by value, whether or not an ecosystem remembered to ask.
+        },
+    };
+
+    private static PathsConfig Paths(string subject) => new()
+    {
+        GameDirectory = Area,
+        LibrariesDirectory = Libraries,
+        AssetsDirectory = Assets,
+        NativesDirectory = Natives,
+        ClientJarPath = ClientArea,
+        RuntimeDirectory = $"{subject}/runtime",
+        MetadataCacheDirectory = null,
+    };
+
+    /// <summary>Every directory the process is handed, as placeholder to realm target. This is also
+    /// exactly the set a launch step declares as reads, so an area that appears here without being
+    /// granted is refused before any process starts.</summary>
+    private static IReadOnlyDictionary<string, string> Areas(
+        string root,
+        string version,
+        string natives,
+        string? mods)
+    {
+        var areas = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [Area] = root,
+            [Libraries] = $"{root}/libraries",
+            [Assets] = $"{root}/assets",
+            [Natives] = natives,
+            [ClientArea] = Layout.ClientJar(root, version),
+        };
+        if (mods is not null)
+            areas[Mods] = mods;
+        return areas;
+    }
+
+    private static string NativeTarget(string subject, LaunchProfile profile) =>
+        NativeProjection.Build(subject, profile).Target;
+
+    internal static string MicrosoftIdentity(string username, string profileId) =>
+        $"msa|{username}|{profileId}";
+
+    private sealed record LaunchIdentity(
+        string Name,
+        string Uuid,
+        string AccessToken,
+        string UserType)
+    {
+        public static LaunchIdentity From(string? value)
+        {
+            if (value?.Split('|') is ["msa", var username, var profileId])
+            {
+                ValidateName(username);
+                if (!Guid.TryParse(profileId, out var uuid))
+                    throw new InvalidOperationException(
+                        "Microsoft Minecraft profile id must be a UUID.");
+                return new LaunchIdentity(username, uuid.ToString(), MinecraftLaunch.AccessToken, "msa");
+            }
+
+            return Offline(value);
+        }
+
+        private static LaunchIdentity Offline(string? name)
+        {
+            if (name is null)
+                throw new InvalidOperationException(
+                    "Minecraft offline launch requires an identity; provide --identity NAME");
+            ValidateName(name);
+
+            var bytes = System.Security.Cryptography.MD5.HashData(
+                Encoding.UTF8.GetBytes("OfflinePlayer:" + name));
+            bytes[6] = (byte)((bytes[6] & 0x0F) | 0x30);
+            bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+            return new LaunchIdentity(
+                name, new Guid(bytes, bigEndian: true).ToString(), "0", "legacy");
+        }
+
+        private static void ValidateName(string name)
+        {
+            if (name.Length is < 3 or > 16 || name.Any(character =>
+                    !IsAsciiLetterOrDigit(character) && character != '_'))
+            {
+                throw new InvalidOperationException(
+                    "Minecraft identity must be 3 to 16 ASCII letters, digits, or underscores");
+            }
+        }
+
+        private static bool IsAsciiLetterOrDigit(char character) =>
+            character is >= 'A' and <= 'Z'
+                or >= 'a' and <= 'z'
+                or >= '0' and <= '9';
+    }
+
+    /// <summary>Bridges ReLib's process launcher to the platform boundary, keeping the approved
+    /// description authoritative: the areas the process receives are the ones the kernel already
+    /// declared as reads and validated against the session's grants, not a set rebuilt here that
+    /// could drift from what was approved.</summary>
+    private sealed class ReLibProcessStarter(
+        IProcessStarter starter,
+        string root,
+        string javaTarget,
+        IReadOnlyDictionary<string, string> areas,
+        IReadOnlyDictionary<string, SecretRef> secrets) : IProcessLauncher
+    {
+        public ProcessOutcome? Outcome { get; private set; }
+
+        public async Task<ProcessResult> RunAsync(
+            ProcessLaunchConfig config,
+            bool waitForExit = true,
+            CancellationToken ct = default)
+        {
+            var executable = config.JavaPath;
+            if (!string.Equals(executable, javaTarget, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"ReLib selected Java '{executable}', but '{javaTarget}' was approved");
+            }
+
+            var arguments = config.JvmArguments
+                .Append(config.MainClass)
+                .Concat(config.GameArguments)
+                .ToList();
+            var spec = new ProcessSpec(
+                executable,
+                arguments,
+                root,
+                areas,
+                config.EnvironmentVariables ?? new Dictionary<string, string>(),
+                secrets,
+                waitForExit,
+                config.CensorFilter ?? new Dictionary<string, string>(),
+                waitForExit ? ProcessOwnership.Platform : ProcessOwnership.Detached);
+
+            Outcome = await starter.StartAsync(spec, ct);
+            return new ProcessResult
+            {
+                Started = Outcome.Started,
+                Successful = Outcome.Successful,
+                ExitCode = Outcome.ExitCode ?? (Outcome.Started ? 0 : -1),
+                Stdout = Outcome.StandardOutput,
+                Stderr = Outcome.StandardError,
+                ErrorMessage = Outcome.Error,
+                Duration = Outcome.Duration,
+            };
+        }
+
+        public string BuildCommandLine(ProcessLaunchConfig config) =>
+            string.Join(" ", config.JvmArguments
+                .Prepend(javaTarget)
+                .Append(config.MainClass)
+                .Concat(config.GameArguments));
+    }
+}

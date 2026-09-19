@@ -13,11 +13,10 @@ using RespectCommandId = Respect.CommandLine.CommandId;
 
 namespace Re.Cli;
 
-/// <summary>Bridges the ReLauncherEx plugin model to Respect.CommandLine: declarations →
-/// contributions, ICommand → ICommandHandler, ICompletionSource → ICompletionProvider.</summary>
+/// <summary>Bridges the plugin model to Respect.CommandLine: declarations become
+/// contributions, commands become handlers, completers become providers.</summary>
 internal static class RespectAdapter
 {
-    // ───────────────────── Declaration → CommandContribution ──────────────────────
 
     public static IReadOnlyList<CommandContribution> ToContributions(
         PluginId pluginId, IReadOnlyList<CommandDeclaration> declarations)
@@ -72,12 +71,8 @@ internal static class RespectAdapter
         };
     }
 
-    // ───────────────── ABI id → Respect id, mount path and provider key ───────────
-
-    /// <summary>Where an ABI command id lands in the Respect tree: the translated id, the
-    /// namespace prefix it starts with, and the path words the user actually types. Derived once
-    /// so the descriptor, the handler key and the completion provider key cannot drift apart —
-    /// a mismatch between any two of them is silent, not a startup failure.</summary>
+    /// <summary>Where an ABI command id lands in the Respect tree; derived once so the
+    /// descriptor, the handler key and the completion provider key cannot drift apart.</summary>
     internal readonly record struct CommandRoute(
         RespectCommandId Id, string Prefix, ImmutableArray<string> Path)
     {
@@ -88,18 +83,17 @@ internal static class RespectAdapter
         public ImmutableArray<string> ParentPath =>
             Path.Length > 1 ? Path.RemoveAt(Path.Length - 1) : [];
 
-        /// <summary>The id a group covering the first <paramref name="depth"/> path words carries.
-        /// Used to synthesize the ancestors no plugin declared a command for.</summary>
+        /// <summary>The id of the group covering the first <paramref name="depth"/> path words;
+        /// used to synthesize undeclared ancestors.</summary>
         public RespectCommandId Ancestor(int depth) => new(Compose(Prefix, Path.Take(depth)));
     }
 
-    /// <summary>Splits an ABI command id into its namespace prefix and its path words. The
-    /// convention is the one the surface has always used: with a <c>/</c> the local part follows
-    /// it, without one the first dotted segment is the namespace. Dots inside the local part are
-    /// the command path — <c>re.cli/game.select</c> is <c>rl game select</c>.</summary>
+    /// <summary>Splits an ABI command id into its namespace prefix and path words: with a
+    /// <c>/</c> the local part follows it, otherwise the first dotted segment is the namespace;
+    /// dots in the local part are the command path (<c>re.cli/game.select</c> is <c>rl game
+    /// select</c>).</summary>
     /// <exception cref="InvalidOperationException">The id does not translate to a valid Respect
-    /// command id (upper case, an empty segment, a character outside the allowed set) or carries
-    /// no path words at all. Thrown at registration, never during a run.</exception>
+    /// command id, or carries no path words. Thrown at registration, never during a run.</exception>
     public static CommandRoute Route(AbiCommandId id)
     {
         var value = id.Value ?? string.Empty;
@@ -129,17 +123,12 @@ internal static class RespectAdapter
         return new CommandRoute(respectId, prefix, [.. path]);
     }
 
-    /// <summary>The Respect id for an ABI command id — the single place <c>/</c> becomes <c>.</c>,
-    /// so a descriptor and its handler are always filed under the same key.</summary>
+    /// <summary>The Respect id for an ABI command id — the single place <c>/</c> becomes <c>.</c>.</summary>
     public static RespectCommandId ToRespectId(AbiCommandId id) => Route(id).Id;
 
-    /// <summary>The completion provider key for one parameter. One provider per (plugin, command,
-    /// parameter): the same string is written into the descriptor's hint and used to register the
-    /// provider, because a key only one side knows completes to nothing and says nothing. The
-    /// plugin is part of it because provider names are one flat namespace, while command ids are
-    /// per plugin — two plugins declaring one id is a conflict the catalog diagnoses and drops one
-    /// side of, whereas a shared key would either abort startup or quietly answer the surviving
-    /// command with the dropped plugin's completer.</summary>
+    /// <summary>The completion provider key for one (plugin, command, parameter); the same string
+    /// is written into the descriptor's hint and used to register the provider. The plugin is part
+    /// of it because provider names are one flat namespace while command ids are per plugin.</summary>
     public static string ProviderName(PluginId pluginId, AbiCommandId id, string paramName)
         => $"{pluginId.Value}:{ToRespectId(id).Value}:{paramName}";
 
@@ -165,9 +154,8 @@ internal static class RespectAdapter
         Name = p.Name,
         Short = ShortName(p),
         ValueType = MapWireType(p),
-        // Arity on an option is how many values it takes when present, not whether it has to be
-        // there at all; requiredness is its own flag, so it has to be carried over separately or
-        // a mandatory option silently becomes optional.
+        // Option arity is values-per-use, not presence; Required is a separate flag and must be
+        // carried over or a mandatory option silently becomes optional.
         Arity = Arity.ExactlyOne,
         Required = p.Required,
         Summary = p.Help,
@@ -183,10 +171,8 @@ internal static class RespectAdapter
         Summary = p.Help,
     };
 
-    /// <summary>The short alias as a bare character. The ABI attribute documents it with its dash
-    /// (<c>-v</c>) and the declaration keeps that text verbatim, so the dash is trimmed here: a
-    /// two-character <c>"-v"</c> would otherwise fail the "exactly one character" shape and the
-    /// alias would disappear without a word from anyone.</summary>
+    /// <summary>The short alias as a bare character; the ABI documents it with its dash, which is
+    /// trimmed here.</summary>
     private static char? ShortName(ParamDeclaration p)
         => p.ShortName?.TrimStart('-') is { Length: 1 } s ? s[0] : null;
 
@@ -196,18 +182,15 @@ internal static class RespectAdapter
         WireType.Int32 => ValueTypeRef.Int32,
         WireType.Boolean => ValueTypeRef.Boolean,
         WireType.Guid => new ValueTypeRef(ValueTypeNames.Guid),
-        // Respect has no enum value type by design: a closed set is a string plus AllowedValues.
-        // The declaration carries no member list, so the set stays invisible to the parser and to
-        // help, and a bad value is caught when the input record is built instead.
+        // Respect has no enum value type by design: a closed set is a string plus AllowedValues,
+        // and a bad value is caught when the input record is built.
         WireType.Enum => ValueTypeRef.String,
         WireType.Id => ValueTypeRef.String,
         _ => ValueTypeRef.String,
     };
 
     /// <summary>The hint naming the provider registered for this parameter, or none when the
-    /// parameter declares no completer. The completer's type name is deliberately not part of the
-    /// key: the type is the host's business to resolve and activate, and a key derived from it was
-    /// how the two sides last drifted apart.</summary>
+    /// parameter declares no completer; the completer's type name is not part of the key.</summary>
     private static CompletionHint? MapCompletionHint(
         PluginId pluginId, AbiCommandId commandId, ParamDeclaration p)
         => string.IsNullOrEmpty(p.CompleterTypeName)
@@ -218,15 +201,11 @@ internal static class RespectAdapter
                 Provider = ProviderName(pluginId, commandId, p.Name),
             };
 
-    // ──────────────────── ICommand<TIn,TOut> → ICommandHandler ────────────────────
-
     internal sealed class PluginHandler : ICommandHandler
     {
-        /// <summary>How a result becomes the envelope's <c>data</c>: camelCase members and enum
-        /// names as strings — the shape <c>--json</c> has emitted since the first release.
-        /// Reflection-based on purpose: the result type is only known at run time, which is also
-        /// why the payload goes in as a <see cref="System.Text.Json.Nodes.JsonNode"/> rather than
-        /// through the source-generated overload.</summary>
+        /// <summary>Machine-readable shape: camelCase members and enum names as strings — the
+        /// output contract since the first release; reflection-based because the result type is
+        /// known only at run time.</summary>
         private static readonly JsonSerializerOptions MachineJson = new()
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -265,10 +244,8 @@ internal static class RespectAdapter
                     Diagnostic.Error(DiagnosticCodes.InvalidValue, ex.Message), ExitCodes.UsageError);
             }
 
-            // Nothing is caught around the command itself. InProcessInvoker already maps an
-            // interrupt to exit 130 and any other throw to RCL3002 with the exception type in the
-            // message, and it honours RethrowHandlerExceptions so a debugger can see the throw. A
-            // catch here would turn an interrupt into a plain failure and take that switch away.
+            // No catch here: InProcessInvoker already maps interrupt to exit 130 and throws to
+            // RCL3002, and honours RethrowHandlerExceptions; a catch would take that away.
             var result = await _host.DispatchObjectAsync(
                 _pluginId, _commandId, input, cancellationToken);
 
@@ -276,27 +253,21 @@ internal static class RespectAdapter
             {
                 if (context.Output.IsMachineReadable)
                 {
-                    // In machine mode the envelope owns standard output, and the UiKit renderers
-                    // write to the process console instead of going through IOutput — a table
-                    // drawn here would tear the JSON in half. So the result is handed over as
-                    // data and nothing is drawn at all.
+                    // The envelope owns stdout in machine mode: the result is handed over as data
+                    // and nothing is drawn.
                     context.Output.SetData(
                         JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson));
                 }
                 else if (result is IPresentableResult presentable)
                 {
-                    // The result describes itself as data and the surface draws it (ADR 0004). This
-                    // path comes FIRST among the drawing paths on purpose: it is the one a plugin can
-                    // take without referencing a surface assembly, which is what keeps a feature from
-                    // existing in one surface and nowhere else.
+                    // IPresentableResult comes first (ADR 0004): the one drawing path a plugin can
+                    // take without referencing a surface assembly.
                     Fallback.RenderFields(
                         presentable.Describe().Select(f => (f.Label, f.Value)).ToList());
                 }
                 else if (RendererRegistry.Default.TryGet(result.GetType()) is { } renderer)
                 {
-                    // Legacy path: a plugin that registered a typed renderer against the UiKit. Kept
-                    // working for existing code, but it binds the plugin to this surface — see ADR 0004
-                    // and Inv08b.
+                    // Legacy typed-renderer path; binds the plugin to this surface (ADR 0004, Inv08b).
                     await renderer(result, cancellationToken);
                 }
                 else
@@ -305,18 +276,20 @@ internal static class RespectAdapter
                 }
             }
 
-            return CommandResult.Success;
+            // Rendered first, decided second. A caller has to be able to read why something failed,
+            // so the exit code is the last thing this handler does and never a reason to skip the
+            // output. A result that does not claim an outcome succeeded: read-only commands cannot
+            // fail without throwing, and nothing should have to opt in to being fine.
+            return result is ICommandOutcome { Succeeded: false }
+                ? CommandResult.FromExitCode(ExitCodes.Failure)
+                : CommandResult.Success;
         }
 
-        /// <summary>Builds the command's <c>TIn</c> out of the parsed values: each constructor
-        /// parameter is paired with the property of the same name, and the wire name is read from
-        /// that property's own binding attribute — the same text <c>CommandDeclarationBuilder</c>
-        /// built the declaration from. Deriving the name from the CLR name instead agrees with the
-        /// declaration only by luck and disagrees in silence: the lookup misses and the command
-        /// receives a default value it never asked for.</summary>
-        /// <exception cref="InvalidValueException">A value on the command line cannot become the
-        /// type the parameter declares.</exception>
-        /// <exception cref="InvalidOperationException">The input record itself is malformed — a
+        /// <summary>Builds <c>TIn</c> from parsed values: each constructor parameter pairs with
+        /// the same-named property, whose binding attribute supplies the wire name.</summary>
+        /// <exception cref="InvalidValueException">A command-line value cannot become the
+        /// parameter's type.</exception>
+        /// <exception cref="InvalidOperationException">The input record is malformed — a
         /// registration-time fault that reached the runtime.</exception>
         private object BuildInput(IParsedValues values)
         {
@@ -339,8 +312,8 @@ internal static class RespectAdapter
             return ctor.Invoke(args);
         }
 
-        /// <summary>The wire name of one input property, by the same rules the declaration used:
-        /// an argument's name verbatim, an option's or flag's long name without its dashes.</summary>
+        /// <summary>The wire name of one input property: an argument's name verbatim, an option's
+        /// or flag's long name without its dashes.</summary>
         private static string WireName(PropertyInfo property)
         {
             if (property.GetCustomAttribute<ArgumentAttribute>() is { } argument)
@@ -364,8 +337,8 @@ internal static class RespectAdapter
                         ? Activator.CreateInstance(parameter.ParameterType) : null;
             }
 
-            // Respect already converted the token to the value type the descriptor named. Enums
-            // and id-types were declared as plain strings there, so they are the two left to build.
+            // Respect already converted the token to the descriptor's value type; enums and
+            // id-types were declared as plain strings, so they are built here.
             var declared = _declaration.Params.FirstOrDefault(p => p.Name == wireName);
             return declared?.WireType switch
             {
@@ -375,8 +348,7 @@ internal static class RespectAdapter
             };
         }
 
-        /// <summary>Case-insensitive by design — <c>--mode careful</c> is how a shell user writes
-        /// it. A numeric string that lands outside the enum is refused rather than cast.</summary>
+        /// <summary>Case-insensitive; a numeric string outside the enum is refused, not cast.</summary>
         private static object ToEnum(Type target, object raw, string wireName)
         {
             var text = raw as string ?? raw.ToString()!;
@@ -413,19 +385,12 @@ internal static class RespectAdapter
             }
         }
 
-        /// <summary>A value on the command line that cannot become the type it is bound to. Held
-        /// apart from every other fault so that it can answer with exit 2 instead of exit 1.</summary>
+        /// <summary>A command-line value that cannot become its bound type; answers exit 2, not 1.</summary>
         private sealed class InvalidValueException(string message) : Exception(message);
     }
 
-    // ──────────────────── ICompletionSource → ICompletionProvider ─────────────────
-
-    /// <summary>Serves one parameter's completions by asking the host for them.</summary>
-    /// <remarks>The source itself is never touched here. Activating it would mean reaching into the
-    /// plugin's container from the surface, and the per-command <c>[Completer(Config = …)]</c> —
-    /// which only the registration knows — would have nowhere to come from. So this carries the
-    /// coordinates of a parameter and nothing else, and the host stays the one place a plugin's
-    /// code is resolved and run.</remarks>
+    /// <summary>Serves one parameter's completions by asking the host; the host stays the one
+    /// place a plugin's code is resolved and run.</summary>
     internal sealed class CompletionProviderAdapter : ICompletionProvider
     {
         private readonly PluginHost _host;
@@ -453,15 +418,9 @@ internal static class RespectAdapter
             return [.. results.Select(r => CompletionItem.For(r))];
         }
 
-        /// <summary>What the parser read off the line, as text, keyed by wire name — the host keeps
-        /// whichever keys the parameter declared as dependencies and drops the rest.</summary>
-        /// <remarks>Text, not a converted value: the line is half-typed, so a conversion could fail
-        /// and completion has no channel to report a failure through. A repeated option arrives as
-        /// its last value, the occurrence that would bind. A flag carries no text at all — presence
-        /// is the whole of what it says — so it arrives as the text a boolean option would have been
-        /// given, <c>--no-</c> forms included. Options and operands share one dictionary because the
-        /// request keys by wire name alone, so a command declaring both under one name has one of
-        /// them hidden here; that is the shape of the request, not a choice made here.</remarks>
+        /// <summary>The parsed values as text (the line is half-typed, so a conversion could fail
+        /// with no channel to report it), keyed by wire name; the host keeps the keys the parameter
+        /// declared as dependencies and drops the rest.</summary>
         private static Dictionary<string, object?> Typed(CompletionContext context)
         {
             var values = new Dictionary<string, object?>(context.Values.Length, StringComparer.Ordinal);
@@ -476,8 +435,6 @@ internal static class RespectAdapter
             return values;
         }
     }
-
-    // ──────────────────── ICommandProvider from PluginHost ────────────────────────
 
     internal sealed class PluginCommandProvider : ICommandProvider
     {

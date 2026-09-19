@@ -4,10 +4,14 @@
     <Project Path="src/Re.Kernel/Re.Kernel.csproj" />
     <Project Path="src/Re.Cli.UiKit/Re.Cli.UiKit.csproj" />
     <Project Path="src/Re.Cli/Re.Cli.csproj" />
+    <Project Path="src/Re.Application/Re.Application.csproj" />
+    <Project Path="src/Re.Platform.Local/Re.Platform.Local.csproj" />
+    <Project Path="src/Re.Accounts.Minecraft/Re.Accounts.Minecraft.csproj" />
     <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
     <Project Path="samples/Re.Sample.Foreign/Re.Sample.Foreign.csproj" />
     <Project Path="samples/Re.Sample.Backup/Re.Sample.Backup.csproj" />
     <Project Path="samples/Re.Sample.Managed/Re.Sample.Managed.csproj" />
+    <Project Path="src/Re.Eco.Minecraft/Re.Eco.Minecraft.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
   </Folder>
   <Folder Name="/Tests/">
@@ -15,5 +19,10 @@
     <Project Path="tests/Re.Cli.Tests/Re.Cli.Tests.csproj" />
     <Project Path="tests/Re.Kernel.Tests/Re.Kernel.Tests.csproj" />
     <Project Path="tests/Re.Kernel.CrashHarness/Re.Kernel.CrashHarness.csproj" />
+    <Project Path="tests/Re.Eco.Minecraft.Tests/Re.Eco.Minecraft.Tests.csproj" />
+    <Project Path="tests/Re.Application.Tests/Re.Application.Tests.csproj" />
+    <Project Path="tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj" />
+    <Project Path="tests/Re.Accounts.Minecraft.Tests/Re.Accounts.Minecraft.Tests.csproj" />
+    <Project Path="tests/Re.Acceptance.Tests/Re.Acceptance.Tests.csproj" />
   </Folder>
 </Solution>

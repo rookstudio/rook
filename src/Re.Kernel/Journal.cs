@@ -29,67 +29,34 @@ public sealed record JournalEntry(
     IReadOnlyList<Effect> Effects,
     IReadOnlyDictionary<string, string> Expected);
 
-/// <summary>The write-ahead journal: the only authoritative record of what the platform intended and
-/// what it achieved. An intent is durable before the first external byte of its barrier, which is
-/// what makes an interrupted operation recoverable instead of mysterious.
-///
-/// <para>It records INTENTIONS, not data. It is not a backup: it says "I was about to put this
-/// content at this target", never what the previous bytes were.</para></summary>
+/// <summary>The authoritative write-ahead journal: an intent is durable before the first external byte of its barrier; it records intentions, not previous data, so it is not a backup.</summary>
 public interface IJournal : IAsyncDisposable
 {
-    /// <summary>Records the intent of every step in a barrier and makes them durable in ONE commit,
-    /// before any of the barrier's effects run.
-    ///
-    /// <para>The barrier is simultaneously the unit of atomicity and the unit of fsync, and that is
-    /// not an optimization but a condition of working at all: one honest fsync per step measures at
-    /// ~247 steps/s against a hardware ceiling of ~511 fsync/s, which would make a 100 000-step plan
-    /// spend about 407 seconds in journalling alone. Batched at 128 the same plan spends 3.3
-    /// seconds. Replay after a crash covers at most one barrier, which is safe because steps are
-    /// idempotent.</para></summary>
-    /// <param name="operation">The operation these steps belong to.</param>
-    /// <param name="steps">The barrier's steps, with the fingerprints each promises to produce.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Makes every step's intent in the barrier durable in one commit, before any of its effects; the barrier is the unit of both atomicity and fsync, and replay after a crash covers at most one barrier.</summary>
     Task WriteIntentsAsync(
         OperationId operation,
         IReadOnlyList<(StepEnvelope Step, IReadOnlyDictionary<string, string> Expected)> steps,
         CancellationToken ct);
 
-    /// <summary>Records the outcome of every step in a barrier in one commit, after their
-    /// post-checks passed.</summary>
-    /// <param name="operation">The operation these steps belong to.</param>
-    /// <param name="steps">The steps that completed.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Records the outcome of every step in the barrier in one commit, after their post-checks passed.</summary>
     Task WriteOutcomesAsync(
         OperationId operation,
         IReadOnlyList<(StepEnvelope Step, IReadOnlyDictionary<string, string> Expected)> steps,
         CancellationToken ct);
 
-    /// <summary>Every intent not closed by an outcome recorded after it. This is what recovery works
-    /// from: the set of steps the platform was in the middle of when it stopped existing.
-    ///
-    /// <para>"After" is load-bearing: a re-application of a step that already completed writes a new
-    /// intent for the same step id, and the old outcome — recorded before this intent existed —
-    /// must not close it. Matching on the step id alone would make every interrupted re-application
-    /// invisible to recovery, which is the one case the journal exists to catch.</para></summary>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>The unclosed intents, oldest first.</returns>
+    /// <summary>Every intent not closed by an outcome recorded after it (the set recovery works from); "after" matters because a re-application's new intent must not be closed by the old outcome.</summary>
     Task<IReadOnlyList<JournalEntry>> UnclosedAsync(CancellationToken ct);
 
     /// <summary>Reads the whole journal, oldest first. For audit surfaces and postmortems.</summary>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>Every row.</returns>
     Task<IReadOnlyList<JournalEntry>> ReadAllAsync(CancellationToken ct);
 }
 
-/// <summary>A journal on SQLite in WAL mode with full synchronization. Deliberately boring: this file
-/// is the single authoritative writer, so its corruption is a total platform failure, and that argues
-/// for a proven engine over a clever one.</summary>
+/// <summary>A journal on SQLite in WAL mode with full synchronization; the single authoritative writer, so a proven engine over a clever one.</summary>
 public sealed class SqliteJournal : IJournal
 {
     private readonly SqliteConnection _connection;
 
     /// <summary>Opens (creating if needed) a journal at <paramref name="path"/>.</summary>
-    /// <param name="path">File path for the journal database.</param>
     public SqliteJournal(string path)
     {
         _connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -100,8 +67,8 @@ public sealed class SqliteJournal : IJournal
         }.ToString());
         _connection.Open();
 
-        // WAL so readers never block the writer; FULL because an intent that is not durable before
-        // the effect is not an intent at all. The cost is paid per BARRIER, not per step.
+        // WAL: readers never block the writer. FULL: an intent not durable before the effect is not
+        // an intent. The cost is paid per barrier, not per step.
         Execute("PRAGMA journal_mode=WAL");
         Execute("PRAGMA synchronous=FULL");
         Execute("""

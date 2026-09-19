@@ -1,0 +1,229 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Re.Abi;
+
+namespace Re.Platform.Local;
+
+/// <summary>A durable SQLite component store isolated from the kernel effect journal.</summary>
+public sealed class SqliteAppStore : IStore
+{
+    private const int SchemaVersion = 1;
+    private const int BusyTimeoutMilliseconds = 5_000;
+    private readonly string _connectionString;
+    private readonly JsonSerializerOptions _json;
+
+    /// <summary>Opens or creates a product-state database at <paramref name="path"/>.</summary>
+    public SqliteAppStore(string path, JsonSerializerOptions? json = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var fullPath = Path.GetFullPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = fullPath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false,
+        }.ToString();
+        _json = json is null ? new JsonSerializerOptions() : new JsonSerializerOptions(json);
+        Initialize();
+    }
+
+    /// <inheritdoc />
+    public async Task<T?> GetAsync<T>(EntityRef entity, CancellationToken ct = default)
+        where T : class
+    {
+        await using var connection = await OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT json FROM components WHERE kind = $kind AND id = $id AND type = $type";
+        command.Parameters.AddWithValue("$kind", entity.Kind);
+        command.Parameters.AddWithValue("$id", entity.Id);
+        command.Parameters.AddWithValue("$type", TypeName(typeof(T)));
+        var json = (string?)await command.ExecuteScalarAsync(ct);
+        return json is null ? null : JsonSerializer.Deserialize<T>(json, _json);
+    }
+
+    /// <inheritdoc />
+    public async Task SetAsync<T>(EntityRef entity, T value, CancellationToken ct = default)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var json = JsonSerializer.Serialize(value, _json);
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            """
+            INSERT INTO components(kind, id, type, json, revision)
+            VALUES($kind, $id, $type, $json, 1)
+            ON CONFLICT(kind, id) DO UPDATE SET
+                type = excluded.type,
+                json = excluded.json,
+                revision = components.revision + 1
+            """;
+        command.Parameters.AddWithValue("$kind", entity.Kind);
+        command.Parameters.AddWithValue("$id", entity.Id);
+        command.Parameters.AddWithValue("$type", TypeName(typeof(T)));
+        command.Parameters.AddWithValue("$json", json);
+        await command.ExecuteNonQueryAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> DeleteAsync<T>(EntityRef entity, CancellationToken ct = default)
+        where T : class
+    {
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM components WHERE kind = $kind AND id = $id";
+        command.Parameters.AddWithValue("$kind", entity.Kind);
+        command.Parameters.AddWithValue("$id", entity.Id);
+        var changed = await command.ExecuteNonQueryAsync(ct);
+        await transaction.CommitAsync(ct);
+        return changed != 0;
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<(EntityRef Entity, T Value)> QueryAsync<T>(
+        [EnumeratorCancellation] CancellationToken ct = default) where T : class
+    {
+        await using var connection = await OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            """
+            SELECT kind, id, json FROM components
+            WHERE type = $type
+            ORDER BY kind, id
+            """;
+        command.Parameters.AddWithValue("$type", TypeName(typeof(T)));
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+        {
+            var value = JsonSerializer.Deserialize<T>(reader.GetString(2), _json);
+            if (value is not null)
+                yield return (new EntityRef(reader.GetString(0), reader.GetString(1)), value);
+        }
+    }
+
+    private void Initialize()
+    {
+        using var connection = Open();
+        var version = ScalarInt(connection, "PRAGMA user_version");
+        if (version > SchemaVersion)
+        {
+            throw new InvalidOperationException(
+                $"Product database schema {version} is newer than supported schema {SchemaVersion}.");
+        }
+
+        if (version == 0)
+            CreateSchema(connection);
+        else
+            ValidateSchema(connection);
+    }
+
+    private static void CreateSchema(SqliteConnection connection)
+    {
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            """
+            CREATE TABLE components(
+                kind     TEXT NOT NULL,
+                id       TEXT NOT NULL,
+                type     TEXT NOT NULL,
+                json     TEXT NOT NULL,
+                revision INTEGER NOT NULL CHECK(revision > 0),
+                PRIMARY KEY(kind, id)) WITHOUT ROWID;
+            CREATE INDEX components_type ON components(type, kind, id);
+            PRAGMA user_version=1;
+            """;
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
+    private static void ValidateSchema(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT kind, id, type, json, revision FROM components WHERE 0";
+        try
+        {
+            command.ExecuteReader().Dispose();
+        }
+        catch (SqliteException ex)
+        {
+            throw new InvalidOperationException("Product database schema is invalid.", ex);
+        }
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        Configure(connection);
+        return connection;
+    }
+
+    private async Task<SqliteConnection> OpenAsync(CancellationToken ct)
+    {
+        var connection = new SqliteConnection(_connectionString);
+        try
+        {
+            await connection.OpenAsync(ct);
+            await ConfigureAsync(connection, ct);
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
+    }
+
+    private static void Configure(SqliteConnection connection)
+    {
+        Execute(connection, $"PRAGMA busy_timeout={BusyTimeoutMilliseconds}");
+        Execute(connection, "PRAGMA journal_mode=WAL");
+        Execute(connection, "PRAGMA synchronous=FULL");
+    }
+
+    private static async Task ConfigureAsync(SqliteConnection connection, CancellationToken ct)
+    {
+        await ExecuteAsync(connection, $"PRAGMA busy_timeout={BusyTimeoutMilliseconds}", ct);
+        await ExecuteAsync(connection, "PRAGMA journal_mode=WAL", ct);
+        await ExecuteAsync(connection, "PRAGMA synchronous=FULL", ct);
+    }
+
+    private static void Execute(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    private static async Task ExecuteAsync(
+        SqliteConnection connection,
+        string sql,
+        CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    private static int ScalarInt(SqliteConnection connection, string sql)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string TypeName(Type type) =>
+        type.AssemblyQualifiedName
+        ?? throw new InvalidOperationException($"Stored type '{type}' has no assembly-qualified name.");
+}

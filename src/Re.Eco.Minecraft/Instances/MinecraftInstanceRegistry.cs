@@ -1,0 +1,164 @@
+using Re.Abi;
+
+namespace Re.Eco.Minecraft.Instances;
+
+/// <summary>CRUD and selection for durable Minecraft instance descriptors.</summary>
+internal sealed class MinecraftInstanceRegistry
+{
+    private const string SelectionKind = "eco:minecraft/selection";
+    private const string SelectionId = "current";
+    private readonly IStore _store;
+
+    public MinecraftInstanceRegistry(IStore store) =>
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+
+    public async Task<MinecraftInstance> CreateAsync(
+        CreateMinecraftInstance request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var id = MinecraftInstanceRules.Slug(request.Id, nameof(request.Id));
+        if (await _store.GetAsync<MinecraftInstance>(Entity(id), ct) is not null)
+            throw new MinecraftInstanceAlreadyExistsException(id);
+
+        var instance = Build(request, StorageRoot(id), adoptedLegacyLayout: false);
+        await _store.SetAsync(Entity(id), instance, ct);
+        return instance;
+    }
+
+    public async Task<MinecraftInstance?> GetAsync(string id, CancellationToken ct = default)
+    {
+        id = MinecraftInstanceRules.Slug(id, nameof(id));
+        return await _store.GetAsync<MinecraftInstance>(Entity(id), ct);
+    }
+
+    public async Task<IReadOnlyList<MinecraftInstance>> ListAsync(CancellationToken ct = default)
+    {
+        var instances = new List<MinecraftInstance>();
+        await foreach (var (_, instance) in _store.QueryAsync<MinecraftInstance>(ct))
+            instances.Add(instance);
+        return instances.OrderBy(instance => instance.Id, StringComparer.Ordinal).ToArray();
+    }
+
+    public async Task<MinecraftInstance> RenameAsync(
+        string id,
+        string displayName,
+        CancellationToken ct = default)
+    {
+        var current = await RequiredAsync(id, ct);
+        var renamed = current with
+        {
+            DisplayName = MinecraftInstanceRules.DisplayName(displayName, nameof(displayName)),
+        };
+        await _store.SetAsync(Entity(current.Id), renamed, ct);
+        return renamed;
+    }
+
+    /// <summary>Atomically replaces the Java policy in one durable descriptor write.</summary>
+    public async Task<MinecraftInstance> SetJavaAsync(
+        string id,
+        MinecraftJavaPolicy policy,
+        CancellationToken ct = default)
+    {
+        MinecraftInstanceRules.Java(policy, nameof(policy));
+        var current = await RequiredAsync(id, ct);
+        var updated = current with { Java = policy };
+        await _store.SetAsync(Entity(current.Id), updated, ct);
+        return updated;
+    }
+
+    public async Task<bool> DeleteAsync(string id, CancellationToken ct = default)
+    {
+        id = MinecraftInstanceRules.Slug(id, nameof(id));
+        var removed = await _store.DeleteAsync<MinecraftInstance>(Entity(id), ct);
+        if (!removed)
+            return false;
+
+        var selection = await SelectionAsync(ct);
+        if (string.Equals(selection?.InstanceId, id, StringComparison.Ordinal))
+            await _store.DeleteAsync<MinecraftInstanceSelection>(SelectionEntity(), ct);
+        return true;
+    }
+
+    public async Task<MinecraftInstance> SelectAsync(string id, CancellationToken ct = default)
+    {
+        var instance = await RequiredAsync(id, ct);
+        await _store.SetAsync(SelectionEntity(), new MinecraftInstanceSelection(instance.Id), ct);
+        return instance;
+    }
+
+    public async Task<MinecraftInstance?> SelectedAsync(CancellationToken ct = default)
+    {
+        var selection = await SelectionAsync(ct);
+        return selection is null
+            ? null
+            : await _store.GetAsync<MinecraftInstance>(Entity(selection.InstanceId), ct);
+    }
+
+    /// <summary>Creates a descriptor over an existing version-as-subject layout without moving it.</summary>
+    public async Task<MinecraftInstance> AdoptLegacyAsync(
+        string version,
+        CancellationToken ct = default)
+    {
+        var id = MinecraftInstanceRules.Slug(version, nameof(version));
+        var existing = await _store.GetAsync<MinecraftInstance>(Entity(id), ct);
+        if (existing is not null)
+            return existing;
+
+        var request = new CreateMinecraftInstance(id, version, version);
+        var adopted = Build(request, version, adoptedLegacyLayout: true);
+        await _store.SetAsync(Entity(id), adopted, ct);
+        return adopted;
+    }
+
+    private async Task<MinecraftInstance> RequiredAsync(string id, CancellationToken ct)
+    {
+        id = MinecraftInstanceRules.Slug(id, nameof(id));
+        return await _store.GetAsync<MinecraftInstance>(Entity(id), ct)
+            ?? throw new MinecraftInstanceNotFoundException(id);
+    }
+
+    private Task<MinecraftInstanceSelection?> SelectionAsync(CancellationToken ct) =>
+        _store.GetAsync<MinecraftInstanceSelection>(SelectionEntity(), ct);
+
+    private static MinecraftInstance Build(
+        CreateMinecraftInstance request,
+        string storageRoot,
+        bool adoptedLegacyLayout)
+    {
+        var id = MinecraftInstanceRules.Slug(request.Id, nameof(request.Id));
+        var java = request.Java ?? new MinecraftJavaPolicy();
+        var launch = request.Launch ?? new MinecraftLaunchSettings();
+        MinecraftInstanceRules.Java(java, nameof(request.Java));
+        MinecraftInstanceRules.Launch(launch, nameof(request.Launch));
+        if (request.DesiredModRevision < 0)
+            throw new ArgumentOutOfRangeException(
+                nameof(request.DesiredModRevision), "A desired mod revision cannot be negative.");
+
+        return new MinecraftInstance
+        {
+            Id = id,
+            DisplayName = MinecraftInstanceRules.DisplayName(
+                request.DisplayName, nameof(request.DisplayName)),
+            GameVersion = MinecraftInstanceRules.MetadataId(
+                request.GameVersion, nameof(request.GameVersion)),
+            Loader = MinecraftInstanceRules.Loader(request.Loader, nameof(request.Loader)),
+            StorageRoot = storageRoot,
+            SelectedAccountId = request.SelectedAccountId,
+            Java = java,
+            Launch = launch,
+            DesiredModRevision = request.DesiredModRevision,
+            Pack = request.Pack,
+            AdoptedLegacyLayout = adoptedLegacyLayout,
+        };
+    }
+
+    private static EntityRef Entity(string id) => new(MinecraftInstance.ComponentId, id);
+
+    private static EntityRef SelectionEntity() => new(SelectionKind, SelectionId);
+
+    private static string StorageRoot(string id) =>
+        $"{MinecraftPlugin.Kind}/{id}";
+
+    private sealed record MinecraftInstanceSelection(string InstanceId);
+}

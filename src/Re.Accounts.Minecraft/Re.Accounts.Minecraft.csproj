@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageDescription>Minecraft account records and credential lifecycle services.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <PackageReference Include="ReLib.Auth.Microsoft" />
+  </ItemGroup>
+</Project>

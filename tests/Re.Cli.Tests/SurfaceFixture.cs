@@ -5,6 +5,7 @@ using Re.Cli.Commands;
 using Re.Contracts.Commands;
 using Re.Contracts.Games;
 using Re.Host;
+using Re.Kernel;
 using Re.Testing;
 using Respect.CommandLine;
 using ContractsCompletionRequest = Re.Contracts.Commands.CompletionRequest;
@@ -15,8 +16,7 @@ namespace Re.Cli.Tests;
 /// <summary>Fixture plugins, commands, completion sources and capture helpers for CLI tests.</summary>
 public static class SurfaceFixture
 {
-    /// <summary>A game plugin that declares <c>re.games/definitions</c> and contributes a
-    /// <see cref="GameDefinition"/> for <see cref="GameId"/>.</summary>
+    /// <summary>A game plugin contributing one <see cref="GameDefinition"/> to the definitions point.</summary>
     public sealed class GamePlugin(GameId id, string displayName) : IPlugin
     {
         public void Configure(IPluginBuilder builder)
@@ -30,8 +30,7 @@ public static class SurfaceFixture
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
-    /// <summary>A third-party plugin: an echo command and a mod-enable command with a completing
-    /// argument — the "builtin commands behave exactly like plugin commands" counterpart.</summary>
+    /// <summary>A third-party plugin with an echo and a completing mod-enable command.</summary>
     public sealed class TestPlugin : IPlugin
     {
         public static readonly PluginId Id = new("test.plugin");
@@ -94,8 +93,7 @@ public static class SurfaceFixture
 
     public sealed record ModEnableOutput(string ModId);
 
-    /// <summary>A command that throws synchronously — regression coverage for the object-dispatch
-    /// path unwrapping reflection wrappers so the real message reaches the renderer.</summary>
+    /// <summary>A command that throws synchronously — regression coverage for dispatch unwrapping reflection wrappers.</summary>
     [Command("test.boom", Summary = "throws")]
     public sealed class BoomCommand : ICommand<BoomInput, BoomOutput>
     {
@@ -114,15 +112,13 @@ public static class SurfaceFixture
         Careful,
     }
 
-    /// <summary>Every binding rule the surface has, in one command: an argument whose wire name is
-    /// nothing like its CLR name, a required option carrying a short alias, an enum, and a flag.
-    /// Nothing else in the surface declares a required option or a short alias, so without this
-    /// command those two rules are unprovable either way.</summary>
+    /// <summary>Every binding rule in one command: a wire name unlike the CLR name, a required
+    /// option with a short alias, an enum, a flag — the required option and short alias are declared
+    /// nowhere else, so those rules are unprovable without this command.</summary>
     [Command("test.bind", Summary = "Report what was bound")]
     public sealed class BindCommand : ICommand<BindInput, BindOutput>
     {
-        /// <summary>What the last run bound. Asserting on the input rather than on rendered text
-        /// keeps these tests about binding; the renderer has its own.</summary>
+        /// <summary>What the last run bound, so binding tests assert on the input, not the render.</summary>
         public static BindInput? Last;
 
         public Task<BindOutput> HandleAsync(BindInput input, IExecutionContext context, CancellationToken ct)
@@ -140,8 +136,7 @@ public static class SurfaceFixture
 
     public sealed record BindOutput(string Target);
 
-    /// <summary>A three-word command. Nothing declares <c>tool</c> or <c>tool cache</c>, so it only
-    /// routes if the whole ancestor chain is synthesized — not just the word above the leaf.</summary>
+    /// <summary>A three-word command: routes only if the whole ancestor chain is synthesized.</summary>
     [Command("test.tool.cache.clear", Summary = "Clear the tool cache")]
     public sealed class ToolCacheClearCommand : ICommand<ToolCacheClearInput, ToolCacheClearOutput>
     {
@@ -172,14 +167,31 @@ public static class SurfaceFixture
         return host;
     }
 
-    /// <summary>Builds the standard CLI fixture: the built-in ReCli plugin plus optional game/test
-    /// plugins, a live host and a Respect CommandLineApplication.</summary>
-    public static async Task<CliHarness> BuildCliAsync(
+    /// <summary>Builds the standard CLI fixture with optional extra plugins.</summary>
+    public static Task<CliHarness> BuildCliAsync(
         string configDir, params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] extraPlugins)
+        => BuildCliAsync(configDir, null, null, extraPlugins);
+
+    /// <summary>Builds the CLI fixture over substituted kernel surroundings, which is what a test
+    /// of the commands that touch a world needs: the same application, the same dispatcher and the
+    /// same adapter, pointed at a throwaway workspace and a transport that reaches no network.
+    /// </summary>
+    /// <param name="configDir">Where the game context is kept.</param>
+    /// <param name="workspace">The journal, world and store; null lets each command find its own.</param>
+    /// <param name="fetcher">How bytes come from outside; null lets each command own one.</param>
+    /// <param name="extraPlugins">Ecosystems to register beside the built-in commands.</param>
+    public static async Task<CliHarness> BuildCliAsync(
+        string configDir,
+        KernelWorkspace? workspace,
+        IFetcher? fetcher,
+        params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] extraPlugins)
     {
         var context = new GameContextResolver(configDir);
         var host = NewHost();
-        host.AddPlugin(ReCliPlugin.PluginId, new ReCliPlugin(host, context), TrustLevel.Trusted);
+        host.AddPlugin(
+            ReCliPlugin.PluginId,
+            new ReCliPlugin(host, context, workspace, fetcher),
+            TrustLevel.Trusted);
         foreach (var (id, plugin, trust) in extraPlugins)
             host.AddPlugin(id, plugin, trust);
 
@@ -193,10 +205,8 @@ public static class SurfaceFixture
             StandardOutput = output,
             StandardError = error,
 
-            // Stated rather than detected: detection asks the real standard output, which under a
-            // test runner is a redirected handle of no particular width and on a developer's
-            // machine is whatever their terminal happens to be. Plain is the 80-column pipe every
-            // assertion here is written against, on every machine.
+            // Stated, not detected: Plain is the 80-column pipe every assertion is written
+            // against, on every machine.
             Terminal = TerminalCapabilities.Plain,
         });
 
@@ -213,13 +223,9 @@ public static class SurfaceFixture
         StringWriter Error)
     {
         /// <summary>Runs the application once and returns what each lane received.</summary>
-        /// <remarks>The writers belong to the application, handed over when it was built: the
-        /// framework's output takes its two streams once, at construction, so redirecting
-        /// <see cref="Console"/> around the run would catch only whatever the run wrote through a
-        /// stream it looked up later — which is to say, by coincidence. Spectre is still swapped
-        /// globally, because a UiKit renderer callback is given no console to write to, and into
-        /// the same buffer as standard output, which is where a terminal would have put both.
-        /// Buffers are cleared per run so one harness can serve several.</remarks>
+        /// <remarks>The writers are handed over at construction, so redirecting <see cref="Console"/>
+        /// would catch output only by coincidence; Spectre is swapped globally, into the same buffer
+        /// as standard output. Buffers are cleared per run.</remarks>
         public async Task<Captured> RunAsync(params string[] args)
         {
             Output.GetStringBuilder().Clear();

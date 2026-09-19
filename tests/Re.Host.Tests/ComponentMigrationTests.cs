@@ -5,9 +5,8 @@ using Re.Testing;
 
 namespace Re.Host.Tests;
 
-/// <summary>Component migration guarantees (design doc §4.7): full chain required, data newer than
-/// code refused, snapshot taken before migration, and no data loss on failure — all enforced by
-/// <see cref="Re.Host.ComponentStore"/> over an in-memory store.</summary>
+/// <summary>Component migration guarantees (design doc 4.7), enforced by
+/// <see cref="Re.Host.ComponentStore"/>.</summary>
 public class ComponentMigrationTests
 {
     private sealed class Profile
@@ -17,13 +16,19 @@ public class ComponentMigrationTests
         public string? Stage { get; set; }
     }
 
+    private sealed class RequiredProfile
+    {
+        public required string Name { get; init; }
+    }
+
     private sealed class TestComponent : IComponentRegistration
     {
         public required string Id { get; init; }
 
         public required int CurrentVersion { get; init; }
 
-        public IReadOnlyList<ComponentMigration> Migrations { get; init; } = Array.Empty<ComponentMigration>();
+        public IReadOnlyList<ComponentMigration> Migrations { get; init; } =
+            Array.Empty<ComponentMigration>();
     }
 
     private static readonly EntityRef Entity = new("profile", "mine");
@@ -40,101 +45,189 @@ public class ComponentMigrationTests
             return node;
         });
 
-    [Fact]
-    public async Task FullChain_MigratesToCurrentVersion()
-    {
-        var inner = new InMemoryStore();
-        var store = new ComponentStore(inner);
-        store.Register(new TestComponent
+    private static TestComponent Definition(
+        int version,
+        params ComponentMigration[] migrations) =>
+        new()
         {
             Id = "profile",
-            CurrentVersion = 3,
-            Migrations = new[]
+            CurrentVersion = version,
+            Migrations = migrations,
+        };
+
+    [Fact]
+    public async Task FullChain_WritesCurrentVersion_AndDoesNotRunAgainAfterRestart()
+    {
+        var inner = new InMemoryStore();
+        var calls = 0;
+        var definition = Definition(
+            3,
+            Step(1, 2, n =>
             {
-                Step(1, 2, n => n["Stage"] = "step2"),
-                Step(2, 3, n => n["Stage"] = "step3"),
-            },
-        });
+                calls++;
+                n["Stage"] = "step2";
+            }),
+            Step(2, 3, n =>
+            {
+                calls++;
+                n["Stage"] = "step3";
+            }));
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
 
-        await inner.SetAsync<StoredComponent>(Entity, new StoredComponent(1, Json("alice")));
+        var first = new ComponentStore(inner);
+        first.Register(definition);
+        (await first.GetAsync<Profile>(Entity))!.Stage.Should().Be("step3");
 
-        var result = await store.GetAsync<Profile>(Entity);
+        var persisted = await inner.GetAsync<StoredComponent>(Entity);
+        persisted!.Version.Should().Be(3);
+        persisted.Data["Stage"]!.GetValue<string>().Should().Be("step3");
 
-        result.Should().NotBeNull();
-        result!.Name.Should().Be("alice");
-        result.Stage.Should().Be("step3"); // both steps applied, in order
+        var restarted = new ComponentStore(inner);
+        restarted.Register(definition);
+        (await restarted.GetAsync<Profile>(Entity))!.Stage.Should().Be("step3");
+        calls.Should().Be(2);
     }
 
     [Fact]
-    public async Task GapInChain_RefusesToLoad_AndPreservesRawData()
+    public async Task Query_WritesMigratedComponentBack()
     {
         var inner = new InMemoryStore();
         var store = new ComponentStore(inner);
-        store.Register(new TestComponent
-        {
-            Id = "profile",
-            CurrentVersion = 3,
-            Migrations = new[] { Step(1, 2, n => n["Stage"] = "step2") }, // 2 -> 3 missing
-        });
+        store.Register(Definition(2, Step(1, 2, n => n["Stage"] = "current")));
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
 
+        var found = new List<(EntityRef Entity, Profile Value)>();
+        await foreach (var row in store.QueryAsync<Profile>())
+            found.Add(row);
+
+        found.Should().ContainSingle();
+        found[0].Value.Stage.Should().Be("current");
+        (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvalidVersion_QuarantinesDurably_AndPreservesRawData(bool future)
+    {
+        var inner = new InMemoryStore();
+        var raw = future
+            ? new StoredComponent(3, Json("future"))
+            : new StoredComponent(1, Json("alice"));
+        var definition = future
+            ? Definition(2, Step(1, 2, n => n["Stage"] = "step2"))
+            : Definition(3, Step(1, 2, n => n["Stage"] = "step2"));
+        await inner.SetAsync(Entity, raw);
+
+        var first = new ComponentStore(inner);
+        first.Register(definition);
+        var failure = await Assert.ThrowsAsync<ComponentStoreException>(
+            () => first.GetAsync<Profile>(Entity));
+        failure.Quarantine.Reason.Should().Be(
+            future
+                ? ComponentQuarantineReason.FutureVersion
+                : ComponentQuarantineReason.MigrationGap);
+
+        var restarted = new ComponentStore(inner);
+        restarted.Register(definition);
+        await Assert.ThrowsAsync<ComponentStoreException>(
+            () => restarted.GetAsync<Profile>(Entity));
+        restarted.Quarantined.Should().Contain(Entity);
+        restarted.QuarantineRecords.Should().ContainSingle(x => x.Entity == Entity);
+
+        var preserved = await inner.GetAsync<StoredComponent>(Entity);
+        preserved.Should().BeSameAs(raw);
+    }
+
+    [Fact]
+    public async Task MigrationException_PreservesOriginalSnapshot()
+    {
+        var inner = new InMemoryStore();
+        var store = new ComponentStore(inner);
+        store.Register(Definition(
+            3,
+            Step(1, 2, n => n["Stage"] = "step2"),
+            new ComponentMigration(2, 3, _ => throw new InvalidOperationException("boom"))));
         var raw = new StoredComponent(1, Json("alice"));
-        await inner.SetAsync<StoredComponent>(Entity, raw);
+        await inner.SetAsync(Entity, raw);
 
-        await Assert.ThrowsAsync<ComponentStoreException>(() => store.GetAsync<Profile>(Entity));
+        var failure = await Assert.ThrowsAsync<ComponentStoreException>(
+            () => store.GetAsync<Profile>(Entity));
 
-        store.Quarantined.Should().Contain(Entity);
+        failure.Quarantine.Reason.Should().Be(ComponentQuarantineReason.MigrationFailed);
         var preserved = await inner.GetAsync<StoredComponent>(Entity);
-        preserved.Should().NotBeNull();
-        preserved!.Version.Should().Be(1);
-        preserved.Data["Name"]!.GetValue<string>().Should().Be("alice");
+        preserved.Should().BeSameAs(raw);
+        preserved!.Data.ContainsKey("Stage").Should().BeFalse();
     }
 
     [Fact]
-    public async Task DataNewerThanCode_RefusesToLoad()
+    public async Task DeserializationFailure_PreservesCurrentRawData()
     {
         var inner = new InMemoryStore();
         var store = new ComponentStore(inner);
-        store.Register(new TestComponent
-        {
-            Id = "profile",
-            CurrentVersion = 2,
-            Migrations = new[] { Step(1, 2, n => n["Stage"] = "step2") },
-        });
+        store.Register(Definition(1));
+        var raw = new StoredComponent(1, new JsonObject { ["Name"] = new JsonObject() });
+        await inner.SetAsync(Entity, raw);
 
-        await inner.SetAsync<StoredComponent>(Entity, new StoredComponent(3, Json("future")));
+        var failure = await Assert.ThrowsAsync<ComponentStoreException>(
+            () => store.GetAsync<RequiredProfile>(Entity));
 
-        await Assert.ThrowsAsync<ComponentStoreException>(() => store.GetAsync<Profile>(Entity));
-
-        store.Quarantined.Should().Contain(Entity);
+        failure.Quarantine.Reason.Should().Be(
+            ComponentQuarantineReason.DeserializationFailed);
+        (await inner.GetAsync<StoredComponent>(Entity)).Should().BeSameAs(raw);
     }
 
     [Fact]
-    public async Task SnapshotTakenBeforeMigration_NoDataLossOnFailure()
+    public async Task SetAfterQuarantine_ReplacesPayload_AndClearsDurableRecord()
+    {
+        var inner = new InMemoryStore();
+        var first = new ComponentStore(inner);
+        first.Register(Definition(2));
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("old")));
+        await Assert.ThrowsAsync<ComponentStoreException>(() => first.GetAsync<Profile>(Entity));
+
+        await first.SetAsync(Entity, new Profile { Name = "recovered" });
+
+        var restarted = new ComponentStore(inner);
+        restarted.Register(Definition(2));
+        (await restarted.GetAsync<Profile>(Entity))!.Name.Should().Be("recovered");
+        restarted.Quarantined.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task QueryObject_DoesNotExposeHostQuarantineRecords()
     {
         var inner = new InMemoryStore();
         var store = new ComponentStore(inner);
-        var boom = new InvalidOperationException("migration boom");
-        store.Register(new TestComponent
-        {
-            Id = "profile",
-            CurrentVersion = 3,
-            Migrations = new[]
-            {
-                Step(1, 2, n => n["Stage"] = "step2"),
-                new ComponentMigration(2, 3, _ => throw boom),
-            },
-        });
-
-        await inner.SetAsync<StoredComponent>(Entity, new StoredComponent(1, Json("alice")));
-
+        store.Register(Definition(2));
+        await inner.SetAsync(Entity, new StoredComponent(1, Json("old")));
         await Assert.ThrowsAsync<ComponentStoreException>(() => store.GetAsync<Profile>(Entity));
 
-        store.Quarantined.Should().Contain(Entity);
-        // At-rest snapshot preserved: still version 1, original data, no corruption.
-        var preserved = await inner.GetAsync<StoredComponent>(Entity);
-        preserved.Should().NotBeNull();
-        preserved!.Version.Should().Be(1);
-        preserved.Data["Name"]!.GetValue<string>().Should().Be("alice");
-        preserved.Data.ContainsKey("Stage").Should().BeFalse();
+        var objects = new List<(EntityRef Entity, object Value)>();
+        await foreach (var row in store.QueryAsync<object>())
+            objects.Add(row);
+
+        objects.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ReservedHostKind_CannotBeRegisteredOrMutatedThroughWrapper()
+    {
+        const string reserved = "re.host.component-quarantine";
+        var store = new ComponentStore(new InMemoryStore());
+        var entity = new EntityRef(reserved, "external");
+
+        var register = () => store.Register(new TestComponent
+        {
+            Id = reserved,
+            CurrentVersion = 1,
+        });
+        register.Should().Throw<InvalidOperationException>();
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => store.SetAsync(entity, new Profile()));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => store.GetAsync<Profile>(entity));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => store.DeleteAsync<Profile>(entity));
     }
 }

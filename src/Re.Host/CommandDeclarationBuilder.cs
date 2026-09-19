@@ -7,16 +7,13 @@ namespace Re.Host;
 /// <summary>Builds a <see cref="CommandDeclaration"/> from a command's <c>TIn</c> record by
 /// reflecting over its public properties and their
 /// <see cref="ArgumentAttribute"/>/<see cref="OptionAttribute"/>/<see cref="FlagAttribute"/>
-/// attributes. Fail-fast: a malformed <c>TIn</c> throws at registration, never in the runtime.
-/// A future source-generator optimizes exactly this builder — it is deliberately the single
-/// source of truth for the derived declaration.</summary>
+/// attributes. Fail-fast: a malformed <c>TIn</c> throws at registration, never in the runtime;
+/// deliberately the single source of truth for the derived declaration.</summary>
 internal static class CommandDeclarationBuilder
 {
-    /// <summary>Reflects <typeparamref name="TIn"/> into a command declaration, validating every
-    /// property: each must carry exactly one binding attribute, use a supported wire type, and
-    /// not collide with a sibling's wire name or argument position. The declaration's identity,
-    /// summary and stability come from <paramref name="command"/> (the <c>[Command]</c> attribute
-    /// on the command class).</summary>
+    /// <summary>Reflects <typeparamref name="TIn"/> into a declaration, validating every
+    /// property: exactly one binding attribute, a supported wire type, no wire-name or position
+    /// collisions; identity, summary and stability come from <paramref name="command"/>.</summary>
     public static CommandDeclaration Build<TIn>(CommandAttribute command)
     {
         var properties = typeof(TIn).GetProperties(BindingFlags.Public | BindingFlags.Instance);
@@ -32,8 +29,8 @@ internal static class CommandDeclarationBuilder
     }
 
     /// <summary>The per-command completion config from the first <see cref="CompleterAttribute"/>
-    /// that carries one. Not serializable, so it is kept out of the declaration and stored on the
-    /// registration instead.</summary>
+    /// carrying one; not serializable, so it is stored on the registration, not the
+    /// declaration.</summary>
     public static object? CompleterConfig<TIn>()
         => typeof(TIn).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(p => p.GetCustomAttribute<CompleterAttribute>())
@@ -144,10 +141,9 @@ internal static class CommandDeclarationBuilder
 
     private static WireType ResolveWireType(PropertyInfo property, out string? idTypeName)
     {
-        // An optional value-typed option is spelled int?/Guid?/SomeEnum? — the wire type is the
-        // underlying one, and absence is carried by the null rather than by a sentinel value. Without
-        // this unwrap there is no way to express "--tail is optional and numeric" at all: a plain int
-        // cannot distinguish "not given" from "given as zero".
+        // An optional value-typed option is spelled int?/Guid? — the wire type is the underlying
+        // one and absence is carried by the null, not a sentinel: a plain int cannot distinguish
+        // "not given" from "given as zero".
         var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
         if (type == typeof(string))
         {

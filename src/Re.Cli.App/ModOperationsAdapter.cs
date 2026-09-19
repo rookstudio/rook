@@ -1,0 +1,249 @@
+using Re.Abi;
+using Re.Application.Reconciliation;
+using Re.Cli.Commands.Product;
+using Re.Eco.Minecraft;
+using Re.Eco.Minecraft.Instances;
+using Re.Eco.Minecraft.Mods;
+using Re.Vocab.Core;
+
+namespace Re.Cli.App;
+
+/// <summary>Instance-aware mod desired-state operations backed by one Minecraft plugin. Search is
+/// always available; the write surface (add/remove/enable/disable/update) ships only when this build
+/// wired a reconciliation workflow, because every mod change records a pending desired revision and
+/// then materializes it as governed kernel fetches — never a direct-FS install.</summary>
+internal sealed class ModProductPlugin(
+    MinecraftPlugin minecraft,
+    ReconciliationWorkflow? reconciliation = null) : IPlugin
+{
+    internal static readonly PluginId Id = new("re.product.mod");
+    private IStore? _store;
+
+    public void Configure(IPluginBuilder builder)
+    {
+        builder.Export<IModOperations>(_ => new ModOperationsAdapter(
+            minecraft.CreateModSearch(Store()),
+            new MinecraftInstanceRegistry(Store()),
+            reconciliation is null ? null : minecraft.CreateModRegistry(Store()),
+            reconciliation));
+
+        // The write commands materialize a mods generation, which needs a reconciliation workflow;
+        // without one only read-only search ships, exactly as list and install do for Java.
+        if (reconciliation is null)
+            builder.AddAvailableModCommands();
+        else
+            builder.AddModCommands();
+    }
+
+    public Task ActivateAsync(IActivationContext context, CancellationToken ct)
+    {
+        _store = context.Store;
+        return Task.CompletedTask;
+    }
+
+    public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+
+    private IStore Store() => _store ?? throw new InvalidOperationException(
+        "The product mod store is not active.");
+}
+
+/// <summary>Adapts instance-aware discovery and durable mod desired state to product command
+/// results. A write resolves a pending revision, applies the reconciliation that fetches the exact
+/// files and projects the immutable generation, and only on a full success promotes that exact
+/// pending generation to active — a refused or partial apply leaves it pending, so a launch never
+/// trusts an unmaterialized mods directory.</summary>
+internal sealed class ModOperationsAdapter(
+    InstanceModSearchService search,
+    MinecraftInstanceRegistry instances,
+    MinecraftModRegistry? mods = null,
+    ReconciliationWorkflow? reconciliation = null) : IModOperations
+{
+    public async Task<ProductCommandResult> ExecuteAsync(
+        string operation,
+        object input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        try
+        {
+            return (operation, input) switch
+            {
+                ("mod.search", ModSearchInput value) => await SearchAsync(value, ct),
+                ("mod.list", ModListInput value) => await ListAsync(value, ct),
+                ("mod.add", ModAddInput value) => await AddAsync(value, ct),
+                ("mod.remove", ModRemoveInput value) => await RemoveAsync(value, ct),
+                ("mod.enable", ModEnableProductInput value) => await EnableAsync(value, ct),
+                ("mod.disable", ModDisableInput value) => await DisableAsync(value, ct),
+                ("mod.update", ModUpdateInput value) => await UpdateAsync(value, ct),
+                _ => ProductCommandResult.Failure(
+                    $"Mod operation '{operation}' is not available in this build."),
+            };
+        }
+        catch (ModSearchUnsupportedException exception)
+        {
+            return new ProductCommandResult(false,
+            [
+                new ResultField("Error code", "mod.search.unsupported"),
+                new ResultField("Error", exception.Message),
+            ]);
+        }
+        catch (ModResolutionException exception)
+        {
+            return new ProductCommandResult(false,
+            [
+                new ResultField("Error code", "mod.resolution"),
+                new ResultField("Error", exception.Message),
+            ]);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return ProductCommandResult.Failure(exception.Message);
+        }
+    }
+
+    private async Task<ProductCommandResult> SearchAsync(
+        ModSearchInput input,
+        CancellationToken ct)
+    {
+        var instance = await InstanceIdAsync(input.Instance, ct);
+        var hits = await search.SearchAsync(instance, input.Query, ct).ConfigureAwait(false);
+        if (hits.Count == 0)
+            return ProductCommandResult.Success("Mods", "none");
+
+        return new ProductCommandResult(true, hits.Select(hit => new ResultField(
+            hit.Title,
+            $"{hit.Provider}:{hit.ProjectId}"
+            + (string.IsNullOrWhiteSpace(hit.Summary) ? string.Empty : $" — {hit.Summary}")))
+            .ToArray());
+    }
+
+    private async Task<ProductCommandResult> ListAsync(ModListInput input, CancellationToken ct)
+    {
+        var registry = Registry();
+        var roots = await registry.ListAsync(input.Instance, ct).ConfigureAwait(false);
+        if (roots.Count == 0)
+            return ProductCommandResult.Success("Mods", "none");
+
+        return new ProductCommandResult(true, roots.Select(root => new ResultField(
+            $"{root.Provider}:{root.ProjectId}",
+            root.Enabled ? "enabled" : "disabled")).ToArray());
+    }
+
+    private Task<ProductCommandResult> AddAsync(ModAddInput input, CancellationToken ct)
+    {
+        var (provider, projectId) = Selector(input.Mod);
+        return ApplyAsync(
+            "add", input.Instance,
+            (registry, token) => registry.AddAsync(input.Instance, provider, projectId, token),
+            ct);
+    }
+
+    private Task<ProductCommandResult> RemoveAsync(ModRemoveInput input, CancellationToken ct)
+    {
+        var (provider, projectId) = Selector(input.Mod);
+        return ApplyAsync(
+            "remove", input.Instance,
+            (registry, token) => registry.RemoveAsync(input.Instance, provider, projectId, token),
+            ct);
+    }
+
+    private Task<ProductCommandResult> EnableAsync(
+        ModEnableProductInput input, CancellationToken ct)
+    {
+        var (provider, projectId) = Selector(input.Mod);
+        return ApplyAsync(
+            "enable", input.Instance,
+            (registry, token) => registry.EnableAsync(input.Instance, provider, projectId, token),
+            ct);
+    }
+
+    private Task<ProductCommandResult> DisableAsync(ModDisableInput input, CancellationToken ct)
+    {
+        var (provider, projectId) = Selector(input.Mod);
+        return ApplyAsync(
+            "disable", input.Instance,
+            (registry, token) => registry.DisableAsync(input.Instance, provider, projectId, token),
+            ct);
+    }
+
+    private Task<ProductCommandResult> UpdateAsync(ModUpdateInput input, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(input.Mod))
+            return Task.FromResult(ProductCommandResult.Failure(
+                "Updating every mod at once is not supported yet; pass --mod PROVIDER:PROJECT."));
+        var (provider, projectId) = Selector(input.Mod);
+        return ApplyAsync(
+            "update", input.Instance,
+            (registry, token) => registry.UpdateAsync(input.Instance, provider, projectId, token),
+            ct);
+    }
+
+    /// <summary>Records a pending mod revision, applies it through reconciliation, and confirms the
+    /// exact revision and generation active on a full success. A refused or partial apply leaves the
+    /// pending state untouched and reports which steps did not land.</summary>
+    private async Task<ProductCommandResult> ApplyAsync(
+        string operation,
+        string instance,
+        Func<MinecraftModRegistry, CancellationToken, Task<PendingModRevision>> change,
+        CancellationToken ct)
+    {
+        var registry = Registry();
+        if (reconciliation is null)
+            return ProductCommandResult.Failure(
+                $"Mod {operation} is not available in this build.");
+
+        var pending = await change(registry, ct).ConfigureAwait(false);
+        var request = new ReconciliationApplyRequest(
+            new ReconciliationTarget(instance, MinecraftPlugin.Kind),
+            ReconciliationSourceConsent.All,
+            []);
+        var applied = await reconciliation.InstallAsync(request, ct).ConfigureAwait(false);
+        if (!applied.Succeeded)
+        {
+            return new ProductCommandResult(false,
+            [
+                new ResultField("Instance", instance),
+                new ResultField("Operation", $"mod {operation}"),
+                new ResultField("Status", applied.Status.ToString()),
+                new ResultField("Outcome", applied.Outcome.ToString()),
+                new ResultField("Applied", applied.Applied.ToString()),
+                new ResultField("Failed", applied.Failed.Count == 0
+                    ? "none"
+                    : string.Join("; ", applied.Failed.Select(failure =>
+                        $"{failure.Step.Value}: {failure.Code}"))),
+            ]);
+        }
+
+        var active = await registry.ConfirmAppliedAsync(
+            instance, pending.Lock.Revision, pending.Recipe.Generation, ct).ConfigureAwait(false);
+        return new ProductCommandResult(true,
+        [
+            new ResultField("Instance", instance),
+            new ResultField("Operation", $"mod {operation}"),
+            new ResultField("Revision", active.Revision.ToString()),
+            new ResultField("Generation", pending.Recipe.Generation),
+            new ResultField("Mods", pending.Lock.Mods.Count.ToString()),
+            new ResultField("Applied", applied.Applied.ToString()),
+        ]);
+    }
+
+    private MinecraftModRegistry Registry() => mods
+        ?? throw new InvalidOperationException(
+            "Mod management is not available in this build.");
+
+    /// <summary>Splits a <c>provider:project</c> selector, defaulting the provider to Modrinth when
+    /// only a bare project id is given.</summary>
+    private static (string Provider, string ProjectId) Selector(string mod)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mod);
+        var colon = mod.IndexOf(':', StringComparison.Ordinal);
+        return colon < 0
+            ? ("modrinth", mod.Trim())
+            : (mod[..colon].Trim(), mod[(colon + 1)..].Trim());
+    }
+
+    private async Task<string> InstanceIdAsync(string? requested, CancellationToken ct) =>
+        requested ?? (await instances.SelectedAsync(ct))?.Id
+        ?? throw new InvalidOperationException(
+            "No Minecraft instance is selected. Use --instance INSTANCE or run instance use INSTANCE.");
+}

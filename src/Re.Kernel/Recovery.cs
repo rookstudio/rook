@@ -2,33 +2,30 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel;
 
-/// <summary>What recovery concluded about one interrupted step. Four cases, all distinguishable from
-/// evidence — there is no fifth case and no "probably fine" path, because a platform that guesses
-/// about a half-applied step is worse than one that admits it cannot tell.</summary>
+/// <summary>What recovery concluded about one interrupted step; all four cases are distinguishable from evidence, and there is no "probably fine" path.</summary>
 public enum RecoveryCase
 {
-    /// <summary>(a) Neither the promised world nor a staged form is present: the step never began.
-    /// Safe to run again.</summary>
+    /// <summary>(a) Neither the promised world nor a staged form is present: never began, safe to re-run.</summary>
     NeverStarted,
 
     /// <summary>(b) A staged form exists but was never committed. Discard it and run again.</summary>
     StagedOrphan,
 
-    /// <summary>(c) The world already matches what the step promised: it finished and died before
-    /// recording that. Adopt it by writing the missing outcome.</summary>
+    /// <summary>(c) The world matches the promise: adopt by writing the missing outcome.</summary>
     Adopted,
 
-    /// <summary>(d) The world matches neither the state before nor the state after. Nothing can be
-    /// concluded, so nothing is done: the subject is quarantined with the exact list of targets. This
-    /// case exists so the platform can say "I broke this and may not fix it myself".</summary>
-    Quarantined
+    /// <summary>(d) The world matches neither the before nor the after: quarantined with the exact targets, so the platform can say "I broke this and may not fix it myself".</summary>
+    Quarantined,
+
+    /// <summary>An irreversible outside effect may have happened before the process died. Its intent
+    /// is closed without replay because repeating it would be a second effect, not recovery.</summary>
+    Indeterminate
 }
 
 /// <summary>What recovery did to one step.</summary>
 /// <param name="Step">The interrupted step.</param>
 /// <param name="Case">Which of the four cases it fell into.</param>
-/// <param name="Targets">The effect targets involved — the precise list a human needs when the case
-/// is <see cref="RecoveryCase.Quarantined"/>.</param>
+/// <param name="Targets">The effect targets involved; the list a human needs when <see cref="RecoveryCase.Quarantined"/>.</param>
 public sealed record RecoveredStep(StepId Step, RecoveryCase Case, IReadOnlyList<string> Targets);
 
 /// <summary>The result of a recovery pass.</summary>
@@ -47,20 +44,13 @@ public sealed record RecoveryReport(IReadOnlyList<RecoveredStep> Steps)
         .ToList();
 }
 
-/// <summary>Turns an interrupted journal back into a known state. Runs at startup, before anything
-/// else touches the world: every intent without an outcome is classified from evidence and given
-/// exactly one conclusion.
-///
-/// <para>Recovery is itself an ordinary operation — observable, cancellable, and journalled — not a
-/// hidden fix-up that happens before the platform admits it is running.</para></summary>
+/// <summary>Turns an interrupted journal back into a known state, at startup before anything else touches the world; recovery is itself an ordinary, journalled operation, not a hidden fix-up.</summary>
 public sealed class Recovery
 {
     private readonly IJournal _journal;
     private readonly IWorldObserver _observer;
 
     /// <summary>Creates a recovery pass over a journal and an observer.</summary>
-    /// <param name="journal">The journal holding interrupted intents.</param>
-    /// <param name="observer">How the world is read and staged forms are discarded.</param>
     public Recovery(IJournal journal, IWorldObserver observer)
     {
         _journal = journal;
@@ -68,8 +58,6 @@ public sealed class Recovery
     }
 
     /// <summary>Classifies and resolves every unclosed intent.</summary>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>What was concluded about each interrupted step.</returns>
     public async Task<RecoveryReport> RunAsync(CancellationToken ct)
     {
         var unclosed = await _journal.UnclosedAsync(ct);
@@ -77,25 +65,72 @@ public sealed class Recovery
 
         foreach (var entry in unclosed)
         {
+            var outsideWrites = entry.Effects
+                .Where(effect => effect.Write && effect.Kind != "fs")
+                .ToList();
+            if (outsideWrites.Count > 0)
+            {
+                // A process may still be alive or may have died before the launcher. There is no
+                // durable fingerprint that can distinguish those worlds, and replay could start a
+                // second copy. Close the intent with an honest, typed unknown instead.
+                await _journal.WriteOutcomesAsync(
+                    entry.Operation,
+                    new[]
+                    {
+                        (new StepEnvelope(
+                                entry.Step, entry.Effects, Reversibility.Irreversible,
+                                Interruptible: false,
+                                new Payload("re.kernel/indeterminate@1", default)),
+                            entry.Expected),
+                    },
+                    ct);
+                results.Add(new RecoveredStep(
+                    entry.Step,
+                    RecoveryCase.Indeterminate,
+                    outsideWrites.Select(effect => effect.Target).ToList()));
+                continue;
+            }
+
             var writes = entry.Effects.Where(e => e.Write).ToList();
             var targets = writes.Select(e => e.Target).ToList();
 
             var matchesPromise = writes.Count > 0;
             var anythingPresent = false;
+            var unreadable = false;
             foreach (var effect in writes)
             {
-                var actual = await _observer.ObserveAsync(effect, ct);
+                var promised = entry.Expected.TryGetValue(effect.Target, out var p)
+                    ? new Fingerprint(p)
+                    : (Fingerprint?)null;
+
+                Fingerprint? actual;
+                try
+                {
+                    actual = await _observer.ObserveAsync(effect, promised, ct);
+                }
+                catch (CapabilityRefusedException)
+                {
+                    // A promise this build cannot verify - an older journal naming an algorithm that
+                    // is gone, say. Unexplainable is a quarantine, never an assumption.
+                    unreadable = true;
+                    break;
+                }
+
                 if (actual is not null)
                     anythingPresent = true;
-                if (!entry.Expected.TryGetValue(effect.Target, out var promised)
-                    || actual is null
-                    || actual.Value.Value != promised)
+                if (promised is null || actual is null || actual.Value.Value != promised.Value.Value)
                     matchesPromise = false;
+            }
+
+            if (unreadable)
+            {
+                results.Add(new RecoveredStep(entry.Step, RecoveryCase.Quarantined, targets));
+                continue;
             }
 
             if (matchesPromise)
             {
-                // (c) The step succeeded and died before saying so. Adopt: write the outcome it owed.
+                // (c) Finished and died before saying so: adopt.
                 await _journal.WriteOutcomesAsync(
                     entry.Operation,
                     new[]
@@ -112,8 +147,7 @@ public sealed class Recovery
 
             if (await _observer.HasStagedAsync(entry.Step, ct))
             {
-                // (b) It wrote but never committed. The staged form is by definition unreferenced, so
-                // discarding it is safe and the step can simply run again.
+                // (b) Wrote but never committed; the staged form is unreferenced, so discard and re-run.
                 await _observer.DiscardStagedAsync(entry.Step, ct);
                 results.Add(new RecoveredStep(entry.Step, RecoveryCase.StagedOrphan, targets));
                 continue;
@@ -126,8 +160,7 @@ public sealed class Recovery
                 continue;
             }
 
-            // (d) Something is there, but it is neither the promise nor nothing. No heuristic applies,
-            // so none is used.
+            // (d) Neither the promise nor nothing: no heuristic applies, so none is used.
             results.Add(new RecoveredStep(entry.Step, RecoveryCase.Quarantined, targets));
         }
 

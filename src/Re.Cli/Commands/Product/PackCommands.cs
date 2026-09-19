@@ -1,0 +1,51 @@
+using Re.Abi;
+using Re.Contracts.Commands;
+
+namespace Re.Cli.Commands.Product;
+
+/// <summary>Inspects a modpack without mutating an instance.</summary>
+[Command("re.product/pack.inspect", Summary = "Inspect a modpack")]
+public sealed class PackInspectCommand(IPackOperations service)
+    : ProductCommand<IPackOperations, PackInspectInput>(service, "pack.inspect");
+
+/// <summary>Input for modpack inspection.</summary>
+public sealed record PackInspectInput([property: Argument("file")] string File);
+
+/// <summary>Imports a modpack through staged desired-state activation.</summary>
+[Command("re.product/pack.import", Summary = "Import a modpack")]
+public sealed class PackImportCommand(IPackOperations service)
+    : ProductCommand<IPackOperations, PackImportInput>(service, "pack.import");
+
+/// <summary>Input for modpack import.</summary>
+public sealed record PackImportInput(
+    [property: Argument("file")] string File,
+    [property: Option("--instance")] string? Instance = null,
+    [property: Option("--allow-sources")] string? AllowSources = null,
+    [property: Flag("--replace")] bool Replace = false,
+    [property: Flag("--allow-user-data")] bool AllowUserData = false);
+
+/// <summary>Exports an instance as a deterministic modpack.</summary>
+[Command("re.product/pack.export", Summary = "Export an instance as a modpack")]
+public sealed class PackExportCommand(IPackOperations service)
+    : ProductCommand<IPackOperations, PackExportInput>(service, "pack.export");
+
+/// <summary>Input for modpack export.</summary>
+public sealed record PackExportInput(
+    [property: Argument("instance")] string Instance,
+    [property: Argument("file")] string File);
+
+/// <summary>Adds all pack commands to a plugin.</summary>
+public static class PackCommandRegistration
+{
+    /// <summary>Registers the read-only command backed by currently available operations.</summary>
+    public static void AddAvailablePackCommands(this IPluginBuilder builder) =>
+        builder.AddCommand<PackInspectCommand, PackInspectInput, ProductCommandResult>();
+
+    /// <summary>Registers the complete pack contract, including staged import and export.</summary>
+    public static void AddPackCommands(this IPluginBuilder builder)
+    {
+        builder.AddAvailablePackCommands();
+        builder.AddCommand<PackImportCommand, PackImportInput, ProductCommandResult>();
+        builder.AddCommand<PackExportCommand, PackExportInput, ProductCommandResult>();
+    }
+}

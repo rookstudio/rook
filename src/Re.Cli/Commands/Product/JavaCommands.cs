@@ -1,0 +1,60 @@
+using Re.Abi;
+using Re.Contracts.Commands;
+
+namespace Re.Cli.Commands.Product;
+
+/// <summary>Lists managed and discovered Java runtimes.</summary>
+[Command("re.product/java.list", Summary = "List Java runtimes")]
+public sealed class JavaListCommand(IJavaOperations service)
+    : ProductCommand<IJavaOperations, JavaListInput>(service, "java.list");
+
+/// <summary>Input for Java runtime listing.</summary>
+public sealed record JavaListInput();
+
+/// <summary>Selects the Java policy or runtime for an instance.</summary>
+[Command("re.product/java.select", Summary = "Select Java for an instance")]
+public sealed class JavaSelectCommand(IJavaOperations service)
+    : ProductCommand<IJavaOperations, JavaSelectInput>(service, "java.select");
+
+/// <summary>Input for Java selection.</summary>
+public sealed record JavaSelectInput(
+    [property: Argument("instance")] string Instance,
+    [property: Argument("runtime")] string Runtime);
+
+/// <summary>Installs a managed Java runtime.</summary>
+[Command("re.product/java.install", Summary = "Install a managed Java runtime")]
+public sealed class JavaInstallCommand(IJavaOperations service)
+    : ProductCommand<IJavaOperations, JavaInstallInput>(service, "java.install");
+
+/// <summary>Input for managed Java installation.</summary>
+public sealed record JavaInstallInput(
+    [property: Argument("major")] int Major,
+    [property: Option("--allow-sources")] string? AllowSources = null);
+
+/// <summary>Checks Java compatibility and executable state.</summary>
+[Command("re.product/java.doctor", Summary = "Check Java runtime health")]
+public sealed class JavaDoctorCommand(IJavaOperations service)
+    : ProductCommand<IJavaOperations, JavaDoctorInput>(service, "java.doctor");
+
+/// <summary>Input for Java diagnostics.</summary>
+public sealed record JavaDoctorInput(
+    [property: Option("--instance")] string? Instance = null);
+
+/// <summary>Adds all Java commands to a plugin.</summary>
+public static class JavaCommandRegistration
+{
+    /// <summary>Registers the full Java command declaration surface.</summary>
+    public static void AddJavaCommands(this IPluginBuilder builder)
+    {
+        builder.AddCommand<JavaListCommand, JavaListInput, ProductCommandResult>();
+        builder.AddCommand<JavaInstallCommand, JavaInstallInput, ProductCommandResult>();
+        builder.AddAvailableJavaCommands();
+    }
+
+    /// <summary>Registers Java commands backed by available operations.</summary>
+    public static void AddAvailableJavaCommands(this IPluginBuilder builder)
+    {
+        builder.AddCommand<JavaSelectCommand, JavaSelectInput, ProductCommandResult>();
+        builder.AddCommand<JavaDoctorCommand, JavaDoctorInput, ProductCommandResult>();
+    }
+}

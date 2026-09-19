@@ -30,7 +30,7 @@ public static class Points
     public static readonly ExtensionPointId Undeclared = new("test/undeclared");
 }
 
-/// <summary>Base for test plugins. Each concrete plugin carries its own explicit
+/// <summary>Base for test plugins; each concrete plugin carries its own
 /// <see cref="PluginId"/>, which the test registers with the broker.</summary>
 public abstract class TestPlugin : IPlugin
 {

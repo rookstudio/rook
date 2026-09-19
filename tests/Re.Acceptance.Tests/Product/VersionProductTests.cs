@@ -1,0 +1,245 @@
+extern alias cliapp;
+
+using FluentAssertions;
+using Re.Abi;
+using Re.Cli;
+using Re.Cli.Commands.Product;
+using Re.Eco.Minecraft;
+using Re.Host;
+using Re.Testing;
+using ReLib.Meta.Abstractions;
+using ReLib.Meta.Abstractions.Components;
+using ReLib.Meta.Abstractions.Sourcing;
+using Respect.CommandLine;
+using Spectre.Console;
+using VersionProductPlugin = cliapp::Re.Cli.App.VersionProductPlugin;
+
+namespace Re.Acceptance.Tests.Product;
+
+public sealed class VersionProductTests
+{
+    [Fact]
+    public async Task ProductionHelpAdvertisesOnlyAvailableVersionCommands()
+    {
+        await using var launcher = await Launcher.StartAsync();
+
+        var root = await launcher.RunAsync("--help");
+        var version = await launcher.RunAsync("version", "--help");
+
+        root.Output.Should().Contain("version");
+        version.Output.Should().Contain("list").And.Contain("show").And.NotContain("refresh");
+        launcher.Transport.Requested.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ListShowsVanillaAndCompatibleSupportedFabricMetadata()
+    {
+        await using var fixture = await Fixture.StartAsync();
+
+        var vanilla = await fixture.RunAsync("version", "list");
+        var fabric = await fixture.RunAsync("version", "list", "--loader", "fabric");
+
+        vanilla.Exit.Should().Be(0, vanilla.Output);
+        vanilla.Output.Should().Contain("Vanilla 1.20.1").And.Contain("supported");
+        fabric.Exit.Should().Be(0, fabric.Output);
+        fabric.Output.Should().Contain("Fabric 0.16.0")
+            .And.Contain("Minecraft 1.20.1")
+            .And.NotContain("0.15.0");
+        fixture.Transport.Requested.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UnsupportedLoaderRequiresExplicitInclusion()
+    {
+        await using var fixture = await Fixture.StartAsync();
+
+        var hidden = await fixture.RunAsync("version", "list", "--loader", "forge");
+        var shown = await fixture.RunAsync(
+            "version", "list", "--loader", "forge", "--unsupported");
+
+        hidden.Exit.Should().Be(1);
+        hidden.Output.Should().Contain("unsupported").And.Contain("--unsupported");
+        shown.Exit.Should().Be(0, shown.Output);
+        shown.Output.Should().Contain("Forge 47.3.0").And.Contain("unsupported");
+    }
+
+    [Fact]
+    public async Task ShowReturnsMetadataOnlyForVanillaAndLoaderEntries()
+    {
+        await using var fixture = await Fixture.StartAsync();
+
+        var vanilla = await fixture.RunAsync("version", "show", "1.20.1");
+        var fabric = await fixture.RunAsync(
+            "version", "show", "0.16.0", "--loader", "fabric");
+
+        vanilla.Exit.Should().Be(0, vanilla.Output);
+        vanilla.Output.Should().Contain("Profile").And.Contain("Vanilla")
+            .And.Contain("Release type").And.Contain("release");
+        fabric.Exit.Should().Be(0, fabric.Output);
+        fabric.Output.Should().Contain("Loader").And.Contain("Fabric")
+            .And.Contain("Minecraft").And.Contain("1.20.1")
+            .And.Contain("Supported").And.Contain("yes");
+        fixture.Source.ComponentReads.Should().Be(0,
+            "version show must remain an index-only metadata operation");
+        fixture.Transport.Requested.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UnknownLoaderFailsClearlyWithoutMutatingAnything()
+    {
+        await using var fixture = await Fixture.StartAsync();
+
+        var result = await fixture.RunAsync("version", "list", "--loader", "unknown");
+
+        result.Exit.Should().Be(1);
+        result.Output.Should().Contain("Loader 'unknown' is not known");
+        fixture.Source.ComponentReads.Should().Be(0);
+        fixture.Transport.Requested.Should().BeEmpty();
+    }
+
+    private sealed class Fixture : IAsyncDisposable
+    {
+        private readonly HttpClient _client;
+        private readonly StringWriter _output;
+        private readonly StringWriter _error;
+
+        private Fixture(
+            PluginHost host,
+            CommandLineApplication app,
+            RecordingSource source,
+            CannedHttp transport,
+            HttpClient client,
+            StringWriter output,
+            StringWriter error)
+        {
+            Host = host;
+            App = app;
+            Source = source;
+            Transport = transport;
+            _client = client;
+            _output = output;
+            _error = error;
+        }
+
+        private PluginHost Host { get; }
+        private CommandLineApplication App { get; }
+        public RecordingSource Source { get; }
+        public CannedHttp Transport { get; }
+
+        public static async Task<Fixture> StartAsync()
+        {
+            var source = new RecordingSource(
+            [
+                Reference(WellKnownUids.Minecraft, "1.20.1", ComponentKind.Game,
+                    "release", "2023-06-12T13:25:51Z", recommended: true),
+                Reference(WellKnownUids.Fabric, "0.16.0", ComponentKind.Loader,
+                    "release", "2024-07-01T00:00:00Z", recommended: true,
+                    mcVersion: "1.20.1"),
+                Reference(WellKnownUids.Fabric, "0.15.0", ComponentKind.Loader,
+                    mcVersion: "1.19.4"),
+                Reference(WellKnownUids.Forge, "47.3.0", ComponentKind.Loader,
+                    mcVersion: "1.20.1"),
+            ]);
+            var transport = new CannedHttp();
+            var client = new HttpClient(transport);
+            var minecraft = new MinecraftPlugin(client, source, Path.GetTempPath());
+            var host = new PluginHost(
+                new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(),
+                new InMemorySecretVault());
+            host.AddPlugin(
+                PlatformVocabularyPlugin.PluginId,
+                new PlatformVocabularyPlugin(),
+                TrustLevel.Trusted);
+            host.AddPlugin(MinecraftPlugin.Id, minecraft, TrustLevel.Signed);
+            host.AddPlugin(
+                VersionProductPlugin.Id,
+                new VersionProductPlugin(minecraft),
+                TrustLevel.Signed);
+            await host.BuildAsync();
+
+            var output = new StringWriter();
+            var error = new StringWriter();
+            var app = ReCliApplication.Create(host, new ApplicationOptions
+            {
+                Name = "rl-test",
+                StandardOutput = output,
+                StandardError = error,
+                Terminal = TerminalCapabilities.Plain,
+            });
+            return new Fixture(host, app, source, transport, client, output, error);
+        }
+
+        public async Task<Run> RunAsync(params string[] args)
+        {
+            _output.GetStringBuilder().Clear();
+            _error.GetStringBuilder().Clear();
+            var previous = AnsiConsole.Console;
+            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+            {
+                Out = new AnsiConsoleOutput(_output),
+            });
+            try
+            {
+                var exit = await App.RunAsync(args);
+                return new Run(exit, _output.ToString(), _error.ToString());
+            }
+            finally
+            {
+                AnsiConsole.Console = previous;
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Host.DeactivateAsync();
+            _client.Dispose();
+            _output.Dispose();
+            _error.Dispose();
+        }
+    }
+
+    private sealed class RecordingSource(IReadOnlyList<MetaComponentRef> index) : IMetaSource
+    {
+        public int IndexReads { get; private set; }
+        public int ComponentReads { get; private set; }
+
+        public Task<IReadOnlyList<MetaComponentRef>> GetIndexAsync(
+            CancellationToken ct = default)
+        {
+            IndexReads++;
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(index);
+        }
+
+        public Task<MetaComponent?> GetComponentAsync(
+            string uid,
+            string version,
+            CancellationToken ct = default)
+        {
+            ComponentReads++;
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult<MetaComponent?>(null);
+        }
+    }
+
+    private static MetaComponentRef Reference(
+        string uid,
+        string version,
+        ComponentKind kind,
+        string? releaseType = null,
+        string? releaseTime = null,
+        bool recommended = false,
+        string? mcVersion = null) => new()
+    {
+        Uid = uid,
+        Version = version,
+        Name = version,
+        Kind = kind,
+        ReleaseType = releaseType,
+        ReleaseTime = releaseTime,
+        Recommended = recommended,
+        McVersion = mcVersion,
+    };
+
+    private sealed record Run(int Exit, string Output, string Error);
+}

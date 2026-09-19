@@ -20,8 +20,7 @@ public class SurfaceContractTests
     [Fact]
     public async Task Inv06_AnUnansweredQuestionEndsWithAReasonRatherThanHanging()
     {
-        // The default for an unattended run. A scheduled job that blocks forever on a prompt nobody
-        // will see is the normal failure of every platform that treats asking as an afterthought.
+        // The default for an unattended run: blocking forever on a prompt nobody will see.
         var channel = new QuestionChannel();
         var question = new Question(new QuestionId("q1"), new Payload("test/consent@1", default), Blocking: true);
 
@@ -47,8 +46,7 @@ public class SurfaceContractTests
     [Fact]
     public async Task Inv06_AQuestionSurvivesForASurfaceThatAttachesLater()
     {
-        // An operation started over SSH, answered from a GUI: the question is state the kernel owns,
-        // not a prompt bound to whoever happened to start the run.
+        // The question is state the kernel owns, not a prompt bound to whoever started the run.
         var channel = new QuestionChannel();
         var id = new QuestionId("q3");
         await channel.AskAsync(new Question(id, new Payload("test/consent@1", default), Blocking: true),
@@ -124,8 +122,8 @@ public class SurfaceContractTests
             Step("b", Reversibility.Irreversible),
         });
 
-        // Consent whose wording the asker controls is not consent: a plugin that wrote its own text
-        // could describe an irreversible overwrite as a routine update.
+        // Consent whose wording the asker controls is not consent: a plugin could describe an
+        // irreversible overwrite as a routine update.
         proposal.ConsentText(0).Should().Contain("reversible").And.NotContain("IRREVERSIBLE");
         proposal.ConsentText(1).Should().Contain("IRREVERSIBLE").And.Contain("cannot be undone");
         proposal.ConsentText(1).Should().Contain("write", "a person is told how much is being touched");

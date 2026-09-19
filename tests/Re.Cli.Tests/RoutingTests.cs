@@ -3,10 +3,7 @@ using Re.Abi;
 
 namespace Re.Cli.Tests;
 
-/// <summary>Mounting: the dotted path in a command's declared id is the path the user types, and
-/// the groups no plugin declared are synthesized so their children are not dropped. Every one of
-/// these fails as a stderr diagnostic and a missing command rather than as a crash, which is why
-/// they are asserted against the catalog and not only against exit codes.</summary>
+/// <summary>The dotted id is the path the user types; undeclared groups are synthesized so children are not dropped.</summary>
 public class RoutingTests
 {
     [Fact]
@@ -82,8 +79,22 @@ public class RoutingTests
         Mentions(captured.Written, "tool").Should().Be(1);
     }
 
-    /// <summary>How many help lines start with the given command word — one listing means the group
-    /// was placed once, two means a per-plugin synthesis leaked a second copy.</summary>
+    [Fact]
+    public async Task LaunchHelpExposesConsentAndRoutingOptions()
+    {
+        var harness = await Fixture();
+
+        var captured = await harness.RunAsync(["launch", "--help"]);
+
+        captured.Exit.Should().Be(0);
+        captured.Written.Should().Contain("rl-test launch")
+            .And.Contain("SUBJECT")
+            .And.Contain("--allow-launch")
+            .And.Contain("--kind=VALUE")
+            .And.Contain("--executable=VALUE");
+    }
+
+    /// <summary>Help lines starting with the word; two means a synthesis leaked a duplicate.</summary>
     private static int Mentions(string help, string command) => help
         .Split('\n')
         .Count(line => line.TrimStart().Split(' ', StringSplitOptions.RemoveEmptyEntries)

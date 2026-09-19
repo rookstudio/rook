@@ -4,13 +4,8 @@ using Re.Sample.Mods;
 
 namespace Re.Cli.Tests;
 
-/// <summary>Completion driven the way a shell drives it: a whole command line through
-/// <c>completion complete</c>. Every seam between the two sides is only observable from here — the
-/// provider key written into the descriptor has to match the key it was registered under, the
-/// values the parser read off the line have to arrive at the plugin's source under their wire
-/// names, and the per-command <c>[Completer(Config = …)]</c> has to survive the trip. A mismatch in
-/// any of them yields an empty candidate list and no diagnostic at all, which is precisely why it
-/// went unnoticed until it was asserted.</summary>
+/// <summary>Completion driven as a shell drives it: a whole line through <c>completion complete</c>,
+/// where any seam mismatch yields an empty candidate list and no diagnostic.</summary>
 public class CompletionTests
 {
     [Fact]
@@ -30,7 +25,7 @@ public class CompletionTests
         var seen = SurfaceFixture.DisabledModsSource.Captured;
         seen.Should().NotBeNull("a key only one side knows completes to nothing, silently");
 
-        // Text, as typed: the line is half-finished, so a value on it need not convert.
+        // Sibling values arrive as typed text; a half-finished line need not convert.
         seen!.Value.SiblingValues.Should().ContainKey("mods").WhoseValue.Should().Be("x");
 
         // Declared on the parameter, resolved by the host — the surface never sees the source type.
@@ -47,9 +42,7 @@ public class CompletionTests
 
         await harness.RunAsync(["completion", "complete", "rl-test mod enable --mods x st"]);
 
-        // The parameter declared "mods" and nothing else. Handing over the rest of the line as well
-        // would let a source come to rely on a sibling it never asked for, and the dependency list
-        // would stop meaning anything.
+        // Only declared siblings reach the source, or the dependency list stops meaning anything.
         SurfaceFixture.DisabledModsSource.Captured!.Value.SiblingValues.Keys.Should().Equal("mods");
     }
 
@@ -77,8 +70,7 @@ public class CompletionTests
             SurfaceFixture.ConfigDir(),
             (ModsPlugin.Id, new ModsPlugin(), TrustLevel.Signed));
 
-        // Attached form, because a shell hands over whatever the user typed and the two forms are
-        // one option only if the parser says so.
+        // Attached form: both spellings are one option only if the parser says so.
         var captured = await harness.RunAsync(
             ["completion", "complete", "rl-test mods enable --category=graphics i"]);
 
@@ -94,8 +86,7 @@ public class CompletionTests
 
         var captured = await harness.RunAsync(["completion", "complete", "rl-test nope "]);
 
-        // A keypress is no place to raise an error: the shell gets an empty candidate list and the
-        // user's line is left alone.
+        // A keypress must not raise: empty candidates, exit zero, the line left alone.
         captured.Exit.Should().Be(0);
         captured.Error.Should().NotContain("RCL1001");
     }

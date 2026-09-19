@@ -3,13 +3,8 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>Invariants 1 and 5 (docs/canon.md §7.1): an effect is unreachable without a handle,
-/// and a right is revocable, attenuable and derived from nothing but what was granted.
-///
-/// <para>These are the tests that make the platform's central security claim more than a wish. Each
-/// mirrors an attack measured against a real OS sandbox during design (bubblewrap: writing outside the
-/// granted area refused, foreign data unreadable, network absent) and holds the same line in-process,
-/// where most of the platform's own executors will actually run.</para></summary>
+/// <summary>Invariants 1 and 5 (docs/canon.md 7.1): an effect is unreachable without a handle,
+/// and a right is revocable, attenuable and derived from nothing but what was granted.</summary>
 public class EnforcementTests
 {
     private const string Kind = "fs";
@@ -51,8 +46,8 @@ public class EnforcementTests
     [Fact]
     public async Task Inv01_AForgedHandleAuthorizesNothing()
     {
-        // A plugin can implement ICapability and declare every effect it likes. It gains nothing:
-        // authorization is answered by the kernel's own handle type, and this is not it.
+        // A plugin can implement ICapability and declare anything; authorization is answered
+        // only by the kernel's own handle type.
         var forged = new ForgedCapability();
 
         var reach = () => CapabilityGuard.Demand(forged, Kind, "anything/at/all", write: true);
@@ -65,8 +60,7 @@ public class EnforcementTests
     [Fact]
     public async Task Inv01_ASealRefusesAWriteEvenWhenTheGrantCoversIt()
     {
-        // The grant is wide on purpose: this is the "one install, N profiles" shape, where a step must
-        // reach across the install but must never touch saves.
+        // The grant is wide on purpose: a step may reach across the install but never touch saves.
         var broker = Broker(
             new[] { "install" },
             new[] { new Seal(Kind, "install/saves", "user-data") });
@@ -77,8 +71,7 @@ public class EnforcementTests
         refusal!.Code.Should().Be("capability.sealed");
         refusal.JournalRef.Should().Contain("user-data", "a refusal states its reason verbatim");
 
-        // And the same grant still works everywhere else, which is the whole point of a seal over a
-        // narrower grant: the allow-list would have to be extended for every new operation.
+        // The same grant still works elsewhere - the point of a seal over a narrower grant.
         broker.Validate(Step(new Effect(Kind, "install/mods/a.bin", Write: true))).Should().BeNull();
         broker.Validate(Step(new Effect(Kind, "install/config/b.cfg", Write: true))).Should().BeNull();
         await Task.CompletedTask;
@@ -87,8 +80,7 @@ public class EnforcementTests
     [Fact]
     public async Task Inv01_ASealedAreaStaysReadable()
     {
-        // A seal forbids writing, not knowing. A backup plugin must be able to read what it may not
-        // change, or "snapshot before something risky" is impossible.
+        // A seal forbids writing, not knowing: backup must be able to read what it may not change.
         var broker = Broker(
             new[] { "install" }, new[] { new Seal(Kind, "install/saves", "user-data") });
 
@@ -104,7 +96,7 @@ public class EnforcementTests
         var handle = await broker.IssueAsync(
             Step(new Effect(Kind, "area/mine/one", Write: true)), CancellationToken.None);
 
-        CapabilityGuard.Demand(handle, Kind, "area/mine/one", write: true); // allowed while live
+        CapabilityGuard.Demand(handle, Kind, "area/mine/one", write: true);
 
         handle.Dispose();
 
@@ -130,6 +122,25 @@ public class EnforcementTests
         var widen = () => handle.Attenuate(new[] { new Effect(Kind, "area/elsewhere", Write: true) });
         widen.Should().Throw<InvalidOperationException>()
             .WithMessage("*may only narrow*", "two rights never combine into a broader one");
+    }
+
+    [Fact]
+    public async Task Inv05_AttenuationCannotChangeADeclaredByteBound()
+    {
+        const string source = "https://example.invalid/file";
+        var broker = new CapabilityBroker(
+            new Dictionary<string, IReadOnlyList<string>> { ["net"] = [source] });
+        using var handle = await broker.IssueAsync(
+            Step(new Effect("net", source, Write: false, ExactBytes: 10)),
+            CancellationToken.None);
+
+        var change = () => handle.Attenuate(
+            [new Effect("net", source, Write: false, ExactBytes: 11)]);
+        var drop = () => handle.Attenuate(
+            [new Effect("net", source, Write: false)]);
+
+        change.Should().Throw<InvalidOperationException>().WithMessage("*may only narrow*");
+        drop.Should().Throw<InvalidOperationException>().WithMessage("*may only narrow*");
     }
 
     [Fact]
@@ -161,10 +172,9 @@ public class EnforcementTests
     [Fact]
     public void Inv01_ATraversalTargetIsRefusedBeforeItRuns()
     {
-        // The seal and the grant are both defeated by the raw-string-vs-resolved-path gap: a target
-        // like 'mygame/x/../user-data' is prefix-wise inside the grant and outside the seal, while
-        // the path the realm would actually write sits in the sealed area. Refusing the target
-        // itself — before any seal or grant is even consulted — closes the whole class.
+        // A target like 'mygame/x/../user-data' is prefix-wise inside the grant and outside the
+        // seal while the resolved path sits in the sealed area; refusing non-canonical targets
+        // outright closes the whole class.
         var broker = Broker(
             new[] { "mygame" },
             new[] { new Seal(Kind, "mygame/user-data", "user-data") });
@@ -186,9 +196,8 @@ public class EnforcementTests
     [Fact]
     public async Task Inv01_AHandleCannotDetourThroughRelativeComponents()
     {
-        // The handle path is the second half of the same attack: an executor that holds a wide
-        // handle must not be able to name a relative target whose raw string is inside what it
-        // holds. Attenuation and authorization must both refuse it.
+        // The second half of the same attack: a wide handle must neither honor nor attenuate to
+        // a relative target whose raw string is inside what it holds.
         var broker = Broker(new[] { "area/mine" });
         using var handle = await broker.IssueAsync(
             Step(new Effect(Kind, "area/mine", Write: true)), CancellationToken.None);
@@ -208,13 +217,15 @@ public class EnforcementTests
     public void Realm_RefusesARelativeTargetOutright()
     {
         var root = Path.Combine(Path.GetTempPath(), $"re-realm-{Guid.NewGuid():N}");
-        var realm = new LocalRealm(Path.Combine(root, "world"), Path.Combine(root, "stage"));
+        var realm = new LocalRealm(
+            Path.Combine(root, "world"), Path.Combine(root, "stage"),
+            Path.Combine(root, "store"));
         try
         {
             // Through the realm's own commit seam, no handle involved: the second refusal layer
-            // must hold even if the first somehow did not.
+            // must hold even if the first did not.
             var commit = () => realm.CommitAsync(
-                new StepId("s1"), "world/x/../saves.dat", CancellationToken.None)
+                new StepId("s1"), "world/x/../saves.dat", promised: null, CancellationToken.None)
                 .GetAwaiter().GetResult();
 
             commit.Should().Throw<CapabilityRefusedException>()
@@ -229,17 +240,50 @@ public class EnforcementTests
     }
 
     [Fact]
+    public async Task Realm_RefusesASymbolicLinkEscape()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        var root = Path.Combine(Path.GetTempPath(), $"re-realm-{Guid.NewGuid():N}");
+        var outside = Path.Combine(root, "outside");
+        var realm = new LocalRealm(
+            Path.Combine(root, "world"), Path.Combine(root, "stage"),
+            Path.Combine(root, "store"));
+        Directory.CreateDirectory(outside);
+        Directory.CreateSymbolicLink(Path.Combine(root, "world", "link"), outside);
+        try
+        {
+            using var handle = await Broker(["link"]).IssueAsync(
+                Step(new Effect(Kind, "link/escaped.txt", Write: true)), CancellationToken.None);
+
+            var write = async () => await realm.WriteAsync(
+                handle, new StepId("s1"), "link/escaped.txt", new byte[] { 1 }, promised: null,
+                CancellationToken.None);
+
+            await write.Should().ThrowAsync<CapabilityRefusedException>()
+                .WithMessage("*outside the realm root*");
+            File.Exists(Path.Combine(outside, "escaped.txt")).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Realm_RefusesATargetThatEscapesItsRoot()
     {
         var root = Path.Combine(Path.GetTempPath(), $"re-realm-{Guid.NewGuid():N}");
-        var realm = new LocalRealm(Path.Combine(root, "world"), Path.Combine(root, "stage"));
+        var realm = new LocalRealm(
+            Path.Combine(root, "world"), Path.Combine(root, "stage"),
+            Path.Combine(root, "store"));
         try
         {
-            // A rooted target escapes without any '..': Path.Combine discards the root entirely. The
-            // broker refuses such a target as ungranted long before this; the realm check is the
-            // belt to that braces, so it is tested through the realm's own seam.
+            // A rooted target escapes without any '..' (Path.Combine discards the root); the
+            // realm check backs up the broker's earlier refusal.
             var commit = () => realm.CommitAsync(
-                new StepId("s1"), "/escaped.txt", CancellationToken.None)
+                new StepId("s1"), "/escaped.txt", promised: null, CancellationToken.None)
                 .GetAwaiter().GetResult();
 
             commit.Should().Throw<CapabilityRefusedException>()
@@ -258,17 +302,18 @@ public class EnforcementTests
         var root = Path.Combine(Path.GetTempPath(), $"re-realm-{Guid.NewGuid():N}");
         try
         {
-            var realm = new LocalRealm(Path.Combine(root, "world"), Path.Combine(root, "stage"));
+            var realm = new LocalRealm(
+                Path.Combine(root, "world"), Path.Combine(root, "stage"),
+                Path.Combine(root, "store"));
 
             realm.Features.AtomicSwap.Should().BeTrue("commit is a rename");
 
-            // Reflink is probed, not assumed: on btrfs/XFS it is true and deduplication is real, on
-            // exFAT or a network share it is false and the platform must degrade honestly.
+            // Reflink is probed, not assumed - the platform must degrade honestly where the
+            // filesystem lacks it.
             realm.Features.Should().NotBeNull();
 
-            // Hard links need no privilege on every supported platform, so the probe's answer is
-            // true everywhere the platform runs — and this is the assertion the old probe failed
-            // on Windows without developer mode, where it created a SYMBOLIC link instead.
+            // Hard links need no privilege on every supported platform, so the probe is true
+            // everywhere the platform runs.
             realm.Features.Hardlink.Should().BeTrue(
                 "probed by creating a real hard link, which every supported filesystem allows");
         }
@@ -290,7 +335,7 @@ public class EnforcementTests
             var link = Path.Combine(dir, "link.bin");
             File.WriteAllBytes(target, new byte[] { 1, 2, 3 });
 
-            LocalRealm.CreateHardLink(link, target);
+            FileLinks.CreateHardLink(link, target);
 
             File.Exists(link).Should().BeTrue("the link was created");
             new FileInfo(link).LinkTarget.Should().BeNull(
@@ -319,7 +364,6 @@ public class EnforcementTests
 
         public void Dispose()
         {
-            // nothing to release: it never held anything
         }
     }
 }

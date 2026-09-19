@@ -5,9 +5,7 @@ using Re.Sample.Managed;
 
 namespace Re.Cli.Tests;
 
-/// <summary>The trust ceiling (<see cref="PlatformTrust"/>). The target model's success sign is that
-/// no ecosystem ever needs <see cref="TrustLevel.Trusted"/> (<c>docs/canon.md</c>), and a
-/// sign nothing executes is a hope; these are the executable form of it.</summary>
+/// <summary>The trust ceiling: no ecosystem may ever need <see cref="TrustLevel.Trusted"/> (docs/canon.md).</summary>
 public class PlatformTrustTests
 {
     [Fact]
@@ -25,9 +23,7 @@ public class PlatformTrustTests
         PlatformTrust.Clamp(ManagedProfilePlugin.Id, TrustLevel.Trusted)
             .Should().Be(TrustLevel.Signed, "an ecosystem must never need the first-party tier");
 
-    /// <summary>The set is exact on purpose: an id that merely looks like the platform's is a
-    /// third party. This is the test that turns red if the check ever becomes a prefix match — which
-    /// is what it would become the day ids arrive from a manifest and the shortcut looks harmless.</summary>
+    /// <summary>The set is exact, not a prefix match; this turns red the day it becomes one.</summary>
     [Theory]
     [InlineData("re.cli.evil")]
     [InlineData("re.vocab2")]
@@ -41,9 +37,7 @@ public class PlatformTrustTests
         PlatformTrust.Clamp(id, TrustLevel.Trusted).Should().Be(TrustLevel.Signed);
     }
 
-    /// <summary>A ceiling that also lifts is a grant. Nothing in the platform verifies a signature
-    /// yet, so an unsigned package staying unsigned is the whole of what this function can honestly
-    /// promise.</summary>
+    /// <summary>The ceiling never raises a claim; nothing verifies signatures yet.</summary>
     [Theory]
     [InlineData(TrustLevel.Unsigned)]
     [InlineData(TrustLevel.Signed)]

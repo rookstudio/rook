@@ -1,4 +1,6 @@
 using Re.Abi;
+using Re.Application.Launching;
+using Re.Application.Reconciliation;
 using Re.Contracts.Commands;
 using Re.Host;
 using Re.Kernel;
@@ -7,142 +9,65 @@ using Re.Vocab.Core;
 
 namespace Re.Cli.Commands;
 
-/// <summary>Finds subjects to converge by asking the vocabulary, never by knowing a game. Shared by
-/// every kernel command, so all of them are game-agnostic for the same reason.</summary>
-internal static class ReconcilableSubjects
-{
-    /// <summary>The kinds that claim the reconcile verb, and the plan provider for each.</summary>
-    /// <param name="host">The broker holding resolved contributions.</param>
-    /// <returns>Kind name paired with its planner.</returns>
-    internal static IReadOnlyList<(string Kind, IReconcilable Planner)> Resolve(PluginHost host)
-    {
-        var found = new List<(string, IReconcilable)>();
-
-        foreach (var contribution in host
-            .ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds).Contributions)
-        {
-            if (!contribution.Value.Aspects.Contains(Aspects.Reconcilable))
-                continue;
-
-            // The planner comes from the contributing plugin's own container: the platform routes to
-            // whoever claimed the verb, and never needs to know which ecosystem that is.
-            if (host.Services(contribution.Source).GetService(typeof(IReconcilable)) is IReconcilable planner)
-                found.Add((contribution.Value.Kind, planner));
-        }
-
-        return found;
-    }
-
-    /// <summary>Picks the planner for a subject: the only reconcilable ecosystem there is, the one a
-    /// person named with <c>--kind</c>, or a refusal. Never a guess: with several ecosystems
-    /// installed, a bare subject id does not say which one owns it, and routing one ecosystem's
-    /// writes through another's planner would land them inside the wrong granted area — silently,
-    /// because both planners build targets as <c>{subject}/...</c>.</summary>
-    /// <param name="host">The broker holding resolved contributions.</param>
-    /// <param name="kind">The kind a person named, or null to accept the only one.</param>
-    /// <param name="verb">What the calling command is doing, for its refusal message.</param>
-    /// <returns>The named kind and its planner.</returns>
-    internal static (string Kind, IReconcilable Planner) Route(PluginHost host, string? kind, string verb)
-    {
-        var planners = Resolve(host);
-        if (planners.Count == 0)
-            throw new InvalidOperationException(
-                $"no installed ecosystem claims the reconcile verb, so there is nothing to {verb}");
-
-        if (kind is null)
-        {
-            if (planners.Count > 1)
-                throw new InvalidOperationException(
-                    "several installed ecosystems claim the reconcile verb ("
-                    + string.Join(", ", planners.Select(p => $"'{p.Kind}'"))
-                    + $"); name one with --kind so the {verb} goes to a chosen ecosystem, not to "
-                    + "whichever registered first");
-
-            return planners[0];
-        }
-
-        var named = planners.FirstOrDefault(p => string.Equals(p.Kind, kind, StringComparison.Ordinal));
-        if (named == default)
-            throw new InvalidOperationException(
-                $"no installed ecosystem declares the kind '{kind}' (installed: "
-                + string.Join(", ", planners.Select(p => $"'{p.Kind}'")) + ")");
-
-        return named;
-    }
-}
-
-/// <summary>Shows what would happen and stops. Same pipeline as apply, minus the approval — which is
-/// the point: a dry-run is not a separate code path that could drift from the real one, it is the real
-/// one halted before consent.</summary>
+/// <summary>Shows what would happen: the apply pipeline minus the approval, so a dry-run cannot
+/// drift from the real path.</summary>
 [Command("re.cli/plan.show", Summary = "Show what applying would do, without writing the world or the journal")]
 public sealed class PlanShowCommand : ICommand<PlanShowInput, PlanShowOutput>
 {
-    private readonly PluginHost _host;
-    private readonly KernelWorkspace _workspace;
+    private readonly ReconciliationWorkflow _workflow;
 
-    /// <summary>Creates the command.</summary>
-    /// <param name="host">The broker to resolve verbs against.</param>
-    /// <param name="workspace">Where this run keeps its journal and world. Defaults to the user's
-    /// workspace; a test injects a throwaway one so it never proves itself on real data.</param>
-    public PlanShowCommand(PluginHost host, KernelWorkspace? workspace = null)
+    /// <summary>Creates the command over the shared application workflow.</summary>
+    public PlanShowCommand(ReconciliationWorkflow workflow) =>
+        _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
+
+    /// <summary>Creates the command over substituted host and kernel surroundings.</summary>
+    public PlanShowCommand(
+        PluginHost host, KernelWorkspace? workspace = null, IFetcher? fetcher = null)
+        : this(new ReconciliationWorkflow(host, workspace, fetcher))
     {
-        _host = host;
-        _workspace = workspace ?? KernelWorkspace.Default();
     }
 
     /// <inheritdoc />
     public async Task<PlanShowOutput> HandleAsync(
         PlanShowInput input, IExecutionContext context, CancellationToken ct)
     {
-        var (kind, planner) = ReconcilableSubjects.Route(_host, input.Kind, verb: "plan");
-        var subject = new EntityRef(kind, input.Subject);
-
-        // Granted: this subject's own area, and nothing else. A seal keeps the ecosystem out of its
-        // own user data even though the grant would otherwise reach it — the case a narrow grant
-        // cannot express, because the allow-list would have to grow for every new operation.
-        await using var session = new KernelSession(
-            _workspace,
-            grantedAreas: new[] { input.Subject },
-            seals: new[] { new Seal("fs", $"{input.Subject}/user-data", "user-data") });
-
-        var planned = await planner.PlanAsync(subject, ct);
-        var proposal = KernelSession.Propose(new OperationId($"plan:{input.Subject}"), planned);
-
-        var stages = new List<StageRow>();
-        foreach (var stage in proposal.Stages)
-        {
-            var refusals = stage.Steps
-                .Select(session.Validate)
-                .Where(d => d is not null)
-                .Select(d => d!.Code)
-                .Distinct()
-                .ToList();
-
-            stages.Add(new StageRow(
-                stage.Id,
-                stage.Steps.Count,
-                stage.Steps.Sum(s => s.Body.Bytes.Length),
+        var plan = await _workflow.PlanAsync(
+            new ReconciliationTarget(input.Subject, input.Kind), ct);
+        return new PlanShowOutput(
+            plan.Subject.Kind,
+            plan.Subject.Id,
+            plan.Stages.Select(stage => new StageRow(
+                stage.Stage,
+                stage.Steps,
+                stage.PayloadBytes,
                 stage.Irreversible,
-                proposal.ConsentText(stage.Id),
-                refusals));
-        }
-
-        return new PlanShowOutput(kind, input.Subject, stages, session.Features.Reflink);
+                stage.Consent,
+                stage.RefusalCodes)).ToArray(),
+            plan.Reflink,
+            plan.Sources.Select(source => new SourceRow(
+                source.Kind, source.Prefix, source.Purpose)).ToArray());
     }
 }
 
 /// <summary>Input for <see cref="PlanShowCommand"/>.</summary>
 /// <param name="Subject">The subject id to plan for.</param>
-/// <param name="Kind">The subject kind (an ecosystem's own name for its subjects), required when
-/// several reconcilable ecosystems are installed so the planner is chosen, not guessed.</param>
+/// <param name="Kind">The subject kind, required when several reconcilable ecosystems are
+/// installed.</param>
 public sealed record PlanShowInput(
     [property: Argument("subject")] string Subject,
     [property: Option("--kind")] string? Kind = null);
 
+/// <summary>One source an ecosystem declared it needs to reach, as a surface shows it.</summary>
+/// <param name="Kind">The effect family, e.g. <c>net</c>.</param>
+/// <param name="Prefix">The address prefix; everything under it, nothing beside it.</param>
+/// <param name="Purpose">Why, in the ecosystem's own words.</param>
+public sealed record SourceRow(string Kind, string Prefix, string Purpose);
+
 /// <summary>One stage of a proposal, as a surface shows it.</summary>
 /// <param name="Stage">Position in the proposal.</param>
 /// <param name="Steps">How many steps it holds.</param>
-/// <param name="Bytes">How much it writes.</param>
+/// <param name="Bytes">How many payload bytes it carries. Not how much lands in the world: a step
+/// that fetches carries no payload, and its size is the source's business until the bytes arrive.</param>
 /// <param name="Irreversible">Whether it cannot be undone.</param>
 /// <param name="Consent">The consent text, authored by the kernel.</param>
 /// <param name="Refusals">Diagnostic codes that would refuse it before the first byte.</param>
@@ -153,10 +78,16 @@ public sealed record StageRow(
 /// <param name="Kind">The subject kind planned for.</param>
 /// <param name="Subject">The subject id.</param>
 /// <param name="Stages">The stages, in order.</param>
-/// <param name="Reflink">Whether the storage area shares extents, which decides whether
-/// deduplication is real here or a slogan.</param>
+/// <param name="Reflink">Whether the storage area shares extents, i.e. whether deduplication is
+/// real here.</param>
+/// <param name="Sources">Where this ecosystem declared it needs to reach; consent for these is asked
+/// for at apply time, so showing them is how a person learns what they will be asked.</param>
 public sealed record PlanShowOutput(
-    string Kind, string Subject, IReadOnlyList<StageRow> Stages, bool Reflink) : IPresentableResult
+    string Kind,
+    string Subject,
+    IReadOnlyList<StageRow> Stages,
+    bool Reflink,
+    IReadOnlyList<SourceRow> Sources) : IPresentableResult
 {
     /// <inheritdoc />
     public IReadOnlyList<ResultField> Describe()
@@ -166,9 +97,19 @@ public sealed record PlanShowOutput(
             new("Kind", Kind),
             new("Subject", Subject),
             new("Stages", Stages.Count.ToString()),
-            new("Writes", $"{Stages.Sum(s => s.Bytes)} bytes"),
+            new("Payload", $"{Stages.Sum(s => s.Bytes)} bytes carried in the plan"),
             new("Deduplication", Reflink ? "real (reflink)" : "copies (no reflink here)"),
         };
+
+        foreach (var source in Sources)
+            fields.Add(new ResultField(
+                $"Reach ({source.Kind})", $"{source.Prefix} — {source.Purpose}"));
+
+        if (Sources.Count > 0)
+            fields.Add(new ResultField(
+                "Consent",
+                "applying needs --allow-sources with the prefixes above, or 'all'; without it a " +
+                "step reaching outside is refused before a packet moves"));
 
         foreach (var stage in Stages)
             fields.Add(new ResultField(
@@ -181,93 +122,89 @@ public sealed record PlanShowOutput(
     }
 }
 
-/// <summary>Applies a plan: propose, approve the stages the caller allowed, and converge. Irreversible
-/// stages are skipped unless named explicitly, so the destructive half of a plan can never be agreed
-/// to by accident.</summary>
+/// <summary>Applies a plan: propose, approve the stages the caller allowed, and converge;
+/// irreversible stages are skipped unless named explicitly.</summary>
 [Command("re.cli/plan.apply", Summary = "Apply a plan, approving reversible stages by default")]
 public sealed class PlanApplyCommand : ICommand<PlanApplyInput, PlanApplyOutput>
 {
-    private readonly PluginHost _host;
-    private readonly KernelWorkspace _workspace;
+    private readonly ReconciliationWorkflow _workflow;
 
-    /// <summary>Creates the command.</summary>
-    /// <param name="host">The broker to resolve verbs against.</param>
-    /// <param name="workspace">Where this run keeps its journal and world; defaults to the user's.</param>
-    public PlanApplyCommand(PluginHost host, KernelWorkspace? workspace = null)
+    /// <summary>Creates the command over the shared application workflow.</summary>
+    public PlanApplyCommand(ReconciliationWorkflow workflow) =>
+        _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
+
+    /// <summary>Creates the command over substituted host and kernel surroundings.</summary>
+    public PlanApplyCommand(
+        PluginHost host, KernelWorkspace? workspace = null, IFetcher? fetcher = null)
+        : this(new ReconciliationWorkflow(host, workspace, fetcher))
     {
-        _host = host;
-        _workspace = workspace ?? KernelWorkspace.Default();
     }
 
     /// <inheritdoc />
     public async Task<PlanApplyOutput> HandleAsync(
         PlanApplyInput input, IExecutionContext context, CancellationToken ct)
     {
-        var (kind, planner) = ReconcilableSubjects.Route(_host, input.Kind, verb: "apply");
-        var subject = new EntityRef(kind, input.Subject);
-
-        await using var session = new KernelSession(
-            _workspace,
-            grantedAreas: new[] { input.Subject },
-            seals: new[] { new Seal("fs", $"{input.Subject}/user-data", "user-data") });
-
-        // Recovery first, always: an interrupted earlier run is the normal case.
-        var recovered = await session.RecoverAsync(ct);
-
-        var planned = await planner.PlanAsync(subject, ct);
-        var byId = planned.ToDictionary(p => p.Step.Id, p => p.Expected);
-        var proposal = KernelSession.Propose(new OperationId($"apply:{input.Subject}"), planned);
-
-        var allowIrreversible = (input.AllowIrreversible ?? string.Empty)
+        var irreversible = (input.AllowIrreversible ?? string.Empty)
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(s => int.TryParse(s, out var n) ? n : -1)
-            .ToHashSet();
-
-        var declined = new List<int>();
-        foreach (var stage in proposal.Stages)
-        {
-            if (!stage.Irreversible || allowIrreversible.Contains(stage.Id))
-                proposal.Approve(stage.Id);
-            else
-                declined.Add(stage.Id);
-        }
-
-        var outcome = await session.Reconciler.ApplyAsync(
-            proposal.Operation, proposal.ApprovedSteps, byId, ct);
-
+            .Select(value => int.TryParse(value, out var stage) ? stage : -1)
+            .ToArray();
+        var sources = ParseSourceConsent(input.AllowSources);
+        var result = await _workflow.InstallAsync(
+            new ReconciliationApplyRequest(
+                new ReconciliationTarget(input.Subject, input.Kind),
+                sources,
+                irreversible),
+            ct);
         return new PlanApplyOutput(
-            kind,
-            input.Subject,
-            outcome.Kind.ToString(),
-            outcome.Applied.Count,
-            outcome.Skipped.Count,
-            outcome.Failed.Select(f => $"{f.Step.Value}: {f.Reason.Code}").ToList(),
-            declined,
-            recovered.Steps.Select(s => $"{s.Step.Value}: {s.Case}").ToList());
+            result.Subject.Kind,
+            result.Subject.Id,
+            result.Outcome.ToString(),
+            result.Applied,
+            result.Skipped,
+            result.Failed.Select(item => $"{item.Step.Value}: {item.Code}").ToArray(),
+            result.DeclinedStages,
+            result.Recovered.Select(item => $"{item.Step.Value}: {item.Case}").ToArray(),
+            result.UnconsentedSources);
+    }
+
+    internal static ReconciliationSourceConsent ParseSourceConsent(string? allowed)
+    {
+        var named = (allowed ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return named.Any(value => string.Equals(value, "all", StringComparison.OrdinalIgnoreCase))
+            ? ReconciliationSourceConsent.All
+            : new ReconciliationSourceConsent(false, named);
     }
 }
 
 /// <summary>Input for <see cref="PlanApplyCommand"/>.</summary>
 /// <param name="Subject">The subject id to converge.</param>
-/// <param name="AllowIrreversible">Comma-separated stage numbers whose irreversible work is
-/// consented to. Absent means none, so nothing destructive happens without being named.</param>
+/// <param name="AllowIrreversible">Comma-separated stage numbers consented to; absent means
+/// none.</param>
 /// <param name="Kind">The subject kind, required when several reconcilable ecosystems are
-/// installed so the planner is chosen, not guessed.</param>
+/// installed.</param>
+/// <param name="AllowSources">Comma-separated address prefixes this run may read from, as
+/// <c>plan show</c> printed them, or <c>all</c> for every prefix the ecosystem declared. Absent
+/// grants nothing, so a step reaching outside is refused before a packet moves; a prefix nothing
+/// declared is refused outright rather than granted.</param>
 public sealed record PlanApplyInput(
     [property: Argument("subject")] string Subject,
     [property: Option("--allow-irreversible")] string? AllowIrreversible = null,
-    [property: Option("--kind")] string? Kind = null);
+    [property: Option("--kind")] string? Kind = null,
+    [property: Option("--allow-sources")] string? AllowSources = null);
 
 /// <summary>Output of <see cref="PlanApplyCommand"/>.</summary>
 /// <param name="Kind">The subject kind.</param>
 /// <param name="Subject">The subject id.</param>
 /// <param name="Outcome">Which of the four outcomes this run reached.</param>
 /// <param name="Applied">Steps applied.</param>
-/// <param name="Skipped">Steps already satisfied. Idempotence, made visible.</param>
+/// <param name="Skipped">Steps already satisfied.</param>
 /// <param name="Failed">Failures, each attributed to its step and diagnostic code.</param>
-/// <param name="DeclinedStages">Stages left unapproved because they are irreversible and were not
-/// named. Reported rather than silently dropped.</param>
+/// <param name="DeclinedStages">Irreversible stages left unapproved; reported, not silently
+/// dropped.</param>
 /// <param name="Recovered">What an earlier interrupted run left, and what was concluded about it.</param>
+/// <param name="UnconsentedSources">Declared reach this run was not granted; reported, because a
+/// plan refused for want of consent must say what consent it wanted.</param>
 public sealed record PlanApplyOutput(
     string Kind,
     string Subject,
@@ -276,8 +213,20 @@ public sealed record PlanApplyOutput(
     int Skipped,
     IReadOnlyList<string> Failed,
     IReadOnlyList<int> DeclinedStages,
-    IReadOnlyList<string> Recovered) : IPresentableResult
+    IReadOnlyList<string> Recovered,
+    IReadOnlyList<string> UnconsentedSources) : IPresentableResult, ICommandOutcome
 {
+    /// <inheritdoc />
+    /// <remarks>Converged, or not, in one bit. Unapproved stages count against it although nothing
+    /// went wrong: the subject is not in the state that was asked for, and a caller reading
+    /// "Complete" beside exit 0 would install half a game and never learn it. A declined launch is
+    /// the opposite case - there the refusal is the whole command - which is why
+    /// <see cref="LaunchOutput"/> answers this differently.</remarks>
+    public bool Succeeded =>
+        Failed.Count == 0
+        && DeclinedStages.Count == 0
+        && string.Equals(Outcome, nameof(OutcomeKind.Complete), StringComparison.Ordinal);
+
     /// <inheritdoc />
     public IReadOnlyList<ResultField> Describe()
     {
@@ -296,6 +245,11 @@ public sealed record PlanApplyOutput(
                 "Not approved",
                 $"stage(s) {string.Join(", ", DeclinedStages)} are irreversible — " +
                 "re-run with --allow-irreversible to consent"));
+        if (UnconsentedSources.Count > 0)
+            fields.Add(new ResultField(
+                "Not consented",
+                string.Join(", ", UnconsentedSources) +
+                " — re-run with --allow-sources to let this plan read from them"));
         if (Failed.Count > 0)
             fields.Add(new ResultField("Failed", string.Join("; ", Failed)));
 
@@ -303,8 +257,7 @@ public sealed record PlanApplyOutput(
     }
 }
 
-/// <summary>Reads the journal: what the platform intended and what it achieved. The answer to "what
-/// did this thing do to my disk", and the reason that question has an answer at all.</summary>
+/// <summary>Reads the journal: what the platform intended and what it achieved.</summary>
 [Command("re.cli/journal.show", Summary = "Show what the platform intended and achieved")]
 public sealed class JournalShowCommand : ICommand<JournalShowInput, JournalShowOutput>
 {
@@ -351,8 +304,8 @@ public sealed record JournalRow(
 /// <param name="Rows">The rows shown.</param>
 public sealed record JournalShowOutput(long Total, IReadOnlyList<JournalRow> Rows);
 
-/// <summary>Runs recovery on demand and reports what it concluded. Normally recovery happens as part
-/// of applying; this exposes it so a person can see the state without changing anything else.</summary>
+/// <summary>Runs recovery on demand and reports what it concluded; normally recovery is part of
+/// applying.</summary>
 [Command("re.cli/kernel.recover", Summary = "Resolve anything an interrupted run left behind")]
 public sealed class KernelRecoverCommand : ICommand<KernelRecoverInput, KernelRecoverOutput>
 {
@@ -367,8 +320,7 @@ public sealed class KernelRecoverCommand : ICommand<KernelRecoverInput, KernelRe
     public async Task<KernelRecoverOutput> HandleAsync(
         KernelRecoverInput input, IExecutionContext context, CancellationToken ct)
     {
-        // Recovery observes and discards staged forms; it never writes into the world, so it needs no
-        // granted area of its own.
+        // Recovery never writes into the world, so it needs no granted area.
         await using var session = new KernelSession(_workspace, Array.Empty<string>());
         var report = await session.RecoverAsync(ct);
 
@@ -385,8 +337,8 @@ public sealed record KernelRecoverInput();
 /// <summary>Output of <see cref="KernelRecoverCommand"/>.</summary>
 /// <param name="Interrupted">How many steps were found unfinished.</param>
 /// <param name="Retryable">How many can simply be run again.</param>
-/// <param name="Quarantined">Steps whose world could not be explained, with their exact targets. A
-/// non-empty list is the platform saying it will not guess.</param>
+/// <param name="Quarantined">Steps whose world could not be explained; non-empty means the platform
+/// will not guess.</param>
 public sealed record KernelRecoverOutput(
     int Interrupted, int Retryable, IReadOnlyList<string> Quarantined) : IPresentableResult
 {
@@ -404,6 +356,125 @@ public sealed record KernelRecoverOutput(
                 "Quarantined",
                 string.Join("; ", Quarantined) + " — the platform will not guess about these"));
 
+        return fields;
+    }
+}
+
+/// <summary>Starts a subject only after an explicit irreversible-effect consent.</summary>
+[Command("re.cli/launch", Summary = "Start a subject through its ecosystem and the kernel supervisor")]
+public sealed class LaunchCommand : ICommand<LaunchInput, LaunchOutput>
+{
+    private readonly LaunchWorkflow _workflow;
+
+    /// <summary>Creates the command over the shared application workflow.</summary>
+    public LaunchCommand(LaunchWorkflow workflow) =>
+        _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
+
+    /// <summary>Creates the command over the host and workspace.</summary>
+    public LaunchCommand(PluginHost host, KernelWorkspace? workspace = null)
+        : this(new LaunchWorkflow(host, workspace))
+    {
+    }
+
+    /// <inheritdoc />
+    public async Task<LaunchOutput> HandleAsync(
+        LaunchInput input, IExecutionContext context, CancellationToken ct)
+    {
+        var result = await _workflow.LaunchAsync(
+            new ApplicationLaunchRequest(
+                new LaunchTarget(input.Subject, input.Kind),
+                input.Identity,
+                input.Executable,
+                input.AllowLaunch),
+            ct);
+        return new LaunchOutput(
+            result.Subject.Kind,
+            result.Subject.Id,
+            result.Approved,
+            result.Started,
+            result.Successful,
+            result.ExitCode,
+            result.Error,
+            result.Consent,
+            result.Caveat,
+            result.Recovered,
+            result.Refusal);
+    }
+}
+
+/// <summary>Input for <see cref="LaunchCommand"/>.</summary>
+/// <param name="Subject">The subject id to start.</param>
+/// <param name="AllowLaunch">Explicit consent to the irreversible process effect.</param>
+/// <param name="Kind">The subject kind, required when several ecosystems can start one.</param>
+/// <param name="Identity">The identity selected for this launch, interpreted by the ecosystem.</param>
+/// <param name="Executable">An exact executable target; null lets the ecosystem discover one.</param>
+public sealed record LaunchInput(
+    [property: Argument("subject")] string Subject,
+    [property: Flag("--allow-launch")] bool AllowLaunch = false,
+    [property: Option("--kind")] string? Kind = null,
+    [property: Option("--identity")] string? Identity = null,
+    [property: Option("--executable")] string? Executable = null);
+
+/// <summary>Typed surface result for one launch request.</summary>
+public sealed record LaunchOutput(
+    string Kind,
+    string Subject,
+    bool Approved,
+    bool Started,
+    bool Successful,
+    int? ExitCode,
+    string? Error,
+    string Consent,
+    string? Caveat,
+    IReadOnlyList<string> Recovered,
+    string? Refusal = null) : IPresentableResult, ICommandOutcome
+{
+    internal static LaunchOutput Declined(string kind, string subject, string consent) => new(
+        kind, subject, Approved: false, Started: false, Successful: false, ExitCode: null,
+        Error: null, consent, Caveat: null, Recovered: Array.Empty<string>());
+
+    /// <summary>A launch the platform will not perform, whatever the caller consented to. Distinct
+    /// from a decline: a decline is answered by consenting, and this is answered by fixing
+    /// something.</summary>
+    internal static LaunchOutput Refused(
+        string kind, string subject, string consent, string refusal) => new(
+        kind, subject, Approved: false, Started: false, Successful: false, ExitCode: null,
+        Error: null, consent, Caveat: null, Recovered: Array.Empty<string>(), refusal);
+
+    /// <inheritdoc />
+    /// <remarks>A launch nobody approved is the consent gate working rather than a failure:
+    /// running <c>launch</c> without <c>--allow-launch</c> is how a person asks what the launch
+    /// would consent to, and a two-step ritual whose first step reported failure could not be
+    /// scripted. A refusal is the other thing entirely - the platform declining to act - and has to
+    /// reach a script as one. Once approved the question is the game's: it has to have started, and
+    /// to have exited cleanly.</remarks>
+    public bool Succeeded => Refusal is null && (!Approved || (Started && Successful));
+
+    /// <inheritdoc />
+    public IReadOnlyList<ResultField> Describe()
+    {
+        var fields = new List<ResultField>
+        {
+            new("Subject", $"{Subject} ({Kind})"),
+            new("Approval", Approved ? "approved" : "not approved"),
+            new("Process", Started
+                ? Successful ? "completed successfully" : "failed"
+                : "not started"),
+            new("Consent", Consent),
+        };
+        if (Refusal is not null)
+            fields.Add(new ResultField("Refused", Refusal));
+        else if (!Approved)
+            fields.Add(new ResultField(
+                "Next", "re-run with --allow-launch to consent to the irreversible process"));
+        if (ExitCode is not null)
+            fields.Add(new ResultField("Exit code", ExitCode.Value.ToString()));
+        if (Error is not null)
+            fields.Add(new ResultField("Error", Error));
+        if (Caveat is not null)
+            fields.Add(new ResultField("Caveat", Caveat));
+        if (Recovered.Count > 0)
+            fields.Add(new ResultField("Recovered", string.Join("; ", Recovered)));
         return fields;
     }
 }

@@ -1,63 +1,100 @@
-using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using Re.Kernel.Contracts;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace Re.Kernel;
 
-/// <summary>A realm over a local directory tree. Every access asks the presented handle first, so an
-/// executor cannot reach past what its step declared even though it is running in-process — the
-/// authorization is not advice.
-///
-/// <para>Targets are opaque to the kernel but are paths here, which is exactly why this class exists:
-/// path building lives in a realm, and the kernel above it never joins a string to a string.</para></summary>
+/// <summary>A realm over a local directory tree: every access asks the presented handle first, all
+/// path building lives here so the kernel never joins strings, and committed bytes go through a
+/// content-addressed store, so two targets holding the same content hold it once.</summary>
 public sealed class LocalRealm : IRealm
 {
     private readonly string _root;
     private readonly string _stage;
     private readonly string _kind;
+    private readonly string _algorithm;
+    private readonly MaterializationPolicy _policy;
 
     /// <summary>Opens a realm rooted at <paramref name="root"/>.</summary>
     /// <param name="root">Directory the realm owns. Nothing outside it is reachable.</param>
     /// <param name="stage">Directory for staged, uncommitted writes.</param>
+    /// <param name="store">Directory for admitted content; must share a volume with the root, or
+    /// every materialization degrades to a copy across a device boundary.</param>
     /// <param name="kind">Effect family this realm answers for, e.g. <c>fs</c>.</param>
-    public LocalRealm(string root, string stage, string kind = "fs")
+    /// <param name="materialization">Which shares are allowed here; the default clones but never
+    /// shares an inode, since only a realm whose targets are read-only content may do that.</param>
+    /// <param name="algorithm">How this realm names content when nothing asks for another.</param>
+    /// <param name="maxBlobBytes">Optional admission ceiling for one staged blob.</param>
+    public LocalRealm(
+        string root,
+        string stage,
+        string store,
+        string kind = "fs",
+        MaterializationPolicy? materialization = null,
+        string algorithm = "sha256",
+        long? maxBlobBytes = null)
     {
-        _root = Path.GetFullPath(root);
-        _stage = Path.GetFullPath(stage);
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(stage);
+        _root = CanonicalDirectory(root);
+        _stage = CanonicalDirectory(stage);
         _kind = kind;
+        _algorithm = BlobId.Knows(algorithm)
+            ? algorithm
+            : throw new ArgumentException(
+                $"unknown hash algorithm '{algorithm}'", nameof(algorithm));
         Directory.CreateDirectory(_root);
         Directory.CreateDirectory(_stage);
+        Store = new ContentStore(store, maxBlobBytes);
 
-        // The probe lives in the staging area, not the world: it must share the world's volume for
-        // commits to be renames at all, so it measures the volume that matters — and the world
-        // stays byte-free by construction, not by cleanup.
+        // The probe lives in the staging area so it measures the volume the commits rename within,
+        // and the world stays byte-free by construction.
         Features = Probe(_stage);
+        _policy = (materialization ?? MaterializationPolicy.Default).Within(Features);
     }
 
     /// <inheritdoc />
     public RealmFeatures Features { get; }
+
+    /// <summary>The content this realm has admitted; shared with any other realm opened over the
+    /// same directory, which is how two instances of a game cost one copy of a library.</summary>
+    public ContentStore Store { get; }
 
     /// <inheritdoc />
     public Task<long?> CapacityAsync(CancellationToken ct)
     {
         try
         {
-            return Task.FromResult<long?>(new DriveInfo(Path.GetPathRoot(_root)!).AvailableFreeSpace);
+            return Task.FromResult<long?>(
+                new DriveInfo(Path.GetPathRoot(_root)!).AvailableFreeSpace);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+                                      or ArgumentException)
         {
-            // Unknown is reported as unknown. Treating it as "plenty" is how a plan starts writing
-            // and then discovers there is no room.
+            // Unknown is reported as unknown; "plenty" would let a plan start writing without room.
             return Task.FromResult<long?>(null);
         }
     }
 
     /// <inheritdoc />
-    public Task<Fingerprint?> FingerprintAsync(string target, CancellationToken ct)
+    public async Task<Fingerprint?> FingerprintAsync(
+        string target, string? algorithm, CancellationToken ct)
     {
         var path = Resolve(target);
-        return Task.FromResult<Fingerprint?>(
-            File.Exists(path) ? new Fingerprint(Digest(File.ReadAllBytes(path))) : null);
+        if (!File.Exists(path))
+            return null;
+
+        // Answered in the currency asked for: a step whose promise came from a publisher's sha1 is
+        // verified against sha1, and an algorithm this realm cannot compute is refused rather than
+        // silently answered in another - which would read as corruption.
+        var wanted = algorithm ?? _algorithm;
+        if (!BlobId.Knows(wanted))
+            throw new CapabilityRefusedException(new Diagnostic(
+                "realm.unknown-digest", null, null,
+                $"'{wanted}' is not an algorithm this realm can verify"));
+
+        return (await ContentStore.DigestAsync(path, wanted, ct)).Fingerprint;
     }
 
     /// <inheritdoc />
@@ -70,82 +107,332 @@ public sealed class LocalRealm : IRealm
     }
 
     /// <inheritdoc />
-    public Task<Materialization> CommitAsync(StepId step, string target, CancellationToken ct)
+    public async Task<Materialization> CommitAsync(
+        StepId step, string target, Fingerprint? promised, CancellationToken ct)
     {
         var path = Resolve(target);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var algorithm = _algorithm;
 
-        // Atomic replace where the realm has it; the fallback is declared, not silent.
-        File.Move(StagePath(step), path, overwrite: true);
-        return Task.FromResult(Materialization.Copy);
+        // Verified in the currency the promise was made in, or refused: answering a sha1 promise
+        // with a sha256 address would read as corruption where there is none.
+        if (promised is { } promise)
+        {
+            if (!BlobId.TryParse(promise.Value, out var wanted))
+                throw new CapabilityRefusedException(new Diagnostic(
+                    "realm.unknown-digest", null, null,
+                    $"'{promise.Value}' is not an address this realm can verify"));
+            algorithm = wanted.Algorithm;
+        }
+
+        // Admission consumes the staged form, so the crash window between it and the rename leaves
+        // nothing staged and nothing at the target: recovery reads that as "never started" and the
+        // retry finds its content already in the store.
+        var id = await Store.AdmitAsync(StagePath(step), algorithm, ct);
+
+        // The store addresses a blob by what it actually is, so admission IS the verification: the
+        // digest is already computed and a mismatch means the promise was broken, checked here so
+        // the wrong bytes never reach the world. The rejected blob stays behind as honestly named
+        // cache rather than corruption (docs/known-gaps.md: nothing collects it yet).
+        if (promised is { } expected
+            && !string.Equals(id.ToString(), expected.Value, StringComparison.Ordinal))
+            throw new CapabilityRefusedException(new Diagnostic(
+                "realm.promise-broken", null, null,
+                $"content for '{target}' is {id} but {expected.Value} was promised"));
+
+        return Store.Materialize(id, path, _policy);
     }
 
     /// <inheritdoc />
     public Task<bool> HasStagedAsync(StepId step, CancellationToken ct) =>
-        Task.FromResult(File.Exists(StagePath(step)));
+        Task.FromResult(File.Exists(StagePath(step)) || Directory.Exists(TreeStagePath(step)));
 
     /// <inheritdoc />
     public Task DiscardAsync(StepId step, CancellationToken ct)
     {
         File.Delete(StagePath(step));
+        if (Directory.Exists(TreeStagePath(step)))
+            Directory.Delete(TreeStagePath(step), recursive: true);
         return Task.CompletedTask;
     }
 
-    /// <summary>Reads a target, but only if the handle says so. This is the shape every realm access
-    /// takes: ask, then act.</summary>
-    /// <param name="capability">The handle authorizing this read.</param>
-    /// <param name="target">Opaque target.</param>
-    /// <returns>The bytes.</returns>
+    /// <summary>Creates an empty staged directory for one derived tree. It is invisible to world
+    /// readers and recovery can discard it by the same step id as an ordinary staged
+    /// file.</summary>
+    internal string PrepareTreeStage(StepId step)
+    {
+        var path = TreeStagePath(step);
+        if (Directory.Exists(path))
+            Directory.Delete(path, recursive: true);
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    /// <summary>Publishes one complete staged tree by a single rename. Existing targets are never
+    /// replaced: immutable generations make a conflict evidence instead of deleting old
+    /// data.</summary>
+    internal void CommitTree(StepId step, string target)
+    {
+        var stage = TreeStagePath(step);
+        var path = Resolve(target);
+        if (File.Exists(path) || Directory.Exists(path))
+            throw new IOException($"tree target '{target}' already exists");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Directory.Move(stage, path);
+    }
+
+    /// <summary>Creates a private projection workspace on the realm staging volume.</summary>
+    internal string CreatePrivateProjectionWorkspace(string purpose)
+    {
+        var path = Path.Combine(
+            _stage, $".projection-{purpose}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(
+                path,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return path;
+    }
+
+    /// <summary>Opens a regular file without following its final symbolic link.</summary>
+    internal FileStream OpenRegularRead(string target) =>
+        RegularFileHandle.Open(ResolveWithoutFinalLink(target));
+
+    private string ResolveWithoutFinalLink(string target)
+    {
+        var segments = target.Split('/', '\\');
+        if (segments.Length == 0 || CapabilityBroker.IsRelative(target) || Path.IsPathRooted(target))
+            throw Escape(target);
+        var parent = segments.Length == 1
+            ? _root
+            : Resolve(string.Join('/', segments[..^1]));
+        var path = Path.GetFullPath(Path.Combine(parent, segments[^1]));
+        EnsureContained(path, target);
+        return path;
+    }
+
+    /// <summary>Resolves a target for observation by trusted kernel machinery. It grants no access
+    /// to contributed code and retains the realm's escape and relative-component checks.</summary>
+    internal string Inspect(string target) => Resolve(target);
+
+    /// <summary>Preserves the final entry so a tree observer can reject a symbolic-link root.</summary>
+    internal string InspectWithoutFinalLink(string target) => ResolveWithoutFinalLink(target);
+
+    /// <summary>Resolves an opaque target to its local path, but only after the handle authorizes
+    /// the requested access. Process arguments use this narrow bridge instead of learning the realm
+    /// root or joining paths outside the realm.</summary>
+    public string Locate(ICapability capability, string target, bool write = false)
+    {
+        CapabilityGuard.Demand(capability, _kind, target, write);
+        return Resolve(target);
+    }
+
+    /// <summary>Reads a target, but only if the handle says so.</summary>
     public byte[] Read(ICapability capability, string target)
     {
         CapabilityGuard.Demand(capability, _kind, target, write: false);
         return File.ReadAllBytes(Resolve(target));
     }
 
-    /// <summary>Stages a write, but only if the handle says so.</summary>
-    /// <param name="capability">The handle authorizing this write.</param>
-    /// <param name="step">The step staging it.</param>
-    /// <param name="target">Opaque target the write is destined for.</param>
+    /// <summary>Stages and commits a write, but only if the handle says so.</summary>
+    /// <param name="capability">The handle issued for this step.</param>
+    /// <param name="step">Whose write this is.</param>
+    /// <param name="target">Where the bytes go.</param>
     /// <param name="content">The bytes.</param>
+    /// <param name="promised">What was promised for the target, verified before the commit; null
+    /// promises nothing.</param>
     /// <param name="ct">Cancellation.</param>
     public async Task WriteAsync(
         ICapability capability, StepId step, string target, ReadOnlyMemory<byte> content,
-        CancellationToken ct)
+        Fingerprint? promised, CancellationToken ct)
     {
         CapabilityGuard.Demand(capability, _kind, target, write: true);
         await StageAsync(step, content, ct);
-        await CommitAsync(step, target, ct);
+        await CommitAsync(step, target, promised, ct);
+    }
+
+    /// <summary>Fetches into a staged form and commits it, but only if the handle says so — for
+    /// both halves: the target must be writable before anyone is asked for bytes, and the source
+    /// must be granted before a packet moves.</summary>
+    /// <param name="capability">The handle issued for this step.</param>
+    /// <param name="step">Whose write this is.</param>
+    /// <param name="target">Where the bytes go.</param>
+    /// <param name="fetcher">The family that can read <paramref name="source"/>.</param>
+    /// <param name="source">The exact bounded read effect; this realm never parses its target.</param>
+    /// <param name="promised">What was promised for the target; a fetch without one is a download
+    /// nothing can vouch for, and it is refused before a packet moves rather than believed.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task WriteAsync(
+        ICapability capability, StepId step, string target,
+        IFetcher fetcher, Effect source, Fingerprint? promised, CancellationToken ct)
+    {
+        CapabilityGuard.Demand(capability, _kind, target, write: true);
+
+        // A local write carries bytes the caller already holds; a fetch takes them from outside,
+        // where nothing but the promise stands between a plan and whatever answered. Refused here
+        // rather than at the commit, because bytes nothing could verify are bytes nobody should
+        // ask a server for.
+        if (promised is null)
+            throw new CapabilityRefusedException(new Diagnostic(
+                "realm.unpromised-fetch", null, null,
+                $"nothing is promised for '{target}', so bytes fetched from '{source.Target}' could "
+                + "only be believed; the platform verifies every fetched byte before it commits "
+                + "one"));
+
+        // Refused before the first packet: an unwritable target makes the bytes pointless, and
+        // asking for them anyway would tell a server about a plan that was never allowed to run.
+        Resolve(target);
+
+        if (source.ExactBytes is not { } exactBytes || exactBytes < 0)
+            throw new CapabilityRefusedException(new Diagnostic(
+                "fetch.unbounded", null, null,
+                $"read of {source.Kind} '{source.Target}' declares no exact byte count"));
+
+        await using (var file = File.Create(StagePath(step)))
+        await using (var bounded = new BoundedWriteStream(file, exactBytes, source.Target))
+        {
+            await fetcher.FetchAsync(capability, source, bounded, ct);
+            if (bounded.Written != exactBytes)
+                throw new IOException(
+                    $"'{source.Target}' ended after {bounded.Written} bytes; the publisher declared "
+                    + exactBytes);
+            await bounded.FlushAsync(ct);
+            file.Flush(flushToDisk: true);
+        }
+
+        await CommitAsync(step, target, promised, ct);
     }
 
     private string StagePath(StepId step) =>
         Path.Combine(_stage, Uri.EscapeDataString(step.Value) + ".staged");
 
-    /// <summary>Turns an opaque target into a path inside the root, refusing anything that would
-    /// escape. Belt as well as braces: the handle should already have refused, and a realm that trusts
-    /// that alone would be one symlink away from a breach.</summary>
+    private string TreeStagePath(StepId step) =>
+        Path.Combine(_stage, Uri.EscapeDataString(step.Value) + ".tree-staged");
+
+    /// <summary>Turns an opaque target into a path inside the root, refusing escapes; the handle
+    /// check alone would be one symlink away from a breach.</summary>
     private string Resolve(string target)
     {
-        // Relative components are refused before GetFullPath can collapse them: the broker refuses
-        // them at validation, and this second check is what makes that true even for a caller that
-        // somehow holds a handle.
+        // Refused before GetFullPath can collapse them, so even a caller that somehow holds a
+        // handle cannot bypass the broker's check.
         if (CapabilityBroker.IsRelative(target))
             throw new CapabilityRefusedException(new Diagnostic(
                 "realm.relative-target", null, null,
-                $"'{target}' contains relative path components; the realm writes canonical paths only"));
+                $"'{target}' contains relative path components; the realm writes canonical "
+                + "paths only"));
 
-        var path = Path.GetFullPath(Path.Combine(_root, target));
-        if (path != _root && !path.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
-            throw new CapabilityRefusedException(new Diagnostic(
-                "realm.escape", null, null, $"'{target}' resolves outside the realm root"));
+        if (Path.IsPathRooted(target))
+            throw Escape(target);
+
+        var path = _root;
+        foreach (var segment in target.Split('/', '\\'))
+        {
+            path = Path.Combine(path, segment);
+            var info = new DirectoryInfo(path);
+            if (info.LinkTarget is null)
+                continue;
+
+            FileSystemInfo? resolved;
+            try
+            {
+                resolved = info.ResolveLinkTarget(returnFinalTarget: true);
+            }
+            catch (IOException)
+            {
+                throw Escape(target);
+            }
+            if (resolved is null)
+                throw Escape(target);
+            path = Path.GetFullPath(resolved.FullName);
+            EnsureContained(path, target);
+        }
+
+        path = Path.GetFullPath(path);
+        EnsureContained(path, target);
         return path;
     }
 
-    private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes))[..16];
+    private static string CanonicalDirectory(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var info = new DirectoryInfo(full);
+        return info.LinkTarget is null
+            ? full
+            : Path.GetFullPath(info.ResolveLinkTarget(returnFinalTarget: true)!.FullName);
+    }
 
-    /// <summary>Asks the filesystem what it can do instead of assuming. On btrfs and XFS reflink turns
-    /// deduplication from a slogan into a measured fact (20 clones of 64 MiB costing 0.8 MiB); on
-    /// exFAT or a network share it is absent and the platform must degrade honestly rather than
-    /// promise sharing it cannot deliver.</summary>
+    private void EnsureContained(string path, string target)
+    {
+        if (path != _root
+            && !path.StartsWith(
+                _root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw Escape(target);
+    }
+
+    private static CapabilityRefusedException Escape(string target) =>
+        new(new Diagnostic(
+            "realm.escape", null, null, $"'{target}' resolves outside the realm root"));
+
+    private sealed class BoundedWriteStream(Stream inner, long limit, string source) : Stream
+    {
+        public long Written { get; private set; }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => inner.CanWrite;
+        public override long Length => Written;
+        public override long Position
+        {
+            get => Written;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken cancellationToken) =>
+            inner.FlushAsync(cancellationToken);
+
+        public override void Write(byte[] buffer, int offset, int count) =>
+            Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            EnsureFits(buffer.Length);
+            inner.Write(buffer);
+            Written += buffer.Length;
+        }
+
+        public override async ValueTask WriteAsync(
+            ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            EnsureFits(buffer.Length);
+            await inner.WriteAsync(buffer, cancellationToken);
+            Written += buffer.Length;
+        }
+
+        public override Task WriteAsync(
+            byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            // The realm owns the file and flushes it after this wrapper is disposed.
+            base.Dispose(disposing);
+        }
+
+        private void EnsureFits(int count)
+        {
+            if (count < 0 || Written > limit - count)
+                throw new IOException(
+                    $"'{source}' exceeded the publisher's declared {limit} bytes");
+        }
+    }
+
+    /// <summary>Asks the filesystem what it can do instead of assuming; reflink and hardlink
+    /// support vary, and the platform must degrade honestly.</summary>
     private static RealmFeatures Probe(string root)
     {
         var reflink = false;
@@ -156,29 +443,11 @@ public sealed class LocalRealm : IRealm
         var link = probe + ".link";
         try
         {
+            File.Delete(clone);
+            File.Delete(link);
             File.WriteAllBytes(probe, new byte[] { 1, 2, 3, 4 });
-
-            if (!OperatingSystem.IsWindows())
-            {
-                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
-                    "cp", $"--reflink=always \"{probe}\" \"{clone}\"")
-                {
-                    RedirectStandardError = true,
-                    RedirectStandardOutput = true,
-                });
-                process?.WaitForExit(2000);
-                reflink = process?.ExitCode == 0 && File.Exists(clone);
-            }
-
-            try
-            {
-                CreateHardLink(link, probe);
-                hardlink = true;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
-            {
-                hardlink = false;
-            }
+            reflink = FileLinks.TryClone(probe, clone);
+            hardlink = FileLinks.TryHardLink(link, probe);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -205,10 +474,8 @@ public sealed class LocalRealm : IRealm
             Reserve: false); // no portable preallocation yet; declared false rather than assumed
     }
 
-    /// <summary>Asks the filesystem itself whether two names differing only in case are two targets.
-    /// The OS is not the volume: an exFAT or NTFS data drive on a Linux machine is case-insensitive
-    /// whatever the kernel reports, and a realm that assumed otherwise would plan colliding
-    /// targets.</summary>
+    /// <summary>Asks the filesystem, not the OS, whether case distinguishes targets; a
+    /// case-insensitive volume under a case-sensitive OS would plan colliding targets.</summary>
     private static bool CaseSensitive(string root)
     {
         try
@@ -223,28 +490,132 @@ public sealed class LocalRealm : IRealm
             return true; // cannot ask: assume the stricter world rather than the looser one
         }
     }
+}
 
-    /// <summary>Creates a real hard link — the exact operation the
-    /// <see cref="RealmFeatures.Hardlink"/> flag claims to have probed. There is no BCL API for
-    /// this, hence the two platform calls.</summary>
-    /// <param name="link">The new name for the same inode.</param>
-    /// <param name="target">The existing file.</param>
-    internal static void CreateHardLink(string link, string target)
+internal static class RegularFileHandle
+{
+    private const int OReadOnly = 0;
+    private const int ONonBlock = 0x800;
+    private const int OCloseOnExec = 0x80000;
+    private const int ONoFollow = 0x20000;
+    private const int FGetFl = 3;
+    private const int FSetFl = 4;
+    private const uint FileTypeMask = 0xF000;
+    private const uint RegularFile = 0x8000;
+
+    public static FileStream Open(string path)
     {
-        if (OperatingSystem.IsWindows())
+        var handle = OperatingSystem.IsLinux()
+            ? OpenLinux(path)
+            : OperatingSystem.IsWindows()
+                ? OpenWindows(path)
+                : throw new PlatformNotSupportedException(
+                    "regular no-follow file opens are supported only on Linux and Windows");
+        return new FileStream(handle, FileAccess.Read, 1 << 16, isAsync: false);
+    }
+
+    private static SafeFileHandle OpenLinux(string path)
+    {
+        var fd = OpenUnix(path, OReadOnly | ONonBlock | OCloseOnExec | ONoFollow);
+        if (fd < 0)
+            throw new IOException($"cannot safely open regular file '{path}'", new Win32Exception());
+        var handle = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+        try
         {
-            if (!CreateHardLinkWindows(link, target, IntPtr.Zero))
-                throw new IOException($"CreateHardLink('{link}', '{target}') failed");
+            if (FStat(fd, out var status) != 0 || (status.Mode & FileTypeMask) != RegularFile)
+                throw new IOException($"'{path}' is not a regular file");
+            var flags = Fcntl(fd, FGetFl, 0);
+            if (flags < 0 || Fcntl(fd, FSetFl, flags & ~ONonBlock) != 0)
+                throw new IOException($"cannot configure regular file '{path}'");
+            return handle;
         }
-        else if (LinkUnix(target, link) != 0)
+        catch
         {
-            throw new IOException($"link('{target}', '{link}') failed");
+            handle.Dispose();
+            throw;
         }
     }
 
-    [DllImport("libc", SetLastError = true, EntryPoint = "link")]
-    private static extern int LinkUnix(string target, string link);
+    private static SafeFileHandle OpenWindows(string path)
+    {
+        const uint genericRead = 0x80000000;
+        const uint shareRead = 1;
+        const uint shareWrite = 2;
+        const uint shareDelete = 4;
+        const uint openExisting = 3;
+        const uint openReparsePoint = 0x00200000;
+        const uint sequentialScan = 0x08000000;
+        var handle = CreateFileWindows(
+            path, genericRead, shareRead | shareWrite | shareDelete, IntPtr.Zero,
+            openExisting, openReparsePoint | sequentialScan, IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            handle.Dispose();
+            throw new IOException(
+                $"cannot safely open regular file '{path}'", new Win32Exception(error));
+        }
+        if (!GetFileInformationByHandleEx(
+                handle, 9, out var attributes, (uint)Marshal.SizeOf<FileAttributeTagInfo>())
+            || (attributes.FileAttributes & 0x10) != 0
+            || (attributes.FileAttributes & 0x400) != 0)
+        {
+            handle.Dispose();
+            throw new IOException($"'{path}' is not a regular non-reparse file");
+        }
+        return handle;
+    }
 
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateHardLink")]
-    private static extern bool CreateHardLinkWindows(string link, string target, IntPtr securityAttributes);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StatBuffer
+    {
+        public ulong Device;
+        public ulong Inode;
+        public ulong LinkCount;
+        public uint Mode;
+        public uint UserId;
+        public uint GroupId;
+        public uint Padding;
+        public ulong DeviceType;
+        public long Size;
+        public long BlockSize;
+        public long Blocks;
+        public long AccessSeconds;
+        public long AccessNanoseconds;
+        public long ModifySeconds;
+        public long ModifyNanoseconds;
+        public long ChangeSeconds;
+        public long ChangeNanoseconds;
+        public long Reserved0;
+        public long Reserved1;
+        public long Reserved2;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileAttributeTagInfo
+    {
+        public uint FileAttributes;
+        public uint ReparseTag;
+    }
+
+    [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+    private static extern int OpenUnix(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string path, int flags);
+
+    [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
+    private static extern int FStat(int fd, out StatBuffer status);
+
+    [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static extern int Fcntl(int fd, int command, int value);
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true,
+        CharSet = CharSet.Unicode)]
+    private static extern SafeFileHandle CreateFileWindows(
+        string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes,
+        uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetFileInformationByHandleEx", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(
+        SafeFileHandle file, int infoClass, out FileAttributeTagInfo info, uint size);
 }

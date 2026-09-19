@@ -2,10 +2,8 @@ using Re.Abi;
 
 namespace Re.Host;
 
-/// <summary>Thrown when a command id cannot be dispatched: either no plugin registered it, or the
-/// registered type does not implement the requested <c>ICommand&lt;TIn,TOut&gt;</c> shape. Carries
-/// the requested id and the set of ids the source plugin actually knows, so a CLI can render a
-/// helpful "did you mean" list.</summary>
+/// <summary>Thrown when a command id cannot be dispatched: no plugin registered it, or the registered
+/// type does not implement the requested <c>ICommand&lt;TIn,TOut&gt;</c> shape.</summary>
 internal sealed class CommandResolutionException : KeyNotFoundException
 {
     public CommandResolutionException(

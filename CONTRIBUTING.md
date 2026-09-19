@@ -17,11 +17,17 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0); `
 pins `10.0.100` with `rollForward: latestFeature`. The repository is net10.0-only — that is
 deliberate, not an oversight; please do not send multi-targeting PRs.
 
-One external dependency is developed alongside this repository: **Respect.CommandLine**
-(parsing, routing, help, completion — see the README). It is consumed through the
-`RespectRoot` property, defaulting to a sibling checkout; see `Directory.Build.props` for the
-per-machine override. The gate will not build without it. A CI run or a fresh clone needs
-either that sibling checkout or the future package switch.
+Three source dependencies live beside this repository:
+
+- **ReLauncherEx.Core** provides `Re.Abi`, the contract packages and conformance tools at
+  `../launcher-core`;
+- **Respect.CommandLine** provides parsing, routing, help and completion through `RespectRoot`;
+- **ReLib** provides Minecraft metadata resolution and launch assembly through `ReLibRoot`.
+
+`Directory.Build.props` defines the local defaults and the per-machine overrides. CI is intended to
+check out exact tested revisions; the launcher-core and ReLib placeholders in
+`.github/workflows/ci.yml` must be replaced by published commit SHAs before a remote run is
+reproducible. Moving branches are not an acceptable substitute.
 
 ## The gate
 
@@ -30,10 +36,12 @@ either that sibling checkout or the future package switch.
 
 - builds with `TreatWarningsAsErrors` — there is no such thing as a warning here, and
   `CS1591` (missing XML docs on a public member) is a build error for packable projects;
-- runs all three suites, including the kernel's crash-harness suite;
+- runs every hermetic suite, including the kernel's crash-harness and vertical acceptance tests;
 - checks the **skip count** against a recorded baseline, in both directions: a new skip means
   an invariant was parked without a decision, and a vanished one means a parked invariant was
   deleted rather than kept — the one edit the invariant files forbid;
+- publishes the self-contained, single-file Linux x86-64 `rl` and starts it without a system
+  .NET runtime, including a native SQLite journal open;
 - checks repository content is English (no Cyrillic in any tracked file).
 
 Run the gate before every commit that touches code. Changing the skip baseline is its own

@@ -6,15 +6,12 @@ using SpectreColor = Spectre.Console.Color;
 
 namespace Re.Cli.UiKit;
 
-/// <summary>Renders the head portion of a Minecraft skin as a Spectre canvas. A 64×64 skin
-/// layout has the head in the 8×8 block at (8,8); it is cropped, upscaled with nearest
-/// neighbor and rasterized into a pixel canvas, skipping transparent pixels.</summary>
+/// <summary>Renders the head of a 64×64 Minecraft skin as a Spectre canvas: the 8×8 block at
+/// (8,8), cropped, upscaled nearest-neighbor, transparent pixels skipped.</summary>
 public static class Skin
 {
-    /// <summary>Builds the skin head canvas from <paramref name="skinFilePath"/>, or null when
-    /// the file is missing or unreadable (a renderer degrades gracefully — no skin, no card).</summary>
-    /// <param name="skinFilePath">Path to a 64×64 Minecraft skin PNG.</param>
-    /// <param name="scale">Nearest-neighbor upscale factor for the 8×8 head block.</param>
+    /// <summary>Builds the skin head canvas, or null when the file is missing or unreadable (a
+    /// renderer degrades gracefully — no skin, no card).</summary>
     public static Canvas? Head(string? skinFilePath, int scale = 4)
     {
         if (string.IsNullOrEmpty(skinFilePath) || !File.Exists(skinFilePath))

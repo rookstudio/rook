@@ -4,13 +4,9 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>Guards the measurement the barrier design rests on. Journalling one honest fsync per step
-/// runs at roughly the hardware's fsync ceiling — measured at ~247 steps/s against ~511 fsync/s — which
-/// would make a 100 000-step plan spend about 407 seconds writing its journal and nothing else. Batched
-/// at 128 the same plan spends about 3.3 seconds.
-///
-/// <para>This test exists because that regression is silent: the platform stays correct and simply
-/// becomes unusable at scale, which is the kind of defect that ships.</para></summary>
+/// <summary>Guards the barrier design's budget: one fsync per step measured ~247 steps/s against
+/// ~511 fsync/s (a 100 000-step plan would spend ~407 s journalling), batched at 128 ~3.3 s - the
+/// regression is silent because correctness is unaffected.</summary>
 public class JournalBudgetTests
 {
     private const int Steps = 2_000;

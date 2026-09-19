@@ -5,13 +5,9 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.CrashHarness;
 
-/// <summary>A real reconcile run in its own process, so a test can SIGKILL it at an arbitrary instant
-/// and then check that the platform's own recovery brings the world to a known state. Nothing here is
-/// a mock: the journal is SQLite in WAL mode, the effects are files, and the crash is a real
-/// <c>kill -9</c> delivered from outside.
-///
-/// <para>Usage: <c>CrashHarness &lt;root&gt; &lt;stepCount&gt; &lt;barrier&gt;</c>. Prints one line
-/// per event so the parent can see progress, and exits 0 having converged.</para></summary>
+/// <summary>A real reconcile run in its own process (SQLite journal in WAL mode, file effects,
+/// a real <c>kill -9</c> from outside) so a test can crash it and check recovery; usage:
+/// <c>CrashHarness &lt;root&gt; &lt;stepCount&gt; &lt;barrier&gt;</c>.</summary>
 public static class Program
 {
     /// <summary>Runs recovery, then reconciles the plan, printing progress as it goes.</summary>
@@ -31,8 +27,7 @@ public static class Program
         await using var journal = new SqliteJournal(Path.Combine(root, "journal.db"));
         var observer = new FileObserver(world, staged);
 
-        // Recovery FIRST, before anything touches the world — an interrupted run is the normal case,
-        // not the exceptional one.
+        // Recovery first, before anything touches the world: an interrupted run is the normal case.
         var report = await new Recovery(journal, observer).RunAsync(CancellationToken.None);
         if (report.Steps.Count > 0)
         {
@@ -77,8 +72,11 @@ public static class Program
 /// <summary>Reads the world as files, and knows a staged form when it sees one.</summary>
 internal sealed class FileObserver(string world, string staged) : IWorldObserver
 {
-    public Task<Fingerprint?> ObserveAsync(Effect effect, CancellationToken ct)
+    public Task<Fingerprint?> ObserveAsync(Effect effect, Fingerprint? promised, CancellationToken ct)
     {
+        // The harness states its promises in its own digest and reads them back the same way, so the
+        // currency the reconciler offers is not needed here.
+        _ = promised;
         var path = Path.Combine(world, effect.Target);
         return Task.FromResult<Fingerprint?>(
             File.Exists(path) ? new Fingerprint(Digest(File.ReadAllBytes(path))) : null);
@@ -98,11 +96,15 @@ internal sealed class FileObserver(string world, string staged) : IWorldObserver
     internal static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes))[..16];
 }
 
-/// <summary>Writes to a staged path, flushes it, then commits by atomic rename. The crash can land
-/// between any two of those, which is exactly what recovery has to survive.</summary>
+/// <summary>Writes to a staged path, flushes, then commits by atomic rename - the crash can
+/// land between any two.</summary>
 internal sealed class FileExecutor(string world, string staged) : IStepExecutor
 {
-    public async Task ExecuteAsync(StepEnvelope step, ICapability capability, CancellationToken ct)
+    public async Task ExecuteAsync(
+        StepEnvelope step,
+        ICapability capability,
+        IReadOnlyDictionary<string, string> expected,
+        CancellationToken ct)
     {
         var target = step.Effects.First(e => e.Write).Target;
         var stagePath = Path.Combine(staged, step.Id.Value + ".tmp");
@@ -118,11 +120,12 @@ internal sealed class FileExecutor(string world, string staged) : IStepExecutor
     }
 }
 
-/// <summary>Issues a handle scoped to the step's own declared effects. The harness measures recovery,
-/// not enforcement — enforcement has its own tests — so this broker grants what was declared and
-/// nothing else, then dies with the step.</summary>
+/// <summary>Grants exactly the step's declared effects: the harness measures recovery, not
+/// enforcement.</summary>
 internal sealed class PermissiveBroker : ICapabilityBroker
 {
+    public Diagnostic? Validate(StepEnvelope step) => null;
+
     public Task<ICapability> IssueAsync(StepEnvelope step, CancellationToken ct) =>
         Task.FromResult<ICapability>(new Handle(step.Effects));
 

@@ -8,9 +8,7 @@ using Spectre.Console;
 
 namespace Re.Cli.Tests;
 
-/// <summary>End-to-end sample-plugin coverage: the third-party plugin registers a command with a
-/// completing argument, the host dispatches it, completions filter by the sibling-category value,
-/// and the result renders through the plugin's UiKit-registered renderer.</summary>
+/// <summary>End-to-end sample-plugin coverage: dispatch, sibling-filtered completion, and rendering.</summary>
 public class SampleModsPluginTests
 {
     private static async Task<SurfaceFixture.CliHarness> BuildAsync()
@@ -36,8 +34,7 @@ public class SampleModsPluginTests
 
         captured.Exit.Should().Be(1);
 
-        // On standard error, because a failing command produces no result: the renderer never ran,
-        // and what a person needs to read is a diagnostic rather than an output.
+        // On stderr: a failed command produced no result, only a diagnostic.
         captured.Error.Should().Contain("not in the sample catalog");
     }
 
@@ -60,9 +57,8 @@ public class SampleModsPluginTests
             ModsPlugin.Id, new CommandId("sample/mods.enable"), "mod-id", "s", CancellationToken.None);
         prefixed.Should().Contain("sodium").And.NotContain("iris");
 
-        // The sibling dependency key reaches the provider by wire name. This call reads no command
-        // line, so the value is null — the key is what is being proven here. That a typed
-        // --category actually filters is proven through the application, where a line exists.
+        // Proves the dependency key reaches the provider by wire name (value null: no line here);
+        // typed --category filtering is proven in CompletionTests.
         await harness.Host.CompleteAsync(
             ModsPlugin.Id, new CommandId("sample/mods.enable"), "mod-id", string.Empty, CancellationToken.None);
         ModsCompleter.LastSiblings.Keys.Should().Contain("category");

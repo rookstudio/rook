@@ -1,0 +1,105 @@
+namespace Re.Application.Doctor;
+
+/// <summary>Stable machine-readable codes emitted by built-in doctor probes.</summary>
+public static class DoctorCodes
+{
+    /// <summary>A probe could not inspect its subsystem.</summary>
+    public const string ProbeFailed = "probe-failed";
+    /// <summary>The effect journal contains no unclosed intent.</summary>
+    public const string EffectJournalOk = "effect-journal-ok";
+    /// <summary>The effect journal contains at least one unclosed intent.</summary>
+    public const string EffectJournalUnclosedIntent = "effect-journal-unclosed-intent";
+    /// <summary>The realm reported usable capacity.</summary>
+    public const string StorageCapacityOk = "storage-capacity-ok";
+    /// <summary>The realm cannot report available capacity.</summary>
+    public const string StorageCapacityUnknown = "storage-capacity-unknown";
+    /// <summary>The realm reported no available capacity.</summary>
+    public const string StorageCapacityExhausted = "storage-capacity-exhausted";
+}
+
+/// <summary>Stable machine-readable remediation codes emitted by built-in doctor probes.</summary>
+public static class DoctorRemediations
+{
+    /// <summary>Retry the probe or inspect its owning subsystem.</summary>
+    public const string RetryOrInspectSubsystem = "retry-or-inspect-subsystem";
+    /// <summary>Resolve an unclosed durable intent through explicit recovery.</summary>
+    public const string ResolveUnclosedIntent = "resolve-unclosed-intent";
+    /// <summary>Free storage capacity or choose another supported location.</summary>
+    public const string FreeOrRelocateStorage = "free-or-relocate-storage";
+}
+
+/// <summary>Product subsystem inspected by a doctor probe.</summary>
+public enum DoctorArea
+{
+    /// <summary>Product database schema and component quarantine.</summary>
+    ProductState,
+    /// <summary>Kernel intents, outcomes, and recovery state.</summary>
+    EffectJournal,
+    /// <summary>Governed metadata cache integrity and freshness.</summary>
+    MetadataCache,
+    /// <summary>Instance descriptors and declared storage boundaries.</summary>
+    InstanceStorage,
+    /// <summary>Managed or discovered Java compatibility and executable mode.</summary>
+    JavaRuntime,
+    /// <summary>Active mod and pack generations.</summary>
+    ContentGeneration,
+    /// <summary>Operating-system credential vault availability.</summary>
+    SecretVault,
+    /// <summary>Capacity and same-volume materialization assumptions.</summary>
+    StorageCapacity,
+}
+
+/// <summary>Severity of a typed doctor finding.</summary>
+public enum DoctorSeverity
+{
+    /// <summary>No action is required.</summary>
+    Information,
+    /// <summary>The product is degraded or may require action.</summary>
+    Warning,
+    /// <summary>The condition blocks a supported operation.</summary>
+    Error,
+}
+
+/// <summary>Policy governing whether a finding may become an automatic repair action.</summary>
+public enum DoctorRepairDisposition
+{
+    /// <summary>The finding is informational or has no product-managed repair.</summary>
+    None,
+    /// <summary>The repair changes only reconstructible product-managed state.</summary>
+    ManagedState,
+    /// <summary>A person must decide how to close or recover durable intent.</summary>
+    ExplicitRecovery,
+    /// <summary>The affected content belongs to the user and must not be overwritten.</summary>
+    UserOwnedData,
+    /// <summary>An indeterminate process effect must never be replayed.</summary>
+    IndeterminateProcess,
+}
+
+/// <summary>A bounded probe result expressed only through stable machine codes.</summary>
+/// <param name="Code">Stable finding code.</param>
+/// <param name="Severity">Finding severity.</param>
+/// <param name="Remediation">Stable remediation code, or null when no action exists.</param>
+/// <param name="RepairDisposition">Repair safety classification.</param>
+public sealed record DoctorFinding(
+    string Code,
+    DoctorSeverity Severity,
+    string? Remediation = null,
+    DoctorRepairDisposition RepairDisposition = DoctorRepairDisposition.None);
+
+/// <summary>A safe diagnostic exposed to CLI and future GUI surfaces.</summary>
+public sealed record DoctorDiagnostic(
+    DoctorArea Area,
+    string Probe,
+    string Code,
+    DoctorSeverity Severity,
+    string? Remediation,
+    DoctorRepairDisposition RepairDisposition);
+
+/// <summary>Immutable result of a complete product health inspection.</summary>
+public sealed record DoctorReport(
+    IReadOnlyList<DoctorDiagnostic> Diagnostics,
+    bool Truncated)
+{
+    /// <summary>Whether no error-severity findings were reported.</summary>
+    public bool IsHealthy => Diagnostics.All(item => item.Severity != DoctorSeverity.Error);
+}

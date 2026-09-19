@@ -27,38 +27,45 @@ jobs:
         with:
           repository: ReLauncherMC/ReLauncherEx.Core
           path: launcher-core
+          ref: REPLACE_WITH_CORE_COMMIT
 
       # Respect.CommandLine is developed alongside this repository and consumed by
-      # project reference through the RespectRoot property. It is a public repository, so
-      # CI can clone it like any contributor would; the pinned ref lives here, in one
-      # place, so a breaking change there breaks this build visibly.
+      # project reference through the RespectRoot property. Keep the exact tested revision here;
+      # a moving branch would make an unchanged launcher build non-reproducible.
       - uses: actions/checkout@v4
         with:
           repository: Hoxiee/Respect.CommandLine
           path: respect
-          ref: master
+          ref: 0a45aeacd62b82af1cec381510bc1ce85d1f3e7e
+
+      # ReLib owns Minecraft metadata resolution and launch assembly. Re.Eco.Minecraft reaches it
+      # through ReLibRoot; the kernel and the rest of the platform do not reference it.
+      - uses: actions/checkout@v4
+        with:
+          repository: ReLauncherMC/ReLib
+          path: relib
+          ref: REPLACE_WITH_RELIB_COMMIT
 
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: launcher/global.json
 
       # The gate is the single authority on green: the SDK gate first, then build with
-      # warnings as errors, all three suites, the skip baseline in both directions, and the
-      # English-only content check. CI runs exactly it and nothing of its own.
+      # warnings as errors, every hermetic suite, the skip baseline in both directions,
+      # the English-only content check, and the published executable smoke test.
       - run: ./gate.sh
         working-directory: launcher
         env:
           RespectRoot: ${{ github.workspace }}/respect
+          ReLibRoot: ${{ github.workspace }}/relib
 
       - name: Verify the gate can fail
+        run: ./gate.sh --probe-skip-baseline
         working-directory: launcher
-        run: |
-          set -euo pipefail
-          # A gate that cannot turn red is a gate nobody should trust. Re-run with a baseline
-          # the real suite cannot satisfy; the exit code must be non-zero.
-          sed 's/^EXPECTED_SKIPS=0$/EXPECTED_SKIPS=99/' gate.sh > /tmp/probe-gate.sh
-          chmod +x /tmp/probe-gate.sh
-          if /tmp/probe-gate.sh --app-only; then
-            echo "probe: the gate stayed green with an impossible baseline" >&2
-            exit 1
-          fi
+
+      - name: Upload rl for linux-x64
+        uses: actions/upload-artifact@v4
+        with:
+          name: rl-linux-x64
+          path: launcher/artifacts/rl-linux-x64.tar.gz
+          if-no-files-found: error

@@ -1,0 +1,84 @@
+# The pre-GUI product contract
+
+This document defines the current honest product trajectory: a durable terminal launcher for named
+Minecraft instances. It distinguishes the current registered surface from the prior full-gate
+baseline and does not promise a desktop GUI or unregistered command declarations.
+
+## The path
+
+A fresh offline path is:
+
+```text
+rl account login offline --name Player
+rl account use offline:player
+rl instance create Main --game-version 1.20.1
+rl instance install main --allow-sources all
+rl instance launch main --allow-launch
+```
+
+An instance can instead be created with Fabric by supplying both `--loader fabric` and an explicit
+`--loader-version`. Microsoft accounts use `account login microsoft`, `account refresh`, and the
+same instance flow when `RELIB_MICROSOFT_CLIENT_ID`, network access, and Linux Secret Service are
+available.
+
+The instance id is derived from its name and is independent of the Minecraft version. Product state,
+selection, accounts, and instance descriptors persist in the XDG-aware SQLite product store. Online
+credentials persist only in Secret Service behind opaque references. Installation converges the
+instance through the application reconciliation workflow. ReLib owns Minecraft profile resolution
+and command assembly; the kernel owns the final supervised process boundary and its durable outcome.
+
+## Current boundary
+
+| Area | Current contract | Not claimed |
+|---|---|---|
+| Surface | `rl` product commands on a terminal, plus retained lower-level diagnostics | A desktop GUI or GUI parity |
+| Platform | Self-contained Linux x86-64 release artifact | Windows, macOS, Linux ARM, or portable Secret Service substitutes |
+| Accounts | Durable offline accounts; Microsoft device-code login, explicit refresh, selection, and logout when configured | Automatic background refresh, plaintext credential fallback, or Microsoft login without a client id and Secret Service |
+| Instances | Durable named Vanilla and Fabric instances; multiple instances may use one game version | Forge, Quilt, or a claim that every historical/snapshot metadata shape installs |
+| Installation | Plan, install, and repair with explicit source consent and protected user data | A repository browser or unconstrained network access |
+| Launch | Account-aware ReLib assembly handed to the supervised neutral process boundary | Unsandboxed claims presented as isolation; arbitrary plugin step isolation remains absent |
+| Java | `java list`, `java select`, `java install`, and `java doctor` acquire and inspect an exact runtime for an instance | A proven clean-machine provisioning journey; discovery is still strict |
+| Versions | Read-only `version list` and `version show` for Minecraft and loader catalog data | Governed catalog refresh from the CLI |
+| Content | Minecraft client, libraries, assets, natives, and Fabric planning; `mod` management from Modrinth and mrpack inspection, import, and deterministic export | Pack overrides, CurseForge or Prism packs, and mods for loaders other than Fabric |
+| Health | Read-only `doctor` over journal and capacity probes, plus `instance repair` through the ordinary desired plan | Database, schema, and vault probes; repairing a person's own data |
+
+The tests use pinned fixtures such as Minecraft 1.20.1 for deterministic proof. The CLI accepts a
+version requested for an instance, but this document does not generalize fixture coverage into a
+promise that every Mojang or third-party metadata variant works. Published artifacts without a
+digest and legacy asset layouts remain explicit gaps.
+
+## Durability and secrets
+
+The default product database is `~/.local/share/relauncher/product.db`, or
+`$XDG_DATA_HOME/relauncher/product.db` when that variable is set. Configuration and cache follow
+`XDG_CONFIG_HOME` and `XDG_CACHE_HOME`. The SQLite store uses WAL with full synchronous writes. It is
+separate from the kernel effect journal.
+
+Microsoft access and refresh tokens are handled through Linux Secret Service. An unavailable or
+locked service is a named failure, not permission to place credentials in SQLite or logs. Launch
+resolves an online credential only through a launch-scoped secret projection at the supervised
+boundary.
+
+## Evidence and release status
+
+`./gate.sh` is the single authority on green. The prior green baseline — the last completed full gate
+before the current in-flight source changes — ran the launcher-core gate (17 passed), then the
+launcher gate (533 passed), with 0 skipped, enforced English-only tracked content, published the
+self-contained executable, and passed the cold-start SQLite plus cross-process named-instance smoke.
+It does not certify the current concurrently changing tree; no post-wiring full gate is claimed here.
+The aggregate is useful; a per-assembly breakdown is intentionally omitted because concurrent slices
+change it more often than the contract.
+
+Remote CI is not reproducible yet. `.github/workflows/ci.yml` already pins Respect.CommandLine at
+`0a45aeacd62b82af1cec381510bc1ce85d1f3e7e`, but launcher-core still uses the literal
+`REPLACE_WITH_CORE_COMMIT` and ReLib still uses `REPLACE_WITH_RELIB_COMMIT`. Shipping CI requires
+replacing both placeholders with the exact tested, published commit SHAs. This is a revision
+availability blocker, not evidence that the last local full gate failed.
+
+## Next honest gaps
+
+The next product gaps are the durable progress experience for long operations, the wider doctor
+probe set, and pack overrides, which need a governed way to admit a file the person already holds.
+Third-party plugin loading, bounded step concurrency, and the sandboxed out-of-process step executor
+are separate platform gaps. A GUI is not part of this contract and must not be inferred
+from the phrase “pre-GUI.” The detailed inventory lives in [`known-gaps.md`](known-gaps.md).

@@ -17,16 +17,17 @@ reconcilable, `Re.Sample.Foreign` claims no `reconcilable` (payload behind DRM),
 Dependency rule: **SDK never references the app. App references SDK** — by project-ref at
 `../../../launcher-core/src/...` (relative to `src/<proj>/`) in development, by nupkg on
 publish. `Re.Cli.App` uses app-local in-memory services (`Re.Cli.App.InMemory`), never
-`Re.Testing`. App tests (`Re.Host.Tests`, `Re.Cli.Tests`) test the real `PluginHost` via
-direct fixtures and take `InMemory*` from the SDK by project-ref.
+`Re.Testing`. The gated app tests are `Re.Host.Tests`, `Re.Cli.Tests`, `Re.Kernel.Tests`,
+`Re.Eco.Minecraft.Tests`, and `Re.Acceptance.Tests`; `Re.Live.Tests` remains outside
+`launcher.slnx` and the hermetic gate.
 
 ## Build and test
 
 - `./gate.sh` — the single authority on green: the SDK's gate first
-  (`../launcher-core/gate.sh`), then this build with warnings as errors, both suites
-  including the out-of-process crash harness, the skip count against its recorded baseline
-  in both directions. Run it before every commit that touches code. `--app-only` skips the
-  SDK when the SDK is known green and only app code changed.
+  (`../launcher-core/gate.sh`), then this build with warnings as errors, every hermetic suite
+  including the crash harness and vertical acceptance proof, the zero-skip baseline in both
+  directions, and the published `linux-x64` executable smoke. `--app-only` skips the SDK when
+  the SDK is known green and only app code changed.
 - `dotnet build` — 0 warning / 0 error (`TreatWarningsAsErrors`).
 - `dotnet test` — no regressions; approval tests must not turn red without an ABI change.
 - Working directory: `/home/hoshi/Projects/ReLauncherEx/launcher/`.
@@ -47,9 +48,9 @@ One commit = one logical change; commit or leave working debris alone. Format:
 
 ## Hard boundaries
 
-- **`Re.Abi` public surface is locked by checks** (approval + budget ≤45 + domain-grep). No
-  public API change without a deliberate decision; dispatcher/internals are internal
-  Re.Host API.
+- **`Re.Abi` public surface is locked by checks** (approved API file + domain-grep; no numeric
+  type budget since `launcher-core` ADR 0006). No public API change without a deliberate decision;
+  dispatcher/internals are internal Re.Host API.
 - **Contract packages**: interfaces/records/static points only, zero implementation (§12.3).
 - **`Re.Host` is invisible to plugins** (hard-lint §3). A plugin references only contract
   packages.

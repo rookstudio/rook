@@ -2,8 +2,7 @@ using Re.Abi;
 
 namespace Re.Host;
 
-/// <summary>Broker-side contract for wiring an <see cref="IImport{TService}"/> after all plugins
-/// have configured and their containers are built.</summary>
+/// <summary>Broker-side contract for wiring an <see cref="IImport{TService}"/> after all plugin containers are built.</summary>
 internal interface IImportBinding
 {
     Type ServiceType { get; }
@@ -15,8 +14,7 @@ internal interface IImportBinding
     void SetResolver(Func<object?> resolver);
 }
 
-/// <summary>Concrete <see cref="IImport{TService}"/>. The resolver is deferred until the broker
-/// builds containers, so <see cref="IsAvailable"/> before then is simply false.</summary>
+/// <summary>Concrete <see cref="IImport{TService}"/>; the resolver is deferred until containers are built, so <see cref="IsAvailable"/> is false until then.</summary>
 internal sealed class ImportImpl<T> : IImport<T>, IImportBinding where T : class
 {
     private readonly ImportPolicy _policy;

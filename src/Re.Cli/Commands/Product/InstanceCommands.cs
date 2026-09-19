@@ -1,0 +1,120 @@
+using Re.Abi;
+using Re.Contracts.Commands;
+
+namespace Re.Cli.Commands.Product;
+
+/// <summary>Creates a named Minecraft instance.</summary>
+[Command("re.product/instance.create", Summary = "Create a named Minecraft instance")]
+public sealed class InstanceCreateCommand(IInstanceOperations service)
+    : ProductCommand<IInstanceOperations, InstanceCreateInput>(service, "instance.create");
+
+/// <summary>Input for creating an instance.</summary>
+public sealed record InstanceCreateInput(
+    [property: Argument("name")] string Name,
+    [property: Option("--game-version", required: true)] string Version,
+    [property: Option("--loader")] string? Loader = null,
+    [property: Option("--loader-version")] string? LoaderVersion = null,
+    [property: Option("--account")] string? Account = null);
+
+/// <summary>Lists named instances.</summary>
+[Command("re.product/instance.list", Summary = "List Minecraft instances")]
+public sealed class InstanceListCommand(IInstanceOperations service)
+    : ProductCommand<IInstanceOperations, InstanceListInput>(service, "instance.list");
+
+/// <summary>Input for instance listing.</summary>
+public sealed record InstanceListInput();
+
+/// <summary>Shows a named instance.</summary>
+[Command("re.product/instance.show", Summary = "Show a Minecraft instance")]
+public sealed class InstanceShowCommand(IInstanceOperations service)
+    : ProductCommand<IInstanceOperations, InstanceShowInput>(service, "instance.show");
+
+/// <summary>Input for showing an instance.</summary>
+public sealed record InstanceShowInput([property: Argument("instance")] string Instance);
+
+/// <summary>Selects the instance used by default.</summary>
+[Command("re.product/instance.use", Summary = "Select the default Minecraft instance")]
+public sealed class InstanceUseCommand(IInstanceOperations service)
+    : ProductCommand<IInstanceOperations, InstanceUseInput>(service, "instance.use");
+
+/// <summary>Input for selecting an instance.</summary>
+public sealed record InstanceUseInput([property: Argument("instance")] string Instance);
+
+/// <summary>Renames a named instance.</summary>
+[Command("re.product/instance.rename", Summary = "Rename a Minecraft instance")]
+public sealed class InstanceRenameCommand(IInstanceOperations service)
+    : ProductCommand<IInstanceOperations, InstanceRenameInput>(service, "instance.rename");
+
+/// <summary>Input for renaming an instance.</summary>
+public sealed record InstanceRenameInput(
+    [property: Argument("instance")] string Instance,
+    [property: Argument("name")] string Name);
+
+/// <summary>Deletes a named instance.</summary>
+[Command("re.product/instance.delete", Summary = "Delete a Minecraft instance")]
+public sealed class InstanceDeleteCommand(IInstanceOperations service)
+    : ProductCommand<IInstanceOperations, InstanceDeleteInput>(service, "instance.delete");
+
+/// <summary>Input for deleting an instance.</summary>
+public sealed record InstanceDeleteInput(
+    [property: Argument("instance")] string Instance,
+    [property: Flag("--yes")] bool Confirmed);
+
+/// <summary>Builds an instance operation plan without applying effects.</summary>
+[Command("re.product/instance.plan", Summary = "Show the changes needed by an instance")]
+public sealed class InstancePlanCommand(IInstanceOperations service)
+    : ProductCommand<IInstanceOperations, InstancePlanInput>(service, "instance.plan");
+
+/// <summary>Input for planning an instance.</summary>
+public sealed record InstancePlanInput(
+    [property: Argument("instance")] string Instance);
+
+/// <summary>Installs or updates an instance from its desired state.</summary>
+[Command("re.product/instance.install", Summary = "Install a Minecraft instance")]
+public sealed class InstanceInstallCommand(IInstanceOperations service)
+    : ProductCommand<IInstanceOperations, InstanceInstallInput>(service, "instance.install");
+
+/// <summary>Input for installing an instance.</summary>
+public sealed record InstanceInstallInput(
+    [property: Argument("instance")] string Instance,
+    [property: Option("--allow-sources")] string? AllowSources = null);
+
+/// <summary>Launches a named instance through the application launch pipeline.</summary>
+[Command("re.product/instance.launch", Summary = "Launch a Minecraft instance")]
+public sealed class InstanceLaunchCommand(IInstanceOperations service)
+    : ProductCommand<IInstanceOperations, InstanceLaunchInput>(service, "instance.launch");
+
+/// <summary>Input for launching an instance.</summary>
+public sealed record InstanceLaunchInput(
+    [property: Argument("instance")] string Instance,
+    [property: Option("--account")] string? Account = null,
+    [property: Flag("--allow-launch")] bool AllowLaunch = false);
+
+/// <summary>Repairs managed state without overwriting user-owned data.</summary>
+[Command("re.product/instance.repair", Summary = "Repair a Minecraft instance")]
+public sealed class InstanceRepairCommand(IInstanceOperations service)
+    : ProductCommand<IInstanceOperations, InstanceRepairInput>(service, "instance.repair");
+
+/// <summary>Input for repairing an instance.</summary>
+public sealed record InstanceRepairInput(
+    [property: Argument("instance")] string Instance,
+    [property: Option("--allow-sources")] string? AllowSources = null);
+
+/// <summary>Adds all instance commands to a plugin.</summary>
+public static class InstanceCommandRegistration
+{
+    /// <summary>Registers instance commands.</summary>
+    public static void AddInstanceCommands(this IPluginBuilder builder)
+    {
+        builder.AddCommand<InstanceCreateCommand, InstanceCreateInput, ProductCommandResult>();
+        builder.AddCommand<InstanceListCommand, InstanceListInput, ProductCommandResult>();
+        builder.AddCommand<InstanceShowCommand, InstanceShowInput, ProductCommandResult>();
+        builder.AddCommand<InstanceUseCommand, InstanceUseInput, ProductCommandResult>();
+        builder.AddCommand<InstanceRenameCommand, InstanceRenameInput, ProductCommandResult>();
+        builder.AddCommand<InstanceDeleteCommand, InstanceDeleteInput, ProductCommandResult>();
+        builder.AddCommand<InstancePlanCommand, InstancePlanInput, ProductCommandResult>();
+        builder.AddCommand<InstanceInstallCommand, InstanceInstallInput, ProductCommandResult>();
+        builder.AddCommand<InstanceLaunchCommand, InstanceLaunchInput, ProductCommandResult>();
+        builder.AddCommand<InstanceRepairCommand, InstanceRepairInput, ProductCommandResult>();
+    }
+}

@@ -5,11 +5,9 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel.Tests;
 
-/// <summary>The one-outcome contract (docs/canon.md §7.1, invariant 4's sibling):
-/// <see cref="OutcomeKind.Refused"/> means "before any external effect". A run whose executor
-/// placed bytes that then failed their post-check is Partial — the world changed, and telling a
-/// surface "nothing happened" when something did is the one lie the four outcomes exist to
-/// prevent. Surfaced by the adversarial review panel.</summary>
+/// <summary>The one-outcome contract (docs/canon.md 7.1): <see cref="OutcomeKind.Refused"/> means
+/// "before any external effect" - a run whose executor placed bytes that then failed the
+/// post-check is Partial, the one lie the four outcomes exist to prevent.</summary>
 public class ReconcilerOutcomeTests : IAsyncLifetime
 {
     private readonly string _root =
@@ -22,7 +20,8 @@ public class ReconcilerOutcomeTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_root);
         _journal = new SqliteJournal(Path.Combine(_root, "journal.db"));
-        _realm = new LocalRealm(Path.Combine(_root, "world"), Path.Combine(_root, "stage"));
+        _realm = new LocalRealm(
+            Path.Combine(_root, "world"), Path.Combine(_root, "stage"), Path.Combine(_root, "store"));
         return Task.CompletedTask;
     }
 
@@ -32,8 +31,10 @@ public class ReconcilerOutcomeTests : IAsyncLifetime
         Directory.Delete(_root, recursive: true);
     }
 
+    /// <summary>The promise a step makes, in the realm's own currency: a content address, so the
+    /// post-check is the same comparison the store's dedup already relies on.</summary>
     private static string Digest(byte[] bytes) =>
-        Convert.ToHexString(SHA256.HashData(bytes))[..16];
+        $"sha256:{Convert.ToHexStringLower(SHA256.HashData(bytes))}";
 
     private static StepEnvelope Step(string target, byte[] bytes) => new(
         new StepId("s:one"),
@@ -42,22 +43,29 @@ public class ReconcilerOutcomeTests : IAsyncLifetime
         Interruptible: true,
         new Payload("test/write@1", bytes));
 
-    /// <summary>Writes bytes the step did NOT promise, so the executor succeeds and the post-check
-    /// is the thing that fails — the exact shape the mislabelled outcome hid.</summary>
+    /// <summary>Writes bytes the step did not promise, and commits them unverified by passing no
+    /// promise, so the post-check is proven to bite on its own rather than only behind the realm's
+    /// pre-commit check.</summary>
     private sealed class WrongWritingExecutor(LocalRealm realm) : IStepExecutor
     {
-        public async Task ExecuteAsync(StepEnvelope step, ICapability capability, CancellationToken ct)
+        public async Task ExecuteAsync(
+            StepEnvelope step,
+            ICapability capability,
+            IReadOnlyDictionary<string, string> expected,
+            CancellationToken ct)
         {
             foreach (var effect in step.Effects.Where(e => e.Write))
                 await realm.WriteAsync(
-                    capability, step.Id, effect.Target, Encoding.UTF8.GetBytes("wrong bytes"), ct);
+                    capability, step.Id, effect.Target, Encoding.UTF8.GetBytes("wrong bytes"),
+                    promised: null, ct);
         }
     }
 
     private sealed class RealmObserver(LocalRealm realm) : IWorldObserver
     {
-        public Task<Fingerprint?> ObserveAsync(Effect effect, CancellationToken ct) =>
-            realm.FingerprintAsync(effect.Target, ct);
+        public Task<Fingerprint?> ObserveAsync(
+            Effect effect, Fingerprint? promised, CancellationToken ct) =>
+            realm.FingerprintAsync(effect.Target, BlobId.AlgorithmOf(promised), ct);
 
         public Task<bool> HasStagedAsync(StepId step, CancellationToken ct) =>
             realm.HasStagedAsync(step, ct);
@@ -68,6 +76,66 @@ public class ReconcilerOutcomeTests : IAsyncLifetime
 
     private Reconciler Reconciler(CapabilityBroker broker) => new(
         _journal, new RealmObserver(_realm), new WrongWritingExecutor(_realm), broker);
+
+    [Fact]
+    public void ADeclaredByteBoundIsPartOfTheIdempotencyKey()
+    {
+        var body = new Payload("test/fetch@1", default);
+        var first = new StepEnvelope(
+            new StepId("fetch"),
+            [new Effect("net", "https://example.invalid/a", false, ExactBytes: 10)],
+            Reversibility.Compensable,
+            Interruptible: true,
+            body);
+        var second = first with
+        {
+            Effects = [new Effect("net", "https://example.invalid/a", false, ExactBytes: 11)],
+        };
+
+        Re.Kernel.Reconciler.IdempotencyKey(first, new Dictionary<string, string>()).Should().NotBe(
+            Re.Kernel.Reconciler.IdempotencyKey(second, new Dictionary<string, string>()));
+    }
+
+    [Fact]
+    public async Task InspectionObservesPromisesWithoutRequiringExecutionAuthority()
+    {
+        var broker = new CapabilityBroker(new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["fs"] = ["area"],
+        });
+        var right = Encoding.UTF8.GetBytes("right bytes");
+        var step = Step("area/file.bin", right) with
+        {
+            Effects =
+            [
+                new Effect("net", "https://example.invalid/file.bin", Write: false),
+                new Effect("fs", "area/file.bin", Write: true),
+            ],
+        };
+        Directory.CreateDirectory(Path.Combine(_root, "world", "area"));
+        await File.WriteAllBytesAsync(Path.Combine(_root, "world", "area", "file.bin"), right);
+
+        var expected = new Dictionary<StepId, IReadOnlyDictionary<string, string>>
+        {
+            [step.Id] = new Dictionary<string, string> { ["area/file.bin"] = Digest(right) },
+        };
+        var reconciler = Reconciler(broker);
+        var unsatisfied = await reconciler.UnsatisfiedAsync([step], expected, CancellationToken.None);
+
+        unsatisfied.Should().BeEmpty(
+            "inspection observes the promised write target and never executes the ungranted read");
+        (await _journal.ReadAllAsync(CancellationToken.None)).Should().BeEmpty();
+
+        var applied = await reconciler.ApplyAsync(
+            new OperationId("unconsented-apply"), [step], expected, CancellationToken.None);
+
+        applied.Kind.Should().Be(OutcomeKind.Refused);
+        applied.Failed.Should().ContainSingle(item => item.Reason.Code == "capability.ungranted");
+        applied.Skipped.Should().BeEmpty("apply validates all effects even for materialized targets");
+        (await _journal.ReadAllAsync(CancellationToken.None)).Should().BeEmpty();
+        (await File.ReadAllBytesAsync(Path.Combine(_root, "world", "area", "file.bin")))
+            .Should().Equal(right);
+    }
 
     [Fact]
     public async Task ARunWhoseExecutorWroteAndFailedItsPostCheckIsPartial()
@@ -95,8 +163,6 @@ public class ReconcilerOutcomeTests : IAsyncLifetime
     [Fact]
     public async Task ARunRefusedBeforeAnyEffectIsStillRefused()
     {
-        // Nothing granted for this area: the handle is refused before the executor ever runs, and
-        // the honest label for that stays Refused.
         var broker = new CapabilityBroker(new Dictionary<string, IReadOnlyList<string>> { ["fs"] = new[] { "elsewhere" } });
         var right = Encoding.UTF8.GetBytes("right bytes");
         var step = Step("area/file.bin", right);

@@ -4,9 +4,7 @@ using Re.Host;
 
 namespace Re.Cli.Commands;
 
-/// <summary>Lists installed plugins from the host's <see cref="PluginHost.InstalledPlugins"/>:
-/// id, lifecycle state and trust tier. Off the host state, not a repo registry (which is a
-/// later slice).</summary>
+/// <summary>Lists installed plugins from the host: id, lifecycle state and trust tier.</summary>
 [Command("re.cli/plugin.list", Summary = "List installed plugins")]
 public sealed class PluginListCommand : ICommand<PluginListInput, PluginListOutput>
 {
@@ -29,8 +27,8 @@ public sealed class PluginListCommand : ICommand<PluginListInput, PluginListOutp
 /// global surface flag, not a command parameter.</summary>
 public sealed record PluginListInput();
 
-/// <summary>A row of <see cref="PluginListOutput"/>: typed ids and enum values (the renderer
-/// stringifies them for display and JSON).</summary>
+/// <summary>A row of <see cref="PluginListOutput"/>: typed ids and enum values, stringified by
+/// the renderer.</summary>
 public sealed record PluginRow(PluginId Id, PluginState State, TrustLevel Trust);
 
 /// <summary>Output of <see cref="PluginListCommand"/>.</summary>

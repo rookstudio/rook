@@ -1,0 +1,427 @@
+using FluentAssertions;
+using Re.Abi;
+using Re.Application.Launching;
+using Re.Host;
+using Re.Kernel;
+using Re.Kernel.Contracts;
+using Re.Testing;
+using Re.Vocab.Core;
+
+namespace Re.Application.Tests.Launching;
+
+public sealed class LaunchWorkflowTests
+{
+    [Fact]
+    public async Task ApprovalStartsExactlyOneJournalledProcess()
+    {
+        var runner = new RecordingLaunch();
+        var (workflow, workspace) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind),
+            Identity: "chosen-one",
+            AllowLaunch: true));
+
+        result.Succeeded.Should().BeTrue();
+        runner.Starts.Should().Be(1);
+        runner.Request.Should().Be(new LaunchRequest("chosen-one"));
+        await using var session = new KernelSession(workspace, []);
+        var journal = await session.ReadJournalAsync(CancellationToken.None);
+        journal.Select(item => item.Kind).Should().Equal(JournalKind.Intent, JournalKind.Outcome);
+    }
+
+    [Fact]
+    public async Task MissingApprovalLeavesProcessAndJournalUntouched()
+    {
+        var runner = new RecordingLaunch();
+        var (workflow, workspace) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind),
+            Identity: "chosen-one"));
+
+        result.Approved.Should().BeFalse();
+        result.Succeeded.Should().BeTrue();
+        runner.Starts.Should().Be(0);
+        await using var session = new KernelSession(workspace, []);
+        (await session.ReadJournalAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DryRunDoesNotReadVaultOrMintAlias()
+    {
+        var runner = new RecordingLaunch();
+        var source = new RecordingVault();
+        var (workflow, _) = await CreateAsync(runner);
+        var material = Material(source, placeholder: "");
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind)), material);
+
+        result.Succeeded.Should().BeTrue();
+        result.Approved.Should().BeFalse();
+        runner.Starts.Should().Be(0);
+        source.Uses.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ApprovedLaunchConsumesOperationAliasOnce()
+    {
+        var runner = new RecordingLaunch { IncludeApprovedSecrets = true };
+        var source = new RecordingVault();
+        var (workflow, _) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true), Material(source));
+
+        result.Succeeded.Should().BeTrue();
+        source.Uses.Should().Be(1);
+        runner.Approved!.Secrets[Placeholder].Should().NotBe(SourceReference);
+        runner.Approved.Secrets[Placeholder].Value.Should().StartWith("secret-alias/");
+    }
+
+    [Fact]
+    public async Task ExpiredMaterialIsRefusedBeforeVaultRead()
+    {
+        var runner = new RecordingLaunch();
+        var source = new RecordingVault();
+        var (workflow, _) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true),
+            Material(source, expiryUtc: DateTimeOffset.UtcNow.AddMinutes(-1)));
+
+        result.Approved.Should().BeFalse();
+        result.Refusal.Should().Be("The launch credential has expired.");
+        runner.Starts.Should().Be(0);
+        source.Uses.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(RecoveryCase.Quarantined, false)]
+    [InlineData(RecoveryCase.Quarantined, true)]
+    [InlineData(RecoveryCase.Indeterminate, false)]
+    [InlineData(RecoveryCase.Indeterminate, true)]
+    public async Task UnsafeRecoveryRefusesLaunchBeforeProcessOrSecretUse(
+        RecoveryCase recoveryCase,
+        bool withCredential)
+    {
+        var runner = new RecordingLaunch
+        {
+            IncludeApprovedSecrets = true,
+            Caveat = "The ecosystem retains launch ownership.",
+        };
+        var source = new RecordingVault();
+        var (workflow, workspace) = await CreateAsync(runner);
+        var interrupted = await WriteInterruptedIntentAsync(workspace, recoveryCase);
+        var request = new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true);
+
+        var result = withCredential
+            ? await workflow.LaunchAsync(request, Material(source))
+            : await workflow.LaunchAsync(request);
+
+        result.Succeeded.Should().BeFalse();
+        result.Approved.Should().BeFalse();
+        result.Started.Should().BeFalse();
+        result.Successful.Should().BeFalse();
+        result.ExitCode.Should().BeNull();
+        result.Error.Should().BeNull();
+        result.Refusal.Should().Be(
+            "Launch is blocked because recovery requires a human decision before another process can start.");
+        result.Recovered.Should().Equal($"{interrupted.Id.Value}: {recoveryCase}");
+        result.Consent.Should().Contain("IRREVERSIBLE");
+        result.Caveat.Should().Be(runner.Caveat);
+        runner.Starts.Should().Be(0);
+        runner.Approved.Should().BeNull();
+        source.Uses.Should().Be(0);
+
+        await using var journal = new SqliteJournal(workspace.Journal);
+        var entries = await journal.ReadAllAsync(CancellationToken.None);
+        entries.Should().OnlyContain(entry => entry.Step == interrupted.Id);
+        entries.Count(entry => entry.Kind == JournalKind.Intent).Should().Be(1);
+        entries.Count(entry => entry.Kind == JournalKind.Outcome)
+            .Should().Be(recoveryCase == RecoveryCase.Indeterminate ? 1 : 0);
+        if (recoveryCase == RecoveryCase.Quarantined)
+        {
+            File.ReadAllText(Path.Combine(workspace.World, "subject", "interrupted.bin"))
+                .Should().Be("unexplained");
+            (await journal.UnclosedAsync(CancellationToken.None))
+                .Should().ContainSingle().Which.Step.Should().Be(interrupted.Id);
+        }
+        else
+        {
+            (await journal.UnclosedAsync(CancellationToken.None)).Should().BeEmpty();
+        }
+    }
+
+    [Theory]
+    [InlineData(RecoveryCase.NeverStarted)]
+    [InlineData(RecoveryCase.Adopted)]
+    public async Task SafeRecoveryKeepsDiagnosticsAndAllowsApprovedLaunch(RecoveryCase recoveryCase)
+    {
+        var runner = new RecordingLaunch { IncludeApprovedSecrets = true };
+        var source = new RecordingVault();
+        var (workflow, workspace) = await CreateAsync(runner);
+        var interrupted = await WriteInterruptedIntentAsync(workspace, recoveryCase);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true), Material(source));
+
+        result.Succeeded.Should().BeTrue();
+        result.Refusal.Should().BeNull();
+        result.Recovered.Should().Equal($"{interrupted.Id.Value}: {recoveryCase}");
+        runner.Starts.Should().Be(1);
+        source.Uses.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task SeparateApprovedLaunchesUseUniqueInvocationIds()
+    {
+        var runner = new RecordingLaunch();
+        var (workflow, workspace) = await CreateAsync(runner);
+        var request = new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true);
+
+        await workflow.LaunchAsync(request);
+        await workflow.LaunchAsync(request);
+
+        await using var session = new KernelSession(workspace, []);
+        var intents = (await session.ReadJournalAsync(CancellationToken.None))
+            .Where(entry => entry.Kind == JournalKind.Intent)
+            .ToArray();
+        intents.Select(entry => entry.Operation).Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        intents.Select(entry => entry.Step).Should().HaveCount(2).And.OnlyHaveUniqueItems();
+        intents.Should().OnlyContain(entry => entry.Step.Value == entry.Operation.Value);
+    }
+
+    [Fact]
+    public async Task CompletedInvocationDoesNotCloseAnotherPendingLaunchIntent()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = timeout.Token;
+        var firstReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstIntent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var starts = 0;
+        var runner = new RecordingLaunch
+        {
+            IncludeApprovedSecrets = true,
+            BeforeStartAsync = async token =>
+            {
+                if (Interlocked.Increment(ref starts) == 1)
+                {
+                    firstReady.SetResult();
+                    await secondReady.Task.WaitAsync(token);
+                }
+                else
+                {
+                    secondReady.SetResult();
+                    await firstIntent.Task.WaitAsync(token);
+                }
+            },
+        };
+        var firstSource = new RecordingVault
+        {
+            BeforeUseAsync = async token =>
+            {
+                firstIntent.SetResult();
+                await releaseFirst.Task.WaitAsync(token);
+            },
+        };
+        var (workflow, workspace) = await CreateAsync(runner);
+        var request = new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true);
+        var first = workflow.LaunchAsync(request, Material(firstSource), ct);
+
+        try
+        {
+            // Both invocations finish recovery before either reaches the process boundary.
+            await firstReady.Task.WaitAsync(ct);
+            var second = await workflow.LaunchAsync(request, Material(new RecordingVault()), ct);
+            second.Succeeded.Should().BeTrue();
+            first.IsCompleted.Should().BeFalse();
+
+            await using var journal = new SqliteJournal(workspace.Journal);
+            var entries = await journal.ReadAllAsync(ct);
+            entries.Select(entry => entry.Kind)
+                .Should().Equal(JournalKind.Intent, JournalKind.Intent, JournalKind.Outcome);
+            entries[1].Step.Should().Be(entries[2].Step);
+            (await journal.UnclosedAsync(ct)).Should().ContainSingle().Which
+                .Should().BeEquivalentTo(entries[0]);
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            await first;
+        }
+
+        (await first).Succeeded.Should().BeTrue();
+    }
+
+    private const string Kind = "eco:test/launch";
+    private const string Placeholder = "${access_token}";
+    private static readonly SecretRef SourceReference = new("provider/access-token");
+
+    private static async Task<(LaunchWorkflow Workflow, KernelWorkspace Workspace)> CreateAsync(
+        RecordingLaunch runner)
+    {
+        var host = new PluginHost(
+            new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+        host.AddPlugin(new PluginId("test.vocabulary"), new VocabularyPlugin(), TrustLevel.Trusted);
+        host.AddPlugin(new PluginId("test.launch"), new LaunchPlugin(runner), TrustLevel.Signed);
+        await host.BuildAsync();
+        var workspace = new KernelWorkspace(Path.Combine(
+            Path.GetTempPath(), $"re-application-launch-{Guid.NewGuid():N}"));
+        Directory.CreateDirectory(Path.Combine(workspace.World, "subject"));
+        return (new LaunchWorkflow(host, workspace), workspace);
+    }
+
+    private static async Task<StepEnvelope> WriteInterruptedIntentAsync(
+        KernelWorkspace workspace,
+        RecoveryCase recoveryCase)
+    {
+        const string target = "subject/interrupted.bin";
+        var process = recoveryCase == RecoveryCase.Indeterminate;
+        var bytes = "expected"u8.ToArray();
+        var step = new StepEnvelope(
+            new StepId(process ? $"process:{Kind}:subject" : "interrupted:filesystem"),
+            [new Effect(process ? "proc" : "fs", process ? "/bin/sh" : target, Write: true)],
+            process ? Reversibility.Irreversible : Reversibility.Compensable,
+            Interruptible: !process,
+            new Payload("test.launch/interrupted@1", bytes));
+        IReadOnlyDictionary<string, string> expected = process
+            ? new Dictionary<string, string>()
+            : new Dictionary<string, string> { [target] = Promise.Of(bytes) };
+        await using var journal = new SqliteJournal(workspace.Journal);
+        await journal.WriteIntentsAsync(
+            new OperationId("interrupted:launch"), [(step, expected)], CancellationToken.None);
+        if (recoveryCase == RecoveryCase.Quarantined)
+            await File.WriteAllTextAsync(Path.Combine(workspace.World, target), "unexplained");
+        else if (recoveryCase == RecoveryCase.Adopted)
+            await File.WriteAllBytesAsync(Path.Combine(workspace.World, target), bytes);
+        return step;
+    }
+
+    private static LaunchSecretMaterial Material(
+        RecordingVault source,
+        string placeholder = Placeholder,
+        DateTimeOffset? expiryUtc = null) => new(
+        new PluginId("test.credentials"),
+        source,
+        SourceReference,
+        placeholder,
+        expiryUtc);
+
+    private sealed class RecordingVault : ISecretVault
+    {
+        public int Uses { get; private set; }
+        public Func<CancellationToken, Task>? BeforeUseAsync { get; init; }
+
+        public Task<SecretRef> StoreAsync(string value, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public async Task<T> UseAsync<T>(
+            SecretRef reference,
+            Func<string, Task<T>> use,
+            CancellationToken ct = default)
+        {
+            Uses++;
+            reference.Should().Be(SourceReference);
+            if (BeforeUseAsync is not null)
+                await BeforeUseAsync(ct);
+            return await use("private-token");
+        }
+
+        public Task DeleteAsync(SecretRef reference, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class VocabularyPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder)
+        {
+            var policy = new ExtensionPointPolicy(
+                Cardinality.Many,
+                Ordering.DeclarationOrder,
+                OnConflict.AllHonored,
+                TrustLevel.Signed,
+                WireMode.Serializable);
+            builder.DefineExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds, policy);
+            builder.DefineExtensionPoint<SourceDeclaration>(VocabularyPoints.Sources, policy);
+        }
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class LaunchPlugin(RecordingLaunch runner) : IPlugin
+    {
+        public void Configure(IPluginBuilder builder)
+        {
+            builder.Contribute(VocabularyPoints.SubjectKinds,
+                new SubjectKindDeclaration(Kind, [Aspects.Launchable], "Launch test"));
+            builder.Export<ILaunchable>(_ => runner);
+            builder.Export<IStorageBoundaryProvider>(_ => new Boundaries());
+        }
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class Boundaries : IStorageBoundaryProvider
+    {
+        public Task<StorageBoundaryDeclaration> DescribeAsync(EntityRef subject, CancellationToken ct) =>
+            Task.FromResult(new StorageBoundaryDeclaration(
+                [new WritableRootDeclaration("fs", subject.Id, Custody.Owned)], []));
+    }
+
+    private sealed class RecordingLaunch : ILaunchable
+    {
+        public int Starts { get; private set; }
+        public LaunchRequest? Request { get; private set; }
+        public LaunchDescription? Approved { get; private set; }
+        public bool IncludeApprovedSecrets { get; init; }
+        public string? Caveat { get; init; }
+        public Func<CancellationToken, Task>? BeforeStartAsync { get; init; }
+
+        public Task<LaunchDescription> DescribeAsync(
+            EntityRef subject,
+            LaunchRequest request,
+            CancellationToken ct) => Task.FromResult(new LaunchDescription(
+                "/bin/sh",
+                ["-c", "exit 0"],
+                subject.Id,
+                new Dictionary<string, string>(),
+                new Dictionary<string, SecretRef>(),
+                ProcessOwnership.Platform,
+                Caveat));
+
+        public async Task<ProcessOutcome> StartAsync(
+            EntityRef subject,
+            LaunchRequest request,
+            LaunchDescription approved,
+            IProcessStarter starter,
+            CancellationToken ct)
+        {
+            Starts++;
+            Request = request;
+            Approved = approved;
+            if (BeforeStartAsync is not null)
+                await BeforeStartAsync(ct);
+            return await starter.StartAsync(new ProcessSpec(
+                "/bin/sh",
+                ["-c", "exit 0"],
+                subject.Id,
+                new Dictionary<string, string>(),
+                new Dictionary<string, string>(),
+                IncludeApprovedSecrets
+                    ? new Dictionary<string, SecretRef>(approved.Secrets)
+                    : new Dictionary<string, SecretRef>(),
+                WaitForExit: true,
+                new Dictionary<string, string>(),
+                ProcessOwnership.Platform), ct);
+        }
+    }
+}

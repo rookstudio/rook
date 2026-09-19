@@ -38,3 +38,6 @@ core
 # --- CI / tooling ---
 *.received.txt
 /.vs/
+
+# Session-local agent state
+.claude/

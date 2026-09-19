@@ -6,7 +6,6 @@ namespace Re.Host.Tests;
 
 public class BrokerTests
 {
-    // ---- 1. Contribution and resolve ----
 
     private sealed class DeclaresFoo : TestPlugin
     {
@@ -48,8 +47,6 @@ public class BrokerTests
             .Should().Contain(s => s.Verdict == ContributionVerdict.Honored && s.Point == Points.Foo);
     }
 
-    // ---- 2. Priority ordering ----
-
     private sealed class ContributorLow : TestPlugin
     {
         public static readonly PluginId Id = new("test.contrib-low");
@@ -80,8 +77,6 @@ public class BrokerTests
         point.Contributions[0].Meta.Priority.Should().Be(10);
         point.Contributions[1].Meta.Priority.Should().Be(0);
     }
-
-    // ---- 3. Cardinality.One + Fail ----
 
     private sealed class DeclaresSingletonFail : TestPlugin
     {
@@ -125,8 +120,6 @@ public class BrokerTests
         host.Diagnostics(ContributorB.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.Conflicted);
     }
-
-    // ---- 4. Cardinality.One + AllHonored ----
 
     private sealed class DeclaresSingletonHonored : TestPlugin
     {
@@ -173,8 +166,6 @@ public class BrokerTests
             .Should().Contain(s => s.Verdict == ContributionVerdict.Superseded);
     }
 
-    // ---- 5. Trust gate ----
-
     private sealed class DeclaresSignedOnly : TestPlugin
     {
         public static readonly PluginId Id = new("test.signed-only");
@@ -208,8 +199,6 @@ public class BrokerTests
             .Should().Contain(s => s.Verdict == ContributionVerdict.DeniedByTrust && s.Point == Points.Foo);
     }
 
-    // ---- 6. UnknownToHost (static path) ----
-
     private sealed class UnknownContributor : TestPlugin
     {
         public static readonly PluginId Id = new("test.unknown");
@@ -237,8 +226,6 @@ public class BrokerTests
             .Should().Contain(s => s.Verdict == ContributionVerdict.UnknownToHost && s.Point == Points.Undeclared);
         unknown.Activated.Should().BeTrue();
     }
-
-    // ---- 7. Import Required ----
 
     private sealed class ImportingPlugin : TestPlugin
     {
@@ -284,8 +271,6 @@ public class BrokerTests
         paired.Import.Value.Should().BeOfType<Service>();
     }
 
-    // ---- 8. Lifecycle: deactivation ----
-
     private sealed class StaticAndDynamicContributor : TestPlugin
     {
         public static readonly PluginId Id = new("test.sd-contrib");
@@ -323,8 +308,6 @@ public class BrokerTests
         host.ExtensionPoint<IFoo>(Points.Foo).Contributions.Should().BeEmpty();
     }
 
-    // ---- 9. Dynamic contribution lifecycle ----
-
     private sealed class DynamicContributor : TestPlugin
     {
         public static readonly PluginId Id = new("test.dynamic");
@@ -356,8 +339,6 @@ public class BrokerTests
         host.ExtensionPoint<IFoo>(Points.Foo).Contributions.Should().BeEmpty();
     }
 
-    // ---- 10. Build / ApplyAsync idempotency and reconciliation ----
-
     [Fact]
     public async Task ApplyAsync_Reconciles_Idempotently()
     {
@@ -375,18 +356,14 @@ public class BrokerTests
         await host.ApplyAsync(new[] { DeclaresFoo.Id, ContributesFoo.Id });
         point().Contributions.Should().HaveCount(1);
 
-        // Toggle off: both deactivated, contributions withdrawn.
         await host.ApplyAsync(Array.Empty<PluginId>());
         point().Contributions.Should().BeEmpty();
         host.State(ContributesFoo.Id).Should().Be(PluginState.Disabled);
 
-        // Toggle on: re-activated, point repopulated exactly once (no duplicate Configure).
         await host.ApplyAsync(new[] { DeclaresFoo.Id, ContributesFoo.Id });
         point().Contributions.Should().HaveCount(1);
         host.State(ContributesFoo.Id).Should().Be(PluginState.Active);
     }
-
-    // ---- 11. Activation failure isolation ----
 
     private sealed class FailingActivator : TestPlugin
     {
@@ -413,8 +390,6 @@ public class BrokerTests
         host.State(FailingActivator.Id).Should().Be(PluginState.Failed);
         host.ExtensionPoint<IFoo>(Points.Foo).Contributions.Should().HaveCount(1);
     }
-
-    // ---- 12. Dynamic contribution to an undeclared point (runtime path) ----
 
     private sealed class DynamicUnknownContributor : TestPlugin
     {
@@ -446,8 +421,6 @@ public class BrokerTests
         host.Diagnostics(DynamicUnknownContributor.Id)
             .Should().Contain(s => s.Verdict == ContributionVerdict.UnknownToHost && s.Point == Points.Undeclared);
     }
-
-    // ---- 13. Deactivation unsubscribes plugin events ----
 
     private sealed class SubscribingPlugin : TestPlugin
     {
@@ -481,11 +454,8 @@ public class BrokerTests
         await host.DeactivateAsync();
 
         await host.SharedEvents.PublishAsync(new EvtMsg());
-        subscriber.Calls.Should().Be(1); // handler must not fire for a deactivated plugin
+        subscriber.Calls.Should().Be(1);
     }
-
-    // ---- Degenerate-public-API guard: PluginHost.ApplyAsync is reachable via reflection notes ----
-    // (Re.Host is not exposed through TestHost BuildByIdentity yet; covered above.)
 
     private static async Task<Re.Host.PluginHost> HostWith(params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] plugins)
     {

@@ -3,8 +3,7 @@ using Re.Abi;
 
 namespace Re.Host;
 
-/// <summary>What a plugin sees during activation, closing over the broker and its own
-/// registered plugin record.</summary>
+/// <summary>The plugin-facing view during activation, closing over the broker and its registered record.</summary>
 internal sealed class ActivationContext : IActivationContext
 {
     private readonly PluginHost _host;
@@ -34,8 +33,7 @@ internal sealed class ActivationContext : IActivationContext
 
     public IJobs Jobs => _host.Jobs;
 
-    // Scoped to this plugin: the vault view refuses a reference any other plugin stored, so
-    // ownership is enforced by the platform rather than promised by the plugin.
+    // Vault view scoped to this plugin: foreign references are refused, so ownership is platform-enforced.
     public ISecretVault Secrets => new ScopedSecretVault(_host.Secrets, _plugin.Id);
 
     public IServiceProvider Services => _host.Services(_plugin.Id);
@@ -48,9 +46,7 @@ internal sealed class ActivationContext : IActivationContext
     public IDisposable Contribute<TContribution>(ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null)
         => _host.Contribute(_plugin.Id, id, contribution, meta);
 
-    // Deny by default, and consult only what the user actually granted. The old `=> true` made every
-    // permission check a formality: a plugin asking politely was told yes, which taught authors that
-    // the question is decoration. A capability system whose default is "yes" has no default at all.
+    // Deny by default: only permissions the user actually granted pass.
     public bool HasPermission(PermissionId permission) => _host.IsGranted(_plugin.Id, permission);
 
     public IReadOnlyList<ContributionStatus> Diagnostics => _host.Diagnostics(_plugin.Id);

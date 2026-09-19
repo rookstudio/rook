@@ -2,22 +2,16 @@ using Re.Abi;
 
 namespace Re.Host;
 
-/// <summary>The per-plugin view of the secret vault: what
-/// <see cref="IActivationContext.Secrets"/> actually returns. A reference is prefixed with its
-/// owner's id, and a reference that is not this plugin's is refused — which is what makes the
-/// ABI's "restricted access to this plugin's own secrets" a property of the platform rather than
-/// a hope about plugin behaviour. The wrapper is the whole mechanism: the underlying vault stays
-/// owner-oblivious storage, so any vault implementation gets scoping for free.</summary>
+/// <summary>The per-plugin view of the secret vault returned by
+/// <see cref="IActivationContext.Secrets"/>: references carry their owner's prefix and foreign
+/// references are refused, so scoping holds for any underlying vault implementation.</summary>
 internal sealed class ScopedSecretVault : ISecretVault
 {
     private readonly ISecretVault _inner;
     private readonly PluginId _owner;
     private readonly string _prefix;
 
-    /// <summary>Creates the view of <paramref name="inner"/> owned by
-    /// <paramref name="owner"/>.</summary>
-    /// <param name="inner">The shared storage.</param>
-    /// <param name="owner">Whose secrets this view may reach.</param>
+    /// <summary>Creates the view of <paramref name="inner"/> owned by <paramref name="owner"/>.</summary>
     public ScopedSecretVault(ISecretVault inner, PluginId owner)
     {
         _inner = inner;

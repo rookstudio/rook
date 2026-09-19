@@ -2,10 +2,8 @@ using Spectre.Console;
 
 namespace Re.Cli.UiKit;
 
-/// <summary>The unified visual language. Named tokens (border color, emphasis, muted) let every
-/// surface and every plugin draw from the same palette, so output is consistent no matter who
-/// authored it. <see cref="Current"/> is process-wide and mutable; primitives consult it for
-/// their defaults (e.g. <see cref="Ui.Frame"/> border color).</summary>
+/// <summary>The unified visual language: named tokens every surface and plugin draw from.
+/// <see cref="Current"/> is process-wide and mutable; primitives consult it for their defaults.</summary>
 public sealed class Theme
 {
     private static readonly Theme DefaultInstance = new()
@@ -17,9 +15,7 @@ public sealed class Theme
 
     private static Theme? _current;
 
-    /// <summary>The active process-wide theme. Mutable; replace to re-skin the whole surface at
-    /// once (e.g. a dark/light switch or a branding override). Defaults to a neutral grey-green
-    /// palette.</summary>
+    /// <summary>The active process-wide theme; replace to re-skin the whole surface at once.</summary>
     public static Theme Current
     {
         get => _current ??= DefaultInstance;

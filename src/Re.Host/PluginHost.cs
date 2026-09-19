@@ -7,9 +7,9 @@ using Re.Contracts.Commands;
 
 namespace Re.Host;
 
-/// <summary>The extension-point broker. Registers plugins, resolves contributions against
-/// per-point policy and trust, activates plugins, and serves diagnostics. Re.Host is internal to
-/// the platform — plugins never reference it.</summary>
+/// <summary>The extension-point broker: registers plugins, resolves contributions against
+/// per-point policy and trust, and activates plugins. Re.Host is internal to the platform —
+/// plugins never reference it.</summary>
 public sealed class PluginHost
 {
     private readonly ComponentStore _store;
@@ -18,19 +18,20 @@ public sealed class PluginHost
     private readonly ISecretVault _secrets;
     private readonly IConflictDemand? _conflictDemand;
     private readonly ILogger _logger;
+    private readonly IPrompt _prompt;
     private readonly List<RegisteredPlugin> _plugins = new();
     private readonly Dictionary<ExtensionPointId, ExtensionPointState> _extensionPoints = new();
     private readonly Dictionary<PluginId, List<ContributionStatus>> _diagnostics = new();
 
-    // Permissions the user granted, per plugin. Absent means denied: nothing is granted by being
-    // installed, by being signed, or by asking.
+    // User-granted permissions per plugin. Absent means denied — nothing is granted
+    // implicitly.
     private readonly Dictionary<PluginId, HashSet<PermissionId>> _granted = new();
     private readonly Dictionary<Type, List<ExportEntry>> _exports = new();
     private readonly HashSet<PluginId> _enabled = new();
     private readonly CommandDispatcher _dispatcher;
 
-    // Consecutive activation failures, per plugin. Failed means one bad attempt and stays
-    // retryable; Quarantined means the broker stopped trying, which only a person undoes.
+    // Consecutive activation failures per plugin. Failed stays retryable; Quarantined stops
+    // retrying and only a person undoes it.
     private readonly Dictionary<PluginId, int> _activationFailures = new();
     private bool _configured;
     private int _order;
@@ -39,27 +40,20 @@ public sealed class PluginHost
     internal IEvents Events => _events;
     internal IJobs Jobs => _jobs;
     internal ISecretVault Secrets => _secrets;
+    internal IPrompt Prompt => _prompt;
 
-    /// <summary>The shared platform event bus. Plugins reach it through their per-plugin view
-    /// (<see cref="IActivationContext.Events"/>) so their subscriptions die on deactivation; the
-    /// raw bus is exposed here for host-side publishing and test observation.</summary>
+    /// <summary>The shared platform event bus, exposed for host-side publishing and test
+    /// observation; plugins use <see cref="IActivationContext.Events"/> so subscriptions die on
+    /// deactivation.</summary>
     public IEvents SharedEvents => _events;
 
-    /// <summary>Creates a broker over externally-provided platform services. Real implementations
-    /// arrive in a later plan; the app root supplies in-memory ones. The store is wrapped in
-    /// the migration-aware <see cref="ComponentStore"/>.</summary>
-    /// <param name="store">Component storage.</param>
-    /// <param name="events">The shared event bus.</param>
-    /// <param name="jobs">The background-job runner.</param>
-    /// <param name="secrets">Secret storage.</param>
-    /// <param name="conflictDemand">How to ask a person which candidate wins an
-    /// <see cref="OnConflict.AskUser"/> slot. Null (the default) degrades AskUser to
-    /// <see cref="OnConflict.Fail"/>: a headless run must never block on a question nobody can
-    /// hear.</param>
-    /// <param name="logger">Optional logger.</param>
+    /// <summary>Creates a broker over externally-provided platform services, wrapping the store
+    /// in the migration-aware <see cref="ComponentStore"/>. A null <c>conflictDemand</c> degrades
+    /// <see cref="OnConflict.AskUser"/> to <see cref="OnConflict.Fail"/> so a headless run never
+    /// blocks on a question. A null <c>prompt</c> installs the rejecting headless fallback.</summary>
     public PluginHost(
         IStore store, IEvents events, IJobs jobs, ISecretVault secrets,
-        IConflictDemand? conflictDemand = null, ILogger? logger = null)
+        IConflictDemand? conflictDemand = null, ILogger? logger = null, IPrompt? prompt = null)
     {
         _store = new ComponentStore(store);
         _events = events;
@@ -67,12 +61,12 @@ public sealed class PluginHost
         _secrets = secrets;
         _conflictDemand = conflictDemand;
         _logger = logger ?? NullLogger.Instance;
+        _prompt = prompt ?? UnavailablePrompt.Instance;
         _dispatcher = new CommandDispatcher(this);
     }
 
-    /// <summary>Registers a plugin under an explicit identity and trust tier. The id is the source
-    /// of store keys, secret scope and permissions — provided by the caller (the manifest in
-    /// production, the app root in development), never derived.</summary>
+    /// <summary>Registers a plugin under an explicit caller-provided identity and trust tier; the
+    /// id is the source of store keys, secret scope and permissions, never derived.</summary>
     public void AddPlugin(PluginId id, IPlugin plugin, TrustLevel trust)
     {
         var version = plugin.GetType().Assembly.GetName().Version?.ToString() ?? "0.0.0";
@@ -89,16 +83,13 @@ public sealed class PluginHost
         _diagnostics[id] = new List<ContributionStatus>();
     }
 
-    /// <summary>Build + activate every registered plugin. Delegates to
-    /// <see cref="ApplyAsync"/> with the full registered set, hence idempotent.</summary>
+    /// <summary>Build + activate every registered plugin; delegates to <see cref="ApplyAsync"/>,
+    /// hence idempotent.</summary>
     public Task BuildAsync(CancellationToken ct = default) => ApplyAsync(
         _plugins.Select(p => p.Id).ToList(), ct);
 
-    /// <summary>Idempotent reconciliation to a desired set of enabled plugin ids: deactivates any
-    /// active plugin not in <paramref name="desired"/>, activates any desired plugin that is not
-    /// yet active, and rebuilds extension-point contributions from the enabled set. Applying the
-    /// same set twice is a no-op. This is the runtime enable/disable seam (90% of hot-reload value
-    /// without ALC unloading).</summary>
+    /// <summary>Idempotent reconciliation to a desired set of enabled plugin ids — the runtime
+    /// enable/disable seam (hot-reload without ALC unloading).</summary>
     public async Task ApplyAsync(IReadOnlyCollection<PluginId> desired, CancellationToken ct = default)
     {
         await EnsureResolvedAsync(ct);
@@ -132,15 +123,8 @@ public sealed class PluginHost
         return new LiveExtensionPoint<TContribution>(state);
     }
 
-    /// <summary>Resolves a live view of an extension point, or reports that nothing declared
-    /// it.</summary>
-    /// <remarks>"No plugin defines this point" is an answer to a question, not a fault. A caller
-    /// asking whether any game was contributed has to be able to hear "nothing here defines games"
-    /// and say so in its own words; through
-    /// <see cref="ExtensionPoint{TContribution}(ExtensionPointId)"/> that answer arrives as an
-    /// exception, and what the user reads is the name of a .NET type. That call stays the one to use
-    /// where the point's absence really is a programming error. A point declared for a different
-    /// contribution type still throws here: that is a mistake under either reading.</remarks>
+    /// <summary>Resolves a live view of an extension point, returning false when nothing declared
+    /// it; a point declared for a different contribution type still throws.</summary>
     public bool TryExtensionPoint<TContribution>(
         ExtensionPointId id, [NotNullWhen(true)] out IExtensionPoint<TContribution>? point)
     {
@@ -158,16 +142,24 @@ public sealed class PluginHost
     public IServiceProvider Services(PluginId id) =>
         _plugins.First(p => p.Id == id).Container!;
 
+    /// <summary>Returns the secret view owned by <paramref name="id"/>. The underlying vault is
+    /// never exposed, and this view refuses every reference belonging to another plugin.</summary>
+    public ISecretVault SecretsFor(PluginId id)
+    {
+        _ = _plugins.First(p => p.Id == id);
+        return new ScopedSecretVault(_secrets, id);
+    }
+
     /// <summary>A plugin's current lifecycle state.</summary>
     public PluginState State(PluginId id) => _plugins.First(p => p.Id == id).State;
 
-    /// <summary>Read-only snapshot of every registered plugin, for CLI/help surfaces.
-    /// Deactivated and failed plugins are included with their current state.</summary>
+    /// <summary>Read-only snapshot of every registered plugin, including deactivated and failed
+    /// ones.</summary>
     public IReadOnlyList<PluginDescriptor> InstalledPlugins =>
         _plugins.Select(p => new PluginDescriptor(p.Id, p.State, p.Trust)).ToList();
 
     /// <summary>Ids of the commands a plugin registered via
-    /// <see cref="IPluginBuilder.AddCommand{TCommand,TIn,TOut}"/> — the CLI help surface.</summary>
+    /// <see cref="IPluginBuilder.AddCommand{TCommand,TIn,TOut}"/>.</summary>
     public IReadOnlyList<CommandId> CommandIds(PluginId id) =>
         _plugins.First(p => p.Id == id).Builder.Commands.Keys.ToList();
 
@@ -186,9 +178,8 @@ public sealed class PluginHost
         return new CommandDescriptor(registration.Declaration, registration.TIn, registration.TOut);
     }
 
-    /// <summary>Dispatches a plugin-registered command whose input is boxed. The surface builds
-    /// the input from the declaration; the command's <c>TIn</c>/<c>TOut</c> are invoked
-    /// reflectively. Returns the untyped result.</summary>
+    /// <summary>Dispatches a plugin-registered command whose input is boxed; the command's
+    /// <c>TIn</c>/<c>TOut</c> are invoked reflectively.</summary>
     public Task<object?> DispatchObjectAsync(
         PluginId source, CommandId id, object input, CancellationToken ct = default)
         => _dispatcher.DispatchObjectAsync(source, id, input, ct);
@@ -199,37 +190,27 @@ public sealed class PluginHost
         PluginId source, CommandId id, string paramName, string prefix, CancellationToken ct = default)
         => _dispatcher.CompleteAsync(source, id, paramName, prefix, ct);
 
-    /// <summary>Completes a command parameter with what a caller has already read off the command
-    /// line, keyed by wire name. The source sees only the keys its parameter declared as
-    /// dependencies, so the caller can hand over the whole line without knowing what any one
-    /// completer wants. Unknown command, missing completer or unresolvable provider yields an
+    /// <summary>Completes a parameter with values already read off the command line, keyed by
+    /// wire name; the source sees only its declared dependencies. Unresolvable requests yield an
     /// empty list.</summary>
-    /// <remarks>The token is not optional here on purpose: with a default it would make the
-    /// four-argument call ambiguous against the overload above, and the error would land on the
-    /// caller rather than here.</remarks>
+    /// <remarks>The token is not optional on purpose: a default would make the four-argument call
+    /// ambiguous with the overload above.</remarks>
     public Task<IReadOnlyList<string>> CompleteAsync(
         PluginId source, CommandId id, string paramName, string prefix,
         IReadOnlyDictionary<string, object?>? typed, CancellationToken ct)
         => _dispatcher.CompleteAsync(source, id, paramName, prefix, typed, ct);
 
-    /// <summary>Dispatches a plugin-registered command. <paramref name="source"/> is the plugin
-    /// whose command registry is consulted; the command activates through that plugin's private
-    /// container and runs with an execution context bound to it. The broker does not swallow
-    /// command errors — a plugin command owns its failures.</summary>
+    /// <summary>Dispatches a plugin-registered command through the source plugin's private
+    /// container; command errors propagate — a plugin command owns its failures.</summary>
     public Task<TOut> DispatchAsync<TIn, TOut>(
         PluginId source, CommandId id, TIn input, CancellationToken ct = default)
         => _dispatcher.DispatchAsync<TIn, TOut>(source, id, input, ct);
 
-    /// <summary>A plugin's private container.</summary>
-
     /// <summary>Verdicts for a plugin's contributions. Basis for <c>rl plugins doctor</c>.</summary>
     public IReadOnlyList<ContributionStatus> Diagnostics(PluginId id) => _diagnostics[id];
 
-    /// <summary>Records that the user granted <paramref name="permission"/> to
-    /// <paramref name="plugin"/>. Only a user decision reaches here: a right is derived from neither
-    /// package name, signature, nor history.</summary>
-    /// <param name="plugin">Who was granted.</param>
-    /// <param name="permission">What was granted.</param>
+    /// <summary>Records a user-granted permission; only a user decision reaches here — a right is
+    /// derived from neither package name, signature, nor history.</summary>
     public void Grant(PluginId plugin, PermissionId permission)
     {
         if (!_granted.TryGetValue(plugin, out var set))
@@ -237,34 +218,24 @@ public sealed class PluginHost
         set.Add(permission);
     }
 
-    /// <summary>Revokes a previously granted permission. A right that cannot be taken back is not a
-    /// right, it is a transfer.</summary>
-    /// <param name="plugin">Whose grant to revoke.</param>
-    /// <param name="permission">Which grant to revoke.</param>
+    /// <summary>Revokes a previously granted permission.</summary>
     public void Revoke(PluginId plugin, PermissionId permission)
     {
         if (_granted.TryGetValue(plugin, out var set))
             set.Remove(permission);
     }
 
-    /// <summary>Whether <paramref name="plugin"/> currently holds <paramref name="permission"/>.
-    /// Denied unless explicitly granted.</summary>
-    /// <param name="plugin">Who is asking.</param>
-    /// <param name="permission">What is being asked for.</param>
-    /// <returns>True only when the user granted it and has not revoked it.</returns>
+    /// <summary>Whether the plugin currently holds the permission; denied unless explicitly
+    /// granted.</summary>
     public bool IsGranted(PluginId plugin, PermissionId permission) =>
         _granted.TryGetValue(plugin, out var set) && set.Contains(permission);
 
-    /// <summary>How many consecutive activation failures quarantine a plugin. Three is enough to
-    /// rule out a transient fault and few enough that a broken plugin cannot hammer the broker on
-    /// every reconciliation.</summary>
+    /// <summary>Consecutive activation failures before quarantine: enough to rule out a
+    /// transient fault, few enough that a broken plugin cannot hammer every reconciliation.</summary>
     public const int QuarantineThreshold = 3;
 
-    /// <summary>Retries a plugin whose activation failed. This is the only automatic path back from
-    /// <see cref="PluginState.Failed"/>: reconciliation deliberately does not retry on its own, so a
-    /// failing plugin cannot turn every ApplyAsync into an activation loop.</summary>
-    /// <param name="id">The plugin to retry.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Retries a plugin whose activation failed — the only automatic path back from
+    /// <see cref="PluginState.Failed"/>; reconciliation never retries on its own.</summary>
     public Task RetryAsync(PluginId id, CancellationToken ct = default)
     {
         var plugin = _plugins.First(p => p.Id == id);
@@ -280,11 +251,9 @@ public sealed class PluginHost
             : Task.CompletedTask;
     }
 
-    /// <summary>Lifts quarantine: the deliberate, person-made decision to let a quarantined plugin
-    /// be enabled again. Returns the plugin to <see cref="PluginState.Disabled"/> and clears the
-    /// failure count; the next ApplyAsync that names it will activate it. A no-op for a plugin that
-    /// is not quarantined, like <see cref="Revoke"/> on a permission never granted.</summary>
-    /// <param name="id">The plugin to release.</param>
+    /// <summary>Lifts quarantine: a person's decision returning the plugin to
+    /// <see cref="PluginState.Disabled"/> with a cleared failure count; no-op when not
+    /// quarantined.</summary>
     public void LiftQuarantine(PluginId id)
     {
         var plugin = _plugins.First(p => p.Id == id);
@@ -355,7 +324,6 @@ public sealed class PluginHost
             plugin.State = PluginState.Resolved;
         }
 
-        // Build per-plugin containers and populate the shared export registry.
         foreach (var plugin in _plugins)
         {
             foreach (var (type, factory) in plugin.Builder.Exports)
@@ -373,12 +341,11 @@ public sealed class PluginHost
             plugin.Container = plugin.Builder.Services.BuildServiceProvider();
         }
 
-        // Register component definitions into the migration-aware store.
         foreach (var plugin in _plugins)
             foreach (var component in plugin.Builder.Components)
                 _store.Register(component);
 
-        // Declare points (first declaration of an id wins the policy).
+        // First declaration of an id wins the policy.
         foreach (var plugin in _plugins)
             foreach (var (id, policy, contributionType) in plugin.Builder.DeclaredExtensionPoints)
                 if (!_extensionPoints.ContainsKey(id))
@@ -390,8 +357,8 @@ public sealed class PluginHost
                         DeclaredBy = plugin.Id,
                     };
 
-        // Collect contributions; an id nobody declared surfaces as UnknownToHost, never an exception.
-        // Pending is retained so reconciliation can rebuild static entries on re-enable.
+        // An id nobody declared surfaces as UnknownToHost, never an exception; Pending is kept
+        // so reconciliation can rebuild static entries on re-enable.
         foreach (var plugin in _plugins)
             foreach (var (id, pending) in plugin.Builder.StaticContributions)
             {
@@ -407,7 +374,6 @@ public sealed class PluginHost
                 }
             }
 
-        // Wire imports and fail Required ones before activation.
         foreach (var plugin in _plugins)
         {
             foreach (var import in plugin.Builder.Imports)
@@ -442,20 +408,17 @@ public sealed class PluginHost
         }
         catch (Exception ex)
         {
-            // Rollback: an activation may subscribe and contribute before it fails, and those live on
-            // shared state the plugin no longer controls — the bus serves its handler and the points
-            // serve its entries long after the attempt died. Deactivation cannot clean this up (it
-            // only reaches enabled plugins), so the failed attempt would stay live and duplicate on
-            // every retry. What a failed attempt registered, the failed attempt loses.
+            // Rollback: a failed attempt's subscriptions and contributions live on shared state
+            // that deactivation cannot reach (it only sees enabled plugins) — withdraw here or
+            // they stay live and duplicate on every retry.
             WithdrawRuntimeState(plugin);
 
             plugin.State = PluginState.Failed;
             _logger.LogError(ex, "Plugin {Id} failed to activate", plugin.Id.Value);
 
-            // The circuit breaker. Failed means one bad attempt and stays retryable — a failure can
-            // be transient, and one bad attempt must not exile a plugin. After enough consecutive
-            // failures the broker stops trying on its own: the state becomes Quarantined, ApplyAsync
-            // no longer reaches it, and only LiftQuarantine (a person's decision) lets it back.
+            // Circuit breaker: Failed stays retryable, but after enough consecutive failures the
+            // state becomes Quarantined — ApplyAsync skips it and only LiftQuarantine (a person's
+            // decision) lets it back.
             var failures = _activationFailures.GetValueOrDefault(plugin.Id) + 1;
             _activationFailures[plugin.Id] = failures;
             if (failures >= QuarantineThreshold)
@@ -487,10 +450,8 @@ public sealed class PluginHost
         await ReconcilePointsAsync(ct);
     }
 
-    /// <summary>Withdraws a plugin's runtime footprint: its lifetime token fires, its event
-    /// subscriptions come off the shared bus, its dynamic contributions leave their points.
-    /// Shared by deactivation and the rollback of a failed activation — afterwards the plugin is
-    /// not live, whatever state it lands in.</summary>
+    /// <summary>Withdraws a plugin's runtime footprint (lifetime token, bus subscriptions, dynamic
+    /// contributions); shared by deactivation and failed-activation rollback.</summary>
     private void WithdrawRuntimeState(RegisteredPlugin plugin)
     {
         plugin.CancelLifetime();
@@ -504,10 +465,9 @@ public sealed class PluginHost
             state.DynamicEntries.RemoveAll(e => e.Source == plugin.Id);
     }
 
-    /// <summary>Rebuilds every extension point's static contributions from the currently enabled
-    /// set, regenerating diagnostic verdicts in the process. Dynamic (runtime) contributions are
-    /// untouched. Async because an <see cref="OnConflict.AskUser"/> point may have to ask a person
-    /// before it knows who wins.</summary>
+    /// <summary>Rebuilds every point's static contributions from the enabled set, regenerating
+    /// verdicts; dynamic entries are untouched. Async because an <see cref="OnConflict.AskUser"/>
+    /// point may have to ask a person.</summary>
     private async Task ReconcilePointsAsync(CancellationToken ct)
     {
         foreach (var state in _extensionPoints.Values)
@@ -561,7 +521,6 @@ public sealed class PluginHost
             }
             else
             {
-                // Cardinality.One with several candidates.
                 if (state.Policy.Conflict == OnConflict.AllHonored)
                 {
                     honored = new List<PendingContribution> { sequence[0] };
@@ -574,10 +533,8 @@ public sealed class PluginHost
                 }
                 else if (state.Policy.Conflict == OnConflict.AskUser && _conflictDemand is not null)
                 {
-                    // The broker authors the question — point and candidates, nothing else — and the
-                    // channel answers. No answer, or an answer naming nobody in the slot, is treated
-                    // as no answer rather than as a default: choosing on a person's behalf is not a
-                    // degradation of asking, it is its opposite.
+                    // No answer — or an answer naming nobody in the slot — yields nothing rather
+                    // than a default: the broker never chooses on a person's behalf.
                     var candidates = sequence
                         .Select(p => new ConflictCandidate(p.Source, p.Meta.Description))
                         .ToList();

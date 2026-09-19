@@ -5,10 +5,9 @@ using Re.Host;
 
 namespace Re.Cli.Commands;
 
-/// <summary>Selects the active game context. Validates the requested id against the
-/// <c>re.games/definitions</c> contributions (a game plugin must have registered a
-/// <see cref="GameDefinition"/>), then persists the selection. A game that registered no
-/// definition is refused with a clear error — there is no plugin-list fallback.</summary>
+/// <summary>Selects the active game context: validates the id against the
+/// <c>re.games/definitions</c> contributions, then persists; a game with no definition is
+/// refused.</summary>
 [Command("re.cli/game.select", Summary = "Select the game context (persistent)")]
 public sealed class GameSelectCommand : ICommand<GameSelectInput, GameSelectOutput>
 {
@@ -35,17 +34,14 @@ public sealed class GameSelectCommand : ICommand<GameSelectInput, GameSelectOutp
         return Task.FromResult(new GameSelectOutput(input.GameId));
     }
 
-    // The point is declared by the game-contract owner; if nothing declared it, no game exists —
-    // which is the refusal above and not a fault, so the question is asked in the form that has "no"
-    // among its answers. Asking the other way put a KeyNotFoundException in front of anyone running
-    // the launcher before a game plugin was installed, which is every first run.
+    // If nothing declared the point, no game exists — the refusal above, not a fault; asking the
+    // other way throws KeyNotFoundException on every first run.
     private bool IsKnownGame(GameId id)
         => _host.TryExtensionPoint<GameDefinition>(GameExtensionPoints.Definitions, out var point)
             && point.Contributions.Any(c => c.Value.Id == id);
 }
 
-/// <summary>Input for <see cref="GameSelectCommand"/>: the game id to persist, a positional
-/// argument.</summary>
+/// <summary>Input for <see cref="GameSelectCommand"/>: the game id to persist.</summary>
 public sealed record GameSelectInput([property: Argument("game-id")] string GameId);
 
 /// <summary>Output of <see cref="GameSelectCommand"/> — the selected game id.</summary>

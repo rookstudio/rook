@@ -1,0 +1,93 @@
+using Re.Abi;
+using Re.Contracts.Commands;
+
+namespace Re.Cli.Commands.Product;
+
+/// <summary>Searches compatible mods.</summary>
+[Command("re.product/mod.search", Summary = "Search compatible mods")]
+public sealed class ModSearchCommand(IModOperations service)
+    : ProductCommand<IModOperations, ModSearchInput>(service, "mod.search");
+
+/// <summary>Input for mod search.</summary>
+public sealed record ModSearchInput(
+    [property: Argument("query")] string Query,
+    [property: Option("--instance")] string? Instance = null);
+
+/// <summary>Adds a mod to an instance's desired state.</summary>
+[Command("re.product/mod.add", Summary = "Add a mod to an instance")]
+public sealed class ModAddCommand(IModOperations service)
+    : ProductCommand<IModOperations, ModAddInput>(service, "mod.add");
+
+/// <summary>Input for adding a mod.</summary>
+public sealed record ModAddInput(
+    [property: Argument("instance")] string Instance,
+    [property: Argument("mod")] string Mod,
+    [property: Option("--mod-version")] string? Version = null);
+
+/// <summary>Lists mods in an instance.</summary>
+[Command("re.product/mod.list", Summary = "List instance mods")]
+public sealed class ModListCommand(IModOperations service)
+    : ProductCommand<IModOperations, ModListInput>(service, "mod.list");
+
+/// <summary>Input for mod listing.</summary>
+public sealed record ModListInput([property: Argument("instance")] string Instance);
+
+/// <summary>Enables a mod in desired state.</summary>
+[Command("re.product/mod.enable", Summary = "Enable an instance mod")]
+public sealed class ModEnableProductCommand(IModOperations service)
+    : ProductCommand<IModOperations, ModEnableProductInput>(service, "mod.enable");
+
+/// <summary>Input for enabling a mod.</summary>
+public sealed record ModEnableProductInput(
+    [property: Argument("instance")] string Instance,
+    [property: Argument("mod")] string Mod);
+
+/// <summary>Disables a mod in desired state.</summary>
+[Command("re.product/mod.disable", Summary = "Disable an instance mod")]
+public sealed class ModDisableCommand(IModOperations service)
+    : ProductCommand<IModOperations, ModDisableInput>(service, "mod.disable");
+
+/// <summary>Input for disabling a mod.</summary>
+public sealed record ModDisableInput(
+    [property: Argument("instance")] string Instance,
+    [property: Argument("mod")] string Mod);
+
+/// <summary>Removes a mod from desired state.</summary>
+[Command("re.product/mod.remove", Summary = "Remove an instance mod")]
+public sealed class ModRemoveCommand(IModOperations service)
+    : ProductCommand<IModOperations, ModRemoveInput>(service, "mod.remove");
+
+/// <summary>Input for removing a mod.</summary>
+public sealed record ModRemoveInput(
+    [property: Argument("instance")] string Instance,
+    [property: Argument("mod")] string Mod);
+
+/// <summary>Updates one mod or all mods in desired state.</summary>
+[Command("re.product/mod.update", Summary = "Update instance mods")]
+public sealed class ModUpdateCommand(IModOperations service)
+    : ProductCommand<IModOperations, ModUpdateInput>(service, "mod.update");
+
+/// <summary>Input for updating mods.</summary>
+public sealed record ModUpdateInput(
+    [property: Argument("instance")] string Instance,
+    [property: Option("--mod")] string? Mod = null);
+
+/// <summary>Adds mod commands to a plugin.</summary>
+public static class ModCommandRegistration
+{
+    /// <summary>Registers the read-only commands backed by currently available operations.</summary>
+    public static void AddAvailableModCommands(this IPluginBuilder builder) =>
+        builder.AddCommand<ModSearchCommand, ModSearchInput, ProductCommandResult>();
+
+    /// <summary>Registers the complete desired-state mod contract.</summary>
+    public static void AddModCommands(this IPluginBuilder builder)
+    {
+        builder.AddAvailableModCommands();
+        builder.AddCommand<ModAddCommand, ModAddInput, ProductCommandResult>();
+        builder.AddCommand<ModListCommand, ModListInput, ProductCommandResult>();
+        builder.AddCommand<ModEnableProductCommand, ModEnableProductInput, ProductCommandResult>();
+        builder.AddCommand<ModDisableCommand, ModDisableInput, ProductCommandResult>();
+        builder.AddCommand<ModRemoveCommand, ModRemoveInput, ProductCommandResult>();
+        builder.AddCommand<ModUpdateCommand, ModUpdateInput, ProductCommandResult>();
+    }
+}

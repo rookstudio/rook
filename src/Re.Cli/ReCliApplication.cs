@@ -5,34 +5,27 @@ using RespectDescriptor = Respect.CommandLine.CommandDescriptor;
 
 namespace Re.Cli;
 
-/// <summary>Builds a Respect.CommandLine application over a live <see cref="PluginHost"/>.</summary>
-/// <remarks>The single place where a plugin surface becomes a command line: every plugin's
-/// declarations are registered as command contributions, every command gets a handler filed under
-/// the same translated id, and every completer a declaration names becomes a completion provider.
-/// The composition root and the test fixture both go through here — two copies of this loop is how
-/// the handler key and the completion provider name drifted apart in the first place, and a fixture
-/// that builds the application differently from the app tests something the app never runs.</remarks>
+/// <summary>Builds a Respect.CommandLine application over a live <see cref="PluginHost"/>: the one
+/// place a plugin surface becomes a command line, used by both the app and the test fixture.</summary>
 public static class ReCliApplication
 {
-    /// <summary>The source the synthesized subcommand groups are attributed to. Not a plugin id:
-    /// the groups belong to the application, and a diagnostic about one should not read as a
-    /// complaint about whichever plugin happened to declare the first command under it.</summary>
+    /// <summary>Source the synthesized groups are attributed to — not a plugin id, so a diagnostic
+    /// about one does not blame a plugin.</summary>
     private const string GroupSourceId = "re.cli.groups";
 
-    /// <summary>Separates path words in a set key. A control character, so it cannot collide with
-    /// anything a command name is allowed to contain.</summary>
+    /// <summary>Separates path words in a set key; a control character, so it cannot collide with a
+    /// command name.</summary>
     private const char PathKeySeparator = '\u001f';
 
-    /// <summary>Creates an application serving every command the host's plugins declare.</summary>
-    /// <param name="host">A built host. Its declarations are read once, here.</param>
-    /// <param name="options">The application options — name, version, writers, terminal — or
-    /// <see langword="null"/> for the framework defaults. Handlers go into the application's own
-    /// registry, so <see cref="ApplicationOptions.Handlers"/> stays free for the caller.</param>
-    /// <returns>An application with commands, handlers and shell completion wired up.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="host"/> is <see langword="null"/>.</exception>
+    /// <summary>Creates an application serving every command the host's plugins declare, with
+    /// handlers and shell completion wired up.</summary>
+    /// <param name="host">A built host; its declarations are read once, here.</param>
+    /// <param name="options">Application options, or null for the framework defaults; handlers go
+    /// into the application's own registry, leaving <see cref="ApplicationOptions.Handlers"/> free
+    /// for the caller.</param>
     /// <exception cref="InvalidOperationException">A declared command id does not translate to a
-    /// Respect command id, or the application name cannot be written into a shell script. Both are
-    /// registration faults, raised here rather than on the run that trips over them.</exception>
+    /// Respect command id, or the name cannot be written into a shell script — registration faults,
+    /// raised here rather than on the run that trips over them.</exception>
     public static CommandLineApplication Create(PluginHost host, ApplicationOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(host);
@@ -64,9 +57,8 @@ public static class ReCliApplication
             AddCompletionProviders(host, plugin.Id, providers);
         }
 
-        // Groups are synthesized once over every plugin's routes, not per plugin: a provider's
-        // contributions are re-attributed to the provider's own SourceId, so two plugins needing
-        // one group would each get their own and one would shadow the other.
+        // Groups are synthesized once over all routes, not per plugin: contributions are
+        // re-attributed to the provider's own SourceId, so per-plugin groups would shadow each other.
         foreach (var group in Groups(routes, occupied))
         {
             app.Registry.Register(group);
@@ -78,11 +70,9 @@ public static class ReCliApplication
     }
 
     /// <summary>Yields a handler-less group for every path a command mounts under that no command
-    /// of its own occupies — <c>plugin</c> for a declared <c>plugin list</c>.</summary>
-    /// <remarks>Without them the catalog drops the children with a "mounted under a command no
-    /// command occupies" diagnostic, which is a line on stderr rather than a startup failure: the
-    /// surface silently loses commands. A bare group answers with <c>MissingSubcommand</c> and exit
-    /// 2, which is what a group should do.</remarks>
+    /// of its own occupies — <c>plugin</c> for a declared <c>plugin list</c>. Without them the
+    /// catalog drops the children with an stderr diagnostic; a bare group answers
+    /// <c>MissingSubcommand</c> and exit 2.</summary>
     private static IEnumerable<CommandContribution> Groups(
         IReadOnlyList<RespectAdapter.CommandRoute> routes, HashSet<string> occupied)
     {
@@ -119,12 +109,8 @@ public static class ReCliApplication
     }
 
     /// <summary>Adds one provider per parameter that declares a completer, under the same key the
-    /// adapter writes into that parameter's completion hint.</summary>
-    /// <remarks>One per parameter rather than one per completer type, because the per-command
-    /// <c>[Completer(Config = …)]</c> makes two parameters naming one type two different providers.
-    /// The type itself is not resolved here: whether it loads, and what it is activated with, is
-    /// the host's answer to give, and a provider that skipped registration because a type failed to
-    /// load would leave the hint naming nothing at all.</remarks>
+    /// adapter writes into that parameter's completion hint; the completer type itself is resolved
+    /// by the host, not here.</summary>
     private static void AddCompletionProviders(
         PluginHost host, PluginId pluginId, List<ICompletionProvider> providers)
     {

@@ -4,16 +4,11 @@ using Re.Sample.Mods;
 
 namespace Re.Cli.Tests;
 
-/// <summary>Enforcement of ADR 0004: contributed code contributes a schema, and surfaces render.
-///
-/// <para>This is a reference-list test, which is the only kind that cannot be argued with. A plugin
-/// that reaches a surface assembly is bound to that surface, and the moment one is, a feature can
-/// exist in a GUI and nowhere else — exactly what invariant 8 forbids. The decision was recorded as an
-/// ADR and kept red until it was true; this is it turning green.</para></summary>
+/// <summary>ADR 0004, enforced by reference list: a plugin that reaches a surface assembly is bound
+/// to that surface, and a feature can then exist in one GUI and nowhere else.</summary>
 public class ContributedCodeIsSurfaceAgnosticTests
 {
-    /// <summary>Assemblies that only a surface may reference. A plugin reaching any of these has
-    /// stopped being portable, whatever its documentation says.</summary>
+    /// <summary>Assemblies only a surface may reference.</summary>
     private static readonly string[] SurfaceAssemblies =
     {
         "Re.Cli.UiKit",
@@ -41,9 +36,7 @@ public class ContributedCodeIsSurfaceAgnosticTests
     [Fact]
     public void Inv08b_ThePluginStillPresentsItsResultRichly()
     {
-        // Dropping the renderer must not mean dropping the quality of the output. The result describes
-        // itself, so the CLI draws the same labelled card it used to draw from plugin code — and a GUI
-        // would draw a form from the identical data.
+        // Dropping the renderer must not drop output quality; the same fields drive any surface.
         var output = new EnableModOutput("sodium", "performance", Enabled: true);
 
         var fields = output.Describe();

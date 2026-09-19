@@ -1,0 +1,208 @@
+using FluentAssertions;
+using Re.Eco.Minecraft.Mods;
+
+namespace Re.Eco.Minecraft.Tests.Mods;
+
+public sealed class ModDesiredStatePlannerTests
+{
+    private const string Minecraft = "1.20.1";
+    private const string Fabric = "fabric";
+
+    [Fact]
+    public async Task AddResolvesRequiredDependenciesIntoADeterministicCompleteGeneration()
+    {
+        var provider = new FakeProvider(
+            Artifact("root", dependencies: [new("modrinth", "library", ModRelation.Required)]),
+            Artifact("library"));
+        var planner = new ModDesiredStatePlanner([provider]);
+
+        var first = await planner.AddAsync(new(), "modrinth", "root", Minecraft, Fabric);
+        var second = await planner.AddAsync(new(), "modrinth", "root", Minecraft, Fabric);
+
+        first.State.Revision.Should().Be(1);
+        first.State.Active.Should().BeNull();
+        first.Lock.Mods.Select(pin => pin.Artifact.ProjectId).Should().Equal("library", "root");
+        first.Recipe.Items.Select(item => item.Target).Should()
+            .Equal(
+                $"mod-generations/{first.Recipe.Generation}/mods/library.jar",
+                $"mod-generations/{first.Recipe.Generation}/mods/root.jar");
+        first.Recipe.Items.Should().OnlyContain(item => item.ExactSize == 12);
+        second.Recipe.Generation.Should().Be(first.Recipe.Generation);
+    }
+
+    [Fact]
+    public async Task UpdatingOnePinPreservesEveryUnrelatedPin()
+    {
+        var oldRoot = Artifact("root", version: "1", fileId: "root-1", rank: 1);
+        var unrelated = Artifact("other", version: "4", fileId: "other-4", rank: 4);
+        var provider = new FakeProvider(
+            Artifact("root", version: "2", fileId: "root-2", rank: 2), unrelated);
+        var planner = new ModDesiredStatePlanner([provider]);
+        var activeRecipe = ModGeneration.Build([new ModPin(oldRoot)]);
+        var active = new ResolvedModLock(7, [new(oldRoot)], activeRecipe);
+        var state = new MinecraftModDesiredState
+        {
+            Revision = 7,
+            Active = active,
+            Requested =
+            [
+                new("modrinth", "root"),
+                new("modrinth", "other", Enabled: false),
+            ],
+        };
+
+        var pending = await planner.UpdateAsync(
+            state, "modrinth", "root", Minecraft, Fabric);
+
+        pending.State.Revision.Should().Be(8);
+        pending.State.Active.Should().Be(active);
+        pending.Lock.Mods.Single(pin => pin.Artifact.ProjectId == "root")
+            .Artifact.FileId.Should().Be("root-2");
+        pending.State.Requested.Single(root => root.ProjectId == "other")
+            .Enabled.Should().BeFalse();
+        pending.Recipe.Items.Should().ContainSingle().Which.ProjectId.Should().Be("root");
+    }
+
+    [Fact]
+    public async Task DisableAndRemoveRefuseToBreakRequiredDependencies()
+    {
+        var root = Artifact("root", dependencies: [new("modrinth", "library", ModRelation.Required)]);
+        var library = Artifact("library");
+        var planner = new ModDesiredStatePlanner([new FakeProvider(root, library)]);
+        var state = (await planner.AddAsync(new(), "modrinth", "root", Minecraft, Fabric)).State;
+
+        var disable = async () => await planner.DisableAsync(
+            state, "modrinth", "library", Minecraft, Fabric);
+        var remove = async () => await planner.RemoveAsync(
+            state, "modrinth", "library", Minecraft, Fabric);
+
+        await disable.Should().ThrowAsync<ModResolutionException>();
+        await remove.Should().ThrowAsync<ModResolutionException>();
+    }
+
+    [Fact]
+    public async Task ConflictingEnabledModsAreRefused()
+    {
+        var first = Artifact("first", dependencies: [new("modrinth", "second", ModRelation.Conflicts)]);
+        var second = Artifact("second");
+        var planner = new ModDesiredStatePlanner([new FakeProvider(first, second)]);
+        var state = (await planner.AddAsync(new(), "modrinth", "first", Minecraft, Fabric)).State;
+
+        var add = async () => await planner.AddAsync(
+            state, "modrinth", "second", Minecraft, Fabric);
+
+        await add.Should().ThrowAsync<ModResolutionException>().WithMessage("*conflicts*");
+    }
+
+    [Fact]
+    public async Task RequiredDependencyCyclesAreRefusedByPath()
+    {
+        var first = Artifact("first", dependencies: [new("modrinth", "second", ModRelation.Required)]);
+        var second = Artifact("second", dependencies: [new("modrinth", "first", ModRelation.Required)]);
+        var planner = new ModDesiredStatePlanner([new FakeProvider(first, second)]);
+
+        var add = async () => await planner.AddAsync(
+            new(), "modrinth", "first", Minecraft, Fabric);
+
+        await add.Should().ThrowAsync<ModResolutionException>()
+            .WithMessage("*dependency cycle*first*second*first*");
+    }
+
+    [Theory]
+    [InlineData(0, true, true)]
+    [InlineData(12, false, true)]
+    [InlineData(12, true, false)]
+    public async Task IncompletePublisherAuthorityIsRefusedBeforeARevisionIsBuilt(
+        long size,
+        bool hash,
+        bool officialUrl)
+    {
+        var artifact = Artifact(
+            "root",
+            exactSize: size,
+            hashes: hash ? null : new Dictionary<string, string>(),
+            downloadUrl: officialUrl ? null : new Uri("http://downloads.invalid/root.jar"));
+        var planner = new ModDesiredStatePlanner([new FakeProvider(artifact)]);
+
+        var add = async () => await planner.AddAsync(
+            new(), "modrinth", "root", Minecraft, Fabric);
+
+        await add.Should().ThrowAsync<ModResolutionException>();
+    }
+
+    [Fact]
+    public async Task CaseInsensitiveFileCollisionsAreRefused()
+    {
+        var first = Artifact("first", fileName: "Same.jar");
+        var second = Artifact("second", fileName: "same.jar");
+        var planner = new ModDesiredStatePlanner([new FakeProvider(first, second)]);
+        var state = (await planner.AddAsync(new(), "modrinth", "first", Minecraft, Fabric)).State;
+
+        var add = async () => await planner.AddAsync(
+            state, "modrinth", "second", Minecraft, Fabric);
+
+        await add.Should().ThrowAsync<ModResolutionException>().WithMessage("*collision*");
+    }
+
+    [Fact]
+    public async Task SearchUsesOnlyTheProviderNeutralMetadataSeam()
+    {
+        var provider = new FakeProvider(Artifact("root"));
+        var planner = new ModDesiredStatePlanner([provider]);
+
+        var results = await planner.SearchAsync(
+            "modrinth", "performance", Minecraft, Fabric);
+
+        results.Should().ContainSingle().Which.ProjectId.Should().Be("search-result");
+        provider.Searches.Should().ContainSingle().Which.Should()
+            .Be(("performance", Minecraft, Fabric));
+    }
+
+    private static ModArtifact Artifact(
+        string projectId,
+        string version = "1",
+        string? fileId = null,
+        string? fileName = null,
+        long exactSize = 12,
+        IReadOnlyDictionary<string, string>? hashes = null,
+        Uri? downloadUrl = null,
+        IReadOnlyList<ModDependency>? dependencies = null,
+        long rank = 1) => new(
+            "modrinth",
+            projectId,
+            fileId ?? projectId + "-file",
+            version,
+            downloadUrl ?? new Uri($"https://cdn.modrinth.com/{projectId}.jar"),
+            new Uri($"https://modrinth.com/mod/{projectId}/version/{version}"),
+            hashes ?? new Dictionary<string, string> { ["sha512"] = new('a', 128) },
+            exactSize,
+            fileName ?? projectId + ".jar",
+            new([Minecraft], [Fabric]),
+            dependencies ?? [],
+            rank);
+
+    private sealed class FakeProvider(params ModArtifact[] artifacts) : IModMetadataProvider
+    {
+        private readonly IReadOnlyList<ModArtifact> _artifacts = artifacts;
+
+        public string Provider => "modrinth";
+        public List<(string Query, string Minecraft, string Loader)> Searches { get; } = [];
+
+        public Task<IReadOnlyList<ModSearchHit>> SearchAsync(
+            string query,
+            string minecraftVersion,
+            string loader,
+            CancellationToken ct = default)
+        {
+            Searches.Add((query, minecraftVersion, loader));
+            return Task.FromResult<IReadOnlyList<ModSearchHit>>(
+                [new("modrinth", "search-result", "Search result")]);
+        }
+
+        public Task<IReadOnlyList<ModArtifact>> GetVersionsAsync(
+            string projectId,
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ModArtifact>>(
+                _artifacts.Where(artifact => artifact.ProjectId == projectId).ToList());
+    }
+}

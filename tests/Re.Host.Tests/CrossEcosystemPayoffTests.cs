@@ -1,38 +1,29 @@
 using FluentAssertions;
 using Re.Abi;
+using Re.Kernel.Contracts;
 using Re.Sample.Backup;
 using Re.Sample.Foreign;
 using Re.Vocab.Core;
 
 namespace Re.Host.Tests;
 
-/// <summary>The payoff test: a plugin that names no game serves ecosystems that share nothing.
-///
-/// <para>This is the claim the whole platform is built to make good on, so it is tested directly
-/// rather than argued for. The backup plugin selects subjects by VERB, and two deliberately dissimilar
-/// ecosystems answer it — one owning its own bytes, one whose payload belongs to a store behind DRM.
-/// Neither knows about the plugin; the plugin knows about neither.</para>
-///
-/// <para>The second ecosystem is the important one. It cannot promise byte rollback and cannot include
-/// its payload in a snapshot, and the test asserts that the platform carries that limitation THROUGH
-/// to the report instead of flattening it into a success. A platform that reported both the same way
-/// would be lying about one of them.</para></summary>
+/// <summary>The payoff test: a plugin that names no game serves ecosystems that share nothing,
+/// and a limitation (a DRM payload the ecosystem cannot roll back or snapshot) is carried through
+/// to the report instead of flattened into a success.</summary>
 public class CrossEcosystemPayoffTests
 {
     private const string OwnKind = "eco:sample.own/profile";
 
     private static readonly SubjectKindDeclaration[] Kinds =
     {
-        // An ecosystem that owns everything it manages: byte-exact, fully restorable.
         new(OwnKind,
             new[] { Aspects.Launchable, Aspects.Reconcilable, Aspects.Snapshotable }, "Own profile"),
 
-        // The inconvenient one: payload owned by a store, behind DRM, not reconcilable at all.
+        // The inconvenient one: payload owned by a store, behind DRM.
         new(ForeignTitlePlugin.Kind,
             new[] { Aspects.Launchable, Aspects.Snapshotable, Aspects.Presentable }, "Foreign title"),
 
-        // And one that claims nothing relevant. It must be skipped in silence: not claiming a verb is
-        // degradation, never an error.
+        // Claims nothing relevant: not claiming a verb is degradation, never an error - skipped in silence.
         new("eco:sample.bare/thing", Array.Empty<AspectId>(), "Bare thing"),
     };
 
@@ -48,12 +39,10 @@ public class CrossEcosystemPayoffTests
         var bareReports = await new BackupService(new Container(new OwnSnapshots()))
             .PlanAsync(Kinds, new[] { (bareSubject, "eco:sample.bare/thing") }, CancellationToken.None);
 
-        // The ecosystem that owns its bytes gets the full promise.
         ownReport.Restorable.Should().BeTrue();
         ownReport.Excluded.Should().BeEmpty();
         ownReport.Caveat.Should().BeNull();
 
-        // The inconvenient one gets an honest partial answer, and the limitation survives the trip.
         foreignReport.Covered.Should().NotBeEmpty("its own overlay is still worth capturing");
         foreignReport.Excluded.Should().ContainSingle()
             .Which.Reason.Should().Contain("never captured",
@@ -62,7 +51,6 @@ public class CrossEcosystemPayoffTests
             "the overlay it does own is byte-exact — the caveat is about what is excluded, " +
             "not about what is captured");
 
-        // And an ecosystem that claimed nothing is simply absent.
         bareReports.Should().BeEmpty("a subject whose kind claims no verb is skipped, not failed");
     }
 
@@ -71,15 +59,18 @@ public class CrossEcosystemPayoffTests
     {
         var subject = new EntityRef(ForeignTitlePlugin.Kind, "store-app-42");
 
-        var launch = await new ForeignAdapter().Launch.DescribeAsync(subject, CancellationToken.None);
+        var launch = await new ForeignAdapter().Launch.DescribeAsync(
+            subject,
+            new LaunchRequest(null),
+            CancellationToken.None);
 
         launch.Ownership.Should().Be(ProcessOwnership.Handoff,
             "the store owns the process; claiming otherwise would fake precision we do not have");
         launch.Caveat.Should().NotBeNullOrWhiteSpace(
             "the loss of telemetry precision is stated, not hidden");
 
-        // The token is a placeholder, never a value: this is what keeps a secret out of every dry-run,
-        // plan, log and exported manifest.
+        // The token is a placeholder, never a value - this is what keeps secrets out of
+        // dry-runs, plans, logs and exported manifests.
         launch.Arguments.Should().Contain("{session-token}");
         launch.Arguments.Should().NotContain(a => a.Contains("secret://", StringComparison.Ordinal),
             "an argument list must not carry a resolved secret");
@@ -89,8 +80,8 @@ public class CrossEcosystemPayoffTests
     [Fact]
     public async Task SettingsOfAnUnknownGameRenderFromItsSchema()
     {
-        // A surface has never seen this ecosystem and still has everything it needs to draw a form —
-        // which is the same data a CLI turns into flags (ADR 0004).
+        // A surface that has never seen this ecosystem can still draw a form; a CLI turns the
+        // same data into flags (ADR 0004).
         var fields = await new ForeignAdapter().Settings.DescribeAsync(
             new EntityRef(ForeignTitlePlugin.Kind, "store-app-42"), CancellationToken.None);
 
@@ -137,8 +128,8 @@ public class CrossEcosystemPayoffTests
                 Array.Empty<(string, string)>()));
     }
 
-    /// <summary>Reaches the sample ecosystem's verb implementations, which are internal to it — the
-    /// plugin exports them, and here the test resolves them the way the host would.</summary>
+    /// <summary>Resolves the sample ecosystem's internal verb implementations the way the host
+    /// would, via the plugin's exports.</summary>
     private sealed class ForeignAdapter
     {
         private readonly Dictionary<Type, object> _exports = new();
@@ -167,20 +158,17 @@ public class CrossEcosystemPayoffTests
         public void DefineExtensionPoint<TContribution>(
             ExtensionPointId id, ExtensionPointPolicy policy)
         {
-            // not needed by this test
         }
 
         public void Contribute<TContribution>(
             ExtensionPointId id, TContribution contribution, ContributionMeta? meta = null)
         {
-            // not needed by this test
         }
 
         public void Contribute<TContribution>(
             ExtensionPointId id, Func<IServiceProvider, TContribution> factory,
             ContributionMeta? meta = null)
         {
-            // not needed by this test
         }
 
         public IImport<TService> Import<TService>(ImportPolicy policy = ImportPolicy.Optional)
@@ -188,13 +176,11 @@ public class CrossEcosystemPayoffTests
 
         public void AddCommand<TCommand, TIn, TOut>() where TCommand : ICommand<TIn, TOut>
         {
-            // not needed by this test
         }
 
         public void AddService<TService, TImplementation>()
             where TImplementation : class, TService
         {
-            // not needed by this test
         }
 
         public IComponentBuilder<TComponent> Component<TComponent>() where TComponent : class =>

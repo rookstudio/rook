@@ -5,6 +5,7 @@ using Re.Cli;
 using Re.Cli.Commands;
 using Re.Contracts.Commands;
 using Re.Host;
+using Re.Kernel;
 using Re.Kernel.Contracts;
 using Re.Sample.Managed;
 using Re.Testing;
@@ -12,10 +13,7 @@ using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
 
-/// <summary>The bridge from a surface to the convergence engine, tested as the architecture states
-/// it: propose → approve → apply, with consent as the only gate between show and change. These were
-/// driven by hand when the bridge was built; a property this load-bearing does not stay proven by
-/// an afternoon at a keyboard.</summary>
+/// <summary>The surface-to-kernel bridge: propose, approve, apply — consent is the only gate between show and change.</summary>
 public class KernelBridgeTests
 {
     private const string Subject = "bridge-profile";
@@ -33,9 +31,8 @@ public class KernelBridgeTests
         output.Stages[1].Refusals.Should().BeEmpty("the sample stays inside its granted area");
         output.Stages.Sum(s => s.Bytes).Should().BeGreaterThan(0);
 
-        // The whole point of a dry-run: it is the same pipeline, stopped before approval. Opening a
-        // session materializes empty directories (bookkeeping); the invariant is that not one byte
-        // was placed and not one row was recorded.
+        // A session materializes empty directories (bookkeeping); the invariant is zero bytes
+        // placed and zero journal rows.
         Directory.EnumerateFiles(workspace.World, "*", SearchOption.AllDirectories)
             .Should().BeEmpty("show must not place a single byte in the world");
         Directory.EnumerateFiles(workspace.Stage, "*", SearchOption.AllDirectories)
@@ -112,11 +109,93 @@ public class KernelBridgeTests
             "every journal row names the target it declared it would write — the audit answer");
     }
 
+    [Fact]
+    public void APromiseTheSdkSpellsIsAnAddressTheKernelReads()
+    {
+        var promise = Promise.Of(Encoding.UTF8.GetBytes("bytes an ecosystem holds"));
+
+        BlobId.TryParse(promise, out var id).Should().BeTrue(
+            "the SDK spells a promise and the kernel parses it, from two repositories that never " +
+            "reference each other's spelling - nothing but this keeps them one convention");
+        id.Algorithm.Should().Be("sha256");
+        Promise.Published("SHA1", "ABCDEF").Should().Be("sha1:abcdef",
+            "a publisher's capitalisation is not a second content address");
+    }
+
+    [Fact]
+    public async Task DeclaredStorageRootIsUsedInsteadOfTheSubjectSpelling()
+    {
+        var workspace = new KernelWorkspace(
+            Path.Combine(Path.GetTempPath(), $"re-declared-root-{Guid.NewGuid():N}"));
+        var host = SurfaceFixture.NewHost(
+            (PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted),
+            (DeclaredRootEcosystem.Id, new DeclaredRootEcosystem(), TrustLevel.Signed));
+        await host.BuildAsync();
+
+        var shown = await new PlanShowCommand(host, workspace).HandleAsync(
+            new PlanShowInput("named"), new NoContext(), CancellationToken.None);
+        var applied = await new PlanApplyCommand(host, workspace).HandleAsync(
+            new PlanApplyInput("named"), new NoContext(), CancellationToken.None);
+
+        shown.Stages.SelectMany(stage => stage.Refusals).Should().NotContain("capability.ungranted");
+        applied.Outcome.Should().Be("Complete");
+        File.Exists(Path.Combine(workspace.World, "storage", "named", "content.bin"))
+            .Should().BeTrue();
+        Directory.Exists(Path.Combine(workspace.World, "named")).Should().BeFalse();
+    }
+
     // ---- Several ecosystems, one subject id: the planner is chosen, never guessed ----
 
-    /// <summary>A second reconcilable ecosystem, so the bridge faces the case the vocabulary allows.
-    /// Its planner writes one file with different content, so routing to the wrong ecosystem is
-    /// observable in the world rather than in a log line.</summary>
+    private sealed class DeclaredRootEcosystem : IPlugin
+    {
+        public static readonly PluginId Id = new("test.declared-root");
+        private const string Kind = "eco:test.declared-root/profile";
+
+        public void Configure(IPluginBuilder builder)
+        {
+            builder.Contribute(
+                VocabularyPoints.SubjectKinds,
+                new SubjectKindDeclaration(Kind, [Aspects.Reconcilable], "Declared root"));
+            builder.Export<IReconcilable>(_ => new DeclaredRootPlan());
+            builder.Export<IStorageBoundaryProvider>(_ => new DeclaredRootBoundaries());
+        }
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class DeclaredRootPlan : IReconcilable
+    {
+        public Task<IReadOnlyList<PlannedStep>> PlanAsync(EntityRef subject, CancellationToken ct)
+        {
+            var target = $"storage/{subject.Id}/content.bin";
+            var bytes = Encoding.UTF8.GetBytes("declared root");
+            return Task.FromResult<IReadOnlyList<PlannedStep>>([
+                new PlannedStep(
+                    new StepEnvelope(
+                        new StepId(target),
+                        [new Effect("fs", target, Write: true)],
+                        Reversibility.Compensable,
+                        Interruptible: true,
+                        new Payload("test.declared-root/write@1", bytes)),
+                    new Dictionary<string, string> { [target] = Promise.Of(bytes) }),
+            ]);
+        }
+    }
+
+    private sealed class DeclaredRootBoundaries : IStorageBoundaryProvider
+    {
+        public Task<StorageBoundaryDeclaration> DescribeAsync(
+            EntityRef subject,
+            CancellationToken ct) =>
+            Task.FromResult(new StorageBoundaryDeclaration(
+                [new WritableRootDeclaration("fs", $"storage/{subject.Id}", Custody.Owned)],
+                []));
+    }
+
+    /// <summary>A rival ecosystem writing different content, so wrong routing is observable in the world.</summary>
     private sealed class RivalEcosystem : IPlugin
     {
         public static readonly PluginId Id = new("test.rival-eco");
@@ -128,11 +207,22 @@ public class KernelBridgeTests
                 VocabularyPoints.SubjectKinds,
                 new SubjectKindDeclaration(Kind, new[] { Aspects.Reconcilable }, DisplayName: "Rival"));
             builder.Export<IReconcilable>(_ => new RivalPlan());
+            builder.Export<IStorageBoundaryProvider>(_ => new SubjectStorageBoundaries());
         }
 
         public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
 
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class SubjectStorageBoundaries : IStorageBoundaryProvider
+    {
+        public Task<StorageBoundaryDeclaration> DescribeAsync(
+            EntityRef subject,
+            CancellationToken ct) =>
+            Task.FromResult(new StorageBoundaryDeclaration(
+                [new WritableRootDeclaration("fs", subject.Id, Custody.Owned)],
+                []));
     }
 
     private sealed class RivalPlan : IReconcilable
@@ -141,7 +231,7 @@ public class KernelBridgeTests
         {
             var target = $"{subject.Id}/rival.bin";
             var bytes = Encoding.UTF8.GetBytes("rival payload");
-            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))[..16];
+            var digest = Promise.Of(bytes);
 
             return Task.FromResult<IReadOnlyList<PlannedStep>>(new[]
             {
@@ -196,8 +286,7 @@ public class KernelBridgeTests
             .Which.Should().EndWith("rival.bin");
     }
 
-    /// <summary>A live host carrying the vocabulary points and the managed sample, over a throwaway
-    /// workspace. The real composition root, minus the user's real data.</summary>
+    /// <summary>The real composition root over a throwaway workspace — no real user data.</summary>
     private static async Task<(PluginHost Host, KernelWorkspace Workspace)> HostAsync(bool rival = false)
     {
         var workspace = new KernelWorkspace(
@@ -217,8 +306,7 @@ public class KernelBridgeTests
         return (host, workspace);
     }
 
-    /// <summary>An execution context that answers nothing. The kernel commands ignore theirs, so a
-    /// null object is the honest double: it would throw the moment one of them started asking.</summary>
+    /// <summary>A context that answers nothing; it throws the moment a command starts asking.</summary>
     private sealed class NoContext : IExecutionContext
     {
         public PluginId Caller => new("re.cli.tests");

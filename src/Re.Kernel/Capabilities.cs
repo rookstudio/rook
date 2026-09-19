@@ -2,41 +2,30 @@ using Re.Kernel.Contracts;
 
 namespace Re.Kernel;
 
-/// <summary>A handle the kernel itself issued. Only these authorize anything: a fabricated
-/// <see cref="ICapability"/> is not one, so forging the interface gains nothing. This is the
-/// unforgeability property stated directly rather than hoped for.</summary>
+/// <summary>Marks a handle the kernel itself issued; a fabricated <see cref="ICapability"/> is not one.</summary>
 internal interface IAuthorizingCapability
 {
     /// <summary>Whether this handle authorizes the access.</summary>
     bool Authorizes(string kind, string target, bool write);
+
+    /// <summary>Whether this handle declared this exact bounded effect.</summary>
+    bool AuthorizesExact(Effect effect);
 }
 
-/// <summary>An area declared un-writable: user data, a foreign payload, a DRM-protected install.
-///
-/// <para>A seal is not a narrow right and does not duplicate attenuation. The difference is
-/// operational: a narrow handle enumerates what is ALLOWED, and that list grows with every new thing
-/// a step wants to do — a forgotten entry becomes a refusal at run time. A seal enumerates what is
-/// FORBIDDEN, and that list does not grow: saves stay saves. A seal therefore protects against
-/// operations that did not exist when it was placed, which a narrow handle cannot do.</para>
-///
-/// <para>It is also not obtainable. Rights attenuate downward, so a wide right can always be narrowed;
-/// a seal is removed only by the person who owns the data, never by anything holding a handle.</para></summary>
+/// <summary>An area declared un-writable: a forbidden list that never grows, so it covers operations that did not exist when it was placed; removable only by the data's owner, never by a handle.</summary>
 /// <param name="Kind">The effect family this seal applies within.</param>
 /// <param name="Prefix">Opaque target prefix that is sealed. Compared by prefix, never parsed.</param>
 /// <param name="Reason">Stable code saying why, surfaced verbatim when a plan is refused.</param>
 public readonly record struct Seal(string Kind, string Prefix, string Reason);
 
-/// <summary>Decides what a step may reach. The enforcement point is the existence of a handle, not a
-/// check inside a call: a plan whose write set meets a seal is refused before the first byte, and a
-/// handle covers exactly the declared effects so a wider reach fails at the moment of the call.</summary>
+/// <summary>Decides what a step may reach: a plan meeting a seal is refused before the first byte, and a handle covers exactly the declared effects.</summary>
 public sealed class CapabilityBroker : ICapabilityBroker
 {
     private readonly IReadOnlyList<Seal> _seals;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _granted;
 
     /// <summary>Creates a broker over the areas the user granted and the areas nothing may write.</summary>
-    /// <param name="granted">Per effect kind, the opaque target prefixes the user allowed. A step
-    /// reaching outside every granted prefix is refused: there is no ambient permission.</param>
+    /// <param name="granted">Per effect kind, the allowed target prefixes; outside every granted prefix is refused (no ambient permission).</param>
     /// <param name="seals">Areas nothing may write, whatever it holds.</param>
     public CapabilityBroker(
         IReadOnlyDictionary<string, IReadOnlyList<string>> granted,
@@ -47,15 +36,12 @@ public sealed class CapabilityBroker : ICapabilityBroker
     }
 
     /// <summary>Why a step may not act. Null when it may.</summary>
-    /// <param name="step">The step to validate.</param>
-    /// <returns>The refusal, or null.</returns>
     public Diagnostic? Validate(StepEnvelope step)
     {
         foreach (var effect in step.Effects)
         {
-            // Checked before any grant or seal, because a relative target is not a place: the realm's
-            // path resolution would collapse it somewhere other than where this prefix reasoning is
-            // about to approve, and the checked path would not be the written path.
+            // Checked first: a relative target would collapse somewhere other than what this prefix
+            // reasoning approves, so the validated path must be the written path.
             if (IsRelative(effect.Target))
                 return new Diagnostic(
                     "capability.relative-target", null, null,
@@ -97,9 +83,7 @@ public sealed class CapabilityBroker : ICapabilityBroker
         _granted.TryGetValue(effect.Kind, out var prefixes)
         && prefixes.Any(prefix => Covers(prefix, effect.Target));
 
-    /// <summary>Whether a target carries a whole segment equal to '.' or '..' — a component the
-    /// realm's path resolution would collapse, on either separator, before the write lands. Dots
-    /// inside a filename ('config.json') are not this and stay legal.</summary>
+    /// <summary>Whether a target has a whole segment equal to '.' or '..' on either separator; dots inside a filename are not this.</summary>
     internal static bool IsRelative(string target)
     {
         foreach (var segment in target.Split('/', '\\'))
@@ -108,21 +92,14 @@ public sealed class CapabilityBroker : ICapabilityBroker
         return false;
     }
 
-    /// <summary>Prefix containment on opaque targets: the kernel's only spatial reasoning. It compares
-    /// strings and requires a separator boundary, so 'area/one' never covers 'area/oneother'.
-    ///
-    /// <para>A target with relative components is covered by nothing — not by a grant, a seal, or a
-    /// handle's declared effects. Without this the raw string 'area/x/../elsewhere' is prefix-wise
-    /// inside 'area' while the path it resolves to is not, and every check above would validate a
-    /// different location than the one the realm writes.</para></summary>
+    /// <summary>Prefix containment requiring a separator boundary ('area/one' never covers 'area/oneother'); a target with relative components is covered by nothing.</summary>
     internal static bool Covers(string prefix, string target) =>
         !IsRelative(target)
         && (target == prefix
             || (target.StartsWith(prefix, StringComparison.Ordinal)
                 && (prefix.EndsWith('/') || target[prefix.Length] == '/')));
 
-    /// <summary>A handle over exactly the effects a step declared, minus anything sealed. Attenuation
-    /// narrows and never widens; disposal revokes, and a revoked handle authorizes nothing.</summary>
+    /// <summary>A handle over exactly the declared effects, minus anything sealed; attenuation only narrows, disposal revokes.</summary>
     private sealed class Handle(IReadOnlyList<Effect> effects, IReadOnlyList<Seal> seals)
         : ICapability, IAuthorizingCapability
     {
@@ -138,6 +115,7 @@ public sealed class CapabilityBroker : ICapabilityBroker
             foreach (var effect in subset)
                 if (!Effects.Any(held => held.Kind == effect.Kind
                                          && held.Write == effect.Write
+                                         && held.ExactBytes == effect.ExactBytes
                                          && Covers(held.Target, effect.Target)))
                     throw new InvalidOperationException(
                         $"attenuation may only narrow; {effect.Kind} '{effect.Target}' is not held");
@@ -145,12 +123,7 @@ public sealed class CapabilityBroker : ICapabilityBroker
             return new Handle(subset, seals);
         }
 
-        /// <summary>Whether this handle authorizes <paramref name="kind"/> on
-        /// <paramref name="target"/>. The question a realm asks before it touches anything.</summary>
-        /// <param name="kind">Effect family.</param>
-        /// <param name="target">Opaque target.</param>
-        /// <param name="write">Whether the access mutates.</param>
-        /// <returns>True when authorized.</returns>
+        /// <summary>Whether this handle authorizes <paramref name="kind"/> on <paramref name="target"/>.</summary>
         public bool Authorizes(string kind, string target, bool write)
         {
             if (IsRevoked)
@@ -162,16 +135,20 @@ public sealed class CapabilityBroker : ICapabilityBroker
                                     && Covers(e.Target, target));
         }
 
+        public bool AuthorizesExact(Effect effect) =>
+            !IsRevoked
+            && (!effect.Write
+                || !seals.Any(s => s.Kind == effect.Kind && Covers(s.Prefix, effect.Target)))
+            && Effects.Contains(effect);
+
         public void Dispose() => IsRevoked = true;
     }
 }
 
-/// <summary>Thrown when a step asks for what it was never granted, or reaches into a seal. Carries the
-/// diagnostic verbatim so the refusal is attributable rather than a bare failure.</summary>
+/// <summary>Thrown when a step is refused a capability; carries the diagnostic verbatim so the refusal is attributable.</summary>
 public sealed class CapabilityRefusedException : Exception
 {
     /// <summary>Creates the exception around its diagnostic.</summary>
-    /// <param name="diagnostic">Why the capability was refused.</param>
     public CapabilityRefusedException(Diagnostic diagnostic)
         : base($"{diagnostic.Code}: {diagnostic.JournalRef}") => Diagnostic = diagnostic;
 
@@ -182,22 +159,27 @@ public sealed class CapabilityRefusedException : Exception
 /// <summary>Asks a handle before acting. A realm calls this first, every time.</summary>
 public static class CapabilityGuard
 {
-    /// <summary>Throws unless <paramref name="capability"/> authorizes the access.
-    ///
-    /// <para>Only a handle the kernel issued can authorize anything. Anything else — including a
-    /// plugin's own <see cref="ICapability"/> implementation declaring every effect in the world — is
-    /// refused here. That is what makes the handle unforgeable: not secrecy, but the fact that
-    /// authorization is answered by the kernel's own type and nothing can impersonate it into
-    /// granting access.</para></summary>
-    /// <param name="capability">The handle presented.</param>
-    /// <param name="kind">Effect family.</param>
-    /// <param name="target">Opaque target.</param>
-    /// <param name="write">Whether the access mutates.</param>
+    /// <summary>Throws unless <paramref name="capability"/> authorizes the access; only a kernel-issued handle can, which is what makes handles unforgeable.</summary>
     public static void Demand(ICapability? capability, string kind, string target, bool write)
     {
         if (capability is IAuthorizingCapability issued && issued.Authorizes(kind, target, write))
             return;
 
+        Refuse(capability, kind, target, write);
+    }
+
+    /// <summary>Throws unless the handle carries this exact declared effect, including its byte
+    /// bound.</summary>
+    public static void DemandExact(ICapability? capability, Effect effect)
+    {
+        if (capability is IAuthorizingCapability issued && issued.AuthorizesExact(effect))
+            return;
+
+        Refuse(capability, effect.Kind, effect.Target, effect.Write);
+    }
+
+    private static void Refuse(ICapability? capability, string kind, string target, bool write)
+    {
         var why = capability switch
         {
             null => "no handle was presented",

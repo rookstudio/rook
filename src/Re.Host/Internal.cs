@@ -34,9 +34,8 @@ internal sealed class RegisteredPlugin
 
     public void CancelLifetime() => _lifecycleCts.Cancel();
 
-    /// <summary>Starts a fresh lifetime for a new activation attempt. A plugin re-enabled after a
-    /// deactivation must not inherit a token that already fired, and a retried failure must not
-    /// inherit the token its own failed attempt burned: the token describes THIS attempt.</summary>
+    /// <summary>Starts a fresh lifetime for a new activation attempt: a re-enabled or retried
+    /// plugin must not inherit a token that already fired.</summary>
     public void RenewLifetime()
     {
         _lifecycleCts.Cancel();

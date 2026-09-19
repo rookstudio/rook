@@ -22,8 +22,7 @@ public class UiTests
 [Fact]
     public void Row_PlacesFramesSideBySide()
     {
-        // Realistic card: the skin frame next to an account frame whose content (a long UUID)
-        // widens it enough that the panel headers are not truncated.
+        // The long UUID widens the second frame so panel headers are not truncated.
         var row = Ui.Row(
             Ui.Frame(new Text("skin"), title: "Skin"),
             Ui.Frame(
@@ -82,9 +81,8 @@ public class UiTests
         Skin.Head("/does/not/exist.png").Should().BeNull();
     }
 
-    /// <summary>A record struct over one string is what every id in this project is, and the table
-    /// is where they are read. The synthesized <c>ToString</c> names the type and the property as
-    /// well, which turns a column of ids into a column of debugger output.</summary>
+    /// <summary>Every id here is a record struct over one string; the synthesized <c>ToString</c>
+    /// would turn a column of ids into debugger output.</summary>
     [Fact]
     public void Fallback_RendersASingleValueWrapper_AsItsValue()
     {
@@ -94,8 +92,7 @@ public class UiTests
         written.Should().Contain("sodium").And.NotContain("ModRef {");
     }
 
-    /// <summary>Two members and no <c>ToString</c> of its own: nothing here is entitled to pick which
-    /// of them the cell means, so the record is left to speak for itself.</summary>
+    /// <summary>Two members and no own <c>ToString</c>: the renderer must not pick which one the cell means.</summary>
     [Fact]
     public void Fallback_LeavesAMultiMemberRecord_AsItWroteItself()
     {
@@ -105,8 +102,7 @@ public class UiTests
         written.Should().Contain("Pair {");
     }
 
-    /// <summary>One cell, so the table has one column and the cell's own rendering is all that is
-    /// under test.</summary>
+    /// <summary>One cell, so only the cell's own rendering is under test.</summary>
     private sealed record FallbackRow(object Cell);
 
     private readonly record struct Pair(string Left, string Right);

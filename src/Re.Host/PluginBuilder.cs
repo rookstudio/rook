@@ -5,8 +5,7 @@ using Re.Abi;
 
 namespace Re.Host;
 
-/// <summary>Accumulates a plugin's declarations during <see cref="IPlugin.Configure"/>. Internal:
-/// the broker consumes it; plugins only ever see <see cref="IPluginBuilder"/>.</summary>
+/// <summary>Accumulates a plugin's declarations during <see cref="IPlugin.Configure"/>; broker-internal, plugins only ever see <see cref="IPluginBuilder"/>.</summary>
 internal sealed class PluginBuilder : IPluginBuilder
 {
     private readonly PluginId _id;
@@ -81,8 +80,7 @@ internal sealed class PluginBuilder : IPluginBuilder
     }
 }
 
-/// <summary>Migration chain accumulated by <see cref="ComponentBuilderImpl{TComponent}"/>, read
-/// back by the broker as an <see cref="IComponentRegistration"/>.</summary>
+/// <summary>Migration chain accumulated by component building, read back by the broker as an <see cref="IComponentRegistration"/>.</summary>
 internal sealed class ComponentBuilderImpl<TComponent> : IComponentBuilder<TComponent>, IComponentRegistration
     where TComponent : class
 {

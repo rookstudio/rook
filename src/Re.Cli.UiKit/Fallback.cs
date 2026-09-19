@@ -4,10 +4,9 @@ using Spectre.Console;
 
 namespace Re.Cli.UiKit;
 
-/// <summary>The default result renderer when no plugin renderer is registered: a reflective
-/// property table (name → value; enums and id-structs as strings). The record itself, or the
-/// items of its single collection property, renders one row per item; two collection properties
-/// fall back to the whole record so a single row carries both columns.</summary>
+/// <summary>The default renderer when no plugin renderer is registered: a reflective property
+/// table; the record itself, or the items of its single collection property, renders one row per
+/// item.</summary>
 public static class Fallback
 {
     /// <summary>Renders a command output as a property table, or directly when it is a scalar or
@@ -24,10 +23,8 @@ public static class Fallback
         return Task.CompletedTask;
     }
 
-    /// <summary>Renders labelled values a result described for itself. Takes plain tuples rather than
-    /// a vocabulary type on purpose: the UiKit draws, and it should not need to know which vocabulary
-    /// version described the fields.</summary>
-    /// <param name="fields">Label and value pairs, in display order. A null value shows as a dash.</param>
+    /// <summary>Renders labelled values a result described for itself; takes plain tuples so the
+    /// UiKit does not know the vocabulary version. A null value shows as a dash.</summary>
     public static void RenderFields(IReadOnlyList<(string Label, string? Value)> fields)
     {
         if (fields.Count == 0)
@@ -36,11 +33,16 @@ public static class Fallback
             return;
         }
 
-        Ui.Write(Ui.Pairs(fields.Select(f => (f.Label, f.Value)).ToArray()));
+        // A described value is text, not markup. Brackets turn up in versions, in paths and above
+        // all in error messages, and feeding them to a markup parser lets a plugin colour someone
+        // else's terminal - or, more usually, kills the very command that was reporting a failure.
+        // RenderRows escapes at this same boundary, and for the same reason.
+        Ui.Write(Ui.Pairs(fields
+            .Select(f => (f.Label, f.Value is null ? null : Markup.Escape(f.Value)))
+            .ToArray()));
     }
 
-    /// <summary>The record itself, or the items of its single collection property (a list output
-    /// renders one row per list item).</summary>
+    /// <summary>The record itself, or the items of its single collection property.</summary>
     private static IReadOnlyList<object> ResolveItems(object output)
     {
         var collectionValue = FindSingleCollection(output);
@@ -95,13 +97,9 @@ public static class Fallback
         AnsiConsole.Write(table);
     }
 
-    /// <summary>A cell's text: a single-value wrapper renders as the value it wraps.</summary>
-    /// <remarks>The ids in this project are record structs over one string, and a record's
-    /// synthesized <c>ToString</c> spells out the type and the property name as well —
-    /// <c>PluginId { Value = re.cli }</c> is a debugger's answer, not a table cell's. Only that
-    /// exact shape is unwrapped, so a type that wrote its own <c>ToString</c> is left to say what it
-    /// meant to say, and a record with more than one member is left whole rather than have one of
-    /// its members chosen for it.</remarks>
+    /// <summary>A cell's text: a record struct over one string unwraps to that string — only that
+    /// exact synthesized-<c>ToString</c> shape, so a custom <c>ToString</c> or a multi-member record
+    /// is left whole.</summary>
     private static string Display(object value)
     {
         var text = value.ToString() ?? string.Empty;

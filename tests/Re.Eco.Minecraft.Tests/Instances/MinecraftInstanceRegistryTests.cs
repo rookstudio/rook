@@ -1,0 +1,151 @@
+using System.Runtime.CompilerServices;
+using FluentAssertions;
+using Re.Abi;
+using Re.Eco.Minecraft.Instances;
+using ReLib.Meta.Abstractions;
+
+namespace Re.Eco.Minecraft.Tests.Instances;
+
+public sealed class MinecraftInstanceRegistryTests
+{
+    [Fact]
+    public async Task Create_persists_complete_versioned_descriptor()
+    {
+        var store = new MemoryStore();
+        var registry = new MinecraftInstanceRegistry(store);
+
+        var created = await registry.CreateAsync(new CreateMinecraftInstance(
+            "fabric-main",
+            "Main Fabric",
+            "1.20.1",
+            MinecraftLoader.Fabric("0.15.11"),
+            SelectedAccountId: "account-one",
+            DesiredModRevision: 3));
+
+        created.StorageRoot.Should().Be("eco:minecraft/instance/fabric-main");
+        created.LayoutVersion.Should().Be(MinecraftInstance.CurrentLayoutVersion);
+        created.Loader.Should().Be(new MinecraftLoader(WellKnownUids.Fabric, "0.15.11"));
+        created.Install.Should().Be(new MinecraftInstallState());
+        created.SelectedAccountId.Should().Be("account-one");
+        created.DesiredModRevision.Should().Be(3);
+        (await new MinecraftInstanceRegistry(store).GetAsync("fabric-main")).Should().Be(created);
+    }
+
+    [Fact]
+    public async Task Rename_changes_only_display_name_and_keeps_storage_root()
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        var original = await registry.CreateAsync(new CreateMinecraftInstance(
+            "main", "Before", "1.20.1"));
+
+        var renamed = await registry.RenameAsync("main", "After");
+
+        renamed.Should().Be(original with { DisplayName = "After" });
+        renamed.StorageRoot.Should().Be(original.StorageRoot);
+    }
+
+    [Fact]
+    public async Task Duplicate_id_is_refused()
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        await registry.CreateAsync(new CreateMinecraftInstance("main", "One", "1.20.1"));
+
+        var act = () => registry.CreateAsync(
+            new CreateMinecraftInstance("main", "Two", "1.21"));
+
+        await act.Should().ThrowAsync<MinecraftInstanceAlreadyExistsException>();
+    }
+
+    [Theory]
+    [InlineData("../escape")]
+    [InlineData("a/b")]
+    [InlineData("UPPER")]
+    [InlineData(".hidden")]
+    [InlineData("")]
+    public async Task Unsafe_instance_ids_are_refused(string id)
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        var act = () => registry.CreateAsync(new CreateMinecraftInstance(id, "Name", "1.20.1"));
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task Unsupported_loader_is_refused_exactly()
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        var act = () => registry.CreateAsync(new CreateMinecraftInstance(
+            "forge", "Forge", "1.20.1", new MinecraftLoader("net.minecraftforge", "47.2.0")));
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*only Fabric*");
+    }
+
+    [Fact]
+    public async Task Selection_survives_registry_recreation_and_delete_clears_it()
+    {
+        var store = new MemoryStore();
+        var registry = new MinecraftInstanceRegistry(store);
+        await registry.CreateAsync(new CreateMinecraftInstance("one", "One", "1.20.1"));
+        await registry.CreateAsync(new CreateMinecraftInstance("two", "Two", "1.21"));
+        await registry.SelectAsync("two");
+
+        var restarted = new MinecraftInstanceRegistry(store);
+        (await restarted.SelectedAsync())!.Id.Should().Be("two");
+        (await restarted.ListAsync()).Select(instance => instance.Id).Should().Equal("one", "two");
+
+        (await restarted.DeleteAsync("two")).Should().BeTrue();
+        (await restarted.SelectedAsync()).Should().BeNull();
+        (await restarted.DeleteAsync("two")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Legacy_adoption_is_idempotent_and_keeps_the_old_root()
+    {
+        var store = new MemoryStore();
+        var registry = new MinecraftInstanceRegistry(store);
+
+        var first = await registry.AdoptLegacyAsync("1.20.1");
+        var second = await registry.AdoptLegacyAsync("1.20.1");
+
+        second.Should().Be(first);
+        first.StorageRoot.Should().Be("1.20.1");
+        first.AdoptedLegacyLayout.Should().BeTrue();
+        store.SetCount.Should().Be(1);
+    }
+}
+
+internal sealed class MemoryStore : IStore
+{
+    private readonly Dictionary<EntityRef, object> _values = [];
+    public int SetCount { get; private set; }
+
+    public Task<T?> GetAsync<T>(EntityRef entity, CancellationToken ct = default) where T : class
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(_values.TryGetValue(entity, out var value) ? value as T : null);
+    }
+
+    public Task SetAsync<T>(EntityRef entity, T value, CancellationToken ct = default) where T : class
+    {
+        ct.ThrowIfCancellationRequested();
+        _values[entity] = value;
+        SetCount++;
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> DeleteAsync<T>(EntityRef entity, CancellationToken ct = default) where T : class
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(_values.Remove(entity));
+    }
+
+    public async IAsyncEnumerable<(EntityRef Entity, T Value)> QueryAsync<T>(
+        [EnumeratorCancellation] CancellationToken ct = default) where T : class
+    {
+        foreach (var (entity, value) in _values.ToArray())
+        {
+            ct.ThrowIfCancellationRequested();
+            if (value is T typed)
+                yield return (entity, typed);
+            await Task.CompletedTask;
+        }
+    }
+}

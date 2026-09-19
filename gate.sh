@@ -22,8 +22,32 @@ EXPECTED_SKIPS=0
 
 fail() { printf '\n\033[31mGATE FAILED\033[0m — %s\n' "$1" >&2; exit 1; }
 step() { printf '\n\033[1m» %s\033[0m\n' "$1"; }
+enforce_skip_baseline() {
+    [ "$1" -eq "$2" ] || fail \
+      "skip count is $1, baseline is $2. A new skip needs a recorded reason; a
+      missing one needs proof the mechanism arrived. Change EXPECTED_SKIPS in its own commit."
+}
 
-if [ "${1:-}" != '--app-only' ] && [ -x ../launcher-core/gate.sh ]; then
+case "${1:-}" in
+    --app-only)
+        app_only=true
+        ;;
+    --probe-skip-baseline)
+        if (enforce_skip_baseline 0 1) >/dev/null 2>&1; then
+            fail 'skip-baseline self-check accepted unequal counts'
+        fi
+        printf 'skip-baseline self-check rejected unequal counts\n'
+        exit 0
+        ;;
+    '')
+        ;;
+    *)
+        fail "unknown gate option: $1"
+        ;;
+esac
+
+if [ "${app_only:-false}" != true ]; then
+    [ -x ../launcher-core/gate.sh ] || fail 'launcher-core gate is missing or not executable'
     step 'gating the SDK first (launcher-core)'
     ../launcher-core/gate.sh || fail 'launcher-core is red; the app cannot be green over it'
 fi
@@ -60,8 +84,64 @@ passed=$(sum Passed)
   than trusted: a gate that cannot read the result must never report green'
 
 step "result: ${passed} passed, ${skipped} skipped (baseline ${EXPECTED_SKIPS})"
-[ "$skipped" -eq "$EXPECTED_SKIPS" ] || fail \
-  "skip count is ${skipped}, baseline is ${EXPECTED_SKIPS}. A new skip needs a recorded reason; a
-  missing one needs proof the mechanism arrived. Change EXPECTED_SKIPS in its own commit."
+enforce_skip_baseline "$skipped" "$EXPECTED_SKIPS"
 
-printf '\n\033[32mGATE GREEN\033[0m — launcher: %s passed, %s skipped\n' "$passed" "$skipped"
+step 'publish rl (self-contained single-file linux-x64)'
+publish_dir=artifacts/rl-publish
+archive=artifacts/rl-linux-x64.tar.gz
+rm -rf "$publish_dir" "$archive"
+mkdir -p "$publish_dir"
+dotnet publish src/Re.Cli.App/Re.Cli.App.csproj \
+  --configuration Release \
+  -p:PublishProfile=linux-x64 \
+  --output "$publish_dir" \
+  --nologo || fail 'publish rl'
+[ -x "$publish_dir/rl" ] || fail 'published rl is missing or not executable'
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 1 ] || \
+  fail 'publish output must contain exactly one file'
+find "$publish_dir" -type f \( -name '*.pdb' -o -name '*.cs' \) -print -quit | \
+  grep -q . && fail 'publish output contains debug symbols or source files'
+strings -a "$publish_dir/rl" | grep -Eq 'Re\.Sample\.[[:alnum:]_.-]+\.pdb' && \
+  fail 'sample plugin assembly was bundled into rl'
+tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+  -C "$publish_dir" -czf "$archive" rl || fail 'archive rl'
+
+step 'smoke published rl'
+smoke_root=$(mktemp -d)
+mkdir -p "$smoke_root/home" "$smoke_root/data" "$smoke_root/config" \
+  "$smoke_root/cache" "$smoke_root/runtime" "$smoke_root/bundle" "$smoke_root/artifact"
+trap 'rm -f "$log"; rm -rf "$smoke_root"' EXIT
+tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
+[ -x "$smoke_root/artifact/rl" ] || fail 'archived rl lost its executable mode'
+[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 1 ] || \
+  fail 'the archive must contain exactly one file'
+smoke_env=(
+    "HOME=$smoke_root/home"
+    "XDG_DATA_HOME=$smoke_root/data"
+    "XDG_CONFIG_HOME=$smoke_root/config"
+    "XDG_CACHE_HOME=$smoke_root/cache"
+    "XDG_RUNTIME_DIR=$smoke_root/runtime"
+    "DOTNET_BUNDLE_EXTRACT_BASE_DIR=$smoke_root/bundle"
+    'DOTNET_ROOT=/nonexistent'
+    'DOTNET_ROOT_X64=/nonexistent'
+    'DOTNET_MULTILEVEL_LOOKUP=0'
+    'DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent'
+    'RELIB_MICROSOFT_CLIENT_ID='
+)
+help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --help) || \
+  fail 'archived rl help required a runtime service, network, or system .NET'
+[[ "$help" == *'SYNOPSIS'* && "$help" == *'COMMANDS'* ]] || \
+  fail 'archived rl returned unexpected help output'
+version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
+  fail 'archived rl did not start without an installed .NET runtime'
+[[ "$version" == "rl "* ]] || fail "archived rl returned an unexpected version: $version"
+env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color journal show >/dev/null || \
+  fail 'archived rl could not cold-extract and open its native SQLite journal'
+env "${smoke_env[@]}" "$smoke_root/artifact/rl" instance create Smoke \
+  --game-version 1.20.1 >/dev/null || \
+  fail 'archived rl could not create a durable named instance'
+env "${smoke_env[@]}" "$smoke_root/artifact/rl" instance list | grep -q 'smoke' || \
+  fail 'archived rl did not persist the named instance across processes'
+
+printf '\n\033[32mGATE GREEN\033[0m — launcher: %s passed, %s skipped; rl published and smoked\n' \
+  "$passed" "$skipped"

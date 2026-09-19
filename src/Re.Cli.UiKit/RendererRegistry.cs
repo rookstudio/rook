@@ -2,19 +2,16 @@ using Spectre.Console;
 
 namespace Re.Cli.UiKit;
 
-/// <summary>The shared renderer registry. A plugin registers an <c>IRenderable</c>-producing
-/// renderer for its <c>TOut</c> type here; a surface (the CLI, or any future one) consults it at
-/// render time and falls back to the property table when nothing is registered. Because this
-/// registry lives in the clean packable UiKit (no Re.Host), plugins can reference it directly —
-/// the reachability gap that dead-ended the old host-side registry is gone. <see cref="Default"/>
-/// is the process-wide instance the CLI resolves against; plugins and the composition root must
-/// both use it (or both use the same injected instance).</summary>
+/// <summary>The shared renderer registry: a plugin registers an <c>IRenderable</c>-producing
+/// renderer for its <c>TOut</c> here; a surface consults it at render time and falls back to the
+/// property table. Lives in the packable UiKit so plugins can reference it directly;
+/// <see cref="Default"/> is the process-wide instance — plugins and the composition root must both
+/// use it (or the same injected instance).</summary>
 public sealed class RendererRegistry
 {
     private static readonly Lazy<RendererRegistry> DefaultInstance = new(() => new RendererRegistry());
 
-    /// <summary>The process-wide shared registry used by the CLI. Register here from a plugin and
-    /// the CLI picks your renderer up for the matching <c>TOut</c>.</summary>
+    /// <summary>The process-wide registry the CLI resolves against.</summary>
     public static RendererRegistry Default => DefaultInstance.Value;
 
     private readonly Dictionary<Type, Func<object?, CancellationToken, Task>> _renderers = new();

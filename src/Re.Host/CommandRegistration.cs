@@ -3,9 +3,7 @@ using Re.Contracts.Commands;
 
 namespace Re.Host;
 
-/// <summary>What the registry holds for one command: the derived declaration plus the live types
-/// needed to dispatch it. <see cref="CompleterConfig"/> is the <c>[Completer]</c> per-command
-/// config — not serializable, so deliberately kept off the declaration.</summary>
+/// <summary>Per-command registry entry: the declaration plus the live types needed to dispatch it; <see cref="CompleterConfig"/> stays off the declaration because it is not serializable.</summary>
 internal sealed record CommandRegistration(
     CommandDeclaration Declaration,
     Type CommandType,
@@ -13,6 +11,5 @@ internal sealed record CommandRegistration(
     Type TOut,
     object? CompleterConfig);
 
-/// <summary>Public view of a registered command for the surface layer: the declaration and the
-/// strong <c>TIn</c>/<c>TOut</c> types the surface needs to build input and pick a renderer.</summary>
+/// <summary>Public view of a registered command: the declaration plus <c>TIn</c>/<c>TOut</c> for building input and picking a renderer.</summary>
 public sealed record CommandDescriptor(CommandDeclaration Declaration, Type TIn, Type TOut);

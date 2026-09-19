@@ -1,65 +1,136 @@
 # Known gaps
 
-What this repository does **not** do, written down on purpose. A gap that is recorded is a decision; a
-gap that is only discovered later was a lie by omission. Each entry says what is missing, why it is
-acceptable today, and what closing it costs.
+This is the honest inventory behind the pre-GUI terminal product. A declaration or domain model is
+not a shipping feature until production composition registers a backed operation.
+
+## Product experience
+
+- **Managed Java installation is registered but not proven end to end.** Production registers
+  `java list`, `java select`, `java install`, and `java doctor` over a reconciliation workflow, and
+  unit tests cover the runtime manifest, the managed registry, and the planner. No acceptance
+  journey installs a runtime on a machine that has none, so clean-machine provisioning is a covered
+  code path rather than a proven product story.
+- **Version catalog refresh is not registered.** Production registers read-only `version list` and
+  `version show`. A `version refresh` declaration exists, but the shipping plugin deliberately uses
+  only the available read-only registration surface.
+- **Mods ship for Modrinth on Fabric only.** Production registers `mod search`, `mod add`,
+  `mod list`, `mod enable`, `mod disable`, `mod remove`, and `mod update`, resolving pinned versions
+  from Modrinth version metadata and fetching them as governed steps. CurseForge is not a provider,
+  loader compatibility is decided for Fabric alone, and a version with no published digest is
+  refused rather than installed on trust.
+- **Modpack overrides cannot be staged.** An mrpack's `overrides/` and `client-overrides/` entries
+  are inspected and validated, and then refused: their bytes exist only inside the archive a person
+  points at, and no platform step admits a local file into an instance. An import or an export of a
+  pack that carries them fails with `pack.overrides.unsupported` instead of silently narrowing to
+  the declared downloads. The user-owned-storage and replacement consents an import accepts are
+  recorded for a staging path that does not exist yet. Downloads-only packs import, apply, and
+  export fully.
+- **mrpack is the only pack format.** CurseForge and Prism imports and exports are not implemented,
+  and no other pack format is inspected.
+- **The product doctor probes two things.** Production registers `doctor` over an effect-journal
+  probe for unclosed intents and a storage-capacity probe, and `instance repair` over the ordinary
+  desired plan. Database and schema quarantine, the metadata cache, descriptor and seal state, Java
+  major and mode, managed artifacts and mod generations, vault availability, and the same-volume
+  assumption are not probed, so a healthy report is not a complete product diagnosis.
+- **Long operations do not expose the product progress experience.** Progress models, reporting, an
+  operation runner, and durable local jobs exist, but production install and launch workflows do not
+  construct the full reporting path. Commands return final results without a durable, resumable
+  product progress view.
+- **No desktop GUI is promised.** The current product is a terminal application. The phrase
+  “pre-GUI” names trajectory, not a committed second surface or schedule.
+- **Microsoft authentication is deployment-configured.** Login and explicit refresh require
+  `RELIB_MICROSOFT_CLIENT_ID`, network access, and Linux Secret Service. If the client id is absent,
+  the command reports that Microsoft authentication is not configured. An unavailable or locked
+  credential store is a named failure; there is deliberately no plaintext fallback.
+- **Account refresh is explicit.** Microsoft access can be refreshed with `account refresh`, but
+  expiry does not trigger a transparent background refresh during launch. An expired credential is
+  refused and the user is told to sign in again.
+
+## Minecraft ecosystem
+
+- **Only Vanilla and Fabric instance loaders are accepted.** Fabric requires an explicit loader
+  version. Forge, Quilt, and arbitrary loader metadata are not supported by the production instance
+  creation path.
+- **Some published metadata remains intentionally unsupported.** An artifact without a published
+  digest is refused rather than installed on trust. Legacy `AssetLayout.Virtual` and
+  `MapToResources` layouts are also refused instead of being materialized under their historical
+  names. The hermetic fixture coverage must not be advertised as every Minecraft version working.
+- **Native projection re-reads classifier jars during verification.** The derived native tree is
+  immutable, journalled, and traversal-safe, but its promise stores extraction recipes rather than a
+  precomputed tree digest. Satisfaction checks therefore reopen verified inputs.
+- **Two small mappings remain duplicated from ReLib.** Maven relative paths and native classifier
+  selection are derived locally because those ReLib internals are not public. Tests lock the current
+  equivalence; a public upstream surface would remove the duplication.
 
 ## Platform mechanism
 
-- **Only one verb is served in earnest.** `Re.Vocab.Core` declares six aspects (Launchable,
-  Snapshotable, Presentable, Enumerable, Contains, Reconcilable) and the samples claim them, but the
-  kernel commands serve `Reconcilable` alone. `Launchable` is claimed by `Re.Sample.Managed` and
-  `Re.Sample.Foreign` and answered by nobody: there is no `rl launch`, no supervisor, no process
-  effect family. A declared verb nothing serves is a promise, so this is the next slice, not a
-  footnote.
-- **The effect surface is filesystem-only.** Every `Effect` in the code carries kind `"fs"`; the
-  single `"net"` in the tree is `EnforcementTests.cs:314`, where it exists to be refused. `"proc"`
-  arrives with `launch`.
-- **No out-of-process executor exists.** The wire round-trip locked in
-  `Re.Kernel.Contracts.ApprovalTests` is justified by a step reaching a sandbox in another process.
-  The only `Process.Start` in the kernel is the reflink probe. The lock is anticipatory; see
-  `launcher-core/docs/adr/0002`.
-- **No plugin is loaded as a third party.** The samples are `ProjectReference`s compiled into the
-  app: no manifest, no signature check, no `AssemblyLoadContext`, no unload. So "an ecosystem cannot
-  obtain `Trusted`" is enforced at the composition root (`PlatformTrust`) rather than at a trust
-  boundary, and `PluginHost.AddPlugin` still takes the caller's word for a tier.
-- **Vocabulary points are declared by a surface.** `PlatformVocabularyPlugin` declares the platform's
-  points from inside `Re.Cli`, because a contracts package carries zero implementation and the CLI is
-  the only assembled host today. With a second surface it moves to a surface-independent composition
-  package rather than being duplicated — a scheduled move, recorded here so it is not a forgotten one.
-- **Enforcement is measured on Linux only.** bwrap containment, the refusal of a step reaching outside
-  its area, and reflink materialization are measured here; nothing is verified on Windows because
-  there is no machine. Invariant 1 is therefore closed on Linux and open on Windows, and that belongs
-  in this list rather than in a footnote to a green suite.
-- **There is no CI.** Neither repository has a git remote, so `gate.sh` is run by hand. The script is
-  written so that CI, when a remote exists, runs exactly it and adds nothing of its own.
+- **No step admits a local file into a realm.** Every materialized target is either fetched from a
+  declared host under a publisher digest or projected from bytes already verified inside the realm,
+  so content the person already holds on disk - an mrpack's overrides, a hand-downloaded jar - has
+  no governed path into an instance. This is the reason packaged overrides are refused rather than
+  staged, and a step kind that admits local bytes under its own consent would be the platform change
+  that closes it.
+
+- **Plan-time metadata access precedes kernel effect handles.** Minecraft must read publisher
+  metadata before a reconciliation plan exists. The supplied transport checks declared hosts, but
+  these reads and their cache are outside a plan capability and the effect journal.
+- **Redirect destinations are authorized but not journalled.** Each hop is checked against granted
+  source consent before it is requested. The durable outcome records the declared address, not every
+  reached address.
+- **User-data seals are still selected by the surface.** The generic reconciliation commands protect
+  a conventional user-data area rather than consuming ecosystem-contributed seal declarations.
+- **Barrier steps execute sequentially.** A first installation can contain hundreds of independent
+  downloads, but the reconciler does not yet use bounded parallelism.
+- **The content store is not collected.** Superseded and interrupted-operation blobs can remain as
+  honestly addressed cache entries. There is no reachability pass or `store collect` command.
+- **Equivalent bytes promised under different digest algorithms are stored separately.** Store keys
+  preserve the publisher's digest currency but there is no cross-algorithm secondary index.
+- **No sandboxed out-of-process step executor exists.** Child game processes cross the supervised
+  `IProcessStarter` boundary; reconciliation steps and plugin code still execute in the host process.
+  Launch supervision must not be presented as plugin isolation.
+- **No third-party plugin is dynamically loaded.** Production and sample plugins are compiled
+  references. There is no manifest verification, signature check, isolated assembly load context,
+  unload, or repository installation path.
+- **Several vocabulary verbs lack generic commands.** Reconciliation and launch have generic legacy
+  surfaces; snapshot, presentation, enumeration, and containment declarations do not.
+- **The store must share a volume with the world for efficient materialization.** The default
+  workspace construction does so, but cross-volume worlds would silently fall back to copies.
+- **Enforcement is measured on Linux.** Filesystem containment, process behavior, Secret Service,
+  and release packaging are not verified as a Windows or macOS product contract.
 
 ## Command surface
 
-Carried over from the Respect.CommandLine slice; each is a deliberate omission with a known price.
+- **Product and legacy surfaces coexist.** Account and named-instance commands are the product path.
+  `game`, generic `plan`, generic `launch`, `journal`, and `kernel` remain lower-level diagnostic or
+  compatibility commands. Their subject ids must not be used to describe named-instance storage.
+- **A global `--game` cannot appear anywhere in argv.** A command-specific `--game` option must be
+  placed where its descriptor declares it.
+- **Enum values are absent from declarations.** Allowed enum members appear in neither generated help
+  nor completion; invalid values are rejected during binding.
+- **A synthesized group can survive after its only child is rejected.** It then produces a no-handler
+  execution failure rather than a parse error.
+- **Late plugin loading would miss synthesized parents.** The catalog is built from the current static
+  plugin set. Dynamic loading requires host-wide catalog rebuilding or synthesis.
+- **A handler-only machine-mode failure may be silent on standard error.** It is present in the JSON
+  `diagnostics` envelope, but redirecting JSON output can hide it from a person.
 
-- **A global `--game` anywhere in argv.** `rl --game mc mods list` is written `rl mods list --game mc`.
-  To restore the free position: an entry in `ParserOptions.GlobalOptions` plus a rule that no
-  `OptionDescriptor` is emitted for a parameter whose name matches a global option.
-- **The closed set of an enum's values.** `ParamDeclaration` does not carry an enum's members, so
-  allowed values appear in neither help nor completion and a wrong one is caught when binding. The
-  full fix is a new member on the **frozen** ABI with the approval tests re-approved; reflecting the
-  enum off `TIn` inside the bridge would work only for in-process plugins and would quietly disagree
-  with "a declaration is data".
-- **A childless synthesized group.** If a group's only child is dropped by an id conflict, the group
-  survives in help and a bare call answers `NoHandler`/exit 1 instead of exit 2. Closing it means
-  synthesizing after contributions are accepted, i.e. inside `CatalogBuilder`.
-- **Dynamic loading against early group synthesis.** Synthesis must see every plugin's declarations at
-  once, so it happens when the catalog is first built. A plugin installed later brings children whose
-  parent group does not exist (`UnknownParentPath`, children dropped with a warning). Static
-  composition hides this; when loading becomes dynamic, the per-plugin providers must become one
-  provider per host.
-- **A machine-mode failure says nothing on standard error.** A diagnostic the handler never wrote
-  itself reaches the `--json` envelope and stops there, so `cmd --json >/dev/null` shows a person
-  nothing. Prose mode does write it. Framework behaviour, asserted as it is rather than argued with.
+## Durability and packaging
 
-## Packaging
+The product store and kernel journal are separate durable SQLite databases. The product database is
+XDG-aware and uses WAL plus full synchronous writes. The crash harness proves intent/effect ordering,
+recovery, and typed closure under process death; it is not a power-loss durability rig and must not be
+cited as one. Online credentials live in Linux Secret Service behind opaque references, not in the
+product database.
 
-`Re.Cli` is packable and Respect arrives through three `ProjectReference`s into a sibling repository.
-**Before publishing**, each must become a `PackageReference` with a matching entry in
-`Directory.Packages.props`: a project reference across repositories does not survive packing.
+The self-contained single-file Linux x86-64 `rl` executable has a gated publish path and a smoke test
+that cold-opens SQLite and verifies named-instance persistence across processes. Packable libraries
+remain separate: cross-repository Respect.CommandLine project references must become package
+references before publishing `Re.Cli` as a library.
+
+## CI reproducibility
+
+`.github/workflows/ci.yml` invokes the full gate and pins Respect.CommandLine at
+`0a45aeacd62b82af1cec381510bc1ce85d1f3e7e`. It cannot reproduce the tested source graph while
+launcher-core uses `REPLACE_WITH_CORE_COMMIT` and ReLib uses `REPLACE_WITH_RELIB_COMMIT`. Both must
+be replaced by the exact tested, published commit SHAs. The blocker is those two unavailable revision
+pins; it is not an invitation to substitute moving branches.

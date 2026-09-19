@@ -98,7 +98,7 @@ public static class ReCliApplication
                     {
                         Id = route.Ancestor(depth),
                         Name = name,
-                        Summary = $"{char.ToUpperInvariant(name[0])}{name[1..]} subcommands",
+                        Summary = GroupSummary(name, depth),
                     },
                     SourceId = GroupSourceId,
                     ParentPath = [.. path[..^1]],
@@ -107,6 +107,30 @@ public static class ReCliApplication
             }
         }
     }
+
+    /// <summary>A person-facing one-line summary for a synthesized command group. The product
+    /// groups a person meets first get a sentence about what they are for; the low-level groups say
+    /// so plainly, so the root help reads as a task list rather than a map of the internals. A
+    /// nested or unrecognised group keeps the mechanical fallback.</summary>
+    private static string GroupSummary(string name, int depth) => depth == 1
+        ? name switch
+        {
+            "account" => "Sign in and choose who you play as",
+            "instance" => "Create, install, repair, and launch your games",
+            "version" => "Browse the Minecraft and loader versions you can pick",
+            "java" => "Choose or install the Java an instance runs on",
+            "mod" => "Add and manage Modrinth mods on an instance",
+            "pack" => "Inspect, import, and export modpacks",
+            "plan" => "Low-level: inspect and apply a raw plan (diagnostic)",
+            "plugin" => "Low-level: list loaded plugins (diagnostic)",
+            "journal" => "Low-level: read the effect journal (diagnostic)",
+            "kernel" => "Low-level: kernel workspace tools (diagnostic)",
+            _ => Fallback(name),
+        }
+        : Fallback(name);
+
+    private static string Fallback(string name) =>
+        $"{char.ToUpperInvariant(name[0])}{name[1..]} subcommands";
 
     /// <summary>Adds one provider per parameter that declares a completer, under the same key the
     /// adapter writes into that parameter's completion hint; the completer type itself is resolved

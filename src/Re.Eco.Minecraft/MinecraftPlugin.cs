@@ -155,11 +155,17 @@ public sealed class MinecraftPlugin : IPlugin
     /// <summary>Creates a Java policy facade over this plugin's configured engine and active store,
     /// including the managed Java desired-state registry backed by the production resolver (engine
     /// profile → runtime describe → durable generation).</summary>
-    internal MinecraftJavaRuntimeFacade JavaRuntimeFacade(IStore store)
+    internal MinecraftJavaRuntimeFacade JavaRuntimeFacade(IStore store) =>
+        JavaRuntimeFacade(store, new ManagedJavaResolver(_engine, new MinecraftInstanceRegistry(store)));
+
+    /// <summary>Creates a Java policy facade over a supplied managed resolver instead of the
+    /// production one. The resolver is the single seam that reaches the network to describe a
+    /// runtime, so substituting it stands a hermetic runtime description in front of the otherwise
+    /// real registry, plan, reconciliation, and launch pipeline.</summary>
+    internal MinecraftJavaRuntimeFacade JavaRuntimeFacade(IStore store, IManagedJavaResolver resolver)
     {
         var instances = new MinecraftInstanceRegistry(store);
-        var managed = new MinecraftManagedJavaRegistry(
-            store, instances, new ManagedJavaResolver(_engine, instances));
+        var managed = new MinecraftManagedJavaRegistry(store, instances, resolver);
         return new MinecraftJavaRuntimeFacade(instances, _engine, managed);
     }
 

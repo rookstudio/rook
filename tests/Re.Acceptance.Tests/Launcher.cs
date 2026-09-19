@@ -103,7 +103,8 @@ internal sealed class Launcher : IAsyncDisposable
     /// loader - and therefore a mods journey - is put in front of the real pipeline.</summary>
     public static async Task<Launcher> StartAsync(
         CannedHttp transport,
-        IReadOnlyList<MetaComponent> components)
+        IReadOnlyList<MetaComponent> components,
+        Re.Eco.Minecraft.Java.IManagedJavaResolver? managedResolver = null)
     {
         var root = Path.Combine(
             Path.GetTempPath(), "re-acceptance", Guid.NewGuid().ToString("n"));
@@ -111,7 +112,7 @@ internal sealed class Launcher : IAsyncDisposable
         java.WriteRelease(17);
         var javaLocator = new FixedJavaLocator(java.Path, 17);
         return await StartAsync(
-            transport, components, new InMemoryStore(), javaLocator, java, root);
+            transport, components, new InMemoryStore(), javaLocator, java, root, managedResolver);
     }
 
     private static async Task<Launcher> StartAsync(
@@ -120,7 +121,8 @@ internal sealed class Launcher : IAsyncDisposable
         IStore store,
         FixedJavaLocator javaLocator,
         StubJava java,
-        string root)
+        string root,
+        Re.Eco.Minecraft.Java.IManagedJavaResolver? managedResolver = null)
     {
         var workspace = new KernelWorkspace(Path.Combine(root, "kernel"));
         var metadataCache = Path.Combine(root, "metadata");
@@ -156,7 +158,9 @@ internal sealed class Launcher : IAsyncDisposable
             cliapp::Re.Cli.App.AccountProductPlugin.Id,
             new cliapp::Re.Cli.App.AccountProductPlugin(
                 accounts, reconciliation, launch,
-                java: minecraft.JavaRuntimeFacade),
+                java: managedResolver is null
+                    ? minecraft.JavaRuntimeFacade
+                    : store => minecraft.JavaRuntimeFacade(store, managedResolver)),
             TrustLevel.Signed);
         Add(
             cliapp::Re.Cli.App.ModProductPlugin.Id,

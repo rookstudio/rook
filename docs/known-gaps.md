@@ -5,11 +5,13 @@ not a shipping feature until production composition registers a backed operation
 
 ## Product experience
 
-- **Managed Java installation is registered but not proven end to end.** Production registers
-  `java list`, `java select`, `java install`, and `java doctor` over a reconciliation workflow, and
-  unit tests cover the runtime manifest, the managed registry, and the planner. No acceptance
-  journey installs a runtime on a machine that has none, so clean-machine provisioning is a covered
-  code path rather than a proven product story.
+- **Managed Java is proven end to end against a canned runtime description, not a live vendor.**
+  Production registers `java list`, `java select`, `java install`, and `java doctor` over a
+  reconciliation workflow, and an acceptance journey installs a runtime on a machine that has none:
+  it fetches an archive from a declared host under the publisher's digest, projects it into a
+  confined content-addressed tree inside the instance, and launches exactly that projected
+  executable. Only the network runtime description is substituted by a canned resolver; a journey
+  against a live Mojang or Adoptium endpoint is still opt-in rather than gated.
 - **Version catalog refresh is not registered.** Production registers read-only `version list` and
   `version show`. A `version refresh` declaration exists, but the shipping plugin deliberately uses
   only the available read-only registration surface.

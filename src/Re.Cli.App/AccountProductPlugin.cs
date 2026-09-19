@@ -56,6 +56,8 @@ internal sealed class AccountProductPlugin(
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(
                 _store ?? throw new InvalidOperationException(
                     "The product instance registry is not active."))));
+        builder.Export<Re.Cli.Commands.Product.IAccountListing>(_ =>
+            new MinecraftAccountListing(accounts));
         builder.Export<IJavaOperations>(_ => new JavaOperationsAdapter(
             java?.Invoke(_store ?? throw new InvalidOperationException(
                 "The product instance registry is not active."))

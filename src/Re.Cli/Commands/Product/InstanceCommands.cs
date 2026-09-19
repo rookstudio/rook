@@ -14,7 +14,7 @@ public sealed record InstanceCreateInput(
     [property: Option("--game-version", required: true)] string Version,
     [property: Option("--loader")] string? Loader = null,
     [property: Option("--loader-version")] string? LoaderVersion = null,
-    [property: Option("--account")] string? Account = null);
+    [property: Option("--account"), Completer(typeof(AccountCompleter))] string? Account = null);
 
 /// <summary>Lists named instances.</summary>
 [Command("re.product/instance.list", Summary = "List Minecraft instances")]
@@ -87,7 +87,7 @@ public sealed class InstanceLaunchCommand(IInstanceOperations service)
 /// <summary>Input for launching an instance.</summary>
 public sealed record InstanceLaunchInput(
     [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Option("--account")] string? Account = null,
+    [property: Option("--account"), Completer(typeof(AccountCompleter))] string? Account = null,
     [property: Flag("--allow-launch")] bool AllowLaunch = false);
 
 /// <summary>Repairs managed state without overwriting user-owned data.</summary>

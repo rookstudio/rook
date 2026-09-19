@@ -27,7 +27,7 @@ public sealed class AccountShowCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountShowInput>(service, "account.show");
 
 /// <summary>Input for showing an account.</summary>
-public sealed record AccountShowInput([property: Argument("account")] string Account);
+public sealed record AccountShowInput([property: Argument("account"), Completer(typeof(AccountCompleter))] string Account);
 
 /// <summary>Selects the account used by default.</summary>
 [Command("re.product/account.use", Summary = "Select the default Minecraft account")]
@@ -35,7 +35,7 @@ public sealed class AccountUseCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountUseInput>(service, "account.use");
 
 /// <summary>Input for selecting an account.</summary>
-public sealed record AccountUseInput([property: Argument("account")] string Account);
+public sealed record AccountUseInput([property: Argument("account"), Completer(typeof(AccountCompleter))] string Account);
 
 /// <summary>Refreshes one Microsoft account without exposing provider credentials.</summary>
 [Command("re.product/account.refresh", Summary = "Refresh a Minecraft account")]
@@ -43,7 +43,7 @@ public sealed class AccountRefreshCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountRefreshInput>(service, "account.refresh");
 
 /// <summary>Input for explicit account refresh.</summary>
-public sealed record AccountRefreshInput([property: Argument("account")] string Account);
+public sealed record AccountRefreshInput([property: Argument("account"), Completer(typeof(AccountCompleter))] string Account);
 
 /// <summary>Deletes an account and its provider-owned credentials.</summary>
 [Command("re.product/account.logout", Summary = "Sign out of a Minecraft account")]
@@ -51,7 +51,7 @@ public sealed class AccountLogoutCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountLogoutInput>(service, "account.logout");
 
 /// <summary>Input for account logout.</summary>
-public sealed record AccountLogoutInput([property: Argument("account")] string Account);
+public sealed record AccountLogoutInput([property: Argument("account"), Completer(typeof(AccountCompleter))] string Account);
 
 /// <summary>Adds all account commands to a plugin.</summary>
 public static class AccountCommandRegistration

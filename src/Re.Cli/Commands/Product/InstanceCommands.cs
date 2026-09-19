@@ -30,7 +30,7 @@ public sealed class InstanceShowCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceShowInput>(service, "instance.show");
 
 /// <summary>Input for showing an instance.</summary>
-public sealed record InstanceShowInput([property: Argument("instance")] string Instance);
+public sealed record InstanceShowInput([property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance);
 
 /// <summary>Selects the instance used by default.</summary>
 [Command("re.product/instance.use", Summary = "Select the default Minecraft instance")]
@@ -38,7 +38,7 @@ public sealed class InstanceUseCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceUseInput>(service, "instance.use");
 
 /// <summary>Input for selecting an instance.</summary>
-public sealed record InstanceUseInput([property: Argument("instance")] string Instance);
+public sealed record InstanceUseInput([property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance);
 
 /// <summary>Renames a named instance.</summary>
 [Command("re.product/instance.rename", Summary = "Rename a Minecraft instance")]
@@ -47,7 +47,7 @@ public sealed class InstanceRenameCommand(IInstanceOperations service)
 
 /// <summary>Input for renaming an instance.</summary>
 public sealed record InstanceRenameInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Argument("name")] string Name);
 
 /// <summary>Deletes a named instance.</summary>
@@ -57,7 +57,7 @@ public sealed class InstanceDeleteCommand(IInstanceOperations service)
 
 /// <summary>Input for deleting an instance.</summary>
 public sealed record InstanceDeleteInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Flag("--yes")] bool Confirmed);
 
 /// <summary>Builds an instance operation plan without applying effects.</summary>
@@ -67,7 +67,7 @@ public sealed class InstancePlanCommand(IInstanceOperations service)
 
 /// <summary>Input for planning an instance.</summary>
 public sealed record InstancePlanInput(
-    [property: Argument("instance")] string Instance);
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance);
 
 /// <summary>Installs or updates an instance from its desired state.</summary>
 [Command("re.product/instance.install", Summary = "Install a Minecraft instance")]
@@ -76,7 +76,7 @@ public sealed class InstanceInstallCommand(IInstanceOperations service)
 
 /// <summary>Input for installing an instance.</summary>
 public sealed record InstanceInstallInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Option("--allow-sources")] string? AllowSources = null);
 
 /// <summary>Launches a named instance through the application launch pipeline.</summary>
@@ -86,7 +86,7 @@ public sealed class InstanceLaunchCommand(IInstanceOperations service)
 
 /// <summary>Input for launching an instance.</summary>
 public sealed record InstanceLaunchInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Option("--account")] string? Account = null,
     [property: Flag("--allow-launch")] bool AllowLaunch = false);
 
@@ -97,7 +97,7 @@ public sealed class InstanceRepairCommand(IInstanceOperations service)
 
 /// <summary>Input for repairing an instance.</summary>
 public sealed record InstanceRepairInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Option("--allow-sources")] string? AllowSources = null);
 
 /// <summary>Adds all instance commands to a plugin.</summary>

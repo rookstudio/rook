@@ -212,6 +212,58 @@ public sealed class ProcessSupervisorTests
     }
 
     [Fact]
+    public async Task AnAreaResolvingToAPathWithTheListSeparatorIsRefusedBeforeSpawn()
+    {
+        // A colon in a materialized area path is the classpath separator on Unix: a launch that
+        // joined it into a -cp would split every following entry, so the process must be refused
+        // here rather than started with a shattered classpath. The subject kind eco:minecraft
+        // carries exactly such a colon, which is why an area built from it is rejected.
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-colon-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            var colonArea = "eco:minecraft/instance/x";
+            var step = new StepEnvelope(
+                new StepId("process:subject:colon"),
+                new[]
+                {
+                    new Effect("proc", "/bin/sh", Write: true),
+                    new Effect("fs", "subject", Write: false),
+                    new Effect("fs", colonArea, Write: false),
+                },
+                Reversibility.Irreversible,
+                Interruptible: false,
+                new Payload("test/process@1", default));
+            var spec = new ProcessSpec(
+                Executable: "/bin/sh",
+                Arguments: Array.Empty<string>(),
+                WorkingArea: "subject",
+                Areas: new Dictionary<string, string> { ["${cp}"] = colonArea },
+                Environment: new Dictionary<string, string>(),
+                Secrets: new Dictionary<string, SecretRef>(),
+                WaitForExit: true,
+                Censor: new Dictionary<string, string>(),
+                Ownership: ProcessOwnership.Platform);
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal, Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject", colonArea }),
+                new Secrets(), realm);
+
+            var outcome = await supervisor
+                .Bind(new OperationId("run:colon"), step)
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Started.Should().BeFalse("a colon in a materialized area path is refused");
+            outcome.Error.Should().Be("process.area-path-separator");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RecoveryClosesAnUncertainProcessIntentWithoutReplayingIt()
     {
         await using var journal = new RecordingJournal();

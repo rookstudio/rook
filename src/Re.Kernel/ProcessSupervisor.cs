@@ -169,7 +169,22 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
 
         var replacements = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (placeholder, target) in spec.Areas)
-            replacements[placeholder] = realm.Locate(capability, target);
+        {
+            var resolved = realm.Locate(capability, target);
+
+            // A materialized area becomes an element of a separator-joined list the moment a launch
+            // builds a classpath or a library path, and on Unix that separator is the colon. A path
+            // that carries one would split every entry that follows it, so the process would start
+            // with a shattered classpath and load nothing - a silent failure the OS reports only as
+            // a missing class. Refuse it here, at the boundary, with a reason instead.
+            if (resolved.Contains(Path.PathSeparator))
+                throw new CapabilityRefusedException(new Diagnostic(
+                    "process.area-path-separator", null, null,
+                    $"the area '{target}' resolves to a path containing '{Path.PathSeparator}', "
+                    + "which is the path-list separator a launch joins on; a process cannot be "
+                    + "started with it"));
+            replacements[placeholder] = resolved;
+        }
 
         var secretEntries = spec.Secrets.ToList();
         return WithSecretsAsync(spec, capability, replacements, secretEntries, index: 0, ct);

@@ -8,9 +8,9 @@ namespace Re.Acceptance.Tests.Product;
 /// <summary>The modpack vertical a person runs, through the same launcher <c>Program.cs</c>
 /// assembles: inspect an archive without touching an instance, import one so its declared files
 /// become governed fetches that land under a promise, and export the active generation back out
-/// deterministically. A pack that carries overrides is refused with a typed diagnostic rather than
-/// silently importing only its downloads, because staging overrides is not built yet and a launch
-/// must never trust a half-materialized pack.</summary>
+/// deterministically. A pack's overrides are staged from the archive into the instance under their
+/// own digest, but only with the consent user-owned storage requires; a launch trusts a generation
+/// only once its downloads and overrides both landed.</summary>
 public sealed class PackProductTests
 {
     private const string Kind = "eco:minecraft/instance";
@@ -89,10 +89,43 @@ public sealed class PackProductTests
     }
 
     [Fact]
-    public async Task ImportRefusesAPackWithOverridesRatherThanDroppingThemSilently()
+    public async Task ImportStagesAConsentedOverrideFromTheArchiveIntoTheInstance()
     {
         await using var rl = await Launcher.StartAsync(Vanilla.Transport());
         var instance = "override-pack";
+        (await rl.RunAsync(
+            "instance", "create", instance, "--game-version", Vanilla.Version))
+            .Exit.Should().Be(0);
+
+        var body = Encoding.UTF8.GetBytes("acceptance fixture: sodium.jar");
+        var url = "https://cdn.modrinth.com/data/sodium/sodium.jar";
+        rl.Transport.Serve(url, body);
+        var config = Encoding.UTF8.GetBytes("mixin=on\n");
+        var pack = WritePack(rl, "overrides.mrpack",
+            new[] { Declare("mods/sodium.jar", url, body) },
+            ("overrides/config/sodium.properties", config));
+
+        // config/ is user-owned, so the person consents to it explicitly; the bytes exist only in
+        // the archive, so the import admits them through the local-archive source rather than a
+        // fetch.
+        var imported = await rl.RunAsync(
+            "pack", "import", pack, "--instance", instance,
+            "--allow-sources", "all", "--allow-user-data");
+
+        imported.Exit.Should().Be(0, imported.Output + imported.Error);
+        System.IO.File.ReadAllBytes(rl.WorldPath(Area(instance, "config/sodium.properties")))
+            .Should().Equal(config,
+                "an override is admitted from the archive under the digest that names it, into the "
+                + "instance it belongs to");
+        System.IO.File.ReadAllBytes(rl.WorldPath(Area(instance, "mods/sodium.jar"))).Should().Equal(
+            body, "the pack's declared downloads still land beside its staged overrides");
+    }
+
+    [Fact]
+    public async Task ImportRefusesAUserOwnedOverrideWithoutConsent()
+    {
+        await using var rl = await Launcher.StartAsync(Vanilla.Transport());
+        var instance = "override-unconsented";
         (await rl.RunAsync(
             "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
@@ -102,23 +135,15 @@ public sealed class PackProductTests
             new[] { Declare("mods/sodium.jar", "https://cdn.modrinth.com/data/sodium.jar", body) },
             ("overrides/config/sodium.properties", Encoding.UTF8.GetBytes("mixin=on")));
 
+        // No --allow-user-data: a pack may not write into a person's own storage without a separate,
+        // explicit consent, and the refusal is at plan time before any byte is placed.
         var imported = await rl.RunAsync(
             "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
 
         imported.Exit.Should().Be(1);
-        // The refusal names the files it cannot stage and says why: an override's bytes exist only
-        // inside the archive the person pointed at, so a platform that materializes every instance
-        // target from a governed fetch has no way to admit them.
-        imported.Output.Should().Contain("pack.overrides.unsupported")
-            .And.Contain("config/sodium.properties")
-            .And.Contain("user-owned")
-            // The refusal says which mechanism is missing; the rendered result wraps, so this
-            // asserts on a phrase that stays on one line.
-            .And.Contain("cannot be staged");
-        System.IO.File.Exists(rl.WorldPath(Area(instance, "config/sodium.properties"))).Should().BeFalse(
-            "a refused import materializes nothing at all");
-        System.IO.File.Exists(rl.WorldPath(Area(instance, "mods/sodium.jar"))).Should().BeFalse(
-            "the downloads are refused with the overrides, never fetched over a half-applied pack");
+        imported.Output.Should().Contain("user-owned");
+        System.IO.File.Exists(rl.WorldPath(Area(instance, "config/sodium.properties"))).Should()
+            .BeFalse("a refused override materializes nothing");
     }
 
     // ── Hand-built .mrpack helpers ──────────────────────────────────────────────

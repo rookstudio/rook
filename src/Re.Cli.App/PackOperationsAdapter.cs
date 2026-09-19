@@ -123,9 +123,8 @@ internal sealed class PackOperationsAdapter(
             return ProductCommandResult.Failure("Pack import is not available in this build.");
 
         var instance = await InstanceIdAsync(input.Instance, ct);
-        var pack = await MrpackArchive.InspectAsync(Path.GetFullPath(input.File), ct);
-        if (OverrideRefusal(pack) is { } refused)
-            return refused;
+        var archivePath = Path.GetFullPath(input.File);
+        var pack = await MrpackArchive.InspectAsync(archivePath, ct);
 
         var options = new PackImportOptions(input.AllowUserData, input.Replace);
         var pending = await registry.ImportAsync(instance, pack, options, ct).ConfigureAwait(false);
@@ -150,6 +149,31 @@ internal sealed class PackOperationsAdapter(
             ]);
         }
 
+        // Overrides are staged from the local archive the person named, not fetched: their bytes
+        // live only in that file. Staging happens after the downloads apply and before the confirm,
+        // so a generation is promoted active only once its downloads and its overrides both landed;
+        // a failed staging leaves the generation pending and a launch keeps trusting the old one.
+        if (pending.Recipe.Overrides.Count > 0)
+        {
+            var overrideSteps = await registry.OverrideStepsAsync(instance, pending.Recipe, ct)
+                .ConfigureAwait(false);
+            var staged = await reconciliation.StageOverridesAsync(
+                new ReconciliationTarget(instance, MinecraftPlugin.Kind),
+                archivePath, overrideSteps, ct).ConfigureAwait(false);
+            if (!staged.Succeeded)
+                return new ProductCommandResult(false,
+                [
+                    new ResultField("Instance", instance),
+                    new ResultField("Operation", "pack import"),
+                    new ResultField("Status", staged.Status.ToString()),
+                    new ResultField("Stage", "overrides"),
+                    new ResultField("Failed", staged.Failed.Count == 0
+                        ? "none"
+                        : string.Join("; ", staged.Failed.Select(failure =>
+                            $"{failure.Step.Value}: {failure.Code}"))),
+                ]);
+        }
+
         var active = await registry.ConfirmAppliedAsync(
             instance, pending.State.Revision, pending.Recipe.Generation, ct).ConfigureAwait(false);
         return new ProductCommandResult(true,
@@ -160,6 +184,7 @@ internal sealed class PackOperationsAdapter(
             new ResultField("Revision", active.Revision.ToString()),
             new ResultField("Generation", pending.Recipe.Generation),
             new ResultField("Downloads", pending.Recipe.Downloads.Count.ToString()),
+            new ResultField("Overrides", pending.Recipe.Overrides.Count.ToString()),
             new ResultField("Applied", applied.Applied.ToString()),
         ]);
     }
@@ -203,49 +228,6 @@ internal sealed class PackOperationsAdapter(
             new ResultField("File", path),
             new ResultField("Generation", recipe.Generation),
             new ResultField("Downloads", recipe.Downloads.Count.ToString()),
-        ]);
-    }
-
-    /// <summary>Refuses a pack whose archive carries override files, naming them.
-    ///
-    /// <para>An override's bytes exist only inside the <c>.mrpack</c> the person pointed at. Every
-    /// instance target this platform materializes is either fetched from a declared host under a
-    /// publisher digest or projected from bytes already verified in the realm, so admitting a file
-    /// from the person's disk is a step kind the kernel does not have. Nothing here can stage an
-    /// override, which is why the refusal names each file rather than narrowing the import to the
-    /// downloads and reporting success over a pack that never fully arrived.</para>
-    ///
-    /// <para>The user-owned and replacement consents the import accepts are real consents to a
-    /// staging path that does not exist yet; they are reported here so a person who granted one is
-    /// told the grant could not be used rather than left to assume it was.</para></summary>
-    private static ProductCommandResult? OverrideRefusal(InspectedPack pack)
-    {
-        if (pack.Overrides.Count == 0)
-            return null;
-
-        const int shown = 8;
-        var names = pack.Overrides.Take(shown).Select(item =>
-            $"{item.Target} ({(PackDesiredStatePlanner.Custody(item.Target) == PackOverrideCustody.UserOwned
-                ? "user-owned" : "publisher-owned")}"
-            + $"{(item.ExistingTarget ? ", already present" : string.Empty)})");
-        var listed = string.Join(", ", names)
-            + (pack.Overrides.Count > shown ? $", and {pack.Overrides.Count - shown} more" : string.Empty);
-        var userOwned = pack.Overrides.Count(item =>
-            PackDesiredStatePlanner.Custody(item.Target) == PackOverrideCustody.UserOwned);
-
-        return new ProductCommandResult(false,
-        [
-            new ResultField("Error code", "pack.overrides.unsupported"),
-            new ResultField("Error",
-                $"Pack '{pack.Name}' carries {pack.Overrides.Count} override file(s); their bytes "
-                + "live in this archive, and no step of this platform admits a local file into an "
-                + "instance, so they cannot be staged. Importing only the downloads would drop them "
-                + "silently. Refusing rather than half-applying."),
-            new ResultField("Overrides", pack.Overrides.Count.ToString()),
-            new ResultField("Override files", listed),
-            new ResultField("User-owned overrides", userOwned == 0
-                ? "none"
-                : $"{userOwned} (consent cannot be applied until staging exists)"),
         ]);
     }
 

@@ -18,12 +18,15 @@ public sealed class LocalArchiveFetcher : IFetcher
 {
     private readonly string _archivePath;
 
+    /// <summary>The default effect family a local archive entry is read under.</summary>
+    public const string DefaultKind = "file";
+
     /// <summary>Creates a fetcher over one local archive.</summary>
     /// <param name="archivePath">The archive whose entries this fetcher admits; the file an import
     /// named and consent was given for.</param>
     /// <param name="kind">The effect family, so a deployment can address a second archive source
     /// without a second implementation.</param>
-    public LocalArchiveFetcher(string archivePath, string kind = "file")
+    public LocalArchiveFetcher(string archivePath, string kind = DefaultKind)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
         _archivePath = archivePath;

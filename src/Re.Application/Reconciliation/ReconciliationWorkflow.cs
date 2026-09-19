@@ -80,6 +80,78 @@ public sealed class ReconciliationWorkflow
         IProgress<ReconcileProgress>? progress = null) =>
         ApplyAsync(request, "repair", allowIrreversible: false, ct, progress);
 
+    /// <summary>Admits a set of prepared override steps into an instance from a local archive the
+    /// person named. Each step reads one archive entry and writes it to a confined instance target
+    /// under the digest the caller promised; the session is granted exactly those write targets and
+    /// archive entries and nothing else, and no seals, because whether a target enters user-owned
+    /// storage was already consented when the steps were built. An empty set is a trivial success, so
+    /// a caller can always call this after an install without first checking for overrides.</summary>
+    /// <param name="target">The instance the overrides belong to, for the reported subject.</param>
+    /// <param name="archivePath">The local archive the entries are read from.</param>
+    /// <param name="steps">Prepared admission steps: a local-archive read paired with a confined
+    /// write, each promised by the override's digest.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<ReconciliationApplyResult> StageOverridesAsync(
+        ReconciliationTarget target,
+        string archivePath,
+        IReadOnlyList<PlannedStep> steps,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
+        ArgumentNullException.ThrowIfNull(steps);
+        var route = Resolve(target, "stage overrides");
+        if (steps.Count == 0)
+            return Result(
+                route, OperationStatus.Succeeded, "reconciliation.complete", OutcomeKind.Complete,
+                applied: 0, skipped: 0, failed: [], declined: [],
+                new RecoveryReport([]), unconsented: []);
+
+        var effects = steps.SelectMany(step => step.Step.Effects).ToArray();
+        var writable = effects
+            .Where(effect => effect.Write && effect.Kind == "fs")
+            .Select(effect => effect.Target)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var entries = effects
+            .Where(effect => !effect.Write && effect.Kind == LocalArchiveFetcher.DefaultKind)
+            .Select(effect => effect.Target)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        var fetcher = new LocalArchiveFetcher(archivePath);
+        // No seals: an override that enters a user-owned area was consented when its step was built,
+        // and the session is scoped to exactly the granted targets, so a seal would only re-litigate
+        // a decision the plan already made.
+        var storage = new SubjectStorage(writable, []);
+        await using var session = OpenSession(storage, entries, fetcher);
+        var expected = steps.ToDictionary(step => step.Step.Id, step => step.Expected);
+        var proposal = KernelSession.Propose(
+            new OperationId($"stage-overrides:{route.Subject.Kind}:{route.Subject.Id}"),
+            steps.Select(step => step.Step).ToArray());
+        foreach (var stage in proposal.Stages)
+            proposal.Approve(stage.Id);
+
+        var outcome = await session.Reconciler.ApplyAsync(
+            proposal.Operation, proposal.ApprovedSteps, expected, ct);
+        var status = outcome.Kind == OutcomeKind.Complete && outcome.Failed.Count == 0
+            ? OperationStatus.Succeeded
+            : OperationStatus.Failed;
+        return Result(
+            route,
+            status,
+            status == OperationStatus.Succeeded
+                ? "reconciliation.complete"
+                : "reconciliation.incomplete",
+            outcome.Kind,
+            outcome.Applied.Count,
+            outcome.Skipped.Count,
+            outcome.Failed.Select(item => new ReconciliationFailure(
+                item.Step, item.Reason.Code)).ToArray(),
+            declined: [],
+            new RecoveryReport([]),
+            unconsented: []);
+    }
+
     /// <summary>Checks the same promises install and repair apply.</summary>
     public async Task<ReconciliationInspection> InspectAsync(
         ReconciliationTarget target,

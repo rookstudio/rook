@@ -20,13 +20,15 @@ not a shipping feature until production composition registers a backed operation
   from Modrinth version metadata and fetching them as governed steps. CurseForge is not a provider,
   loader compatibility is decided for Fabric alone, and a version with no published digest is
   refused rather than installed on trust.
-- **Modpack overrides cannot be staged.** An mrpack's `overrides/` and `client-overrides/` entries
-  are inspected and validated, and then refused: their bytes exist only inside the archive a person
-  points at, and no platform step admits a local file into an instance. An import or an export of a
-  pack that carries them fails with `pack.overrides.unsupported` instead of silently narrowing to
-  the declared downloads. The user-owned-storage and replacement consents an import accepts are
-  recorded for a staging path that does not exist yet. Downloads-only packs import, apply, and
-  export fully.
+- **Modpack overrides stage on import but cannot be re-planned or exported.** An mrpack's
+  `overrides/` and `client-overrides/` entries are admitted from the archive into the instance under
+  their own digest, after the declared downloads apply and before the generation is confirmed, with
+  the explicit consent user-owned storage requires. Because an override's bytes live only in the
+  archive the import named — not in any durable, re-fetchable state — staging happens once at import
+  and is not part of the reconciler's repeatable plan, so `instance repair` does not restore a
+  deleted override, and an export of a generation carrying overrides is still refused. Whether an
+  override already exists on disk is not yet detected against the live instance, so the `--replace`
+  consent guards only what an inspection can already see.
 - **mrpack is the only pack format.** CurseForge and Prism imports and exports are not implemented,
   and no other pack format is inspected.
 - **The product doctor probes eight areas.** Production registers `doctor` over eight read-only
@@ -76,12 +78,11 @@ not a shipping feature until production composition registers a backed operation
 
 ## Platform mechanism
 
-- **No step admits a local file into a realm.** Every materialized target is either fetched from a
-  declared host under a publisher digest or projected from bytes already verified inside the realm,
-  so content the person already holds on disk - an mrpack's overrides, a hand-downloaded jar - has
-  no governed path into an instance. This is the reason packaged overrides are refused rather than
-  staged, and a step kind that admits local bytes under its own consent would be the platform change
-  that closes it.
+- **Local bytes enter a realm only from an archive, through a fetch.** `LocalArchiveFetcher` admits
+  one entry of a local archive as a bounded, digest-verified read, which is how an mrpack's overrides
+  cross the boundary. A loose file the person points at - a hand-downloaded jar with no archive
+  around it - still has no source that reads it, so admission is scoped to an archive entry rather
+  than any path on disk.
 
 - **Plan-time metadata access precedes kernel effect handles.** Minecraft must read publisher
   metadata before a reconciliation plan exists. The supplied transport checks declared hosts, but

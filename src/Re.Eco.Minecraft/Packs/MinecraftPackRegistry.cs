@@ -46,6 +46,21 @@ internal sealed class MinecraftPackRegistry
         return pending;
     }
 
+    /// <summary>The override-admission steps for one instance's generation, resolved against the
+    /// instance's own storage root so each write lands inside the instance it belongs to. Empty when
+    /// the generation carries no overrides. The caller stages these from the local archive the import
+    /// named; they are deliberately not part of the reconciler's repeatable plan, whose bytes all
+    /// have a published address, because an override's bytes live only in that archive.</summary>
+    public async Task<IReadOnlyList<Re.Vocab.Core.PlannedStep>> OverrideStepsAsync(
+        string instanceId,
+        PackGenerationRecipe recipe,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        var instance = await InstanceAsync(instanceId, ct).ConfigureAwait(false);
+        return PackOverrideSteps.Build(recipe, instance.StorageRoot);
+    }
+
     /// <summary>Confirms a pending pack revision applied, promoting it to active. The generation an
     /// apply confirmed materialized is the only one a launch trusts.</summary>
     public async Task<MinecraftPackDesiredState> ConfirmAppliedAsync(

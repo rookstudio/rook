@@ -39,7 +39,7 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Launch | Account-aware ReLib assembly handed to the supervised neutral process boundary | Unsandboxed claims presented as isolation; arbitrary plugin step isolation remains absent |
 | Java | `java list`, `java select`, `java install`, and `java doctor` acquire and inspect an exact runtime for an instance | A proven clean-machine provisioning journey; discovery is still strict |
 | Versions | Read-only `version list` and `version show` for Minecraft and loader catalog data | Governed catalog refresh from the CLI |
-| Content | Minecraft client, libraries, assets, natives, and Fabric planning; `mod` management from Modrinth and mrpack inspection, import, and deterministic export | Pack overrides, CurseForge or Prism packs, and mods for loaders other than Fabric |
+| Content | Minecraft client, libraries, assets, natives, and Fabric planning; `mod` management from Modrinth, and mrpack inspection, import (including consented overrides staged from the archive), and deterministic export | Re-planning or exporting staged overrides, CurseForge or Prism packs, and mods for loaders other than Fabric |
 | Health | Read-only `doctor` over journal, capacity (including the cross-volume store boundary), product-state, metadata-cache, vault-availability, and three ecosystem probes (instance storage, Java runtime with managed-install state, mod and pack content generation), plus `instance repair` through the ordinary desired plan | Repairing a person's own data; re-attaching a live view to an in-flight operation after a restart |
 
 The tests use pinned fixtures such as Minecraft 1.20.1 for deterministic proof. The CLI accepts a
@@ -77,11 +77,11 @@ availability blocker, not evidence that the last local full gate failed.
 
 ## Next honest gaps
 
-The next product gaps are governed catalog refresh from the CLI and pack overrides, which need a
-governed way to admit a file the person already holds. Long operations now stream a live progress
-view — the reconciler
-reports each settled step through the operation orchestrator and the CLI draws stage, percent,
-bytes, speed and ETA — but a view cannot yet re-attach to an operation already in flight after a
+The next product gaps are governed catalog refresh from the CLI and re-planning staged pack
+overrides so a repair can restore one. Long operations now stream a live progress view — the
+reconciler reports each settled step through the operation orchestrator and the CLI draws stage,
+percent, bytes, speed and ETA — but a view cannot yet re-attach to an operation already in flight
+after a
 restart.
 Third-party plugin loading and the sandboxed out-of-process step executor are separate platform
 gaps. A GUI is not part of this contract and must not be inferred from the phrase “pre-GUI.” The

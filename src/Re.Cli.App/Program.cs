@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Accounts.Minecraft;
+using Re.Application.Doctor;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
 using Re.Cli;
@@ -52,7 +53,14 @@ Add(
 Add(
     DoctorProductPlugin.Id,
     DoctorProductPlugin.CreateProduction(
-        workspace, paths.Store, paths.MinecraftMetadataCache),
+        workspace, paths.Store, paths.MinecraftMetadataCache,
+        // Ecosystem probes read the same durable store the product opens; the platform doctor stays
+        // ignorant of Minecraft's descriptor shape and receives only neutral instance health facts.
+        [
+            new InstanceStorageDoctorProbe(new MinecraftInstanceInventoryInspection(store)),
+            new JavaRuntimeDoctorProbe(new MinecraftInstanceInventoryInspection(store)),
+            new ContentGenerationDoctorProbe(new MinecraftInstanceInventoryInspection(store)),
+        ]),
     TrustLevel.Signed);
 var minecraft = new MinecraftPlugin(
     http: null,

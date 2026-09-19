@@ -61,20 +61,27 @@ internal sealed class DoctorProductPlugin : IPlugin
     /// only presence and availability. Every inspection is read-only and none creates a directory,
     /// opens the store read-write, or touches a secret.</summary>
     internal static DoctorProductPlugin CreateProduction(
-        KernelWorkspace workspace, string storePath, string metadataCachePath)
+        KernelWorkspace workspace,
+        string storePath,
+        string metadataCachePath,
+        IReadOnlyList<IDoctorProbe>? ecosystemProbes = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentException.ThrowIfNullOrWhiteSpace(storePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(metadataCachePath);
         var kernel = new KernelWorkspaceInspection(workspace);
-        return new DoctorProductPlugin(new IDoctorProbe[]
-        {
+        IDoctorProbe[] platform =
+        [
             new EffectJournalDoctorProbe(kernel),
             new StorageCapacityDoctorProbe(kernel),
             new ProductStateDoctorProbe(new ProductStateInspection(storePath)),
             new MetadataCacheDoctorProbe(new MetadataCacheInspection(metadataCachePath)),
             new SecretVaultDoctorProbe(new SecretVaultInspection()),
-        });
+        ];
+        return new DoctorProductPlugin(
+            ecosystemProbes is null or { Count: 0 }
+                ? platform
+                : [.. platform, .. ecosystemProbes]);
     }
 
     private static ProductDoctor CreateDoctor(KernelWorkspace workspace)

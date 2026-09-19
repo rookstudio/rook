@@ -27,14 +27,17 @@ not a shipping feature until production composition registers a backed operation
   export fully.
 - **mrpack is the only pack format.** CurseForge and Prism imports and exports are not implemented,
   and no other pack format is inspected.
-- **The product doctor probes five things.** Production registers `doctor` over five read-only
+- **The product doctor probes eight areas.** Production registers `doctor` over eight read-only
   probes — an effect-journal probe for unclosed intents, a storage-capacity probe, a product-state
-  probe for database presence and schema support, a metadata-cache probe for cache-root presence,
-  and a vault-availability probe that resolves the client on `PATH` without touching a secret — and
-  `instance repair` over the ordinary desired plan. Instance descriptor and seal state, Java major
-  and mode, mod and pack active generations, and the same-volume assumption are not yet probed:
-  those read ecosystem-internal state and must be contributed by the Minecraft plugin, so a healthy
-  report is not yet a complete product diagnosis.
+  probe for database presence and schema support, a metadata-cache probe for cache-root presence, a
+  vault-availability probe that resolves the client on `PATH` without touching a secret, and three
+  ecosystem probes the Minecraft plugin's read-only instance projection supplies: instance-storage
+  for outdated layouts and interrupted installs, java-runtime for a pinned explicit target that is
+  absent on disk, and content-generation for desired mod content not yet applied — plus
+  `instance repair` over the ordinary desired plan. The ecosystem probes read derived, surface- and
+  application-neutral facts only, never the ecosystem's descriptor shape. The same-volume
+  materialization assumption and managed-Java install state are still not probed, so a healthy
+  report is close to but not yet a complete product diagnosis.
 - **Long operations do not expose the product progress experience.** Progress models, reporting, an
   operation runner, and durable local jobs exist, but production install and launch workflows do not
   construct the full reporting path. Commands return final results without a durable, resumable

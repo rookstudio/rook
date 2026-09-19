@@ -40,7 +40,7 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Java | `java list`, `java select`, `java install`, and `java doctor` acquire and inspect an exact runtime for an instance | A proven clean-machine provisioning journey; discovery is still strict |
 | Versions | Read-only `version list` and `version show` for Minecraft and loader catalog data | Governed catalog refresh from the CLI |
 | Content | Minecraft client, libraries, assets, natives, and Fabric planning; `mod` management from Modrinth and mrpack inspection, import, and deterministic export | Pack overrides, CurseForge or Prism packs, and mods for loaders other than Fabric |
-| Health | Read-only `doctor` over journal, capacity, product-state, metadata-cache, and vault-availability probes, plus `instance repair` through the ordinary desired plan | Instance descriptor, Java, and mod-generation probes; repairing a person's own data |
+| Health | Read-only `doctor` over journal, capacity, product-state, metadata-cache, vault-availability, and three ecosystem probes (instance storage, Java runtime, content generation), plus `instance repair` through the ordinary desired plan | Same-volume and managed-Java install probes; repairing a person's own data |
 
 The tests use pinned fixtures such as Minecraft 1.20.1 for deterministic proof. The CLI accepts a
 version requested for an instance, but this document does not generalize fixture coverage into a
@@ -77,9 +77,9 @@ availability blocker, not evidence that the last local full gate failed.
 
 ## Next honest gaps
 
-The next product gaps are the durable progress experience for long operations, the remaining
-ecosystem doctor probes (instance descriptor and seal, Java major and mode, mod and pack
-generations), and pack overrides, which need a governed way to admit a file the person already holds.
+The next product gaps are the durable progress experience for long operations, the last unprobed
+health facts (the same-volume materialization assumption and managed-Java install state), and pack
+overrides, which need a governed way to admit a file the person already holds.
 Third-party plugin loading, bounded step concurrency, and the sandboxed out-of-process step executor
 are separate platform gaps. A GUI is not part of this contract and must not be inferred
 from the phrase “pre-GUI.” The detailed inventory lives in [`known-gaps.md`](known-gaps.md).

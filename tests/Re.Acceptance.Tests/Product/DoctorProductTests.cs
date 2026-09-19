@@ -140,6 +140,50 @@ public sealed class DoctorProductTests
         }
     }
 
+    [Fact]
+    public async Task ProductionFactoryWithEcosystemProbes_CoversAllEightAreasAndStaysHealthy()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-doctor-eco-{Guid.NewGuid():N}");
+        var workspace = new KernelWorkspace(root);
+        var storePath = Path.Combine(root, "product.db");
+        var cachePath = Path.Combine(root, "meta");
+        var store = new InMemoryStore();
+        try
+        {
+            var inspection = new cliapp::Re.Cli.App.MinecraftInstanceInventoryInspection(store);
+            await using var fixture = await Fixture.CreateAsync(
+                DoctorProductPlugin.CreateProduction(
+                    workspace, storePath, cachePath,
+                    [
+                        new InstanceStorageDoctorProbe(inspection),
+                        new JavaRuntimeDoctorProbe(inspection),
+                        new ContentGenerationDoctorProbe(inspection),
+                    ]));
+
+            var run = await fixture.RunAsync("--json", "doctor");
+
+            run.Exit.Should().Be(0);
+            using var document = JsonDocument.Parse(run.Output.Trim());
+            var data = document.RootElement.GetProperty("data");
+            data.GetProperty("healthy").GetBoolean().Should().BeTrue();
+            var areas = data.GetProperty("diagnostics").EnumerateArray()
+                .Select(item => item.GetProperty("area").GetString())
+                .Distinct()
+                .ToArray();
+            areas.Should().HaveCount(8);
+            data.GetProperty("diagnostics").EnumerateArray()
+                .Select(item => item.GetProperty("code").GetString())
+                .Should().Contain(DoctorCodes.InstanceStorageOk)
+                .And.Contain(DoctorCodes.JavaRuntimeOk)
+                .And.Contain(DoctorCodes.ContentGenerationOk);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static StepEnvelope UnclosedStep() => new(
         new StepId("step"),
         [new Effect("fs", "target", Write: true)],

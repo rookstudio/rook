@@ -35,6 +35,20 @@ public static class DoctorCodes
     public const string SecretVaultUnavailable = "secret-vault-unavailable";
     /// <summary>Vault availability could not be determined without touching secrets.</summary>
     public const string SecretVaultAvailabilityUnknown = "secret-vault-availability-unknown";
+    /// <summary>Every instance descriptor is on the current layout with a complete install.</summary>
+    public const string InstanceStorageOk = "instance-storage-ok";
+    /// <summary>At least one instance descriptor is on an older storage layout.</summary>
+    public const string InstanceStorageLayoutOutdated = "instance-storage-layout-outdated";
+    /// <summary>At least one instance has a pending install seal from an interrupted install.</summary>
+    public const string InstanceStorageInstallIncomplete = "instance-storage-install-incomplete";
+    /// <summary>Every instance resolves a Java runtime with no missing explicit target.</summary>
+    public const string JavaRuntimeOk = "java-runtime-ok";
+    /// <summary>An instance pins an explicit Java target whose executable is absent.</summary>
+    public const string JavaRuntimeExplicitTargetMissing = "java-runtime-explicit-target-missing";
+    /// <summary>Every instance's applied content matches its desired content generation.</summary>
+    public const string ContentGenerationOk = "content-generation-ok";
+    /// <summary>An instance's desired content generation has not been applied yet.</summary>
+    public const string ContentGenerationPending = "content-generation-pending";
 }
 
 /// <summary>Stable machine-readable remediation codes emitted by built-in doctor probes.</summary>
@@ -52,6 +66,14 @@ public static class DoctorRemediations
     public const string RebuildMetadataCache = "rebuild-metadata-cache";
     /// <summary>Install or unlock the operating-system credential vault.</summary>
     public const string InstallOrUnlockVault = "install-or-unlock-vault";
+    /// <summary>Migrate the instance to the current storage layout.</summary>
+    public const string MigrateInstanceLayout = "migrate-instance-layout";
+    /// <summary>Repair the instance to close an interrupted install.</summary>
+    public const string RepairInstall = "repair-install";
+    /// <summary>Reselect or reinstall the instance's Java runtime.</summary>
+    public const string ReselectJavaRuntime = "reselect-java-runtime";
+    /// <summary>Install the instance to apply its desired content generation.</summary>
+    public const string ApplyDesiredContent = "apply-desired-content";
 }
 
 /// <summary>Product subsystem inspected by a doctor probe.</summary>

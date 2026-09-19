@@ -151,7 +151,25 @@ public sealed class LaunchWorkflow
             outcome.Error,
             consent,
             description.Caveat,
-            recoveryDiagnostics);
+            recoveryDiagnostics,
+            Diagnostics: outcome.Started && !outcome.Successful
+                ? ProcessDiagnostics(outcome)
+                : null);
+    }
+
+    /// <summary>A bounded tail of what a failed process wrote, so an operator sees why it exited
+    /// rather than a bare code. Standard error first, since that is where a crashed runtime reports;
+    /// standard output only when there was no error. Never surfaced for a successful process.</summary>
+    private static string? ProcessDiagnostics(ProcessOutcome outcome)
+    {
+        const int max = 4000;
+        var text = !string.IsNullOrWhiteSpace(outcome.StandardError)
+            ? outcome.StandardError
+            : outcome.StandardOutput;
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        text = text.TrimEnd();
+        return text.Length <= max ? text : "…" + text[^max..];
     }
 
     private async Task<string?> UninstalledAsync(RoutedLaunch route, CancellationToken ct)

@@ -22,16 +22,16 @@ public sealed class MinecraftInstanceResolutionTests
 
         result.WritableRoots.Should().Equal(
             new WritableRootDeclaration(
-                "fs", "eco:minecraft/instance/main", Custody.Owned));
+                "fs", "eco.minecraft/instance/main", Custody.Owned));
         result.SealedSubtrees.Should().Equal(
             new SealedSubtreeDeclaration(
-                "fs", "eco:minecraft/instance/main/saves", "minecraft-user-saves", Custody.Borrowed),
+                "fs", "eco.minecraft/instance/main/saves", "minecraft-user-saves", Custody.Borrowed),
             new SealedSubtreeDeclaration(
-                "fs", "eco:minecraft/instance/main/config", "minecraft-user-config", Custody.Borrowed),
+                "fs", "eco.minecraft/instance/main/config", "minecraft-user-config", Custody.Borrowed),
             new SealedSubtreeDeclaration(
-                "fs", "eco:minecraft/instance/main/screenshots", "minecraft-user-screenshots", Custody.Borrowed),
+                "fs", "eco.minecraft/instance/main/screenshots", "minecraft-user-screenshots", Custody.Borrowed),
             new SealedSubtreeDeclaration(
-                "fs", "eco:minecraft/instance/main/resourcepacks", "minecraft-user-resourcepacks", Custody.Borrowed));
+                "fs", "eco.minecraft/instance/main/resourcepacks", "minecraft-user-resourcepacks", Custody.Borrowed));
     }
 
     [Fact]

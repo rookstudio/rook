@@ -22,7 +22,12 @@ public sealed class MinecraftInstanceRegistryTests
             SelectedAccountId: "account-one",
             DesiredModRevision: 3));
 
-        created.StorageRoot.Should().Be("eco:minecraft/instance/fabric-main");
+        created.StorageRoot.Should().Be("eco.minecraft/instance/fabric-main");
+        // A materialized path becomes a classpath entry at launch, and the classpath separator is a
+        // colon on Unix; a storage root carrying the kind's colon would split every entry in half
+        // and the game would load nothing. The root must therefore stay free of it.
+        created.StorageRoot.Should().NotContain(":",
+            "the storage root is materialized into a path that becomes a Unix classpath entry");
         created.LayoutVersion.Should().Be(MinecraftInstance.CurrentLayoutVersion);
         created.Loader.Should().Be(new MinecraftLoader(WellKnownUids.Fabric, "0.15.11"));
         created.Install.Should().Be(new MinecraftInstallState());

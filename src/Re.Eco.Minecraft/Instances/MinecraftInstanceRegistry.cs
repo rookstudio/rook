@@ -157,8 +157,13 @@ internal sealed class MinecraftInstanceRegistry
 
     private static EntityRef SelectionEntity() => new(SelectionKind, SelectionId);
 
+    /// <summary>Where one instance's files live in the realm. Deliberately not the kind: the kind
+    /// carries a colon (<c>eco:minecraft/instance</c>), and a colon in a materialized path is the
+    /// classpath separator on Unix, so a world path built from it splits every <c>-cp</c> entry in
+    /// half and the game loads nothing. The storage root is the same namespace with a
+    /// filesystem-safe separator, kept stable so it is also what a launch and a boundary agree on.</summary>
     private static string StorageRoot(string id) =>
-        $"{MinecraftPlugin.Kind}/{id}";
+        $"eco.minecraft/instance/{id}";
 
     private sealed record MinecraftInstanceSelection(string InstanceId);
 }

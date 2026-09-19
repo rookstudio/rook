@@ -25,7 +25,7 @@ public sealed class ManagedJavaJourneyTests
     private const string Instance = "managed-java";
     private const string Identity = "Managed_Player";
     private const string GenerationId = "0a1b2c3d4e5f60718293a4b5";
-    private static readonly string Root = $"eco:minecraft/instance/{Instance}";
+    private static readonly string Root = $"eco.minecraft/instance/{Instance}";
 
     [Fact]
     public async Task AManagedRuntimeIsFetchedProjectedIntoTheInstanceAndLaunched()

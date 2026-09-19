@@ -12,6 +12,12 @@ not a shipping feature until production composition registers a backed operation
   confined content-addressed tree inside the instance, and launches exactly that projected
   executable. Only the network runtime description is substituted by a canned resolver; a journey
   against a live Mojang or Adoptium endpoint is still opt-in rather than gated.
+- **The gated launch tests run a stub in place of a JVM.** Every acceptance launch drives a script
+  that records its argument vector and exits, so the suite proves the platform's half — the process
+  the kernel starts is the one ReLib assembled, at the paths the realm materialized, and its exit
+  code returns through the stack — but never that the assembled command actually starts Minecraft.
+  A real client launch (Vanilla 1.21.1 against a live JVM and display) has been verified by hand;
+  it is not part of the gate, because a real JVM and display cannot be assumed on a build machine.
 - **Version catalog refresh is not registered.** Production registers read-only `version list` and
   `version show`. A `version refresh` declaration exists, but the shipping plugin deliberately uses
   only the available read-only registration surface.

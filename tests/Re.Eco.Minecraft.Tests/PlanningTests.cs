@@ -511,7 +511,7 @@ public sealed class PlanningTests
     /// <summary>Where a named instance's realm area begins. Written out rather than derived from the
     /// ecosystem's own layout, so a change to that layout cannot silently move the expectation.</summary>
     private static string Area(string instance, string relative) =>
-        $"eco:minecraft/instance/{instance}/{relative}";
+        $"eco.minecraft/instance/{instance}/{relative}";
 
     private static Re.Eco.Minecraft.Packs.InspectedPack Pack(string target) => new(
         "mrpack",

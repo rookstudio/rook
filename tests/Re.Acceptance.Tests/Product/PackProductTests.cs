@@ -18,7 +18,7 @@ public sealed class PackProductTests
     /// <summary>Where a named instance's realm area begins, so a target is asserted at the address
     /// the realm actually resolves rather than at a path that merely looks right.</summary>
     private static string Area(string instance, string relative) =>
-        $"eco:minecraft/instance/{instance}/{relative}";
+        $"eco.minecraft/instance/{instance}/{relative}";
 
     [Fact]
     public async Task InspectReportsWhatAnArchiveDeclaresWithoutMutatingAnything()

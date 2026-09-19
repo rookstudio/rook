@@ -336,6 +336,8 @@ internal sealed class InstanceOperationsAdapter(
             fields.Add(new ResultField("Exit code", result.ExitCode.Value.ToString()));
         if (result.Error is not null)
             fields.Add(new ResultField("Error", result.Error));
+        if (result.Diagnostics is not null)
+            fields.Add(new ResultField("Process output", result.Diagnostics));
         if (result.Caveat is not null)
             fields.Add(new ResultField("Caveat", result.Caveat));
         if (result.Recovered.Count > 0)

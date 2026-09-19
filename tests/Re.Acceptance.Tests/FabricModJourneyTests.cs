@@ -15,7 +15,7 @@ public sealed class FabricModJourneyTests
     private const string Instance = "fabric-mods";
     private const string Identity = "Modded_Player";
 
-    private static readonly string Root = $"eco:minecraft/instance/{Instance}";
+    private static readonly string Root = $"eco.minecraft/instance/{Instance}";
 
     [Fact]
     public async Task AnAddedModIsFetchedIntoAGenerationTheLaunchNamesToTheLoader()

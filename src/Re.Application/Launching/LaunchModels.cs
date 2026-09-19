@@ -26,7 +26,8 @@ public sealed record ApplicationLaunchResult(
     string? Caveat,
     IReadOnlyList<string> Recovered,
     string? Refusal = null,
-    bool RecoveryRequired = false)
+    bool RecoveryRequired = false,
+    string? Diagnostics = null)
 {
     /// <summary>Whether the consent gate or approved process completed as intended.</summary>
     public bool Succeeded =>

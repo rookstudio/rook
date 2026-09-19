@@ -29,6 +29,36 @@ public sealed class LocalMetadataCache
         Directory.CreateDirectory(_root);
     }
 
+    /// <summary>Reads cache-root presence and readability at <paramref name="root"/> without
+    /// constructing the cache, creating the directory, or reading any entry. A doctor calls this to
+    /// classify the rebuildable cache without the directory-creating side effect of the
+    /// constructor.</summary>
+    public static MetadataCacheRootHealth InspectHealth(string root)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        var fullRoot = Path.GetFullPath(root);
+        if (!Directory.Exists(fullRoot))
+            return MetadataCacheRootHealth.Absent;
+
+        try
+        {
+            // Enumeration touches the directory listing, not any entry body: enough to prove the
+            // root is readable without reading, hashing, or validating a cached response.
+            using var enumerator = Directory
+                .EnumerateFileSystemEntries(fullRoot).GetEnumerator();
+            enumerator.MoveNext();
+            return MetadataCacheRootHealth.Ok;
+        }
+        catch (IOException)
+        {
+            return MetadataCacheRootHealth.Unreadable;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return MetadataCacheRootHealth.Unreadable;
+        }
+    }
+
     /// <summary>Commits one exactly bounded entry by atomic replacement.</summary>
     public async Task WriteAsync(
         Uri address,

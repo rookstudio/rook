@@ -104,6 +104,42 @@ public sealed class DoctorProductTests
         }
     }
 
+    [Fact]
+    public async Task ProductionFactory_RegistersFiveReadOnlyProbesAndCreatesNothing()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-doctor-factory-{Guid.NewGuid():N}");
+        var workspace = new KernelWorkspace(root);
+        var storePath = Path.Combine(root, "product.db");
+        var cachePath = Path.Combine(root, "meta");
+        try
+        {
+            await using var fixture = await Fixture.CreateAsync(
+                DoctorProductPlugin.CreateProduction(workspace, storePath, cachePath));
+
+            var run = await fixture.RunAsync("--json", "doctor");
+
+            using var document = JsonDocument.Parse(run.Output.Trim());
+            var codes = document.RootElement.GetProperty("data").GetProperty("diagnostics")
+                .EnumerateArray()
+                .Select(item => item.GetProperty("code").GetString())
+                .ToArray();
+
+            codes.Should().Contain(DoctorCodes.EffectJournalOk)
+                .And.Contain(DoctorCodes.ProductStateAbsent)
+                .And.Contain(DoctorCodes.MetadataCacheAbsent)
+                .And.HaveCount(5);
+            // Read-only inspection must not have materialized the store, the cache, or the workspace.
+            File.Exists(storePath).Should().BeFalse();
+            Directory.Exists(cachePath).Should().BeFalse();
+            Directory.Exists(workspace.Store).Should().BeFalse();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static StepEnvelope UnclosedStep() => new(
         new StepId("step"),
         [new Effect("fs", "target", Write: true)],
@@ -210,7 +246,10 @@ public sealed class DoctorProductTests
         public static Task<Fixture> CreateAsync(KernelWorkspace workspace) =>
             CreateAsync(new DoctorProductPlugin(workspace));
 
-        private static async Task<Fixture> CreateAsync(DoctorProductPlugin plugin)
+        public static Task<Fixture> CreateAsync(DoctorProductPlugin plugin) =>
+            CreatePluginAsync(plugin);
+
+        private static async Task<Fixture> CreatePluginAsync(DoctorProductPlugin plugin)
         {
             var host = new PluginHost(
                 new InMemoryStore(),

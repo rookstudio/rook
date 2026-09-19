@@ -49,7 +49,11 @@ Add(
     ReCliPlugin.PluginId,
     new ReCliPlugin(host, context, workspace, fetcher),
     TrustLevel.Trusted);
-Add(DoctorProductPlugin.Id, new DoctorProductPlugin(workspace), TrustLevel.Signed);
+Add(
+    DoctorProductPlugin.Id,
+    DoctorProductPlugin.CreateProduction(
+        workspace, paths.Store, paths.MinecraftMetadataCache),
+    TrustLevel.Signed);
 var minecraft = new MinecraftPlugin(
     http: null,
     metadata: null,

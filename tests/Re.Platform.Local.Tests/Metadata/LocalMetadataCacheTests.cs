@@ -115,6 +115,31 @@ public sealed class LocalMetadataCacheTests : IDisposable
             .WithMessage("*configured cache limit*");
     }
 
+    [Fact]
+    public void InspectHealth_AbsentRoot_IsAbsentAndCreatesNothing()
+    {
+        LocalMetadataCache.InspectHealth(_root).Should().Be(MetadataCacheRootHealth.Absent);
+        Directory.Exists(_root).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InspectHealth_PresentRoot_IsOk()
+    {
+        var body = Encoding.UTF8.GetBytes("{\"version\":1}");
+        await Cache().WriteAsync(Address, new MemoryStream(body), body.Length,
+            TimeSpan.FromHours(1), verified: true);
+
+        LocalMetadataCache.InspectHealth(_root).Should().Be(MetadataCacheRootHealth.Ok);
+    }
+
+    [Fact]
+    public void InspectHealth_EmptyPresentRoot_IsOk()
+    {
+        Directory.CreateDirectory(_root);
+
+        LocalMetadataCache.InspectHealth(_root).Should().Be(MetadataCacheRootHealth.Ok);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root))

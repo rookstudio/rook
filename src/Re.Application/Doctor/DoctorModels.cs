@@ -15,6 +15,26 @@ public static class DoctorCodes
     public const string StorageCapacityUnknown = "storage-capacity-unknown";
     /// <summary>The realm reported no available capacity.</summary>
     public const string StorageCapacityExhausted = "storage-capacity-exhausted";
+    /// <summary>The product database is present with a supported, readable schema.</summary>
+    public const string ProductStateOk = "product-state-ok";
+    /// <summary>The product database does not exist yet, as before first use.</summary>
+    public const string ProductStateAbsent = "product-state-absent";
+    /// <summary>The product database schema is newer than this build supports.</summary>
+    public const string ProductStateSchemaUnsupported = "product-state-schema-unsupported";
+    /// <summary>The product database exists but could not be opened or read.</summary>
+    public const string ProductStateUnreadable = "product-state-unreadable";
+    /// <summary>The metadata cache is present and its root is readable.</summary>
+    public const string MetadataCacheOk = "metadata-cache-ok";
+    /// <summary>The metadata cache does not exist yet and is rebuilt on demand.</summary>
+    public const string MetadataCacheAbsent = "metadata-cache-absent";
+    /// <summary>The metadata cache root exists but could not be read.</summary>
+    public const string MetadataCacheUnreadable = "metadata-cache-unreadable";
+    /// <summary>The operating-system credential vault is reachable.</summary>
+    public const string SecretVaultAvailable = "secret-vault-available";
+    /// <summary>The operating-system credential vault client is not installed.</summary>
+    public const string SecretVaultUnavailable = "secret-vault-unavailable";
+    /// <summary>Vault availability could not be determined without touching secrets.</summary>
+    public const string SecretVaultAvailabilityUnknown = "secret-vault-availability-unknown";
 }
 
 /// <summary>Stable machine-readable remediation codes emitted by built-in doctor probes.</summary>
@@ -26,6 +46,12 @@ public static class DoctorRemediations
     public const string ResolveUnclosedIntent = "resolve-unclosed-intent";
     /// <summary>Free storage capacity or choose another supported location.</summary>
     public const string FreeOrRelocateStorage = "free-or-relocate-storage";
+    /// <summary>Install a build that supports the newer product schema.</summary>
+    public const string UpgradeToSupportedSchema = "upgrade-to-supported-schema";
+    /// <summary>Rebuild the reconstructible metadata cache on next use.</summary>
+    public const string RebuildMetadataCache = "rebuild-metadata-cache";
+    /// <summary>Install or unlock the operating-system credential vault.</summary>
+    public const string InstallOrUnlockVault = "install-or-unlock-vault";
 }
 
 /// <summary>Product subsystem inspected by a doctor probe.</summary>

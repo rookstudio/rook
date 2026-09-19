@@ -21,6 +21,38 @@ public sealed class SecretServiceVault : ISecretVault
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
     }
 
+    /// <summary>Reports whether the Secret Service client is reachable, decided only by resolving the
+    /// <c>secret-tool</c> executable on the current <c>PATH</c>. This never stores, uses, or deletes a
+    /// secret, so a doctor may call it without any credential side effect. A present client is not a
+    /// promise the collection is unlocked; it is the availability signal a health surface reports.</summary>
+    public static VaultClientAvailability InspectAvailability() =>
+        ResolveOnPath("secret-tool")
+            ? VaultClientAvailability.Available
+            : VaultClientAvailability.Unavailable;
+
+    private static bool ResolveOnPath(string executable)
+    {
+        var path = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrEmpty(path))
+            return false;
+
+        foreach (var directory in path.Split(Path.PathSeparator,
+                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            try
+            {
+                if (File.Exists(Path.Combine(directory, executable)))
+                    return true;
+            }
+            catch (ArgumentException)
+            {
+                // A malformed PATH segment is not a client; keep scanning the rest.
+            }
+        }
+
+        return false;
+    }
+
     /// <inheritdoc />
     public async Task<SecretRef> StoreAsync(string value, CancellationToken ct = default)
     {

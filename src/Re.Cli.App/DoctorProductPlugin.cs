@@ -16,6 +16,12 @@ internal sealed class DoctorProductPlugin : IPlugin
     internal DoctorProductPlugin(IProductDoctor doctor) =>
         _doctor = doctor ?? throw new ArgumentNullException(nameof(doctor));
 
+    /// <summary>Creates a health surface over an explicit probe set.</summary>
+    internal DoctorProductPlugin(IReadOnlyList<IDoctorProbe> probes)
+        : this(new ProductDoctor(probes ?? throw new ArgumentNullException(nameof(probes))))
+    {
+    }
+
     /// <summary>Creates a health surface over the configured kernel workspace without opening an
     /// effect session.</summary>
     internal DoctorProductPlugin(KernelWorkspace workspace)
@@ -49,6 +55,27 @@ internal sealed class DoctorProductPlugin : IPlugin
         Task.CompletedTask;
 
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Assembles the full shipping probe set from durable locations: the kernel journal and
+    /// capacity from the workspace, plus product-state, metadata-cache and vault probes that read
+    /// only presence and availability. Every inspection is read-only and none creates a directory,
+    /// opens the store read-write, or touches a secret.</summary>
+    internal static DoctorProductPlugin CreateProduction(
+        KernelWorkspace workspace, string storePath, string metadataCachePath)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentException.ThrowIfNullOrWhiteSpace(storePath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(metadataCachePath);
+        var kernel = new KernelWorkspaceInspection(workspace);
+        return new DoctorProductPlugin(new IDoctorProbe[]
+        {
+            new EffectJournalDoctorProbe(kernel),
+            new StorageCapacityDoctorProbe(kernel),
+            new ProductStateDoctorProbe(new ProductStateInspection(storePath)),
+            new MetadataCacheDoctorProbe(new MetadataCacheInspection(metadataCachePath)),
+            new SecretVaultDoctorProbe(new SecretVaultInspection()),
+        });
+    }
 
     private static ProductDoctor CreateDoctor(KernelWorkspace workspace)
     {

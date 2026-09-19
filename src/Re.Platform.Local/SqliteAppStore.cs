@@ -109,6 +109,56 @@ public sealed class SqliteAppStore : IStore
         }
     }
 
+    /// <summary>Reads database presence and schema support at <paramref name="path"/> without
+    /// creating it, opening it read-write, or reading any stored component. A doctor calls this to
+    /// classify durable product state without the side effects of the read-write constructor.</summary>
+    public static ProductStoreHealth InspectHealth(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var fullPath = Path.GetFullPath(path);
+        if (!File.Exists(fullPath))
+            return ProductStoreHealth.Absent;
+
+        try
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = fullPath,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false,
+            }.ToString());
+            connection.Open();
+            Execute(connection, $"PRAGMA busy_timeout={BusyTimeoutMilliseconds}");
+            var version = ScalarInt(connection, "PRAGMA user_version");
+            if (version > SchemaVersion)
+                return ProductStoreHealth.SchemaUnsupported;
+
+            // A schema at or below the supported version must still carry the components table this
+            // build reads; a probe query that binds against it decides readability without reading a
+            // row. Version 0 means a file exists but was never initialized, which is unreadable as a
+            // product store rather than absent.
+            if (version == 0)
+                return ProductStoreHealth.Unreadable;
+
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT kind, id, type, json, revision FROM components WHERE 0";
+            command.ExecuteReader().Dispose();
+            return ProductStoreHealth.Ok;
+        }
+        catch (SqliteException)
+        {
+            return ProductStoreHealth.Unreadable;
+        }
+        catch (IOException)
+        {
+            return ProductStoreHealth.Unreadable;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return ProductStoreHealth.Unreadable;
+        }
+    }
+
     private void Initialize()
     {
         using var connection = Open();

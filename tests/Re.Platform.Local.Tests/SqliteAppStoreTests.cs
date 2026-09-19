@@ -126,6 +126,60 @@ public sealed class SqliteAppStoreTests : IDisposable
             .WithMessage("Product database schema is invalid.");
     }
 
+    [Fact]
+    public void InspectHealth_AbsentFile_IsAbsentAndCreatesNothing()
+    {
+        var path = Path.Combine(_root, "product.db");
+
+        SqliteAppStore.InspectHealth(path).Should().Be(ProductStoreHealth.Absent);
+        File.Exists(path).Should().BeFalse();
+        Directory.Exists(_root).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InspectHealth_InitializedStore_IsOkWithoutOpeningReadWrite()
+    {
+        var path = Path.Combine(_root, "product.db");
+        await Store().SetAsync(new EntityRef("test.profile", "first"), new Profile("alpha", 1));
+        SqliteConnection.ClearAllPools();
+
+        SqliteAppStore.InspectHealth(path).Should().Be(ProductStoreHealth.Ok);
+    }
+
+    [Fact]
+    public void InspectHealth_FutureSchema_IsSchemaUnsupported()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "product.db");
+        using (var connection = new SqliteConnection($"Data Source={path}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA user_version=99";
+            command.ExecuteNonQuery();
+        }
+        SqliteConnection.ClearAllPools();
+
+        SqliteAppStore.InspectHealth(path).Should().Be(ProductStoreHealth.SchemaUnsupported);
+    }
+
+    [Fact]
+    public void InspectHealth_UninitializedFile_IsUnreadable()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "product.db");
+        using (var connection = new SqliteConnection($"Data Source={path}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA user_version=0";
+            command.ExecuteNonQuery();
+        }
+        SqliteConnection.ClearAllPools();
+
+        SqliteAppStore.InspectHealth(path).Should().Be(ProductStoreHealth.Unreadable);
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

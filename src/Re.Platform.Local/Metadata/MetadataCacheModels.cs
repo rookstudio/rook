@@ -1,5 +1,16 @@
 namespace Re.Platform.Local.Metadata;
 
+/// <summary>Presence and readability of the metadata cache root, read without touching any entry.</summary>
+public enum MetadataCacheRootHealth
+{
+    /// <summary>The root exists and its listing is readable.</summary>
+    Ok,
+    /// <summary>No cache root exists yet and it is rebuilt on demand.</summary>
+    Absent,
+    /// <summary>The root exists but its listing could not be read.</summary>
+    Unreadable,
+}
+
 /// <summary>Controls whether a cache read may use expired publisher-verified metadata.</summary>
 public enum MetadataCacheReadPolicy
 {

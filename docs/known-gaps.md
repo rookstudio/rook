@@ -27,11 +27,14 @@ not a shipping feature until production composition registers a backed operation
   export fully.
 - **mrpack is the only pack format.** CurseForge and Prism imports and exports are not implemented,
   and no other pack format is inspected.
-- **The product doctor probes two things.** Production registers `doctor` over an effect-journal
-  probe for unclosed intents and a storage-capacity probe, and `instance repair` over the ordinary
-  desired plan. Database and schema quarantine, the metadata cache, descriptor and seal state, Java
-  major and mode, managed artifacts and mod generations, vault availability, and the same-volume
-  assumption are not probed, so a healthy report is not a complete product diagnosis.
+- **The product doctor probes five things.** Production registers `doctor` over five read-only
+  probes — an effect-journal probe for unclosed intents, a storage-capacity probe, a product-state
+  probe for database presence and schema support, a metadata-cache probe for cache-root presence,
+  and a vault-availability probe that resolves the client on `PATH` without touching a secret — and
+  `instance repair` over the ordinary desired plan. Instance descriptor and seal state, Java major
+  and mode, mod and pack active generations, and the same-volume assumption are not yet probed:
+  those read ecosystem-internal state and must be contributed by the Minecraft plugin, so a healthy
+  report is not yet a complete product diagnosis.
 - **Long operations do not expose the product progress experience.** Progress models, reporting, an
   operation runner, and durable local jobs exist, but production install and launch workflows do not
   construct the full reporting path. Commands return final results without a durable, resumable

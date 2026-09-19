@@ -186,7 +186,7 @@ public sealed class PluginHost
 
     /// <summary>Completes a command parameter against its declared <see cref="ICompletionSource"/>.
     /// Unknown command, missing completer or unresolvable provider yields an empty list.</summary>
-    public Task<IReadOnlyList<string>> CompleteAsync(
+    public Task<IReadOnlyList<CompletionCandidate>> CompleteAsync(
         PluginId source, CommandId id, string paramName, string prefix, CancellationToken ct = default)
         => _dispatcher.CompleteAsync(source, id, paramName, prefix, ct);
 
@@ -195,7 +195,7 @@ public sealed class PluginHost
     /// empty list.</summary>
     /// <remarks>The token is not optional on purpose: a default would make the four-argument call
     /// ambiguous with the overload above.</remarks>
-    public Task<IReadOnlyList<string>> CompleteAsync(
+    public Task<IReadOnlyList<CompletionCandidate>> CompleteAsync(
         PluginId source, CommandId id, string paramName, string prefix,
         IReadOnlyDictionary<string, object?>? typed, CancellationToken ct)
         => _dispatcher.CompleteAsync(source, id, paramName, prefix, typed, ct);

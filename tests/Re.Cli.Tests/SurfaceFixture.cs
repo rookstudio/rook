@@ -72,10 +72,12 @@ public static class SurfaceFixture
     {
         public static (IReadOnlyDictionary<string, object?> SiblingValues, object? Config)? Captured;
 
-        public Task<IReadOnlyList<string>> CompleteAsync(ContractsCompletionRequest request, CancellationToken ct)
+        public Task<IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(
+            ContractsCompletionRequest request, CancellationToken ct)
         {
             Captured = (request.SiblingValues, request.Config);
-            return Task.FromResult<IReadOnlyList<string>>(new[] { "stonecutter" });
+            return Task.FromResult<IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>>(
+                new[] { new Re.Contracts.Commands.CompletionCandidate("stonecutter") });
         }
     }
 

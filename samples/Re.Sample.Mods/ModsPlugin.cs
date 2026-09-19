@@ -90,16 +90,17 @@ public sealed class ModsCompleter : ICompletionSource
     public ModsCompleter(ModSpec[] catalog) => _catalog = catalog;
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<string>> CompleteAsync(CompletionRequest request, CancellationToken ct)
+    public Task<IReadOnlyList<CompletionCandidate>> CompleteAsync(
+        CompletionRequest request, CancellationToken ct)
     {
         LastSiblings = request.SiblingValues;
         var category = request.SiblingValues.TryGetValue("category", out var value) ? value as string : null;
         var matches = _catalog
             .Where(mod => category is null || mod.Category == category)
             .Where(mod => mod.Id.StartsWith(request.Prefix, StringComparison.OrdinalIgnoreCase))
-            .Select(mod => mod.Id)
-            .OrderBy(id => id)
+            .OrderBy(mod => mod.Id)
+            .Select(mod => new CompletionCandidate(mod.Id, mod.Category))
             .ToList();
-        return Task.FromResult<IReadOnlyList<string>>(matches);
+        return Task.FromResult<IReadOnlyList<CompletionCandidate>>(matches);
     }
 }

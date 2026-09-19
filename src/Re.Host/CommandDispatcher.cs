@@ -74,7 +74,7 @@ internal sealed class CommandDispatcher
 
     /// <summary>Completes with nothing read off the command line; same as passing
     /// <see langword="null"/> for the typed values.</summary>
-    public Task<IReadOnlyList<string>> CompleteAsync(
+    public Task<IReadOnlyList<CompletionCandidate>> CompleteAsync(
         PluginId source, CommandId id, string paramName, string prefix, CancellationToken ct)
         => CompleteAsync(source, id, paramName, prefix, null, ct);
 
@@ -82,28 +82,28 @@ internal sealed class CommandDispatcher
     /// source sees only its declared dependencies. Unknown command, missing completer or
     /// unresolvable provider yields an empty list — a keypress is no place to raise an error; an
     /// undeclared parameter name does throw.</summary>
-    public async Task<IReadOnlyList<string>> CompleteAsync(
+    public async Task<IReadOnlyList<CompletionCandidate>> CompleteAsync(
         PluginId source, CommandId id, string paramName, string prefix,
         IReadOnlyDictionary<string, object?>? typed, CancellationToken ct)
     {
         var plugin = _host.Plugin(source);
         if (!plugin.Builder.Commands.TryGetValue(id, out var registration))
-            return Array.Empty<string>();
+            return Array.Empty<CompletionCandidate>();
 
         var parameter = registration.Declaration.Params.FirstOrDefault(p => p.Name == paramName)
             ?? throw new CommandResolutionException(id, plugin.Builder.Commands.Keys,
                 $"no parameter named '{paramName}' on command {id.Value}.");
 
         if (parameter.CompleterTypeName is null)
-            return Array.Empty<string>();
+            return Array.Empty<CompletionCandidate>();
 
         var providerType = Type.GetType(parameter.CompleterTypeName, throwOnError: false);
         if (providerType is null || !typeof(ICompletionSource).IsAssignableFrom(providerType))
-            return Array.Empty<string>();
+            return Array.Empty<CompletionCandidate>();
 
         var provider = ActivateService(plugin, providerType);
         if (provider is not ICompletionSource source2)
-            return Array.Empty<string>();
+            return Array.Empty<CompletionCandidate>();
 
         var request = new CompletionRequest(
             prefix,

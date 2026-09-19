@@ -45,7 +45,7 @@ public class SampleModsPluginTests
         var completions = await harness.Host.CompleteAsync(
             ModsPlugin.Id, new CommandId("sample/mods.enable"), "mod-id", string.Empty, CancellationToken.None);
 
-        completions.Should().Contain("sodium").And.Contain("iris").And.Contain("jei");
+        completions.Select(c => c.Value).Should().Contain("sodium").And.Contain("iris").And.Contain("jei");
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class SampleModsPluginTests
 
         var prefixed = await harness.Host.CompleteAsync(
             ModsPlugin.Id, new CommandId("sample/mods.enable"), "mod-id", "s", CancellationToken.None);
-        prefixed.Should().Contain("sodium").And.NotContain("iris");
+        prefixed.Select(c => c.Value).Should().Contain("sodium").And.NotContain("iris");
 
         // Proves the dependency key reaches the provider by wire name (value null: no line here);
         // typed --category filtering is proven in CompletionTests.

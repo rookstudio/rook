@@ -415,7 +415,12 @@ internal static class RespectAdapter
         {
             var results = await _host.CompleteAsync(
                 _pluginId, _commandId, _paramName, context.Word, Typed(context), cancellationToken);
-            return [.. results.Select(r => CompletionItem.For(r))];
+            return
+            [
+                .. results.Select(r => string.IsNullOrEmpty(r.Description)
+                    ? CompletionItem.For(r.Value)
+                    : CompletionItem.For(r.Value, r.Description)),
+            ];
         }
 
         /// <summary>The parsed values as text (the line is half-typed, so a conversion could fail

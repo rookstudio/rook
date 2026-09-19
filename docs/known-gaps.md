@@ -35,13 +35,17 @@ not a shipping feature until production composition registers a backed operation
   for outdated layouts and interrupted installs, java-runtime for a pinned explicit target that is
   absent on disk, and content-generation for desired mod content not yet applied — plus
   `instance repair` over the ordinary desired plan. The ecosystem probes read derived, surface- and
-  application-neutral facts only, never the ecosystem's descriptor shape. The same-volume
-  materialization assumption and managed-Java install state are still not probed, so a healthy
-  report is close to but not yet a complete product diagnosis.
-- **Long operations do not expose the product progress experience.** Progress models, reporting, an
-  operation runner, and durable local jobs exist, but production install and launch workflows do not
-  construct the full reporting path. Commands return final results without a durable, resumable
-  product progress view.
+  application-neutral facts only, never the ecosystem's descriptor shape. The java-runtime probe now
+  also reports managed-Java install state — a resolved runtime an apply has not installed, and a
+  managed selection that never resolved — from durable state alone. The same-volume materialization
+  assumption is still not probed, so a healthy report is close to but not yet a complete product
+  diagnosis.
+- **A running operation's progress is not resumable after a restart.** Production install, repair,
+  and launch now construct the full reporting path: the reconciler streams a settled-step count and
+  declared bytes through the operation orchestrator, and the CLI draws a live stage/percent/bytes
+  view with a smoothed speed and ETA on standard error, while `--json` carries the same typed result
+  with nothing drawn. The jobs that back these operations are durable, but there is no command to
+  re-attach a live view to an operation already in flight after the process restarts.
 - **No desktop GUI is promised.** The current product is a terminal application. The phrase
   “pre-GUI” names trajectory, not a committed second surface or schedule.
 - **Microsoft authentication is deployment-configured.** Login and explicit refresh require
@@ -85,8 +89,12 @@ not a shipping feature until production composition registers a backed operation
   reached address.
 - **User-data seals are still selected by the surface.** The generic reconciliation commands protect
   a conventional user-data area rather than consuming ecosystem-contributed seal declarations.
-- **Barrier steps execute sequentially.** A first installation can contain hundreds of independent
-  downloads, but the reconciler does not yet use bounded parallelism.
+- **Barrier concurrency is bounded but conservative.** The reconciler runs a barrier's independent
+  steps on a worker pool capped by `BarrierPolicy.MaxConcurrency` (production default 4), gating each
+  step behind the earlier same-area steps it conflicts with. Every intent is journalled before the
+  first effect, one outcome is written per step, and cancellation stops claiming new intents while
+  completed effects still close under a non-cancellable token. The default bound is a measured
+  starting point, not an adaptive or per-host-tuned degree of parallelism.
 - **The content store is not collected.** Superseded and interrupted-operation blobs can remain as
   honestly addressed cache entries. There is no reachability pass or `store collect` command.
 - **Equivalent bytes promised under different digest algorithms are stored separately.** Store keys

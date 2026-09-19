@@ -90,6 +90,8 @@ internal sealed class MinecraftInstanceInventoryInspection(IStore store)
             instance.LayoutOutdated,
             instance.InstallIncomplete,
             instance.ContentPending,
-            instance.ExplicitJavaTargetMissing)).ToArray();
+            instance.ExplicitJavaTargetMissing,
+            instance.ManagedJavaRuntimePending,
+            instance.ManagedJavaRuntimeUnresolved)).ToArray();
     }
 }

@@ -72,6 +72,74 @@ public sealed class BarrierConcurrencyTests
             "closing completed effects is non-cancellable cleanup");
     }
 
+    [Fact]
+    public async Task ApplyStreamsOneSettleReportPerStepWithMonotonicTotals()
+    {
+        var journal = new RecordingJournal();
+        var world = new ConcurrentDictionary<string, string>();
+        var executor = new RecordingExecutor(journal, world, blockAt: 4);
+        var reconciler = new Reconciler(
+            journal,
+            new DictionaryObserver(world),
+            executor,
+            new CapabilityBroker(new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["fs"] = ["world"],
+            }),
+            new BarrierPolicy(Steps: 4, MaxConcurrency: 4));
+        var (plan, expected) = Plan(4);
+        var progress = new RecordingProgress();
+
+        var applying = reconciler.ApplyAsync(
+            new OperationId("streamed"), plan, expected, CancellationToken.None, progress);
+        await executor.AllWorkersEntered;
+        executor.Release();
+        var outcome = await applying;
+
+        outcome.Kind.Should().Be(OutcomeKind.Complete);
+        var reports = progress.Reports;
+        reports.Should().HaveCount(4, "each of the four steps settles exactly once");
+        reports.Select(report => report.CompletedSteps).OrderBy(value => value)
+            .Should().Equal(1, 2, 3, 4);
+        // Each step declares one payload byte, so declared bytes track the step count.
+        reports.Select(report => report.CompletedBytes).OrderBy(value => value)
+            .Should().Equal(1, 2, 3, 4);
+        reports.Should().OnlyContain(report => report.TotalSteps == 4 && report.TotalBytes == 4);
+        reports.Select(report => report.CurrentStep).Should()
+            .BeEquivalentTo(plan.Select(step => step.Id.Value));
+    }
+
+    [Fact]
+    public async Task AlreadySatisfiedStepsSettleWithoutExecuting()
+    {
+        var journal = new RecordingJournal();
+        var world = new ConcurrentDictionary<string, string>();
+        var executor = new RecordingExecutor(journal, world, blockAt: 1);
+        var reconciler = new Reconciler(
+            journal,
+            new DictionaryObserver(world),
+            executor,
+            new CapabilityBroker(new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["fs"] = ["world"],
+            }),
+            new BarrierPolicy(Steps: 4, MaxConcurrency: 2));
+        var (plan, expected) = Plan(3);
+        // Seed the world so every promise already holds: the steps are skipped, never executed.
+        foreach (var step in plan)
+            world[step.Effects.Single().Target] = expected[step.Id][step.Effects.Single().Target];
+        var progress = new RecordingProgress();
+
+        var outcome = await reconciler.ApplyAsync(
+            new OperationId("satisfied"), plan, expected, CancellationToken.None, progress);
+
+        outcome.Kind.Should().Be(OutcomeKind.Complete);
+        outcome.Skipped.Should().HaveCount(3);
+        executor.Executed.Should().BeEmpty();
+        progress.Reports.Should().HaveCount(3, "a skipped step still settles for the progress view");
+        progress.Reports.Select(report => report.CompletedSteps).Should().Equal(1, 2, 3);
+    }
+
     private static (IReadOnlyList<StepEnvelope> Plan,
         IReadOnlyDictionary<StepId, IReadOnlyDictionary<string, string>> Expected) Plan(int count)
     {
@@ -90,6 +158,27 @@ public sealed class BarrierConcurrencyTests
                 [step.Effects.Single().Target] = $"value:{step.Id.Value}",
             });
         return (steps, expected);
+    }
+
+    private sealed class RecordingProgress : IProgress<ReconcileProgress>
+    {
+        private readonly object _gate = new();
+        private readonly List<ReconcileProgress> _reports = [];
+
+        public IReadOnlyList<ReconcileProgress> Reports
+        {
+            get
+            {
+                lock (_gate)
+                    return _reports.ToArray();
+            }
+        }
+
+        public void Report(ReconcileProgress value)
+        {
+            lock (_gate)
+                _reports.Add(value);
+        }
     }
 
     private sealed class RecordingJournal : IJournal

@@ -69,14 +69,16 @@ public sealed class ReconciliationWorkflow
     /// <summary>Installs the selected subject from its desired state.</summary>
     public Task<ReconciliationApplyResult> InstallAsync(
         ReconciliationApplyRequest request,
-        CancellationToken ct = default) =>
-        ApplyAsync(request, "install", allowIrreversible: true, ct);
+        CancellationToken ct = default,
+        IProgress<ReconcileProgress>? progress = null) =>
+        ApplyAsync(request, "install", allowIrreversible: true, ct, progress);
 
     /// <summary>Reconciles managed state while preserving declared seals.</summary>
     public Task<ReconciliationApplyResult> RepairAsync(
         ReconciliationApplyRequest request,
-        CancellationToken ct = default) =>
-        ApplyAsync(request, "repair", allowIrreversible: false, ct);
+        CancellationToken ct = default,
+        IProgress<ReconcileProgress>? progress = null) =>
+        ApplyAsync(request, "repair", allowIrreversible: false, ct, progress);
 
     /// <summary>Checks the same promises install and repair apply.</summary>
     public async Task<ReconciliationInspection> InspectAsync(
@@ -99,7 +101,8 @@ public sealed class ReconciliationWorkflow
         ReconciliationApplyRequest request,
         string operation,
         bool allowIrreversible,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProgress<ReconcileProgress>? progress = null)
     {
         var route = Resolve(request.Target, operation);
         using var owned = _fetcher is null ? new HttpFetcher() : null;
@@ -174,7 +177,8 @@ public sealed class ReconciliationWorkflow
             proposal.Operation,
             approved,
             expected,
-            ct);
+            ct,
+            progress);
         var status = outcome.Kind == OutcomeKind.Complete
             && outcome.Failed.Count == 0
             && declined.Count == 0

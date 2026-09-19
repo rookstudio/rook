@@ -77,9 +77,12 @@ availability blocker, not evidence that the last local full gate failed.
 
 ## Next honest gaps
 
-The next product gaps are the durable progress experience for long operations, the last unprobed
-health facts (the same-volume materialization assumption and managed-Java install state), and pack
-overrides, which need a governed way to admit a file the person already holds.
-Third-party plugin loading, bounded step concurrency, and the sandboxed out-of-process step executor
-are separate platform gaps. A GUI is not part of this contract and must not be inferred
-from the phrase “pre-GUI.” The detailed inventory lives in [`known-gaps.md`](known-gaps.md).
+The next product gaps are the last unprobed health facts (the same-volume materialization
+assumption and managed-Java install state) and pack overrides, which need a governed way to admit a
+file the person already holds. Long operations now stream a live progress view — the reconciler
+reports each settled step through the operation orchestrator and the CLI draws stage, percent,
+bytes, speed and ETA — but a view cannot yet re-attach to an operation already in flight after a
+restart.
+Third-party plugin loading and the sandboxed out-of-process step executor are separate platform
+gaps. A GUI is not part of this contract and must not be inferred from the phrase “pre-GUI.” The
+detailed inventory lives in [`known-gaps.md`](known-gaps.md).

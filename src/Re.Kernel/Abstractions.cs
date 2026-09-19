@@ -80,3 +80,19 @@ public sealed record ApplyOutcome(
     IReadOnlyList<StepId> Applied,
     IReadOnlyList<StepId> Skipped,
     IReadOnlyList<(StepId Step, Diagnostic Reason)> Failed);
+
+/// <summary>A live count of settled steps and their declared bytes while a plan is being applied; a
+/// surface-neutral observation the kernel offers so a caller can drive a progress view. Reports may
+/// arrive out of order across concurrent workers, so a consumer must keep the maximum it has seen
+/// rather than assume monotonic delivery.</summary>
+/// <param name="CompletedSteps">Steps that reached a disposition (applied, skipped, or failed).</param>
+/// <param name="TotalSteps">Steps in the whole plan.</param>
+/// <param name="CompletedBytes">Declared payload bytes of the settled steps.</param>
+/// <param name="TotalBytes">Declared payload bytes of the whole plan.</param>
+/// <param name="CurrentStep">The id of the step that just settled.</param>
+public sealed record ReconcileProgress(
+    long CompletedSteps,
+    long TotalSteps,
+    long CompletedBytes,
+    long TotalBytes,
+    string? CurrentStep);

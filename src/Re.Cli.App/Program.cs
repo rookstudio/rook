@@ -79,11 +79,18 @@ Add(
     PackProductPlugin.Id,
     new PackProductPlugin(minecraft, reconciliation),
     TrustLevel.Signed);
+// A live speed/ETA view is drawn on standard error while an operation runs. Under --json the
+// envelope owns standard output and nothing human is drawn, so the view is simply not attached; the
+// same typed result still travels through the machine-readable path.
+var machineReadable = args.Contains("--json", StringComparer.Ordinal);
+var operationProgress = machineReadable
+    ? null
+    : new ConsoleOperationProgress(Console.Error);
 Add(
     AccountProductPlugin.Id,
     new AccountProductPlugin(
         accounts, reconciliation, launch, microsoft, microsoftRefresh,
-        minecraft.JavaRuntimeFacade),
+        minecraft.JavaRuntimeFacade, operationProgress),
     TrustLevel.Signed);
 await host.BuildAsync();
 

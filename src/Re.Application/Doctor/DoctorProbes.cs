@@ -128,12 +128,18 @@ public sealed class StorageCapacityDoctorProbe(IStorageCapacityInspection inspec
 /// <param name="InstallIncomplete">A prior install was interrupted and left a pending seal.</param>
 /// <param name="ContentPending">Desired content has not been applied to the instance yet.</param>
 /// <param name="ExplicitJavaTargetMissing">A pinned explicit Java target is absent on disk.</param>
+/// <param name="ManagedJavaRuntimePending">The instance selects managed Java and resolved a runtime
+/// that no apply has installed yet.</param>
+/// <param name="ManagedJavaRuntimeUnresolved">The instance selects managed Java but no runtime is
+/// resolved, so a selection never ran.</param>
 public sealed record EcosystemInstanceHealth(
     string InstanceId,
     bool LayoutOutdated,
     bool InstallIncomplete,
     bool ContentPending,
-    bool ExplicitJavaTargetMissing);
+    bool ExplicitJavaTargetMissing,
+    bool ManagedJavaRuntimePending = false,
+    bool ManagedJavaRuntimeUnresolved = false);
 
 /// <summary>Read-only inspection over an ecosystem's durable instance descriptors. It reads derived
 /// health only and never plans, stages, opens the network, or writes durable state.</summary>
@@ -179,8 +185,9 @@ public sealed class InstanceStorageDoctorProbe(IInstanceInventoryInspection insp
 }
 
 /// <summary>Inspects Java compatibility and executable mode without discovering or launching a
-/// runtime: it reports a pinned explicit target that is absent on disk and nothing that needs the
-/// network.</summary>
+/// runtime: it reports a pinned explicit target that is absent on disk and the managed-runtime
+/// install state, aggregating one finding per condition across all instances, and nothing that needs
+/// the network.</summary>
 public sealed class JavaRuntimeDoctorProbe(IInstanceInventoryInspection inspection)
     : IJavaRuntimeDoctorProbe
 {
@@ -195,16 +202,31 @@ public sealed class JavaRuntimeDoctorProbe(IInstanceInventoryInspection inspecti
     {
         ArgumentNullException.ThrowIfNull(inspection);
         var instances = await inspection.ReadAsync(ct).ConfigureAwait(false);
-        return instances.Any(instance => instance.ExplicitJavaTargetMissing)
-            ?
-            [
-                new DoctorFinding(
-                    DoctorCodes.JavaRuntimeExplicitTargetMissing,
-                    DoctorSeverity.Warning,
-                    DoctorRemediations.ReselectJavaRuntime,
-                    DoctorRepairDisposition.None),
-            ]
-            : [new DoctorFinding(DoctorCodes.JavaRuntimeOk, DoctorSeverity.Information)];
+        var findings = new List<DoctorFinding>();
+        if (instances.Any(instance => instance.ExplicitJavaTargetMissing))
+            findings.Add(new DoctorFinding(
+                DoctorCodes.JavaRuntimeExplicitTargetMissing,
+                DoctorSeverity.Warning,
+                DoctorRemediations.ReselectJavaRuntime,
+                DoctorRepairDisposition.None));
+        // A resolved-but-unapplied managed runtime is reconstructible product-managed state an
+        // install materializes; a managed selection that never resolved needs a network selection
+        // first, so an install alone would refuse — its remediation must not point at install.
+        if (instances.Any(instance => instance.ManagedJavaRuntimePending))
+            findings.Add(new DoctorFinding(
+                DoctorCodes.JavaRuntimeManagedRuntimePending,
+                DoctorSeverity.Warning,
+                DoctorRemediations.InstallManagedJavaRuntime,
+                DoctorRepairDisposition.ManagedState));
+        if (instances.Any(instance => instance.ManagedJavaRuntimeUnresolved))
+            findings.Add(new DoctorFinding(
+                DoctorCodes.JavaRuntimeManagedRuntimeUnresolved,
+                DoctorSeverity.Warning,
+                DoctorRemediations.ReselectJavaRuntime,
+                DoctorRepairDisposition.None));
+        return findings.Count == 0
+            ? [new DoctorFinding(DoctorCodes.JavaRuntimeOk, DoctorSeverity.Information)]
+            : findings;
     }
 }
 

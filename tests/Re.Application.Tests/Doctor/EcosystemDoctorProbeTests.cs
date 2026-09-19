@@ -97,6 +97,52 @@ public sealed class EcosystemDoctorProbeTests
     }
 
     [Fact]
+    public async Task JavaRuntimeProbe_ManagedRuntimePending_WarnsWithManagedStateInstall()
+    {
+        var probe = new JavaRuntimeDoctorProbe(new Inventory(
+            Instance("main", managedJavaRuntimePending: true)));
+
+        var finding = (await probe.InspectAsync()).Should().ContainSingle().Subject;
+
+        finding.Code.Should().Be(DoctorCodes.JavaRuntimeManagedRuntimePending);
+        finding.Severity.Should().Be(DoctorSeverity.Warning);
+        finding.Remediation.Should().Be(DoctorRemediations.InstallManagedJavaRuntime);
+        finding.RepairDisposition.Should().Be(DoctorRepairDisposition.ManagedState);
+    }
+
+    [Fact]
+    public async Task JavaRuntimeProbe_ManagedRuntimeUnresolved_WarnsWithReselectAndNoRepair()
+    {
+        var probe = new JavaRuntimeDoctorProbe(new Inventory(
+            Instance("main", managedJavaRuntimeUnresolved: true)));
+
+        var finding = (await probe.InspectAsync()).Should().ContainSingle().Subject;
+
+        finding.Code.Should().Be(DoctorCodes.JavaRuntimeManagedRuntimeUnresolved);
+        finding.Severity.Should().Be(DoctorSeverity.Warning);
+        finding.Remediation.Should().Be(DoctorRemediations.ReselectJavaRuntime);
+        finding.RepairDisposition.Should().Be(DoctorRepairDisposition.None);
+    }
+
+    [Fact]
+    public async Task JavaRuntimeProbe_MultipleConditions_AggregatesOneFindingPerCondition()
+    {
+        var probe = new JavaRuntimeDoctorProbe(new Inventory(
+            Instance("a", explicitJavaTargetMissing: true),
+            Instance("b", managedJavaRuntimePending: true),
+            Instance("c", managedJavaRuntimeUnresolved: true)));
+
+        var findings = await probe.InspectAsync();
+
+        findings.Select(item => item.Code).Should().BeEquivalentTo(
+        [
+            DoctorCodes.JavaRuntimeExplicitTargetMissing,
+            DoctorCodes.JavaRuntimeManagedRuntimePending,
+            DoctorCodes.JavaRuntimeManagedRuntimeUnresolved,
+        ]);
+    }
+
+    [Fact]
     public async Task ContentGenerationProbe_PendingContent_WarnsWithManagedState()
     {
         var probe = new ContentGenerationDoctorProbe(new Inventory(
@@ -159,8 +205,11 @@ public sealed class EcosystemDoctorProbeTests
         bool layoutOutdated = false,
         bool installIncomplete = false,
         bool contentPending = false,
-        bool explicitJavaTargetMissing = false) =>
-        new(id, layoutOutdated, installIncomplete, contentPending, explicitJavaTargetMissing);
+        bool explicitJavaTargetMissing = false,
+        bool managedJavaRuntimePending = false,
+        bool managedJavaRuntimeUnresolved = false) =>
+        new(id, layoutOutdated, installIncomplete, contentPending, explicitJavaTargetMissing,
+            managedJavaRuntimePending, managedJavaRuntimeUnresolved);
 
     private sealed class Inventory(params EcosystemInstanceHealth[] instances)
         : IInstanceInventoryInspection

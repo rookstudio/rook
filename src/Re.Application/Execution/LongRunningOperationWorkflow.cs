@@ -1,4 +1,5 @@
 using Re.Application.Reconciliation;
+using Re.Kernel;
 
 namespace Re.Application.Execution;
 
@@ -58,9 +59,16 @@ public sealed class ReconciliationOperationWorkflow
                 token.ThrowIfCancellationRequested();
                 execution.Report("prepare", currentItem: request.Target.Subject);
                 token.ThrowIfCancellationRequested();
+                // Each settled step streams into the reconcile stage, so the caller sees files and
+                // bytes advance as work lands rather than a single jump at the end.
+                var streamed = new Progress<ReconcileProgress>(report => execution.Report(
+                    "reconcile",
+                    Math.Min(totalFiles, report.CompletedSteps),
+                    Math.Min(totalBytes, report.CompletedBytes),
+                    report.CurrentStep ?? request.Target.Subject));
                 var result = repair
-                    ? await _workflow.RepairAsync(request, token).ConfigureAwait(false)
-                    : await _workflow.InstallAsync(request, token).ConfigureAwait(false);
+                    ? await _workflow.RepairAsync(request, token, streamed).ConfigureAwait(false)
+                    : await _workflow.InstallAsync(request, token, streamed).ConfigureAwait(false);
                 var completedFiles = Math.Min(totalFiles, result.Applied + result.Skipped);
                 var completedBytes = result.Succeeded ? totalBytes : 0;
                 var currentItem = result.Failed.FirstOrDefault()?.Step.Value ?? request.Target.Subject;

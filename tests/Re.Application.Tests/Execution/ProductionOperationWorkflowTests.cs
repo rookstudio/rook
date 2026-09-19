@@ -30,15 +30,19 @@ public sealed class ProductionOperationWorkflowTests
         result.Status.Should().Be(OperationStatus.Succeeded);
         result.Value!.Succeeded.Should().BeTrue();
         fixture.Jobs.RunCount.Should().Be(1);
+        // The one plan step streams a reconcile report as it settles, then the stage's final report
+        // closes it: prepare, reconcile (streamed), reconcile (final), finalize, terminal finalize.
         progress.Items.Select(item => item.StageKey)
-            .Should().Equal("prepare", "reconcile", "finalize", "finalize");
+            .Should().Equal("prepare", "reconcile", "reconcile", "finalize", "finalize");
         progress.Items.Select(item => item.Fraction).Should().BeInAscendingOrder();
         var payloadBytes = System.Text.Encoding.UTF8.GetByteCount("operation workflow");
         progress.Items.Should().OnlyContain(item =>
             item.OperationId == "install:subject:stable" &&
             item.TotalFiles == 1 &&
-            item.TotalBytes == payloadBytes &&
-            item.CurrentItem == "subject");
+            item.TotalBytes == payloadBytes);
+        // Non-streamed reports name the subject; the streamed reconcile report names the settled step.
+        progress.Items.Select(item => item.CurrentItem).Should()
+            .OnlyContain(item => item == "subject" || item!.Contains("subject"));
         progress.Items.Last().Status.Should().Be(OperationStatus.Succeeded);
     }
 

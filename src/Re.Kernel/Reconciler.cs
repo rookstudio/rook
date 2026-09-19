@@ -45,17 +45,26 @@ public sealed class Reconciler
     }
 
     /// <summary>Applies <paramref name="plan"/>, barrier by barrier; a step with no promised fingerprint for a target is unverifiable, not successful.</summary>
+    /// <param name="operation">The operation id every journal row of this apply is attributed to.</param>
+    /// <param name="plan">The steps to apply, in order.</param>
+    /// <param name="expected">Each step's promised fingerprints, by step.</param>
+    /// <param name="ct">Cancels claiming further steps; completed effects still close.</param>
+    /// <param name="progress">An optional sink told each time a step settles, so a caller can drive a
+    /// live view without the kernel knowing what a surface is. Its reports never affect the
+    /// outcome.</param>
     public async Task<ApplyOutcome> ApplyAsync(
         OperationId operation,
         IReadOnlyList<StepEnvelope> plan,
         IReadOnlyDictionary<StepId, IReadOnlyDictionary<string, string>> expected,
-        CancellationToken ct)
+        CancellationToken ct,
+        IProgress<ReconcileProgress>? progress = null)
     {
         var applied = new List<StepId>();
         var skipped = new List<StepId>();
         var failed = new List<(StepId, Diagnostic)>();
         var failedSteps = new List<StepEnvelope>();
         var reachedEffects = false;
+        var tracker = progress is null ? null : new ProgressTracker(plan, progress);
 
         for (var offset = 0; offset < plan.Count; offset += _barrier.Steps)
         {
@@ -69,12 +78,14 @@ public sealed class Reconciler
                 {
                     failed.Add((step.Id, DependencyFailed()));
                     failedSteps.Add(step);
+                    tracker?.Settle(step);
                     continue;
                 }
                 if (_broker.Validate(step) is { } refusal)
                 {
                     failed.Add((step.Id, refusal));
                     failedSteps.Add(step);
+                    tracker?.Settle(step);
                     continue;
                 }
                 var promise = expected.TryGetValue(step.Id, out var p)
@@ -84,13 +95,17 @@ public sealed class Reconciler
                 {
                     failed.Add((step.Id, invalidPromise));
                     failedSteps.Add(step);
+                    tracker?.Settle(step);
                     continue;
                 }
                 // A pending predecessor may change what is true now; only independent promises
                 // can be skipped before the barrier runs.
                 if (!todo.Any(prior => Conflicts(prior.Step, step))
                     && await SatisfiedAsync(step, promise, ct))
+                {
                     skipped.Add(step.Id);
+                    tracker?.Settle(step);
+                }
                 else
                     todo.Add((step, promise));
             }
@@ -101,7 +116,7 @@ public sealed class Reconciler
             // The barrier's intentions become durable in one commit, before any of its effects.
             await _journal.WriteIntentsAsync(operation, todo, ct);
 
-            var results = await ExecuteBarrierAsync(todo, ct);
+            var results = await ExecuteBarrierAsync(todo, ct, tracker);
             reachedEffects |= results.Any(result => result.ReachedEffect);
             foreach (var result in results.Where(result => result.Failure is not null))
             {
@@ -145,7 +160,8 @@ public sealed class Reconciler
 
     private async Task<IReadOnlyList<StepExecution>> ExecuteBarrierAsync(
         IReadOnlyList<(StepEnvelope Step, IReadOnlyDictionary<string, string> Expected)> todo,
-        CancellationToken ct)
+        CancellationToken ct,
+        ProgressTracker? tracker)
     {
         var results = new StepExecution?[todo.Count];
         var dependencies = Dependencies(todo);
@@ -187,6 +203,10 @@ public sealed class Reconciler
                     {
                         results[index] = await ExecuteStepAsync(step, promise, ct).ConfigureAwait(false);
                     }
+
+                    // The step reached a disposition; a settle report drives the caller's view and
+                    // never touches the barrier's own bookkeeping.
+                    tracker?.Settle(todo[index].Step);
                 }
                 finally
                 {
@@ -297,6 +317,39 @@ public sealed class Reconciler
         bool Completed,
         bool ReachedEffect,
         Diagnostic? Failure);
+
+    /// <summary>Accumulates settled steps and their declared bytes and hands each running total to a
+    /// caller-supplied sink. Workers settle concurrently, so the counters advance under a lock; the
+    /// sink is called outside it so a slow observer never serializes the barrier.</summary>
+    private sealed class ProgressTracker
+    {
+        private readonly object _gate = new();
+        private readonly IProgress<ReconcileProgress> _sink;
+        private readonly long _totalSteps;
+        private readonly long _totalBytes;
+        private long _completedSteps;
+        private long _completedBytes;
+
+        public ProgressTracker(IReadOnlyList<StepEnvelope> plan, IProgress<ReconcileProgress> sink)
+        {
+            _sink = sink;
+            _totalSteps = plan.Count;
+            _totalBytes = plan.Sum(step => (long)step.Body.Bytes.Length);
+        }
+
+        public void Settle(StepEnvelope step)
+        {
+            ReconcileProgress snapshot;
+            lock (_gate)
+            {
+                _completedSteps++;
+                _completedBytes += step.Body.Bytes.Length;
+                snapshot = new ReconcileProgress(
+                    _completedSteps, _totalSteps, _completedBytes, _totalBytes, step.Id.Value);
+            }
+            _sink.Report(snapshot);
+        }
+    }
 
     /// <summary>What is not yet true of <paramref name="plan"/>: one reason per step the world does
     /// not already satisfy, in plan order. An empty list means every promise already holds.

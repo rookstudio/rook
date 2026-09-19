@@ -19,7 +19,8 @@ internal sealed class AccountProductPlugin(
     LaunchWorkflow? launch = null,
     MicrosoftAccountLoginProvider? microsoft = null,
     IMinecraftAccountProviderAdapter? microsoftRefresh = null,
-    Func<IStore, MinecraftJavaRuntimeFacade>? java = null) : IPlugin
+    Func<IStore, MinecraftJavaRuntimeFacade>? java = null,
+    IProgress<OperationProgress>? progress = null) : IPlugin
 {
     private IStore? _store;
     private ISecretVault? _secrets;
@@ -46,11 +47,11 @@ internal sealed class AccountProductPlugin(
                 reconciliation is null || _jobs is null
                     ? null
                     : new ReconciliationOperationWorkflow(
-                        new OperationOrchestrator(_jobs), reconciliation),
+                        new OperationOrchestrator(_jobs, progress: progress), reconciliation),
                 launch is null || _jobs is null
                     ? null
                     : new LaunchOperationWorkflow(
-                        new OperationOrchestrator(_jobs), launch)));
+                        new OperationOrchestrator(_jobs, progress: progress), launch)));
         builder.Export<IJavaOperations>(_ => new JavaOperationsAdapter(
             java?.Invoke(_store ?? throw new InvalidOperationException(
                 "The product instance registry is not active."))

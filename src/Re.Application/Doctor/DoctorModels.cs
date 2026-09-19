@@ -45,6 +45,13 @@ public static class DoctorCodes
     public const string JavaRuntimeOk = "java-runtime-ok";
     /// <summary>An instance pins an explicit Java target whose executable is absent.</summary>
     public const string JavaRuntimeExplicitTargetMissing = "java-runtime-explicit-target-missing";
+    /// <summary>An instance selects managed Java and resolved a runtime, but no apply has installed
+    /// it, so its desired managed runtime is pending.</summary>
+    public const string JavaRuntimeManagedRuntimePending = "java-runtime-managed-runtime-pending";
+    /// <summary>An instance selects managed Java but no runtime is resolved, so a selection never
+    /// ran and an install would refuse.</summary>
+    public const string JavaRuntimeManagedRuntimeUnresolved =
+        "java-runtime-managed-runtime-unresolved";
     /// <summary>Every instance's applied content matches its desired content generation.</summary>
     public const string ContentGenerationOk = "content-generation-ok";
     /// <summary>An instance's desired content generation has not been applied yet.</summary>
@@ -72,6 +79,8 @@ public static class DoctorRemediations
     public const string RepairInstall = "repair-install";
     /// <summary>Reselect or reinstall the instance's Java runtime.</summary>
     public const string ReselectJavaRuntime = "reselect-java-runtime";
+    /// <summary>Install the instance to materialize its resolved managed Java runtime.</summary>
+    public const string InstallManagedJavaRuntime = "install-managed-java-runtime";
     /// <summary>Install the instance to apply its desired content generation.</summary>
     public const string ApplyDesiredContent = "apply-desired-content";
 }

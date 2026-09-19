@@ -386,7 +386,19 @@ internal sealed class InstanceOperationsAdapter(
         var selectedAccount = await OptionalAccountAsync(input.Account, ct);
         var instance = await instances.CreateAsync(new CreateMinecraftInstance(
             Slug(input.Name), input.Name, input.Version, loader, selectedAccount?.Id), ct);
-        return Result(instance);
+
+        // The first instance a person creates becomes the selected one, so the commands that follow
+        // -- java select, install, launch -- act on it without a separate `instance use`. A later
+        // create leaves an existing selection alone, so it never silently moves what a person is
+        // working on.
+        var alreadySelected = await instances.SelectedAsync(ct);
+        if (alreadySelected is null)
+        {
+            await instances.SelectAsync(instance.Id, ct);
+            return Result(instance, selected: true);
+        }
+
+        return Result(instance, instance.Id == alreadySelected.Id);
     }
 
     private async Task<ProductCommandResult> ListAsync(CancellationToken ct)

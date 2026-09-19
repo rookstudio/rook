@@ -19,7 +19,7 @@ public sealed class PackImportCommand(IPackOperations service)
 /// <summary>Input for modpack import.</summary>
 public sealed record PackImportInput(
     [property: Argument("file")] string File,
-    [property: Option("--instance")] string? Instance = null,
+    [property: Option("--instance"), Completer(typeof(InstanceCompleter))] string? Instance = null,
     [property: Option("--allow-sources")] string? AllowSources = null,
     [property: Flag("--replace")] bool Replace = false,
     [property: Flag("--allow-user-data")] bool AllowUserData = false);
@@ -31,7 +31,7 @@ public sealed class PackExportCommand(IPackOperations service)
 
 /// <summary>Input for modpack export.</summary>
 public sealed record PackExportInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Argument("file")] string File);
 
 /// <summary>Adds all pack commands to a plugin.</summary>

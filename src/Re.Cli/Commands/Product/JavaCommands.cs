@@ -18,8 +18,8 @@ public sealed class JavaSelectCommand(IJavaOperations service)
 
 /// <summary>Input for Java selection.</summary>
 public sealed record JavaSelectInput(
-    [property: Argument("instance")] string Instance,
-    [property: Argument("runtime")] string Runtime);
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
+    [property: Argument("runtime"), Completer(typeof(JavaRuntimeCompleter))] string Runtime);
 
 /// <summary>Installs a managed Java runtime.</summary>
 [Command("re.product/java.install", Summary = "Install a managed Java runtime")]
@@ -38,7 +38,7 @@ public sealed class JavaDoctorCommand(IJavaOperations service)
 
 /// <summary>Input for Java diagnostics.</summary>
 public sealed record JavaDoctorInput(
-    [property: Option("--instance")] string? Instance = null);
+    [property: Option("--instance"), Completer(typeof(InstanceCompleter))] string? Instance = null);
 
 /// <summary>Adds all Java commands to a plugin.</summary>
 public static class JavaCommandRegistration

@@ -11,7 +11,7 @@ public sealed class ModSearchCommand(IModOperations service)
 /// <summary>Input for mod search.</summary>
 public sealed record ModSearchInput(
     [property: Argument("query")] string Query,
-    [property: Option("--instance")] string? Instance = null);
+    [property: Option("--instance"), Completer(typeof(InstanceCompleter))] string? Instance = null);
 
 /// <summary>Adds a mod to an instance's desired state.</summary>
 [Command("re.product/mod.add", Summary = "Add a mod to an instance")]
@@ -20,7 +20,7 @@ public sealed class ModAddCommand(IModOperations service)
 
 /// <summary>Input for adding a mod.</summary>
 public sealed record ModAddInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Argument("mod")] string Mod,
     [property: Option("--mod-version")] string? Version = null);
 
@@ -30,7 +30,7 @@ public sealed class ModListCommand(IModOperations service)
     : ProductCommand<IModOperations, ModListInput>(service, "mod.list");
 
 /// <summary>Input for mod listing.</summary>
-public sealed record ModListInput([property: Argument("instance")] string Instance);
+public sealed record ModListInput([property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance);
 
 /// <summary>Enables a mod in desired state.</summary>
 [Command("re.product/mod.enable", Summary = "Enable an instance mod")]
@@ -39,7 +39,7 @@ public sealed class ModEnableProductCommand(IModOperations service)
 
 /// <summary>Input for enabling a mod.</summary>
 public sealed record ModEnableProductInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Argument("mod")] string Mod);
 
 /// <summary>Disables a mod in desired state.</summary>
@@ -49,7 +49,7 @@ public sealed class ModDisableCommand(IModOperations service)
 
 /// <summary>Input for disabling a mod.</summary>
 public sealed record ModDisableInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Argument("mod")] string Mod);
 
 /// <summary>Removes a mod from desired state.</summary>
@@ -59,7 +59,7 @@ public sealed class ModRemoveCommand(IModOperations service)
 
 /// <summary>Input for removing a mod.</summary>
 public sealed record ModRemoveInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Argument("mod")] string Mod);
 
 /// <summary>Updates one mod or all mods in desired state.</summary>
@@ -69,7 +69,7 @@ public sealed class ModUpdateCommand(IModOperations service)
 
 /// <summary>Input for updating mods.</summary>
 public sealed record ModUpdateInput(
-    [property: Argument("instance")] string Instance,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Option("--mod")] string? Mod = null);
 
 /// <summary>Adds mod commands to a plugin.</summary>

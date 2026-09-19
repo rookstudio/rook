@@ -40,7 +40,7 @@ public sealed class ModEnableProductCommand(IModOperations service)
 /// <summary>Input for enabling a mod.</summary>
 public sealed record ModEnableProductInput(
     [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Argument("mod")] string Mod);
+    [property: Argument("mod"), Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })] string Mod);
 
 /// <summary>Disables a mod in desired state.</summary>
 [Command("re.product/mod.disable", Summary = "Disable an instance mod")]
@@ -50,7 +50,7 @@ public sealed class ModDisableCommand(IModOperations service)
 /// <summary>Input for disabling a mod.</summary>
 public sealed record ModDisableInput(
     [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Argument("mod")] string Mod);
+    [property: Argument("mod"), Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })] string Mod);
 
 /// <summary>Removes a mod from desired state.</summary>
 [Command("re.product/mod.remove", Summary = "Remove an instance mod")]
@@ -60,7 +60,7 @@ public sealed class ModRemoveCommand(IModOperations service)
 /// <summary>Input for removing a mod.</summary>
 public sealed record ModRemoveInput(
     [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Argument("mod")] string Mod);
+    [property: Argument("mod"), Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })] string Mod);
 
 /// <summary>Updates one mod or all mods in desired state.</summary>
 [Command("re.product/mod.update", Summary = "Update instance mods")]
@@ -70,7 +70,7 @@ public sealed class ModUpdateCommand(IModOperations service)
 /// <summary>Input for updating mods.</summary>
 public sealed record ModUpdateInput(
     [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Option("--mod")] string? Mod = null);
+    [property: Option("--mod"), Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })] string? Mod = null);
 
 /// <summary>Adds mod commands to a plugin.</summary>
 public static class ModCommandRegistration

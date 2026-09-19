@@ -25,6 +25,8 @@ internal sealed class PackProductPlugin(
             new MinecraftInstanceRegistry(Store()),
             reconciliation is null ? null : minecraft.PackRegistry(),
             reconciliation));
+        builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
+            new MinecraftInstanceListing(new MinecraftInstanceRegistry(Store())));
 
         // Inspection reads an archive and reports what it declares, needing no store or workflow.
         // Import and export materialize or read a durable generation, which needs a reconciliation

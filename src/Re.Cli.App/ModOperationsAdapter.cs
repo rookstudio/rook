@@ -26,6 +26,8 @@ internal sealed class ModProductPlugin(
             new MinecraftInstanceRegistry(Store()),
             reconciliation is null ? null : minecraft.CreateModRegistry(Store()),
             reconciliation));
+        builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
+            new MinecraftInstanceListing(new MinecraftInstanceRegistry(Store())));
 
         // The write commands materialize a mods generation, which needs a reconciliation workflow;
         // without one only read-only search ships, exactly as list and install do for Java.

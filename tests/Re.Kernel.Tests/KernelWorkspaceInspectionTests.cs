@@ -67,9 +67,28 @@ public sealed class KernelWorkspaceInspectionTests : IAsyncLifetime
 
         var journal = () => inspection.ReadUnclosedAsync(cancellation.Token);
         var capacity = () => inspection.ReadCapacityAsync(cancellation.Token);
+        var volume = () => inspection.ReadStoreSharesWorldVolumeAsync(cancellation.Token);
 
         await journal.Should().ThrowAsync<OperationCanceledException>();
         await capacity.Should().ThrowAsync<OperationCanceledException>();
+        await volume.Should().ThrowAsync<OperationCanceledException>();
+        Directory.Exists(_root).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task StoreAndWorld_UnderOneRoot_ShareAVolume()
+    {
+        var inspection = new KernelWorkspaceInspection(Workspace);
+
+        var shares = await inspection.ReadStoreSharesWorldVolumeAsync(CancellationToken.None);
+
+        // The store and world are siblings under one root, so they can never be on different
+        // volumes: a procfs host proves it true, and a host without the mount table answers null
+        // rather than guessing. Neither creates the workspace.
+        if (File.Exists("/proc/self/mountinfo"))
+            shares.Should().BeTrue();
+        else
+            shares.Should().BeNull();
         Directory.Exists(_root).Should().BeFalse();
     }
 

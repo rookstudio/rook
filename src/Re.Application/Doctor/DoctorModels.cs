@@ -15,6 +15,9 @@ public static class DoctorCodes
     public const string StorageCapacityUnknown = "storage-capacity-unknown";
     /// <summary>The realm reported no available capacity.</summary>
     public const string StorageCapacityExhausted = "storage-capacity-exhausted";
+    /// <summary>The content store and the world it serves are on different volumes, so every
+    /// materialization degrades from a link to a whole-file copy.</summary>
+    public const string StorageCapacityCrossVolume = "storage-capacity-cross-volume";
     /// <summary>The product database is present with a supported, readable schema.</summary>
     public const string ProductStateOk = "product-state-ok";
     /// <summary>The product database does not exist yet, as before first use.</summary>
@@ -67,6 +70,8 @@ public static class DoctorRemediations
     public const string ResolveUnclosedIntent = "resolve-unclosed-intent";
     /// <summary>Free storage capacity or choose another supported location.</summary>
     public const string FreeOrRelocateStorage = "free-or-relocate-storage";
+    /// <summary>Place the content store on the same volume as the world it serves.</summary>
+    public const string RelocateStoreToWorldVolume = "relocate-store-to-world-volume";
     /// <summary>Install a build that supports the newer product schema.</summary>
     public const string UpgradeToSupportedSchema = "upgrade-to-supported-schema";
     /// <summary>Rebuild the reconstructible metadata cache on next use.</summary>

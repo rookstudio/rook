@@ -121,6 +121,40 @@ public sealed class ProductDoctorTests
     }
 
     [Fact]
+    public async Task StorageCapacityProbe_CrossVolume_AddsAWarningAlongsideCapacity()
+    {
+        var probe = new StorageCapacityDoctorProbe(new Capacity(1), new Volume(false));
+
+        var findings = await probe.InspectAsync();
+
+        findings.Select(item => item.Code).Should().Equal(
+            DoctorCodes.StorageCapacityOk, DoctorCodes.StorageCapacityCrossVolume);
+        var crossVolume = findings.Last();
+        crossVolume.Severity.Should().Be(DoctorSeverity.Warning);
+        crossVolume.Remediation.Should().Be(DoctorRemediations.RelocateStoreToWorldVolume);
+    }
+
+    [Fact]
+    public async Task StorageCapacityProbe_SameVolume_ReportsCapacityAlone()
+    {
+        var probe = new StorageCapacityDoctorProbe(new Capacity(1), new Volume(true));
+
+        var findings = await probe.InspectAsync();
+
+        findings.Should().ContainSingle().Which.Code.Should().Be(DoctorCodes.StorageCapacityOk);
+    }
+
+    [Fact]
+    public async Task StorageCapacityProbe_UndeterminableVolume_ReportsCapacityAlone()
+    {
+        var probe = new StorageCapacityDoctorProbe(new Capacity(1), new Volume(null));
+
+        var findings = await probe.InspectAsync();
+
+        findings.Should().ContainSingle().Which.Code.Should().Be(DoctorCodes.StorageCapacityOk);
+    }
+
+    [Fact]
     public async Task BuiltInProbes_PropagateCancellation()
     {
         using var cancellation = new CancellationTokenSource();
@@ -258,6 +292,24 @@ public sealed class ProductDoctorTests
             ct.ThrowIfCancellationRequested();
             return Task.FromResult<IReadOnlyList<DoctorFinding>>(
                 [new DoctorFinding("vault-availability-unknown", DoctorSeverity.Information)]);
+        }
+    }
+
+    private sealed class Capacity(long? capacity) : IStorageCapacityInspection
+    {
+        public Task<long?> ReadCapacityAsync(CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(capacity);
+        }
+    }
+
+    private sealed class Volume(bool? shares) : IStorageVolumeInspection
+    {
+        public Task<bool?> ReadStoreSharesWorldVolumeAsync(CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(shares);
         }
     }
 

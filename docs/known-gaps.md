@@ -37,9 +37,9 @@ not a shipping feature until production composition registers a backed operation
   `instance repair` over the ordinary desired plan. The ecosystem probes read derived, surface- and
   application-neutral facts only, never the ecosystem's descriptor shape. The java-runtime probe now
   also reports managed-Java install state — a resolved runtime an apply has not installed, and a
-  managed selection that never resolved — from durable state alone. The same-volume materialization
-  assumption is still not probed, so a healthy report is close to but not yet a complete product
-  diagnosis.
+  managed selection that never resolved — from durable state alone, and the storage-capacity probe
+  now also reports when the content store and the world are on different volumes. The doctor's
+  read-only surface is a complete product diagnosis on Linux, where the mount table can be read.
 - **A running operation's progress is not resumable after a restart.** Production install, repair,
   and launch now construct the full reporting path: the reconciler streams a settled-step count and
   declared bytes through the operation orchestrator, and the CLI draws a live stage/percent/bytes
@@ -108,7 +108,9 @@ not a shipping feature until production composition registers a backed operation
 - **Several vocabulary verbs lack generic commands.** Reconciliation and launch have generic legacy
   surfaces; snapshot, presentation, enumeration, and containment declarations do not.
 - **The store must share a volume with the world for efficient materialization.** The default
-  workspace construction does so, but cross-volume worlds would silently fall back to copies.
+  workspace construction does so, but cross-volume worlds would silently fall back to copies. The
+  storage-capacity doctor probe now reports the boundary where the mount table can be read, so the
+  degradation is diagnosable rather than silent.
 - **Enforcement is measured on Linux.** Filesystem containment, process behavior, Secret Service,
   and release packaging are not verified as a Windows or macOS product contract.
 

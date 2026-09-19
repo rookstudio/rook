@@ -73,7 +73,7 @@ internal sealed class DoctorProductPlugin : IPlugin
         IDoctorProbe[] platform =
         [
             new EffectJournalDoctorProbe(kernel),
-            new StorageCapacityDoctorProbe(kernel),
+            new StorageCapacityDoctorProbe(kernel, kernel),
             new ProductStateDoctorProbe(new ProductStateInspection(storePath)),
             new MetadataCacheDoctorProbe(new MetadataCacheInspection(metadataCachePath)),
             new SecretVaultDoctorProbe(new SecretVaultInspection()),

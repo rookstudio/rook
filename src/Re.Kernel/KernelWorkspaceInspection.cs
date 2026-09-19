@@ -18,12 +18,25 @@ public interface IStorageCapacityInspection
     Task<long?> ReadCapacityAsync(CancellationToken ct);
 }
 
+/// <summary>Read-only access to the same-volume materialization assumption for a kernel workspace:
+/// whether the content store and the world it serves live on one volume, so a materialization links
+/// rather than copies.</summary>
+public interface IStorageVolumeInspection
+{
+    /// <summary>True when the store and world share a volume, false when they are on different
+    /// volumes, or null when the platform cannot answer.</summary>
+    Task<bool?> ReadStoreSharesWorldVolumeAsync(CancellationToken ct);
+}
+
 /// <summary>Inspects an existing workspace without opening an effect session or creating the
 /// workspace when it is absent.</summary>
-public sealed class KernelWorkspaceInspection : IEffectJournalInspection, IStorageCapacityInspection
+public sealed class KernelWorkspaceInspection
+    : IEffectJournalInspection, IStorageCapacityInspection, IStorageVolumeInspection
 {
     private readonly string _root;
     private readonly string _journal;
+    private readonly string _world;
+    private readonly string _store;
 
     /// <summary>Creates an inspector for the exact workspace selected by composition.</summary>
     public KernelWorkspaceInspection(KernelWorkspace workspace)
@@ -31,6 +44,8 @@ public sealed class KernelWorkspaceInspection : IEffectJournalInspection, IStora
         ArgumentNullException.ThrowIfNull(workspace);
         _root = Path.GetFullPath(workspace.Root);
         _journal = Path.GetFullPath(workspace.Journal);
+        _world = Path.GetFullPath(workspace.World);
+        _store = Path.GetFullPath(workspace.Store);
     }
 
     /// <inheritdoc />
@@ -91,4 +106,120 @@ public sealed class KernelWorkspaceInspection : IEffectJournalInspection, IStora
             return Task.FromResult<long?>(null);
         }
     }
+
+    /// <inheritdoc />
+    public Task<bool?> ReadStoreSharesWorldVolumeAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(VolumeProbe.SameVolume(_store, _world));
+    }
+}
+
+/// <summary>Answers whether two paths sit on one volume by matching each against the process mount
+/// table and comparing the owning mount's device id. It reads only <c>/proc/self/mountinfo</c>, never
+/// the paths themselves, so it works before either directory exists and returns null wherever the
+/// mount table is unavailable — every non-Linux host, and a Linux host without procfs.</summary>
+internal static class VolumeProbe
+{
+    /// <summary>True when both paths resolve to the same mount device, false when they differ, and
+    /// null when the mount table cannot be read or a path matches no mount.</summary>
+    public static bool? SameVolume(string first, string second)
+    {
+        List<(string MountPoint, string Device)> mounts;
+        try
+        {
+            mounts = ReadMounts();
+        }
+        catch (Exception exception) when (exception is IOException
+                                              or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        if (mounts.Count == 0)
+            return null;
+
+        var firstDevice = DeviceOf(first, mounts);
+        var secondDevice = DeviceOf(second, mounts);
+        if (firstDevice is null || secondDevice is null)
+            return null;
+        return string.Equals(firstDevice, secondDevice, StringComparison.Ordinal);
+    }
+
+    /// <summary>The device id of the longest mount point that is a prefix of <paramref name="path"/>,
+    /// or null when none matches. A longer mount point wins, so a filesystem mounted on a subdirectory
+    /// is preferred over the root it sits under.</summary>
+    private static string? DeviceOf(string path, List<(string MountPoint, string Device)> mounts)
+    {
+        var full = Path.GetFullPath(path);
+        string? device = null;
+        var matched = -1;
+        foreach (var (mountPoint, dev) in mounts)
+        {
+            if (!IsPrefix(mountPoint, full) || mountPoint.Length <= matched)
+                continue;
+            matched = mountPoint.Length;
+            device = dev;
+        }
+
+        return device;
+    }
+
+    /// <summary>Whether <paramref name="mountPoint"/> contains <paramref name="path"/>: the same path,
+    /// the filesystem root, or a parent directory on a path-segment boundary.</summary>
+    private static bool IsPrefix(string mountPoint, string path)
+    {
+        if (mountPoint == "/")
+            return true;
+        if (!path.StartsWith(mountPoint, StringComparison.Ordinal))
+            return false;
+        return path.Length == mountPoint.Length || path[mountPoint.Length] == '/';
+    }
+
+    /// <summary>Parses each mount's mount point and "major:minor" device id from mountinfo. Field 5 is
+    /// the mount point and field 3 the device id; the mount point is octal-escaped for spaces and
+    /// control characters, so it is unescaped before use.</summary>
+    private static List<(string MountPoint, string Device)> ReadMounts()
+    {
+        const string mountInfo = "/proc/self/mountinfo";
+        var mounts = new List<(string, string)>();
+        if (!File.Exists(mountInfo))
+            return mounts;
+
+        foreach (var line in File.ReadLines(mountInfo))
+        {
+            var fields = line.Split(' ');
+            if (fields.Length < 5)
+                continue;
+            mounts.Add((Unescape(fields[4]), fields[2]));
+        }
+
+        return mounts;
+    }
+
+    /// <summary>Reverses mountinfo's octal escaping (for example <c>\040</c> for a space).</summary>
+    private static string Unescape(string value)
+    {
+        if (!value.Contains('\\', StringComparison.Ordinal))
+            return value;
+
+        var builder = new System.Text.StringBuilder(value.Length);
+        for (var index = 0; index < value.Length; index++)
+        {
+            if (value[index] == '\\' && index + 3 < value.Length
+                && IsOctal(value[index + 1]) && IsOctal(value[index + 2]) && IsOctal(value[index + 3]))
+            {
+                builder.Append((char)Convert.ToInt32(value.Substring(index + 1, 3), 8));
+                index += 3;
+            }
+            else
+            {
+                builder.Append(value[index]);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool IsOctal(char value) => value is >= '0' and <= '7';
 }

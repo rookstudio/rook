@@ -79,8 +79,12 @@ public sealed class EffectJournalDoctorProbe(IEffectJournalInspection inspection
     }
 }
 
-/// <summary>Inspects capacity without accessing product storage contents.</summary>
-public sealed class StorageCapacityDoctorProbe(IStorageCapacityInspection inspection)
+/// <summary>Inspects capacity and the same-volume materialization assumption without accessing
+/// product storage contents. The volume inspection is optional: a source that cannot tell the store
+/// and world apart (a bare realm) supplies none, and the probe then reports capacity alone.</summary>
+public sealed class StorageCapacityDoctorProbe(
+    IStorageCapacityInspection inspection,
+    IStorageVolumeInspection? volume = null)
     : IStorageCapacityDoctorProbe
 {
     /// <summary>Adapts a caller-owned realm for tests and already-open application composition.</summary>
@@ -100,18 +104,33 @@ public sealed class StorageCapacityDoctorProbe(IStorageCapacityInspection inspec
     {
         ArgumentNullException.ThrowIfNull(inspection);
         var capacity = await inspection.ReadCapacityAsync(ct).ConfigureAwait(false);
-        return capacity switch
+        var findings = new List<DoctorFinding>
         {
-            null => [new DoctorFinding(DoctorCodes.StorageCapacityUnknown, DoctorSeverity.Warning)],
-            <= 0 =>
-            [
-                new DoctorFinding(
+            capacity switch
+            {
+                null => new DoctorFinding(
+                    DoctorCodes.StorageCapacityUnknown, DoctorSeverity.Warning),
+                <= 0 => new DoctorFinding(
                     DoctorCodes.StorageCapacityExhausted,
                     DoctorSeverity.Error,
                     DoctorRemediations.FreeOrRelocateStorage),
-            ],
-            _ => [new DoctorFinding(DoctorCodes.StorageCapacityOk, DoctorSeverity.Information)],
+                _ => new DoctorFinding(DoctorCodes.StorageCapacityOk, DoctorSeverity.Information),
+            },
         };
+
+        // A cross-volume store silently degrades every link to a copy; an undeterminable answer
+        // (null) is left unreported rather than guessed at, so the finding only appears when a
+        // volume boundary is actually observed.
+        if (volume is not null
+            && await volume.ReadStoreSharesWorldVolumeAsync(ct).ConfigureAwait(false) is false)
+        {
+            findings.Add(new DoctorFinding(
+                DoctorCodes.StorageCapacityCrossVolume,
+                DoctorSeverity.Warning,
+                DoctorRemediations.RelocateStoreToWorldVolume));
+        }
+
+        return findings;
     }
 
     private sealed class RealmInspection(IRealm realm) : IStorageCapacityInspection

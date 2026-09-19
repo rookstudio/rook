@@ -56,16 +56,30 @@ internal sealed class MinecraftInstanceHealthInspector
     {
         var (managedPending, managedUnresolved) =
             await ManagedJavaAsync(instance, ct).ConfigureAwait(false);
+        var packPending = await PackPendingAsync(instance, ct).ConfigureAwait(false);
         return new MinecraftInstanceHealth(
             instance.Id,
             instance.LayoutVersion < MinecraftInstance.CurrentLayoutVersion,
             instance.Install.PendingSeal is not null,
-            instance.DesiredModRevision != instance.Install.AppliedModRevision,
+            instance.DesiredModRevision != instance.Install.AppliedModRevision || packPending,
             instance.Java.Mode == MinecraftJavaMode.Explicit
                 && !string.IsNullOrWhiteSpace(instance.Java.Target)
                 && !File.Exists(instance.Java.Target),
             managedPending,
             managedUnresolved);
+    }
+
+    /// <summary>Whether a desired pack generation has been imported but no apply has activated it, so
+    /// its content is pending exactly as an ahead-of-applied mod revision is. The pack desired-state
+    /// is its own durable component, written by an import before the instance records any pack
+    /// provenance, so it is read directly rather than gated on the descriptor.</summary>
+    private async Task<bool> PackPendingAsync(MinecraftInstance instance, CancellationToken ct)
+    {
+        var pack = await _store
+            .GetAsync<Packs.MinecraftPackDesiredState>(
+                new EntityRef(Packs.MinecraftPackDesiredState.ComponentId, instance.Id), ct)
+            .ConfigureAwait(false);
+        return pack?.Pending is not null;
     }
 
     /// <summary>The managed Java install state, derived from durable generations: a resolved runtime

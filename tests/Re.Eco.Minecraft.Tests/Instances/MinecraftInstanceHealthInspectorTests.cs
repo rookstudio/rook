@@ -2,6 +2,7 @@ using FluentAssertions;
 using Re.Abi;
 using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Java;
+using Re.Eco.Minecraft.Packs;
 using Re.Vocab.Core;
 
 namespace Re.Eco.Minecraft.Tests.Instances;
@@ -128,6 +129,28 @@ public sealed class MinecraftInstanceHealthInspectorTests
             .Should().ContainSingle().Subject;
 
         // A created instance applies revision 0; a positive desired revision is pending until installed.
+        health.ContentPending.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PendingPackGeneration_ProjectsContentPending()
+    {
+        var store = new MemoryStore();
+        await new MinecraftInstanceRegistry(store).CreateAsync(
+            new CreateMinecraftInstance("main", "Main", "1.20.1"));
+        await store.SetAsync(
+            new EntityRef(MinecraftPackDesiredState.ComponentId, "main"),
+            new MinecraftPackDesiredState
+            {
+                Revision = 1,
+                Provenance = new PackProvenance(
+                    "mrpack", "cool-pack", "1.0", "sha1:" + new string('a', 40)),
+                Pending = new PackGenerationRecipe("gen", [], [], []),
+            });
+
+        var health = (await new MinecraftInstanceHealthInspector(store).ReadAsync())
+            .Should().ContainSingle().Subject;
+
         health.ContentPending.Should().BeTrue();
     }
 

@@ -33,7 +33,7 @@ not a shipping feature until production composition registers a backed operation
   vault-availability probe that resolves the client on `PATH` without touching a secret, and three
   ecosystem probes the Minecraft plugin's read-only instance projection supplies: instance-storage
   for outdated layouts and interrupted installs, java-runtime for a pinned explicit target that is
-  absent on disk, and content-generation for desired mod content not yet applied — plus
+  absent on disk, and content-generation for desired mod or pack content not yet applied — plus
   `instance repair` over the ordinary desired plan. The ecosystem probes read derived, surface- and
   application-neutral facts only, never the ecosystem's descriptor shape. The java-runtime probe now
   also reports managed-Java install state — a resolved runtime an apply has not installed, and a

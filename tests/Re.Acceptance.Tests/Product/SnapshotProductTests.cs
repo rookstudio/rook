@@ -82,6 +82,22 @@ public sealed class SnapshotProductTests
         listed.Output.Should().Contain("automatic pre-restore");
     }
 
+    [Fact]
+    public async Task DeleteForgetsARestorePointOnlyAfterConfirmation()
+    {
+        await using var rl = await InstanceWithDataAsync("pruned");
+        var id = await SnapshotIdAsync(rl, "pruned");
+
+        var refused = await rl.RunAsync("snapshot", "delete", id, "pruned");
+        refused.Exit.Should().Be(1);
+        refused.Output.Should().Contain("--yes");
+        (await rl.RunAsync("snapshot", "list", "pruned")).Output.Should().Contain(id);
+
+        var deleted = await rl.RunAsync("snapshot", "delete", id, "pruned", "--yes");
+        deleted.Exit.Should().Be(0, deleted.Output + deleted.Error);
+        (await rl.RunAsync("snapshot", "list", "pruned")).Output.Should().NotContain(id);
+    }
+
     private static async Task<string> SnapshotIdAsync(Launcher rl, string instance)
     {
         var created = await rl.RunAsync("snapshot", "create", instance);

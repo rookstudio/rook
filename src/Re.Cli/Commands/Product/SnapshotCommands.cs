@@ -34,6 +34,18 @@ public sealed record SnapshotRestoreInput(
     [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string? Instance = null,
     [property: Flag("--yes")] bool Confirmed = false);
 
+/// <summary>Deletes one snapshot's manifest.</summary>
+[Command("re.product/snapshot.delete", Summary = "Delete a snapshot")]
+public sealed class SnapshotDeleteCommand(ISnapshotOperations service)
+    : ProductCommand<ISnapshotOperations, SnapshotDeleteInput>(service, "snapshot.delete");
+
+/// <summary>Input for deleting a snapshot. Deleting a snapshot forgets a restore point, so it is
+/// gated by <c>--yes</c>; the captured bytes remain in the content store until a collector exists.</summary>
+public sealed record SnapshotDeleteInput(
+    [property: Argument("snapshot")] string Snapshot,
+    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string? Instance = null,
+    [property: Flag("--yes")] bool Confirmed = false);
+
 /// <summary>Adds snapshot commands to a plugin.</summary>
 public static class SnapshotCommandRegistration
 {
@@ -43,5 +55,6 @@ public static class SnapshotCommandRegistration
         builder.AddCommand<SnapshotCreateCommand, SnapshotCreateInput, ProductCommandResult>();
         builder.AddCommand<SnapshotListCommand, SnapshotListInput, ProductCommandResult>();
         builder.AddCommand<SnapshotRestoreCommand, SnapshotRestoreInput, ProductCommandResult>();
+        builder.AddCommand<SnapshotDeleteCommand, SnapshotDeleteInput, ProductCommandResult>();
     }
 }

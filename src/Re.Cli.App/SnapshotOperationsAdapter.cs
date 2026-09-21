@@ -51,6 +51,7 @@ internal sealed class SnapshotOperationsAdapter(
                 ("snapshot.create", SnapshotCreateInput value) => await CreateAsync(value, ct),
                 ("snapshot.list", SnapshotListInput value) => await ListAsync(value, ct),
                 ("snapshot.restore", SnapshotRestoreInput value) => await RestoreAsync(value, ct),
+                ("snapshot.delete", SnapshotDeleteInput value) => await DeleteAsync(value, ct),
                 _ => ProductCommandResult.Failure(
                     $"Snapshot operation '{operation}' is not available in this build."),
             };
@@ -159,6 +160,28 @@ internal sealed class SnapshotOperationsAdapter(
                 "Note",
                 "existing files were overwritten; files added since the snapshot were left in place"),
         ]);
+    }
+
+    private async Task<ProductCommandResult> DeleteAsync(
+        SnapshotDeleteInput input,
+        CancellationToken ct)
+    {
+        var instance = await ResolveInstanceAsync(input.Instance, ct);
+        var registry = minecraft.SnapshotRegistry();
+        var id = $"{instance.Id}:{input.Snapshot}";
+        var snapshot = await registry.GetAsync(id, ct);
+        if (snapshot is null)
+            return ProductCommandResult.Failure(
+                $"Instance '{instance.Id}' has no snapshot '{input.Snapshot}'.");
+
+        if (!input.Confirmed)
+            return ProductCommandResult.Failure(
+                $"Deleting '{input.Snapshot}' forgets this restore point for instance "
+                + $"'{instance.Id}'; re-run with --yes. The captured bytes stay in the content "
+                + "store until a collector reclaims them.");
+
+        await registry.DeleteAsync(id, ct);
+        return ProductCommandResult.Success("Deleted", snapshot.SnapshotId);
     }
 
     private async Task<MinecraftSnapshot> CaptureAsync(

@@ -19,7 +19,7 @@ namespace Re.Acceptance.Tests.Product;
 public sealed class VersionProductTests
 {
     [Fact]
-    public async Task ProductionHelpAdvertisesOnlyAvailableVersionCommands()
+    public async Task ProductionHelpAdvertisesTheRegisteredVersionCommands()
     {
         await using var launcher = await Launcher.StartAsync();
 
@@ -27,8 +27,34 @@ public sealed class VersionProductTests
         var version = await launcher.RunAsync("version", "--help");
 
         root.Output.Should().Contain("version");
-        version.Output.Should().Contain("list").And.Contain("show").And.NotContain("refresh");
+        version.Output.Should().Contain("list").And.Contain("show").And.Contain("refresh");
         launcher.Transport.Requested.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RefreshRefusesWithoutSourceConsentAndReachesNothing()
+    {
+        await using var fixture = await Fixture.StartAsync();
+
+        var result = await fixture.RunAsync("version", "refresh");
+
+        result.Exit.Should().Be(1);
+        result.Output.Should().Contain("--allow-sources");
+        fixture.Source.IndexReads.Should().Be(0,
+            "a refused refresh must not reach the metadata source");
+    }
+
+    [Fact]
+    public async Task RefreshWithConsentReachesTheSourceAndReportsTheVersionCount()
+    {
+        await using var fixture = await Fixture.StartAsync();
+
+        var result = await fixture.RunAsync("version", "refresh", "--allow-sources", "all");
+
+        result.Exit.Should().Be(0, result.Output);
+        result.Output.Should().Contain("Versions").And.Contain("1");
+        fixture.Source.IndexReads.Should().Be(1,
+            "a consented refresh reads the source live to prove reachability");
     }
 
     [Fact]

@@ -19,7 +19,7 @@ public sealed class InstanceModSearchServiceTests
         var writesBeforeSearch = store.SetCount;
         var provider = new FakeSearchProvider();
         var service = new InstanceModSearchService(
-            new MinecraftInstanceResolver(registry), provider);
+            new MinecraftInstanceResolver(registry), [provider]);
 
         var results = await service.SearchAsync("fabric-main", "performance");
 
@@ -31,13 +31,83 @@ public sealed class InstanceModSearchServiceTests
     }
 
     [Fact]
+    public async Task ResultsFanOutAcrossEveryProviderInOrder()
+    {
+        var store = new MemoryStore();
+        var registry = new MinecraftInstanceRegistry(store);
+        await registry.CreateAsync(new CreateMinecraftInstance(
+            "forge-main", "Forge", "1.20.1", MinecraftLoader.Forge("47.2.0")));
+        var modrinth = new FakeSearchProvider("modrinth",
+            [new("modrinth", "jei", "JEI-mr", "recipes")]);
+        var curseforge = new FakeSearchProvider("curseforge",
+            [new("curseforge", "238222", "JEI-cf", "recipes")]);
+        var service = new InstanceModSearchService(
+            new MinecraftInstanceResolver(registry), [modrinth, curseforge]);
+
+        var results = await service.SearchAsync("forge-main", "recipes");
+
+        results.Should().Equal(
+            new ModSearchHit("modrinth", "jei", "JEI-mr", "recipes"),
+            new ModSearchHit("curseforge", "238222", "JEI-cf", "recipes"));
+        modrinth.Calls.Should().ContainSingle().Which.Should().Be(("recipes", "1.20.1", "forge"));
+        curseforge.Calls.Should().ContainSingle().Which.Should().Be(("recipes", "1.20.1", "forge"));
+    }
+
+    [Fact]
+    public async Task AFailingProviderIsSkippedSoTheOthersStillAnswer()
+    {
+        var store = new MemoryStore();
+        var registry = new MinecraftInstanceRegistry(store);
+        await registry.CreateAsync(new CreateMinecraftInstance(
+            "quilt-main", "Quilt", "1.20.1", MinecraftLoader.Quilt("0.26.0")));
+        var down = new ThrowingSearchProvider("curseforge");
+        var up = new FakeSearchProvider("modrinth",
+            [new("modrinth", "sodium", "Sodium", "renderer")]);
+        var service = new InstanceModSearchService(
+            new MinecraftInstanceResolver(registry), [down, up]);
+
+        var results = await service.SearchAsync("quilt-main", "renderer");
+
+        results.Should().ContainSingle().Which.Should().Be(
+            new ModSearchHit("modrinth", "sodium", "Sodium", "renderer"));
+        up.Calls.Should().ContainSingle().Which.Should().Be(("renderer", "1.20.1", "quilt"));
+    }
+
+    [Theory]
+    [InlineData("Forge", "net.minecraftforge", "47.2.0", "forge")]
+    [InlineData("NeoForge", "net.neoforged", "20.4.251", "neoforge")]
+    [InlineData("Quilt", "org.quiltmc.quilt-loader", "0.26.0", "quilt")]
+    public async Task EveryPinnedLoaderMapsToItsSearchFacet(
+        string name, string uid, string version, string facet)
+    {
+        var store = new MemoryStore();
+        var registry = new MinecraftInstanceRegistry(store);
+        var loader = uid switch
+        {
+            "net.minecraftforge" => MinecraftLoader.Forge(version),
+            "net.neoforged" => MinecraftLoader.NeoForge(version),
+            _ => MinecraftLoader.Quilt(version),
+        };
+        await registry.CreateAsync(new CreateMinecraftInstance(
+            "inst", name, "1.20.1", loader));
+        var provider = new FakeSearchProvider("modrinth",
+            [new("modrinth", "x", "X", "y")]);
+        var service = new InstanceModSearchService(
+            new MinecraftInstanceResolver(registry), [provider]);
+
+        await service.SearchAsync("inst", "q");
+
+        provider.Calls.Should().ContainSingle().Which.Loader.Should().Be(facet);
+    }
+
+    [Fact]
     public async Task VanillaSearchIsExplicitlyUnsupportedBeforeTheProviderIsCalled()
     {
         var registry = new MinecraftInstanceRegistry(new MemoryStore());
         await registry.CreateAsync(new CreateMinecraftInstance("vanilla", "Vanilla", "1.21"));
         var provider = new FakeSearchProvider();
         var service = new InstanceModSearchService(
-            new MinecraftInstanceResolver(registry), provider);
+            new MinecraftInstanceResolver(registry), [provider]);
 
         var act = () => service.SearchAsync("vanilla", "maps");
 
@@ -52,7 +122,7 @@ public sealed class InstanceModSearchServiceTests
         var store = new MemoryStore();
         var provider = new FakeSearchProvider();
         var service = new InstanceModSearchService(
-            new MinecraftInstanceResolver(new MinecraftInstanceRegistry(store)), provider);
+            new MinecraftInstanceResolver(new MinecraftInstanceRegistry(store)), [provider]);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
 
@@ -82,9 +152,14 @@ public sealed class InstanceModSearchServiceTests
             .Equal("Provider", "ProjectId", "Title", "Summary");
     }
 
-    private sealed class FakeSearchProvider : IModSearchProvider
+    private sealed class FakeSearchProvider(
+        string provider = "modrinth",
+        IReadOnlyList<ModSearchHit>? results = null) : IModSearchProvider
     {
-        public string Provider => "modrinth";
+        private readonly IReadOnlyList<ModSearchHit> _results =
+            results ?? [new("modrinth", "sodium", "Sodium", "Renderer optimization")];
+
+        public string Provider => provider;
         public List<(string Query, string MinecraftVersion, string Loader)> Calls { get; } = [];
 
         public Task<IReadOnlyList<ModSearchHit>> SearchAsync(
@@ -95,9 +170,17 @@ public sealed class InstanceModSearchServiceTests
         {
             ct.ThrowIfCancellationRequested();
             Calls.Add((query, minecraftVersion, loader));
-            return Task.FromResult<IReadOnlyList<ModSearchHit>>(
-                [new("modrinth", "sodium", "Sodium", "Renderer optimization")]);
+            return Task.FromResult(_results);
         }
+    }
+
+    private sealed class ThrowingSearchProvider(string provider) : IModSearchProvider
+    {
+        public string Provider => provider;
+
+        public Task<IReadOnlyList<ModSearchHit>> SearchAsync(
+            string query, string minecraftVersion, string loader, CancellationToken ct = default) =>
+            throw new HttpRequestException("provider unreachable");
     }
 
     private sealed class FakeReLibProvider : IModProvider

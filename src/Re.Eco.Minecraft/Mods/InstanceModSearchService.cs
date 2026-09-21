@@ -7,10 +7,15 @@ using ReLib.Mods.Providers.Modrinth;
 
 namespace Re.Eco.Minecraft.Mods;
 
-/// <summary>Read-only mod discovery for one durable Minecraft instance.</summary>
+/// <summary>Read-only mod discovery for one durable Minecraft instance, fanned out across every
+/// configured provider. Modrinth always answers; CurseForge joins when a deployment configured its
+/// key, and its catalogue is where most Forge and NeoForge content lives. A provider that fails is
+/// skipped rather than failing the whole search, because discovery is a convenience — the governed
+/// install path re-resolves each hit under digest authority regardless of which provider surfaced
+/// it.</summary>
 internal sealed class InstanceModSearchService(
     MinecraftInstanceResolver instances,
-    IModSearchProvider provider)
+    IReadOnlyList<IModSearchProvider> providers)
 {
     public async Task<IReadOnlyList<ModSearchHit>> SearchAsync(
         string instanceId,
@@ -25,25 +30,45 @@ internal sealed class InstanceModSearchService(
             adoptLegacy: false,
             ct).ConfigureAwait(false);
         var loader = LoaderFacet(resolved.Instance);
+        var version = resolved.Instance.GameVersion;
 
-        return await provider.SearchAsync(
-            query,
-            resolved.Instance.GameVersion,
-            loader,
-            ct).ConfigureAwait(false);
+        var hits = new List<ModSearchHit>();
+        foreach (var provider in providers)
+        {
+            try
+            {
+                hits.AddRange(await provider.SearchAsync(query, version, loader, ct)
+                    .ConfigureAwait(false));
+            }
+            catch (Exception e) when (e is not OperationCanceledException
+                and not ModSearchUnsupportedException)
+            {
+                // One unreachable or misbehaving provider must not blank the others: a person
+                // searching from a Fabric instance still gets Modrinth results when CurseForge is
+                // down. The install path proves every hit again, so a lossy discovery is safe.
+            }
+        }
+        return hits;
     }
 
+    /// <summary>The loader facet each provider filters discovery by. Every pinned loader maps to
+    /// the token the providers understand; a vanilla instance is refused because a discovery hit
+    /// carries no proof it runs without a loader.</summary>
     private static string LoaderFacet(MinecraftInstance instance)
     {
         if (instance.Loader is null)
             throw new ModSearchUnsupportedException(
                 instance.Id,
                 "Vanilla mod search is unsupported because provider results cannot prove Vanilla compatibility.");
-        if (!string.Equals(instance.Loader.Uid, WellKnownUids.Fabric, StringComparison.Ordinal))
-            throw new ModSearchUnsupportedException(
-                instance.Id,
-                $"Loader '{instance.Loader.Uid}' is unsupported for mod search.");
-        return "fabric";
+        return instance.Loader.Uid switch
+        {
+            WellKnownUids.Fabric => "fabric",
+            WellKnownUids.Quilt => "quilt",
+            WellKnownUids.Forge => "forge",
+            WellKnownUids.NeoForge => "neoforge",
+            var uid => throw new ModSearchUnsupportedException(
+                instance.Id, $"Loader '{uid}' is unsupported for mod search."),
+        };
     }
 }
 

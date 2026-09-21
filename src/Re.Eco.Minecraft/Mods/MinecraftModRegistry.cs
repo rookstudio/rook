@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Eco.Minecraft.Instances;
+using ReLib.Meta.Abstractions;
 
 namespace Re.Eco.Minecraft.Mods;
 
@@ -140,7 +141,10 @@ internal sealed class MinecraftModRegistry
             ? "vanilla"
             : instance.Loader.Uid switch
             {
-                "net.fabricmc.fabric-loader" => "fabric",
+                WellKnownUids.Fabric => "fabric",
+                WellKnownUids.Quilt => "quilt",
+                WellKnownUids.Forge => "forge",
+                WellKnownUids.NeoForge => "neoforge",
                 var uid => uid,
             };
 

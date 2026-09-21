@@ -205,11 +205,25 @@ public sealed class MinecraftPlugin : IPlugin
             new MinecraftInstanceRegistry(_store),
             resolver);
 
-    /// <summary>Creates read-only instance-aware Modrinth discovery over this plugin's transport.</summary>
+    /// <summary>Creates read-only instance-aware mod discovery over this plugin's transport, fanned
+    /// across every configured provider: Modrinth always, and CurseForge when a key is set. The
+    /// CurseForge catalogue is mostly Forge and NeoForge content, so keying it is what makes search
+    /// useful for those loaders.</summary>
     internal InstanceModSearchService CreateModSearch(IStore store) =>
         new(
             new MinecraftInstanceResolver(new MinecraftInstanceRegistry(store)),
-            _modSearch);
+            SearchProviders());
+
+    /// <summary>The discovery providers a search fans across. Modrinth always answers over the
+    /// already-built shared search provider; CurseForge joins only when a deployment configured its
+    /// API key, since its search endpoint refuses an unkeyed caller.</summary>
+    private IReadOnlyList<IModSearchProvider> SearchProviders()
+    {
+        var providers = new List<IModSearchProvider> { _modSearch };
+        if (_curseForgeApiKey is not null)
+            providers.Add(new Mods.CurseForge.CurseForgeMetadataProvider(_curseForgeApiKey, _http));
+        return providers;
+    }
 
     /// <summary>Creates the durable per-instance mod desired-state registry over this plugin's
     /// transport. The Modrinth metadata provider reads exact-size, digest, and dependency-closure

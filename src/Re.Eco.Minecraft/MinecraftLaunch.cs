@@ -111,7 +111,9 @@ internal sealed class MinecraftLaunch : ILaunchable
         // options.txt. The context below names only existing, kernel-materialized targets.
         var result = await client.LaunchAsync(
             profile,
-            Context(instance.GameVersion, profile, identity, approved.Executable, mods),
+            Context(
+                instance.GameVersion, profile, identity, approved.Executable,
+                instance.Loader?.Uid, mods),
             Paths(instance.StorageRoot),
             options: null,
             waitForExit: true,
@@ -206,11 +208,13 @@ internal sealed class MinecraftLaunch : ILaunchable
     /// delete a file, so removing or disabling a mod is only honest as a new generation that
     /// simply does not contain it. A launch therefore has to name the generation it trusts, and it
     /// names the Active one - a Pending generation may not be on disk yet, and a launch that read
-    /// it would load a set nobody confirmed. Only a Fabric instance can be pointed at a generation,
-    /// for the same reason only a Fabric instance may search or install mods at all.</para></summary>
+    /// it would load a set nobody confirmed. A knot loader (Fabric or Quilt) can be pointed at a
+    /// generation through its own <c>addMods</c> property; the ModLauncher loaders scan
+    /// <c>mods/</c> themselves and are not delivered a generation this way, for the same reason mod
+    /// install stays Fabric- and Quilt-shaped.</para></summary>
     private async Task<string?> ActiveModsAsync(MinecraftInstance instance, CancellationToken ct)
     {
-        if (instance.Loader is not { Uid: WellKnownUids.Fabric })
+        if (!IsKnotLoader(instance.Loader?.Uid))
             return null;
 
         var state = await _mods.GetAsync(instance.Id, ct);
@@ -223,11 +227,29 @@ internal sealed class MinecraftLaunch : ILaunchable
             : null;
     }
 
+    /// <summary>True for a knot loader (Fabric or Quilt), the two loaders whose generation of mods a
+    /// launch delivers through an <c>addMods</c> system property rather than the <c>mods/</c> scan the
+    /// ModLauncher loaders perform themselves.</summary>
+    private static bool IsKnotLoader(string? uid) =>
+        uid is WellKnownUids.Fabric or WellKnownUids.Quilt;
+
+    /// <summary>The <c>addMods</c> JVM system property a knot loader reads to load an external mod
+    /// directory. Fabric and Quilt split the value on <see cref="Path.PathSeparator"/> but disagree
+    /// on the property name: Fabric reads <c>fabric.addMods</c>, Quilt <c>loader.addMods</c>. The
+    /// value is the same opaque area token the supervisor resolves at the process boundary.</summary>
+    private static string? AddModsArgument(string? loaderUid, string? mods) =>
+        mods is null || !IsKnotLoader(loaderUid)
+            ? null
+            : loaderUid == WellKnownUids.Quilt
+                ? $"-Dloader.addMods={Mods}"
+                : $"-Dfabric.addMods={Mods}";
+
     private static PlaceholderContext Context(
         string version,
         LaunchProfile profile,
         LaunchIdentity identity,
         string javaTarget,
+        string? loaderUid,
         string? mods) => new()
     {
         Player = new PlayerPlaceholders
@@ -263,12 +285,12 @@ internal sealed class MinecraftLaunch : ILaunchable
         {
             JavaPath = javaTarget,
 
-            // Fabric reads its mods directory from the game directory, so a generation somewhere
-            // else has to be named to it. fabric.addMods is the loader's own documented way to add
-            // mod paths, and it is the only launch-side way to point at a directory the game would
-            // not otherwise scan; the placeholder is resolved to a machine path at the process
-            // boundary, exactly like the areas above.
-            ExtraJvmArguments = mods is null ? null : [$"-Dfabric.addMods={Mods}"],
+            // A knot loader reads its extra mods directory from an addMods system property, the
+            // loader's own documented way to add mod paths and the only launch-side way to point at
+            // a directory the game would not otherwise scan. Fabric and Quilt name that property
+            // differently, so AddModsArgument picks the right one; the placeholder is resolved to a
+            // machine path at the process boundary, exactly like the areas above.
+            ExtraJvmArguments = AddModsArgument(loaderUid, mods) is { } addMods ? [addMods] : null,
 
             // A ModLauncher instance (Forge/NeoForge) launches through ForgeWrapper, which runs the
             // loader installer at launch time and needs its jar named. The mapper already injected

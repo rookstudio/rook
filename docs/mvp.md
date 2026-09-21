@@ -19,7 +19,7 @@ rl instance launch main --allow-launch
 An instance can instead be created with a loader by supplying `--loader` (`fabric`, `quilt`,
 `forge` or `neoforge`) and an explicit `--loader-version`. Fabric and Quilt are knot loaders
 installed and launched through the vanilla tier; Forge and NeoForge install and launch through the
-ModLauncher tier driven by ForgeWrapper. Mod management is still Fabric-only. Microsoft accounts use `account login microsoft`, `account refresh`, and the
+ModLauncher tier driven by ForgeWrapper. Mod management is Fabric and Quilt: both knot loaders resolve, install, and load a generation, the ModLauncher loaders do not yet. Microsoft accounts use `account login microsoft`, `account refresh`, and the
 same instance flow when `RELIB_MICROSOFT_CLIENT_ID`, network access, and Linux Secret Service are
 available.
 
@@ -41,7 +41,7 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Launch | Account-aware ReLib assembly handed to the supervised neutral process boundary | Unsandboxed claims presented as isolation; arbitrary plugin step isolation remains absent |
 | Java | `java list`, `java select`, `java install`, and `java doctor` acquire and inspect an exact runtime for an instance | A proven clean-machine provisioning journey; discovery is still strict |
 | Versions | Read-only `version list` and `version show`, plus a consented `version refresh` that reaches the source and invalidates the engine's index cache | A governed catalog the CLI owns as durable product state |
-| Content | Minecraft client, libraries, assets, natives, and Fabric planning; `mod` management from Modrinth and, when a key is configured, CurseForge; mrpack inspection, import (including consented overrides staged from the archive), and deterministic export including staged overrides | Re-planning staged overrides so a repair restores one, CurseForge or Prism packs, CurseForge in `mod search`, and mods for loaders other than Fabric |
+| Content | Minecraft client, libraries, assets, natives, and Fabric planning; `mod` management and `mod search` from Modrinth and, when a key is configured, CurseForge; mrpack inspection, import (including consented overrides staged from the archive), and deterministic export including staged overrides | Re-planning staged overrides so a repair restores one, CurseForge or Prism packs, and mods for the ModLauncher loaders (Forge and NeoForge) |
 | Health | Read-only `doctor` over journal, capacity (including the cross-volume store boundary), product-state, metadata-cache, vault-availability, and three ecosystem probes (instance storage, Java runtime with managed-install state, mod and pack content generation), plus `instance repair` through the ordinary desired plan | Repairing a person's own data; re-attaching a live view to an in-flight operation after a restart |
 | Snapshots | `snapshot create`, `snapshot list`, and a `--yes`-gated `snapshot restore` capture and restore an instance's user-owned saves, config, screenshots and resource packs into deduplicated content-addressed blobs; a restore takes an automatic pre-restore snapshot and stays confined to the sealed subtrees | Deleting files added since a snapshot, a generic `snapshotable` aspect for other ecosystems, and reclaiming a deleted snapshot's blobs before a store collector exists |
 

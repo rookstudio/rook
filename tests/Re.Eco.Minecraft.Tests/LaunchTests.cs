@@ -162,6 +162,33 @@ public sealed class LaunchTests
     }
 
     [Fact]
+    public async Task AQuiltInstanceNamesItsActiveModGenerationUnderQuiltsOwnProperty()
+    {
+        // Quilt delivers the same content-addressed generation as Fabric, but reads it from
+        // loader.addMods rather than fabric.addMods: a launcher that named Fabric's property would
+        // load nothing on Quilt and say nothing.
+        var version = new Fake();
+        await using var eco = await Ecosystem.StartAsync(
+            [version.Component(), Fake.QuiltComponent()], version);
+        var instance = await eco.CreateInstanceAsync(new CreateMinecraftInstance(
+            "quilt", "Quilt", Fake.Version, MinecraftLoader.Quilt("0.26.0")));
+        var pending = await eco.PrepareModAsync(
+            instance.Id, Fake.ModArtifact("sodium", loader: "quilt"));
+        await eco.ConfirmModAsync(instance.Id, pending.Lock.Revision, pending.Recipe.Generation);
+        var starter = new RecordingStarter();
+
+        var outcome = await eco.LaunchInstanceAsync(
+            instance.Id, starter, new LaunchRequest("Test_Player"));
+
+        outcome.Successful.Should().BeTrue();
+        var generation = Layout.ModGeneration(instance.StorageRoot, pending.Recipe.Generation);
+        starter.Request!.Areas.Should().Contain("${re_mods}", generation);
+        starter.Request!.Arguments.Should().Contain("-Dloader.addMods=${re_mods}");
+        starter.Request!.Arguments.Should().NotContain(argument =>
+            argument.StartsWith("-Dfabric.addMods", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task AnUnconfirmedModGenerationIsNotLoaded()
     {
         // A pending revision may not be on disk yet, so a launch that read it would load a set

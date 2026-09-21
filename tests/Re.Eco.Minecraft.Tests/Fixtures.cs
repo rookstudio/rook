@@ -254,12 +254,40 @@ internal sealed record Fake
         },
     };
 
+    /// <summary>A Quilt loader fragment. Quilt is a knot loader launched through the vanilla tier,
+    /// exactly like Fabric, so a Quilt instance proves the same merge and the same addMods delivery
+    /// under Quilt's own knot main class and property name.</summary>
+    public static MetaComponent QuiltComponent() => new()
+    {
+        Uid = WellKnownUids.Quilt,
+        Version = "0.26.0",
+        Kind = ComponentKind.Loader,
+        Name = "Quilt Loader",
+        Order = 10,
+        Fragment = new LaunchFragment
+        {
+            MainClass = "org.quiltmc.loader.impl.launch.knot.KnotClient",
+            Tier = LaunchTier.Vanilla,
+            Libraries =
+            [
+                new LibraryEntry
+                {
+                    Name = "org.quiltmc:quilt-loader:0.26.0",
+                    Url = LibraryHost + "org/quiltmc/quilt-loader/0.26.0/quilt-loader-0.26.0.jar",
+                    Sha1 = "qui1qui1qui1qui1qui1qui1qui1qui1qui1qui1",
+                    Size = 8,
+                },
+            ],
+        },
+    };
+
     /// <summary>One installable Modrinth artifact for this version: a real download address on a
     /// declared host, a real digest, an exact size and a Fabric-compatible game version, so a
     /// resolver can honestly accept it and a plan can honestly promise it.</summary>
     public static Re.Eco.Minecraft.Mods.ModArtifact ModArtifact(
         string projectId,
-        long size = 4096) => new(
+        long size = 4096,
+        string loader = "fabric") => new(
         "modrinth",
         projectId,
         projectId + "-file",
@@ -269,7 +297,7 @@ internal sealed record Fake
         new Dictionary<string, string> { ["sha512"] = new('a', 128) },
         size,
         projectId + ".jar",
-        new([Version], ["fabric"]),
+        new([Version], [loader]),
         []);
 
     /// <summary>This version as a component the engine will merge.</summary>

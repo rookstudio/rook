@@ -177,6 +177,10 @@ internal sealed class Launcher : IAsyncDisposable
             cliapp::Re.Cli.App.SnapshotProductPlugin.Id,
             new cliapp::Re.Cli.App.SnapshotProductPlugin(minecraft, workspace),
             TrustLevel.Signed);
+        Add(
+            cliapp::Re.Cli.App.StoreProductPlugin.Id,
+            new cliapp::Re.Cli.App.StoreProductPlugin(minecraft, workspace),
+            TrustLevel.Signed);
 
         await host.BuildAsync();
 

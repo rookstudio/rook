@@ -170,6 +170,119 @@ public sealed class MinecraftPlugin : IPlugin
         new(_store ?? throw new InvalidOperationException(
             "The Minecraft plugin store is not active."));
 
+    /// <summary>Every content-store address this ecosystem still needs, as promise tokens, so a
+    /// collector can treat any blob outside this set as reclaimable. It is an over-approximation on
+    /// purpose: a blob named here is never collected, a blob missing here is only a cache entry. It
+    /// unions three families that between them name all content a launch, a repair, or a restore can
+    /// reach — game files (libraries, assets, the client jar and installer toolchain, derivable only
+    /// from each instance's plan against resolved metadata), the durable mod/pack/managed-Java
+    /// desired state (both the Active generation the world holds and the Pending one a confirm will
+    /// promote, because a superseded generation is still materialized until it is superseded on disk
+    /// too), and every snapshot's captured bytes (a restore point must never be swept from under
+    /// itself). Non-blob promises — a native extraction recipe, a Java projection tree — are named
+    /// here as they fall out of a plan, and a caller that keys on real blob addresses simply ignores
+    /// them, because those are materialized into the world rather than held in the store.
+    ///
+    /// <para>Planning an instance is a pure read of its durable descriptor and resolved metadata, so
+    /// this needs no consent and places no byte; but resolving that metadata can reach the network on
+    /// a cold cache, exactly as install and repair do. A caller that cannot derive one instance's
+    /// plan must therefore fail closed — collect nothing — rather than treat that instance's game
+    /// files as unreachable, which is why this throws instead of skipping.</para></summary>
+    internal async Task<IReadOnlyCollection<string>> ReachableContentAddressesAsync(
+        CancellationToken ct)
+    {
+        var store = _store ?? throw new InvalidOperationException(
+            "The Minecraft plugin store is not active.");
+        var reachable = new HashSet<string>(StringComparer.Ordinal);
+
+        // Game files: only a plan against resolved metadata names them, because the durable instance
+        // descriptor records a version and roots, not the digests those resolve to. A plan folds in
+        // one generation (Pending ?? Active) of mods, packs and Java besides; the durable sweep below
+        // then adds the other generation, so nothing a live world holds is missed.
+        var plan = new MinecraftPlan(
+            _http, _engine, _instances, _managedJava, _mods, _packs, _metadataCache);
+        foreach (var instance in await InstanceRegistry().ListAsync(ct).ConfigureAwait(false))
+        {
+            IReadOnlyList<PlannedStep> steps;
+            try
+            {
+                steps = await plan.PlanAsync(new EntityRef(Kind, instance.Id), ct)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                throw new InvalidOperationException(
+                    $"cannot derive the content instance '{instance.Id}' still needs, so no blob "
+                    + "can be safely collected; resolve or delete the instance and retry "
+                    + $"({exception.Message})",
+                    exception);
+            }
+
+            foreach (var step in steps)
+            foreach (var promise in step.Expected.Values)
+                reachable.Add(promise);
+        }
+
+        // Both generations of every durable desired state, read directly and independently of any
+        // instance, so a state left behind by a deleted instance still pins its bytes rather than
+        // stranding them as falsely collectable.
+        await foreach (var (_, packs) in store.QueryAsync<MinecraftPackDesiredState>(ct)
+                           .ConfigureAwait(false))
+        {
+            AddPack(reachable, packs.Active);
+            AddPack(reachable, packs.Pending);
+        }
+
+        await foreach (var (_, mods) in store.QueryAsync<MinecraftModDesiredState>(ct)
+                           .ConfigureAwait(false))
+        {
+            AddMods(reachable, mods.Active);
+            AddMods(reachable, mods.Pending);
+        }
+
+        await foreach (var (_, java) in store.QueryAsync<MinecraftManagedJavaState>(ct)
+                           .ConfigureAwait(false))
+        {
+            AddJava(reachable, java.Active);
+            AddJava(reachable, java.Pending);
+        }
+
+        await foreach (var (_, snapshot) in store.QueryAsync<MinecraftSnapshot>(ct)
+                           .ConfigureAwait(false))
+        {
+            foreach (var entry in snapshot.Entries)
+                reachable.Add(entry.Blob);
+        }
+
+        return reachable;
+    }
+
+    private static void AddPack(HashSet<string> reachable, PackGenerationRecipe? recipe)
+    {
+        if (recipe is null)
+            return;
+        foreach (var download in recipe.Downloads)
+            reachable.Add(download.Promise);
+        foreach (var @override in recipe.Overrides)
+            reachable.Add(@override.Promise);
+    }
+
+    private static void AddMods(HashSet<string> reachable, ResolvedModLock? resolved)
+    {
+        if (resolved is null)
+            return;
+        foreach (var item in resolved.Recipe.Items)
+            reachable.Add(item.Promise);
+    }
+
+    private static void AddJava(HashSet<string> reachable, ManagedJavaGeneration? generation)
+    {
+        if (generation is null)
+            return;
+        foreach (var artifact in generation.Artifacts)
+            reachable.Add(artifact.Promise);
+    }
+
     /// <summary>The user-owned storage boundary of one instance: the sealed subtrees a snapshot
     /// captures and a restore writes back into, resolved from the one provider a launch and a plan
     /// already agree on so the three never disagree about what is a person's own data.</summary>

@@ -238,6 +238,50 @@ public class ContentStoreTests : IAsyncLifetime
         Directory.EnumerateFiles(store.Root, "*", SearchOption.AllDirectories).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task EnumerateReportsEveryAdmittedBlobAndNothingElse()
+    {
+        var store = Realm().Store;
+        var one = await Admit(store, "first blob");
+        var two = await Admit(store, "second blob");
+        // A stray that is not a blob address must never be reported: a collector reasons only about
+        // content it can name, so a half-written pending file is invisible here.
+        var stray = Path.Combine(store.PathOf(one) + ".re-pending");
+        await File.WriteAllTextAsync(stray, "not a blob");
+
+        var enumerated = store.Enumerate().ToHashSet();
+
+        enumerated.Should().BeEquivalentTo(new[] { one, two });
+    }
+
+    [Fact]
+    public async Task CollectRemovesExactlyOneBlobAndIsIdempotent()
+    {
+        var store = Realm().Store;
+        var kept = await Admit(store, "keep me");
+        var swept = await Admit(store, "sweep me");
+
+        store.Collect(swept).Should().BeTrue("a held blob is removed and reported as removed");
+        store.Has(swept).Should().BeFalse();
+        store.Has(kept).Should().BeTrue("collect removes the address it was given and no other");
+        store.Collect(swept).Should().BeFalse(
+            "a second collection of a gone blob is a no-op, so a re-run after a partial sweep is safe");
+    }
+
+    [Fact]
+    public async Task CollectDeletesASealedReadOnlyBlob()
+    {
+        var store = Realm().Store;
+        var id = await Admit(store, "sealed content");
+        // Admission seals a blob read-only; collect must lift that seal to delete, exactly as a
+        // reachability sweep depends on.
+        store.Has(id).Should().BeTrue();
+
+        store.Collect(id).Should().BeTrue();
+
+        store.Has(id).Should().BeFalse("a sealed blob is still collectable");
+    }
+
     private static async Task<BlobId> Admit(ContentStore store, string content)
     {
         var path = Path.Combine(store.Root, "..", $"admit-{Guid.NewGuid():N}");

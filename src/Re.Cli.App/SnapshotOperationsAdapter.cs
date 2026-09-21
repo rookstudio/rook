@@ -178,7 +178,7 @@ internal sealed class SnapshotOperationsAdapter(
             return ProductCommandResult.Failure(
                 $"Deleting '{input.Snapshot}' forgets this restore point for instance "
                 + $"'{instance.Id}'; re-run with --yes. The captured bytes stay in the content "
-                + "store until a collector reclaims them.");
+                + "store until 'rl store collect' reclaims them.");
 
         await registry.DeleteAsync(id, ct);
         return ProductCommandResult.Success("Deleted", snapshot.SnapshotId);

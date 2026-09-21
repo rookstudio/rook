@@ -32,6 +32,9 @@ public interface IPackOperations : IProductOperations;
 /// <summary>Instance snapshot and restore use cases exposed to product surfaces.</summary>
 public interface ISnapshotOperations : IProductOperations;
 
+/// <summary>Content-store maintenance use cases exposed to product surfaces.</summary>
+public interface IStoreOperations : IProductOperations;
+
 /// <summary>A serializable command result shared by terminal and future GUI surfaces.</summary>
 public sealed record ProductCommandResult(
     bool Succeeded,

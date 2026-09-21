@@ -41,8 +41,8 @@ internal sealed class MinecraftSnapshotRegistry
     }
 
     /// <summary>Deletes one snapshot's manifest. True if it existed. The content-store blobs it
-    /// referenced are left as honestly addressed cache entries — the store has no collector yet
-    /// (docs/known-gaps.md), so a deleted snapshot reclaims no space until one exists.</summary>
+    /// referenced are left as honestly addressed cache entries — a snapshot no manifest names is
+    /// unreachable, so 'rl store collect' reclaims its now-orphaned bytes on its next run.</summary>
     public Task<bool> DeleteAsync(string id, CancellationToken ct = default) =>
         _store.DeleteAsync<MinecraftSnapshot>(Entity(id), ct);
 

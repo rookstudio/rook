@@ -119,7 +119,9 @@ public readonly record struct MaterializationPolicy(bool Reflink, bool Hardlink)
 /// that names them and put in place by clone, link or copy. Two versions of a game that share a
 /// library share its bytes, and an orphaned blob is a cache entry rather than garbage - the retry
 /// that lost its target finds the content already there. Blobs are never rewritten, so nothing here
-/// needs a lock; there is no collection yet (docs/known-gaps.md).</summary>
+/// needs a lock. <see cref="Enumerate"/> and <see cref="Collect"/> are the primitives a reachability
+/// sweep is built from; deciding which blobs are reachable is not the store's business, because it
+/// keeps no provenance — it holds bytes under an address and nothing about who wanted them.</summary>
 public sealed class ContentStore
 {
     private readonly string _root;
@@ -227,6 +229,57 @@ public sealed class ContentStore
             File.Delete(pending);
             throw;
         }
+    }
+
+    /// <summary>Every blob the store currently holds, read from the layout on disk. A file whose
+    /// path does not spell a valid <see cref="BlobId"/> — a stray, a half-written <c>.re-pending</c>,
+    /// anything a fetch or a hand left behind — is skipped rather than reported, because it is not a
+    /// blob and a collector must never treat a name it cannot parse as content to reason about.</summary>
+    public IEnumerable<BlobId> Enumerate()
+    {
+        foreach (var algorithm in BlobId.Algorithms)
+        {
+            var algorithmRoot = Path.Combine(_root, algorithm);
+            if (!Directory.Exists(algorithmRoot))
+                continue;
+            foreach (var fanout in Directory.EnumerateDirectories(algorithmRoot))
+            foreach (var file in Directory.EnumerateFiles(fanout))
+            {
+                var hex = Path.GetFileName(file);
+                // The fan-out directory is the first two hex digits of the name; a file misplaced
+                // under the wrong prefix is not addressable here and is left for a stray sweep, not
+                // reported as a collectable blob.
+                if (Path.GetFileName(fanout) != hex[..Math.Min(2, hex.Length)])
+                    continue;
+                if (BlobId.TryParse($"{algorithm}:{hex}", out var id) && File.Exists(PathOf(id)))
+                    yield return id;
+            }
+        }
+    }
+
+    /// <summary>Deletes one held blob, returning true when it existed. A blob is read-only, so the
+    /// seal is lifted before the unlink; a blob already gone is a no-op, so a re-run after a partial
+    /// collection is safe. This is the only place the store removes content, and it removes exactly
+    /// the address it is given — never a range, never a guess.</summary>
+    public bool Collect(BlobId id)
+    {
+        var blob = PathOf(id);
+        if (!File.Exists(blob))
+            return false;
+        try
+        {
+            // The blob was sealed read-only at admission; on Windows a read-only file cannot be
+            // deleted, and a Unix directory write is what actually authorizes the unlink, so clear
+            // the attribute first and let the delete speak for permission.
+            if (OperatingSystem.IsWindows())
+                File.SetAttributes(blob, FileAttributes.Normal);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // If the attribute cannot be cleared the delete below will report the real failure.
+        }
+        File.Delete(blob);
+        return true;
     }
 
     private static async Task VerifyExistingAsync(

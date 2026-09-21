@@ -152,8 +152,14 @@ not a shipping feature until production composition registers a backed operation
   first effect, one outcome is written per step, and cancellation stops claiming new intents while
   completed effects still close under a non-cancellable token. The default bound is a measured
   starting point, not an adaptive or per-host-tuned degree of parallelism.
-- **The content store is not collected.** Superseded and interrupted-operation blobs can remain as
-  honestly addressed cache entries. There is no reachability pass or `store collect` command.
+- **The content store is collected by an over-approximating sweep.** `store collect` reclaims every
+  stored blob no installed instance's plan, durable pack/mod/managed-Java desired state (both the
+  Active generation and the Pending one), or snapshot still names. It is a dry run that reports what
+  it would reclaim until `--yes`, and fail-closed: if the reachable set cannot be fully derived — a
+  cold metadata cache with no network, an instance whose plan will not resolve — it deletes nothing,
+  because a blob wrongly judged unreachable is worse than a cache that never shrinks. What is still
+  not present: the reachable set is recomputed on every run rather than tracked incrementally, and a
+  cross-algorithm equivalence (below) still stores the same bytes twice.
 - **Equivalent bytes promised under different digest algorithms are stored separately.** Store keys
   preserve the publisher's digest currency but there is no cross-algorithm secondary index.
 - **No sandboxed out-of-process step executor exists.** Child game processes cross the supervised
@@ -170,7 +176,8 @@ not a shipping feature until production composition registers a backed operation
   a foreign kind through the platform. Restore is additive — it overwrites the snapshot's files and
   recreates deleted ones, always taking an automatic pre-restore snapshot first, but does not delete
   files added since the snapshot; it is confined to the instance's own sealed subtrees and gated by
-  `--yes`. Snapshot blobs are pinned until a content-store collector exists (see below).
+  `--yes`. A snapshot's blobs are reachable while its manifest names them, so `store collect` (below)
+  reclaims them only after the snapshot is deleted.
 - **The store must share a volume with the world for efficient materialization.** The default
   workspace construction does so, but cross-volume worlds would silently fall back to copies. The
   storage-capacity doctor probe now reports the boundary where the mount table can be read, so the

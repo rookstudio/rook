@@ -40,7 +40,8 @@ public sealed class SnapshotDeleteCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotDeleteInput>(service, "snapshot.delete");
 
 /// <summary>Input for deleting a snapshot. Deleting a snapshot forgets a restore point, so it is
-/// gated by <c>--yes</c>; the captured bytes remain in the content store until a collector exists.</summary>
+/// gated by <c>--yes</c>; the captured bytes remain in the content store until 'rl store collect'
+/// reclaims those no snapshot or instance still names.</summary>
 public sealed record SnapshotDeleteInput(
     [property: Argument("snapshot")] string Snapshot,
     [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string? Instance = null,

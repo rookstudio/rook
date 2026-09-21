@@ -43,9 +43,13 @@ internal static partial class MinecraftInstanceRules
     {
         if (loader is null)
             return null;
-        if (!string.Equals(loader.Uid, WellKnownUids.Fabric, StringComparison.Ordinal))
+        // The knot loaders install and launch through the loader-agnostic Vanilla tier; Forge and
+        // NeoForge are not accepted here yet because their ModLauncher-tier launch is unproven.
+        if (!string.Equals(loader.Uid, WellKnownUids.Fabric, StringComparison.Ordinal)
+            && !string.Equals(loader.Uid, WellKnownUids.Quilt, StringComparison.Ordinal))
             throw new ArgumentException(
-                $"Loader '{loader.Uid}' is unsupported; only Fabric may be pinned.", parameter);
+                $"Loader '{loader.Uid}' is unsupported; only Fabric and Quilt may be pinned.",
+                parameter);
         MetadataId(loader.Version, parameter);
         return loader;
     }

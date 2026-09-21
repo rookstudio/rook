@@ -24,6 +24,12 @@ internal static class Layout
     /// sidecar, since the loader metadata itself carries no digest.</summary>
     public const string FabricMavenHost = "https://maven.fabricmc.net/";
 
+    /// <summary>Quilt's own Maven repository: the Quilt loader and its runtime libraries. Quilt is a
+    /// Fabric-loader fork that reuses Fabric's <c>net.fabricmc:intermediary</c> mappings (reached
+    /// under <see cref="FabricMavenHost"/>), so a Quilt install reaches this host for the loader's
+    /// own coordinates and the Fabric host for the shared mappings.</summary>
+    public const string QuiltMavenHost = "https://maven.quiltmc.org/";
+
     /// <summary>The asset object store host, from ReLib's shared
     /// <see cref="MinecraftAssetStore"/> so the source this launcher consents to is the one the
     /// engine fetches from.</summary>
@@ -80,6 +86,9 @@ internal static class Layout
         new SourceDeclaration(
             "net", FabricMavenHost,
             "the Fabric loader, its mappings and runtime libraries, when an instance uses Fabric"),
+        new SourceDeclaration(
+            "net", QuiltMavenHost,
+            "the Quilt loader and its runtime libraries, when an instance uses Quilt"),
         new SourceDeclaration(
             "net", AssetHost,
             "the game's assets: sounds, languages and textures"),

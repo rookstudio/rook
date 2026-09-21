@@ -93,7 +93,7 @@ public sealed class ContributionTests
         // Denied, and still active: the trust floor decides whether a declaration is heard, not
         // whether a plugin loads. An ecosystem that crashed on being refused would take the process
         // down over a decision that was made about it, correctly.
-        verdicts.Should().HaveCount(14);
+        verdicts.Should().HaveCount(15);
         verdicts.Should().OnlyContain(v => v.Verdict == ContributionVerdict.DeniedByTrust);
         host.State(MinecraftPlugin.Id).Should().Be(PluginState.Active);
 

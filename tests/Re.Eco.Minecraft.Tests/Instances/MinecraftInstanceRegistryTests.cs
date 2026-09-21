@@ -80,7 +80,16 @@ public sealed class MinecraftInstanceRegistryTests
         var registry = new MinecraftInstanceRegistry(new MemoryStore());
         var act = () => registry.CreateAsync(new CreateMinecraftInstance(
             "forge", "Forge", "1.20.1", new MinecraftLoader("net.minecraftforge", "47.2.0")));
-        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*only Fabric*");
+        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*only Fabric and Quilt*");
+    }
+
+    [Fact]
+    public async Task Quilt_loader_is_accepted_and_pinned()
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        var instance = await registry.CreateAsync(new CreateMinecraftInstance(
+            "quilted", "Quilted", "1.20.1", MinecraftLoader.Quilt("0.26.0")));
+        instance.Loader.Should().Be(new MinecraftLoader("org.quiltmc.quilt-loader", "0.26.0"));
     }
 
     [Fact]

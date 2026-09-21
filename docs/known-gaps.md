@@ -87,9 +87,14 @@ not a shipping feature until production composition registers a backed operation
 
 ## Minecraft ecosystem
 
-- **Only Vanilla and Fabric instance loaders are accepted.** Fabric requires an explicit loader
-  version. Forge, Quilt, and arbitrary loader metadata are not supported by the production instance
-  creation path.
+- **Vanilla, Fabric and Quilt instance loaders are accepted; Forge and NeoForge are not.** Fabric
+  and Quilt each require an explicit loader version. Both are knot loaders that install and launch
+  through the loader-agnostic vanilla tier: the instance resolver pins the loader component like any
+  other root, and the engine contributes the shared `net.fabricmc:intermediary` mapping for either
+  loader's knot main class. Mod search and install are still Fabric-only, because Quilt's mod-path
+  property is not yet verified against a live loader; a Quilt instance installs and launches but does
+  not manage mods. Forge, NeoForge, and arbitrary loader metadata are not supported by the production
+  instance creation path — their ModLauncher-tier launch is unproven here.
 - **Some published metadata remains intentionally unsupported.** An artifact without a published
   digest is refused rather than installed on trust. Legacy `AssetLayout.Virtual` and
   `MapToResources` layouts are also refused instead of being materialized under their historical

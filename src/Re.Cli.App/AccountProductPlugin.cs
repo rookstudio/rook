@@ -9,6 +9,7 @@ using Re.Eco.Minecraft;
 using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Java;
 using Re.Host;
+using ReLib.Meta.Abstractions;
 using Re.Vocab.Core;
 
 namespace Re.Cli.App;
@@ -417,7 +418,9 @@ internal sealed class InstanceOperationsAdapter(
         var fields = all.Select(instance => new ResultField(
             instance.Id,
             $"{instance.DisplayName} — Minecraft {instance.GameVersion}"
-            + (instance.Loader is null ? string.Empty : $" + Fabric {instance.Loader.Version}")
+            + (instance.Loader is null
+                ? string.Empty
+                : $" + {LoaderName(instance.Loader.Uid)} {instance.Loader.Version}")
             + (instance.Id == selected?.Id ? " (selected)" : string.Empty)))
             .ToArray();
         return new ProductCommandResult(true, fields);
@@ -545,9 +548,19 @@ internal sealed class InstanceOperationsAdapter(
             new ResultField("Minecraft", instance.GameVersion),
             new ResultField("Loader", instance.Loader is null
                 ? "vanilla"
-                : $"Fabric {instance.Loader.Version}"),
+                : $"{LoaderName(instance.Loader.Uid)} {instance.Loader.Version}"),
             new ResultField("Selected", selected ? "yes" : "no"),
         ]);
+
+    /// <summary>The human loader name for a pinned loader uid. Falls back to the raw uid for a
+    /// loader this surface does not name, so an unexpected pin is shown honestly rather than
+    /// mislabelled.</summary>
+    private static string LoaderName(string uid) => uid switch
+    {
+        WellKnownUids.Fabric => "Fabric",
+        WellKnownUids.Quilt => "Quilt",
+        _ => uid,
+    };
 
     private static bool TryLoader(
         InstanceCreateInput input,
@@ -560,20 +573,23 @@ internal sealed class InstanceOperationsAdapter(
         {
             if (input.LoaderVersion is null)
                 return true;
-            failure = "--loader-version requires --loader fabric.";
+            failure = "--loader-version requires --loader fabric or --loader quilt.";
             return false;
         }
-        if (!string.Equals(input.Loader, "fabric", StringComparison.OrdinalIgnoreCase))
+        var normalized = input.Loader.ToLowerInvariant();
+        if (normalized is not ("fabric" or "quilt"))
         {
-            failure = $"Loader '{input.Loader}' is unsupported; only Fabric is supported.";
+            failure = $"Loader '{input.Loader}' is unsupported; only fabric and quilt are supported.";
             return false;
         }
         if (string.IsNullOrWhiteSpace(input.LoaderVersion))
         {
-            failure = "Fabric requires --loader-version.";
+            failure = $"{normalized} requires --loader-version.";
             return false;
         }
-        loader = MinecraftLoader.Fabric(input.LoaderVersion);
+        loader = normalized == "quilt"
+            ? MinecraftLoader.Quilt(input.LoaderVersion)
+            : MinecraftLoader.Fabric(input.LoaderVersion);
         return true;
     }
 

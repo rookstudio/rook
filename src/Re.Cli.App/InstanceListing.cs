@@ -1,6 +1,7 @@
 using Re.Cli.Commands.Product;
 using Re.Contracts.Commands;
 using Re.Eco.Minecraft.Instances;
+using ReLib.Meta.Abstractions;
 
 namespace Re.Cli.App;
 
@@ -25,9 +26,16 @@ internal sealed class MinecraftInstanceListing(MinecraftInstanceRegistry registr
     {
         var description = $"{instance.DisplayName} — Minecraft {instance.GameVersion}";
         if (instance.Loader is { } loader)
-            description += $" + Fabric {loader.Version}";
+            description += $" + {LoaderName(loader.Uid)} {loader.Version}";
         if (instance.Id == selectedId)
             description += " (selected)";
         return description;
     }
+
+    private static string LoaderName(string uid) => uid switch
+    {
+        WellKnownUids.Fabric => "Fabric",
+        WellKnownUids.Quilt => "Quilt",
+        _ => uid,
+    };
 }

@@ -30,6 +30,8 @@ internal sealed record MinecraftInstance
 internal sealed record MinecraftLoader(string Uid, string Version)
 {
     public static MinecraftLoader Fabric(string version) => new(WellKnownUids.Fabric, version);
+
+    public static MinecraftLoader Quilt(string version) => new(WellKnownUids.Quilt, version);
 }
 
 internal enum MinecraftJavaMode

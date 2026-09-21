@@ -65,7 +65,10 @@ Add(
 var minecraft = new MinecraftPlugin(
     http: null,
     metadata: null,
-    metadataCache: paths.MinecraftMetadataCache);
+    metadataCache: paths.MinecraftMetadataCache,
+    // CurseForge's API refuses an unkeyed caller, so the provider ships only when a deployment
+    // configured a key — the same deployment-configured shape Microsoft login uses.
+    curseForgeApiKey: Environment.GetEnvironmentVariable("RELIB_CURSEFORGE_API_KEY"));
 Add(MinecraftPlugin.Id, minecraft, TrustLevel.Signed);
 Add(
     VersionProductPlugin.Id,

@@ -45,6 +45,7 @@ public sealed class MinecraftPlugin : IPlugin
     private readonly BindableMinecraftModState _mods = new();
     private readonly BindableMinecraftPackState _packs = new();
     private readonly IModSearchProvider _modSearch;
+    private readonly string? _curseForgeApiKey;
     private MinecraftInstanceRegistry? _registry;
     private IStore? _store;
 
@@ -68,13 +69,17 @@ public sealed class MinecraftPlugin : IPlugin
     /// runtime matching the resolved profile.</param>
     /// <param name="javaLocator">Optional ReLib runtime locator, used to substitute discovery and
     /// exact-target inspection in tests.</param>
+    /// <param name="curseForgeApiKey">The CurseForge API key; null or blank ships without the
+    /// CurseForge mod provider, since its API refuses an unkeyed caller.</param>
     public MinecraftPlugin(
         HttpClient? http,
         IMetaSource? metadata,
         string? metadataCache,
         string? javaTarget = null,
-        IJavaRuntimeLocator? javaLocator = null)
+        IJavaRuntimeLocator? javaLocator = null,
+        string? curseForgeApiKey = null)
     {
+        _curseForgeApiKey = string.IsNullOrWhiteSpace(curseForgeApiKey) ? null : curseForgeApiKey;
         _ownsHttp = http is null;
         _http = http ?? new HttpClient();
         _metadata = metadata ?? new MergedMetaSource(
@@ -215,9 +220,23 @@ public sealed class MinecraftPlugin : IPlugin
         new(
             store,
             new MinecraftInstanceRegistry(store),
-            [
-                new Mods.Modrinth.ModrinthMetadataProvider(_modSearch, _http),
-            ]);
+            Providers());
+
+    /// <summary>The governed metadata providers a mod install resolves against. Modrinth always
+    /// ships; CurseForge joins only when a deployment configured its API key, since the CurseForge
+    /// API refuses an unkeyed caller. A mod id carries its provider prefix, so the planner routes
+    /// <c>curseforge:238222</c> to the CurseForge provider and <c>modrinth:sodium</c> to Modrinth
+    /// without either knowing about the other.</summary>
+    private IReadOnlyList<IModMetadataProvider> Providers()
+    {
+        var providers = new List<IModMetadataProvider>
+        {
+            new Mods.Modrinth.ModrinthMetadataProvider(_modSearch, _http),
+        };
+        if (_curseForgeApiKey is not null)
+            providers.Add(new Mods.CurseForge.CurseForgeMetadataProvider(_curseForgeApiKey, _http));
+        return providers;
+    }
 
     /// <summary>Creates the mod registry over this plugin's active store, so a caller mutates the
     /// same durable desired state the reconciler plans from.</summary>

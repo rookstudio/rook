@@ -28,13 +28,21 @@ not a shipping feature until production composition registers a backed operation
   stays launchable offline. What is still not present is a governed catalog the CLI owns and
   refreshes as durable product state: `version list` reads the source live on every call, so refresh
   changes what install and launch resolve, not what a list command shows.
-- **Mods ship for Modrinth on Fabric only.** Production registers `mod search`, `mod add`,
-  `mod list`, `mod enable`, `mod disable`, `mod remove`, and `mod update` (one mod with
-  `--mod PROVIDER:PROJECT`, or every requested root at once with no target), resolving pinned
-  versions from Modrinth version metadata and fetching them as governed steps. CurseForge is not a
-  provider,
-  loader compatibility is decided for Fabric alone, and a version with no published digest is
-  refused rather than installed on trust.
+- **Mods resolve from Modrinth, and from CurseForge when a key is configured; search is Modrinth
+  only.** Production registers `mod search`, `mod add`, `mod list`, `mod enable`, `mod disable`,
+  `mod remove`, and `mod update` (one mod with `--mod PROVIDER:PROJECT`, or every requested root at
+  once with no target). Modrinth resolves pinned versions from its version metadata; CurseForge does
+  the same through a governed provider that ships only when `RELIB_CURSEFORGE_API_KEY` is set (its
+  API refuses an unkeyed caller), so `mod add curseforge:238222` resolves a numeric project id, maps
+  each file's published SHA-1/SHA-256, exact size and typed dependencies, and refuses a file whose
+  author opted out of third-party distribution (the API withholds its download URL) rather than
+  install it on trust. The API read is keyed at plan time; the jar download from
+  `edge.forgecdn.net` / `mediafilez.forgecdn.net` is keyless and consented like any other source.
+  Still open: `mod search` queries only Modrinth (the CurseForge provider implements search but is
+  not fanned into the discovery command yet), loader compatibility is decided for Fabric alone, and
+  a version with no published digest is refused. CurseForge's catalogue is mostly Forge and
+  NeoForge, so the provider delivers little until those loaders install — it is wired now so it
+  needs no further work when they do.
 - **Modpack overrides stage on import but are not part of the repeatable plan.** An mrpack's
   `overrides/` and `client-overrides/` entries are admitted from the archive into the instance under
   their own digest, after the declared downloads apply and before the generation is confirmed, with

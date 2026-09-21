@@ -37,6 +37,15 @@ internal static class Layout
     /// points at, addressed under a digest-derived path.</summary>
     public const string ModrinthCdnHost = "https://cdn.modrinth.com/";
 
+    /// <summary>CurseForge's content delivery host: the mod jar a resolved CurseForge file points
+    /// at. The API metadata read is keyed and happens at plan time outside any realm; only this
+    /// keyless artifact download crosses the consented fetch boundary.</summary>
+    public const string CurseForgeCdnHost = "https://edge.forgecdn.net/";
+
+    /// <summary>CurseForge's alternate content host: the API also returns file download URLs under
+    /// this host, so a consented CurseForge install must be allowed to reach it too.</summary>
+    public const string CurseForgeMediaHost = "https://mediafilez.forgecdn.net/";
+
     /// <summary>Mojang's Java runtime manifest: the index of runtime components and, per component,
     /// the per-file manifest whose objects live under the already-declared Mojang meta and payload
     /// hosts. A managed Java install from Mojang reads this first.</summary>
@@ -80,6 +89,12 @@ internal static class Layout
         new SourceDeclaration(
             "net", ModrinthCdnHost,
             "the mod files you chose to install from Modrinth"),
+        new SourceDeclaration(
+            "net", CurseForgeCdnHost,
+            "the mod files you chose to install from CurseForge"),
+        new SourceDeclaration(
+            "net", CurseForgeMediaHost,
+            "CurseForge's alternate host for the mod files you chose to install"),
         new SourceDeclaration(
             "net", MojangJavaHost,
             "Mojang's Java runtime manifest, when an instance installs a managed runtime"),

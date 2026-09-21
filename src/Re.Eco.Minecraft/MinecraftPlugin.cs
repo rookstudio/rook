@@ -268,6 +268,15 @@ public sealed class MinecraftPlugin : IPlugin
             new MinecraftInstanceRegistry(_store),
             providers);
 
+    /// <summary>The resolver a CurseForge pack import reaches the network through, or null when no
+    /// API key was configured. A CurseForge pack names its files only by numeric id, so resolving
+    /// them to governed downloads needs the same keyed API the CurseForge mod provider uses; without
+    /// a key the pack cannot be resolved and the import path refuses it with a typed diagnostic.</summary>
+    internal Packs.CurseForge.ICurseForgePackResolver? CurseForgePackResolver() =>
+        _curseForgeApiKey is null
+            ? null
+            : new Packs.CurseForge.CurseForgePackResolver(_curseForgeApiKey, _http);
+
     /// <summary>Creates the durable per-instance pack desired-state registry over this plugin's
     /// active store. An import inspects an archive purely and records the desired generation Pending;
     /// the registry itself is pure desired state, so an effectful apply is the caller's

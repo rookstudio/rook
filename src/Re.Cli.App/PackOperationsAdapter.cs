@@ -28,7 +28,8 @@ internal sealed class PackProductPlugin(
             new MinecraftInstanceRegistry(Store()),
             reconciliation is null ? null : minecraft.PackRegistry(),
             reconciliation,
-            workspace));
+            workspace,
+            minecraft.CurseForgePackResolver()));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(Store())));
 
@@ -63,7 +64,8 @@ internal sealed class PackOperationsAdapter(
     MinecraftInstanceRegistry instances,
     MinecraftPackRegistry? packs = null,
     ReconciliationWorkflow? reconciliation = null,
-    KernelWorkspace? workspace = null) : IPackOperations
+    KernelWorkspace? workspace = null,
+    Re.Eco.Minecraft.Packs.CurseForge.ICurseForgePackResolver? curseForge = null) : IPackOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -96,11 +98,11 @@ internal sealed class PackOperationsAdapter(
         }
     }
 
-    private static async Task<ProductCommandResult> InspectAsync(
+    private async Task<ProductCommandResult> InspectAsync(
         PackInspectInput input,
         CancellationToken ct)
     {
-        var pack = await PackArchive.InspectAsync(Path.GetFullPath(input.File), ct);
+        var pack = await InspectPackAsync(Path.GetFullPath(input.File), input.AllowSources, ct);
         return new ProductCommandResult(true,
         [
             new ResultField("Format", pack.Format),
@@ -131,7 +133,7 @@ internal sealed class PackOperationsAdapter(
 
         var instance = await InstanceIdAsync(input.Instance, ct);
         var archivePath = Path.GetFullPath(input.File);
-        var pack = await PackArchive.InspectAsync(archivePath, ct);
+        var pack = await InspectPackAsync(archivePath, input.AllowSources, ct);
 
         var options = new PackImportOptions(input.AllowUserData, input.Replace);
         var pending = await registry.ImportAsync(instance, pack, options, ct).ConfigureAwait(false);
@@ -265,6 +267,31 @@ internal sealed class PackOperationsAdapter(
         ]);
 
     private static bool TryBlob(string promise, out BlobId id) => BlobId.TryParse(promise, out id);
+
+    /// <summary>Inspects an archive, dispatching by its detected format. An offline format (mrpack,
+    /// Prism) is inspected with no consent and no network. A CurseForge pack resolves its files
+    /// through the CurseForge API, so it is gated exactly as an install is: no <c>--allow-sources</c>
+    /// consent, no network read, and the refusal is stated here rather than found in a log. The
+    /// resolver is passed only once consent is granted, so a keyless build still refuses with the
+    /// diagnostic that names the missing key.</summary>
+    private async Task<Re.Eco.Minecraft.Packs.InspectedPack> InspectPackAsync(
+        string archivePath, string? allowSources, CancellationToken ct)
+    {
+        if (PackArchive.DetectFormat(archivePath) == PackArchive.Format.CurseForge
+            && !HasSourceConsent(allowSources))
+            throw new PackResolutionException(
+                "Inspecting a CurseForge pack reads its files' metadata from the CurseForge API over "
+                + "the network; re-run with --allow-sources all (or the metadata host prefixes) to "
+                + "permit it.");
+        return await PackArchive.InspectAsync(archivePath, curseForge, ct).ConfigureAwait(false);
+    }
+
+    // "all", or at least one named prefix. Empty or whitespace is no consent. Mirrors the parse
+    // every other consenting product command uses so the flag reads the same everywhere.
+    private static bool HasSourceConsent(string? allowSources) =>
+        (allowSources ?? string.Empty)
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Length > 0;
 
     private MinecraftPackRegistry Registry() => packs
         ?? throw new InvalidOperationException(

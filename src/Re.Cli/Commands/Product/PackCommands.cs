@@ -8,8 +8,12 @@ namespace Re.Cli.Commands.Product;
 public sealed class PackInspectCommand(IPackOperations service)
     : ProductCommand<IPackOperations, PackInspectInput>(service, "pack.inspect");
 
-/// <summary>Input for modpack inspection.</summary>
-public sealed record PackInspectInput([property: Argument("file")] string File);
+/// <summary>Input for modpack inspection. A CurseForge pack reads its files' metadata from the
+/// CurseForge API, so inspecting one is gated by the same source consent an install is; an offline
+/// format ignores the flag.</summary>
+public sealed record PackInspectInput(
+    [property: Argument("file")] string File,
+    [property: Option("--allow-sources")] string? AllowSources = null);
 
 /// <summary>Imports a modpack through staged desired-state activation.</summary>
 [Command("re.product/pack.import", Summary = "Import a modpack")]

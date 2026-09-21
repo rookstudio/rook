@@ -104,7 +104,8 @@ internal sealed class Launcher : IAsyncDisposable
     public static async Task<Launcher> StartAsync(
         CannedHttp transport,
         IReadOnlyList<MetaComponent> components,
-        Re.Eco.Minecraft.Java.IManagedJavaResolver? managedResolver = null)
+        Re.Eco.Minecraft.Java.IManagedJavaResolver? managedResolver = null,
+        string? curseForgeApiKey = null)
     {
         var root = Path.Combine(
             Path.GetTempPath(), "re-acceptance", Guid.NewGuid().ToString("n"));
@@ -112,7 +113,8 @@ internal sealed class Launcher : IAsyncDisposable
         java.WriteRelease(17);
         var javaLocator = new FixedJavaLocator(java.Path, 17);
         return await StartAsync(
-            transport, components, new InMemoryStore(), javaLocator, java, root, managedResolver);
+            transport, components, new InMemoryStore(), javaLocator, java, root, managedResolver,
+            curseForgeApiKey);
     }
 
     private static async Task<Launcher> StartAsync(
@@ -122,7 +124,8 @@ internal sealed class Launcher : IAsyncDisposable
         FixedJavaLocator javaLocator,
         StubJava java,
         string root,
-        Re.Eco.Minecraft.Java.IManagedJavaResolver? managedResolver = null)
+        Re.Eco.Minecraft.Java.IManagedJavaResolver? managedResolver = null,
+        string? curseForgeApiKey = null)
     {
         var workspace = new KernelWorkspace(Path.Combine(root, "kernel"));
         var metadataCache = Path.Combine(root, "metadata");
@@ -145,7 +148,7 @@ internal sealed class Launcher : IAsyncDisposable
             TrustLevel.Trusted);
         var minecraft = new MinecraftPlugin(
             client, new FixedSource([.. components]), metadataCache,
-            javaLocator: javaLocator);
+            javaLocator: javaLocator, curseForgeApiKey: curseForgeApiKey);
         Add(MinecraftPlugin.Id, minecraft, TrustLevel.Signed);
         Add(
             cliapp::Re.Cli.App.VersionProductPlugin.Id,

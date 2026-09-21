@@ -59,17 +59,22 @@ not a shipping feature until production composition registers a backed operation
   user-owned override is restored by re-importing rather than by repair. Whether an override already
   exists on disk is not yet detected against the live instance, so the `--replace` consent guards only
   what an inspection can already see.
-- **mrpack and Prism import; export is mrpack only; CurseForge import is not wired yet.** `pack
-  inspect` and `pack import` detect the format from the archive's marker file: a Modrinth `.mrpack`
-  (`modrinth.index.json`) and a Prism/MultiMC instance export (`mmc-pack.json` + `.minecraft/`) both
-  resolve entirely offline through the same `InspectedPack` shape and the same repeatable plan. A
-  Prism instance declares no remote downloads — its component list becomes the game and loader roots,
-  and every file under its game directory is staged as an override addressed by its own digest, so a
-  Prism import needs neither the network nor an API key. A CurseForge pack is detected and refused
-  with a typed diagnostic pointing at the keyed import path: its `manifest.json` names files only by
-  `projectID`/`fileID`, so resolving them to governed downloads requires a CurseForge API read at plan
-  time — the inspector for that is not written yet. Export still writes mrpack only; CurseForge and
-  Prism exports are not implemented.
+- **mrpack, Prism and CurseForge import; export is mrpack only.** `pack inspect` and `pack import`
+  detect the format from the archive's marker file: a Modrinth `.mrpack` (`modrinth.index.json`), a
+  Prism/MultiMC instance export (`mmc-pack.json` + `.minecraft/`) and a CurseForge pack
+  (`manifest.json`) all resolve to the same `InspectedPack` shape and the same repeatable plan. mrpack
+  and Prism resolve entirely offline: a Prism instance declares no remote downloads — its component
+  list becomes the game and loader roots, and every file under its game directory is staged as an
+  override addressed by its own digest. A CurseForge pack names its files only by `projectID`/`fileID`,
+  so resolving each to a governed download is one CurseForge API read at plan time (the file's
+  published SHA-1/SHA-256, exact size, name, and the owning project's class id, which decides whether
+  it lands in `mods/`, `resourcepacks/` or `shaderpacks/`); a file whose author opted out of
+  third-party distribution is a conflict rather than a silent drop. That network reach is why CF
+  inspect and import are gated by explicit `--allow-sources` consent and need `RELIB_CURSEFORGE_API_KEY`
+  (the API refuses an unkeyed caller), whereas mrpack and Prism need neither. CF's catalogue is mostly
+  Forge and NeoForge, and mod install still covers only the knot loaders, so a CF pack whose files are
+  Forge mods installs the files but the loader mod-loading is not yet wired — the same gap the CF mod
+  provider has. Export still writes mrpack only; CurseForge and Prism exports are not implemented.
 - **The product doctor probes eight areas.** Production registers `doctor` over eight read-only
   probes — an effect-journal probe for unclosed intents, a storage-capacity probe, a product-state
   probe for database presence and schema support, a metadata-cache probe for cache-root presence, a

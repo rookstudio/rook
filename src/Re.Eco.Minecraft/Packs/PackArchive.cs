@@ -24,19 +24,30 @@ internal static class PackArchive
     }
 
     /// <summary>Inspects a pack archive at <paramref name="path"/>, dispatching to the inspector for
-    /// its detected format. Only offline formats are inspected here; a CurseForge archive is reported
-    /// so the caller can route it to the keyed, consented import path.</summary>
-    public static async Task<InspectedPack> InspectAsync(string path, CancellationToken ct = default)
+    /// its detected format. An offline format (Modrinth mrpack, Prism/MultiMC) is inspected with no
+    /// network reach at all. A CurseForge archive resolves its files through the CurseForge API, so
+    /// it is inspected only when a keyed <paramref name="curseForge"/> resolver is supplied; without
+    /// one the archive is refused with a diagnostic pointing at the keyed import path.</summary>
+    /// <param name="path">The archive to inspect.</param>
+    /// <param name="curseForge">The resolver a CurseForge pack reaches the network through; null when
+    /// no API key was configured, which is why a CurseForge archive is refused rather than resolved.</param>
+    /// <param name="ct">Cancels the inspection.</param>
+    public static async Task<InspectedPack> InspectAsync(
+        string path,
+        CurseForge.ICurseForgePackResolver? curseForge = null,
+        CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         return await (DetectFormat(path) switch
         {
             Format.Mrpack => MrpackArchive.InspectAsync(path, ct),
             Format.Prism => PrismInstanceArchive.InspectAsync(path, ct),
-            Format.CurseForge => throw new PackResolutionException(
-                "This is a CurseForge pack: its files resolve through the CurseForge API, so import "
-                + "it with 'pack import' and a configured CurseForge API key rather than inspecting it "
-                + "offline."),
+            Format.CurseForge => curseForge is null
+                ? throw new PackResolutionException(
+                    "This is a CurseForge pack: its files resolve through the CurseForge API, so it "
+                    + "needs a configured CurseForge API key (RELIB_CURSEFORGE_API_KEY). Set one and "
+                    + "re-run.")
+                : new CurseForge.CurseForgePackArchive(curseForge).InspectAsync(path, ct),
             _ => throw new PackResolutionException(
                 "The archive is not a recognized modpack. Supported formats: Modrinth (.mrpack), "
                 + "Prism/MultiMC instance export, and CurseForge (with an API key)."),

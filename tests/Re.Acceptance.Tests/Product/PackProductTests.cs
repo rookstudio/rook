@@ -187,6 +187,59 @@ public sealed class PackProductTests
     }
 
     [Fact]
+    public async Task ImportsACurseForgePackResolvingItsFilesThroughTheKeyedApi()
+    {
+        // A CurseForge pack names its files only by numeric id, so an import resolves each through
+        // the CurseForge API at plan time. The transport answers the file read, the project read
+        // (for the class id that decides the directory) and the keyless jar download; the key is
+        // configured, so the provider ships and the pack resolves.
+        var transport = Vanilla.Transport();
+        var body = Encoding.UTF8.GetBytes("acceptance fixture: the bytes of a curseforge mod jar");
+        var sha1 = Convert.ToHexStringLower(SHA1.HashData(body));
+        var downloadUrl = "https://edge.forgecdn.net/files/111/222/example.jar";
+        transport.Serve(downloadUrl, body);
+        transport.Serve("https://api.curseforge.com/v1/mods/238222/files/3456",
+            Encoding.UTF8.GetBytes($$"""
+            { "data": { "fileName": "example.jar", "fileLength": {{body.Length}},
+              "downloadUrl": "{{downloadUrl}}",
+              "hashes": [ { "value": "{{sha1}}", "algo": 1 } ] } }
+            """));
+        transport.Serve("https://api.curseforge.com/v1/mods/238222",
+            Encoding.UTF8.GetBytes("""{ "data": { "classId": 6 } }"""));
+
+        await using var rl = await Launcher.StartAsync(
+            transport, [Vanilla.Component()], curseForgeApiKey: "test-key");
+        var instance = "cf-pack";
+        (await rl.RunAsync(
+            "instance", "create", instance, "--game-version", Vanilla.Version))
+            .Exit.Should().Be(0);
+
+        var pack = WriteCurseForgePack(rl, "cf.zip", (238222, 3456));
+
+        var imported = await rl.RunAsync(
+            "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
+
+        imported.Exit.Should().Be(0, imported.Output + imported.Error);
+        System.IO.File.ReadAllBytes(rl.WorldPath(Area(instance, "mods/example.jar"))).Should()
+            .Equal(body, "a CurseForge file resolves to a governed download that lands under mods/");
+    }
+
+    [Fact]
+    public async Task InspectingACurseForgePackWithoutSourceConsentIsRefused()
+    {
+        await using var rl = await Launcher.StartAsync(
+            Vanilla.Transport(), [Vanilla.Component()], curseForgeApiKey: "test-key");
+        var pack = WriteCurseForgePack(rl, "cf-inspect.zip", (238222, 3456));
+
+        // No --allow-sources: inspecting a CurseForge pack reads the network, so it is gated exactly
+        // as an install is. The refusal is at the surface, before a single API read.
+        var inspected = await rl.RunAsync("pack", "inspect", pack);
+
+        inspected.Exit.Should().Be(1);
+        inspected.Output.Should().Contain("allow-sources");
+    }
+
+    [Fact]
     public async Task ImportsAPrismInstanceExportStagingItsGameFilesOffline()
     {
         await using var rl = await Launcher.StartAsync(Vanilla.Transport());
@@ -211,6 +264,35 @@ public sealed class PackProductTests
     }
 
     // ── Hand-built pack helpers ─────────────────────────────────────────────────
+
+    private static string WriteCurseForgePack(
+        Launcher rl, string name, params (int ProjectId, int FileId)[] files)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "re-acceptance-cf",
+            Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, name);
+        var fileJson = string.Join(",", files.Select(file =>
+            $$"""{ "projectID": {{file.ProjectId}}, "fileID": {{file.FileId}}, "required": true }"""));
+        var manifest = $$"""
+        {
+          "manifestType": "minecraftModpack",
+          "manifestVersion": 1,
+          "name": "CF Test Pack",
+          "version": "1.0.0",
+          "minecraft": {
+            "version": "1.20.1",
+            "modLoaders": [ { "id": "fabric-0.15.11", "primary": true } ]
+          },
+          "files": [{{fileJson}}],
+          "overrides": "overrides"
+        }
+        """;
+        using (var stream = System.IO.File.Create(path))
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+            WriteEntry(archive, "manifest.json", Encoding.UTF8.GetBytes(manifest));
+        return path;
+    }
 
     private static string WritePrism(
         Launcher rl, string name, string instanceName,

@@ -17,6 +17,13 @@ internal static class Layout
     /// <summary>Mojang's payload host: the client jar.</summary>
     public const string DataHost = "https://piston-data.mojang.com/";
 
+    /// <summary>Fabric's own Maven repository: the loader, the intermediary mappings, and the
+    /// loader's runtime libraries (ASM, sponge-mixin). A Fabric instance's loader metadata publishes
+    /// these as bare Maven coordinates under this host, so a Fabric install reaches it for every jar
+    /// the loader links against — and, at metadata-resolution time, for each one's <c>.sha1</c>
+    /// sidecar, since the loader metadata itself carries no digest.</summary>
+    public const string FabricMavenHost = "https://maven.fabricmc.net/";
+
     /// <summary>The asset object store host, from ReLib's shared
     /// <see cref="MinecraftAssetStore"/> so the source this launcher consents to is the one the
     /// engine fetches from.</summary>
@@ -61,6 +68,9 @@ internal static class Layout
         new SourceDeclaration(
             "net", MavenRepositories.LibrariesMinecraftNet,
             "the libraries and native binaries the game links against"),
+        new SourceDeclaration(
+            "net", FabricMavenHost,
+            "the Fabric loader, its mappings and runtime libraries, when an instance uses Fabric"),
         new SourceDeclaration(
             "net", AssetHost,
             "the game's assets: sounds, languages and textures"),

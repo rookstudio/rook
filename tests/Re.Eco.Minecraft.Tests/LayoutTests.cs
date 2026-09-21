@@ -118,7 +118,7 @@ public sealed class LayoutTests
     [Fact]
     public void EveryDeclaredSourceIsANetPrefixWithSomethingToSayToAPerson()
     {
-        Layout.Sources.Should().HaveCount(10);
+        Layout.Sources.Should().HaveCount(11);
         Layout.Sources.Should().OnlyContain(s => s.Kind == "net");
 
         // A prefix ending at a slash is what keeps the declaration from covering a look-alike host,

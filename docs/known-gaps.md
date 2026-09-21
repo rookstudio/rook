@@ -71,16 +71,6 @@ not a shipping feature until production composition registers a backed operation
 - **Only Vanilla and Fabric instance loaders are accepted.** Fabric requires an explicit loader
   version. Forge, Quilt, and arbitrary loader metadata are not supported by the production instance
   creation path.
-- **A real Fabric install does not complete yet.** Two things block it, both masked by the
-  hermetic fixtures (which serve loader libraries from a declared host, each with a digest). First,
-  the loader libraries live at `maven.fabricmc.net`, which is not a declared source, so a fetch
-  would be refused before the first packet. Second, the loader metadata lists libraries such as
-  `org.ow2.asm:asm` with a Maven base URL but no SHA-1 or size, and the platform refuses any
-  artifact it cannot verify against a promise, so a install fails with `'…' publishes no SHA-1`
-  rather than fetching on trust. Closing this means declaring the Fabric Maven host and resolving
-  each hashless library's digest from the repository's own `.sha1` sidecar during metadata
-  resolution, where the network already runs, so the plan stays a pure function of verified
-  metadata. Vanilla is unaffected and launches end to end.
 - **Some published metadata remains intentionally unsupported.** An artifact without a published
   digest is refused rather than installed on trust. Legacy `AssetLayout.Virtual` and
   `MapToResources` layouts are also refused instead of being materialized under their historical

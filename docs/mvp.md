@@ -16,9 +16,10 @@ rl instance install main --allow-sources all
 rl instance launch main --allow-launch
 ```
 
-An instance can instead be created with Fabric or Quilt by supplying `--loader fabric` (or
-`--loader quilt`) and an explicit `--loader-version`. Both are knot loaders installed and launched
-through the loader-agnostic vanilla tier; mod management is still Fabric-only. Microsoft accounts use `account login microsoft`, `account refresh`, and the
+An instance can instead be created with a loader by supplying `--loader` (`fabric`, `quilt`,
+`forge` or `neoforge`) and an explicit `--loader-version`. Fabric and Quilt are knot loaders
+installed and launched through the vanilla tier; Forge and NeoForge install and launch through the
+ModLauncher tier driven by ForgeWrapper. Mod management is still Fabric-only. Microsoft accounts use `account login microsoft`, `account refresh`, and the
 same instance flow when `RELIB_MICROSOFT_CLIENT_ID`, network access, and Linux Secret Service are
 available.
 
@@ -35,7 +36,7 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Surface | `rl` product commands on a terminal, plus retained lower-level diagnostics | A desktop GUI or GUI parity |
 | Platform | Self-contained Linux x86-64 release artifact | Windows, macOS, Linux ARM, or portable Secret Service substitutes |
 | Accounts | Durable offline accounts; Microsoft device-code login, explicit refresh, selection, and logout when configured | Automatic background refresh, plaintext credential fallback, or Microsoft login without a client id and Secret Service |
-| Instances | Durable named Vanilla, Fabric and Quilt instances; multiple instances may use one game version | Forge/NeoForge, or a claim that every historical/snapshot metadata shape installs |
+| Instances | Durable named Vanilla, Fabric, Quilt, Forge and NeoForge instances; multiple instances may use one game version | LiteLoader, or a claim that every historical/snapshot metadata shape installs |
 | Installation | Plan, install, and repair with explicit source consent and protected user data | A repository browser or unconstrained network access |
 | Launch | Account-aware ReLib assembly handed to the supervised neutral process boundary | Unsandboxed claims presented as isolation; arbitrary plugin step isolation remains absent |
 | Java | `java list`, `java select`, `java install`, and `java doctor` acquire and inspect an exact runtime for an instance | A proven clean-machine provisioning journey; discovery is still strict |

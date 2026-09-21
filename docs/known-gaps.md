@@ -87,14 +87,18 @@ not a shipping feature until production composition registers a backed operation
 
 ## Minecraft ecosystem
 
-- **Vanilla, Fabric and Quilt instance loaders are accepted; Forge and NeoForge are not.** Fabric
-  and Quilt each require an explicit loader version. Both are knot loaders that install and launch
-  through the loader-agnostic vanilla tier: the instance resolver pins the loader component like any
-  other root, and the engine contributes the shared `net.fabricmc:intermediary` mapping for either
-  loader's knot main class. Mod search and install are still Fabric-only, because Quilt's mod-path
-  property is not yet verified against a live loader; a Quilt instance installs and launches but does
-  not manage mods. Forge, NeoForge, and arbitrary loader metadata are not supported by the production
-  instance creation path — their ModLauncher-tier launch is unproven here.
+- **Vanilla, Fabric, Quilt, Forge and NeoForge instance loaders are accepted.** Each non-vanilla
+  loader requires an explicit loader version. The instance resolver pins the loader component like
+  any other metadata root, and the engine assembles the launch on the tier the loader's own metadata
+  declares: Fabric and Quilt through the vanilla knot tier (the engine contributes the shared
+  `net.fabricmc:intermediary` mapping for either knot main class), Forge and NeoForge through the
+  ModLauncher tier driven by ForgeWrapper. The ModLauncher path plans the loader jar, ForgeWrapper
+  and the installer toolchain onto disk and resolves `-Dforgewrapper.installer` to the installer jar
+  inside the instance; an acceptance journey installs and launches a NeoForge instance end to end
+  against hermetic fixtures. What is still not covered: mod search and install are Fabric-only
+  (Quilt's mod-path property and Forge/NeoForge mod formats are not wired), and the gate proves the
+  assembled command rather than a real JVM start, as for every other loader. LiteLoader and arbitrary
+  loader metadata are refused.
 - **Some published metadata remains intentionally unsupported.** An artifact without a published
   digest is refused rather than installed on trust. Legacy `AssetLayout.Virtual` and
   `MapToResources` layouts are also refused instead of being materialized under their historical

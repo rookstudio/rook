@@ -270,6 +270,14 @@ internal sealed class MinecraftLaunch : ILaunchable
             // boundary, exactly like the areas above.
             ExtraJvmArguments = mods is null ? null : [$"-Dfabric.addMods={Mods}"],
 
+            // A ModLauncher instance (Forge/NeoForge) launches through ForgeWrapper, which runs the
+            // loader installer at launch time and needs its jar named. The mapper already injected
+            // -Dforgewrapper.installer=${forge_installer_path} into the profile's JVM arguments and
+            // planned the installer toolchain onto disk; this resolves that placeholder to the
+            // installer jar under the libraries area, itself an opaque token the supervisor resolves
+            // at the process boundary exactly like every classpath entry.
+            ForgeInstallerPath = InstallerJarArea(profile),
+
             // No censor filter. An offline access token is the literal "0" - published, not
             // secret - and replacing it would rewrite every zero the process ever printed: a
             // version becomes "1.2[token].1" and a path becomes unreadable. Real secrets need no
@@ -277,6 +285,19 @@ internal sealed class MinecraftLaunch : ILaunchable
             // vault, by value, whether or not an ecosystem remembered to ask.
         },
     };
+
+    /// <summary>The installer jar an mrpack-free ModLauncher launch hands ForgeWrapper, as an area
+    /// placeholder path, or null when the profile declares no installer (every non-ModLauncher
+    /// loader). Keyed on the <c>:installer</c> classifier, the same coordinate the engine's own
+    /// context builder resolves, so the launcher and engine name one file.</summary>
+    private static string? InstallerJarArea(LaunchProfile profile)
+    {
+        var installer = profile.InstallerLibraries.FirstOrDefault(
+            l => l.Name.Contains(":installer", StringComparison.OrdinalIgnoreCase));
+        return installer is null
+            ? null
+            : $"{Libraries}/{Layout.MavenToRelativePath(installer.Name)}";
+    }
 
     private static PathsConfig Paths(string subject) => new()
     {

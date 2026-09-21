@@ -30,6 +30,21 @@ internal static class Layout
     /// own coordinates and the Fabric host for the shared mappings.</summary>
     public const string QuiltMavenHost = "https://maven.quiltmc.org/";
 
+    /// <summary>Forge's own Maven repository: the Forge loader, its ForgeWrapper-driven installer
+    /// toolchain (installer jar, binarypatcher, jarsplitter, ForgeAutoRenamingTool, mcp_config), and
+    /// the loader's runtime libraries. A modern Forge instance launches through the ModLauncher tier
+    /// and reaches this host for every coordinate the loader metadata publishes here.</summary>
+    public const string ForgeMavenHost = "https://maven.minecraftforge.net/";
+
+    /// <summary>NeoForge's own Maven repository: the NeoForge loader and its installer toolchain,
+    /// the same ModLauncher-tier shape as Forge under a separate publisher.</summary>
+    public const string NeoForgeMavenHost = "https://maven.neoforged.net/";
+
+    /// <summary>PrismLauncher's Maven mirror, which is where the meta-launcher metadata publishes
+    /// the ForgeWrapper jar itself — the ModLauncher tier's launch main class, which runs the loader
+    /// installer in-process. A Forge or NeoForge install reaches it for that one jar.</summary>
+    public const string PrismFilesHost = "https://files.prismlauncher.org/";
+
     /// <summary>The asset object store host, from ReLib's shared
     /// <see cref="MinecraftAssetStore"/> so the source this launcher consents to is the one the
     /// engine fetches from.</summary>
@@ -89,6 +104,15 @@ internal static class Layout
         new SourceDeclaration(
             "net", QuiltMavenHost,
             "the Quilt loader and its runtime libraries, when an instance uses Quilt"),
+        new SourceDeclaration(
+            "net", ForgeMavenHost,
+            "the Forge loader, its installer toolchain and runtime libraries, when an instance uses Forge"),
+        new SourceDeclaration(
+            "net", NeoForgeMavenHost,
+            "the NeoForge loader, its installer toolchain and runtime libraries, when an instance uses NeoForge"),
+        new SourceDeclaration(
+            "net", PrismFilesHost,
+            "the ForgeWrapper jar that launches a Forge or NeoForge instance"),
         new SourceDeclaration(
             "net", AssetHost,
             "the game's assets: sounds, languages and textures"),

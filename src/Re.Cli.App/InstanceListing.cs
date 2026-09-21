@@ -36,6 +36,8 @@ internal sealed class MinecraftInstanceListing(MinecraftInstanceRegistry registr
     {
         WellKnownUids.Fabric => "Fabric",
         WellKnownUids.Quilt => "Quilt",
+        WellKnownUids.Forge => "Forge",
+        WellKnownUids.NeoForge => "NeoForge",
         _ => uid,
     };
 }

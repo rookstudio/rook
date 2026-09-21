@@ -79,17 +79,22 @@ public sealed class MinecraftInstanceRegistryTests
     {
         var registry = new MinecraftInstanceRegistry(new MemoryStore());
         var act = () => registry.CreateAsync(new CreateMinecraftInstance(
-            "forge", "Forge", "1.20.1", new MinecraftLoader("net.minecraftforge", "47.2.0")));
-        await act.Should().ThrowAsync<ArgumentException>().WithMessage("*only Fabric and Quilt*");
+            "liteloader", "LiteLoader", "1.20.1",
+            new MinecraftLoader("com.mumfrey.liteloader", "1.20.1")));
+        await act.Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*Fabric, Quilt, Forge and NeoForge*");
     }
 
-    [Fact]
-    public async Task Quilt_loader_is_accepted_and_pinned()
+    [Theory]
+    [InlineData("org.quiltmc.quilt-loader")]
+    [InlineData("net.minecraftforge")]
+    [InlineData("net.neoforged")]
+    public async Task Supported_loaders_are_accepted_and_pinned(string uid)
     {
         var registry = new MinecraftInstanceRegistry(new MemoryStore());
         var instance = await registry.CreateAsync(new CreateMinecraftInstance(
-            "quilted", "Quilted", "1.20.1", MinecraftLoader.Quilt("0.26.0")));
-        instance.Loader.Should().Be(new MinecraftLoader("org.quiltmc.quilt-loader", "0.26.0"));
+            "pinned", "Pinned", "1.20.1", new MinecraftLoader(uid, "1.2.3")));
+        instance.Loader.Should().Be(new MinecraftLoader(uid, "1.2.3"));
     }
 
     [Fact]

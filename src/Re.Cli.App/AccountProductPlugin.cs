@@ -559,6 +559,8 @@ internal sealed class InstanceOperationsAdapter(
     {
         WellKnownUids.Fabric => "Fabric",
         WellKnownUids.Quilt => "Quilt",
+        WellKnownUids.Forge => "Forge",
+        WellKnownUids.NeoForge => "NeoForge",
         _ => uid,
     };
 
@@ -573,13 +575,14 @@ internal sealed class InstanceOperationsAdapter(
         {
             if (input.LoaderVersion is null)
                 return true;
-            failure = "--loader-version requires --loader fabric or --loader quilt.";
+            failure = "--loader-version requires a --loader (fabric, quilt, forge or neoforge).";
             return false;
         }
         var normalized = input.Loader.ToLowerInvariant();
-        if (normalized is not ("fabric" or "quilt"))
+        if (normalized is not ("fabric" or "quilt" or "forge" or "neoforge"))
         {
-            failure = $"Loader '{input.Loader}' is unsupported; only fabric and quilt are supported.";
+            failure = $"Loader '{input.Loader}' is unsupported; "
+                + "only fabric, quilt, forge and neoforge are supported.";
             return false;
         }
         if (string.IsNullOrWhiteSpace(input.LoaderVersion))
@@ -587,9 +590,13 @@ internal sealed class InstanceOperationsAdapter(
             failure = $"{normalized} requires --loader-version.";
             return false;
         }
-        loader = normalized == "quilt"
-            ? MinecraftLoader.Quilt(input.LoaderVersion)
-            : MinecraftLoader.Fabric(input.LoaderVersion);
+        loader = normalized switch
+        {
+            "quilt" => MinecraftLoader.Quilt(input.LoaderVersion),
+            "forge" => MinecraftLoader.Forge(input.LoaderVersion),
+            "neoforge" => MinecraftLoader.NeoForge(input.LoaderVersion),
+            _ => MinecraftLoader.Fabric(input.LoaderVersion),
+        };
         return true;
     }
 

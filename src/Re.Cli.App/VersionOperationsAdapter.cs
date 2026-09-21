@@ -16,7 +16,7 @@ internal sealed class VersionProductPlugin(MinecraftPlugin minecraft) : IPlugin
     {
         builder.Export<IVersionOperations>(_ =>
             new VersionOperationsAdapter(minecraft.CreateVersionCatalog()));
-        builder.AddAvailableVersionCommands();
+        builder.AddVersionCommands();
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
@@ -40,6 +40,7 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
             {
                 ("version.list", VersionListInput value) => await ListAsync(value, ct),
                 ("version.show", VersionShowInput value) => await ShowAsync(value, ct),
+                ("version.refresh", VersionRefreshInput value) => await RefreshAsync(value, ct),
                 _ => ProductCommandResult.Failure(
                     $"Version operation '{operation}' is not available in this build."),
             };
@@ -148,6 +149,38 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
             new ResultField("Supported", YesNo(entry.Supported)),
         ]);
     }
+
+    private async Task<ProductCommandResult> RefreshAsync(
+        VersionRefreshInput input,
+        CancellationToken ct)
+    {
+        // Refresh reaches the metadata source over the network, so it is gated by the same explicit
+        // source consent an install is. There is nothing to plan and no broker to enforce it here —
+        // this is a raw metadata read — so the gate is stated at the surface: no consent, no fetch.
+        if (!HasSourceConsent(input.AllowSources))
+            return ProductCommandResult.Failure(
+                "Refreshing the version catalog reads Mojang's and the loader meta-repository's "
+                + "manifests over the network; re-run with --allow-sources all (or the metadata host "
+                + "prefixes) to permit it.");
+
+        var result = await catalog.RefreshAsync(ct).ConfigureAwait(false);
+        return new ProductCommandResult(true,
+        [
+            new ResultField("Versions", result.VersionCount.ToString()),
+            new ResultField(
+                "Index cache",
+                result.IndexCacheCleared
+                    ? "cleared; the next install or launch revalidates against the source"
+                    : "not present or unwritable; the next operation revalidates on its own lifetime"),
+        ]);
+    }
+
+    // "all", or at least one named prefix. Empty or whitespace is no consent. Mirrors the parse
+    // every other consenting product command uses so the flag reads the same everywhere.
+    private static bool HasSourceConsent(string? allowSources) =>
+        (allowSources ?? string.Empty)
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Length > 0;
 
     private static ProductCommandResult VersionDetails(MinecraftVersionInfo entry) => new(true,
     [

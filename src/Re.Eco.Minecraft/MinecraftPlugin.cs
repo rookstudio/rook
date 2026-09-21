@@ -150,7 +150,7 @@ public sealed class MinecraftPlugin : IPlugin
 
     /// <summary>Creates a read-only catalog over this plugin's exact configured metadata source.</summary>
     internal IMinecraftVersionCatalog CreateVersionCatalog() =>
-        new MinecraftVersionCatalog(new MinecraftCatalog(_metadata));
+        new MinecraftVersionCatalog(new MinecraftCatalog(_metadata), _metadataCache);
 
     /// <summary>Creates a Java policy facade over this plugin's configured engine and active store,
     /// including the managed Java desired-state registry backed by the production resolver (engine

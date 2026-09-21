@@ -38,7 +38,7 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Installation | Plan, install, and repair with explicit source consent and protected user data | A repository browser or unconstrained network access |
 | Launch | Account-aware ReLib assembly handed to the supervised neutral process boundary | Unsandboxed claims presented as isolation; arbitrary plugin step isolation remains absent |
 | Java | `java list`, `java select`, `java install`, and `java doctor` acquire and inspect an exact runtime for an instance | A proven clean-machine provisioning journey; discovery is still strict |
-| Versions | Read-only `version list` and `version show` for Minecraft and loader catalog data | Governed catalog refresh from the CLI |
+| Versions | Read-only `version list` and `version show`, plus a consented `version refresh` that reaches the source and invalidates the engine's index cache | A governed catalog the CLI owns as durable product state |
 | Content | Minecraft client, libraries, assets, natives, and Fabric planning; `mod` management from Modrinth, and mrpack inspection, import (including consented overrides staged from the archive), and deterministic export including staged overrides | Re-planning staged overrides so a repair restores one, CurseForge or Prism packs, and mods for loaders other than Fabric |
 | Health | Read-only `doctor` over journal, capacity (including the cross-volume store boundary), product-state, metadata-cache, vault-availability, and three ecosystem probes (instance storage, Java runtime with managed-install state, mod and pack content generation), plus `instance repair` through the ordinary desired plan | Repairing a person's own data; re-attaching a live view to an in-flight operation after a restart |
 
@@ -77,7 +77,9 @@ availability blocker, not evidence that the last local full gate failed.
 
 ## Next honest gaps
 
-The next product gaps are governed catalog refresh from the CLI and re-planning staged pack
+The next product gaps are a governed version catalog the CLI owns as durable product state — today
+`version refresh` reaches the source under consent and invalidates the engine's index cache, but a
+list still reads the source live — and re-planning staged pack
 overrides so a repair can restore one deleted from a live instance. Long operations now stream a live progress view — the
 reconciler reports each settled step through the operation orchestrator and the CLI draws stage,
 percent, bytes, speed and ETA — but a view cannot yet re-attach to an operation already in flight

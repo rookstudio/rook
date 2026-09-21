@@ -18,9 +18,16 @@ not a shipping feature until production composition registers a backed operation
   code returns through the stack — but never that the assembled command actually starts Minecraft.
   A real client launch (Vanilla 1.21.1 against a live JVM and display) has been verified by hand;
   it is not part of the gate, because a real JVM and display cannot be assumed on a build machine.
-- **Version catalog refresh is not registered.** Production registers read-only `version list` and
-  `version show`. A `version refresh` declaration exists, but the shipping plugin deliberately uses
-  only the available read-only registration surface.
+- **Version catalog refresh reaches the source and invalidates the engine's index cache; it does
+  not govern a stored catalog.** Production now registers `version refresh` alongside read-only
+  `version list` and `version show`. Refresh is gated by explicit `--allow-sources` consent, reads
+  the metadata source live to prove reachability and count versions, then drops the on-disk index
+  the engine's install and launch paths revalidate against, so a version published since the last
+  fetch is picked up on the next operation rather than after the one-hour index lifetime lapses. An
+  unreachable source fails the refresh before the cached index is touched, so an installed instance
+  stays launchable offline. What is still not present is a governed catalog the CLI owns and
+  refreshes as durable product state: `version list` reads the source live on every call, so refresh
+  changes what install and launch resolve, not what a list command shows.
 - **Mods ship for Modrinth on Fabric only.** Production registers `mod search`, `mod add`,
   `mod list`, `mod enable`, `mod disable`, `mod remove`, and `mod update` (one mod with
   `--mod PROVIDER:PROJECT`, or every requested root at once with no target), resolving pinned

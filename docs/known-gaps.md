@@ -22,8 +22,10 @@ not a shipping feature until production composition registers a backed operation
   `version show`. A `version refresh` declaration exists, but the shipping plugin deliberately uses
   only the available read-only registration surface.
 - **Mods ship for Modrinth on Fabric only.** Production registers `mod search`, `mod add`,
-  `mod list`, `mod enable`, `mod disable`, `mod remove`, and `mod update`, resolving pinned versions
-  from Modrinth version metadata and fetching them as governed steps. CurseForge is not a provider,
+  `mod list`, `mod enable`, `mod disable`, `mod remove`, and `mod update` (one mod with
+  `--mod PROVIDER:PROJECT`, or every requested root at once with no target), resolving pinned
+  versions from Modrinth version metadata and fetching them as governed steps. CurseForge is not a
+  provider,
   loader compatibility is decided for Fabric alone, and a version with no published digest is
   refused rather than installed on trust.
 - **Modpack overrides stage on import but cannot be re-planned or exported.** An mrpack's

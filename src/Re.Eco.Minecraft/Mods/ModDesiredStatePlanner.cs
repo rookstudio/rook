@@ -90,6 +90,22 @@ internal sealed class ModDesiredStatePlanner
         return ResolveAsync(current, requested.Values, minecraftVersion, loader, ct);
     }
 
+    /// <summary>Re-resolves every requested root to its latest compatible artifact in one revision.
+    /// A single-mod update already re-resolves the whole closure, so this is that resolve without a
+    /// target — refused when nothing is requested, since there is nothing to bring current.</summary>
+    public Task<PendingModRevision> UpdateAllAsync(
+        MinecraftModDesiredState current,
+        string minecraftVersion,
+        string loader,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        var requested = Roots(current);
+        if (requested.Count == 0)
+            throw new ModResolutionException("No mods are requested; nothing to update.");
+        return ResolveAsync(current, requested.Values, minecraftVersion, loader, ct);
+    }
+
     private async Task<PendingModRevision> ResolveAsync(
         MinecraftModDesiredState current,
         IEnumerable<RequestedModRoot> requestedRoots,

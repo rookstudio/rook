@@ -173,8 +173,10 @@ internal sealed class ModOperationsAdapter(
     private Task<ProductCommandResult> UpdateAsync(ModUpdateInput input, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(input.Mod))
-            return Task.FromResult(ProductCommandResult.Failure(
-                "Updating every mod at once is not supported yet; pass --mod PROVIDER:PROJECT."));
+            return ApplyAsync(
+                "update", input.Instance,
+                (registry, token) => registry.UpdateAllAsync(input.Instance, token),
+                ct);
         var (provider, projectId) = Selector(input.Mod);
         return ApplyAsync(
             "update", input.Instance,

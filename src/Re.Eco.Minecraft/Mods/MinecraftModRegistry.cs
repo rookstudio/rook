@@ -87,6 +87,14 @@ internal sealed class MinecraftModRegistry
                 state, provider, projectId, instance.GameVersion, Loader(instance), token),
             ct);
 
+    public Task<PendingModRevision> UpdateAllAsync(
+        string instanceId,
+        CancellationToken ct = default) => ChangeAsync(
+            instanceId,
+            (state, instance, token) => _planner.UpdateAllAsync(
+                state, instance.GameVersion, Loader(instance), token),
+            ct);
+
     public async Task<MinecraftModDesiredState> ConfirmAppliedAsync(
         string instanceId,
         long revision,

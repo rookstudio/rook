@@ -64,6 +64,40 @@ public sealed class ModDesiredStatePlannerTests
     }
 
     [Fact]
+    public async Task UpdateAllBringsEveryRequestedRootToItsLatestInOneRevision()
+    {
+        var oldFirst = Artifact("first", version: "1", fileId: "first-1", rank: 1);
+        var oldSecond = Artifact("second", version: "1", fileId: "second-1", rank: 1);
+        var provider = new FakeProvider(
+            Artifact("first", version: "2", fileId: "first-2", rank: 2),
+            Artifact("second", version: "3", fileId: "second-3", rank: 3));
+        var planner = new ModDesiredStatePlanner([provider]);
+        var activeRecipe = ModGeneration.Build([new ModPin(oldFirst), new ModPin(oldSecond)]);
+        var active = new ResolvedModLock(4, [new(oldFirst), new(oldSecond)], activeRecipe);
+        var state = new MinecraftModDesiredState
+        {
+            Revision = 4,
+            Active = active,
+            Requested = [new("modrinth", "first"), new("modrinth", "second")],
+        };
+
+        var pending = await planner.UpdateAllAsync(state, Minecraft, Fabric);
+
+        pending.State.Revision.Should().Be(5);
+        pending.Lock.Mods.Select(pin => pin.Artifact.FileId).Should().Equal("first-2", "second-3");
+    }
+
+    [Fact]
+    public async Task UpdateAllWithNothingRequestedIsRefused()
+    {
+        var planner = new ModDesiredStatePlanner([new FakeProvider(Artifact("root"))]);
+
+        var update = async () => await planner.UpdateAllAsync(new(), Minecraft, Fabric);
+
+        await update.Should().ThrowAsync<ModResolutionException>().WithMessage("*nothing to update*");
+    }
+
+    [Fact]
     public async Task DisableAndRemoveRefuseToBreakRequiredDependencies()
     {
         var root = Artifact("root", dependencies: [new("modrinth", "library", ModRelation.Required)]);

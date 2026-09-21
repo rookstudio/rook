@@ -122,6 +122,46 @@ public sealed class PackProductTests
     }
 
     [Fact]
+    public async Task RepairRestoresAPublisherOverrideDeletedFromALiveInstanceFromTheStore()
+    {
+        await using var rl = await Launcher.StartAsync(Vanilla.Transport());
+        var instance = "override-repair";
+        (await rl.RunAsync(
+            "instance", "create", instance, "--game-version", Vanilla.Version))
+            .Exit.Should().Be(0);
+
+        var body = Encoding.UTF8.GetBytes("acceptance fixture: sodium.jar");
+        var url = "https://cdn.modrinth.com/data/sodium/sodium.jar";
+        rl.Transport.Serve(url, body);
+        // A publisher-owned override: mods/ is not a sealed user subtree, so it is part of the
+        // repeatable plan and a repair may restore it. Its bytes live only in the archive at import.
+        var extra = Encoding.UTF8.GetBytes("acceptance fixture: publisher default resource");
+        var pack = WritePack(rl, "repair.mrpack",
+            new[] { Declare("mods/sodium.jar", url, body) },
+            ("overrides/mods/extra.jar", extra));
+
+        var imported = await rl.RunAsync(
+            "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
+        imported.Exit.Should().Be(0, imported.Output + imported.Error);
+
+        var overridePath = rl.WorldPath(Area(instance, "mods/extra.jar"));
+        System.IO.File.ReadAllBytes(overridePath).Should().Equal(extra,
+            "a publisher override is admitted from the archive at import");
+
+        // Delete it from the live instance, exactly as a person or a botched update might. The
+        // archive is not consulted again — its bytes were admitted to the content store under their
+        // own digest at import, and the repeatable plan names that blob by address.
+        System.IO.File.Delete(overridePath);
+
+        var repaired = await rl.RunAsync(
+            "instance", "repair", instance, "--allow-sources", "all");
+
+        repaired.Exit.Should().Be(0, repaired.Output + repaired.Error);
+        System.IO.File.ReadAllBytes(overridePath).Should().Equal(extra,
+            "repair re-materializes the deleted override from the store, without the archive present");
+    }
+
+    [Fact]
     public async Task ImportRefusesAUserOwnedOverrideWithoutConsent()
     {
         await using var rl = await Launcher.StartAsync(Vanilla.Transport());

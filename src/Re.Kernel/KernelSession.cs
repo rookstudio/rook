@@ -57,6 +57,10 @@ public sealed class KernelSession : IAsyncDisposable
     /// grants no process reach.</param>
     /// <param name="secrets">The contributing plugin's scoped vault. Required only when a process
     /// request carries secret references.</param>
+    /// <param name="grantedStore">Blob addresses this session may re-materialize from the content
+    /// store. Null or empty grants no store read; a store read reaches nothing outside the machine,
+    /// so this is the plan's declaration of which already-admitted blobs it will place, not a
+    /// person's consent to a host.</param>
     public KernelSession(
         KernelWorkspace workspace,
         IReadOnlyList<string> grantedAreas,
@@ -64,7 +68,8 @@ public sealed class KernelSession : IAsyncDisposable
         IReadOnlyList<string>? grantedSources = null,
         IFetcher? fetcher = null,
         IReadOnlyList<string>? grantedProcesses = null,
-        ISecretVault? secrets = null)
+        ISecretVault? secrets = null,
+        IReadOnlyList<string>? grantedStore = null)
     {
         Directory.CreateDirectory(workspace.Root);
         _journal = new SqliteJournal(workspace.Journal);
@@ -82,6 +87,14 @@ public sealed class KernelSession : IAsyncDisposable
         };
         if (_fetcher is not null)
             granted[_fetcher.Kind] = sources;
+
+        // A store read reaches nothing outside the machine, so its grant is not a person's consent
+        // to a host but the plan's own declaration of which already-admitted blobs it will place. The
+        // blob id is content-addressed, so covering exactly the declared ids grants no more than the
+        // bytes the plan named - the same "grant exactly what was declared" the fetcher grants under.
+        var store = grantedStore ?? Array.Empty<string>();
+        if (store.Count > 0)
+            granted[LocalRealm.StoreSourceKind] = store;
 
         _broker = new CapabilityBroker(granted, seals);
 
@@ -178,9 +191,26 @@ public sealed class KernelSession : IAsyncDisposable
             CancellationToken ct)
         {
             var writes = step.Effects.Where(e => e.Write).ToList();
+            var storeSources = step.Effects
+                .Where(e => !e.Write && e.Kind == LocalRealm.StoreSourceKind).ToList();
             var sources = fetcher is null
                 ? new List<Effect>()
                 : step.Effects.Where(e => !e.Write && e.Kind == fetcher.Kind).ToList();
+
+            // A store materialization places a blob the realm already holds: one store read paired
+            // with one write, addressed by the blob id, with no fetcher and nothing read from
+            // outside. It is the source family a repair restores a deleted pack override under.
+            if (storeSources.Count > 0)
+            {
+                if (storeSources.Count != 1 || writes.Count != 1 || sources.Count != 0)
+                    throw new InvalidOperationException(
+                        $"step '{step.Id.Value}' declares {storeSources.Count} store sources, " +
+                        $"{sources.Count} fetch sources and {writes.Count} writes; a store " +
+                        "materialization pairs exactly one store read with one write");
+                await realm.MaterializeFromStoreAsync(
+                    capability, step.Id, writes[0].Target, storeSources[0], ct);
+                return;
+            }
 
             if (sources.Count == 0)
             {

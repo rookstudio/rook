@@ -44,17 +44,21 @@ not a shipping feature until production composition registers a backed operation
   no published digest is refused. CurseForge's catalogue is mostly Forge and NeoForge, so the
   provider delivers little until those loaders install mods — it is wired now so it needs no further
   work when they do.
-- **Modpack overrides stage on import but are not part of the repeatable plan.** An mrpack's
-  `overrides/` and `client-overrides/` entries are admitted from the archive into the instance under
-  their own digest, after the declared downloads apply and before the generation is confirmed, with
-  the explicit consent user-owned storage requires. An export of a generation carrying overrides now
-  writes them back as real `overrides/` entries, read from the content store where each was admitted
-  under its own digest at import, so the round trip is complete; an export is refused only when the
-  store no longer holds an override's bytes, which re-importing the pack restores. Staging still
-  happens once at import and is not part of the reconciler's repeatable plan, so `instance repair`
-  does not restore an override deleted from a live instance. Whether an override already exists on
-  disk is not yet detected against the live instance, so the `--replace` consent guards only what an
-  inspection can already see.
+- **Publisher-owned modpack overrides are part of the repeatable plan; user-owned ones stay
+  import-time-only.** An mrpack's `overrides/` and `client-overrides/` entries are admitted from the
+  archive into the instance under their own digest at import, with the explicit consent user-owned
+  storage requires. Import now stages them before the download pass, so the content store holds each
+  under its own digest by the time the install plan names it. The repeatable plan re-materializes a
+  publisher-owned override from the store by address alone (a fourth realm source family that reaches
+  nothing outside the machine), so `instance repair` restores a publisher override deleted from a live
+  instance without the archive present. An export of a generation carrying overrides writes them back
+  as real `overrides/` entries read from that same store, so the round trip is complete; an export is
+  refused only when the store no longer holds an override's bytes, which re-importing the pack
+  restores. User-owned overrides land in sealed subtrees (`saves/`, `config/`, `screenshots/`,
+  `resourcepacks/`), so repair deliberately does not overwrite a person's own edits there; a deleted
+  user-owned override is restored by re-importing rather than by repair. Whether an override already
+  exists on disk is not yet detected against the live instance, so the `--replace` consent guards only
+  what an inspection can already see.
 - **mrpack is the only pack format.** CurseForge and Prism imports and exports are not implemented,
   and no other pack format is inspected.
 - **The product doctor probes eight areas.** Production registers `doctor` over eight read-only

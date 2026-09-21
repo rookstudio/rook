@@ -40,7 +40,8 @@ public sealed class ReconciliationWorkflow
             route.Sources.Where(source => source.Kind == fetcher.Kind)
                 .Select(source => source.Prefix)
                 .ToArray(),
-            fetcher);
+            fetcher,
+            StoreGrantsOf(planned));
         var proposal = KernelSession.Propose(
             new OperationId($"plan:{route.Subject.Kind}:{route.Subject.Id}"),
             planned.Select(item => item.Step).ToArray());
@@ -203,7 +204,8 @@ public sealed class ReconciliationWorkflow
         var planned = await route.Planner.PlanAsync(route.Subject, ct);
         var expected = planned.ToDictionary(item => item.Step.Id, item => item.Expected);
         var storage = await DescribeStorageAsync(route, ct);
-        await using var session = OpenSession(storage, consented, fetcher);
+        await using var session = OpenSession(
+            storage, consented, fetcher, StoreGrantsOf(planned));
         var proposal = KernelSession.Propose(
             new OperationId($"{operation}:{route.Subject.Kind}:{route.Subject.Id}"),
             planned.Select(item => item.Step).ToArray());
@@ -372,8 +374,22 @@ public sealed class ReconciliationWorkflow
     private KernelSession OpenSession(
         SubjectStorage storage,
         IReadOnlyList<string> sources,
-        IFetcher? fetcher) =>
-        new(_workspace, storage.WritableRoots, storage.Seals, sources, fetcher);
+        IFetcher? fetcher,
+        IReadOnlyList<string>? grantedStore = null) =>
+        new(_workspace, storage.WritableRoots, storage.Seals, sources, fetcher,
+            grantedStore: grantedStore);
+
+    // A store read reaches nothing outside the machine, so its grant is the plan's own declaration
+    // of which already-admitted blobs it will place, not a person's consent to a host. Covering
+    // exactly the content-addressed ids the plan named grants no more than the bytes it declared,
+    // so the grant is derived from the plan rather than solicited.
+    private static IReadOnlyList<string> StoreGrantsOf(IEnumerable<PlannedStep> planned) =>
+        planned
+            .SelectMany(item => item.Step.Effects)
+            .Where(effect => !effect.Write && effect.Kind == LocalRealm.StoreSourceKind)
+            .Select(effect => effect.Target)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
 
     private static (IReadOnlyList<string> Consented, IReadOnlyList<string> Unconsented) Consent(
         ReconciliationSourceConsent consent,

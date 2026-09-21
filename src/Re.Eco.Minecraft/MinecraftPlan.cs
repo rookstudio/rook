@@ -129,9 +129,11 @@ internal sealed class MinecraftPlan : IReconcilable
     /// <summary>The pack generation this instance converges to, as governed fetches, read purely
     /// from durable desired state an import already resolved. The desired recipe is Pending until an
     /// apply confirms it and Active afterwards, so a re-plan names the same steps rather than
-    /// re-inspecting the archive. Only the pack's downloads are planned here; its overrides are
-    /// archive-staged in a separate apply and are not fetches. An instance with no imported pack has
-    /// no steps, never a refusal.</summary>
+    /// re-inspecting the archive. The pack's downloads are fetched, and its publisher-owned overrides
+    /// are re-materialized from the content store the archive staging admitted them into, so a repair
+    /// restores an override deleted from a live instance without the archive present. User-owned
+    /// overrides land in sealed subtrees and stay import-time-only. An instance with no imported pack
+    /// has no steps, never a refusal.</summary>
     private async Task<IReadOnlyList<PlannedStep>> PacksAsync(
         MinecraftInstance instance,
         CancellationToken ct)
@@ -140,7 +142,11 @@ internal sealed class MinecraftPlan : IReconcilable
         var recipe = state?.Pending ?? state?.Active;
         return recipe is null
             ? []
-            : PackGenerationSteps.Build(recipe, instance.StorageRoot);
+            :
+            [
+                .. PackGenerationSteps.Build(recipe, instance.StorageRoot),
+                .. PackOverrideStoreSteps.Build(recipe, instance.StorageRoot),
+            ];
     }
 
     private static void Client(

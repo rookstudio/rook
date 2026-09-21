@@ -302,6 +302,61 @@ public sealed class LocalRealm : IRealm
         await CommitAsync(step, target, promised, ct);
     }
 
+    /// <summary>The read-effect family a step declares to re-materialize a target from bytes the
+    /// content store already holds, addressed by the blob id itself. Unlike a network or archive
+    /// read this reaches nothing outside the machine: the bytes were admitted under their own digest
+    /// by an earlier operation, so a plan naming this source is asking the realm to place a blob it
+    /// already trusts, not to believe a new one. It is how an <c>instance repair</c> restores a pack
+    /// override deleted from a live instance, whose only surviving copy is the store blob the import
+    /// admitted.</summary>
+    public const string StoreSourceKind = "store";
+
+    /// <summary>Places a blob the store already holds at <paramref name="target"/>, addressed by the
+    /// blob id carried in <paramref name="source"/>'s target, refused when the handle does not cover
+    /// the write or the read, or when the store no longer holds that blob.
+    ///
+    /// <para>No staging and no re-admission: the store is content-addressed, so a held blob is
+    /// already the exact bytes its id names, and materializing it is the same rename a commit ends
+    /// with. The promise is redundant with the source address by construction - both are the blob id
+    /// - so a broken promise is impossible here rather than merely caught. A store that has dropped
+    /// the blob is a named failure, exactly as an export refuses when its bytes are gone.</para></summary>
+    /// <param name="capability">The handle issued for this step; it must cover both the store read
+    /// and the filesystem write.</param>
+    /// <param name="step">Whose write this is.</param>
+    /// <param name="target">Where the blob is placed.</param>
+    /// <param name="source">The store read effect; its target is the blob id.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task MaterializeFromStoreAsync(
+        ICapability capability, StepId step, string target,
+        Effect source, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (source.Kind != StoreSourceKind || source.Write)
+            throw new ArgumentException(
+                $"a store materialization requires a read effect of kind '{StoreSourceKind}'",
+                nameof(source));
+
+        // Both halves are demanded before anything is placed: the write target must be granted, and
+        // the store read must be covered by the same handle, so a step that named a blob nobody
+        // granted it is refused before a byte moves.
+        CapabilityGuard.Demand(capability, _kind, target, write: true);
+        CapabilityGuard.Demand(capability, StoreSourceKind, source.Target, write: false);
+
+        if (!BlobId.TryParse(source.Target, out var id))
+            throw new CapabilityRefusedException(new Diagnostic(
+                "realm.unknown-digest", null, null,
+                $"'{source.Target}' is not a blob address this realm can materialize"));
+
+        if (!Store.Has(id))
+            throw new CapabilityRefusedException(new Diagnostic(
+                "realm.store-missing-blob", null, null,
+                $"the content store no longer holds {id}, so '{target}' cannot be restored from it; "
+                + "re-import the pack to readmit the bytes"));
+
+        Store.Materialize(id, Resolve(target), _policy);
+        return Task.CompletedTask;
+    }
+
     private string StagePath(StepId step) =>
         Path.Combine(_stage, Uri.EscapeDataString(step.Value) + ".staged");
 

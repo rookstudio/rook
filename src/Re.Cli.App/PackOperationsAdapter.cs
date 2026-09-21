@@ -116,11 +116,11 @@ internal sealed class PackOperationsAdapter(
         ]);
     }
 
-    /// <summary>Inspects the archive, records a pending pack revision, applies it through
-    /// reconciliation, and confirms the exact revision and generation active on a full success. A
-    /// pack carrying overrides is refused before any of that: the reconciler stages a pack's
-    /// downloads but not its overrides, and confirming a generation whose overrides never landed
-    /// would be a silent skip.</summary>
+    /// <summary>Inspects the archive, records a pending pack revision, stages its overrides from the
+    /// archive, applies its downloads through reconciliation, and confirms the exact revision and
+    /// generation active on a full success. Overrides stage first so their bytes are in the content
+    /// store before the install plan names them; a generation is promoted active only once both its
+    /// overrides and its downloads landed, so a failure at either step leaves it pending.</summary>
     private async Task<ProductCommandResult> ImportAsync(
         PackImportInput input,
         CancellationToken ct)
@@ -135,31 +135,13 @@ internal sealed class PackOperationsAdapter(
 
         var options = new PackImportOptions(input.AllowUserData, input.Replace);
         var pending = await registry.ImportAsync(instance, pack, options, ct).ConfigureAwait(false);
-        var request = new ReconciliationApplyRequest(
-            new ReconciliationTarget(instance, MinecraftPlugin.Kind),
-            ReconciliationSourceConsent.All,
-            []);
-        var applied = await reconciliation.InstallAsync(request, ct).ConfigureAwait(false);
-        if (!applied.Succeeded)
-        {
-            return new ProductCommandResult(false,
-            [
-                new ResultField("Instance", instance),
-                new ResultField("Operation", "pack import"),
-                new ResultField("Status", applied.Status.ToString()),
-                new ResultField("Outcome", applied.Outcome.ToString()),
-                new ResultField("Applied", applied.Applied.ToString()),
-                new ResultField("Failed", applied.Failed.Count == 0
-                    ? "none"
-                    : string.Join("; ", applied.Failed.Select(failure =>
-                        $"{failure.Step.Value}: {failure.Code}"))),
-            ]);
-        }
 
-        // Overrides are staged from the local archive the person named, not fetched: their bytes
-        // live only in that file. Staging happens after the downloads apply and before the confirm,
-        // so a generation is promoted active only once its downloads and its overrides both landed;
-        // a failed staging leaves the generation pending and a launch keeps trusting the old one.
+        // Overrides are staged from the local archive the person named, not fetched: their bytes live
+        // only in that file. Staging happens before the install pass so the content store holds each
+        // override under its own digest by the time the install plan names it: the plan re-materializes
+        // a publisher-owned override from the store (so a later repair can restore a deleted one), and
+        // that store step is already satisfied here rather than reaching for the archive again. A
+        // failed staging leaves the generation pending, so a launch keeps trusting the old one.
         if (pending.Recipe.Overrides.Count > 0)
         {
             var overrideSteps = await registry.OverrideStepsAsync(instance, pending.Recipe, ct)
@@ -179,6 +161,27 @@ internal sealed class PackOperationsAdapter(
                         : string.Join("; ", staged.Failed.Select(failure =>
                             $"{failure.Step.Value}: {failure.Code}"))),
                 ]);
+        }
+
+        var request = new ReconciliationApplyRequest(
+            new ReconciliationTarget(instance, MinecraftPlugin.Kind),
+            ReconciliationSourceConsent.All,
+            []);
+        var applied = await reconciliation.InstallAsync(request, ct).ConfigureAwait(false);
+        if (!applied.Succeeded)
+        {
+            return new ProductCommandResult(false,
+            [
+                new ResultField("Instance", instance),
+                new ResultField("Operation", "pack import"),
+                new ResultField("Status", applied.Status.ToString()),
+                new ResultField("Outcome", applied.Outcome.ToString()),
+                new ResultField("Applied", applied.Applied.ToString()),
+                new ResultField("Failed", applied.Failed.Count == 0
+                    ? "none"
+                    : string.Join("; ", applied.Failed.Select(failure =>
+                        $"{failure.Step.Value}: {failure.Code}"))),
+            ]);
         }
 
         var active = await registry.ConfirmAppliedAsync(

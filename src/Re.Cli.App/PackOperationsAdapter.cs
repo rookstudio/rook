@@ -100,7 +100,7 @@ internal sealed class PackOperationsAdapter(
         PackInspectInput input,
         CancellationToken ct)
     {
-        var pack = await MrpackArchive.InspectAsync(Path.GetFullPath(input.File), ct);
+        var pack = await PackArchive.InspectAsync(Path.GetFullPath(input.File), ct);
         return new ProductCommandResult(true,
         [
             new ResultField("Format", pack.Format),
@@ -131,7 +131,7 @@ internal sealed class PackOperationsAdapter(
 
         var instance = await InstanceIdAsync(input.Instance, ct);
         var archivePath = Path.GetFullPath(input.File);
-        var pack = await MrpackArchive.InspectAsync(archivePath, ct);
+        var pack = await PackArchive.InspectAsync(archivePath, ct);
 
         var options = new PackImportOptions(input.AllowUserData, input.Replace);
         var pending = await registry.ImportAsync(instance, pack, options, ct).ConfigureAwait(false);

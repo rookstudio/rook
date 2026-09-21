@@ -18,10 +18,7 @@ namespace Re.Eco.Minecraft.Packs;
 internal static class MrpackArchive
 {
     private const string Index = "modrinth.index.json";
-    private const int MaxEntries = 8192;
     private const long MaxIndexBytes = 8L << 20;      // 8 MiB is far past any real index.
-    private const long MaxOverrideBytes = 256L << 20; // one override entry
-    private const long MaxTotalBytes = 1L << 30;      // whole archive, decompressed
 
     // The manifest keys mrpack's own dependency map uses for the game and its loaders. The game's
     // own component uid is the one root the format names by a key rather than by a uid.
@@ -74,7 +71,7 @@ internal static class MrpackArchive
             // pinned; every other declared file must resolve to an exact governed download.
             if (string.Equals(file.Env?.Client, "unsupported", StringComparison.Ordinal))
                 continue;
-            var target = Confine(file.Path, conflicts);
+            var target = PackArchiveGuard.Confine(file.Path, conflicts);
             if (target is null)
                 continue;
             if (!seenTargets.Add(target))
@@ -99,7 +96,7 @@ internal static class MrpackArchive
             manifest.VersionId ?? string.Empty,
             // mrpack has no project id of its own; a stable slug from the name keeps the pack
             // addressable without inventing an identity the manifest never published.
-            Slug(manifest.Name),
+            PackArchiveGuard.Slug(manifest.Name),
             roots,
             downloads,
             overrides,
@@ -116,7 +113,7 @@ internal static class MrpackArchive
 
         using var reader = entry.Open();
         using var bounded = new MemoryStream();
-        CopyBounded(reader, bounded, MaxIndexBytes);
+        PackArchiveGuard.CopyBounded(reader, bounded, MaxIndexBytes);
         MrpackIndex? manifest;
         try
         {
@@ -153,9 +150,9 @@ internal static class MrpackArchive
         foreach (var entry in archive.Entries)
         {
             ct.ThrowIfCancellationRequested();
-            if (++entries > MaxEntries)
+            if (++entries > PackArchiveGuard.MaxEntries)
                 throw new PackResolutionException(
-                    $"The archive has more than {MaxEntries} entries.");
+                    $"The archive has more than {PackArchiveGuard.MaxEntries} entries.");
 
             var raw = entry.FullName;
             if (raw.EndsWith('/'))
@@ -170,27 +167,27 @@ internal static class MrpackArchive
                 continue;
             }
 
-            if (IsUnsupportedEntry(entry))
+            if (PackArchiveGuard.IsUnsupportedEntry(entry))
             {
                 conflicts.Add($"override '{raw}' is not a regular file");
                 continue;
             }
-            if (entry.Length < 0 || entry.Length > MaxOverrideBytes)
+            if (entry.Length < 0 || entry.Length > PackArchiveGuard.MaxEntryBytes)
             {
                 conflicts.Add($"override '{raw}' exceeds its size limit");
                 continue;
             }
             total += entry.Length;
-            if (total > MaxTotalBytes)
+            if (total > PackArchiveGuard.MaxTotalBytes)
                 throw new PackResolutionException(
-                    $"The archive's decompressed overrides exceed {MaxTotalBytes} bytes.");
+                    $"The archive's decompressed overrides exceed {PackArchiveGuard.MaxTotalBytes} bytes.");
 
             var relative = raw[root.Length..];
-            var target = Confine(relative, conflicts);
+            var target = PackArchiveGuard.Confine(relative, conflicts);
             if (target is null)
                 continue;
 
-            var hashes = Sha512Of(entry);
+            var hashes = PackArchiveGuard.Sha512Of(entry);
             var item = new PackOverride(raw, target, hashes, entry.Length);
             // A client override supersedes a plain override for the same target; a same-root
             // collision is a real conflict.
@@ -295,75 +292,6 @@ internal static class MrpackArchive
             if (string.Equals(value, uid, StringComparison.Ordinal))
                 return key;
         return null;
-    }
-
-    /// <summary>Returns a confined relative target, or null after recording a conflict. A rooted
-    /// path, a backslash, or a <c>.</c>/<c>..</c> segment is a traversal attempt and never a
-    /// target.</summary>
-    private static string? Confine(string? path, List<string> conflicts)
-    {
-        if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path) || path.Contains('\\')
-            || path.Split('/').Any(segment =>
-                segment.Length == 0 || segment is "." or ".."))
-        {
-            conflicts.Add($"unsafe path '{path}'");
-            return null;
-        }
-        return path;
-    }
-
-    private static bool IsUnsupportedEntry(ZipArchiveEntry entry)
-    {
-        // The Unix file-type bits in the high half of the external attributes: anything that is not
-        // a regular file or a directory (a symlink is 0xA000) cannot be staged as a file. A DOS
-        // reparse point is refused for the same reason.
-        var unixKind = (entry.ExternalAttributes >> 16) & 0xF000;
-        var dos = (FileAttributes)(entry.ExternalAttributes & 0xFFFF);
-        return unixKind is not (0 or 0x4000 or 0x8000)
-            || dos.HasFlag(FileAttributes.ReparsePoint);
-    }
-
-    private static IReadOnlyDictionary<string, string> Sha512Of(ZipArchiveEntry entry)
-    {
-        using var reader = entry.Open();
-        using var bounded = new MemoryStream();
-        CopyBounded(reader, bounded, MaxOverrideBytes);
-        var digest = System.Security.Cryptography.SHA512.HashData(bounded.ToArray());
-        return new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["sha512"] = Convert.ToHexStringLower(digest),
-        };
-    }
-
-    private static void CopyBounded(Stream input, Stream output, long limit)
-    {
-        var buffer = new byte[81920];
-        long written = 0;
-        int read;
-        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            written += read;
-            if (written > limit)
-                throw new PackResolutionException(
-                    "An archive entry decompressed past its declared size limit.");
-            output.Write(buffer, 0, read);
-        }
-    }
-
-    private static string Slug(string? name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-            return "pack";
-        var builder = new StringBuilder(name.Length);
-        foreach (var ch in name.Trim().ToLowerInvariant())
-        {
-            if (char.IsLetterOrDigit(ch))
-                builder.Append(ch);
-            else if (ch is ' ' or '-' or '_' && builder.Length > 0 && builder[^1] != '-')
-                builder.Append('-');
-        }
-        var slug = builder.ToString().Trim('-');
-        return slug.Length == 0 ? "pack" : slug;
     }
 
     private sealed record MrpackIndex

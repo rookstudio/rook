@@ -186,7 +186,60 @@ public sealed class PackProductTests
             .BeFalse("a refused override materializes nothing");
     }
 
-    // ── Hand-built .mrpack helpers ──────────────────────────────────────────────
+    [Fact]
+    public async Task ImportsAPrismInstanceExportStagingItsGameFilesOffline()
+    {
+        await using var rl = await Launcher.StartAsync(Vanilla.Transport());
+        var instance = "prism-import";
+        (await rl.RunAsync(
+            "instance", "create", instance, "--game-version", Vanilla.Version))
+            .Exit.Should().Be(0);
+
+        // A Prism export carries no download manifest: its mods live as real jars under .minecraft/,
+        // so the import stages them from the archive with no network reach at all. mods/ is not a
+        // sealed user subtree, so no --allow-user-data is needed for it.
+        var jar = Encoding.UTF8.GetBytes("acceptance fixture: prism-staged mod jar");
+        var prism = WritePrism(rl, "instance.zip", "Prism Modpack",
+            (".minecraft/mods/example.jar", jar));
+
+        var imported = await rl.RunAsync(
+            "pack", "import", prism, "--instance", instance, "--allow-sources", "all");
+
+        imported.Exit.Should().Be(0, imported.Output + imported.Error);
+        System.IO.File.ReadAllBytes(rl.WorldPath(Area(instance, "mods/example.jar"))).Should()
+            .Equal(jar, "a Prism instance's game file is staged into the instance under its digest");
+    }
+
+    // ── Hand-built pack helpers ─────────────────────────────────────────────────
+
+    private static string WritePrism(
+        Launcher rl, string name, string instanceName,
+        params (string Name, byte[] Body)[] entries)
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "re-acceptance-prism",
+            Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, name);
+        var pack = """
+        {
+          "formatVersion": 1,
+          "components": [
+            { "uid": "net.minecraft", "version": "1.20.1" },
+            { "uid": "net.fabricmc.fabric-loader", "version": "0.15.11" }
+          ]
+        }
+        """;
+        using (var stream = System.IO.File.Create(path))
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
+        {
+            WriteEntry(archive, "mmc-pack.json", Encoding.UTF8.GetBytes(pack));
+            WriteEntry(archive, "instance.cfg",
+                Encoding.UTF8.GetBytes($"InstanceType=OneSix\nname={instanceName}\n"));
+            foreach (var (entryName, body) in entries)
+                WriteEntry(archive, entryName, body);
+        }
+        return path;
+    }
 
     private static string WritePack(Launcher rl, string name, string file) =>
         WritePack(rl, name, [file]);

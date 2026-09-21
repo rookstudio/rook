@@ -59,8 +59,17 @@ not a shipping feature until production composition registers a backed operation
   user-owned override is restored by re-importing rather than by repair. Whether an override already
   exists on disk is not yet detected against the live instance, so the `--replace` consent guards only
   what an inspection can already see.
-- **mrpack is the only pack format.** CurseForge and Prism imports and exports are not implemented,
-  and no other pack format is inspected.
+- **mrpack and Prism import; export is mrpack only; CurseForge import is not wired yet.** `pack
+  inspect` and `pack import` detect the format from the archive's marker file: a Modrinth `.mrpack`
+  (`modrinth.index.json`) and a Prism/MultiMC instance export (`mmc-pack.json` + `.minecraft/`) both
+  resolve entirely offline through the same `InspectedPack` shape and the same repeatable plan. A
+  Prism instance declares no remote downloads — its component list becomes the game and loader roots,
+  and every file under its game directory is staged as an override addressed by its own digest, so a
+  Prism import needs neither the network nor an API key. A CurseForge pack is detected and refused
+  with a typed diagnostic pointing at the keyed import path: its `manifest.json` names files only by
+  `projectID`/`fileID`, so resolving them to governed downloads requires a CurseForge API read at plan
+  time — the inspector for that is not written yet. Export still writes mrpack only; CurseForge and
+  Prism exports are not implemented.
 - **The product doctor probes eight areas.** Production registers `doctor` over eight read-only
   probes — an effect-journal probe for unclosed intents, a storage-capacity probe, a product-state
   probe for database presence and schema support, a metadata-cache probe for cache-root presence, a

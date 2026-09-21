@@ -8,6 +8,12 @@ internal static class PackDesiredStatePlanner
 {
     private static readonly string[] UserOwnedPrefixes =
         ["saves/", "config/", "screenshots/", "resourcepacks/"];
+
+    // The pack formats an import understands. Each resolves to the same InspectedPack shape a plan
+    // consumes; export still writes mrpack only, which is why an export validates the format it
+    // writes rather than reading this set.
+    private static readonly IReadOnlySet<string> KnownFormats =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mrpack", "prism", "curseforge" };
     private static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -213,8 +219,10 @@ internal static class PackDesiredStatePlanner
         _ = Required(pack.Name, "name");
         _ = Required(pack.Version, "version");
         _ = Required(pack.ProjectId, "project id");
-        if (!string.Equals(pack.Format, "mrpack", StringComparison.OrdinalIgnoreCase))
-            throw new PackResolutionException("Only the mrpack format is supported.");
+        if (!KnownFormats.Contains(pack.Format))
+            throw new PackResolutionException(
+                $"Pack format '{pack.Format}' is not supported. Supported: "
+                + string.Join(", ", KnownFormats) + ".");
     }
 
     private static IReadOnlyList<Uri> ValidateMirrors(IReadOnlyList<Uri> mirrors)

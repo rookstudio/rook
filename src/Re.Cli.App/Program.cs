@@ -81,7 +81,7 @@ Add(
     TrustLevel.Signed);
 Add(
     PackProductPlugin.Id,
-    new PackProductPlugin(minecraft, reconciliation),
+    new PackProductPlugin(minecraft, reconciliation, workspace),
     TrustLevel.Signed);
 // A live speed/ETA view is drawn on standard error while an operation runs. Under --json the
 // envelope owns standard output and nothing human is drawn, so the view is simply not attached; the

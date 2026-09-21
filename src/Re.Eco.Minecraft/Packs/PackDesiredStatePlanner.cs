@@ -106,14 +106,26 @@ internal static class PackDesiredStatePlanner
     /// archive: only the pack's published identity and its declared files. An absolute path, a
     /// journal reference or an account identifier is not something a shared file may carry.</para>
     ///
-    /// <para>A generation carrying overrides is refused. An override's bytes are in the archive the
-    /// pack was imported from, not in durable state, so an export would write an archive missing the
-    /// files the generation is named after - a silent drop dressed up as a successful export.</para></summary>
-    public static byte[] Export(PackGenerationRecipe recipe, PackProvenance provenance)
+    /// <para>A generation carrying overrides exports them as real <c>overrides/</c> entries, their
+    /// bytes read back through <paramref name="openOverride"/> — the resolver the caller backs with
+    /// the content store, where every override's bytes were admitted under its own digest at import.
+    /// Determinism holds: an override's bytes are a pure function of the digest the recipe already
+    /// fixed, and the entries are written in the recipe's sorted order under the earliest timestamp a
+    /// ZIP expresses. With no resolver, a generation carrying overrides is refused rather than
+    /// exported without the files it is named after — a silent drop dressed up as a success.</para></summary>
+    /// <param name="recipe">The active generation to export.</param>
+    /// <param name="provenance">The pack's published identity, written into the index.</param>
+    /// <param name="openOverride">Opens a readable stream of one override's bytes, addressed by the
+    /// digest the recipe fixed. Required only when the generation carries overrides; the returned
+    /// stream is disposed by this method.</param>
+    public static byte[] Export(
+        PackGenerationRecipe recipe,
+        PackProvenance provenance,
+        Func<PlannedPackOverride, Stream>? openOverride = null)
     {
         ArgumentNullException.ThrowIfNull(recipe);
         ArgumentNullException.ThrowIfNull(provenance);
-        if (recipe.Overrides.Count != 0)
+        if (recipe.Overrides.Count != 0 && openOverride is null)
             throw new PackResolutionException(
                 $"The generation carries {recipe.Overrides.Count} override file(s); their bytes live "
                 + "in the archive the pack was imported from rather than in this instance, so an "
@@ -136,8 +148,20 @@ internal static class PackDesiredStatePlanner
         {
             var entry = archive.CreateEntry(IndexEntry, CompressionLevel.Optimal);
             entry.LastWriteTime = Epoch;
-            using var stream = entry.Open();
-            stream.Write(index);
+            using (var stream = entry.Open())
+                stream.Write(index);
+
+            // The recipe already sorted the overrides by target, so the archive's entry order is a
+            // function of the desired state. Each is written under the canonical overrides/ root the
+            // inspector strips back to the same target on the next import.
+            foreach (var item in recipe.Overrides)
+            {
+                var overrideEntry = archive.CreateEntry(OverrideRoot + item.Target, CompressionLevel.Optimal);
+                overrideEntry.LastWriteTime = Epoch;
+                using var source = openOverride!(item);
+                using var target = overrideEntry.Open();
+                source.CopyTo(target);
+            }
         }
         return buffer.ToArray();
     }
@@ -147,6 +171,10 @@ internal static class PackDesiredStatePlanner
     private static readonly DateTimeOffset Epoch = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     private const string IndexEntry = "modrinth.index.json";
+
+    /// <summary>The canonical override root an export writes under; the inspector strips exactly this
+    /// prefix back to the confined target, so a round trip lands on the same path.</summary>
+    private const string OverrideRoot = "overrides/";
 
     private static ExportedFile File(PlannedPackDownload download)
     {

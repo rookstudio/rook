@@ -28,15 +28,17 @@ not a shipping feature until production composition registers a backed operation
   provider,
   loader compatibility is decided for Fabric alone, and a version with no published digest is
   refused rather than installed on trust.
-- **Modpack overrides stage on import but cannot be re-planned or exported.** An mrpack's
+- **Modpack overrides stage on import but are not part of the repeatable plan.** An mrpack's
   `overrides/` and `client-overrides/` entries are admitted from the archive into the instance under
   their own digest, after the declared downloads apply and before the generation is confirmed, with
-  the explicit consent user-owned storage requires. Because an override's bytes live only in the
-  archive the import named — not in any durable, re-fetchable state — staging happens once at import
-  and is not part of the reconciler's repeatable plan, so `instance repair` does not restore a
-  deleted override, and an export of a generation carrying overrides is still refused. Whether an
-  override already exists on disk is not yet detected against the live instance, so the `--replace`
-  consent guards only what an inspection can already see.
+  the explicit consent user-owned storage requires. An export of a generation carrying overrides now
+  writes them back as real `overrides/` entries, read from the content store where each was admitted
+  under its own digest at import, so the round trip is complete; an export is refused only when the
+  store no longer holds an override's bytes, which re-importing the pack restores. Staging still
+  happens once at import and is not part of the reconciler's repeatable plan, so `instance repair`
+  does not restore an override deleted from a live instance. Whether an override already exists on
+  disk is not yet detected against the live instance, so the `--replace` consent guards only what an
+  inspection can already see.
 - **mrpack is the only pack format.** CurseForge and Prism imports and exports are not implemented,
   and no other pack format is inspected.
 - **The product doctor probes eight areas.** Production registers `doctor` over eight read-only

@@ -4,6 +4,8 @@ using Re.Cli.Commands.Product;
 using Re.Eco.Minecraft;
 using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Packs;
+using Re.Kernel;
+using Re.Kernel.Contracts;
 using Re.Vocab.Core;
 
 namespace Re.Cli.App;
@@ -14,7 +16,8 @@ namespace Re.Cli.App;
 /// as governed kernel fetches — never a direct-FS unpack.</summary>
 internal sealed class PackProductPlugin(
     MinecraftPlugin minecraft,
-    ReconciliationWorkflow? reconciliation = null) : IPlugin
+    ReconciliationWorkflow? reconciliation = null,
+    KernelWorkspace? workspace = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.product.pack");
     private IStore? _store;
@@ -24,7 +27,8 @@ internal sealed class PackProductPlugin(
         builder.Export<IPackOperations>(_ => new PackOperationsAdapter(
             new MinecraftInstanceRegistry(Store()),
             reconciliation is null ? null : minecraft.PackRegistry(),
-            reconciliation));
+            reconciliation,
+            workspace));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(Store())));
 
@@ -58,7 +62,8 @@ internal sealed class PackProductPlugin(
 internal sealed class PackOperationsAdapter(
     MinecraftInstanceRegistry instances,
     MinecraftPackRegistry? packs = null,
-    ReconciliationWorkflow? reconciliation = null) : IPackOperations
+    ReconciliationWorkflow? reconciliation = null,
+    KernelWorkspace? workspace = null) : IPackOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -210,17 +215,28 @@ internal sealed class PackOperationsAdapter(
                     + "pack and let it apply before exporting."),
             ]);
 
+        // An override's bytes were admitted to the content store under its own digest at import, so
+        // the store addresses them by the same promise the recipe carries. Resolve every one before
+        // writing a byte: a generation whose override bytes the store no longer holds is refused with
+        // a typed diagnostic rather than exported as a pack missing the files it is named after.
+        Func<PlannedPackOverride, Stream>? openOverride = null;
         if (recipe.Overrides.Count != 0)
-            return new ProductCommandResult(false,
-            [
-                new ResultField("Error code", "pack.overrides.unsupported"),
-                new ResultField("Error",
-                    $"The active generation of '{input.Instance}' carries {recipe.Overrides.Count} "
-                    + "override file(s) whose bytes are not held here, so an export would write a "
-                    + "pack missing them. Refusing rather than writing an incomplete pack."),
-            ]);
+        {
+            if (workspace is null)
+                return OverridesUnavailable(input.Instance, recipe.Overrides.Count);
 
-        var bytes = PackDesiredStatePlanner.Export(recipe, state.Provenance);
+            var store = new ContentStore(workspace.Store);
+            var missing = recipe.Overrides
+                .Where(item => !TryBlob(item.Promise, out var id) || !store.Has(id))
+                .Select(item => item.Target)
+                .ToArray();
+            if (missing.Length != 0)
+                return OverridesUnavailable(input.Instance, missing.Length);
+
+            openOverride = item => File.OpenRead(store.PathOf(BlobId.Parse(item.Promise)));
+        }
+
+        var bytes = PackDesiredStatePlanner.Export(recipe, state.Provenance, openOverride);
         var path = Path.GetFullPath(input.File);
         await File.WriteAllBytesAsync(path, bytes, ct).ConfigureAwait(false);
         return new ProductCommandResult(true,
@@ -230,8 +246,22 @@ internal sealed class PackOperationsAdapter(
             new ResultField("File", path),
             new ResultField("Generation", recipe.Generation),
             new ResultField("Downloads", recipe.Downloads.Count.ToString()),
+            new ResultField("Overrides", recipe.Overrides.Count.ToString()),
         ]);
     }
+
+    private static ProductCommandResult OverridesUnavailable(string instance, int count) =>
+        new(false,
+        [
+            new ResultField("Error code", "pack.overrides.unavailable"),
+            new ResultField("Error",
+                $"The active generation of '{instance}' carries {count} override file(s) whose bytes "
+                + "the content store no longer holds, so an export would write a pack missing them. "
+                + "Re-import the pack to restore them, then export. Refusing rather than writing an "
+                + "incomplete pack."),
+        ]);
+
+    private static bool TryBlob(string promise, out BlobId id) => BlobId.TryParse(promise, out id);
 
     private MinecraftPackRegistry Registry() => packs
         ?? throw new InvalidOperationException(

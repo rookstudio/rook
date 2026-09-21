@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using FluentAssertions;
 using Re.Eco.Minecraft.Packs;
@@ -138,7 +139,7 @@ public sealed class PackDesiredStatePlannerTests
     }
 
     [Fact]
-    public void ExportRefusesAGenerationWhoseOverrideBytesItDoesNotHold()
+    public void ExportWithNoOverrideResolverRefusesAGenerationCarryingOverrides()
     {
         var pending = PackDesiredStatePlanner.PlanImport(
             Pack(overrides: [Override("overrides/icon.png", "icon.png")]),
@@ -148,6 +149,74 @@ public sealed class PackDesiredStatePlannerTests
 
         act.Should().Throw<PackResolutionException>()
             .WithMessage("*override*silently drop*");
+    }
+
+    [Fact]
+    public async Task ExportWritesOverrideBytesAndItsOwnInspectorReadsThemBackToTheSameGeneration()
+    {
+        var bytes = Encoding.UTF8.GetBytes("an override the store still holds");
+        var sha512 = Convert.ToHexStringLower(SHA512.HashData(bytes));
+        var iconOverride = new PackOverride(
+            "overrides/config/icon.txt",
+            "config/icon.txt",
+            new Dictionary<string, string> { ["sha512"] = sha512 },
+            bytes.Length);
+        var pending = PackDesiredStatePlanner.PlanImport(
+            Pack(
+                downloads: [Download("mods/a.jar", "a")],
+                overrides: [iconOverride]),
+            options: new PackImportOptions(AllowUserOwnedOverrides: true));
+
+        // The resolver stands in for the content store: the same digest the recipe fixed opens the
+        // same bytes, so the export is a pure function of the generation.
+        var exported = PackDesiredStatePlanner.Export(
+            pending.Recipe, pending.State.Provenance,
+            _ => new MemoryStream(bytes, writable: false));
+        var pack = await MrpackArchive.InspectAsync(new MemoryStream(exported));
+
+        pack.Conflicts.Should().BeEmpty();
+        var written = await EntryBytesAsync(exported, "overrides/config/icon.txt");
+        written.Should().Equal(bytes);
+        pack.Overrides.Select(item => item.Target).Should().Equal("config/icon.txt");
+
+        // The round trip is the whole claim: re-importing the exported pack resolves the very
+        // generation it came from, overrides included.
+        var replanned = PackDesiredStatePlanner.PlanImport(
+            pack, options: new PackImportOptions(AllowUserOwnedOverrides: true));
+        replanned.Recipe.Generation.Should().Be(pending.Recipe.Generation);
+    }
+
+    [Fact]
+    public async Task ExportWithOverridesIsDeterministic()
+    {
+        var bytes = Encoding.UTF8.GetBytes("deterministic override");
+        var sha512 = Convert.ToHexStringLower(SHA512.HashData(bytes));
+        var pending = PackDesiredStatePlanner.PlanImport(
+            Pack(overrides:
+            [
+                new PackOverride("overrides/a.txt", "a.txt",
+                    new Dictionary<string, string> { ["sha512"] = sha512 }, bytes.Length),
+            ]),
+            options: new PackImportOptions(AllowUserOwnedOverrides: true));
+
+        var first = PackDesiredStatePlanner.Export(
+            pending.Recipe, pending.State.Provenance, _ => new MemoryStream(bytes, writable: false));
+        var second = PackDesiredStatePlanner.Export(
+            pending.Recipe, pending.State.Provenance, _ => new MemoryStream(bytes, writable: false));
+
+        first.Should().Equal(second, "override bytes are a pure function of the fixed digest");
+    }
+
+    private static async Task<byte[]> EntryBytesAsync(byte[] mrpack, string name)
+    {
+        using var archive = new System.IO.Compression.ZipArchive(
+            new MemoryStream(mrpack), System.IO.Compression.ZipArchiveMode.Read);
+        var entry = archive.GetEntry(name)
+            ?? throw new InvalidOperationException($"the exported pack has no '{name}'");
+        using var buffer = new MemoryStream();
+        await using (var stream = entry.Open())
+            await stream.CopyToAsync(buffer);
+        return buffer.ToArray();
     }
 
     private static async Task<string> EntryAsync(byte[] mrpack, string name)

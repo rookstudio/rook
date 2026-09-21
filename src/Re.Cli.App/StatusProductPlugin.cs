@@ -3,6 +3,7 @@ using Re.Abi;
 using Re.Cli.UiKit;
 using Re.Contracts.Commands;
 using Re.Eco.Minecraft.Instances;
+using Re.Eco.Minecraft.Mods;
 using Re.Accounts.Minecraft;
 using Spectre.Console;
 using Spectre.Console.Rendering;
@@ -28,10 +29,10 @@ internal static class StatusCommandRegistration
         builder.AddCommand<StatusCommand, StatusInput, StatusView>();
 }
 
-/// <summary>The at-a-glance overview command, in the spirit of a system fetch tool: a logo beside a
-/// few panels that answer "what am I set up to do right now" — who is signed in, which instance is
-/// selected, how much is in the library, and where it all lives. Every field is read from local
-/// durable state; nothing here reaches the network.</summary>
+/// <summary>The at-a-glance overview command, in the spirit of a system fetch tool: a grass-block
+/// logo beside two panels that answer "what am I set up to do right now" — the launcher and library
+/// on top, the selected instance a launch would run below. Every field is read from local durable
+/// state; nothing here reaches the network.</summary>
 internal sealed class StatusProductPlugin(MinecraftAccountRepository accounts, string dataDir) : IPlugin
 {
     internal static readonly PluginId Id = new("re.product.status");
@@ -40,11 +41,13 @@ internal sealed class StatusProductPlugin(MinecraftAccountRepository accounts, s
     public void Configure(IPluginBuilder builder)
     {
         RendererRegistry.Default.Register<StatusView>((view, _) => StatusRenderer.Render(view));
-        builder.Export<IStatusSource>(_ => new MinecraftStatusSource(
-            accounts,
-            new MinecraftInstanceRegistry(_store ?? throw new InvalidOperationException(
-                "The product status store is not active.")),
-            dataDir));
+        builder.Export<IStatusSource>(_ =>
+        {
+            var store = _store ?? throw new InvalidOperationException(
+                "The product status store is not active.");
+            return new MinecraftStatusSource(
+                accounts, new MinecraftInstanceRegistry(store), store, dataDir);
+        });
         builder.AddStatusCommand();
     }
 
@@ -63,20 +66,30 @@ internal interface IStatusSource
     Task<StatusView> GatherAsync(CancellationToken ct);
 }
 
+/// <summary>The selected instance a launch would run, as person-facing strings.</summary>
+public sealed record StatusInstance(
+    string Name,
+    string MinecraftVersion,
+    string? Loader,
+    string Java,
+    int Mods);
+
 /// <summary>The overview as data, so the same facts serialize under <c>--json</c> and render as a
-/// panel otherwise. Values are already person-facing strings; a null means "none yet".</summary>
+/// panel otherwise. A null means "none yet".</summary>
 public sealed record StatusView(
     string Version,
     string DataDir,
     string? Account,
-    string? Instance,
+    StatusInstance? Instance,
     int InstanceCount,
     int AccountCount);
 
-/// <summary>Reads the overview from the account repository and the instance registry.</summary>
+/// <summary>Reads the overview from the account repository, the instance registry, and — for the
+/// selected instance's mod count — its durable mod desired-state. No network.</summary>
 internal sealed class MinecraftStatusSource(
     MinecraftAccountRepository accounts,
     MinecraftInstanceRegistry instances,
+    IStore store,
     string dataDir) : IStatusSource
 {
     public async Task<StatusView> GatherAsync(CancellationToken ct)
@@ -92,16 +105,36 @@ internal sealed class MinecraftStatusSource(
             selectedAccount is null
                 ? null
                 : $"{selectedAccount.Username} ({selectedAccount.Provider})",
-            selectedInstance is null ? null : Describe(selectedInstance),
+            selectedInstance is null
+                ? null
+                : await InstanceAsync(selectedInstance, ct).ConfigureAwait(false),
             allInstances.Count,
             allAccounts.Count);
     }
 
-    private static string Describe(MinecraftInstance instance)
+    private async Task<StatusInstance> InstanceAsync(MinecraftInstance instance, CancellationToken ct)
     {
-        var text = $"{instance.DisplayName} — Minecraft {instance.GameVersion}";
-        return instance.Loader is { } loader ? $"{text} + Fabric {loader.Version}" : text;
+        var mods = await store
+            .GetAsync<MinecraftModDesiredState>(
+                new EntityRef(MinecraftModDesiredState.ComponentId, instance.Id), ct)
+            .ConfigureAwait(false);
+        return new StatusInstance(
+            instance.DisplayName,
+            instance.GameVersion,
+            instance.Loader is { } loader ? $"Fabric {loader.Version}" : null,
+            Java(instance.Java),
+            mods?.Requested.Count ?? 0);
     }
+
+    private static string Java(MinecraftJavaPolicy java) => java.Mode switch
+    {
+        MinecraftJavaMode.Managed => java.RequiredMajor is { } major
+            ? $"Managed (Java {major})"
+            : "Managed",
+        MinecraftJavaMode.Explicit => "Explicit",
+        MinecraftJavaMode.Discovered => "Discovered",
+        _ => "Automatic",
+    };
 
     private static string Version()
     {
@@ -109,55 +142,151 @@ internal sealed class MinecraftStatusSource(
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? typeof(StatusProductPlugin).Assembly.GetName().Version?.ToString()
             ?? "preview";
-
-        // MinVer appends "+<commit>" build metadata; a person reading a status wants the version,
-        // not the forty-hex commit that wraps the panel.
         var plus = version.IndexOf('+', StringComparison.Ordinal);
         return plus > 0 ? version[..plus] : version;
     }
 }
 
-/// <summary>Draws the status overview fetch-tool style: a logo on the left, a titled panel of
-/// labelled facts on the right, and a palette strip under it.</summary>
+/// <summary>Draws the status overview fetch-tool style: a grass-block logo, a header line, two
+/// panels of icon-and-colour-labelled facts, and a palette strip.</summary>
 internal static class StatusRenderer
 {
+    // A Minecraft grass block, pixel-art style: a light grass crown, the signature ragged grass line
+    // dripping into the dirt (grass tips drawn as an upper-half block over dirt), then dirt with a
+    // few lighter specks. Each "pixel" is two cells wide so it reads square. Hex colours so the block
+    // looks the same on any theme.
     private static readonly string[] Logo =
     [
-        "  [green]▄▄▄▄▄▄▄[/]  ",
-        " [green]█[/][green3]▀▀▀▀▀[/][green]█[/] ",
-        " [green]█[/] [bold green3]rl[/]  [green]█[/] ",
-        " [green]█[/][green3]▄▄▄▄▄[/][green]█[/] ",
-        "  [green]▀▀▀▀▀▀▀[/]  ",
+        "[#9ccc65]██████████████████[/]",
+        "[#7cb342]██████████████████[/]",
+        "[#7cb342]██[/][#689f38]██[/][#7cb342]██████[/][#689f38]██[/][#7cb342]██████[/]",
+        "[#7cb342]████[/][#7cb342 on #795548]▀▀[/][#7cb342]██[/][#7cb342 on #795548]▀▀▀▀[/][#7cb342]██[/][#7cb342 on #795548]▀▀[/][#7cb342]██[/]",
+        "[#795548]██████████████████[/]",
+        "[#6d4c41]████[/][#8d6e63]██[/][#6d4c41]██████[/][#8d6e63]██[/][#6d4c41]████[/]",
+        "[#6d4c41]██████████████████[/]",
+        "[#6d4c41]██[/][#8d6e63]██[/][#6d4c41]██████[/][#8d6e63]██[/][#6d4c41]██████[/]",
+        "[#5d4037]██████████████████[/]",
     ];
+
+    // FontAwesome nerd-font glyphs; a person without a nerd font sees a box and the coloured label
+    // still reads.
+    private const string Rocket = "";
+    private const string User = "";
+    private const string Cube = "";
+    private const string Cubes = "";
+    private const string Users = "";
+    private const string Coffee = "";
+    private const string Puzzle = "";
+    private const string Folder = "";
+    private const string Tag = "";
+    private const string Wrench = "";
+    private const string Person = "";
+
+    private const int LogoWidth = 18;
 
     public static void Render(StatusView view)
     {
-        var facts = new Grid().AddColumn().AddColumn();
-        Fact(facts, "Launcher", view.Version);
-        Fact(facts, "Account", view.Account ?? "[dim]none — run account login[/]");
-        Fact(facts, "Instance", view.Instance ?? "[dim]none — run instance create[/]");
-        Fact(facts, "Instances", view.InstanceCount.ToString());
-        Fact(facts, "Accounts", view.AccountCount.ToString());
-        Fact(facts, "Data", view.DataDir);
+        var launcher = new List<Fact>
+        {
+            new("#e57373", Rocket, "Launcher", view.Version, false),
+            new("#ba68c8", Person, "Account", view.Account ?? "none — account login",
+                view.Account is null),
+            new("#ffd54f", Cubes, "Instances", view.InstanceCount.ToString(), false),
+            new("#ffd54f", Users, "Accounts", view.AccountCount.ToString(), false),
+            new("#90a4ae", Folder, "Data", view.DataDir, false),
+        };
 
-        var panel = new Panel(facts).RoundedBorder().BorderColor(Color.Grey42);
-        panel.Header($" [bold green]ReLauncherEx[/] ");
+        var selected = new List<Fact>();
+        string selectedTitle;
+        if (view.Instance is { } instance)
+        {
+            selected.Add(new("#81c784", Tag, "Minecraft", instance.MinecraftVersion, false));
+            if (instance.Loader is { } loader)
+                selected.Add(new("#64b5f6", Wrench, "Loader", loader, false));
+            selected.Add(new("#ffb74d", Coffee, "Java", instance.Java, false));
+            selected.Add(new("#4dd0e1", Puzzle, "Mods",
+                instance.Mods == 0 ? "none" : instance.Mods.ToString(), instance.Mods == 0));
+            selectedTitle = $"{Cube}  {instance.Name}";
+        }
+        else
+        {
+            selected.Add(new("#4fc3f7", Cube, "Instance",
+                "none — instance create NAME …", true));
+            selectedTitle = $"{Cube}  Instance";
+        }
+
+        // One width for both panels so they read as an aligned pair, sized to the widest fact and
+        // capped so a long path wraps rather than stretching the whole card off-screen.
+        var all = launcher.Concat(selected).ToList();
+        var labelCol = 3 + all.Max(f => f.Label.Length);      // glyph + two spaces + label
+        var valueCol = all.Max(f => f.Value.Length);
+        var width = Math.Min(labelCol + 2 + valueCol + 4, 60); // + gap + padding + borders
+
+        var panels = new List<IRenderable>
+        {
+            Panel(Facts(launcher, labelCol), "ReLauncherEx", "#8bc34a", width),
+            Panel(Facts(selected, labelCol), selectedTitle, "#4fc3f7", width),
+        };
+
+        var header = view.Account is { } account && view.Instance is { } current
+            ? new Markup($"[bold #ba68c8]{Markup.Escape(account.Split(' ')[0])}[/] [dim]@[/] "
+                + $"[bold #4fc3f7]{Markup.Escape(current.Name)}[/]")
+            : new Markup("[bold #8bc34a]ReLauncherEx[/]");
+
+        var stacked = new List<IRenderable> { header, new Text(string.Empty) };
+        for (var i = 0; i < panels.Count; i++)
+        {
+            if (i > 0) stacked.Add(new Text(string.Empty));
+            stacked.Add(panels[i]);
+        }
+        var right = new Rows(stacked.ToArray());
 
         var logo = new Rows(Logo.Select(line => (IRenderable)new Markup(line)).ToArray());
         var body = new Table().Border(TableBorder.None).HideHeaders();
-        body.AddColumn(new TableColumn(string.Empty).PadRight(2));
+        body.AddColumn(new TableColumn(string.Empty).PadRight(3).PadLeft(1));
         body.AddColumn(new TableColumn(string.Empty));
-        body.AddRow(logo, panel);
+        // The logo is shorter than the two stacked panels; centre it vertically against them, width
+        // pinned to the block so the info column sits right beside it — the fetch-tool look.
+        body.AddRow(
+            new Align(logo, HorizontalAlignment.Left, VerticalAlignment.Middle) { Width = LogoWidth },
+            right);
 
+        AnsiConsole.WriteLine();
         AnsiConsole.Write(body);
-        AnsiConsole.Write(new Markup(Palette() + "\n"));
+        AnsiConsole.Write(new Markup("   " + Palette() + "\n"));
+        AnsiConsole.WriteLine();
     }
 
-    private static void Fact(Grid grid, string label, string value) =>
-        grid.AddRow($"[green]{label}[/]", value);
+    /// <summary>One icon-and-colour-labelled fact row. <paramref name="Dimmed"/> greys a "none"-style
+    /// value.</summary>
+    private readonly record struct Fact(
+        string Color, string Icon, string Label, string Value, bool Dimmed);
 
-    /// <summary>The theme palette strip a fetch tool signs off with.</summary>
+    private static Grid Facts(IReadOnlyList<Fact> facts, int labelCol)
+    {
+        var grid = new Grid();
+        grid.AddColumn(new GridColumn().Width(labelCol).PadRight(2));
+        grid.AddColumn(new GridColumn().NoWrap());
+        foreach (var f in facts)
+        {
+            var value = f.Dimmed ? Dim(f.Value) : Markup.Escape(f.Value);
+            grid.AddRow($"[{f.Color}]{f.Icon}[/]  [{f.Color}]{f.Label}[/]", value);
+        }
+        return grid;
+    }
+
+    private static Panel Panel(IRenderable content, string title, string color, int width)
+    {
+        var panel = new Panel(content) { Width = width };
+        panel.RoundedBorder().BorderColor(Color.Grey35);
+        panel.Header($" [bold {color}]{title}[/] ");
+        return panel;
+    }
+
+    private static string Dim(string text) => $"[dim]{Markup.Escape(text)}[/]";
+
+    /// <summary>The palette strip a fetch tool signs off with, in the accent colours the panels use.</summary>
     private static string Palette() => string.Concat(
-        new[] { "red", "green", "yellow", "blue", "magenta", "cyan", "white" }
+        new[] { "#e57373", "#ffb74d", "#ffd54f", "#81c784", "#4dd0e1", "#4fc3f7", "#64b5f6", "#ba68c8" }
             .Select(color => $"[{color}]███[/]"));
 }

@@ -29,6 +29,9 @@ public interface IModOperations : IProductOperations;
 /// <summary>Modpack use cases exposed to product surfaces.</summary>
 public interface IPackOperations : IProductOperations;
 
+/// <summary>Instance snapshot and restore use cases exposed to product surfaces.</summary>
+public interface ISnapshotOperations : IProductOperations;
+
 /// <summary>A serializable command result shared by terminal and future GUI surfaces.</summary>
 public sealed record ProductCommandResult(
     bool Succeeded,

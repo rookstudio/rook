@@ -96,6 +96,8 @@ internal sealed class ComponentBuilderImpl<TComponent> : IComponentBuilder<TComp
 
     public string Id => _attribute.Id;
 
+    public Type ComponentType => typeof(TComponent);
+
     public int CurrentVersion => _attribute.Version;
 
     public IReadOnlyList<ComponentMigration> Migrations =>

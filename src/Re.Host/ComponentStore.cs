@@ -11,6 +11,10 @@ internal interface IComponentRegistration
 {
     string Id { get; }
 
+    /// <summary>The component's CLR type, so a typed query loads only the rows that are actually
+    /// that component rather than attempting every registered kind and quarantining the mismatches.</summary>
+    Type ComponentType { get; }
+
     int CurrentVersion { get; }
 
     IReadOnlyList<ComponentMigration> Migrations { get; }
@@ -122,7 +126,11 @@ internal sealed class ComponentStore : IStore
 
         foreach (var (entity, raw) in componentRows)
         {
+            // Only load rows that are actually this component type. Without the type check a query
+            // for one component would try to deserialize every other registered kind as T, fail its
+            // required properties, and quarantine a perfectly good row of a different kind.
             if (!_definitions.TryGetValue(entity.Kind, out var definition)
+                || definition.ComponentType != typeof(T)
                 || _quarantined.ContainsKey(entity))
                 continue;
 

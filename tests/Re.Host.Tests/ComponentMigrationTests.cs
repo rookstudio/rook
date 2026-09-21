@@ -25,6 +25,8 @@ public class ComponentMigrationTests
     {
         public required string Id { get; init; }
 
+        public Type ComponentType { get; init; } = typeof(Profile);
+
         public required int CurrentVersion { get; init; }
 
         public IReadOnlyList<ComponentMigration> Migrations { get; init; } =

@@ -4,6 +4,7 @@ using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Java;
 using Re.Eco.Minecraft.Mods;
 using Re.Eco.Minecraft.Packs;
+using Re.Eco.Minecraft.Snapshots;
 using Re.Vocab.Core;
 using ReLib.Mods.Providers.Modrinth;
 using ReLib.Engine.Abstractions.Java;
@@ -118,6 +119,7 @@ public sealed class MinecraftPlugin : IPlugin
         builder.Component<MinecraftManagedJavaState>();
         builder.Component<MinecraftModDesiredState>();
         builder.Component<MinecraftPackDesiredState>();
+        builder.Component<MinecraftSnapshot>();
         builder.Export<IStorageBoundaryProvider>(_ => _storageBoundaries);
 
         builder.Export<IReconcilable>(_ => new MinecraftPlan(
@@ -151,6 +153,25 @@ public sealed class MinecraftPlugin : IPlugin
     /// <summary>Creates a read-only catalog over this plugin's exact configured metadata source.</summary>
     internal IMinecraftVersionCatalog CreateVersionCatalog() =>
         new MinecraftVersionCatalog(new MinecraftCatalog(_metadata), _metadataCache);
+
+    /// <summary>The active instance registry, so a snapshot resolves an instance's storage root and
+    /// game version from the same durable descriptors every other command reads.</summary>
+    internal MinecraftInstanceRegistry InstanceRegistry() =>
+        _registry ?? throw new InvalidOperationException(
+            "The Minecraft instance registry is not active.");
+
+    /// <summary>The durable snapshot metadata registry over the active store.</summary>
+    internal MinecraftSnapshotRegistry SnapshotRegistry() =>
+        new(_store ?? throw new InvalidOperationException(
+            "The Minecraft plugin store is not active."));
+
+    /// <summary>The user-owned storage boundary of one instance: the sealed subtrees a snapshot
+    /// captures and a restore writes back into, resolved from the one provider a launch and a plan
+    /// already agree on so the three never disagree about what is a person's own data.</summary>
+    internal Task<StorageBoundaryDeclaration> DescribeStorageAsync(
+        EntityRef subject,
+        CancellationToken ct) =>
+        _storageBoundaries.DescribeAsync(subject, ct);
 
     /// <summary>Creates a Java policy facade over this plugin's configured engine and active store,
     /// including the managed Java desired-state registry backed by the production resolver (engine

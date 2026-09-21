@@ -126,7 +126,14 @@ not a shipping feature until production composition registers a backed operation
   references. There is no manifest verification, signature check, isolated assembly load context,
   unload, or repository installation path.
 - **Several vocabulary verbs lack generic commands.** Reconciliation and launch have generic legacy
-  surfaces; snapshot, presentation, enumeration, and containment declarations do not.
+  surfaces; presentation, enumeration, and containment declarations do not. Snapshot has a working
+  product surface but not a generic one: `rl snapshot create/list/restore` capture and restore a
+  Minecraft instance's user-owned storage into content-addressed blobs, but the ecosystem does not
+  yet claim the `re.vocab/snapshotable@1` aspect, so a third-party plugin cannot drive a snapshot of
+  a foreign kind through the platform. Restore is additive — it overwrites the snapshot's files and
+  recreates deleted ones, always taking an automatic pre-restore snapshot first, but does not delete
+  files added since the snapshot; it is confined to the instance's own sealed subtrees and gated by
+  `--yes`. Snapshot blobs are pinned until a content-store collector exists (see below).
 - **The store must share a volume with the world for efficient materialization.** The default
   workspace construction does so, but cross-volume worlds would silently fall back to copies. The
   storage-capacity doctor probe now reports the boundary where the mount table can be read, so the

@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using Re.Eco.Minecraft.Packs.CurseForge;
 
 namespace Re.Eco.Minecraft.Packs;
 
@@ -9,11 +11,18 @@ internal static class PackDesiredStatePlanner
     private static readonly string[] UserOwnedPrefixes =
         ["saves/", "config/", "screenshots/", "resourcepacks/"];
 
-    // The pack formats an import understands. Each resolves to the same InspectedPack shape a plan
-    // consumes; export still writes mrpack only, which is why an export validates the format it
-    // writes rather than reading this set.
+    // The pack formats this planner understands, on both the import and the export path: each
+    // resolves to the same InspectedPack shape a plan consumes, and each has a deterministic writer.
     private static readonly IReadOnlySet<string> KnownFormats =
         new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "mrpack", "prism", "curseforge" };
+
+    /// <summary>Whether <paramref name="format"/> is a pack format this planner can import and
+    /// export. The surface validates against this before choosing an export writer.</summary>
+    public static bool IsKnownFormat(string format) =>
+        !string.IsNullOrWhiteSpace(format) && KnownFormats.Contains(format);
+
+    /// <summary>The export formats, for a surface listing them in help or a refusal.</summary>
+    public static IReadOnlyList<string> ExportFormats => [.. KnownFormats.OrderBy(f => f, StringComparer.Ordinal)];
     private static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -51,7 +60,11 @@ internal static class PackDesiredStatePlanner
                 target,
                 mirrors,
                 Promise(download.Hashes),
-                Positive(download.ExactSize));
+                Positive(download.ExactSize),
+                // Carried through untouched so a CurseForge export can name the file again; never
+                // hashed into the generation (see CanonicalPack), so a mixed set keeps one identity.
+                download.ProviderProjectId,
+                download.ProviderVersionId);
         }).OrderBy(download => download.Target, StringComparer.Ordinal).ToArray();
 
         var overrides = pack.Overrides.Select(item =>
@@ -75,8 +88,15 @@ internal static class PackDesiredStatePlanner
                 item.ExistingTarget);
         }).OrderBy(item => item.Target, StringComparer.Ordinal).ToArray();
 
+        // The canonical form projects each download to exactly the fields that decide its identity
+        // — target, mirrors, promise, size — and NOT the provider ids. A generation is what to
+        // fetch and place; the CurseForge ids are only how one format names the same file, so they
+        // must not change the generation hash. This keeps existing generations valid and the
+        // determinism/round-trip tests unaffected while the recipe still carries the ids.
         var canonical = new CanonicalPack(pack.Format, pack.Name, pack.Version, pack.ProjectId,
-            roots, downloads, overrides);
+            roots,
+            [.. downloads.Select(d => new CanonicalDownload(d.Target, d.Mirrors, d.Promise, d.ExactSize))],
+            overrides);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(canonical, Json);
         var generation = Convert.ToHexStringLower(SHA256.HashData(bytes));
         var provenance = new PackProvenance(
@@ -98,40 +118,70 @@ internal static class PackDesiredStatePlanner
             recipe);
     }
 
-    /// <summary>Writes the active generation as a real <c>.mrpack</c>: one deterministic archive
-    /// whose index declares the same paths, mirrors, digests and exact sizes the generation was
-    /// fetched under, so the file is both what the format means and something this launcher can
-    /// inspect and import again.
-    ///
-    /// <para>Determinism is a property of the exported bytes, not of the moment of export: a pack is
-    /// a file somebody shares, so the same desired state has to produce the same archive on any
-    /// machine at any time. Every entry therefore carries a fixed timestamp and the entries are
-    /// written in the recipe's own order, which the planner already fixed by sorting.</para>
-    ///
-    /// <para>Nothing about this machine, this account or this instance's history reaches the
-    /// archive: only the pack's published identity and its declared files. An absolute path, a
-    /// journal reference or an account identifier is not something a shared file may carry.</para>
-    ///
-    /// <para>A generation carrying overrides exports them as real <c>overrides/</c> entries, their
-    /// bytes read back through <paramref name="openOverride"/> — the resolver the caller backs with
-    /// the content store, where every override's bytes were admitted under its own digest at import.
-    /// Determinism holds: an override's bytes are a pure function of the digest the recipe already
-    /// fixed, and the entries are written in the recipe's sorted order under the earliest timestamp a
-    /// ZIP expresses. With no resolver, a generation carrying overrides is refused rather than
-    /// exported without the files it is named after — a silent drop dressed up as a success.</para></summary>
+    /// <summary>Writes the active generation as a real modpack in one of the supported formats,
+    /// deterministically. The format decides both what the archive declares and which bytes it must
+    /// embed: mrpack and curseforge are URL/id manifests that embed only user overrides, while a
+    /// Prism export is a byte bundle that embeds every file. Every embedded file's bytes are a pure
+    /// function of the digest the recipe fixed, resolved through <paramref name="openBlob"/> (the
+    /// caller backs it with the content store), and entries are written in the recipe's sorted order
+    /// under a fixed timestamp, so the same desired state produces the same archive on any machine.</summary>
     /// <param name="recipe">The active generation to export.</param>
-    /// <param name="provenance">The pack's published identity, written into the index.</param>
-    /// <param name="openOverride">Opens a readable stream of one override's bytes, addressed by the
-    /// digest the recipe fixed. Required only when the generation carries overrides; the returned
-    /// stream is disposed by this method.</param>
+    /// <param name="provenance">The pack's published identity, written into the archive.</param>
+    /// <param name="format">One of <c>mrpack</c>, <c>curseforge</c>, <c>prism</c>.</param>
+    /// <param name="openBlob">Opens a readable stream of one blob's bytes by its promise; required
+    /// only when the format embeds files (see <see cref="EmbeddedBlobPromises"/>). Streams returned
+    /// are disposed by this method.</param>
     public static byte[] Export(
         PackGenerationRecipe recipe,
         PackProvenance provenance,
-        Func<PlannedPackOverride, Stream>? openOverride = null)
+        string format,
+        Func<string, Stream>? openBlob = null)
     {
         ArgumentNullException.ThrowIfNull(recipe);
         ArgumentNullException.ThrowIfNull(provenance);
-        if (recipe.Overrides.Count != 0 && openOverride is null)
+        ArgumentException.ThrowIfNullOrWhiteSpace(format);
+        return format.ToLowerInvariant() switch
+        {
+            "mrpack" => ExportMrpack(recipe, provenance, openBlob),
+            "prism" => ExportPrism(recipe, provenance, openBlob),
+            "curseforge" => ExportCurseForge(recipe, provenance, openBlob),
+            _ => throw new PackResolutionException(
+                $"Export format '{format}' is not supported. Supported: "
+                + string.Join(", ", KnownFormats) + "."),
+        };
+    }
+
+    /// <summary>The promises of every blob the chosen format embeds as bytes, so the caller can
+    /// prove the content store still holds them and refuse with a clean diagnostic before writing.
+    /// mrpack and curseforge embed only overrides (their downloads are named by URL/id); Prism is a
+    /// byte bundle and embeds every download and override.</summary>
+    public static IReadOnlyList<string> EmbeddedBlobPromises(
+        PackGenerationRecipe recipe, string format)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        ArgumentException.ThrowIfNullOrWhiteSpace(format);
+        var overrides = recipe.Overrides.Select(item => item.Promise);
+        return format.ToLowerInvariant() switch
+        {
+            "prism" => [.. recipe.Downloads.Select(d => d.Promise).Concat(overrides)],
+            "mrpack" or "curseforge" => [.. overrides],
+            _ => throw new PackResolutionException(
+                $"Export format '{format}' is not supported. Supported: "
+                + string.Join(", ", KnownFormats) + "."),
+        };
+    }
+
+    /// <summary>Writes the active generation as a real <c>.mrpack</c>: one deterministic archive
+    /// whose index declares the same paths, mirrors, digests and exact sizes the generation was
+    /// fetched under, so the file is both what the format means and something this launcher can
+    /// inspect and import again. A generation carrying overrides embeds them from the content store;
+    /// with no resolver it is refused rather than written without the files it is named after.</summary>
+    private static byte[] ExportMrpack(
+        PackGenerationRecipe recipe,
+        PackProvenance provenance,
+        Func<string, Stream>? openBlob)
+    {
+        if (recipe.Overrides.Count != 0 && openBlob is null)
             throw new PackResolutionException(
                 $"The generation carries {recipe.Overrides.Count} override file(s); their bytes live "
                 + "in the archive the pack was imported from rather than in this instance, so an "
@@ -164,13 +214,170 @@ internal static class PackDesiredStatePlanner
             {
                 var overrideEntry = archive.CreateEntry(OverrideRoot + item.Target, CompressionLevel.Optimal);
                 overrideEntry.LastWriteTime = Epoch;
-                using var source = openOverride!(item);
+                using var source = openBlob!(item.Promise);
                 using var target = overrideEntry.Open();
                 source.CopyTo(target);
             }
         }
         return buffer.ToArray();
     }
+
+    /// <summary>Writes the active generation as a Prism/MultiMC instance export: a byte bundle. Its
+    /// <c>mmc-pack.json</c> names the game and loader roots, <c>instance.cfg</c> its name, and every
+    /// download and override ships as a real file under <c>.minecraft/</c> — Prism carries no
+    /// download manifest, so its own inspector reads them all back as overrides of an equivalent
+    /// generation. Deterministic: files are written in one sorted order under a fixed timestamp,
+    /// their bytes a pure function of the digests the recipe fixed.</summary>
+    private static byte[] ExportPrism(
+        PackGenerationRecipe recipe,
+        PackProvenance provenance,
+        Func<string, Stream>? openBlob)
+    {
+        if (recipe.Downloads.Count + recipe.Overrides.Count != 0 && openBlob is null)
+            throw new PackResolutionException(
+                "A Prism export bundles every file's bytes, but no content resolver was supplied; "
+                + "refusing rather than writing an instance missing its files.");
+
+        var index = JsonSerializer.SerializeToUtf8Bytes(
+            new PrismIndex(1, [.. PrismComponents(recipe.ComponentRoots)]), Json);
+        // Prism's instance.cfg is an INI file; its inspector reads only the name= line.
+        var config = Encoding.UTF8.GetBytes(
+            "[General]\nname=" + (provenance.Name ?? provenance.ProjectId) + "\n");
+
+        using var buffer = new MemoryStream();
+        using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteBytes(archive, PrismInstanceArchive.ComponentIndex, index);
+            WriteBytes(archive, PrismInstanceArchive.InstanceConfig, config);
+            // Downloads and overrides share one confined target space (the planner proves it), so
+            // one merge sorted by target is a deterministic function of the generation.
+            var files = recipe.Downloads.Select(d => (d.Target, d.Promise))
+                .Concat(recipe.Overrides.Select(o => (o.Target, o.Promise)))
+                .OrderBy(file => file.Target, StringComparer.Ordinal);
+            foreach (var (target, promise) in files)
+                using (var source = openBlob!(promise))
+                    WriteStream(archive, PrismGameRoot + target, source);
+        }
+        return buffer.ToArray();
+    }
+
+    /// <summary>Writes the active generation as a CurseForge modpack: a <c>manifest.json</c> naming
+    /// each downloaded file by its numeric CurseForge <c>projectID</c>/<c>fileID</c>, plus an
+    /// <c>overrides/</c> tree of the user files. A download without CurseForge ids (Modrinth-sourced
+    /// or a mixed set) cannot be named in a manifest, so the export refuses and lists those files
+    /// rather than fabricate ids or drop them. Deterministic: files sorted by id, overrides by
+    /// target, fixed timestamps.</summary>
+    private static byte[] ExportCurseForge(
+        PackGenerationRecipe recipe,
+        PackProvenance provenance,
+        Func<string, Stream>? openBlob)
+    {
+        var unnameable = recipe.Downloads
+            .Where(d => !int.TryParse(d.ProviderProjectId, out _)
+                || !int.TryParse(d.ProviderVersionId, out _))
+            .Select(d => d.Target)
+            .OrderBy(target => target, StringComparer.Ordinal)
+            .ToArray();
+        if (unnameable.Length != 0)
+            throw new PackResolutionException(
+                $"A CurseForge manifest names each file by its CurseForge project/file id, but "
+                + $"{unnameable.Length} file(s) were not sourced from CurseForge and carry none: "
+                + string.Join(", ", unnameable)
+                + ". Export to mrpack or Prism (which address files by URL or bytes) instead.");
+        if (recipe.Overrides.Count != 0 && openBlob is null)
+            throw new PackResolutionException(
+                $"The generation carries {recipe.Overrides.Count} override file(s) whose bytes a "
+                + "CurseForge export embeds, but no content resolver was supplied; refusing rather "
+                + "than writing a pack missing them.");
+
+        var minecraft = recipe.ComponentRoots
+            .FirstOrDefault(root => root.Uid == MrpackArchive.MinecraftUid)
+            ?? throw new PackResolutionException(
+                "The generation declares no Minecraft root, so a CurseForge manifest cannot name a "
+                + "game version.");
+        var loaders = recipe.ComponentRoots
+            .Where(root => root.Uid != MrpackArchive.MinecraftUid)
+            .Select((root, position) => new CfExportModLoader(
+                CurseForgeLoaderId(root.Uid, root.Version), position == 0))
+            .ToArray();
+        var files = recipe.Downloads
+            .Select(d => new CfExportFile(
+                int.Parse(d.ProviderProjectId!), int.Parse(d.ProviderVersionId!), true))
+            .OrderBy(file => file.ProjectID).ThenBy(file => file.FileID)
+            .ToArray();
+        var manifest = JsonSerializer.SerializeToUtf8Bytes(
+            new CfExportManifest(
+                new CfExportMinecraft(minecraft.Version, loaders),
+                "minecraftModpack", 1,
+                provenance.Name ?? provenance.ProjectId, provenance.Version, string.Empty,
+                files, CfOverrideRoot.TrimEnd('/')),
+            Json);
+
+        using var buffer = new MemoryStream();
+        using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteBytes(archive, CurseForgePackArchive.Manifest, manifest);
+            foreach (var item in recipe.Overrides)
+                using (var source = openBlob!(item.Promise))
+                    WriteStream(archive, CfOverrideRoot + item.Target, source);
+        }
+        return buffer.ToArray();
+    }
+
+    /// <summary>The component roots as Prism components with the Minecraft root first, the order
+    /// every root list expects. Prism resolves the auto-managed dependency components (LWJGL, the
+    /// intermediary mapping) from the loader root itself, so only the roots are written.</summary>
+    private static IEnumerable<PrismComponent> PrismComponents(
+        IReadOnlyList<PackComponentRoot> roots)
+    {
+        var minecraft = roots.FirstOrDefault(root => root.Uid == MrpackArchive.MinecraftUid);
+        if (minecraft is not null)
+            yield return new PrismComponent(minecraft.Uid, minecraft.Version);
+        foreach (var root in roots.Where(root => root.Uid != MrpackArchive.MinecraftUid))
+            yield return new PrismComponent(root.Uid, root.Version);
+    }
+
+    /// <summary>The CurseForge <c>name-version</c> loader id for a component uid, the inverse of the
+    /// import mapping. A loader with no CurseForge spelling (LiteLoader) cannot appear in a manifest,
+    /// so the export refuses rather than write a manifest CurseForge cannot read.</summary>
+    private static string CurseForgeLoaderId(string uid, string version)
+    {
+        var name = uid switch
+        {
+            "net.minecraftforge" => "forge",
+            "net.fabricmc.fabric-loader" => "fabric",
+            "org.quiltmc.quilt-loader" => "quilt",
+            "net.neoforged" => "neoforge",
+            _ => throw new PackResolutionException(
+                $"Loader '{uid}' has no CurseForge manifest spelling, so this generation cannot be "
+                + "exported to CurseForge. Export to mrpack or Prism instead."),
+        };
+        return name + "-" + version;
+    }
+
+    private static void WriteBytes(ZipArchive archive, string name, byte[] content)
+    {
+        var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
+        entry.LastWriteTime = Epoch;
+        using var stream = entry.Open();
+        stream.Write(content);
+    }
+
+    private static void WriteStream(ZipArchive archive, string name, Stream content)
+    {
+        var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
+        entry.LastWriteTime = Epoch;
+        using var stream = entry.Open();
+        content.CopyTo(stream);
+    }
+
+    /// <summary>The game-directory root a Prism export writes every file under; its own inspector
+    /// accepts this and <c>minecraft/</c>, stripping the prefix back to the same target.</summary>
+    private const string PrismGameRoot = ".minecraft/";
+
+    /// <summary>The override root a CurseForge export writes under; its inspector strips exactly this
+    /// prefix back to the confined target.</summary>
+    private const string CfOverrideRoot = "overrides/";
 
     /// <summary>The fixed timestamp every exported entry carries: the earliest a ZIP can express, so
     /// the archive is a function of its content alone.</summary>
@@ -293,8 +500,17 @@ internal static class PackDesiredStatePlanner
         string Version,
         string ProjectId,
         IReadOnlyList<PackComponentRoot> ComponentRoots,
-        IReadOnlyList<PlannedPackDownload> Downloads,
+        IReadOnlyList<CanonicalDownload> Downloads,
         IReadOnlyList<PlannedPackOverride> Overrides);
+
+    /// <summary>A download reduced to the fields that define the generation's identity. Its JSON is
+    /// byte-identical to the shape <see cref="PlannedPackDownload"/> serialized before provider ids
+    /// were added, so the generation hash is unchanged and pre-existing durable state stays valid.</summary>
+    private sealed record CanonicalDownload(
+        string Target,
+        IReadOnlyList<Uri> Mirrors,
+        string Promise,
+        long ExactSize);
 
     /// <summary>The mrpack index an export writes, in the shape the format defines and this
     /// launcher's own inspector reads.</summary>
@@ -311,4 +527,31 @@ internal static class PackDesiredStatePlanner
         IReadOnlyDictionary<string, string> Hashes,
         IReadOnlyList<string> Downloads,
         long FileSize);
+
+    /// <summary>The Prism <c>mmc-pack.json</c> an export writes, in the shape its own inspector
+    /// reads (camelCase: <c>formatVersion</c>, <c>components[].uid/version</c>).</summary>
+    private sealed record PrismIndex(int FormatVersion, IReadOnlyList<PrismComponent> Components);
+
+    private sealed record PrismComponent(string Uid, string Version);
+
+    /// <summary>The CurseForge <c>manifest.json</c> an export writes, in the shape its own inspector
+    /// reads. camelCase turns <c>ProjectID</c>/<c>FileID</c> into <c>projectID</c>/<c>fileID</c>,
+    /// which is exactly what the import reader binds.</summary>
+    private sealed record CfExportManifest(
+        CfExportMinecraft Minecraft,
+        string ManifestType,
+        int ManifestVersion,
+        string Name,
+        string Version,
+        string Author,
+        IReadOnlyList<CfExportFile> Files,
+        string Overrides);
+
+    private sealed record CfExportMinecraft(
+        string Version,
+        IReadOnlyList<CfExportModLoader> ModLoaders);
+
+    private sealed record CfExportModLoader(string Id, bool Primary);
+
+    private sealed record CfExportFile(int ProjectID, int FileID, bool Required);
 }

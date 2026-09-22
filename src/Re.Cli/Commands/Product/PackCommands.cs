@@ -33,10 +33,12 @@ public sealed record PackImportInput(
 public sealed class PackExportCommand(IPackOperations service)
     : ProductCommand<IPackOperations, PackExportInput>(service, "pack.export");
 
-/// <summary>Input for modpack export.</summary>
+/// <summary>Input for modpack export. <c>--format</c> selects the output format (mrpack, prism or
+/// curseforge); it defaults to mrpack, the most portable.</summary>
 public sealed record PackExportInput(
     [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Argument("file")] string File);
+    [property: Argument("file")] string File,
+    [property: Option("--format")] string? Format = null);
 
 /// <summary>Adds all pack commands to a plugin.</summary>
 public static class PackCommandRegistration

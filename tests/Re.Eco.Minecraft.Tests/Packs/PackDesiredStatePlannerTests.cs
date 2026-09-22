@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Re.Eco.Minecraft.Packs;
 
@@ -98,8 +99,8 @@ public sealed class PackDesiredStatePlannerTests
         var pending = PackDesiredStatePlanner.PlanImport(Pack(
             downloads: [Download("mods/a.jar", "a")]));
 
-        var first = PackDesiredStatePlanner.Export(pending.Recipe, pending.State.Provenance);
-        var second = PackDesiredStatePlanner.Export(pending.Recipe, pending.State.Provenance);
+        var first = PackDesiredStatePlanner.Export(pending.Recipe, pending.State.Provenance, "mrpack");
+        var second = PackDesiredStatePlanner.Export(pending.Recipe, pending.State.Provenance, "mrpack");
         var index = await EntryAsync(first, "modrinth.index.json");
 
         first.Should().Equal(second, "the same desired state exports the same bytes, always");
@@ -116,7 +117,7 @@ public sealed class PackDesiredStatePlannerTests
         var pending = PackDesiredStatePlanner.PlanImport(Pack(
             downloads: [Download("mods/b.jar", "b"), Download("mods/a.jar", "a")]));
 
-        var exported = PackDesiredStatePlanner.Export(pending.Recipe, pending.State.Provenance);
+        var exported = PackDesiredStatePlanner.Export(pending.Recipe, pending.State.Provenance, "mrpack");
         var pack = await MrpackArchive.InspectAsync(new MemoryStream(exported));
 
         // An export that its own inspector cannot read is not the format it claims to be; this is
@@ -145,7 +146,7 @@ public sealed class PackDesiredStatePlannerTests
             Pack(overrides: [Override("overrides/icon.png", "icon.png")]),
             options: new PackImportOptions(AllowUserOwnedOverrides: true));
 
-        var act = () => PackDesiredStatePlanner.Export(pending.Recipe, pending.State.Provenance);
+        var act = () => PackDesiredStatePlanner.Export(pending.Recipe, pending.State.Provenance, "mrpack");
 
         act.Should().Throw<PackResolutionException>()
             .WithMessage("*override*silently drop*");
@@ -170,7 +171,7 @@ public sealed class PackDesiredStatePlannerTests
         // The resolver stands in for the content store: the same digest the recipe fixed opens the
         // same bytes, so the export is a pure function of the generation.
         var exported = PackDesiredStatePlanner.Export(
-            pending.Recipe, pending.State.Provenance,
+            pending.Recipe, pending.State.Provenance, "mrpack",
             _ => new MemoryStream(bytes, writable: false));
         var pack = await MrpackArchive.InspectAsync(new MemoryStream(exported));
 
@@ -200,11 +201,115 @@ public sealed class PackDesiredStatePlannerTests
             options: new PackImportOptions(AllowUserOwnedOverrides: true));
 
         var first = PackDesiredStatePlanner.Export(
-            pending.Recipe, pending.State.Provenance, _ => new MemoryStream(bytes, writable: false));
+            pending.Recipe, pending.State.Provenance, "mrpack", _ => new MemoryStream(bytes, writable: false));
         var second = PackDesiredStatePlanner.Export(
-            pending.Recipe, pending.State.Provenance, _ => new MemoryStream(bytes, writable: false));
+            pending.Recipe, pending.State.Provenance, "mrpack", _ => new MemoryStream(bytes, writable: false));
 
         first.Should().Equal(second, "override bytes are a pure function of the fixed digest");
+    }
+
+    [Fact]
+    public async Task PrismExportBundlesEveryFileAndItsInspectorReadsItBack()
+    {
+        var jarBytes = Encoding.UTF8.GetBytes("the sodium jar bytes");
+        var configBytes = Encoding.UTF8.GetBytes("the sodium config bytes");
+        var jarSha = Convert.ToHexStringLower(SHA512.HashData(jarBytes));
+        var configSha = Convert.ToHexStringLower(SHA512.HashData(configBytes));
+        var pack = new InspectedPack(
+            "mrpack", "Bundled Pack", "2.0.0", "bundled-pack",
+            [new("net.minecraft", "1.20.1"), new("net.fabricmc.fabric-loader", "0.15.0")],
+            [new PackDownload("mods/sodium.jar",
+                [new Uri("https://cdn.modrinth.com/data/sodium.jar")],
+                new Dictionary<string, string> { ["sha512"] = jarSha }, jarBytes.Length)],
+            [new PackOverride("overrides/config/sodium.toml", "config/sodium.toml",
+                new Dictionary<string, string> { ["sha512"] = configSha }, configBytes.Length)],
+            []);
+        var pending = PackDesiredStatePlanner.PlanImport(
+            pack, options: new PackImportOptions(AllowUserOwnedOverrides: true));
+
+        Stream Open(string promise) => new MemoryStream(
+            promise == "sha512:" + jarSha ? jarBytes : configBytes, writable: false);
+
+        var first = PackDesiredStatePlanner.Export(
+            pending.Recipe, pending.State.Provenance, "prism", Open);
+        var second = PackDesiredStatePlanner.Export(
+            pending.Recipe, pending.State.Provenance, "prism", Open);
+        first.Should().Equal(second, "a Prism export is a pure function of the generation");
+
+        var inspected = await PrismInstanceArchive.InspectAsync(new MemoryStream(first));
+        inspected.Format.Should().Be("prism");
+        inspected.Conflicts.Should().BeEmpty();
+        inspected.Name.Should().Be("Bundled Pack");
+        inspected.ComponentRoots.Should().BeEquivalentTo(pending.Recipe.ComponentRoots);
+        // Prism carries no download manifest, so its inspector reads both the download and the
+        // override back as staged files under their instance-relative targets — an equivalent
+        // generation, not the identical one.
+        inspected.Downloads.Should().BeEmpty();
+        inspected.Overrides.Select(item => item.Target)
+            .Should().BeEquivalentTo("mods/sodium.jar", "config/sodium.toml");
+        inspected.Overrides.Single(item => item.Target == "mods/sodium.jar")
+            .Hashes["sha512"].Should().Be(jarSha, "the bytes written are the ones the generation fixed");
+    }
+
+    [Fact]
+    public async Task CurseForgeExportNamesFilesByProviderIdsFromAManifest()
+    {
+        var pack = new InspectedPack(
+            "curseforge", "CF Pack", "3.0.0", "cf-pack",
+            [new("net.minecraft", "1.20.1"), new("net.minecraftforge", "47.2.0")],
+            [new PackDownload("mods/jei.jar",
+                [new Uri("https://edge.forgecdn.net/files/jei.jar")],
+                new Dictionary<string, string> { ["sha1"] = new('a', 40) }, 100,
+                ProviderProjectId: "238222", ProviderVersionId: "4593548")],
+            [], []);
+        var pending = PackDesiredStatePlanner.PlanImport(pack);
+
+        var exported = PackDesiredStatePlanner.Export(
+            pending.Recipe, pending.State.Provenance, "curseforge");
+
+        using var document = JsonDocument.Parse(await EntryAsync(exported, "manifest.json"));
+        var root = document.RootElement;
+        root.GetProperty("manifestType").GetString().Should().Be("minecraftModpack");
+        root.GetProperty("minecraft").GetProperty("version").GetString().Should().Be("1.20.1");
+        var loader = root.GetProperty("minecraft").GetProperty("modLoaders")[0];
+        loader.GetProperty("id").GetString().Should().Be("forge-47.2.0");
+        loader.GetProperty("primary").GetBoolean().Should().BeTrue();
+        var file = root.GetProperty("files")[0];
+        file.GetProperty("projectID").GetInt32().Should().Be(238222);
+        file.GetProperty("fileID").GetInt32().Should().Be(4593548);
+        file.GetProperty("required").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public void CurseForgeExportRefusesAFileWithoutCurseForgeIds()
+    {
+        // A Modrinth-sourced download carries no CurseForge project/file id, so a CF manifest cannot
+        // name it; the export refuses and lists the offending file rather than fabricate ids.
+        var pack = new InspectedPack(
+            "mrpack", "Mixed Pack", "1.0.0", "mixed-pack",
+            [new("net.minecraft", "1.20.1"), new("net.minecraftforge", "47.2.0")],
+            [new PackDownload("mods/modrinth-only.jar",
+                [new Uri("https://cdn.modrinth.com/data/x.jar")],
+                new Dictionary<string, string> { ["sha512"] = new('a', 128) }, 50)],
+            [], []);
+        var pending = PackDesiredStatePlanner.PlanImport(pack);
+
+        var act = () => PackDesiredStatePlanner.Export(
+            pending.Recipe, pending.State.Provenance, "curseforge");
+
+        act.Should().Throw<PackResolutionException>()
+            .WithMessage("*not sourced from CurseForge*mods/modrinth-only.jar*");
+    }
+
+    [Fact]
+    public void ExportRefusesAnUnknownFormat()
+    {
+        var pending = PackDesiredStatePlanner.PlanImport(Pack(downloads: [Download("mods/a.jar", "a")]));
+
+        var act = () => PackDesiredStatePlanner.Export(
+            pending.Recipe, pending.State.Provenance, "technic");
+
+        act.Should().Throw<PackResolutionException>().WithMessage("*not supported*");
     }
 
     private static async Task<byte[]> EntryBytesAsync(byte[] mrpack, string name)

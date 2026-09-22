@@ -153,6 +153,41 @@ public sealed class CurseForgePackArchiveTests
         pack.Conflicts.Should().Contain(conflict => conflict.Contains("Minecraft version"));
     }
 
+    [Fact]
+    public async Task ExportedCurseForgePackReimportsToTheSameGeneration()
+    {
+        // The export names each file by projectID/fileID; the resolver turns the same pair back into
+        // the same governed download, so a CurseForge-sourced generation round-trips exactly.
+        var resolver = new FakeResolver();
+        resolver.Add(238222, 4593548, File("jei.jar", classId: 6));
+        var original = new InspectedPack(
+            "curseforge", "CF Pack", "3.0.0", "cf-pack",
+            [
+                new PackComponentRoot("net.minecraft", "1.20.1"),
+                new PackComponentRoot("net.minecraftforge", "47.2.0"),
+            ],
+            [
+                new PackDownload("mods/jei.jar",
+                    [new Uri("https://edge.forgecdn.net/files/jei.jar")],
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["sha1"] = new('a', 40) },
+                    2048, ProviderProjectId: "238222", ProviderVersionId: "4593548"),
+            ],
+            [], []);
+        var pending = PackDesiredStatePlanner.PlanImport(original);
+
+        var exported = PackDesiredStatePlanner.Export(
+            pending.Recipe, pending.State.Provenance, "curseforge");
+        var reimported = await new CurseForgePackArchive(resolver)
+            .InspectAsync(new MemoryStream(exported));
+
+        reimported.Conflicts.Should().BeEmpty();
+        reimported.Format.Should().Be("curseforge");
+        reimported.ComponentRoots.Should().BeEquivalentTo(pending.Recipe.ComponentRoots);
+        reimported.Downloads.Select(download => download.Target).Should().Equal("mods/jei.jar");
+        PackDesiredStatePlanner.PlanImport(reimported).Recipe.Generation
+            .Should().Be(pending.Recipe.Generation);
+    }
+
     // ── Fake resolver ───────────────────────────────────────────────────────────
 
     private static CurseForgePackFile File(string name, int classId) => new(

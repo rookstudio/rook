@@ -43,7 +43,13 @@ internal sealed record PlannedPackDownload(
     string Target,
     IReadOnlyList<Uri> Mirrors,
     string Promise,
-    long ExactSize);
+    long ExactSize,
+    // The CurseForge numeric ids the file was resolved from, retained so a CurseForge export can
+    // name it by projectID/fileID again. Present only for a CurseForge-sourced download; a Modrinth
+    // download has none. Deliberately excluded from the generation hash (see CanonicalPack), so
+    // carrying them changes neither an existing generation's identity nor the round-trip tests.
+    string? ProviderProjectId = null,
+    string? ProviderVersionId = null);
 
 internal sealed record PlannedPackOverride(
     string ArchiveEntry,

@@ -81,7 +81,7 @@ not a shipping feature until production composition registers a backed operation
   user-owned override is restored by re-importing rather than by repair. Whether an override already
   exists on disk is not yet detected against the live instance, so the `--replace` consent guards only
   what an inspection can already see.
-- **mrpack, Prism and CurseForge import; export is mrpack only.** `pack inspect` and `pack import`
+- **mrpack, Prism and CurseForge import and export.** `pack inspect` and `pack import`
   detect the format from the archive's marker file: a Modrinth `.mrpack` (`modrinth.index.json`), a
   Prism/MultiMC instance export (`mmc-pack.json` + `.minecraft/`) and a CurseForge pack
   (`manifest.json`) all resolve to the same `InspectedPack` shape and the same repeatable plan. mrpack
@@ -96,7 +96,13 @@ not a shipping feature until production composition registers a backed operation
   (the API refuses an unkeyed caller), whereas mrpack and Prism need neither. CF's catalogue is mostly
   Forge and NeoForge, and mod install still covers only the knot loaders, so a CF pack whose files are
   Forge mods installs the files but the loader mod-loading is not yet wired — the same gap the CF mod
-  provider has. Export still writes mrpack only; CurseForge and Prism exports are not implemented.
+  provider has. Export writes all three formats — `pack export --format mrpack|prism|curseforge`,
+  default mrpack — each deterministic and re-importable by its own inspector, with the embedded
+  bytes read from the content store by the digest the generation fixed. Honest limits: a CurseForge
+  export names files by `projectID`/`fileID`, so a generation carrying a Modrinth-sourced (or any
+  non-CurseForge) download is refused with the offending files named rather than given a fabricated
+  manifest; and a Prism export is a byte bundle, so its own inspector reads every download back as a
+  staged override (an equivalent generation, not the identical one).
 - **The product doctor probes eight areas.** Production registers `doctor` over eight read-only
   probes — an effect-journal probe for unclosed intents, a storage-capacity probe, a product-state
   probe for database presence and schema support, a metadata-cache probe for cache-root presence, a

@@ -220,34 +220,64 @@ internal sealed class PackOperationsAdapter(
                     + "pack and let it apply before exporting."),
             ]);
 
-        // An override's bytes were admitted to the content store under its own digest at import, so
-        // the store addresses them by the same promise the recipe carries. Resolve every one before
-        // writing a byte: a generation whose override bytes the store no longer holds is refused with
-        // a typed diagnostic rather than exported as a pack missing the files it is named after.
-        Func<PlannedPackOverride, Stream>? openOverride = null;
-        if (recipe.Overrides.Count != 0)
+        var format = string.IsNullOrWhiteSpace(input.Format)
+            ? "mrpack"
+            : input.Format.ToLowerInvariant();
+        if (!PackDesiredStatePlanner.IsKnownFormat(format))
+            return new ProductCommandResult(false,
+            [
+                new ResultField("Error code", "pack.export.format"),
+                new ResultField("Error",
+                    $"Export format '{input.Format}' is not supported. Supported: "
+                    + string.Join(", ", PackDesiredStatePlanner.ExportFormats) + "."),
+            ]);
+
+        // Each format embeds a different set of files as bytes: Prism is a byte bundle and embeds
+        // every download and override, while mrpack and curseforge name downloads by URL/id and
+        // embed only user overrides. Every embedded file's bytes were admitted to the content store
+        // under its own digest (a download at apply, an override at import), so the store addresses
+        // them by the same promise the recipe carries. Resolve every one before writing a byte: a
+        // generation whose bytes the store no longer holds is refused with a typed diagnostic rather
+        // than exported as a pack missing the files it is named after.
+        Func<string, Stream>? openBlob = null;
+        var embedded = PackDesiredStatePlanner.EmbeddedBlobPromises(recipe, format);
+        if (embedded.Count != 0)
         {
             if (workspace is null)
-                return OverridesUnavailable(input.Instance, recipe.Overrides.Count);
+                return OverridesUnavailable(input.Instance, embedded.Count);
 
             var store = new ContentStore(workspace.Store);
-            var missing = recipe.Overrides
-                .Where(item => !TryBlob(item.Promise, out var id) || !store.Has(id))
-                .Select(item => item.Target)
-                .ToArray();
-            if (missing.Length != 0)
-                return OverridesUnavailable(input.Instance, missing.Length);
+            var missing = embedded.Count(promise => !TryBlob(promise, out var id) || !store.Has(id));
+            if (missing != 0)
+                return OverridesUnavailable(input.Instance, missing);
 
-            openOverride = item => File.OpenRead(store.PathOf(BlobId.Parse(item.Promise)));
+            openBlob = promise => File.OpenRead(store.PathOf(BlobId.Parse(promise)));
         }
 
-        var bytes = PackDesiredStatePlanner.Export(recipe, state.Provenance, openOverride);
+        byte[] bytes;
+        try
+        {
+            bytes = PackDesiredStatePlanner.Export(recipe, state.Provenance, format, openBlob);
+        }
+        catch (PackResolutionException exception)
+        {
+            // A format that cannot represent this generation — a CurseForge export of a set carrying
+            // non-CurseForge files, or a loader CurseForge has no manifest spelling for — refuses
+            // with a reason rather than writing a pack that lies about its contents.
+            return new ProductCommandResult(false,
+            [
+                new ResultField("Error code", "pack.export.unrepresentable"),
+                new ResultField("Error", exception.Message),
+            ]);
+        }
+
         var path = Path.GetFullPath(input.File);
         await File.WriteAllBytesAsync(path, bytes, ct).ConfigureAwait(false);
         return new ProductCommandResult(true,
         [
             new ResultField("Instance", input.Instance),
             new ResultField("Operation", "pack export"),
+            new ResultField("Format", format),
             new ResultField("File", path),
             new ResultField("Generation", recipe.Generation),
             new ResultField("Downloads", recipe.Downloads.Count.ToString()),

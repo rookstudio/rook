@@ -121,10 +121,21 @@ internal sealed class MinecraftPlan : IReconcilable
     {
         var state = await _mods.GetAsync(instance.Id, ct);
         var lockState = state.Pending ?? state.Active;
-        return lockState is null
-            ? []
-            : ModGenerationSteps.Build(lockState.Recipe, instance.StorageRoot);
+        if (lockState is null)
+            return [];
+        var fetches = ModGenerationSteps.Build(lockState.Recipe, instance.StorageRoot);
+        // A ModLauncher loader (Forge, NeoForge) scans <gameDir>/mods itself and has no addMods
+        // property, so the generation is projected into mods/ as one immutable tree the apply
+        // replaces atomically. A knot loader is pointed at the external generation directory at
+        // launch instead, so its mods/ is left untouched here.
+        return IsModLauncherLoader(instance.Loader?.Uid)
+            && ModTreeProjection.Build(instance.StorageRoot, lockState.Recipe) is { } projection
+            ? [.. fetches, projection]
+            : fetches;
     }
+
+    private static bool IsModLauncherLoader(string? uid) =>
+        uid is WellKnownUids.Forge or WellKnownUids.NeoForge;
 
     /// <summary>The pack generation this instance converges to, as governed fetches, read purely
     /// from durable desired state an import already resolved. The desired recipe is Pending until an

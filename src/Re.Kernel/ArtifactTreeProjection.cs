@@ -89,10 +89,16 @@ internal static class ArtifactTreeProjectionProtocol
             throw Refused("artifact-tree.invalid-promise", "the tree recipe has an invalid source count");
         if (recipe.StripLeadingComponents < 0 || recipe.StripLeadingComponents > 256)
             throw Refused("artifact-tree.invalid-promise", "the strip count is outside its bounds");
-        ArtifactTreePath.ValidateFile(recipe.RequiredExecutablePath);
-        if (recipe.RequiredExecutablePath != recipe.RequiredExecutablePath.Normalize(NormalizationForm.FormC))
-            throw Refused("artifact-tree.invalid-promise", "the executable path must use canonical NFC");
-        ValidateMode(recipe.ExecutableUnixMode, "executable mode");
+        // A tree may declare no required executable at all: not every immutable tree is a runtime.
+        // A mods directory, for one, is a set of plain jars with nothing to mark executable. Only a
+        // tree that names one validates and applies that mode.
+        if (recipe.RequiredExecutablePath is { } requiredExecutable)
+        {
+            ArtifactTreePath.ValidateFile(requiredExecutable);
+            if (requiredExecutable != requiredExecutable.Normalize(NormalizationForm.FormC))
+                throw Refused("artifact-tree.invalid-promise", "the executable path must use canonical NFC");
+            ValidateMode(recipe.ExecutableUnixMode, "executable mode");
+        }
 
         long sourceBytes = 0;
         var targets = new HashSet<string>(StringComparer.Ordinal);
@@ -152,7 +158,7 @@ internal sealed record ArtifactTreeProjectionRecipe(
     ArtifactTreeProjectionKind Kind,
     IReadOnlyList<ArtifactTreeProjectionSource> Sources,
     int StripLeadingComponents,
-    string RequiredExecutablePath,
+    string? RequiredExecutablePath,
     int ExecutableUnixMode);
 
 internal sealed record ArtifactTreeProjectionSource(
@@ -727,7 +733,8 @@ internal static class ArtifactTreeMaterializer
                 || _total > limits.MaxTotalBytes - declared)
                 throw ArtifactTreeProjectionProtocol.Refused(
                     "artifact-tree.limit", $"file '{path}' exceeds an expansion limit");
-            if (string.Equals(path, recipe.RequiredExecutablePath, StringComparison.Ordinal))
+            if (recipe.RequiredExecutablePath is { } executable
+                && string.Equals(path, executable, StringComparison.Ordinal))
                 mode = recipe.ExecutableUnixMode;
             var entry = new ArtifactTreeManifestEntry(false, mode, declared, null);
             if (path is not null)
@@ -754,11 +761,12 @@ internal static class ArtifactTreeMaterializer
 
         public void Finish()
         {
-            if (!_nodes.TryGetValue(recipe.RequiredExecutablePath, out var node)
-                || node.Entry.Directory || node.Path != recipe.RequiredExecutablePath)
+            if (recipe.RequiredExecutablePath is { } required
+                && (!_nodes.TryGetValue(required, out var node)
+                    || node.Entry.Directory || node.Path != required))
                 throw ArtifactTreeProjectionProtocol.Refused(
                     "artifact-tree.missing-executable",
-                    $"required executable '{recipe.RequiredExecutablePath}' is not a regular file");
+                    $"required executable '{required}' is not a regular file");
         }
 
         private void Register(string path, ArtifactTreeManifestEntry entry)

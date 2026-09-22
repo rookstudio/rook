@@ -56,11 +56,16 @@ not a shipping feature until production composition registers a backed operation
   install it on trust. The API read is keyed at plan time; the jar download from
   `edge.forgecdn.net` / `mediafilez.forgecdn.net` is keyless and consented like any other source.
   `mod search` now fans across both providers: Modrinth always, and CurseForge when its key is set,
-  with a failing provider skipped so one unreachable source does not blank the results. Still open:
-  loader compatibility is decided for the knot loaders (Fabric and Quilt) only, and a version with
-  no published digest is refused. CurseForge's catalogue is mostly Forge and NeoForge, so the
-  provider delivers little until those loaders install mods — it is wired now so it needs no further
-  work when they do.
+  with a failing provider skipped so one unreachable source does not blank the results. Resolution
+  is loader-agnostic (the resolver filters candidates by the instance's loader), and every loader now
+  receives its mods: a knot loader (Fabric, Quilt) is pointed at the external content-addressed
+  generation directory with an addMods property, while Forge and NeoForge — which scan
+  `<gameDir>/mods` themselves and have no such property — get the generation projected into that
+  directory as one immutable artifact-tree the apply replaces atomically, so the folder always holds
+  exactly the active set with no stale jars. CurseForge's catalogue, mostly Forge and NeoForge, is
+  therefore now deliverable. Still open: a version with no published digest is refused; the assembled
+  Forge/NeoForge launch reads the projected folder but, like every loader, is proven against the
+  gate's stub rather than a live JVM.
 - **Publisher-owned modpack overrides are part of the repeatable plan; user-owned ones stay
   import-time-only.** An mrpack's `overrides/` and `client-overrides/` entries are admitted from the
   archive into the instance under their own digest at import, with the explicit consent user-owned
@@ -131,11 +136,13 @@ not a shipping feature until production composition registers a backed operation
   ModLauncher tier driven by ForgeWrapper. The ModLauncher path plans the loader jar, ForgeWrapper
   and the installer toolchain onto disk and resolves `-Dforgewrapper.installer` to the installer jar
   inside the instance; an acceptance journey installs and launches a NeoForge instance end to end
-  against hermetic fixtures. What is still not covered: mod search and install cover the knot
-  loaders only (Quilt reads its generation through `loader.addMods`; Forge/NeoForge mod formats are
-  not wired), and the gate proves the
-  assembled command rather than a real JVM start, as for every other loader. LiteLoader and arbitrary
-  loader metadata are refused.
+  against hermetic fixtures. Mods now install for every accepted loader: a knot loader reads its
+  content-addressed generation through an addMods property, and Forge and NeoForge get the generation
+  projected into `<gameDir>/mods` as one immutable artifact-tree (they scan that folder themselves
+  and have no addMods equivalent). What is still not covered: only ModLauncher-era Forge (1.17+) and
+  NeoForge are accepted — legacy pre-ModLauncher Forge is not — and the gate proves the assembled
+  command rather than a real JVM start, as for every loader. LiteLoader and arbitrary loader metadata
+  are refused.
 - **Some published metadata remains intentionally unsupported.** An artifact without a published
   digest is refused rather than installed on trust. Legacy `AssetLayout.Virtual` and
   `MapToResources` layouts are also refused instead of being materialized under their historical

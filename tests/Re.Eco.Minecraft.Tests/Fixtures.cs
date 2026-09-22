@@ -281,6 +281,33 @@ internal sealed record Fake
         },
     };
 
+    /// <summary>A NeoForge loader fragment on the ModLauncher tier. Unlike a knot loader it scans
+    /// <c>&lt;gameDir&gt;/mods</c> itself, so an instance pinning it proves the mod generation is
+    /// projected into that directory rather than delivered by an addMods property.</summary>
+    public static MetaComponent NeoForgeComponent() => new()
+    {
+        Uid = WellKnownUids.NeoForge,
+        Version = "21.1.1",
+        Kind = ComponentKind.Loader,
+        Name = "NeoForge",
+        Order = 10,
+        Fragment = new LaunchFragment
+        {
+            MainClass = "cpw.mods.bootstraplauncher.BootstrapLauncher",
+            Tier = LaunchTier.ModLauncher,
+            Libraries =
+            [
+                new LibraryEntry
+                {
+                    Name = "net.neoforged:neoforge:21.1.1",
+                    Url = LibraryHost + "net/neoforged/neoforge/21.1.1/neoforge-21.1.1.jar",
+                    Sha1 = "neo1neo1neo1neo1neo1neo1neo1neo1neo1neo1",
+                    Size = 8,
+                },
+            ],
+        },
+    };
+
     /// <summary>One installable Modrinth artifact for this version: a real download address on a
     /// declared host, a real digest, an exact size and a Fabric-compatible game version, so a
     /// resolver can honestly accept it and a plan can honestly promise it.</summary>

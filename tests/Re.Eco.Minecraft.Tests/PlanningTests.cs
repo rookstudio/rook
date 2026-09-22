@@ -453,6 +453,32 @@ public sealed class PlanningTests
     }
 
     [Fact]
+    public async Task ANeoForgeModGenerationIsProjectedIntoTheModsDirectory()
+    {
+        // Forge and NeoForge scan <gameDir>/mods themselves, so the generation is projected there as
+        // one immutable artifact-tree the apply replaces atomically — not delivered by an addMods
+        // property the way a knot loader's is.
+        var version = new Fake();
+        await using var eco = await Ecosystem.StartAsync(
+            [version.Component(), Fake.NeoForgeComponent()], version);
+        var instance = await eco.CreateInstanceAsync(new CreateMinecraftInstance(
+            "neoforge", "NeoForge", Fake.Version, MinecraftLoader.NeoForge("21.1.1")));
+        var pending = await eco.PrepareModAsync(
+            instance.Id, Fake.ModArtifact("jei", loader: "neoforge"));
+
+        var steps = await eco.PlanInstanceAsync(instance.Id);
+
+        var mods = Area(instance.Id, "mods");
+        var projection = steps.Single(step => step.Step.Id.Value == mods);
+        projection.Step.Body.SchemaId.Should().Be("re.artifact-tree/project@1");
+        projection.Step.Effects.Should().ContainSingle(effect => effect.Write)
+            .Which.Target.Should().Be(mods);
+        projection.Step.Effects.Where(effect => !effect.Write).Select(effect => effect.Target)
+            .Should().Contain(Area(instance.Id, pending.Recipe.Items.Single().Target));
+        projection.Expected.Single().Value.Should().StartWith("artifact-tree-projection-v1:");
+    }
+
+    [Fact]
     public async Task AnActiveModStillPlansAfterItsPendingGenerationIsConfirmed()
     {
         var version = new Fake();

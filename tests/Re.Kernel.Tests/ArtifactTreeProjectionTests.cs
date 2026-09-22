@@ -29,6 +29,28 @@ public sealed class ArtifactTreeProjectionTests
     }
 
     [Fact]
+    public async Task FilesProjectWithoutARequiredExecutable()
+    {
+        // Not every immutable tree is a runtime: a mods directory is plain jars with nothing to
+        // mark executable. A recipe that names no required executable still projects its files and
+        // applies no +x to any of them.
+        await using var rig = await Rig.OpenAsync();
+        var first = await rig.FileSourceAsync("sodium.jar", "sodium", 0x1A4);
+        var second = await rig.FileSourceAsync("jei.jar", "jei", 0x1A4);
+        var planned = rig.Step(ArtifactTreeProjectionKind.Files, [first, second], 0, null, 0);
+
+        (await rig.ExecuteAsync(planned)).Kind.Should().Be(OutcomeKind.Complete);
+
+        File.ReadAllText(rig.Output(planned, "sodium.jar")).Should().Be("sodium");
+        File.ReadAllText(rig.Output(planned, "jei.jar")).Should().Be("jei");
+        if (!OperatingSystem.IsWindows())
+        {
+            Mode(rig.Output(planned, "sodium.jar")).Should().Be(0x1A4);
+            Mode(rig.Output(planned, "jei.jar")).Should().Be(0x1A4);
+        }
+    }
+
+    [Fact]
     public async Task ZipProjectsNestedPathsStripAndModes()
     {
         await using var rig = await Rig.OpenAsync();
@@ -546,7 +568,7 @@ public sealed class ArtifactTreeProjectionTests
 
         public ProjectedStep Step(ArtifactTreeProjectionKind kind,
             IReadOnlyList<ArtifactTreeProjectionSource> sources, int strip,
-            string executable, int executableMode)
+            string? executable, int executableMode)
         {
             var recipe = new ArtifactTreeProjectionRecipe(kind, sources, strip, executable, executableMode);
             var target = "subject/tree/" + Guid.NewGuid().ToString("N");

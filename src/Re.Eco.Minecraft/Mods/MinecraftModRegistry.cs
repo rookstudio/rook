@@ -145,6 +145,7 @@ internal sealed class MinecraftModRegistry
                 WellKnownUids.Quilt => "quilt",
                 WellKnownUids.Forge => "forge",
                 WellKnownUids.NeoForge => "neoforge",
+                WellKnownUids.LiteLoader => "liteloader",
                 var uid => uid,
             };
 

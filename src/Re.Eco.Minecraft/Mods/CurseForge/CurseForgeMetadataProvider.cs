@@ -39,6 +39,7 @@ internal sealed class CurseForgeMetadataProvider : IModMetadataProvider
             ["fabric"] = "fabric",
             ["quilt"] = "quilt",
             ["neoforge"] = "neoforge",
+            ["liteloader"] = "liteloader",
         };
 
     private readonly string _apiKey;
@@ -183,6 +184,7 @@ internal sealed class CurseForgeMetadataProvider : IModMetadataProvider
     private static int LoaderType(string loader) => loader.ToLowerInvariant() switch
     {
         "forge" => 1,
+        "liteloader" => 3,
         "fabric" => 4,
         "quilt" => 5,
         "neoforge" => 6,

@@ -16,7 +16,12 @@ internal static partial class MinecraftInstanceRules
         WellKnownUids.Quilt,
         WellKnownUids.Forge,
         WellKnownUids.NeoForge,
+        WellKnownUids.LiteLoader,
     };
+
+    /// <summary>The supported loaders in human-readable form, for the refusal message. Kept beside
+    /// <see cref="SupportedLoaderUids"/> so the two move together.</summary>
+    private const string SupportedLoaderNames = "Fabric, Quilt, Forge, NeoForge and LiteLoader";
 
     [GeneratedRegex("^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$", RegexOptions.CultureInvariant)]
     private static partial Regex SlugPattern();
@@ -54,14 +59,14 @@ internal static partial class MinecraftInstanceRules
     {
         if (loader is null)
             return null;
-        // Every loader ReLib maps to a launch tier: the knot loaders (Fabric, Quilt) through the
-        // Vanilla tier, Forge and NeoForge through the ModLauncher tier driven by ForgeWrapper. An
-        // unknown uid is refused so a typo never reaches a metadata resolution that cannot satisfy
-        // it.
+        // Every loader ReLib maps to a launch tier the engine already assembles: the knot loaders
+        // (Fabric, Quilt) through the Vanilla tier, LiteLoader through the LaunchWrapper tier, Forge
+        // and NeoForge through the ModLauncher tier driven by ForgeWrapper. An unknown uid is refused
+        // so a typo — or a loader whose metadata this launcher's source cannot serve (e.g. Rift) —
+        // never reaches a resolution that cannot satisfy it.
         if (!SupportedLoaderUids.Contains(loader.Uid))
             throw new ArgumentException(
-                $"Loader '{loader.Uid}' is unsupported; only Fabric, Quilt, Forge and NeoForge "
-                + "may be pinned.",
+                $"Loader '{loader.Uid}' is unsupported; only {SupportedLoaderNames} may be pinned.",
                 parameter);
         MetadataId(loader.Version, parameter);
         return loader;

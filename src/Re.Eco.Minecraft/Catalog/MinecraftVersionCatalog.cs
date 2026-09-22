@@ -115,6 +115,7 @@ internal sealed class MinecraftVersionCatalog(MinecraftCatalog catalog, string m
         MinecraftProfile.Forge => "forge",
         MinecraftProfile.NeoForge => "neoforge",
         MinecraftProfile.Quilt => "quilt",
+        MinecraftProfile.LiteLoader => "liteloader",
         _ => "unknown",
     };
 }

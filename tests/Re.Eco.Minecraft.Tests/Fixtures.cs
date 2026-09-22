@@ -308,6 +308,33 @@ internal sealed record Fake
         },
     };
 
+    /// <summary>A LiteLoader fragment on the LaunchWrapper tier (--tweakClass). Like Forge it scans
+    /// <c>&lt;gameDir&gt;/mods</c> and has no addMods property, so an instance pinning it proves the
+    /// generation is projected into that directory — the same delivery the ModLauncher loaders get.</summary>
+    public static MetaComponent LiteLoaderComponent() => new()
+    {
+        Uid = WellKnownUids.LiteLoader,
+        Version = "1.12.2",
+        Kind = ComponentKind.Loader,
+        Name = "LiteLoader",
+        Order = 10,
+        Fragment = new LaunchFragment
+        {
+            MainClass = "net.minecraft.launchwrapper.Launch",
+            Tier = LaunchTier.LaunchWrapper,
+            Libraries =
+            [
+                new LibraryEntry
+                {
+                    Name = "com.mumfrey:liteloader:1.12.2",
+                    Url = LibraryHost + "com/mumfrey/liteloader/1.12.2/liteloader-1.12.2.jar",
+                    Sha1 = "lite1lite1lite1lite1lite1lite1lite1lite1",
+                    Size = 8,
+                },
+            ],
+        },
+    };
+
     /// <summary>One installable Modrinth artifact for this version: a real download address on a
     /// declared host, a real digest, an exact size and a Fabric-compatible game version, so a
     /// resolver can honestly accept it and a plan can honestly promise it.</summary>

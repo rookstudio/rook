@@ -46,20 +46,23 @@ public sealed class MinecraftCatalogTests
     }
 
     [Fact]
-    public async Task OnlyFabricLoaderEntriesAreMarkedSupported()
+    public async Task EveryLoaderMappedToaKnownProfileIsMarkedSupported()
     {
         var source = new CatalogTestSource([
             Reference(WellKnownUids.Fabric, "0.16.0", ComponentKind.Loader),
             Reference(WellKnownUids.Forge, "47.3.0", ComponentKind.Loader),
             Reference(WellKnownUids.NeoForge, "20.4.1", ComponentKind.Loader),
             Reference(WellKnownUids.Quilt, "0.27.1", ComponentKind.Loader),
+            Reference(WellKnownUids.LiteLoader, "1.12.2", ComponentKind.Loader),
+            Reference("org.dimdev.rift", "1.13.2", ComponentKind.Loader),
         ]);
 
         var loaders = await new MinecraftCatalog(source).ListLoadersAsync("1.20.1");
 
-        loaders.Single(loader => loader.Uid == WellKnownUids.Fabric).Supported.Should().BeTrue();
-        loaders.Where(loader => loader.Uid != WellKnownUids.Fabric)
-            .Should().OnlyContain(loader => !loader.Supported);
+        // Every loader the launcher maps to a ReLib tier is supported; an unmapped uid (Rift) is not.
+        loaders.Where(loader => loader.Uid != "org.dimdev.rift")
+            .Should().OnlyContain(loader => loader.Supported);
+        loaders.Single(loader => loader.Uid == "org.dimdev.rift").Supported.Should().BeFalse();
     }
 
     [Fact]

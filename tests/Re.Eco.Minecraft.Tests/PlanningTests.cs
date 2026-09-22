@@ -492,6 +492,30 @@ public sealed class PlanningTests
     }
 
     [Fact]
+    public async Task ALiteLoaderModGenerationIsProjectedIntoTheModsDirectory()
+    {
+        // LiteLoader is a LaunchWrapper-tier loader that also scans <gameDir>/mods and has no
+        // addMods property, so its generation is delivered by the same mods/ projection the
+        // ModLauncher loaders get — proving the delivery keys on "scans mods/", not on a tier.
+        var version = new Fake();
+        await using var eco = await Ecosystem.StartAsync(
+            [version.Component(), Fake.LiteLoaderComponent()], version);
+        var instance = await eco.CreateInstanceAsync(new CreateMinecraftInstance(
+            "liteloader", "LiteLoader", Fake.Version, MinecraftLoader.LiteLoader("1.12.2")));
+        var pending = await eco.PrepareModAsync(
+            instance.Id, Fake.ModArtifact("armormod", loader: "liteloader"));
+
+        var steps = await eco.PlanInstanceAsync(instance.Id);
+
+        var mods = Area(instance.Id, "mods");
+        var projection = steps.Single(step => step.Step.Id.Value == mods);
+        projection.Step.Body.SchemaId.Should().Be("re.artifact-tree/project@1");
+        projection.Step.Effects.Where(effect => !effect.Write).Select(effect => effect.Target)
+            .Should().Contain(Area(instance.Id, pending.Recipe.Items.Single().Target));
+        projection.Expected.Single().Value.Should().StartWith("artifact-tree-projection-v1:");
+    }
+
+    [Fact]
     public async Task AnActiveModStillPlansAfterItsPendingGenerationIsConfirmed()
     {
         var version = new Fake();

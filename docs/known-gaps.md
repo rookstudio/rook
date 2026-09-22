@@ -128,21 +128,28 @@ not a shipping feature until production composition registers a backed operation
 
 ## Minecraft ecosystem
 
-- **Vanilla, Fabric, Quilt, Forge and NeoForge instance loaders are accepted.** Each non-vanilla
-  loader requires an explicit loader version. The instance resolver pins the loader component like
-  any other metadata root, and the engine assembles the launch on the tier the loader's own metadata
-  declares: Fabric and Quilt through the vanilla knot tier (the engine contributes the shared
-  `net.fabricmc:intermediary` mapping for either knot main class), Forge and NeoForge through the
-  ModLauncher tier driven by ForgeWrapper. The ModLauncher path plans the loader jar, ForgeWrapper
-  and the installer toolchain onto disk and resolves `-Dforgewrapper.installer` to the installer jar
-  inside the instance; an acceptance journey installs and launches a NeoForge instance end to end
-  against hermetic fixtures. Mods now install for every accepted loader: a knot loader reads its
-  content-addressed generation through an addMods property, and Forge and NeoForge get the generation
-  projected into `<gameDir>/mods` as one immutable artifact-tree (they scan that folder themselves
-  and have no addMods equivalent). What is still not covered: only ModLauncher-era Forge (1.17+) and
-  NeoForge are accepted — legacy pre-ModLauncher Forge is not — and the gate proves the assembled
-  command rather than a real JVM start, as for every loader. LiteLoader and arbitrary loader metadata
-  are refused.
+- **Vanilla, Fabric, Quilt, Forge, NeoForge and LiteLoader instance loaders are accepted.** Each
+  non-vanilla loader requires an explicit loader version. The instance resolver pins the loader
+  component like any other metadata root, and the engine assembles the launch on the tier the
+  loader's own metadata declares — the engine dispatches on tier, not loader identity: Fabric and
+  Quilt through the vanilla knot tier (the engine contributes the shared `net.fabricmc:intermediary`
+  mapping for either knot main class), LiteLoader and legacy pre-ModLauncher Forge through the
+  LaunchWrapper tier (`--tweakClass`), and modern Forge and NeoForge through the ModLauncher tier
+  driven by ForgeWrapper. The ModLauncher path plans the loader jar, ForgeWrapper and the installer
+  toolchain onto disk and resolves `-Dforgewrapper.installer` to the installer jar inside the
+  instance; an acceptance journey installs and launches a NeoForge instance end to end against
+  hermetic fixtures. Mods install for every accepted loader: a knot loader reads its content-addressed
+  generation through an addMods property, while every loader that scans `<gameDir>/mods` itself (Forge
+  and NeoForge on both eras — they share the `net.minecraftforge`/`net.neoforged` uids — and
+  LiteLoader) gets the generation projected into that directory as one immutable artifact-tree. The
+  catalog now marks every loader it maps to a ReLib tier as supported, so `version list` shows them
+  without `--unsupported`. What is still not covered: the gate proves the assembled command rather
+  than a real JVM start, so legacy pre-ModLauncher Forge (1.7.10/1.12.2) and LiteLoader — both wired
+  through the LaunchWrapper tier — await a live launch to confirm end to end (LiteLoader also uses
+  `.litemod` files and a different two-directory story worth checking live). A loader with no ReLib
+  metadata source (e.g. Rift) is genuinely unsupported and refused with a message naming the
+  supported set; Modrinth publishes no LiteLoader facet, so LiteLoader mod search answers from
+  CurseForge only.
 - **Some published metadata remains intentionally unsupported.** An artifact without a published
   digest is refused rather than installed on trust. The two pre-1.8 asset layouts —
   `AssetLayout.Virtual` (a `legacy` index) and `MapToResources` (a `pre-1.6` index) — are now

@@ -141,18 +141,23 @@ internal sealed class MinecraftPlan : IReconcilable
         if (lockState is null)
             return [];
         var fetches = ModGenerationSteps.Build(lockState.Recipe, instance.StorageRoot);
-        // A ModLauncher loader (Forge, NeoForge) scans <gameDir>/mods itself and has no addMods
+        // A loader that scans <gameDir>/mods itself (Forge and NeoForge on ModLauncher, legacy Forge
+        // on LaunchWrapper — all under the net.minecraftforge uid — and LiteLoader) has no addMods
         // property, so the generation is projected into mods/ as one immutable tree the apply
-        // replaces atomically. A knot loader is pointed at the external generation directory at
-        // launch instead, so its mods/ is left untouched here.
-        return IsModLauncherLoader(instance.Loader?.Uid)
+        // replaces atomically. A knot loader (Fabric, Quilt) is pointed at the external generation
+        // directory at launch instead, so its mods/ is left untouched here.
+        return ScansModsDirectory(instance.Loader?.Uid)
             && ModTreeProjection.Build(instance.StorageRoot, lockState.Recipe) is { } projection
             ? [.. fetches, projection]
             : fetches;
     }
 
-    private static bool IsModLauncherLoader(string? uid) =>
-        uid is WellKnownUids.Forge or WellKnownUids.NeoForge;
+    /// <summary>True for a loader that discovers its mods by scanning the instance's own
+    /// <c>mods/</c> directory rather than through an addMods system property: Forge and NeoForge
+    /// (both eras share the net.minecraftforge / net.neoforged uids) and LiteLoader. Such a loader
+    /// gets the active generation projected into <c>mods/</c>; the knot loaders do not.</summary>
+    private static bool ScansModsDirectory(string? uid) =>
+        uid is WellKnownUids.Forge or WellKnownUids.NeoForge or WellKnownUids.LiteLoader;
 
     /// <summary>The pack generation this instance converges to, as governed fetches, read purely
     /// from durable desired state an import already resolved. The desired recipe is Pending until an

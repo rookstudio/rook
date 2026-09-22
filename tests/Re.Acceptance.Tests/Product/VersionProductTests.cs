@@ -75,18 +75,18 @@ public sealed class VersionProductTests
     }
 
     [Fact]
-    public async Task UnsupportedLoaderRequiresExplicitInclusion()
+    public async Task APromotedLoaderIsListedWithoutTheUnsupportedFlag()
     {
+        // Forge (like Quilt, NeoForge and LiteLoader) launches through a ReLib tier, so the catalog
+        // now marks it supported and `version list` shows it without --unsupported. The flag used to
+        // hide every non-Fabric loader; the ceiling is lifted — only a loader with no ReLib metadata
+        // source (e.g. Rift) stays genuinely unsupported.
         await using var fixture = await Fixture.StartAsync();
 
-        var hidden = await fixture.RunAsync("version", "list", "--loader", "forge");
-        var shown = await fixture.RunAsync(
-            "version", "list", "--loader", "forge", "--unsupported");
+        var shown = await fixture.RunAsync("version", "list", "--loader", "forge");
 
-        hidden.Exit.Should().Be(1);
-        hidden.Output.Should().Contain("unsupported").And.Contain("--unsupported");
         shown.Exit.Should().Be(0, shown.Output);
-        shown.Output.Should().Contain("Forge 47.3.0").And.Contain("unsupported");
+        shown.Output.Should().Contain("Forge 47.3.0");
     }
 
     [Fact]

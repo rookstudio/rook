@@ -34,6 +34,7 @@ internal static class PrismInstanceArchive
         "org.quiltmc.quilt-loader",
         "net.minecraftforge",
         "net.neoforged",
+        "com.mumfrey.liteloader",
     };
 
     // The two spellings Prism and MultiMC have used for the instance's game directory inside an

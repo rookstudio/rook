@@ -8,6 +8,7 @@ internal enum MinecraftProfile
     Forge,
     NeoForge,
     Quilt,
+    LiteLoader,
     UnknownLoader,
 }
 

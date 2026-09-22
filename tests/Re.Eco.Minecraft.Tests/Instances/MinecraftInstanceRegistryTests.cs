@@ -114,18 +114,21 @@ public sealed class MinecraftInstanceRegistryTests
     [Fact]
     public async Task Unsupported_loader_is_refused_exactly()
     {
+        // Rift has no metadata source this launcher can resolve, so it is refused with a message
+        // that names the loaders actually supported rather than a hardcoded list.
         var registry = new MinecraftInstanceRegistry(new MemoryStore());
         var act = () => registry.CreateAsync(new CreateMinecraftInstance(
-            "liteloader", "LiteLoader", "1.20.1",
-            new MinecraftLoader("com.mumfrey.liteloader", "1.20.1")));
+            "rift", "Rift", "1.13.2",
+            new MinecraftLoader("org.dimdev.rift", "1.13.2")));
         await act.Should().ThrowAsync<ArgumentException>()
-            .WithMessage("*Fabric, Quilt, Forge and NeoForge*");
+            .WithMessage("*Fabric, Quilt, Forge, NeoForge and LiteLoader*");
     }
 
     [Theory]
     [InlineData("org.quiltmc.quilt-loader")]
     [InlineData("net.minecraftforge")]
     [InlineData("net.neoforged")]
+    [InlineData("com.mumfrey.liteloader")]
     public async Task Supported_loaders_are_accepted_and_pinned(string uid)
     {
         var registry = new MinecraftInstanceRegistry(new MemoryStore());

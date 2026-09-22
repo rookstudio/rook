@@ -66,6 +66,9 @@ internal sealed class InstanceModSearchService(
             WellKnownUids.Quilt => "quilt",
             WellKnownUids.Forge => "forge",
             WellKnownUids.NeoForge => "neoforge",
+            // Modrinth publishes no liteloader facet, so a LiteLoader search there legitimately
+            // returns nothing while CurseForge answers; that honest emptiness is not a refusal.
+            WellKnownUids.LiteLoader => "liteloader",
             var uid => throw new ModSearchUnsupportedException(
                 instance.Id, $"Loader '{uid}' is unsupported for mod search."),
         };

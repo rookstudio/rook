@@ -49,8 +49,11 @@ internal sealed class MinecraftCatalog(IMetaSource source)
                 component.ReleaseType,
                 component.ReleaseTime,
                 component.Recommended,
-                Supported: string.Equals(
-                    component.Uid, WellKnownUids.Fabric, StringComparison.Ordinal)))
+                // Supported means the launcher installs and launches this loader through a ReLib
+                // tier — every loader we map to a known profile qualifies; an unmapped uid (e.g.
+                // Rift, with no metadata source) stays unsupported and hidden without
+                // --include-unsupported.
+                Supported: Profile(component.Uid) != MinecraftProfile.UnknownLoader))
             .OrderBy(component => component.Profile)
             .ThenByDescending(component => component.Recommended)
             .ThenByDescending(component => ParseTimestamp(component.ReleaseTime))
@@ -65,6 +68,7 @@ internal sealed class MinecraftCatalog(IMetaSource source)
         WellKnownUids.Forge => MinecraftProfile.Forge,
         WellKnownUids.NeoForge => MinecraftProfile.NeoForge,
         WellKnownUids.Quilt => MinecraftProfile.Quilt,
+        WellKnownUids.LiteLoader => MinecraftProfile.LiteLoader,
         _ => MinecraftProfile.UnknownLoader,
     };
 

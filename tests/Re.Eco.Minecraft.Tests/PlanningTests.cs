@@ -327,18 +327,31 @@ public sealed class PlanningTests
     }
 
     [Theory]
-    [InlineData("legacy")]
-    [InlineData("pre-1.6")]
-    public async Task AnAssetLayoutThisEcosystemCannotPlaceYetIsRefusedByName(string id)
+    [InlineData("legacy", "assets/virtual/legacy")]
+    [InlineData("pre-1.6", "resources")]
+    public async Task ALegacyAssetLayoutIsMaterializedUnderItsPublishedNames(string id, string dest)
     {
         await using var eco = await Ecosystem.StartAsync(new Fake { AssetIndexId = id });
 
-        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => eco.PlanAsync());
+        var steps = await eco.PlanAsync();
+        var byId = steps.ToDictionary(step => step.Step.Id.Value);
 
-        // Refused, not silently planned as the hashed layout: the same objects under their
-        // published names are a second layout, and pretending otherwise installs a broken game.
-        refusal.Message.Should().Contain("asset layout");
-        eco.Transport.Requested.Should().BeEmpty();
+        // A pre-1.8 layout reads objects under their published names, not from the hash-based
+        // objects/ tree, so each name is placed under the layout's own root — the same directory
+        // the launch points --assetsDir at.
+        var lang = $"{Fake.Version}/{dest}/minecraft/lang/en_us.json";
+        byId.Should().ContainKey(lang);
+        byId[lang].Expected[lang].Should().Be($"sha1:{Fake.AssetTwo}");
+        Address(steps, lang).Should().Be(
+            $"https://resources.download.minecraft.net/{Fake.AssetTwo[..2]}/{Fake.AssetTwo}");
+
+        // Two names sharing one object are two named files, each promised by that object's digest.
+        byId.Should().ContainKey($"{Fake.Version}/{dest}/minecraft/sounds/ambient.ogg");
+        byId.Should().ContainKey($"{Fake.Version}/{dest}/minecraft/sounds/ambient.copy.ogg");
+
+        // The hash-based objects/ tree is not fetched for a legacy layout — the game never reads it.
+        steps.Select(step => step.Step.Id.Value)
+            .Should().NotContain(value => value.Contains("/assets/objects/", StringComparison.Ordinal));
     }
 
     [Fact]

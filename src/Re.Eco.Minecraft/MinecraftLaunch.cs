@@ -76,6 +76,7 @@ internal sealed class MinecraftLaunch : ILaunchable
             Areas: Areas(
                 instance.StorageRoot,
                 instance.GameVersion,
+                AssetsRoot(instance.StorageRoot, profile),
                 NativeTarget(instance.StorageRoot, profile),
                 await ActiveModsAsync(instance, ct)),
             Secrets: new Dictionary<string, SecretRef>(),
@@ -383,6 +384,7 @@ internal sealed class MinecraftLaunch : ILaunchable
     private static IReadOnlyDictionary<string, string> Areas(
         string root,
         string version,
+        string assets,
         string natives,
         string? mods)
     {
@@ -390,7 +392,7 @@ internal sealed class MinecraftLaunch : ILaunchable
         {
             [Area] = root,
             [Libraries] = $"{root}/libraries",
-            [Assets] = $"{root}/assets",
+            [Assets] = assets,
             [Natives] = natives,
             [ClientArea] = Layout.ClientJar(root, version),
         };
@@ -398,6 +400,21 @@ internal sealed class MinecraftLaunch : ILaunchable
             areas[Mods] = mods;
         return areas;
     }
+
+    /// <summary>The directory the game reads its assets from — <c>{root}/assets</c> for the modern
+    /// hash-based layout, but the layout's own root for the two pre-1.8 layouts, where the game
+    /// reads objects under their published names: <c>assets/virtual/{id}</c> for a legacy index and
+    /// <c>resources</c> for a pre-1.6 one. This is the directory the install materializes the named
+    /// objects into, so the launch names the same place it filled.</summary>
+    private static string AssetsRoot(string root, LaunchProfile profile) =>
+        profile.AssetIndex?.Id is { } id
+            ? LegacyAssetIndex.LayoutForId(id) switch
+            {
+                AssetLayout.Virtual => $"{root}/assets/virtual/{id}",
+                AssetLayout.MapToResources => $"{root}/resources",
+                _ => $"{root}/assets",
+            }
+            : $"{root}/assets";
 
     private static string NativeTarget(string subject, LaunchProfile profile) =>
         NativeProjection.Build(subject, profile).Target;

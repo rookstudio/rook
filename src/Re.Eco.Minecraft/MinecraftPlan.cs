@@ -5,8 +5,8 @@ using Re.Eco.Minecraft.Mods;
 using Re.Eco.Minecraft.Packs;
 using Re.Kernel.Contracts;
 using Re.Vocab.Core;
+using ReLib.Engine.Abstractions.Install;
 using ReLib.Meta.Abstractions;
-using ReLib.Meta.Abstractions.Libraries;
 using ReLib.Meta.Abstractions.Profiles;
 
 namespace Re.Eco.Minecraft;
@@ -31,33 +31,27 @@ internal sealed class MinecraftPlan : IReconcilable
     private readonly BindableManagedJavaState _managedJava;
     private readonly BindableMinecraftModState _mods;
     private readonly BindableMinecraftPackState _packs;
-    private readonly AssetIndexReader _assets;
 
-    /// <summary>Creates a planner over one transport, one metadata source and one cache
-    /// directory.</summary>
-    /// <param name="http">The transport for plan-time asset-index reads. Not owned.</param>
-    /// <param name="engine">The shared ReLib metadata and profile resolver.</param>
+    /// <summary>Creates a planner over the shared engine and the durable desired-state readers. The
+    /// engine owns the transport and metadata cache the game-file description needs, so the plan
+    /// holds no transport of its own.</summary>
+    /// <param name="engine">The shared ReLib metadata, profile resolver and install describer.</param>
     /// <param name="instances">The activated named-instance descriptor resolver.</param>
     /// <param name="managedJava">The activated durable managed Java state reader.</param>
     /// <param name="mods">The activated durable mod desired-state reader.</param>
     /// <param name="packs">The activated durable pack desired-state reader.</param>
-    /// <param name="cache">Where asset indexes are kept between processes, beside the metadata the
-    /// engine caches; null reads them every time.</param>
     public MinecraftPlan(
-        HttpClient http,
         MinecraftEngine engine,
         BindableMinecraftInstanceResolver instances,
         BindableManagedJavaState managedJava,
         BindableMinecraftModState mods,
-        BindableMinecraftPackState packs,
-        string? cache = null)
+        BindableMinecraftPackState packs)
     {
         _engine = engine;
         _instances = instances;
         _managedJava = managedJava;
         _mods = mods;
         _packs = packs;
-        _assets = new AssetIndexReader(http, cache);
     }
 
     /// <inheritdoc />
@@ -69,19 +63,42 @@ internal sealed class MinecraftPlan : IReconcilable
         var profile = await _engine.ResolveAsync(resolved.Roots, ct);
         var fetches = new Fetches();
 
-        Client(fetches, root, version, profile);
+        // Every downloadable game file — the client jar, the launch/module/installer libraries, the
+        // asset index and its objects — is described by ReLib's own extractor over the resolved
+        // profile, so the set is exactly what ReLib installs rather than a reimplementation of it.
+        // Each becomes one governed fetch, keeping the platform's refusal of an unpromised or
+        // unbounded artifact. Describe writes nothing into the world: the asset index is read into
+        // the metadata cache, and every path here is relative to the instance root.
+        var install = await _engine.DescribeInstallAsync(profile, version, root, ct);
 
-        // Three library families, one loop: the platform places bytes and does not care which
-        // classpath a jar will end up on. Which of them the JVM is pointed at is the launch step's
-        // business, and it reads the same profile.
-        foreach (var library in profile.Libraries
-            .Concat(profile.ModuleLibraries)
-            .Concat(profile.InstallerLibraries))
+        foreach (var file in install.Files)
         {
-            Library(fetches, root, version, library);
+            // A pre-1.8 layout does not read assets/objects/: the game reads named files under its
+            // --assetsDir instead, which are placed below. Skipping the objects/ downloads for those
+            // versions avoids fetching every object twice.
+            if (install.LegacyAssets is not null
+                && file.RelativePath.StartsWith("assets/objects/", StringComparison.Ordinal))
+                continue;
+            fetches.Add(
+                file.Url,
+                Layout.Target(root, file.RelativePath),
+                RequireDigest(file, version),
+                RequireSize(file, version),
+                Algorithm(file.DigestAlgorithm));
         }
 
-        await AssetsAsync(fetches, root, version, profile, ct);
+        // The two pre-1.8 layouts read the same objects under their published names rather than from
+        // the hash-based objects/ tree. ReLib describes that mapping; each named file is one governed
+        // fetch of the object under the name the game expects, landing in the layout's own root
+        // (assets/virtual/<id> or resources) — the same directory the launch points --assetsDir at.
+        if (install.LegacyAssets is { } legacy)
+            foreach (var obj in legacy.Objects)
+                fetches.Add(
+                    Layout.AssetObjectUrl(obj.ObjectHash),
+                    Layout.Target(root, $"{legacy.DestinationRelativePath}/{obj.Name}"),
+                    obj.ObjectHash,
+                    obj.Size,
+                    "sha1");
 
         var natives = NativeProjection.Build(root, profile);
         var java = await ManagedJavaAsync(resolved.Instance, ct);
@@ -160,126 +177,39 @@ internal sealed class MinecraftPlan : IReconcilable
             ];
     }
 
-    private static void Client(
-        Fetches fetches,
-        string root,
-        string version,
-        LaunchProfile profile)
-    {
-        if (profile.ClientJarUrl is null || profile.ClientJarSha1 is null)
-            throw new InvalidOperationException(
-                $"version '{version}' publishes no client jar with a digest, so there is nothing "
-                + "this ecosystem could promise for it");
+    /// <summary>The publisher's digest, or a refusal naming exactly what could not be promised —
+    /// the platform verifies every byte against a promise before committing it, so an unpromised
+    /// artifact would have to be installed on trust.</summary>
+    private static string RequireDigest(InstallFile file, string version)
+        => file.Digest ?? throw new InvalidOperationException(
+            $"'{HumanName(file, version)}' in version '{version}' publishes no SHA-1 digest. The "
+            + "platform verifies every byte against a promise before committing it, and an "
+            + "unpromised artifact would have to be installed on trust");
 
-        fetches.Add(
-            profile.ClientJarUrl,
-            Layout.ClientJar(root, version),
-            profile.ClientJarSha1,
-            SizeOf(profile.ClientJarSize, version, "client jar"));
-    }
+    /// <summary>A file's human name for a refusal — the library coordinate or asset name ReLib
+    /// carries, except the client jar, which reads as "client jar" rather than its bare file name so
+    /// the refusal names the thing a person recognizes.</summary>
+    private static string HumanName(InstallFile file, string version) =>
+        file.RelativePath == $"{version}.jar" ? "client jar" : file.Name;
 
-    private static void Library(
-        Fetches fetches,
-        string root,
-        string version,
-        LibraryEntry library)
-    {
-        // A natives-only library has no main artifact at all - the LWJGL 2 platform jars are the
-        // whole class of them - and asking for one would fetch a 404 under a promise.
-        var nativeOnly = library.Natives is not null
-            && library.Url is null && library.MavenBaseUrl is null;
-
-        if (!nativeOnly)
-            fetches.Add(
-                UrlOf(library, library.Name, library.Url),
-                Layout.Library(root, library.Name),
-                DigestOf(library.Sha1, version, library.Name),
-                SizeOf(library.Size, version, library.Name));
-
-        if (library.Natives is null)
-            return;
-
-        var classifier = Layout.NativeClassifier(library.Natives.Natives, Platform.OsName);
-        if (classifier is null)
-        {
-            // Nothing is missing: a library can simply publish no native for this platform, and the
-            // rules that would have excluded it have already been evaluated by the merge.
-            return;
-        }
-
-        var coordinate = Layout.WithClassifier(library.Name, classifier);
-        var published = library.Classifiers is not null
-            && library.Classifiers.TryGetValue(classifier, out var entry) ? entry : null;
-
-        fetches.Add(
-            UrlOf(library, coordinate, published?.Url),
-            Layout.Library(root, coordinate),
-            DigestOf(published?.Sha1, version, coordinate),
-            SizeOf(published?.Size, version, coordinate));
-    }
-
-    private async Task AssetsAsync(
-        Fetches fetches,
-        string root,
-        string version,
-        LaunchProfile profile,
-        CancellationToken ct)
-    {
-        if (profile.AssetIndex is not { } index)
-            return;
-
-        // Only the hashed layout is laid out here. The two older ones materialize the same objects
-        // under their published names, which is a second layout rather than a second download, and
-        // refusing is the honest answer until it exists: recorded in docs/known-gaps.md.
-        var layout = LegacyAssetIndex.LayoutFor(index);
-        if (layout != AssetLayout.Hashed)
-            throw new InvalidOperationException(
-                $"version '{version}' uses the {layout} asset layout, which this ecosystem does "
-                + "not place yet");
-
-        fetches.Add(index.Url, Layout.AssetIndex(root, index.Id), index.Sha1,
-            SizeOf(index.Size, version, $"asset index '{index.Id}'"));
-
-        // An asset object is named by its own digest, so the target, the address and the promise
-        // are all the same forty characters - the one place in this plan where content addressing
-        // is Mojang's own idea rather than the platform's.
-        foreach (var asset in await _assets.ReadAsync(index, ct))
-            fetches.Add(
-                Layout.AssetObjectUrl(asset.Digest),
-                Layout.AssetObject(root, asset.Digest),
-                asset.Digest,
-                asset.Size);
-    }
-
-    /// <summary>Where an artifact is published: the resolved url when the manifest gave one, and
-    /// the Maven layout under a repository base when it gave a coordinate instead.</summary>
-    private static string UrlOf(LibraryEntry library, string coordinate, string? resolved)
-    {
-        if (resolved is not null)
-            return resolved;
-
-        var repository = (library.MavenBaseUrl ?? MavenRepositories.LibrariesMinecraftNet)
-            .TrimEnd('/');
-
-        return $"{repository}/{Layout.MavenToRelativePath(coordinate)}";
-    }
-
-    /// <summary>The publisher's digest, or a refusal naming exactly what could not be
-    /// promised.</summary>
-    private static string DigestOf(string? sha1, string version, string coordinate)
-        => sha1 ?? throw new InvalidOperationException(
-            $"'{coordinate}' in version '{version}' publishes no SHA-1. The platform verifies "
-            + "every byte against a promise before committing it, and an unpromised artifact "
-            + "would have to be installed on trust");
-
-    /// <summary>The exact publisher size, or a refusal before an unbounded fetch reaches a
-    /// realm.</summary>
-    private static long SizeOf(long? size, string version, string artifact) =>
-        size is >= 0
-            ? size.Value
+    /// <summary>The exact publisher size, or a refusal before an unbounded fetch reaches a realm.
+    /// A described file carries a null size when the publisher declared none (or zero), which is
+    /// the same "no bound" case the install path refuses.</summary>
+    private static long RequireSize(InstallFile file, string version)
+        => file.Size is { } size and >= 0
+            ? size
             : throw new InvalidOperationException(
-                $"'{artifact}' in version '{version}' publishes no valid byte size. The platform "
-                + "bounds every download before reading its body");
+                $"'{HumanName(file, version)}' in version '{version}' publishes no valid byte size. "
+                + "The platform bounds every download before reading its body");
+
+    /// <summary>The promise algorithm token for a described file's digest. Most publishers use
+    /// SHA-1; a source that only carries SHA-256 is promised under that instead of a digest that
+    /// would never match.</summary>
+    private static string Algorithm(FileHashAlgorithm algorithm) => algorithm switch
+    {
+        FileHashAlgorithm.Sha256 => "sha256",
+        _ => "sha1",
+    };
 
     /// <summary>Collects the steps, at most one per target.</summary>
     private sealed class Fetches
@@ -293,9 +223,10 @@ internal sealed class MinecraftPlan : IReconcilable
         /// <summary>Adds one fetch, unless this target already has one.</summary>
         /// <param name="url">Where the bytes are published.</param>
         /// <param name="target">Where they land, as an address the realm resolves.</param>
-        /// <param name="sha1">The publisher's digest for them.</param>
+        /// <param name="digest">The publisher's hex digest for them.</param>
         /// <param name="size">The exact byte size the publisher declared.</param>
-        public void Add(string url, string target, string sha1, long size)
+        /// <param name="algorithm">The digest algorithm token (<c>sha1</c> or <c>sha256</c>).</param>
+        public void Add(string url, string target, string digest, long size, string algorithm)
         {
             if (size < 0)
                 throw new InvalidOperationException(
@@ -330,7 +261,7 @@ internal sealed class MinecraftPlan : IReconcilable
                     new Payload("eco.minecraft/fetch@1", default)),
                 new Dictionary<string, string>(StringComparer.Ordinal)
                 {
-                    [target] = Promise.Published("sha1", sha1),
+                    [target] = Promise.Published(algorithm, digest),
                 }));
         }
     }

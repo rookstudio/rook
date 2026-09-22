@@ -128,7 +128,7 @@ public sealed class MinecraftPlugin : IPlugin
         builder.Export<IStorageBoundaryProvider>(_ => _storageBoundaries);
 
         builder.Export<IReconcilable>(_ => new MinecraftPlan(
-            _http, _engine, _instances, _managedJava, _mods, _packs, _metadataCache));
+            _engine, _instances, _managedJava, _mods, _packs));
         builder.Export<ILaunchable>(_ => new MinecraftLaunch(
             _engine, _instances, _managedJava, _mods, _javaTarget));
     }
@@ -200,7 +200,7 @@ public sealed class MinecraftPlugin : IPlugin
         // one generation (Pending ?? Active) of mods, packs and Java besides; the durable sweep below
         // then adds the other generation, so nothing a live world holds is missed.
         var plan = new MinecraftPlan(
-            _http, _engine, _instances, _managedJava, _mods, _packs, _metadataCache);
+            _engine, _instances, _managedJava, _mods, _packs);
         foreach (var instance in await InstanceRegistry().ListAsync(ct).ConfigureAwait(false))
         {
             IReadOnlyList<PlannedStep> steps;

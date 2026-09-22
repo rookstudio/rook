@@ -144,15 +144,23 @@ not a shipping feature until production composition registers a backed operation
   command rather than a real JVM start, as for every loader. LiteLoader and arbitrary loader metadata
   are refused.
 - **Some published metadata remains intentionally unsupported.** An artifact without a published
-  digest is refused rather than installed on trust. Legacy `AssetLayout.Virtual` and
-  `MapToResources` layouts are also refused instead of being materialized under their historical
-  names. The hermetic fixture coverage must not be advertised as every Minecraft version working.
+  digest is refused rather than installed on trust. The two pre-1.8 asset layouts —
+  `AssetLayout.Virtual` (a `legacy` index) and `MapToResources` (a `pre-1.6` index) — are now
+  materialized under their published names (into `assets/virtual/{id}` or `resources`), and the
+  launch points `--assetsDir` at that same root, so those versions install and launch rather than
+  being refused. The hermetic fixture coverage must not be advertised as every Minecraft version
+  working.
 - **Native projection re-reads classifier jars during verification.** The derived native tree is
   immutable, journalled, and traversal-safe, but its promise stores extraction recipes rather than a
   precomputed tree digest. Satisfaction checks therefore reopen verified inputs.
-- **Two small mappings remain duplicated from ReLib.** Maven relative paths and native classifier
-  selection are derived locally because those ReLib internals are not public. Tests lock the current
-  equivalence; a public upstream surface would remove the duplication.
+- **The download file set now comes from ReLib; the native extraction step still derives locally.**
+  Libraries, the client jar, the asset index and every asset object are transcribed from ReLib's own
+  `DescribeInstallAsync`/`InstallPlan` (relative paths, digests, and the legacy-asset materialization),
+  so the launcher no longer re-derives that set or parses the asset index itself. What still derives
+  locally is the native-projection step: it selects the classifier and the Maven relative path from
+  the resolved profile (via the public `NativeLibrarySpec.ResolveClassifier`) so the launch can
+  recompute the same immutable native target, rather than consuming `InstallPlan.Natives`. Folding
+  the native step onto the described sources would remove the last of the duplication.
 
 ## Platform mechanism
 

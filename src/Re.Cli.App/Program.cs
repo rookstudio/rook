@@ -109,5 +109,6 @@ Add(
     TrustLevel.Signed);
 await host.BuildAsync();
 
-var app = ReCliApplication.Create(host, new ApplicationOptions { Name = "rl" });
+var app = ReCliApplication.Create(
+    host, new ApplicationOptions { Name = "rl", Help = HelpOptions.Compact });
 return await app.RunAsync(args);

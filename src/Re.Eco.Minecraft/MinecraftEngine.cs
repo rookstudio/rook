@@ -1,4 +1,5 @@
 using ReLib;
+using ReLib.Engine.Abstractions.Install;
 using ReLib.Engine.Abstractions.Java;
 using ReLib.Engine.Abstractions.Process;
 using ReLib.Meta.Abstractions;
@@ -24,6 +25,52 @@ internal sealed class MinecraftEngine(
             roots,
             ReLibClient.CreateDefaultEvaluationContext(),
             ct);
+    }
+
+    /// <summary>Describes the game-file install for a resolved profile as a pure, transcribable
+    /// <see cref="InstallPlan"/> — every path relative to the instance root, so the caller turns
+    /// each into its own governed effect rather than letting ReLib write. The asset index is fetched
+    /// and cached under the metadata cache, never into the instance world, so planning stays
+    /// side-effect-free; only the plan's relative paths are anchored at <paramref name="gameDirectory"/>.</summary>
+    public async Task<InstallPlan> DescribeInstallAsync(
+        LaunchProfile profile,
+        string version,
+        string gameDirectory,
+        CancellationToken ct)
+    {
+        using var client = Create();
+        var paths = new PathsConfig
+        {
+            GameDirectory = gameDirectory,
+            LibrariesDirectory = $"{gameDirectory}/libraries",
+            AssetsDirectory = $"{gameDirectory}/assets",
+            ClientJarPath = $"{gameDirectory}/{version}.jar",
+        };
+        try
+        {
+            return await client.DescribeInstallAsync(
+                profile, version, paths, assetIndexCacheDir: metadataCache, ct: ct);
+        }
+        catch (HttpRequestException ex)
+        {
+            // The asset index must be read at plan time to enumerate its objects; report the host's
+            // own answer so an unreachable or missing index is a legible defect, not a raw transport
+            // exception a person cannot act on.
+            throw new InvalidOperationException(
+                $"the asset index for version '{version}' could not be read: the host answered "
+                + $"{(ex.StatusCode is { } status ? $"{(int)status} ({status})" : "an error")} "
+                + $"for {profile.AssetIndex?.Url}", ex);
+        }
+        catch (InvalidDataException ex)
+        {
+            // The index did not match its published digest: an index nobody checked would be a
+            // confident promise about the wrong bytes, and the platform would then hold the world
+            // to them.
+            throw new InvalidOperationException(
+                $"the asset index for version '{version}' at {profile.AssetIndex?.Url} hashed to a "
+                + "value other than the digest its manifest published, so nothing derived from it "
+                + "can be promised", ex);
+        }
     }
 
     public ReLibClient Create(

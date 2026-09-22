@@ -17,6 +17,8 @@
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Testing\Re.Testing.csproj" />
     <ProjectReference Include="$(ReLibRoot)\src\ReLib.Meta.Abstractions\ReLib.Meta.Abstractions.csproj" />
+    <ProjectReference Include="$(ReLibRoot)\src\ReLib\ReLib.csproj" />
+    <ProjectReference Include="$(ReLibRoot)\src\ReLib.Engine.Abstractions\ReLib.Engine.Abstractions.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Fixtures\ReadyWindow.java" CopyToOutputDirectory="PreserveNewest" />

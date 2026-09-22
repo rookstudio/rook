@@ -30,9 +30,9 @@ public sealed class MojangMetadataLiveTests
         component.MainJarSize.Should().Be(23028853);
         component.AssetIndex.Should().NotBeNull();
         component.AssetIndex!.Id.Should().Be("5");
-        component.AssetIndex.Sha1.Should().Be("0dd020f0d45d336531ce00c14065ef6dd01b9bc5");
+        component.AssetIndex.Sha1.Should().Be("78fe335ef048443d060bc53ace10bb0f41af7d50");
         component.AssetIndex.Size.Should().Be(413067);
-        component.AssetIndex.TotalSize.Should().Be(650524172);
+        component.AssetIndex.TotalSize.Should().Be(650534850);
         component.JavaRequirement!.ComponentName.Should().Be("java-runtime-gamma");
         component.JavaRequirement.MajorVersions.Should().Equal([17]);
         component.Fragment!.MainClass.Should().Be("net.minecraft.client.main.Main");

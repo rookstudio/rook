@@ -30,6 +30,10 @@ publish. `Re.Cli.App` uses app-local in-memory services (`Re.Cli.App.InMemory`),
   the SDK is known green and only app code changed.
 - `dotnet build` — 0 warning / 0 error (`TreatWarningsAsErrors`).
 - `dotnet test` — no regressions; approval tests must not turn red without an ABI change.
+- `./live.sh [filter]` — the opt-in live suite (`Re.Live.Tests`), outside `launcher.slnx` and the
+  gate: proofs that reach the real Mojang endpoint (metadata pin, live-vendor managed Java) and a
+  real JVM under Xvfb. Run by hand before a release or when a publisher contract may have drifted;
+  a missing dependency is a loud failure, never a skip, so "could not check" never reads as passed.
 - Working directory: `/home/hoshi/Projects/ReLauncherEx/launcher/`.
 
 ## Git: semantic commits

@@ -10,14 +10,21 @@ not a shipping feature until production composition registers a backed operation
   reconciliation workflow, and an acceptance journey installs a runtime on a machine that has none:
   it fetches an archive from a declared host under the publisher's digest, projects it into a
   confined content-addressed tree inside the instance, and launches exactly that projected
-  executable. Only the network runtime description is substituted by a canned resolver; a journey
-  against a live Mojang or Adoptium endpoint is still opt-in rather than gated.
+  executable. Only the network runtime description is substituted by a canned resolver in the gated
+  journey. The live-vendor path — our own engine resolving a verified runtime plan from the real
+  Mojang endpoint, with every artifact carrying the digest a promise is built from — is proven by an
+  opt-in `Re.Live.Tests` case run with `./live.sh`, outside the hermetic gate because a build machine
+  cannot be assumed to have the network. What is still opt-in rather than gated: the full journey
+  (fetch, project, launch) against that live endpoint, and any Adoptium-sourced runtime.
 - **The gated launch tests run a stub in place of a JVM.** Every acceptance launch drives a script
   that records its argument vector and exits, so the suite proves the platform's half — the process
   the kernel starts is the one ReLib assembled, at the paths the realm materialized, and its exit
   code returns through the stack — but never that the assembled command actually starts Minecraft.
-  A real client launch (Vanilla 1.21.1 against a live JVM and display) has been verified by hand;
-  it is not part of the gate, because a real JVM and display cannot be assumed on a build machine.
+  Two things sit outside the gate, because a real JVM and display cannot be assumed on a build
+  machine: an opt-in `Re.Live.Tests` case (`./live.sh`) launches a real non-headless JVM under Xvfb
+  through the same process boundary and proves cancellation tears down the whole wrapper/X/JVM tree;
+  and a real client launch (Vanilla 1.21.1 against a live JVM and display) has been verified by hand.
+  What no test covers is the two joined — the assembled Minecraft command driven against a live JVM.
 - **Version catalog refresh reaches the source and invalidates the engine's index cache; it does
   not govern a stored catalog.** Production now registers `version refresh` alongside read-only
   `version list` and `version show`. Refresh is gated by explicit `--allow-sources` consent, reads

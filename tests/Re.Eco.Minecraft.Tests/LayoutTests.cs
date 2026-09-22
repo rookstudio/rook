@@ -24,7 +24,9 @@ public sealed class LayoutTests
     [InlineData("group:artifact")]
     public void SomethingThatIsNotACoordinateHasNoPathToWriteItTo(string coordinate)
     {
-        var refusal = Assert.Throws<InvalidOperationException>(
+        // The coordinate arithmetic is now ReLib's single MavenCoordinate implementation, which
+        // rejects a malformed coordinate with ArgumentException rather than the launcher's old type.
+        var refusal = Assert.Throws<ArgumentException>(
             () => Layout.MavenToRelativePath(coordinate));
 
         refusal.Message.Should().Contain(coordinate);

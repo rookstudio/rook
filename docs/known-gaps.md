@@ -153,14 +153,17 @@ not a shipping feature until production composition registers a backed operation
 - **Native projection re-reads classifier jars during verification.** The derived native tree is
   immutable, journalled, and traversal-safe, but its promise stores extraction recipes rather than a
   precomputed tree digest. Satisfaction checks therefore reopen verified inputs.
-- **The download file set now comes from ReLib; the native extraction step still derives locally.**
+- **The download file set comes from ReLib, and no coordinate arithmetic is duplicated any more.**
   Libraries, the client jar, the asset index and every asset object are transcribed from ReLib's own
   `DescribeInstallAsync`/`InstallPlan` (relative paths, digests, and the legacy-asset materialization),
-  so the launcher no longer re-derives that set or parses the asset index itself. What still derives
-  locally is the native-projection step: it selects the classifier and the Maven relative path from
-  the resolved profile (via the public `NativeLibrarySpec.ResolveClassifier`) so the launch can
-  recompute the same immutable native target, rather than consuming `InstallPlan.Natives`. Folding
-  the native step onto the described sources would remove the last of the duplication.
+  so the launcher no longer re-derives that set or parses the asset index itself. The native-projection
+  step is still assembled launcher-side from the resolved profile — deliberately, so the launch can
+  recompute the same immutable native target with no asset-index fetch (natives need none) rather than
+  consuming `InstallPlan.Natives` — but it now computes nothing ReLib does not own: the Maven relative
+  path and the classifier coordinate go through the public `MavenCoordinate`, and classifier selection
+  through the public `NativeLibrarySpec.ResolveClassifier`, one shared implementation each. What is
+  left is structural, not a duplicated mapping: obtaining the native sources from a described plan
+  would need the native target to be durable rather than recomputed at launch.
 
 ## Platform mechanism
 

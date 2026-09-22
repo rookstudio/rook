@@ -158,37 +158,16 @@ internal static class Layout
             + "it; the declaration is the promise, and a plan may not quietly widen it");
     }
 
-    /// <summary>Turns a Maven coordinate into the relative path its artifact lands at.
+    /// <summary>Turns a Maven coordinate into the relative path its artifact lands at, through
+    /// ReLib's own <see cref="MavenCoordinate.ToRelativePath(string)"/>.
     ///
-    /// <para>This is deliberately the same algorithm ReLib's launch path uses to build a classpath
-    /// entry, which it keeps internal. The two must agree exactly: this half decides where a file
-    /// is written and that half decides where the JVM looks for it, so a divergence produces a
-    /// complete install the game cannot start. Copied rather than guessed, and it changes only
-    /// together with ReLib's copy.</para></summary>
+    /// <para>This half decides where a file is written and ReLib's launch path decides where the
+    /// JVM looks for it; a divergence produces a complete install the game cannot start. They no
+    /// longer risk drifting — both call the one shared implementation, and this is a thin forward
+    /// kept only so the launcher's callers read in launcher terms.</para></summary>
     /// <param name="coordinate"><c>group:artifact:version[:classifier][@extension]</c>.</param>
     public static string MavenToRelativePath(string coordinate)
-    {
-        // An explicit extension rides on the last component ("...:1.20.1-2023@zip"); jar by
-        // default.
-        var extension = "jar";
-        var at = coordinate.IndexOf('@', StringComparison.Ordinal);
-        if (at >= 0)
-        {
-            extension = coordinate[(at + 1)..];
-            coordinate = coordinate[..at];
-        }
-
-        var parts = coordinate.Split(':');
-        if (parts.Length < 3)
-            throw new InvalidOperationException(
-                $"'{coordinate}' is not a Maven coordinate, so there is no path to write it to");
-
-        var group = parts[0].Replace('.', '/');
-        var artifact = parts[1];
-        var version = parts[2];
-        var classifier = parts.Length >= 4 ? $"-{parts[3]}" : string.Empty;
-        return $"{group}/{artifact}/{version}/{artifact}-{version}{classifier}.{extension}";
-    }
+        => MavenCoordinate.ToRelativePath(coordinate);
 
     /// <summary>Picks the native classifier for the platform this plan is being made on, or null
     /// when a library publishes none for it.
@@ -205,14 +184,10 @@ internal static class Layout
             ? null
             : new NativeLibrarySpec { Natives = natives }.ResolveClassifier(osName);
 
-    /// <summary>Appends a classifier to a coordinate, the way a native artifact is named.</summary>
+    /// <summary>Appends a classifier to a coordinate, the way a native artifact is named, through
+    /// ReLib's own <see cref="MavenCoordinate.WithClassifier(string, string)"/>.</summary>
     public static string WithClassifier(string coordinate, string classifier)
-    {
-        var parts = coordinate.Split(':');
-        return parts.Length >= 3
-            ? $"{parts[0]}:{parts[1]}:{parts[2]}:{classifier}"
-            : $"{coordinate}:{classifier}";
-    }
+        => MavenCoordinate.WithClassifier(coordinate, classifier);
 
     // Targets are joined with '/' and never with Path.Combine: a target is an opaque address the
     // realm resolves inside its own root, not a path on this machine. Path.Combine would bake in a

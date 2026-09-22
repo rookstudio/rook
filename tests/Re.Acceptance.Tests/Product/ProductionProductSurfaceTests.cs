@@ -25,7 +25,7 @@ public sealed class ProductionProductSurfaceTests
             ["instance"] =
             [
                 "create", "list", "show", "use", "rename", "delete", "plan", "install",
-                "launch", "repair",
+                "launch", "repair", "configure",
             ],
             ["java"] = ["select", "doctor"],
         };
@@ -113,6 +113,59 @@ public sealed class ProductionProductSurfaceTests
                 .Select(command => command.Value)
                 .Should().BeEquivalentTo(ExpectedCommands.SelectMany(group =>
                     group.Value.Select(command => $"re.product/{group.Key}.{command}")));
+        }
+        finally
+        {
+            await host.DeactivateAsync();
+        }
+    }
+
+    [Fact]
+    public async Task ConfigureUpdatesOnlyTheGivenLaunchSettingsAndLeavesTheRest()
+    {
+        var store = new InMemoryStore();
+        var jobs = new RecordingJobs();
+        var accounts = new MinecraftAccountRepository(store);
+        var host = new PluginHost(
+            store, new InMemoryEvents(), jobs, new InMemorySecretVault());
+        host.AddPlugin(
+            PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
+        host.AddPlugin(
+            CliApp.AccountProductPlugin.Id,
+            new CliApp.AccountProductPlugin(accounts),
+            TrustLevel.Signed);
+
+        try
+        {
+            await host.BuildAsync();
+            var operations = (IInstanceOperations)host.Services(CliApp.AccountProductPlugin.Id)
+                .GetService(typeof(IInstanceOperations))!;
+            var context = new ExecutionContextStub(jobs);
+            await operations.ExecuteAsync(
+                "instance.create",
+                new InstanceCreateInput("Tuned", "1.20.1"),
+                context,
+                CancellationToken.None);
+
+            // Only max memory and the mode change; min memory and the window keep their defaults,
+            // proving a single knob does not reset the others.
+            var configured = await operations.ExecuteAsync(
+                "instance.configure",
+                new InstanceConfigureInput("tuned", MaxMemoryMiB: 8192, Fullscreen: true),
+                context,
+                CancellationToken.None);
+
+            configured.Succeeded.Should().BeTrue(string.Join("; ", configured.Fields));
+            configured.Fields.Should().Contain(new ResultField("Memory", "512-8192 MiB"));
+            configured.Fields.Should().Contain(new ResultField("Window", "854x480 (fullscreen)"));
+            configured.Fields.Should().Contain(new ResultField("Server", "none"));
+
+            var reshown = await operations.ExecuteAsync(
+                "instance.show",
+                new InstanceShowInput("tuned"),
+                context,
+                CancellationToken.None);
+            reshown.Fields.Should().Contain(new ResultField("Memory", "512-8192 MiB"));
         }
         finally
         {

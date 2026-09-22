@@ -52,13 +52,18 @@ internal sealed record MinecraftJavaPolicy(
     string? Target = null,
     int? RequiredMajor = null);
 
-/// <summary>Launch preferences which contain no credentials or machine paths.</summary>
+/// <summary>Launch preferences which contain no credentials or machine paths. Memory is held in
+/// MiB and the window in pixels; the launch path turns them into the JVM heap bounds and the
+/// game's window and auto-join flags. A null <see cref="ServerAddress"/> means the game opens to its
+/// own menu, and <see cref="ServerPort"/> is read only alongside an address.</summary>
 internal sealed record MinecraftLaunchSettings(
     int MinimumMemoryMiB = 512,
     int MaximumMemoryMiB = 4096,
     int Width = 854,
     int Height = 480,
-    string? ServerAddress = null);
+    string? ServerAddress = null,
+    ushort? ServerPort = null,
+    bool Fullscreen = false);
 
 /// <summary>Origin of a pack which contributed the current desired state.</summary>
 internal sealed record MinecraftPackProvenance(

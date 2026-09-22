@@ -7,6 +7,7 @@ using Re.Kernel.Contracts;
 using Re.Vocab.Core;
 using ReLib;
 using ReLib.Engine.Abstractions.Java;
+using ReLib.Engine.Abstractions.Launch;
 using ReLib.Engine.Abstractions.Placeholders;
 using ReLib.Engine.Abstractions.Process;
 using ReLib.Meta.Abstractions;
@@ -108,12 +109,18 @@ internal sealed class MinecraftLaunch : ILaunchable
         using var client = _engine.Create(adapter, managed?.Locator);
 
         // BuildContextAsync is deliberately not used here: it creates directories and can write
-        // options.txt. The context below names only existing, kernel-materialized targets.
+        // options.txt. The context below names only existing, kernel-materialized targets, and it
+        // carries the instance's launch settings as extra JVM and game arguments through the shared
+        // LaunchOptions translation, exactly as ReLib's own context builder would. The options are
+        // therefore already folded into the context; LaunchAsync is handed null so it applies no
+        // second copy (its own reading of options is only the pre/post hooks, which instance
+        // settings do not yet expose).
+        var launchOptions = LaunchOptionsFor(instance.Launch);
         var result = await client.LaunchAsync(
             profile,
             Context(
                 instance.GameVersion, profile, identity, approved.Executable,
-                instance.Loader?.Uid, mods),
+                instance.Loader?.Uid, mods, launchOptions),
             Paths(instance.StorageRoot),
             options: null,
             waitForExit: true,
@@ -244,13 +251,44 @@ internal sealed class MinecraftLaunch : ILaunchable
                 ? $"-Dloader.addMods={Mods}"
                 : $"-Dfabric.addMods={Mods}";
 
+    /// <summary>The instance's launch settings as ReLib per-call options: memory becomes the heap
+    /// bounds (<c>-Xms</c>/<c>-Xmx</c>, in MiB), and the window size, fullscreen and auto-join
+    /// address become the game's own flags. The caller folds the resulting arguments into the launch
+    /// context instead of passing these options to the executor, so no directory is created and no
+    /// options.txt is written on this kernel-materialized path.</summary>
+    private static LaunchOptions LaunchOptionsFor(MinecraftLaunchSettings launch) => new()
+    {
+        InitialMemory = $"{launch.MinimumMemoryMiB}M",
+        MaxMemory = $"{launch.MaximumMemoryMiB}M",
+        WindowWidth = launch.Width,
+        WindowHeight = launch.Height,
+        Fullscreen = launch.Fullscreen ? true : null,
+        ServerAddress = launch.ServerAddress,
+        ServerPort = launch.ServerPort,
+    };
+
+    /// <summary>The extra JVM arguments a launch contributes: a knot loader's addMods property (when
+    /// the instance loads a mod generation) followed by the heap bounds the launch settings declare,
+    /// or null when there are none. Two independent sources kept in one list because the context
+    /// exposes a single extra-JVM-argument slot.</summary>
+    private static IReadOnlyList<string>? ExtraJvmArguments(
+        string? loaderUid, string? mods, LaunchOptions options)
+    {
+        var args = new List<string>();
+        if (AddModsArgument(loaderUid, mods) is { } addMods)
+            args.Add(addMods);
+        args.AddRange(options.ToJvmArguments());
+        return args.Count > 0 ? args : null;
+    }
+
     private static PlaceholderContext Context(
         string version,
         LaunchProfile profile,
         LaunchIdentity identity,
         string javaTarget,
         string? loaderUid,
-        string? mods) => new()
+        string? mods,
+        LaunchOptions options) => new()
     {
         Player = new PlayerPlaceholders
         {
@@ -285,12 +323,19 @@ internal sealed class MinecraftLaunch : ILaunchable
         {
             JavaPath = javaTarget,
 
-            // A knot loader reads its extra mods directory from an addMods system property, the
-            // loader's own documented way to add mod paths and the only launch-side way to point at
-            // a directory the game would not otherwise scan. Fabric and Quilt name that property
-            // differently, so AddModsArgument picks the right one; the placeholder is resolved to a
-            // machine path at the process boundary, exactly like the areas above.
-            ExtraJvmArguments = AddModsArgument(loaderUid, mods) is { } addMods ? [addMods] : null,
+            // Two independent sources of extra JVM arguments, joined here: a knot loader's addMods
+            // property (the loader's own documented way to point at a mods directory the game would
+            // not otherwise scan, its name differing between Fabric and Quilt), and the instance's
+            // launch settings turned into heap bounds through the shared LaunchOptions translation.
+            // Both are opaque tokens the supervisor resolves at the process boundary like the areas.
+            ExtraJvmArguments = ExtraJvmArguments(loaderUid, mods, options),
+
+            // The window and auto-join flags the launch settings contribute, through that same
+            // translation, so this hand-built context applies exactly what ReLib's context builder
+            // would rather than a divergent copy.
+            ExtraGameArguments = options.ToGameArguments() is { Count: > 0 } gameArgs
+                ? gameArgs
+                : null,
 
             // A ModLauncher instance (Forge/NeoForge) launches through ForgeWrapper, which runs the
             // loader installer at launch time and needs its jar named. The mapper already injected

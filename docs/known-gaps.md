@@ -5,6 +5,16 @@ not a shipping feature until production composition registers a backed operation
 
 ## Product experience
 
+- **Instance launch settings are configurable and reach the JVM.** `instance configure` sets an
+  instance's memory (`--min-memory`/`--max-memory`, in MiB), window (`--width`/`--height`, and
+  `--fullscreen`/`--windowed`) and auto-join server (`--server`/`--port`). Every value is optional
+  and leaves the others untouched, an empty `--server` clears the auto-join, and `instance show`
+  reports the settled values alongside the Java policy. The launch path turns these into the JVM
+  heap bounds and the game's own window and server flags through ReLib's shared `LaunchOptions`
+  translation — the same one ReLib's context builder uses — so a configured heap or resolution
+  actually reaches the process rather than being stored and ignored. Still not exposed: arbitrary
+  extra JVM arguments, per-instance environment variables, and the pre-launch/post-exit shell hooks
+  `LaunchOptions` also carries.
 - **Managed Java is proven end to end against a canned runtime description, not a live vendor.**
   Production registers `java list`, `java select`, `java install`, and `java doctor` over a
   reconciliation workflow, and an acceptance journey installs a runtime on a machine that has none:

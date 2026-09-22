@@ -67,6 +67,21 @@ internal sealed class MinecraftInstanceRegistry
         return updated;
     }
 
+    /// <summary>Atomically replaces the launch settings in one durable descriptor write. The caller
+    /// supplies the whole settled record — a partial change is a read-modify-write over the current
+    /// instance, so validation sees the full result rather than an isolated field.</summary>
+    public async Task<MinecraftInstance> SetLaunchAsync(
+        string id,
+        MinecraftLaunchSettings settings,
+        CancellationToken ct = default)
+    {
+        MinecraftInstanceRules.Launch(settings, nameof(settings));
+        var current = await RequiredAsync(id, ct);
+        var updated = current with { Launch = settings };
+        await _store.SetAsync(Entity(current.Id), updated, ct);
+        return updated;
+    }
+
     public async Task<bool> DeleteAsync(string id, CancellationToken ct = default)
     {
         id = MinecraftInstanceRules.Slug(id, nameof(id));

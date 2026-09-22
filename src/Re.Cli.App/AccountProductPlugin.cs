@@ -247,6 +247,8 @@ internal sealed class InstanceOperationsAdapter(
                     Result(await instances.SelectAsync(value.Instance, ct), selected: true),
                 ("instance.rename", InstanceRenameInput value) =>
                     Result(await instances.RenameAsync(value.Instance, value.Name, ct)),
+                ("instance.configure", InstanceConfigureInput value) =>
+                    await ConfigureAsync(value, ct),
                 ("instance.delete", InstanceDeleteInput value) =>
                     await DeleteAsync(value, ct),
                 ("instance.plan", InstancePlanInput value) when reconciliation is not null =>
@@ -444,6 +446,54 @@ internal sealed class InstanceOperationsAdapter(
             : ProductCommandResult.Failure($"Minecraft instance '{input.Instance}' does not exist.");
     }
 
+    private async Task<ProductCommandResult> ConfigureAsync(
+        InstanceConfigureInput input,
+        CancellationToken ct)
+    {
+        if (input.Fullscreen && input.Windowed)
+            return ProductCommandResult.Failure(
+                "Choose either --fullscreen or --windowed, not both.");
+        if (input.Port is < 0 or > ushort.MaxValue)
+            return ProductCommandResult.Failure(
+                $"--port must be between 0 and {ushort.MaxValue}.");
+
+        var instance = await instances.GetAsync(input.Instance, ct)
+            ?? throw new MinecraftInstanceNotFoundException(input.Instance);
+        var current = instance.Launch;
+        var (serverAddress, serverPort) = ResolveServer(input, current);
+
+        // A read-modify-write: each omitted knob keeps the current value, so configuring one setting
+        // never resets another. The registry validates the whole settled record before it writes.
+        var settings = current with
+        {
+            MinimumMemoryMiB = input.MinMemoryMiB ?? current.MinimumMemoryMiB,
+            MaximumMemoryMiB = input.MaxMemoryMiB ?? current.MaximumMemoryMiB,
+            Width = input.Width ?? current.Width,
+            Height = input.Height ?? current.Height,
+            ServerAddress = serverAddress,
+            ServerPort = serverPort,
+            // Neither flag leaves the current mode; the two are mutually exclusive above.
+            Fullscreen = input.Fullscreen || (!input.Windowed && current.Fullscreen),
+        };
+
+        var updated = await instances.SetLaunchAsync(instance.Id, settings, ct);
+        return Result(updated, updated.Id == (await instances.SelectedAsync(ct))?.Id);
+    }
+
+    /// <summary>The auto-join address and port after applying the configure input. A null
+    /// <c>--server</c> was not mentioned, so the current address stays and only an explicit
+    /// <c>--port</c> moves; an empty <c>--server</c> clears the auto-join entirely, port included; a
+    /// new address takes the given port or none.</summary>
+    private static (string? Address, ushort? Port) ResolveServer(
+        InstanceConfigureInput input, MinecraftLaunchSettings current)
+    {
+        if (input.Server is null)
+            return (current.ServerAddress, input.Port is { } kept ? (ushort)kept : current.ServerPort);
+        if (input.Server.Length == 0)
+            return (null, null);
+        return (input.Server, input.Port is { } port ? (ushort)port : null);
+    }
+
     private async Task<ProductCommandResult> PlanAsync(
         InstancePlanInput input,
         CancellationToken ct)
@@ -549,8 +599,35 @@ internal sealed class InstanceOperationsAdapter(
             new ResultField("Loader", instance.Loader is null
                 ? "vanilla"
                 : $"{LoaderName(instance.Loader.Uid)} {instance.Loader.Version}"),
+            new ResultField("Java", JavaSummary(instance.Java)),
+            new ResultField("Memory",
+                $"{instance.Launch.MinimumMemoryMiB}-{instance.Launch.MaximumMemoryMiB} MiB"),
+            new ResultField("Window", WindowSummary(instance.Launch)),
+            new ResultField("Server", ServerSummary(instance.Launch)),
             new ResultField("Selected", selected ? "yes" : "no"),
         ]);
+
+    private static string JavaSummary(MinecraftJavaPolicy java) => java.Mode switch
+    {
+        MinecraftJavaMode.Explicit => $"explicit ({java.Target})",
+        MinecraftJavaMode.Managed => java.RequiredMajor is { } major
+            ? $"managed (Java {major})"
+            : "managed",
+        MinecraftJavaMode.Discovered => "discovered",
+        _ => "automatic",
+    };
+
+    private static string WindowSummary(MinecraftLaunchSettings launch) =>
+        launch.Fullscreen
+            ? $"{launch.Width}x{launch.Height} (fullscreen)"
+            : $"{launch.Width}x{launch.Height}";
+
+    private static string ServerSummary(MinecraftLaunchSettings launch) =>
+        launch.ServerAddress is null
+            ? "none"
+            : launch.ServerPort is { } port
+                ? $"{launch.ServerAddress}:{port}"
+                : launch.ServerAddress;
 
     /// <summary>The human loader name for a pinned loader uid. Falls back to the raw uid for a
     /// loader this surface does not name, so an unexpected pin is shown honestly rather than

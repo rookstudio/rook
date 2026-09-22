@@ -50,6 +50,43 @@ public sealed class MinecraftInstanceRegistryTests
     }
 
     [Fact]
+    public async Task SetLaunch_persists_settings_and_keeps_other_fields()
+    {
+        var store = new MemoryStore();
+        var registry = new MinecraftInstanceRegistry(store);
+        var original = await registry.CreateAsync(
+            new CreateMinecraftInstance("main", "Main", "1.20.1"));
+
+        var settings = original.Launch with
+        {
+            MinimumMemoryMiB = 1024,
+            MaximumMemoryMiB = 8192,
+            Width = 1280,
+            Height = 720,
+            ServerAddress = "mc.example.net",
+            ServerPort = 25566,
+            Fullscreen = true,
+        };
+        var updated = await registry.SetLaunchAsync("main", settings);
+
+        updated.Should().Be(original with { Launch = settings });
+        (await new MinecraftInstanceRegistry(store).GetAsync("main"))!
+            .Launch.Should().Be(settings);
+    }
+
+    [Fact]
+    public async Task SetLaunch_refuses_unordered_memory()
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        await registry.CreateAsync(new CreateMinecraftInstance("main", "Main", "1.20.1"));
+
+        var act = () => registry.SetLaunchAsync(
+            "main", new MinecraftLaunchSettings(MinimumMemoryMiB: 4096, MaximumMemoryMiB: 1024));
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
     public async Task Duplicate_id_is_refused()
     {
         var registry = new MinecraftInstanceRegistry(new MemoryStore());

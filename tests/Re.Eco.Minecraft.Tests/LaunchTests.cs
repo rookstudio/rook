@@ -211,6 +211,38 @@ public sealed class LaunchTests
     }
 
     [Fact]
+    public async Task InstanceLaunchSettingsBecomeHeapAndWindowArguments()
+    {
+        // The settings are stored on the instance and must actually reach the JVM: memory as the
+        // heap bounds, the window and the auto-join server as the game's own flags. Before this was
+        // wired the launcher handed ReLib null options and a person's configured memory was ignored.
+        await using var eco = await Ecosystem.StartAsync(new Fake());
+        var instance = await eco.CreateInstanceAsync(new CreateMinecraftInstance(
+            "tuned", "Tuned", Fake.Version,
+            Launch: new MinecraftLaunchSettings(
+                MinimumMemoryMiB: 1024,
+                MaximumMemoryMiB: 8192,
+                Width: 1280,
+                Height: 720,
+                ServerAddress: "mc.example.net",
+                ServerPort: 25566,
+                Fullscreen: true)));
+        var starter = new RecordingStarter();
+
+        var outcome = await eco.LaunchInstanceAsync(
+            instance.Id, starter, new LaunchRequest("Test_Player"));
+
+        outcome.Successful.Should().BeTrue();
+        var arguments = starter.Request!.Arguments;
+        arguments.Should().Contain("-Xms1024M");
+        arguments.Should().Contain("-Xmx8192M");
+        arguments.Should().ContainInOrder("--width", "1280");
+        arguments.Should().ContainInOrder("--height", "720");
+        arguments.Should().Contain("--fullscreen");
+        arguments.Should().ContainInOrder("--server", "mc.example.net", "--port", "25566");
+    }
+
+    [Fact]
     public async Task ExplicitCompatibleJavaIsTheOneReLibHandsToThePlatform()
     {
         var locator = new RecordingJavaLocator(17);

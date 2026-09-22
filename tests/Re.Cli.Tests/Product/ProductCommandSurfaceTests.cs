@@ -21,7 +21,7 @@ public sealed class ProductCommandSurfaceTests
 
         roots.Should().Contain(["account", "instance", "version", "java", "mod", "pack", "doctor"]);
         catalog.Diagnostics.Should().BeEmpty();
-        fixture.Host.CommandIds(ProductPlugin.Id).Should().HaveCount(34);
+        fixture.Host.CommandIds(ProductPlugin.Id).Should().HaveCount(35);
 
         var help = await fixture.RunAsync("--help");
         help.Written.ToLowerInvariant().Should().NotContain("kind")

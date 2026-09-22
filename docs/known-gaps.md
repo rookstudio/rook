@@ -166,6 +166,14 @@ not a shipping feature until production composition registers a backed operation
 - **Native projection re-reads classifier jars during verification.** The derived native tree is
   immutable, journalled, and traversal-safe, but its promise stores extraction recipes rather than a
   precomputed tree digest. Satisfaction checks therefore reopen verified inputs.
+- **Native extraction covers both native representations.** The projection extracts the LWJGL-2 era
+  form (a parent library with a per-OS `natives` classifier map) and the modern LWJGL-3 form
+  (standalone libraries whose coordinate carries a `:natives-<platform>` classifier and no `natives`
+  map, as Mojang 1.19+ publishes). Missing the modern form left the tree empty, so at launch the game
+  self-extracted its `.so` into the immutable projection directory and the next launch refused it as
+  a projection mismatch; a live 1.21.1 launch surfaced this and `NativeProjectionTests` now guards it.
+  The equivalent gap still stands in ReLib's own `DescribeNatives`/`ExtractNativesAsync` (they key on
+  the `natives` map only), which the launcher does not use for the projection — a general follow-up.
 - **The download file set comes from ReLib, and no coordinate arithmetic is duplicated any more.**
   Libraries, the client jar, the asset index and every asset object are transcribed from ReLib's own
   `DescribeInstallAsync`/`InstallPlan` (relative paths, digests, and the legacy-asset materialization),

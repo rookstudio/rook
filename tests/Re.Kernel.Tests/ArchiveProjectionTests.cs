@@ -31,6 +31,33 @@ public sealed class ArchiveProjectionTests
             .Should().Equal(JournalKind.Intent, JournalKind.Outcome);
     }
 
+    [Fact]
+    public async Task ALargeCompressedNativeTreePassesItsOwnPostCheck()
+    {
+        // Regression (found by a live modern-LWJGL launch): a real natives jar stores the .so
+        // Deflate-compressed and large, at a nested path, beside META-INF decoys ending .so.git /
+        // .so.sha1. The verifier's byte comparison must hash each stream to its end rather than
+        // compare per-read chunk counts — a decompression stream returns content in smaller pieces
+        // than a file stream, so the naive comparison rejected a correct tree and failed the
+        // post-check. Small test payloads never tripped it; this one is larger than the read buffer.
+        await using var rig = await Rig.OpenAsync();
+        var payload = string.Concat(Enumerable.Range(0, 40_000).Select(i => i.ToString("x8")));
+        var source = await rig.SourceAsync(
+            ("META-INF/MANIFEST.MF", "ignored"),
+            ("META-INF/linux/x64/org/lwjgl/liblwjgl.so.git", "decoy"),
+            ("META-INF/linux/x64/org/lwjgl/liblwjgl.so.sha1", "decoy"),
+            ("linux/x64/org/lwjgl/liblwjgl.so", payload));
+        var planned = rig.Step([source]);
+
+        var outcome = await rig.ApplyAsync(planned);
+
+        outcome.Kind.Should().Be(OutcomeKind.Complete);
+        Directory.GetFiles(rig.World(planned.Step.Id.Value)).Select(Path.GetFileName)
+            .Should().BeEquivalentTo("liblwjgl.so");
+        File.ReadAllText(Path.Combine(rig.World(planned.Step.Id.Value), "liblwjgl.so"))
+            .Should().Be(payload);
+    }
+
     [Theory]
     [InlineData("../escape.so")]
     [InlineData("/rooted.so")]

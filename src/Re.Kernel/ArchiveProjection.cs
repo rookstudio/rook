@@ -454,22 +454,14 @@ internal static class ArchiveProjectionVerifier
         await using var expected = entry.Open();
         await using var actual = new FileStream(
             path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
-        using var left = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        using var right = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var a = new byte[1 << 16];
-        var b = new byte[1 << 16];
-        while (true)
-        {
-            var ar = await expected.ReadAsync(a, ct);
-            var br = await actual.ReadAsync(b, ct);
-            if (ar != br)
-                return false;
-            if (ar == 0)
-                break;
-            left.AppendData(a, 0, ar);
-            right.AppendData(b, 0, br);
-        }
-        return left.GetHashAndReset().AsSpan().SequenceEqual(right.GetHashAndReset());
+
+        // Hash each stream to its end and compare the digests — never per-read chunk counts. A zip
+        // entry opens as a decompression stream that hands back block-boundary chunks while a file
+        // stream fills the buffer, so identical content reads back in differently sized pieces; the
+        // lengths are already known equal from the check above.
+        var expectedHash = await SHA256.HashDataAsync(expected, ct);
+        var actualHash = await SHA256.HashDataAsync(actual, ct);
+        return expectedHash.AsSpan().SequenceEqual(actualHash);
     }
 
     private static bool ModeMatches(string path, bool executable)

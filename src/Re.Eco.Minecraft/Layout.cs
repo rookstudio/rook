@@ -17,6 +17,12 @@ internal static class Layout
     /// <summary>Mojang's payload host: the client jar.</summary>
     public const string DataHost = "https://piston-data.mojang.com/";
 
+    /// <summary>Mojang's legacy payload host. Version manifests from before the piston-* split
+    /// (1.7.10 and its kin) still address the client jar and some library objects under this host
+    /// by their digest, so an install of an older version reaches it where a modern one reaches
+    /// <see cref="DataHost"/>.</summary>
+    public const string LegacyDataHost = "https://launcher.mojang.com/";
+
     /// <summary>Fabric's own Maven repository: the loader, the intermediary mappings, and the
     /// loader's runtime libraries (ASM, sponge-mixin). A Fabric instance's loader metadata publishes
     /// these as bare Maven coordinates under this host, so a Fabric install reaches it for every jar
@@ -95,6 +101,9 @@ internal static class Layout
         new SourceDeclaration(
             "net", DataHost,
             "the game client jar Mojang publishes for the chosen version"),
+        new SourceDeclaration(
+            "net", LegacyDataHost,
+            "the game client jar and library objects Mojang publishes for older versions"),
         new SourceDeclaration(
             "net", MavenRepositories.LibrariesMinecraftNet,
             "the libraries and native binaries the game links against"),

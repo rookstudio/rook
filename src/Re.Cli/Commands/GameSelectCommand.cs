@@ -42,7 +42,9 @@ public sealed class GameSelectCommand : ICommand<GameSelectInput, GameSelectOutp
 }
 
 /// <summary>Input for <see cref="GameSelectCommand"/>: the game id to persist.</summary>
-public sealed record GameSelectInput([property: Argument("game-id")] string GameId);
+public sealed record GameSelectInput(
+    [property: Argument("game-id", help: "The game to make the active context, e.g. minecraft.")]
+    string GameId);
 
 /// <summary>Output of <see cref="GameSelectCommand"/> — the selected game id.</summary>
 public sealed record GameSelectOutput(string Game);

@@ -54,8 +54,10 @@ public sealed class PlanShowCommand : ICommand<PlanShowInput, PlanShowOutput>
 /// <param name="Kind">The subject kind, required when several reconcilable ecosystems are
 /// installed.</param>
 public sealed record PlanShowInput(
-    [property: Argument("subject")] string Subject,
-    [property: Option("--kind")] string? Kind = null);
+    [property: Argument("subject", help: "The subject to plan for.")] string Subject,
+    [property: Option("--kind", help:
+        "The subject kind, required when several reconcilable ecosystems are installed.")]
+    string? Kind = null);
 
 /// <summary>One source an ecosystem declared it needs to reach, as a surface shows it.</summary>
 /// <param name="Kind">The effect family, e.g. <c>net</c>.</param>
@@ -188,10 +190,17 @@ public sealed class PlanApplyCommand : ICommand<PlanApplyInput, PlanApplyOutput>
 /// grants nothing, so a step reaching outside is refused before a packet moves; a prefix nothing
 /// declared is refused outright rather than granted.</param>
 public sealed record PlanApplyInput(
-    [property: Argument("subject")] string Subject,
-    [property: Option("--allow-irreversible")] string? AllowIrreversible = null,
-    [property: Option("--kind")] string? Kind = null,
-    [property: Option("--allow-sources")] string? AllowSources = null);
+    [property: Argument("subject", help: "The subject to converge.")] string Subject,
+    [property: Option("--allow-irreversible", help:
+        "Comma-separated stage numbers consented to; absent consents to none.")]
+    string? AllowIrreversible = null,
+    [property: Option("--kind", help:
+        "The subject kind, required when several reconcilable ecosystems are installed.")]
+    string? Kind = null,
+    [property: Option("--allow-sources", help:
+        "Comma-separated address prefixes this run may read from, as plan show printed them, "
+        + "or 'all'; absent grants nothing.")]
+    string? AllowSources = null);
 
 /// <summary>Output of <see cref="PlanApplyCommand"/>.</summary>
 /// <param name="Kind">The subject kind.</param>
@@ -288,7 +297,9 @@ public sealed class JournalShowCommand : ICommand<JournalShowInput, JournalShowO
 
 /// <summary>Input for <see cref="JournalShowCommand"/>.</summary>
 /// <param name="Tail">Show only the last N rows. Absent shows everything.</param>
-public sealed record JournalShowInput([property: Option("--tail")] int? Tail);
+public sealed record JournalShowInput(
+    [property: Option("--tail", help: "Show only the last N rows; absent shows everything.")]
+    int? Tail);
 
 /// <summary>One journal row as a surface shows it.</summary>
 /// <param name="Sequence">Position, and the reference a diagnostic points at.</param>

@@ -24,7 +24,10 @@ public sealed class GameShowCommand : ICommand<GameShowInput, GameShowOutput>
 
 /// <summary>Input for <see cref="GameShowCommand"/>: the optional <c>--game</c> flag, transient
 /// and never persisted.</summary>
-public sealed record GameShowInput([property: Option("--game")] string? Game);
+public sealed record GameShowInput(
+    [property: Option("--game", help:
+        "Resolve as if this game were the context, without persisting the choice.")]
+    string? Game);
 
 /// <summary>Output of <see cref="GameShowCommand"/>; <see cref="Game"/> is null when no context
 /// is selected.</summary>

@@ -580,8 +580,12 @@ internal sealed class InstanceOperationsAdapter(
         InstancePlanInput input,
         CancellationToken ct)
     {
+        // Resolve first: reconciliation would otherwise materialize a target from the bare id and
+        // report a cryptic missing-component error, so a mistyped instance must fail as one here.
+        var subject = await instances.GetAsync(input.Instance, ct)
+            ?? throw new MinecraftInstanceNotFoundException(input.Instance);
         var plan = await reconciliation!.PlanAsync(
-            new ReconciliationTarget(input.Instance, MinecraftPlugin.Kind), ct);
+            new ReconciliationTarget(subject.Id, MinecraftPlugin.Kind), ct);
         var fields = new List<ResultField>
         {
             new("Instance", plan.Subject.Id),
@@ -605,6 +609,11 @@ internal sealed class InstanceOperationsAdapter(
         bool repair,
         CancellationToken ct)
     {
+        // Resolve first so install/repair on a mistyped name fails as a missing instance rather than
+        // letting reconciliation materialize a phantom target keyed by the raw id.
+        var subject = await instances.GetAsync(instance, ct)
+            ?? throw new MinecraftInstanceNotFoundException(instance);
+        instance = subject.Id;
         var request = new ReconciliationApplyRequest(
             new ReconciliationTarget(instance, MinecraftPlugin.Kind),
             SourceConsent(allowedSources),
@@ -920,7 +929,7 @@ internal sealed class AccountOperationsAdapter(
     {
         var account = await accounts.ResolveAsync(accountId, ct);
         if (account is null)
-            return AccountFailure("account.not-found", "The Minecraft account does not exist.");
+            return AccountFailure("account.not-found", $"Minecraft account '{accountId}' does not exist.");
         if (account.IsOffline || !string.Equals(
                 account.Provider, MinecraftAccountProviders.Microsoft, StringComparison.Ordinal))
         {

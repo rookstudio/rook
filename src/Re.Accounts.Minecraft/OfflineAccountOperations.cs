@@ -47,7 +47,10 @@ internal sealed class OfflineAccountOperations(MinecraftAccountRepository accoun
         var selected = (await accounts.GetSelectedAsync(ct))?.Id;
         return new AccountOperationResult(
             true,
-            found.SelectMany(account => Fields(account, account.Id == selected)).ToArray());
+            found.Select(account => new ResultField(
+                account.Id,
+                $"{account.Username} — {account.Provider}"
+                + (account.Id == selected ? " (selected)" : string.Empty))).ToArray());
     }
 
     public async Task<AccountOperationResult> ShowAsync(

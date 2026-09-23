@@ -3,8 +3,12 @@ using Re.Contracts.Commands;
 
 namespace Re.Cli.Commands.Product;
 
-/// <summary>Lists managed and discovered Java runtimes.</summary>
-[Command("re.product/java.list", Summary = "List Java runtimes",
+/// <summary>Lists the Java runtime each instance resolves to.</summary>
+[Command("re.product/java.list", Summary = "List the Java each instance uses",
+    Description =
+        "Show, one row per instance, the Java runtime that instance will launch on \u2014 its "
+        + "policy (automatic, managed, or an explicit path) and the resolved executable. Needs no "
+        + "instance selected; run java doctor --instance for one instance in detail.",
     Examples = new[] { "rl java list" })]
 public sealed class JavaListCommand(IJavaOperations service)
     : ProductCommand<IJavaOperations, JavaListInput>(service, "java.list");

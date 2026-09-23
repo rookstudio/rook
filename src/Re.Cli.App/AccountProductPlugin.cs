@@ -103,13 +103,13 @@ internal sealed class JavaOperationsAdapter(
         {
             if ((operation, input) is ("java.install", JavaInstallInput install))
                 return await InstallAsync(install, ct);
+            if ((operation, input) is ("java.list", JavaListInput))
+                return await ListAsync(ct);
 
             var inspection = (operation, input) switch
             {
                 ("java.select", JavaSelectInput value) =>
                     await SelectAsync(value, ct),
-                ("java.list", JavaListInput) =>
-                    await java.InspectAsync(await InstanceIdAsync(requested: null, ct), ct),
                 ("java.doctor", JavaDoctorInput value) =>
                     await java.InspectAsync(await InstanceIdAsync(value.Instance, ct), ct),
                 _ => throw new InvalidOperationException(
@@ -191,6 +191,38 @@ internal sealed class JavaOperationsAdapter(
             new ResultField("Required major", confirmed.RequiredMajor?.ToString() ?? "unknown"),
             new ResultField("Applied", applied.Applied.ToString()),
         ]);
+    }
+
+    /// <summary>Lists the Java runtime each instance resolves to — one row per instance, so a
+    /// person can see at a glance what every game will run on without selecting one first. A single
+    /// instance that cannot be inspected reports its error in its own row rather than failing the
+    /// whole listing.</summary>
+    private async Task<ProductCommandResult> ListAsync(CancellationToken ct)
+    {
+        var selected = await instances.SelectedAsync(ct);
+        var all = await instances.ListAsync(ct);
+        if (all.Count == 0)
+            return ProductCommandResult.Success("Java", "no instances");
+
+        var fields = new List<ResultField>(all.Count);
+        foreach (var instance in all)
+        {
+            var marker = instance.Id == selected?.Id ? " (selected)" : string.Empty;
+            try
+            {
+                var inspection = await java.InspectAsync(instance.Id, ct);
+                var major = inspection.RequiredMajor is { } required ? $" (Java {required})" : string.Empty;
+                fields.Add(new ResultField(
+                    instance.Id,
+                    $"{inspection.Mode} \u2192 {inspection.SelectedJavaPath}{major}{marker}"));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                fields.Add(new ResultField(instance.Id, $"unavailable: {ex.Message}{marker}"));
+            }
+        }
+
+        return new ProductCommandResult(true, fields);
     }
 
     private static ProductCommandResult Inspected(MinecraftJavaInspection inspection) =>

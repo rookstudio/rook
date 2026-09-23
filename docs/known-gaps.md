@@ -101,9 +101,12 @@ not a shipping feature until production composition registers a backed operation
   refused only when the store no longer holds an override's bytes, which re-importing the pack
   restores. User-owned overrides land in sealed subtrees (`saves/`, `config/`, `screenshots/`,
   `resourcepacks/`), so repair deliberately does not overwrite a person's own edits there; a deleted
-  user-owned override is restored by re-importing rather than by repair. Whether an override already
-  exists on disk is not yet detected against the live instance, so the `--replace` consent guards only
-  what an inspection can already see.
+  user-owned override is restored by re-importing rather than by repair. An import now probes the
+  materialized world for each override's target and marks the ones already present, so `--replace`
+  consent is required to overwrite a real file on disk, not only one an inspection already declared.
+  Whether a target pre-exists is instance-local and is deliberately excluded from the generation
+  identity, so the same pack imported into a clean or an already-populated instance resolves the one
+  same generation.
 - **mrpack, Prism and CurseForge import and export.** `pack inspect` and `pack import`
   detect the format from the archive's marker file: a Modrinth `.mrpack` (`modrinth.index.json`), a
   Prism/MultiMC instance export (`mmc-pack.json` + `.minecraft/`) and a CurseForge pack

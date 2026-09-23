@@ -13,10 +13,20 @@ internal sealed class MinecraftPackRegistry
     private readonly IStore _store;
     private readonly MinecraftInstanceRegistry _instances;
 
-    public MinecraftPackRegistry(IStore store, MinecraftInstanceRegistry instances)
+    // Reports whether an instance-relative fs target already holds bytes on disk in the live
+    // instance, given the logical target the layout resolves. Null in a build with no materialized
+    // world (or a pure test), where an import cannot see the disk and so trusts what the archive
+    // declares. Whether a file pre-exists is instance-local and never enters a generation's identity.
+    private readonly Func<string, bool>? _instanceFileExists;
+
+    public MinecraftPackRegistry(
+        IStore store,
+        MinecraftInstanceRegistry instances,
+        Func<string, bool>? instanceFileExists = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _instances = instances ?? throw new ArgumentNullException(nameof(instances));
+        _instanceFileExists = instanceFileExists;
     }
 
     public async Task<MinecraftPackDesiredState?> GetAsync(
@@ -38,12 +48,31 @@ internal sealed class MinecraftPackRegistry
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(pack);
         var instance = await InstanceAsync(instanceId, ct).ConfigureAwait(false);
         var current = await _store.GetAsync<MinecraftPackDesiredState>(Entity(instance.Id), ct)
             .ConfigureAwait(false);
-        var pending = PackDesiredStatePlanner.PlanImport(pack, current, options);
+        // Detect which override targets already hold bytes in the live instance, so the planner's
+        // replacement-consent gate reflects the instance being written and not only what the archive
+        // declares. An archive-declared existing target is honoured too, so the union is what the
+        // planner sees.
+        var probed = MarkExistingOverrides(pack, instance.StorageRoot);
+        var pending = PackDesiredStatePlanner.PlanImport(probed, current, options);
         await _store.SetAsync(Entity(instance.Id), pending.State, ct).ConfigureAwait(false);
         return pending;
+    }
+
+    private InspectedPack MarkExistingOverrides(InspectedPack pack, string storageRoot)
+    {
+        if (_instanceFileExists is null || pack.Overrides.Count == 0)
+            return pack;
+        var overrides = pack.Overrides
+            .Select(item => item.ExistingTarget
+                    || _instanceFileExists(Layout.Target(storageRoot, item.Target))
+                ? item with { ExistingTarget = true }
+                : item)
+            .ToArray();
+        return pack with { Overrides = overrides };
     }
 
     /// <summary>The override-admission steps for one instance's generation, resolved against the

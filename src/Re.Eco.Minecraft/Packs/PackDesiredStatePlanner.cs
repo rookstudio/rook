@@ -78,7 +78,8 @@ internal static class PackDesiredStatePlanner
                     $"Override '{target}' enters user-owned storage without explicit consent.");
             if (item.ExistingTarget && !options.ReplaceExisting)
                 throw new PackResolutionException(
-                    $"Override '{target}' already exists and requires explicit replacement consent.");
+                    $"Override '{target}' already exists and requires explicit replacement consent; "
+                    + "re-run with --replace to overwrite it.");
             return new PlannedPackOverride(
                 archiveEntry,
                 target,
@@ -91,12 +92,16 @@ internal static class PackDesiredStatePlanner
         // The canonical form projects each download to exactly the fields that decide its identity
         // — target, mirrors, promise, size — and NOT the provider ids. A generation is what to
         // fetch and place; the CurseForge ids are only how one format names the same file, so they
-        // must not change the generation hash. This keeps existing generations valid and the
-        // determinism/round-trip tests unaffected while the recipe still carries the ids.
+        // must not change the generation hash. An override is projected likewise, without its
+        // ReplaceExisting flag: whether a target already exists is instance-local disk state, so the
+        // same pack imported into a clean or a dirty instance resolves the one same generation. This
+        // keeps existing generations valid and the determinism/round-trip tests unaffected while the
+        // recipe still carries the ids and the consent flag.
         var canonical = new CanonicalPack(pack.Format, pack.Name, pack.Version, pack.ProjectId,
             roots,
             [.. downloads.Select(d => new CanonicalDownload(d.Target, d.Mirrors, d.Promise, d.ExactSize))],
-            overrides);
+            [.. overrides.Select(o => new CanonicalOverride(
+                o.ArchiveEntry, o.Target, o.Promise, o.ExactSize, o.Custody))]);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(canonical, Json);
         var generation = Convert.ToHexStringLower(SHA256.HashData(bytes));
         var provenance = new PackProvenance(
@@ -501,7 +506,7 @@ internal static class PackDesiredStatePlanner
         string ProjectId,
         IReadOnlyList<PackComponentRoot> ComponentRoots,
         IReadOnlyList<CanonicalDownload> Downloads,
-        IReadOnlyList<PlannedPackOverride> Overrides);
+        IReadOnlyList<CanonicalOverride> Overrides);
 
     /// <summary>A download reduced to the fields that define the generation's identity. Its JSON is
     /// byte-identical to the shape <see cref="PlannedPackDownload"/> serialized before provider ids
@@ -511,6 +516,19 @@ internal static class PackDesiredStatePlanner
         IReadOnlyList<Uri> Mirrors,
         string Promise,
         long ExactSize);
+
+    /// <summary>An override reduced to the fields that define the generation's identity. It omits
+    /// <see cref="PlannedPackOverride.ReplaceExisting"/> on purpose: whether the target already
+    /// exists is a property of the instance being written, not of the pack, so it must not change
+    /// which generation the same pack resolves to. A clean and a dirty instance importing the same
+    /// archive therefore share one generation; the per-override consent flag stays on the recipe as
+    /// metadata rather than identity.</summary>
+    private sealed record CanonicalOverride(
+        string ArchiveEntry,
+        string Target,
+        string Promise,
+        long ExactSize,
+        PackOverrideCustody Custody);
 
     /// <summary>The mrpack index an export writes, in the shape the format defines and this
     /// launcher's own inspector reads.</summary>

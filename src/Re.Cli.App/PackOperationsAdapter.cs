@@ -26,7 +26,7 @@ internal sealed class PackProductPlugin(
     {
         builder.Export<IPackOperations>(_ => new PackOperationsAdapter(
             new MinecraftInstanceRegistry(Store()),
-            reconciliation is null ? null : minecraft.PackRegistry(),
+            reconciliation is null ? null : minecraft.PackRegistry(InstanceFileProbe(workspace)),
             reconciliation,
             workspace,
             minecraft.CurseForgePackResolver()));
@@ -52,6 +52,19 @@ internal sealed class PackProductPlugin(
 
     private IStore Store() => _store ?? throw new InvalidOperationException(
         "The product pack store is not active.");
+
+    // Reports whether an instance-relative fs target already holds bytes in the materialized world,
+    // so a pack import can require --replace for an override that would overwrite a real file rather
+    // than only one the archive itself declares present. Null when this build has no world to read.
+    private static Func<string, bool>? InstanceFileProbe(KernelWorkspace? workspace) =>
+        workspace is null ? null : logical => WorldFileExists(workspace.World, logical);
+
+    private static bool WorldFileExists(string world, string logicalTarget)
+    {
+        var segments = logicalTarget.Split(
+            ['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length != 0 && File.Exists(Path.Combine([world, .. segments]));
+    }
 }
 
 /// <summary>Adapts modpack inspection, import, and export to product command results. An import

@@ -400,11 +400,12 @@ public sealed class MinecraftPlugin : IPlugin
     /// active store. An import inspects an archive purely and records the desired generation Pending;
     /// the registry itself is pure desired state, so an effectful apply is the caller's
     /// reconciliation, never issued here.</summary>
-    internal MinecraftPackRegistry PackRegistry() =>
+    internal MinecraftPackRegistry PackRegistry(Func<string, bool>? instanceFileExists = null) =>
         new(
             _store ?? throw new InvalidOperationException(
                 "The Minecraft plugin store is not active."),
-            new MinecraftInstanceRegistry(_store));
+            new MinecraftInstanceRegistry(_store),
+            instanceFileExists);
 
     /// <inheritdoc />
     public Task DeactivateAsync(CancellationToken ct)

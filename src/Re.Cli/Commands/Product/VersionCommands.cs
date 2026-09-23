@@ -10,8 +10,13 @@ public sealed class VersionListCommand(IVersionOperations service)
 
 /// <summary>Input for version listing.</summary>
 public sealed record VersionListInput(
-    [property: Option("--loader")] string? Loader = null,
-    [property: Flag("--unsupported")] bool IncludeUnsupported = false);
+    [property: Option("--loader", help:
+        "Loader whose versions to list: fabric, quilt, forge, neoforge or liteloader. Omit for "
+        + "Minecraft versions.")]
+    string? Loader = null,
+    [property: Flag("--unsupported", help:
+        "Include versions this launcher does not support launching.")]
+    bool IncludeUnsupported = false);
 
 /// <summary>Shows one Minecraft or loader version.</summary>
 [Command("re.product/version.show", Summary = "Show a Minecraft or loader version")]
@@ -20,8 +25,10 @@ public sealed class VersionShowCommand(IVersionOperations service)
 
 /// <summary>Input for showing a version.</summary>
 public sealed record VersionShowInput(
-    [property: Argument("version-id")] string Version,
-    [property: Option("--loader")] string? Loader = null);
+    [property: Argument("version-id", help: "The version to show, e.g. 1.20.1.")] string Version,
+    [property: Option("--loader", help:
+        "Read the version from this loader's catalog: fabric, quilt, forge, neoforge or liteloader.")]
+    string? Loader = null);
 
 /// <summary>Refreshes the governed version catalog.</summary>
 [Command("re.product/version.refresh", Summary = "Refresh the version catalog")]
@@ -30,7 +37,10 @@ public sealed class VersionRefreshCommand(IVersionOperations service)
 
 /// <summary>Input for catalog refresh.</summary>
 public sealed record VersionRefreshInput(
-    [property: Option("--allow-sources")] string? AllowSources = null);
+    [property: Option("--allow-sources", help:
+        "Allow the network reads that refresh the catalog, by host prefix or 'all'. The refresh is "
+        + "refused without consent.")]
+    string? AllowSources = null);
 
 /// <summary>Adds version catalog commands to a plugin.</summary>
 public static class VersionCommandRegistration

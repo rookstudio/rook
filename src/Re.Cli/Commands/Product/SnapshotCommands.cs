@@ -10,8 +10,12 @@ public sealed class SnapshotCreateCommand(ISnapshotOperations service)
 
 /// <summary>Input for creating a snapshot.</summary>
 public sealed record SnapshotCreateInput(
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string? Instance = null,
-    [property: Option("--label")] string? Label = null);
+    [property: Argument("instance", help:
+        "The instance to snapshot (name or id); defaults to the selected instance."),
+        Completer(typeof(InstanceCompleter))]
+    string? Instance = null,
+    [property: Option("--label", help: "A short label to remember the snapshot by.")]
+    string? Label = null);
 
 /// <summary>Lists an instance's snapshots, newest first.</summary>
 [Command("re.product/snapshot.list", Summary = "List an instance's snapshots")]
@@ -20,7 +24,10 @@ public sealed class SnapshotListCommand(ISnapshotOperations service)
 
 /// <summary>Input for listing snapshots.</summary>
 public sealed record SnapshotListInput(
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string? Instance = null);
+    [property: Argument("instance", help:
+        "The instance whose snapshots to list (name or id); defaults to the selected instance."),
+        Completer(typeof(InstanceCompleter))]
+    string? Instance = null);
 
 /// <summary>Restores an instance's user-owned storage from a snapshot.</summary>
 [Command("re.product/snapshot.restore", Summary = "Restore an instance from a snapshot")]
@@ -30,9 +37,15 @@ public sealed class SnapshotRestoreCommand(ISnapshotOperations service)
 /// <summary>Input for restoring a snapshot. The snapshot id is the short id a listing shows;
 /// restore writes over existing files and is gated by <c>--yes</c>.</summary>
 public sealed record SnapshotRestoreInput(
-    [property: Argument("snapshot")] string Snapshot,
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string? Instance = null,
-    [property: Flag("--yes")] bool Confirmed = false);
+    [property: Argument("snapshot", help: "The snapshot id to restore, as a listing shows it.")]
+    string Snapshot,
+    [property: Argument("instance", help:
+        "The instance to restore into (name or id); defaults to the selected instance."),
+        Completer(typeof(InstanceCompleter))]
+    string? Instance = null,
+    [property: Flag("--yes", help:
+        "Confirm the restore; it overwrites existing files and refuses to run without it.")]
+    bool Confirmed = false);
 
 /// <summary>Deletes one snapshot's manifest.</summary>
 [Command("re.product/snapshot.delete", Summary = "Delete a snapshot")]
@@ -43,9 +56,15 @@ public sealed class SnapshotDeleteCommand(ISnapshotOperations service)
 /// gated by <c>--yes</c>; the captured bytes remain in the content store until 'rl store collect'
 /// reclaims those no snapshot or instance still names.</summary>
 public sealed record SnapshotDeleteInput(
-    [property: Argument("snapshot")] string Snapshot,
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string? Instance = null,
-    [property: Flag("--yes")] bool Confirmed = false);
+    [property: Argument("snapshot", help: "The snapshot id to delete, as a listing shows it.")]
+    string Snapshot,
+    [property: Argument("instance", help:
+        "The instance the snapshot belongs to (name or id); defaults to the selected instance."),
+        Completer(typeof(InstanceCompleter))]
+    string? Instance = null,
+    [property: Flag("--yes", help:
+        "Confirm the deletion; it forgets a restore point and refuses to run without it.")]
+    bool Confirmed = false);
 
 /// <summary>Adds snapshot commands to a plugin.</summary>
 public static class SnapshotCommandRegistration

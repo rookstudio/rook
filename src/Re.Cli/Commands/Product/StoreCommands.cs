@@ -13,7 +13,10 @@ public sealed class StoreCollectCommand(IStoreOperations service)
 /// that only reports what it would reclaim until <c>--yes</c> confirms it; reachable blobs are never
 /// touched, and if the reachable set cannot be fully derived nothing is deleted.</summary>
 public sealed record StoreCollectInput(
-    [property: Flag("--yes")] bool Confirmed = false);
+    [property: Flag("--yes", help:
+        "Actually delete the unreachable blobs; without it the command is a dry run that only "
+        + "reports what it would reclaim.")]
+    bool Confirmed = false);
 
 /// <summary>Adds content-store maintenance commands to a plugin.</summary>
 public static class StoreCommandRegistration

@@ -18,8 +18,14 @@ public sealed class JavaSelectCommand(IJavaOperations service)
 
 /// <summary>Input for Java selection.</summary>
 public sealed record JavaSelectInput(
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Argument("runtime"), Completer(typeof(JavaRuntimeCompleter))] string Runtime);
+    [property: Argument("instance", help: "The instance to set Java for (name or id; Tab-completes)."),
+        Completer(typeof(InstanceCompleter))]
+    string Instance,
+    [property: Argument("runtime", help:
+        "Java to use: 'automatic' to let the launcher pick, 'managed' for a launcher-managed runtime, "
+        + "or an absolute path to a Java installation (Tab-completes)."),
+        Completer(typeof(JavaRuntimeCompleter))]
+    string Runtime);
 
 /// <summary>Installs a managed Java runtime.</summary>
 [Command("re.product/java.install", Summary = "Install a managed Java runtime")]
@@ -28,8 +34,11 @@ public sealed class JavaInstallCommand(IJavaOperations service)
 
 /// <summary>Input for managed Java installation.</summary>
 public sealed record JavaInstallInput(
-    [property: Argument("major")] int Major,
-    [property: Option("--allow-sources")] string? AllowSources = null);
+    [property: Argument("major", help: "Java major version to install, e.g. 8, 17 or 21.")] int Major,
+    [property: Option("--allow-sources", help:
+        "Allow the network downloads a managed runtime needs, by host prefix or 'all'. The install "
+        + "is refused without consent.")]
+    string? AllowSources = null);
 
 /// <summary>Checks Java compatibility and executable state.</summary>
 [Command("re.product/java.doctor", Summary = "Check Java runtime health")]
@@ -38,7 +47,10 @@ public sealed class JavaDoctorCommand(IJavaOperations service)
 
 /// <summary>Input for Java diagnostics.</summary>
 public sealed record JavaDoctorInput(
-    [property: Option("--instance"), Completer(typeof(InstanceCompleter))] string? Instance = null);
+    [property: Option("--instance", help:
+        "Check the Java resolved for this instance (name or id); defaults to the selected instance."),
+        Completer(typeof(InstanceCompleter))]
+    string? Instance = null);
 
 /// <summary>Adds all Java commands to a plugin.</summary>
 public static class JavaCommandRegistration

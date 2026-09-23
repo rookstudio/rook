@@ -12,8 +12,12 @@ public sealed class PackInspectCommand(IPackOperations service)
 /// CurseForge API, so inspecting one is gated by the same source consent an install is; an offline
 /// format ignores the flag.</summary>
 public sealed record PackInspectInput(
-    [property: Argument("file")] string File,
-    [property: Option("--allow-sources")] string? AllowSources = null);
+    [property: Argument("file", help: "Path to the modpack archive (.mrpack, CurseForge .zip or Prism).")]
+    string File,
+    [property: Option("--allow-sources", help:
+        "Allow the network reads a CurseForge pack needs to resolve its files, by host prefix or "
+        + "'all'. Offline formats ignore it.")]
+    string? AllowSources = null);
 
 /// <summary>Imports a modpack through staged desired-state activation.</summary>
 [Command("re.product/pack.import", Summary = "Import a modpack")]
@@ -22,11 +26,21 @@ public sealed class PackImportCommand(IPackOperations service)
 
 /// <summary>Input for modpack import.</summary>
 public sealed record PackImportInput(
-    [property: Argument("file")] string File,
-    [property: Option("--instance"), Completer(typeof(InstanceCompleter))] string? Instance = null,
-    [property: Option("--allow-sources")] string? AllowSources = null,
-    [property: Flag("--replace")] bool Replace = false,
-    [property: Flag("--allow-user-data")] bool AllowUserData = false);
+    [property: Argument("file", help: "Path to the modpack archive to import.")] string File,
+    [property: Option("--instance", help:
+        "Instance to import into (name or id); defaults to the selected instance."),
+        Completer(typeof(InstanceCompleter))]
+    string? Instance = null,
+    [property: Option("--allow-sources", help:
+        "Allow network downloads for the pack's declared files, by host prefix or 'all'. Downloads "
+        + "are refused without consent.")]
+    string? AllowSources = null,
+    [property: Flag("--replace", help:
+        "Allow an override to overwrite a file already on disk; without it such a clash is refused.")]
+    bool Replace = false,
+    [property: Flag("--allow-user-data", help:
+        "Allow the pack to place files under user-owned data paths (e.g. saves, options).")]
+    bool AllowUserData = false);
 
 /// <summary>Exports an instance as a deterministic modpack.</summary>
 [Command("re.product/pack.export", Summary = "Export an instance as a modpack")]
@@ -36,9 +50,13 @@ public sealed class PackExportCommand(IPackOperations service)
 /// <summary>Input for modpack export. <c>--format</c> selects the output format (mrpack, prism or
 /// curseforge); it defaults to mrpack, the most portable.</summary>
 public sealed record PackExportInput(
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Argument("file")] string File,
-    [property: Option("--format")] string? Format = null);
+    [property: Argument("instance", help: "The instance to export (name or id; Tab-completes)."),
+        Completer(typeof(InstanceCompleter))]
+    string Instance,
+    [property: Argument("file", help: "Path to write the exported modpack archive to.")] string File,
+    [property: Option("--format", help:
+        "Output format: mrpack (default, most portable), prism or curseforge.")]
+    string? Format = null);
 
 /// <summary>Adds all pack commands to a plugin.</summary>
 public static class PackCommandRegistration

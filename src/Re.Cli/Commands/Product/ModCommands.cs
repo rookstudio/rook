@@ -10,8 +10,13 @@ public sealed class ModSearchCommand(IModOperations service)
 
 /// <summary>Input for mod search.</summary>
 public sealed record ModSearchInput(
-    [property: Argument("query")] string Query,
-    [property: Option("--instance"), Completer(typeof(InstanceCompleter))] string? Instance = null);
+    [property: Argument("query", help: "Text to search Modrinth for, e.g. a mod name or keyword.")]
+    string Query,
+    [property: Option("--instance", help:
+        "Instance whose game version and loader filter the results (name or id); defaults to the "
+        + "selected instance."),
+        Completer(typeof(InstanceCompleter))]
+    string? Instance = null);
 
 /// <summary>Adds a mod to an instance's desired state.</summary>
 [Command("re.product/mod.add", Summary = "Add a mod to an instance")]
@@ -20,9 +25,13 @@ public sealed class ModAddCommand(IModOperations service)
 
 /// <summary>Input for adding a mod.</summary>
 public sealed record ModAddInput(
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Argument("mod")] string Mod,
-    [property: Option("--mod-version")] string? Version = null);
+    [property: Argument("instance", help: "The instance to add the mod to (name or id; Tab-completes)."),
+        Completer(typeof(InstanceCompleter))]
+    string Instance,
+    [property: Argument("mod", help: "Modrinth project id or slug of the mod to add.")] string Mod,
+    [property: Option("--mod-version", help:
+        "Specific mod version to pin; defaults to the newest compatible one.")]
+    string? Version = null);
 
 /// <summary>Lists mods in an instance.</summary>
 [Command("re.product/mod.list", Summary = "List instance mods")]
@@ -30,7 +39,10 @@ public sealed class ModListCommand(IModOperations service)
     : ProductCommand<IModOperations, ModListInput>(service, "mod.list");
 
 /// <summary>Input for mod listing.</summary>
-public sealed record ModListInput([property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance);
+public sealed record ModListInput(
+    [property: Argument("instance", help: "The instance whose mods to list (name or id; Tab-completes)."),
+        Completer(typeof(InstanceCompleter))]
+    string Instance);
 
 /// <summary>Enables a mod in desired state.</summary>
 [Command("re.product/mod.enable", Summary = "Enable an instance mod")]
@@ -39,8 +51,12 @@ public sealed class ModEnableProductCommand(IModOperations service)
 
 /// <summary>Input for enabling a mod.</summary>
 public sealed record ModEnableProductInput(
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Argument("mod"), Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })] string Mod);
+    [property: Argument("instance", help: "The instance holding the mod (name or id; Tab-completes)."),
+        Completer(typeof(InstanceCompleter))]
+    string Instance,
+    [property: Argument("mod", help: "The mod to enable (id or slug; Tab-completes)."),
+        Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })]
+    string Mod);
 
 /// <summary>Disables a mod in desired state.</summary>
 [Command("re.product/mod.disable", Summary = "Disable an instance mod")]
@@ -49,8 +65,12 @@ public sealed class ModDisableCommand(IModOperations service)
 
 /// <summary>Input for disabling a mod.</summary>
 public sealed record ModDisableInput(
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Argument("mod"), Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })] string Mod);
+    [property: Argument("instance", help: "The instance holding the mod (name or id; Tab-completes)."),
+        Completer(typeof(InstanceCompleter))]
+    string Instance,
+    [property: Argument("mod", help: "The mod to disable (id or slug; Tab-completes)."),
+        Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })]
+    string Mod);
 
 /// <summary>Removes a mod from desired state.</summary>
 [Command("re.product/mod.remove", Summary = "Remove an instance mod")]
@@ -59,8 +79,12 @@ public sealed class ModRemoveCommand(IModOperations service)
 
 /// <summary>Input for removing a mod.</summary>
 public sealed record ModRemoveInput(
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Argument("mod"), Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })] string Mod);
+    [property: Argument("instance", help: "The instance to remove the mod from (name or id; Tab-completes)."),
+        Completer(typeof(InstanceCompleter))]
+    string Instance,
+    [property: Argument("mod", help: "The mod to remove (id or slug; Tab-completes)."),
+        Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })]
+    string Mod);
 
 /// <summary>Updates one mod or all mods in desired state.</summary>
 [Command("re.product/mod.update", Summary = "Update instance mods")]
@@ -69,8 +93,13 @@ public sealed class ModUpdateCommand(IModOperations service)
 
 /// <summary>Input for updating mods.</summary>
 public sealed record ModUpdateInput(
-    [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
-    [property: Option("--mod"), Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })] string? Mod = null);
+    [property: Argument("instance", help: "The instance whose mods to update (name or id; Tab-completes)."),
+        Completer(typeof(InstanceCompleter))]
+    string Instance,
+    [property: Option("--mod", help:
+        "A single mod to update (id or slug); omit to update every mod on the instance."),
+        Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })]
+    string? Mod = null);
 
 /// <summary>Adds mod commands to a plugin.</summary>
 public static class ModCommandRegistration

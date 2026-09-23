@@ -121,6 +121,8 @@ public static class ReCliApplication
             "java" => "Choose or install the Java an instance runs on",
             "mod" => "Add and manage Modrinth mods on an instance",
             "pack" => "Inspect, import, and export modpacks",
+            "snapshot" => "Back up and restore an instance's saves and config",
+            "store" => "Reclaim disk from the shared content store",
             "plan" => "Low-level: inspect and apply a raw plan (diagnostic)",
             "plugin" => "Low-level: list loaded plugins (diagnostic)",
             "journal" => "Low-level: read the effect journal (diagnostic)",

@@ -92,8 +92,7 @@ internal sealed class SnapshotOperationsAdapter(
         var instance = await ResolveInstanceAsync(input.Instance, ct);
         var snapshots = await minecraft.SnapshotRegistry().ListAsync(instance.Id, ct);
         if (snapshots.Count == 0)
-            return ProductCommandResult.Failure(
-                $"Instance '{instance.Id}' has no snapshots; take one with 'rl snapshot create'.");
+            return ProductCommandResult.Success("Snapshots", "none");
 
         return new ProductCommandResult(true, snapshots.Select(snapshot => new ResultField(
             snapshot.SnapshotId,

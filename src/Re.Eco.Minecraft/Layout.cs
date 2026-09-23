@@ -46,6 +46,24 @@ internal static class Layout
     /// the same ModLauncher-tier shape as Forge under a separate publisher.</summary>
     public const string NeoForgeMavenHost = "https://maven.neoforged.net/";
 
+    /// <summary>LiteLoader's version manifest and download server: the LiteLoader tweak jar and its
+    /// version metadata. LiteLoader is a LaunchWrapper-tier loader for the 1.7–1.12 era.</summary>
+    public const string LiteLoaderFilesHost = "https://dl.liteloader.com/";
+
+    /// <summary>LiteLoader's own Maven repository: a few runtime libraries (an <c>asm-all</c> build)
+    /// LiteLoader publishes only here rather than on Mojang's or a common Maven.</summary>
+    public const string LiteLoaderMavenHost = "https://repo.liteloader.com/";
+
+    /// <summary>Maven Central, addressed under its canonical host. Loader metadata (Forge and
+    /// LiteLoader especially) lists ordinary Java libraries — ASM, Guava, logging — as coordinates
+    /// resolved from Central rather than from a game-specific repository.</summary>
+    public const string MavenCentralHost = "https://repo.maven.apache.org/maven2/";
+
+    /// <summary>Maven Central's other canonical host name. The same repository answers under both
+    /// <c>repo1.maven.org</c> and <c>repo.maven.apache.org</c>, and loader metadata uses either, so
+    /// both are declared to cover whichever a component names.</summary>
+    public const string MavenCentralMirrorHost = "https://repo1.maven.org/maven2/";
+
     /// <summary>PrismLauncher's Maven mirror, which is where the meta-launcher metadata publishes
     /// the ForgeWrapper jar itself — the ModLauncher tier's launch main class, which runs the loader
     /// installer in-process. A Forge or NeoForge install reaches it for that one jar.</summary>
@@ -122,6 +140,18 @@ internal static class Layout
         new SourceDeclaration(
             "net", PrismFilesHost,
             "the ForgeWrapper jar that launches a Forge or NeoForge instance"),
+        new SourceDeclaration(
+            "net", LiteLoaderFilesHost,
+            "the LiteLoader tweak jar and its version metadata, when an instance uses LiteLoader"),
+        new SourceDeclaration(
+            "net", LiteLoaderMavenHost,
+            "the runtime libraries LiteLoader publishes only on its own Maven"),
+        new SourceDeclaration(
+            "net", MavenCentralHost,
+            "ordinary Java libraries a loader depends on, resolved from Maven Central"),
+        new SourceDeclaration(
+            "net", MavenCentralMirrorHost,
+            "Maven Central under its other canonical host name"),
         new SourceDeclaration(
             "net", AssetHost,
             "the game's assets: sounds, languages and textures"),

@@ -211,6 +211,7 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         "forge" => "Forge",
         "neoforge" => "NeoForge",
         "quilt" => "Quilt",
+        "liteloader" => "LiteLoader",
         _ => loader,
     };
 
@@ -220,6 +221,7 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         "forge" => "forge",
         "neoforge" or "neo-forge" => "neoforge",
         "quilt" => "quilt",
+        "liteloader" or "lite-loader" => "liteloader",
         _ => null,
     };
 

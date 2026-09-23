@@ -57,7 +57,10 @@ internal sealed record MinecraftJavaPolicy(
 /// <summary>Launch preferences which contain no credentials or machine paths. Memory is held in
 /// MiB and the window in pixels; the launch path turns them into the JVM heap bounds and the
 /// game's window and auto-join flags. A null <see cref="ServerAddress"/> means the game opens to its
-/// own menu, and <see cref="ServerPort"/> is read only alongside an address.</summary>
+/// own menu, and <see cref="ServerPort"/> is read only alongside an address.
+/// <see cref="ExtraJvmArguments"/> are appended after the heap bounds (so a user value overrides a
+/// heap default) and <see cref="EnvironmentVariables"/> are handed to the supervised game process;
+/// both default to empty.</summary>
 internal sealed record MinecraftLaunchSettings(
     int MinimumMemoryMiB = 512,
     int MaximumMemoryMiB = 4096,
@@ -65,7 +68,19 @@ internal sealed record MinecraftLaunchSettings(
     int Height = 480,
     string? ServerAddress = null,
     ushort? ServerPort = null,
-    bool Fullscreen = false);
+    bool Fullscreen = false)
+{
+    private static readonly IReadOnlyDictionary<string, string> NoEnvironment =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Extra JVM argument tokens contributed by the user, each a whole argument (e.g.
+    /// <c>-XX:+UseZGC</c>). Appended after the heap bounds so a user value wins over a heap default.</summary>
+    public IReadOnlyList<string> ExtraJvmArguments { get; init; } = [];
+
+    /// <summary>Extra environment variables for the game process, keyed by variable name. Merged
+    /// onto the launcher's own environment at the supervised process boundary.</summary>
+    public IReadOnlyDictionary<string, string> EnvironmentVariables { get; init; } = NoEnvironment;
+}
 
 /// <summary>Origin of a pack which contributed the current desired state.</summary>
 internal sealed record MinecraftPackProvenance(

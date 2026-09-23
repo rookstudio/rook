@@ -91,5 +91,22 @@ internal static partial class MinecraftInstanceRules
             || settings.Width <= 0
             || settings.Height <= 0)
             throw new ArgumentException("Launch memory and dimensions must be positive and ordered.", parameter);
+
+        foreach (var argument in settings.ExtraJvmArguments)
+            if (string.IsNullOrWhiteSpace(argument))
+                throw new ArgumentException("JVM arguments must be non-empty tokens.", parameter);
+
+        foreach (var (name, value) in settings.EnvironmentVariables)
+        {
+            if (string.IsNullOrEmpty(name)
+                || name.IndexOfAny(EnvNameForbidden) >= 0
+                || name.Any(char.IsWhiteSpace))
+                throw new ArgumentException(
+                    "Environment variable names must be non-empty and free of '=', NUL and whitespace.", parameter);
+            if (value.Contains('\0'))
+                throw new ArgumentException("Environment variable values must not contain NUL.", parameter);
+        }
     }
+
+    private static readonly char[] EnvNameForbidden = ['=', '\0'];
 }

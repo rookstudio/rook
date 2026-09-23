@@ -87,6 +87,62 @@ public sealed class MinecraftInstanceRegistryTests
     }
 
     [Fact]
+    public async Task SetLaunch_persists_extra_jvm_args_and_environment()
+    {
+        var store = new MemoryStore();
+        var registry = new MinecraftInstanceRegistry(store);
+        var original = await registry.CreateAsync(
+            new CreateMinecraftInstance("main", "Main", "1.20.1"));
+
+        var settings = original.Launch with
+        {
+            ExtraJvmArguments = ["-XX:+UseZGC", "-Dfoo=bar"],
+            EnvironmentVariables = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["MESA_GL_VERSION_OVERRIDE"] = "4.6",
+            },
+        };
+        var updated = await registry.SetLaunchAsync("main", settings);
+
+        updated.Launch.ExtraJvmArguments.Should().Equal("-XX:+UseZGC", "-Dfoo=bar");
+        updated.Launch.EnvironmentVariables.Should()
+            .ContainKey("MESA_GL_VERSION_OVERRIDE").WhoseValue.Should().Be("4.6");
+        (await new MinecraftInstanceRegistry(store).GetAsync("main"))!
+            .Launch.ExtraJvmArguments.Should().Equal("-XX:+UseZGC", "-Dfoo=bar");
+    }
+
+    [Fact]
+    public async Task SetLaunch_refuses_blank_jvm_argument()
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        var original = await registry.CreateAsync(new CreateMinecraftInstance("main", "Main", "1.20.1"));
+
+        var act = () => registry.SetLaunchAsync(
+            "main", original.Launch with { ExtraJvmArguments = ["  "] });
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Theory]
+    [InlineData("BAD=NAME")]
+    [InlineData("BAD NAME")]
+    [InlineData("")]
+    public async Task SetLaunch_refuses_malformed_environment_name(string name)
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        var original = await registry.CreateAsync(new CreateMinecraftInstance("main", "Main", "1.20.1"));
+
+        var act = () => registry.SetLaunchAsync(
+            "main",
+            original.Launch with
+            {
+                EnvironmentVariables = new Dictionary<string, string>(StringComparer.Ordinal) { [name] = "x" },
+            });
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
     public async Task Duplicate_id_is_refused()
     {
         var registry = new MinecraftInstanceRegistry(new MemoryStore());

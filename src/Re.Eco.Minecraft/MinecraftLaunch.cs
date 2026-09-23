@@ -112,18 +112,24 @@ internal sealed class MinecraftLaunch : ILaunchable
         // BuildContextAsync is deliberately not used here: it creates directories and can write
         // options.txt. The context below names only existing, kernel-materialized targets, and it
         // carries the instance's launch settings as extra JVM and game arguments through the shared
-        // LaunchOptions translation, exactly as ReLib's own context builder would. The options are
-        // therefore already folded into the context; LaunchAsync is handed null so it applies no
-        // second copy (its own reading of options is only the pre/post hooks, which instance
-        // settings do not yet expose).
+        // LaunchOptions translation, exactly as ReLib's own context builder would. Memory, window and
+        // auto-join are therefore already folded into the context. The per-call options handed to
+        // LaunchAsync carry only what the context cannot express and the supervisor must apply at the
+        // process boundary: the instance's extra environment variables. They reach
+        // ProcessLaunchConfig.EnvironmentVariables → ProcessSpec.Environment, fully supervised.
+        // Pre/post shell hooks are intentionally not passed — see docs/known-gaps.md for why they
+        // need a supervised kernel step rather than a settings passthrough.
         var launchOptions = LaunchOptionsFor(instance.Launch);
+        var pipelineOptions = instance.Launch.EnvironmentVariables.Count > 0
+            ? new LaunchOptions { Environment = instance.Launch.EnvironmentVariables }
+            : null;
         var result = await client.LaunchAsync(
             profile,
             Context(
                 instance.GameVersion, profile, identity, approved.Executable,
-                instance.Loader?.Uid, mods, launchOptions),
+                instance.Loader?.Uid, mods, launchOptions, instance.Launch.ExtraJvmArguments),
             Paths(instance.StorageRoot),
-            options: null,
+            options: pipelineOptions,
             waitForExit: true,
             ct);
 
@@ -269,16 +275,18 @@ internal sealed class MinecraftLaunch : ILaunchable
     };
 
     /// <summary>The extra JVM arguments a launch contributes: a knot loader's addMods property (when
-    /// the instance loads a mod generation) followed by the heap bounds the launch settings declare,
-    /// or null when there are none. Two independent sources kept in one list because the context
-    /// exposes a single extra-JVM-argument slot.</summary>
+    /// the instance loads a mod generation), then the heap bounds the launch settings declare, then
+    /// the user's own extra JVM arguments (last, so a user value overrides a heap default), or null
+    /// when there are none. Independent sources kept in one list because the context exposes a single
+    /// extra-JVM-argument slot.</summary>
     private static IReadOnlyList<string>? ExtraJvmArguments(
-        string? loaderUid, string? mods, LaunchOptions options)
+        string? loaderUid, string? mods, LaunchOptions options, IReadOnlyList<string> userJvmArguments)
     {
         var args = new List<string>();
         if (AddModsArgument(loaderUid, mods) is { } addMods)
             args.Add(addMods);
         args.AddRange(options.ToJvmArguments());
+        args.AddRange(userJvmArguments);
         return args.Count > 0 ? args : null;
     }
 
@@ -289,7 +297,8 @@ internal sealed class MinecraftLaunch : ILaunchable
         string javaTarget,
         string? loaderUid,
         string? mods,
-        LaunchOptions options) => new()
+        LaunchOptions options,
+        IReadOnlyList<string> userJvmArguments) => new()
     {
         Player = new PlayerPlaceholders
         {
@@ -329,7 +338,7 @@ internal sealed class MinecraftLaunch : ILaunchable
             // not otherwise scan, its name differing between Fabric and Quilt), and the instance's
             // launch settings turned into heap bounds through the shared LaunchOptions translation.
             // Both are opaque tokens the supervisor resolves at the process boundary like the areas.
-            ExtraJvmArguments = ExtraJvmArguments(loaderUid, mods, options),
+            ExtraJvmArguments = ExtraJvmArguments(loaderUid, mods, options, userJvmArguments),
 
             // The window and auto-join flags the launch settings contribute, through that same
             // translation, so this hand-built context applies exactly what ReLib's context builder

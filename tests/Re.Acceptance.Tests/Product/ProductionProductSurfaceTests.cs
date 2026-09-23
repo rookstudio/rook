@@ -173,6 +173,63 @@ public sealed class ProductionProductSurfaceTests
         }
     }
 
+    [Fact]
+    public async Task ConfigureRecordsExtraJvmArgumentsAndEnvironment()
+    {
+        var store = new InMemoryStore();
+        var jobs = new RecordingJobs();
+        var accounts = new MinecraftAccountRepository(store);
+        var host = new PluginHost(
+            store, new InMemoryEvents(), jobs, new InMemorySecretVault());
+        host.AddPlugin(
+            PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
+        host.AddPlugin(
+            CliApp.AccountProductPlugin.Id,
+            new CliApp.AccountProductPlugin(accounts),
+            TrustLevel.Signed);
+
+        try
+        {
+            await host.BuildAsync();
+            var operations = (IInstanceOperations)host.Services(CliApp.AccountProductPlugin.Id)
+                .GetService(typeof(IInstanceOperations))!;
+            var context = new ExecutionContextStub(jobs);
+            await operations.ExecuteAsync(
+                "instance.create", new InstanceCreateInput("Tuned", "1.20.1"), context, CancellationToken.None);
+
+            var configured = await operations.ExecuteAsync(
+                "instance.configure",
+                new InstanceConfigureInput(
+                    "tuned",
+                    JvmArgs: "-XX:+UseZGC -Dfoo=bar",
+                    Env: "MESA_GL_VERSION_OVERRIDE=4.6, DRI_PRIME=1"),
+                context,
+                CancellationToken.None);
+
+            configured.Succeeded.Should().BeTrue(string.Join("; ", configured.Fields));
+            configured.Fields.Should().Contain(new ResultField("JVM args", "-XX:+UseZGC -Dfoo=bar"));
+            configured.Fields.Should()
+                .Contain(field => field.Label == "Environment"
+                    && field.Value != null && field.Value.Contains("MESA_GL_VERSION_OVERRIDE=4.6"));
+
+            // A malformed pair is rejected without touching the stored settings.
+            var rejected = await operations.ExecuteAsync(
+                "instance.configure",
+                new InstanceConfigureInput("tuned", Env: "NOEQUALS"),
+                context,
+                CancellationToken.None);
+            rejected.Succeeded.Should().BeFalse();
+
+            var reshown = await operations.ExecuteAsync(
+                "instance.show", new InstanceShowInput("tuned"), context, CancellationToken.None);
+            reshown.Fields.Should().Contain(new ResultField("JVM args", "-XX:+UseZGC -Dfoo=bar"));
+        }
+        finally
+        {
+            await host.DeactivateAsync();
+        }
+    }
+
     private sealed class LaunchProbePlugin : IPlugin
     {
         public static readonly PluginId Id = new("test.product-launch");

@@ -12,9 +12,19 @@ not a shipping feature until production composition registers a backed operation
   reports the settled values alongside the Java policy. The launch path turns these into the JVM
   heap bounds and the game's own window and server flags through ReLib's shared `LaunchOptions`
   translation — the same one ReLib's context builder uses — so a configured heap or resolution
-  actually reaches the process rather than being stored and ignored. Still not exposed: arbitrary
-  extra JVM arguments, per-instance environment variables, and the pre-launch/post-exit shell hooks
-  `LaunchOptions` also carries.
+  actually reaches the process rather than being stored and ignored. `instance configure` now also
+  takes `--jvm-args` (a whitespace-separated list of whole JVM argument tokens, appended after the
+  heap bounds so a user value overrides a default) and `--env` (a comma-separated list of
+  `NAME=VALUE` pairs); the JVM tokens ride the context's extra-argument slot into the command line,
+  and the environment reaches `ProcessSpec.Environment` through ReLib's generic `LaunchOptions.Environment`,
+  applied at the supervised process boundary. Because the CLI has no repeatable option, `--jvm-args`
+  and `--env` each replace the whole set and an `--env` value cannot itself contain a comma. Still
+  not exposed: the pre-launch/post-exit shell hooks `LaunchOptions` carries. They are held back
+  deliberately — ReLib's default `SystemShellRunner` runs them via `/bin/sh -c` in the game
+  directory, outside the kernel's supervised, journalled process boundary, so wiring them through
+  instance settings would let stored configuration run arbitrary shell commands outside confinement.
+  Exposing them wants a supervised kernel step (a declared, journalled hook), not a settings
+  passthrough.
 - **Managed Java is proven end to end against a canned runtime description, not a live vendor.**
   Production registers `java list`, `java select`, `java install`, and `java doctor` over a
   reconciliation workflow, and an acceptance journey installs a runtime on a machine that has none:

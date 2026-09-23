@@ -243,6 +243,35 @@ public sealed class LaunchTests
     }
 
     [Fact]
+    public async Task InstanceExtraJvmArgumentsAndEnvironmentReachTheProcess()
+    {
+        // Extra JVM arguments ride the context's single extra-argument slot into the command line,
+        // after the heap bounds so a user value can override a default; the environment is not an
+        // argument at all and must reach the supervised process through ProcessSpec.Environment.
+        await using var eco = await Ecosystem.StartAsync(new Fake());
+        var instance = await eco.CreateInstanceAsync(new CreateMinecraftInstance(
+            "tuned", "Tuned", Fake.Version,
+            Launch: new MinecraftLaunchSettings(MaximumMemoryMiB: 8192) with
+            {
+                ExtraJvmArguments = ["-XX:+UseZGC", "-Dfoo=bar"],
+                EnvironmentVariables = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["MESA_GL_VERSION_OVERRIDE"] = "4.6",
+                },
+            }));
+        var starter = new RecordingStarter();
+
+        var outcome = await eco.LaunchInstanceAsync(
+            instance.Id, starter, new LaunchRequest("Test_Player"));
+
+        outcome.Successful.Should().BeTrue();
+        starter.Request!.Arguments.Should().Contain("-XX:+UseZGC");
+        starter.Request!.Arguments.Should().Contain("-Dfoo=bar");
+        starter.Request!.Environment.Should()
+            .ContainKey("MESA_GL_VERSION_OVERRIDE").WhoseValue.Should().Be("4.6");
+    }
+
+    [Fact]
     public async Task ExplicitCompatibleJavaIsTheOneReLibHandsToThePlatform()
     {
         var locator = new RecordingJavaLocator(17);

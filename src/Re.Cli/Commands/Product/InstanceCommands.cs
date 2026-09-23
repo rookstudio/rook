@@ -109,7 +109,11 @@ public sealed class InstanceConfigureCommand(IInstanceOperations service)
 /// <summary>Input for configuring launch settings. Every value is optional and leaves the current
 /// setting untouched when omitted, so a change to one knob does not reset the others. Memory is in
 /// MiB and the window in pixels; <c>--fullscreen</c> and <c>--windowed</c> set the mode explicitly,
-/// and an empty <c>--server</c> clears the auto-join address.</summary>
+/// and an empty <c>--server</c> clears the auto-join address. <c>--jvm-args</c> is a whitespace-
+/// separated list of whole JVM argument tokens and <c>--env</c> a comma-separated list of
+/// <c>NAME=VALUE</c> pairs; each replaces the whole set, and an empty string clears it. Because the
+/// CLI has no repeatable option, values passed through <c>--env</c> cannot themselves contain a
+/// comma.</summary>
 public sealed record InstanceConfigureInput(
     [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Option("--min-memory")] int? MinMemoryMiB = null,
@@ -119,7 +123,9 @@ public sealed record InstanceConfigureInput(
     [property: Option("--server")] string? Server = null,
     [property: Option("--port")] int? Port = null,
     [property: Flag("--fullscreen")] bool Fullscreen = false,
-    [property: Flag("--windowed")] bool Windowed = false);
+    [property: Flag("--windowed")] bool Windowed = false,
+    [property: Option("--jvm-args")] string? JvmArgs = null,
+    [property: Option("--env")] string? Env = null);
 
 /// <summary>Adds all instance commands to a plugin.</summary>
 public static class InstanceCommandRegistration

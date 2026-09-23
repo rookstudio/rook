@@ -462,6 +462,15 @@ internal sealed class InstanceOperationsAdapter(
         var current = instance.Launch;
         var (serverAddress, serverPort) = ResolveServer(input, current);
 
+        var extraJvmArguments = input.JvmArgs is null
+            ? current.ExtraJvmArguments
+            : input.JvmArgs.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        IReadOnlyDictionary<string, string> environment;
+        if (input.Env is null)
+            environment = current.EnvironmentVariables;
+        else if (!TryParseEnvironment(input.Env, out environment, out var envError))
+            return ProductCommandResult.Failure(envError);
+
         // A read-modify-write: each omitted knob keeps the current value, so configuring one setting
         // never resets another. The registry validates the whole settled record before it writes.
         var settings = current with
@@ -474,10 +483,37 @@ internal sealed class InstanceOperationsAdapter(
             ServerPort = serverPort,
             // Neither flag leaves the current mode; the two are mutually exclusive above.
             Fullscreen = input.Fullscreen || (!input.Windowed && current.Fullscreen),
+            ExtraJvmArguments = extraJvmArguments,
+            EnvironmentVariables = environment,
         };
 
         var updated = await instances.SetLaunchAsync(instance.Id, settings, ct);
         return Result(updated, updated.Id == (await instances.SelectedAsync(ct))?.Id);
+    }
+
+    /// <summary>Parses the comma-separated <c>NAME=VALUE</c> list from <c>--env</c> into a variable
+    /// map, or reports the first malformed pair. An empty spec is a valid empty map (a clear). The
+    /// registry still validates the settled names and values before writing; this only turns the
+    /// wire string into pairs and rejects a pair with no <c>=</c> or an empty name, since the CLI has
+    /// no repeatable option to express them individually.</summary>
+    private static bool TryParseEnvironment(
+        string spec, out IReadOnlyDictionary<string, string> environment, out string error)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var pair in spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var separator = pair.IndexOf('=');
+            if (separator <= 0)
+            {
+                environment = map;
+                error = $"Environment entry '{pair}' must be NAME=VALUE with a non-empty name.";
+                return false;
+            }
+            map[pair[..separator]] = pair[(separator + 1)..];
+        }
+        environment = map;
+        error = string.Empty;
+        return true;
     }
 
     /// <summary>The auto-join address and port after applying the configure input. A null
@@ -604,6 +640,8 @@ internal sealed class InstanceOperationsAdapter(
                 $"{instance.Launch.MinimumMemoryMiB}-{instance.Launch.MaximumMemoryMiB} MiB"),
             new ResultField("Window", WindowSummary(instance.Launch)),
             new ResultField("Server", ServerSummary(instance.Launch)),
+            new ResultField("JVM args", JvmArgsSummary(instance.Launch)),
+            new ResultField("Environment", EnvironmentSummary(instance.Launch)),
             new ResultField("Selected", selected ? "yes" : "no"),
         ]);
 
@@ -628,6 +666,16 @@ internal sealed class InstanceOperationsAdapter(
             : launch.ServerPort is { } port
                 ? $"{launch.ServerAddress}:{port}"
                 : launch.ServerAddress;
+
+    private static string JvmArgsSummary(MinecraftLaunchSettings launch) =>
+        launch.ExtraJvmArguments.Count == 0
+            ? "none"
+            : string.Join(' ', launch.ExtraJvmArguments);
+
+    private static string EnvironmentSummary(MinecraftLaunchSettings launch) =>
+        launch.EnvironmentVariables.Count == 0
+            ? "none"
+            : string.Join(", ", launch.EnvironmentVariables.Select(pair => $"{pair.Key}={pair.Value}"));
 
     /// <summary>The human loader name for a pinned loader uid. Falls back to the raw uid for a
     /// loader this surface does not name, so an unexpected pin is shown honestly rather than

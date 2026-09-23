@@ -130,7 +130,7 @@ smoke_env=(
 )
 help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --help) || \
   fail 'archived rl help required a runtime service, network, or system .NET'
-[[ "$help" == *'SYNOPSIS'* && "$help" == *'COMMANDS'* ]] || \
+[[ "$help" == *'USAGE'* && "$help" == *'COMMANDS'* ]] || \
   fail 'archived rl returned unexpected help output'
 version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
   fail 'archived rl did not start without an installed .NET runtime'

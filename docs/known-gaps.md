@@ -39,11 +39,14 @@ not a shipping feature until production composition registers a backed operation
   it fetches an archive from a declared host under the publisher's digest, projects it into a
   confined content-addressed tree inside the instance, and launches exactly that projected
   executable. Only the network runtime description is substituted by a canned resolver in the gated
-  journey. The live-vendor path — our own engine resolving a verified runtime plan from the real
-  Mojang endpoint, with every artifact carrying the digest a promise is built from — is proven by an
-  opt-in `Re.Live.Tests` case run with `./live.sh`, outside the hermetic gate because a build machine
-  cannot be assumed to have the network. What is still opt-in rather than gated: the full journey
-  (fetch, project, launch) against that live endpoint, and any Adoptium-sourced runtime.
+  journey. The live-vendor path — our own engine resolving a verified runtime plan from a real
+  endpoint, with every artifact carrying the digest a promise is built from — is proven by opt-in
+  `Re.Live.Tests` cases run with `./live.sh`, outside the hermetic gate because a build machine
+  cannot be assumed to have the network: one describes the pinned 1.20.1 runtime from Mojang, and one
+  describes a current Temurin from the real Adoptium v3 API and feeds it through this ecosystem's own
+  planner, so a live plan is proven both verifiable and translatable into a confined generation, not
+  merely parseable. What is still opt-in rather than gated is the remaining half: the full journey
+  (fetch, project, launch) against a live endpoint, which needs the network a build machine lacks.
 - **The gated launch tests run a stub in place of a JVM.** Every acceptance launch drives a script
   that records its argument vector and exits, so the suite proves the platform's half — the process
   the kernel starts is the one ReLib assembled, at the paths the realm materialized, and its exit

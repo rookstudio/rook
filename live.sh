@@ -10,7 +10,8 @@
 # What it holds:
 #   - Mojang metadata: the pinned 1.20.1 component still matches Mojang's published manifest.
 #   - live-vendor managed Java: our own engine resolves a verified runtime plan from the real vendor,
-#     the path the acceptance journey substitutes a canned resolver for.
+#     the path the acceptance journey substitutes a canned resolver for — Mojang for the pinned
+#     version, and Adoptium's v3 API translated through the ecosystem planner (Dependency=Adoptium).
 #   - JVM process tree: a real non-headless JVM under Xvfb, and cancellation removes the whole tree
 #     (needs java, xvfb-run, Xvfb, xauth on PATH).
 set -euo pipefail

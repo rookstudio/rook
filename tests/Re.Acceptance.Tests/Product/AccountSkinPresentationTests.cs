@@ -14,19 +14,20 @@ using CliApp = cliapp::Re.Cli.App;
 
 namespace Re.Acceptance.Tests.Product;
 
-/// <summary>A skin-capable surface draws accounts as a card gallery with a head preview, while the
-/// flat fields stay the machine-readable and plain truth. These lock that an offline listing builds
-/// the rich view without ever touching the texture network, keeps every card illustrated by a
-/// fallback seed, and colours the selected account — and that show renders the one account the same
+/// <summary>A skin-capable surface draws the account list as a scannable table with a head-preview
+/// column, while the one account of a show is a card; the flat fields stay the machine-readable and
+/// plain truth throughout. These lock that an offline listing builds the rich table without ever
+/// touching the texture network, orders it by username, gives every skin cell an illustratable
+/// image, lights the selected account, and that show renders the one account as a card the same
 /// way.</summary>
 public sealed class AccountSkinPresentationTests
 {
     [Fact]
-    public async Task ListBuildsACardGalleryForOfflineAccountsWithoutTouchingTheNetwork()
+    public async Task ListBuildsASkinTableForOfflineAccountsWithoutTouchingTheNetwork()
     {
         var accounts = new MinecraftAccountRepository(new InMemoryStore());
         var offline = new OfflineAccountOperations(accounts);
-        // Two names out of alphabetical order, so the card gallery's own ordering is under test.
+        // Two names out of alphabetical order, so the table's own ordering is under test.
         await offline.LoginAsync("offline", "Zed_Player");
         var pickedId = Id(await offline.LoginAsync("offline", "Aardvark"));
         (await offline.UseAsync(pickedId)).Succeeded.Should().BeTrue();
@@ -40,20 +41,19 @@ public sealed class AccountSkinPresentationTests
         // An offline identity has no Mojang texture, so the listing never reaches the session server.
         network.Sends.Should().Be(0);
 
-        var cards = SingleCardsSection(result, expectedTitle: "Accounts");
-        cards.Should().HaveCount(2);
-        cards.Select(card => card.Title).Should().ContainInOrder("Aardvark", "Zed_Player");
-        cards.Should().OnlyContain(card =>
-            card.Image!.Role == ImageRole.Avatar
-            && card.Image.Source == string.Empty
-            && card.Image.FallbackSeed!.Length > 0);
+        var table = SingleTableSection(result, expectedTitle: "Accounts");
+        table.Columns.Should().Equal("Skin", "Username", "Provider", "UUID");
+        table.Rows.Should().HaveCount(2);
+        // The Username column carries the identity, ordered alphabetically.
+        table.Rows.Select(row => row[1].Text).Should().ContainInOrder("Aardvark", "Zed_Player");
+        // Every skin cell is an illustratable avatar image, even offline (a fallback-seed head).
+        table.Rows.Should().OnlyContain(row => IsIllustratedAvatar(row[0]));
+        table.Rows.Should().OnlyContain(row => row[2].Text == "offline");
 
-        var picked = cards.Single(card => card.Title == "Aardvark");
-        picked.TitleEmphasis.Should().Be(Emphasis.Positive);
-        Value(picked, "Selected").Should().Be("yes");
-        var other = cards.Single(card => card.Title == "Zed_Player");
-        other.TitleEmphasis.Should().Be(Emphasis.Neutral);
-        other.Fields.Should().NotContain(field => field.Label == "Selected");
+        var picked = table.Rows.Single(row => row[1].Text == "Aardvark");
+        picked[1].Emphasis.Should().Be(Emphasis.Positive);
+        var other = table.Rows.Single(row => row[1].Text == "Zed_Player");
+        other[1].Emphasis.Should().Be(Emphasis.Accent);
 
         // The rich view is an addition: the flat fields still say exactly what the plain path says.
         result.Fields.Should().Equal((await offline.ListAsync(CancellationToken.None)).Fields);
@@ -113,8 +113,24 @@ public sealed class AccountSkinPresentationTests
         return section.Cards;
     }
 
+    private static TableSection SingleTableSection(
+        ProductCommandResult result, string? expectedTitle)
+    {
+        var view = result.Should().BeAssignableTo<IRichlyPresentable>().Subject.Present();
+        var section = view.Sections.Should().ContainSingle().Subject
+            .Should().BeOfType<TableSection>().Subject;
+        section.Title.Should().Be(expectedTitle);
+        return section;
+    }
+
     private static string Id(AccountOperationResult login) =>
         login.Fields.Single(field => field.Label == "Account").Value!;
+
+    // An offline skin cell has no fetched texture, so it is an avatar image illustrated from its
+    // fallback seed rather than a Mojang head.
+    private static bool IsIllustratedAvatar(PresentedValue cell) =>
+        cell.Image is { Role: ImageRole.Avatar, Source: "" } image
+        && image.FallbackSeed is { Length: > 0 };
 
     private static string? Value(PresentedCard card, string label) =>
         card.Fields.Single(field => field.Label == label).Value.Text;

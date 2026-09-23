@@ -56,15 +56,18 @@ internal static class RichRenderer
         return grid;
     }
 
-    // Every column gets a cell even when a row is short, so the table never ragged-ends; a missing
-    // value is the dimmed dash.
+    // Every column gets a cell even when a row is short, so the table never ragged-ends; a value
+    // carrying an image draws it (a skin head fills a picture column) and one that will not draw
+    // falls back to its text; a missing value is the dimmed dash.
     private static IRenderable[] RenderRow(int columns, IReadOnlyList<PresentedValue> row)
     {
         var cells = new IRenderable[columns];
         for (var i = 0; i < columns; i++)
         {
             var value = i < row.Count ? row[i] : new PresentedValue(null);
-            cells[i] = new Markup(Cell(value) ?? "[dim]—[/]");
+            cells[i] = value.Image is { } image && RenderImage(image) is { } drawn
+                ? drawn
+                : new Markup(Cell(value) ?? "[dim]—[/]");
         }
 
         return cells;

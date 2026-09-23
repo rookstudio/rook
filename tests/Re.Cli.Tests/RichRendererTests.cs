@@ -112,6 +112,36 @@ public class RichRendererTests
         written.Should().Contain("Instances").And.Contain("Main").And.Contain("▀");
     }
 
+    [Fact]
+    public void TableSection_WithImageCell_DrawsThePictureBesideTheTextColumns()
+    {
+        var view = new PresentationView([
+            new TableSection(
+                ["Skin", "Username", "Provider"],
+                [
+                    [
+                        new PresentedValue(null)
+                        {
+                            Image = new ImageRef(ImageRole.Avatar, string.Empty)
+                            {
+                                FallbackSeed = "offline:1",
+                            },
+                        },
+                        new PresentedValue("Aardvark", Emphasis.Positive),
+                        new PresentedValue("offline", Emphasis.Muted),
+                    ],
+                ])
+            { Title = "Accounts" },
+        ]);
+
+        var written = Capture(() => RichRenderer.Render(view));
+
+        // The skin column draws a synthesized head (canvas half-blocks) while the text columns stay
+        // themselves, so an account row reads as a picture beside its name and provider.
+        written.Should().Contain("Accounts")
+            .And.Contain("Aardvark").And.Contain("offline").And.Contain("▀");
+    }
+
     private static string Capture(Action write)
     {
         var writer = new StringWriter();

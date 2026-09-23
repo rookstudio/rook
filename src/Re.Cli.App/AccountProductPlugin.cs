@@ -897,8 +897,9 @@ internal sealed class AccountOperationsAdapter(
         IExecutionContext context,
         CancellationToken ct)
     {
-        // A skin-capable surface draws accounts as cards with a head preview; list and show build
-        // that rich view here, keeping their flat fields as the machine-readable and plain truth.
+        // A skin-capable surface draws the accounts as a scannable table with a head-preview column
+        // and shows the one account as a card with its skin; both keep their flat fields as the
+        // machine-readable and plain truth.
         switch (operation, input)
         {
             case ("account.list", AccountListInput):
@@ -932,12 +933,44 @@ internal sealed class AccountOperationsAdapter(
             return new ProductCommandResult(flat.Succeeded, flat.Fields);
 
         var selectedId = (await accounts.GetSelectedAsync(ct))?.Id;
-        var cards = new List<PresentedCard>(all.Count);
-        foreach (var account in all.OrderBy(a => a.Username, StringComparer.OrdinalIgnoreCase))
-            cards.Add(await CardAsync(account, account.Id == selectedId, ct));
-        var view = new PresentationView([new CardsSection(cards) { Title = "Accounts" }]);
+        var ordered = all
+            .OrderBy(account => account.Username, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var rows = new List<IReadOnlyList<PresentedValue>>(ordered.Length);
+        foreach (var account in ordered)
+            rows.Add(await RowAsync(account, account.Id == selectedId, ct));
+
+        // A picture column, then who and what they are: the same three facts a person scans a client
+        // for, with the active account's name lit. The UUID trails as the exact handle; the full id
+        // and every other field stay in --json and in account show.
+        var view = ProductPresentation.Table(
+            "Accounts", ["Skin", "Username", "Provider", "UUID"], rows);
         return new RichProductResult(true, flat.Fields, view);
     }
+
+    private async Task<IReadOnlyList<PresentedValue>> RowAsync(
+        MinecraftAccount account, bool selected, CancellationToken ct)
+    {
+        var texture = await skins!.HeadTextureAsync(account, ct) ?? string.Empty;
+        var skin = new ImageRef(ImageRole.Avatar, texture) { FallbackSeed = account.Id };
+        return
+        [
+            ProductPresentation.ImageCell(skin),
+            ProductPresentation.Cell(
+                account.Username, selected ? Emphasis.Positive : Emphasis.Accent),
+            ProductPresentation.Cell(account.Provider, ProviderEmphasis(account.Provider)),
+            ProductPresentation.Cell(account.ProfileId, Emphasis.Muted),
+        ];
+    }
+
+    // Colour by provider so a table of mixed accounts reads at a glance: an offline identity is
+    // muted, a Microsoft account is lit as an online one, and any other provider stays accented.
+    private static Emphasis ProviderEmphasis(string provider) => provider switch
+    {
+        MinecraftAccountProviders.Offline => Emphasis.Muted,
+        MinecraftAccountProviders.Microsoft => Emphasis.Info,
+        _ => Emphasis.Accent,
+    };
 
     private async Task<ProductCommandResult> ShowAsync(string id, CancellationToken ct)
     {

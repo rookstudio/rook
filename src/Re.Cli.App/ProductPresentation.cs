@@ -16,6 +16,11 @@ internal static class ProductPresentation
     public static PresentedValue Cell(string? text, Emphasis emphasis = Emphasis.Neutral) =>
         new(text, emphasis);
 
+    /// <summary>A picture cell: the image a drawing surface fills a column with (a skin head), with
+    /// optional text a plain surface falls back to.</summary>
+    public static PresentedValue ImageCell(ImageRef image, string? text = null) =>
+        new(text) { Image = image };
+
     /// <summary>A single titled table section.</summary>
     public static PresentationView Table(
         string title,

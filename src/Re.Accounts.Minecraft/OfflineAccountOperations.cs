@@ -57,7 +57,7 @@ internal sealed class OfflineAccountOperations(MinecraftAccountRepository accoun
         string accountId,
         CancellationToken ct = default)
     {
-        var account = await accounts.GetAsync(accountId, ct);
+        var account = await accounts.ResolveAsync(accountId, ct);
         if (account is null)
             return Missing(accountId);
 
@@ -69,20 +69,21 @@ internal sealed class OfflineAccountOperations(MinecraftAccountRepository accoun
         string accountId,
         CancellationToken ct = default)
     {
-        if (await accounts.GetAsync(accountId, ct) is null)
+        var account = await accounts.ResolveAsync(accountId, ct);
+        if (account is null)
             return Missing(accountId);
 
-        await accounts.SelectAsync(accountId, ct);
+        await accounts.SelectAsync(account.Id, ct);
         return new AccountOperationResult(
             true,
-            [new ResultField("Selected account", accountId)]);
+            [new ResultField("Selected account", account.Id)]);
     }
 
     public async Task<AccountOperationResult> LogoutAsync(
         string accountId,
         CancellationToken ct = default)
     {
-        var account = await accounts.GetAsync(accountId, ct);
+        var account = await accounts.ResolveAsync(accountId, ct);
         if (account is null)
             return Missing(accountId);
         if (!account.IsOffline)
@@ -91,10 +92,10 @@ internal sealed class OfflineAccountOperations(MinecraftAccountRepository accoun
                 "Online account logout is unavailable until its provider is configured.");
         }
 
-        await accounts.DeleteAsync(accountId, ct);
+        await accounts.DeleteAsync(account.Id, ct);
         return new AccountOperationResult(
             true,
-            [new ResultField("Removed account", accountId)]);
+            [new ResultField("Removed account", account.Id)]);
     }
 
     private static AccountOperationResult AccountResult(

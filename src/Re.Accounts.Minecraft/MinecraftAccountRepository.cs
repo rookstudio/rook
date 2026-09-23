@@ -12,6 +12,27 @@ public sealed class MinecraftAccountRepository(IStore store)
     public Task<MinecraftAccount?> GetAsync(string accountId, CancellationToken ct = default)
         => store.GetAsync<MinecraftAccount>(Entity(accountId), ct);
 
+    /// <summary>Resolves an account by its launcher id, or failing that by a unique, case-insensitive
+    /// username -- so a person can name an account the way <c>account list</c> shows it. Returns null
+    /// when nothing matches; throws when a username is ambiguous across accounts.</summary>
+    public async Task<MinecraftAccount?> ResolveAsync(string reference, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(reference))
+            return null;
+        if (await GetAsync(reference, ct) is { } byId)
+            return byId;
+
+        var matches = (await ListAsync(ct))
+            .Where(account => string.Equals(
+                account.Username, reference, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (matches.Length > 1)
+            throw new InvalidOperationException(
+                $"'{reference}' matches {matches.Length} accounts; use the account id instead: "
+                + string.Join(", ", matches.Select(account => account.Id)) + ".");
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
     /// <summary>Upserts validated non-secret account metadata.</summary>
     public Task SaveAsync(MinecraftAccount account, CancellationToken ct = default)
     {

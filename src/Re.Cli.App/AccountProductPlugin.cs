@@ -381,7 +381,7 @@ internal sealed class InstanceOperationsAdapter(
         string accountId,
         string selection,
         CancellationToken ct) =>
-        await accounts.GetAsync(accountId, ct)
+        await accounts.ResolveAsync(accountId, ct)
         ?? throw new InvalidOperationException(
             $"The {selection} Minecraft account '{accountId}' does not exist.");
 
@@ -876,7 +876,7 @@ internal sealed class AccountOperationsAdapter(
         string accountId,
         CancellationToken ct)
     {
-        var account = await accounts.GetAsync(accountId, ct);
+        var account = await accounts.ResolveAsync(accountId, ct);
         if (account is null)
             return AccountFailure("account.not-found", "The Minecraft account does not exist.");
         if (account.IsOffline || !string.Equals(
@@ -902,7 +902,7 @@ internal sealed class AccountOperationsAdapter(
         AccountRefreshResult refreshed;
         try
         {
-            refreshed = await _accounts.RefreshAsync(accountId, microsoftRefresh, ct);
+            refreshed = await _accounts.RefreshAsync(account.Id, microsoftRefresh, ct);
         }
         catch (OperationCanceledException)
         {
@@ -968,14 +968,14 @@ internal sealed class AccountOperationsAdapter(
         string accountId,
         CancellationToken ct)
     {
-        var account = await accounts.GetAsync(accountId, ct);
+        var account = await accounts.ResolveAsync(accountId, ct);
         if (account?.IsOffline != false)
             return await _operations.LogoutAsync(accountId, ct);
 
-        await _accounts.LogoutAsync(accountId, ct);
+        await _accounts.LogoutAsync(account.Id, ct);
         return new AccountOperationResult(
             true,
-            [new ResultField("Logged out", accountId)]);
+            [new ResultField("Logged out", account.Id)]);
     }
 
     private static AccountOperationResult AccountFailure(string code, string message) => new(false,

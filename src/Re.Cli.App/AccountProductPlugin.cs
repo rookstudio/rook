@@ -472,11 +472,14 @@ internal sealed class InstanceOperationsAdapter(
         InstanceDeleteInput input,
         CancellationToken ct)
     {
+        // Resolve first so a mistyped name reports the missing instance rather than nagging for
+        // --yes on a deletion that could never land; the confirmation gate then guards a real one.
+        var instance = await instances.GetAsync(input.Instance, ct)
+            ?? throw new MinecraftInstanceNotFoundException(input.Instance);
         if (!input.Confirmed)
             return ProductCommandResult.Failure("Instance deletion requires --yes.");
-        return await instances.DeleteAsync(input.Instance, ct)
-            ? ProductCommandResult.Success("Deleted", input.Instance)
-            : ProductCommandResult.Failure($"Minecraft instance '{input.Instance}' does not exist.");
+        await instances.DeleteAsync(instance.Id, ct);
+        return ProductCommandResult.Success("Deleted", instance.Id);
     }
 
     private async Task<ProductCommandResult> ConfigureAsync(

@@ -74,6 +74,8 @@ public sealed record InstanceRenameInput(
 
 /// <summary>Deletes a named instance.</summary>
 [Command("re.product/instance.delete", Summary = "Delete a Minecraft instance",
+    Description =
+        "Permanently delete an instance and its files. Refuses to run without --yes.",
     Examples = new[] { "rl instance delete MyPack --yes" })]
 public sealed class InstanceDeleteCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceDeleteInput>(service, "instance.delete");
@@ -100,6 +102,8 @@ public sealed record InstancePlanInput(
 
 /// <summary>Installs or updates an instance from its desired state.</summary>
 [Command("re.product/instance.install", Summary = "Install a Minecraft instance",
+    Description =
+        "Download and assemble everything an instance needs to run. Network fetches are refused unless --allow-sources permits them.",
     Examples = new[] { "rl instance install MyPack", "rl instance install MyPack --allow-sources all" })]
 public sealed class InstanceInstallCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceInstallInput>(service, "instance.install");
@@ -116,6 +120,8 @@ public sealed record InstanceInstallInput(
 
 /// <summary>Launches a named instance through the application launch pipeline.</summary>
 [Command("re.product/instance.launch", Summary = "Launch a Minecraft instance",
+    Description =
+        "Launch an instance. By default this only previews the launch plan; pass --allow-launch to actually start the game.",
     Examples = new[] { "rl instance launch MyPack", "rl instance launch MyPack --allow-launch" })]
 public sealed class InstanceLaunchCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceLaunchInput>(service, "instance.launch");
@@ -137,6 +143,8 @@ public sealed record InstanceLaunchInput(
 
 /// <summary>Repairs managed state without overwriting user-owned data.</summary>
 [Command("re.product/instance.repair", Summary = "Repair a Minecraft instance",
+    Description =
+        "Re-verify an instance and restore anything missing or corrupt. Network fetches are refused unless --allow-sources permits them.",
     Examples = new[] { "rl instance repair MyPack --allow-sources all" })]
 public sealed class InstanceRepairCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceRepairInput>(service, "instance.repair");

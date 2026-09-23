@@ -33,6 +33,8 @@ public sealed record SnapshotListInput(
 
 /// <summary>Restores an instance's user-owned storage from a snapshot.</summary>
 [Command("re.product/snapshot.restore", Summary = "Restore an instance from a snapshot",
+    Description =
+        "Restore an instance from a snapshot. This overwrites the instance's current saves and config and refuses to run without --yes.",
     Examples = new[] { "rl snapshot restore <snapshot-id> MyPack --yes" })]
 public sealed class SnapshotRestoreCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotRestoreInput>(service, "snapshot.restore");
@@ -52,6 +54,8 @@ public sealed record SnapshotRestoreInput(
 
 /// <summary>Deletes one snapshot's manifest.</summary>
 [Command("re.product/snapshot.delete", Summary = "Delete a snapshot",
+    Description =
+        "Permanently delete a snapshot. Refuses to run without --yes.",
     Examples = new[] { "rl snapshot delete <snapshot-id> MyPack --yes" })]
 public sealed class SnapshotDeleteCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotDeleteInput>(service, "snapshot.delete");

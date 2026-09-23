@@ -5,6 +5,8 @@ namespace Re.Cli.Commands.Product;
 
 /// <summary>Starts an account login flow and presents interactive challenges through <c>IPrompt</c>.</summary>
 [Command("re.product/account.login", Summary = "Sign in to a Minecraft account",
+    Description =
+        "Sign in to an account. 'microsoft' runs a device-code flow in your browser; 'offline' just records a local --name.",
     Examples = new[] { "rl account login microsoft", "rl account login offline --name Steve" })]
 public sealed class AccountLoginCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountLoginInput>(service, "account.login");

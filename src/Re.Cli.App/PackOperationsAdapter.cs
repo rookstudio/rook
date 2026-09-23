@@ -29,7 +29,8 @@ internal sealed class PackProductPlugin(
             reconciliation is null ? null : minecraft.PackRegistry(InstanceFileProbe(workspace)),
             reconciliation,
             workspace,
-            minecraft.CurseForgePackResolver()));
+            minecraft.CurseForgePackResolver(),
+            minecraft.CreateModRegistry(Store())));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(Store())));
 
@@ -78,7 +79,8 @@ internal sealed class PackOperationsAdapter(
     MinecraftPackRegistry? packs = null,
     ReconciliationWorkflow? reconciliation = null,
     KernelWorkspace? workspace = null,
-    Re.Eco.Minecraft.Packs.CurseForge.ICurseForgePackResolver? curseForge = null) : IPackOperations
+    Re.Eco.Minecraft.Packs.CurseForge.ICurseForgePackResolver? curseForge = null,
+    Re.Eco.Minecraft.Mods.MinecraftModRegistry? mods = null) : IPackOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -222,16 +224,36 @@ internal sealed class PackOperationsAdapter(
         CancellationToken ct)
     {
         var registry = Registry();
-        var state = await registry.GetAsync(input.Instance, ct).ConfigureAwait(false);
-        var recipe = state?.Active;
-        if (state is null || recipe is null)
+        var instance = await instances.GetAsync(input.Instance, ct).ConfigureAwait(false);
+        if (instance is null)
             return new ProductCommandResult(false,
             [
-                new ResultField("Error code", "pack.export.none"),
+                new ResultField("Error code", "pack.export.instance"),
                 new ResultField("Error",
-                    $"Instance '{input.Instance}' has no active pack generation to export. Import a "
-                    + "pack and let it apply before exporting."),
+                    $"Instance '{input.Instance}' does not exist."),
             ]);
+
+        // An imported pack re-exports the exact generation it was applied from, name and all. An
+        // instance built by hand (create then mod add) has no such generation, so its game, loader
+        // and active mod set are projected into an equivalent recipe instead — the whole point of
+        // export is that a self-built instance can become a shareable pack, not only a round-trip of
+        // one that was imported.
+        var state = await registry.GetAsync(instance.Id, ct).ConfigureAwait(false);
+        PackGenerationRecipe recipe;
+        PackProvenance provenance;
+        if (state?.Active is { } active)
+        {
+            recipe = active;
+            provenance = state.Provenance;
+        }
+        else
+        {
+            var modState = mods is null
+                ? null
+                : await mods.GetAsync(instance.Id, ct).ConfigureAwait(false);
+            recipe = InstancePackProjection.Project(instance, modState?.Active?.Recipe);
+            provenance = InstancePackProjection.Provenance(instance);
+        }
 
         var format = string.IsNullOrWhiteSpace(input.Format)
             ? "mrpack"
@@ -270,7 +292,7 @@ internal sealed class PackOperationsAdapter(
         byte[] bytes;
         try
         {
-            bytes = PackDesiredStatePlanner.Export(recipe, state.Provenance, format, openBlob);
+            bytes = PackDesiredStatePlanner.Export(recipe, provenance, format, openBlob);
         }
         catch (PackResolutionException exception)
         {
@@ -288,7 +310,7 @@ internal sealed class PackOperationsAdapter(
         await File.WriteAllBytesAsync(path, bytes, ct).ConfigureAwait(false);
         return new ProductCommandResult(true,
         [
-            new ResultField("Instance", input.Instance),
+            new ResultField("Instance", instance.Id),
             new ResultField("Operation", "pack export"),
             new ResultField("Format", format),
             new ResultField("File", path),

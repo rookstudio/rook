@@ -22,7 +22,9 @@ internal static class RichRenderer
     private static IRenderable RenderSection(PresentationSection section) => section switch
     {
         FieldsSection fields => Titled(section.Title, RenderFields(fields.Fields)),
-        TableSection table => Titled(section.Title, RenderTable(table)),
+        // A table carries its own border, so its heading is the table's own title rather than a
+        // second frame around it — one box, not two.
+        TableSection table => RenderTable(table),
         CardsSection cards => Titled(section.Title, RenderCards(cards.Cards)),
         _ => new Text(string.Empty),
     };
@@ -45,6 +47,8 @@ internal static class RichRenderer
         var grid = new Table().Border(TableBorder.Rounded);
         if (Theme.Current.BorderColor is { } border)
             grid.BorderColor(border);
+        if (table.Title is { Length: > 0 } title)
+            grid.Title = new TableTitle(title, new Style(Theme.Current.AccentColor));
         foreach (var column in table.Columns)
             grid.AddColumn(new TableColumn(Theme.Current.Wrap(Tone.Muted, column)));
         foreach (var row in table.Rows)

@@ -211,14 +211,16 @@ internal sealed class JavaOperationsAdapter(
 
         var confirmed = await java.ConfirmManagedAsync(
             instanceId, pending.State.Revision, pending.Generation.Generation, ct);
-        return new ProductCommandResult(true,
-        [
+        var installed = new[]
+        {
             new ResultField("Instance", confirmed.InstanceId),
             new ResultField("Mode", confirmed.Mode.ToString()),
             new ResultField("Executable", confirmed.SelectedJavaPath),
             new ResultField("Required major", confirmed.RequiredMajor?.ToString() ?? "unknown"),
             new ResultField("Applied", applied.Applied.ToString()),
-        ]);
+        };
+        return new RichProductResult(
+            true, installed, ProductPresentation.Panel("Java installed", installed));
     }
 
     /// <summary>Lists the Java runtime each instance resolves to — one row per instance, so a
@@ -233,9 +235,13 @@ internal sealed class JavaOperationsAdapter(
             return ProductCommandResult.Success("Java", "no instances");
 
         var fields = new List<ResultField>(all.Count);
+        var rows = new List<IReadOnlyList<PresentedValue>>(all.Count);
         foreach (var instance in all)
         {
-            var marker = instance.Id == selected?.Id ? " (selected)" : string.Empty;
+            var isSelected = instance.Id == selected?.Id;
+            var marker = isSelected ? " (selected)" : string.Empty;
+            var name = ProductPresentation.Cell(
+                instance.Id, isSelected ? Emphasis.Positive : Emphasis.Neutral);
             try
             {
                 var inspection = await java.InspectAsync(instance.Id, ct);
@@ -243,24 +249,43 @@ internal sealed class JavaOperationsAdapter(
                 fields.Add(new ResultField(
                     instance.Id,
                     $"{inspection.Mode} \u2192 {inspection.SelectedJavaPath}{major}{marker}"));
+                rows.Add([
+                    name,
+                    ProductPresentation.Cell(inspection.Mode.ToString()),
+                    ProductPresentation.Cell(inspection.SelectedJavaPath, Emphasis.Muted),
+                    ProductPresentation.Cell(
+                        inspection.RequiredMajor is { } req ? $"Java {req}" : "any"),
+                ]);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 fields.Add(new ResultField(instance.Id, $"unavailable: {ex.Message}{marker}"));
+                rows.Add([
+                    name,
+                    ProductPresentation.Cell("unavailable", Emphasis.Negative),
+                    ProductPresentation.Cell(ex.Message, Emphasis.Negative),
+                    ProductPresentation.Cell(null),
+                ]);
             }
         }
 
-        return new ProductCommandResult(true, fields);
+        var view = ProductPresentation.Table(
+            "Java runtimes", ["Instance", "Mode", "Runtime", "Requires"], rows);
+        return new RichProductResult(true, fields, view);
     }
 
-    private static ProductCommandResult Inspected(MinecraftJavaInspection inspection) =>
-        new(true,
-        [
+    private static ProductCommandResult Inspected(MinecraftJavaInspection inspection)
+    {
+        var fields = new[]
+        {
             new ResultField("Instance", inspection.InstanceId),
             new ResultField("Mode", inspection.Mode.ToString()),
             new ResultField("Executable", inspection.SelectedJavaPath),
             new ResultField("Required major", inspection.RequiredMajor?.ToString() ?? "unknown"),
-        ]);
+        };
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel($"Java: {inspection.InstanceId}", fields));
+    }
 
     private static ReconciliationSourceConsent SourceConsent(string? value)
     {

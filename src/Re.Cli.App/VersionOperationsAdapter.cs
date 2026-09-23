@@ -83,9 +83,23 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         var visible = input.IncludeUnsupported
             ? matches
             : matches.Where(match => match.Entry.Supported).ToList();
-        return new ProductCommandResult(true, visible.Select(match => new ResultField(
+        var fields = visible.Select(match => new ResultField(
             $"{DisplayLoader(match.Entry.Loader)} {match.Entry.Version}",
-            $"Minecraft {match.MinecraftVersion}; {Summary(match.Entry)}")).ToArray());
+            $"Minecraft {match.MinecraftVersion}; {Summary(match.Entry)}")).ToArray();
+        // The table title already names the loader, so a per-row Loader column would only repeat it;
+        // the columns carry what actually varies down the list.
+        var view = ProductPresentation.Table(
+            $"{DisplayLoader(loader)} versions",
+            ["Version", "Minecraft", "Type", "Support"],
+            visible.Select(match => new[]
+            {
+                ProductPresentation.Cell(
+                    match.Entry.Version, match.Entry.Recommended ? Emphasis.Accent : Emphasis.Neutral),
+                ProductPresentation.Cell(match.MinecraftVersion, Emphasis.Muted),
+                ProductPresentation.Cell(match.Entry.ReleaseType ?? "unknown"),
+                SupportCell(match.Entry.Supported),
+            }));
+        return new RichProductResult(true, fields, view);
     }
 
     private static ProductCommandResult VersionList(
@@ -96,9 +110,24 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         if (visible.Length == 0)
             return ProductCommandResult.Failure("No supported Minecraft versions are available.");
 
-        return new ProductCommandResult(true, visible.Select(version => new ResultField(
-            $"Vanilla {version.Version}", Summary(version))).ToArray());
+        var fields = visible.Select(version => new ResultField(
+            $"Vanilla {version.Version}", Summary(version))).ToArray();
+        var view = ProductPresentation.Table(
+            "Minecraft versions",
+            ["Version", "Type", "Support"],
+            visible.Select(version => new[]
+            {
+                ProductPresentation.Cell(
+                    version.Version, version.Recommended ? Emphasis.Accent : Emphasis.Neutral),
+                ProductPresentation.Cell(version.ReleaseType ?? "unknown"),
+                SupportCell(version.Supported),
+            }));
+        return new RichProductResult(true, fields, view);
     }
+
+    private static PresentedValue SupportCell(bool supported) => supported
+        ? ProductPresentation.Cell("supported", Emphasis.Positive)
+        : ProductPresentation.Cell("unsupported", Emphasis.Warning);
 
     private async Task<ProductCommandResult> ShowAsync(
         VersionShowInput input,
@@ -137,8 +166,8 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
 
         var entry = matches[0].Entry;
         var compatible = matches.Select(match => match.MinecraftVersion).Distinct().ToArray();
-        return new ProductCommandResult(true,
-        [
+        var fields = new[]
+        {
             new ResultField("Loader", DisplayLoader(entry.Loader)),
             new ResultField("Version", entry.Version),
             new ResultField("Minecraft", string.Join(", ", compatible)),
@@ -147,7 +176,10 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
             new ResultField("Release time", entry.ReleaseTime),
             new ResultField("Recommended", YesNo(entry.Recommended)),
             new ResultField("Supported", YesNo(entry.Supported)),
-        ]);
+        };
+        return new RichProductResult(
+            true, fields,
+            ProductPresentation.Panel($"{DisplayLoader(entry.Loader)} {entry.Version}", fields));
     }
 
     private async Task<ProductCommandResult> RefreshAsync(
@@ -164,8 +196,8 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
                 + "prefixes) to permit it.");
 
         var result = await catalog.RefreshAsync(ct).ConfigureAwait(false);
-        return new ProductCommandResult(true,
-        [
+        var fields = new[]
+        {
             new ResultField("Versions", result.VersionCount.ToString()),
             new ResultField(
                 "Catalog",
@@ -177,7 +209,9 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
                 result.IndexCacheCleared
                     ? "cleared; the next install or launch revalidates against the source"
                     : "not present or unwritable; the next operation revalidates on its own lifetime"),
-        ]);
+        };
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("Catalog refresh", fields));
     }
 
     // "all", or at least one named prefix. Empty or whitespace is no consent. Mirrors the parse
@@ -187,16 +221,21 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Length > 0;
 
-    private static ProductCommandResult VersionDetails(MinecraftVersionInfo entry) => new(true,
-    [
-        new ResultField("Profile", "Vanilla"),
-        new ResultField("Version", entry.Version),
-        new ResultField("Name", entry.Name),
-        new ResultField("Release type", entry.ReleaseType),
-        new ResultField("Release time", entry.ReleaseTime),
-        new ResultField("Recommended", YesNo(entry.Recommended)),
-        new ResultField("Supported", YesNo(entry.Supported)),
-    ]);
+    private static ProductCommandResult VersionDetails(MinecraftVersionInfo entry)
+    {
+        var fields = new[]
+        {
+            new ResultField("Profile", "Vanilla"),
+            new ResultField("Version", entry.Version),
+            new ResultField("Name", entry.Name),
+            new ResultField("Release type", entry.ReleaseType),
+            new ResultField("Release time", entry.ReleaseTime),
+            new ResultField("Recommended", YesNo(entry.Recommended)),
+            new ResultField("Supported", YesNo(entry.Supported)),
+        };
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel($"Vanilla {entry.Version}", fields));
+    }
 
     private static string Summary(MinecraftVersionInfo entry) =>
         $"{entry.ReleaseType ?? "unknown type"}; {Support(entry.Supported)}"

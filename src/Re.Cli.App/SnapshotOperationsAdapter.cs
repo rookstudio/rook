@@ -75,14 +75,16 @@ internal sealed class SnapshotOperationsAdapter(
 
         var instance = await ResolveInstanceAsync(input.Instance, ct);
         var snapshot = await CaptureAsync(instance, input.Label, automatic: false, ct);
-        return new ProductCommandResult(true,
-        [
+        var fields = new[]
+        {
             new ResultField("Snapshot", snapshot.SnapshotId),
             new ResultField("Instance", instance.Id),
             new ResultField("Label", snapshot.Label ?? "—"),
             new ResultField("Files", snapshot.Entries.Count.ToString()),
             new ResultField("Size", Human(snapshot.Entries.Sum(entry => entry.Size))),
-        ]);
+        };
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("Snapshot created", fields));
     }
 
     private async Task<ProductCommandResult> ListAsync(
@@ -94,12 +96,29 @@ internal sealed class SnapshotOperationsAdapter(
         if (snapshots.Count == 0)
             return ProductCommandResult.Success("Snapshots", "none");
 
-        return new ProductCommandResult(true, snapshots.Select(snapshot => new ResultField(
+        var fields = snapshots.Select(snapshot => new ResultField(
             snapshot.SnapshotId,
             $"{snapshot.CreatedUtc}; {snapshot.Entries.Count} files; "
             + Human(snapshot.Entries.Sum(entry => entry.Size))
             + (snapshot.Automatic ? "; automatic pre-restore" : string.Empty)
-            + (snapshot.Label is null ? string.Empty : $"; {snapshot.Label}"))).ToArray());
+            + (snapshot.Label is null ? string.Empty : $"; {snapshot.Label}"))).ToArray();
+        // The snapshot id already encodes its capture instant (yyyyMMdd-HHmmss), so a separate full
+        // ISO Created column would only repeat it and overflow 80 columns; the flat fields still
+        // carry the exact timestamp for --json.
+        var view = ProductPresentation.Table(
+            $"Snapshots of {instance.Id}",
+            ["Snapshot", "Files", "Size", "Note"],
+            snapshots.Select(snapshot => new[]
+            {
+                ProductPresentation.Cell(snapshot.SnapshotId),
+                ProductPresentation.Cell(snapshot.Entries.Count.ToString()),
+                ProductPresentation.Cell(
+                    Human(snapshot.Entries.Sum(entry => entry.Size)), Emphasis.Muted),
+                snapshot.Automatic
+                    ? ProductPresentation.Cell("automatic pre-restore", Emphasis.Warning)
+                    : ProductPresentation.Cell(snapshot.Label),
+            }));
+        return new RichProductResult(true, fields, view);
     }
 
     private async Task<ProductCommandResult> RestoreAsync(
@@ -149,8 +168,8 @@ internal sealed class SnapshotOperationsAdapter(
             restored++;
         }
 
-        return new ProductCommandResult(true,
-        [
+        var fields = new[]
+        {
             new ResultField("Restored", snapshot.SnapshotId),
             new ResultField("Instance", instance.Id),
             new ResultField("Files", restored.ToString()),
@@ -158,7 +177,9 @@ internal sealed class SnapshotOperationsAdapter(
             new ResultField(
                 "Note",
                 "existing files were overwritten; files added since the snapshot were left in place"),
-        ]);
+        };
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("Snapshot restored", fields));
     }
 
     private async Task<ProductCommandResult> DeleteAsync(

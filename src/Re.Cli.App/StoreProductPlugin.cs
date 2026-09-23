@@ -86,17 +86,22 @@ internal sealed class StoreOperationsAdapter(
         var reclaimable = collectable.Sum(id => Length(store.PathOf(id)));
 
         if (collectable.Length == 0)
-            return new ProductCommandResult(true,
-            [
+        {
+            var clean = new[]
+            {
                 new ResultField("Collected", "0"),
                 new ResultField("Reachable", reachable.Count.ToString()),
                 new ResultField(
                     "Note", "every stored blob is still reachable; nothing to collect"),
-            ]);
+            };
+            return new RichProductResult(
+                true, clean, ProductPresentation.Panel("Store collection", clean));
+        }
 
         if (!input.Confirmed)
-            return new ProductCommandResult(true,
-            [
+        {
+            var dryRun = new[]
+            {
                 new ResultField("Collectable", collectable.Length.ToString()),
                 new ResultField("Reclaimable", Human(reclaimable)),
                 new ResultField("Reachable", reachable.Count.ToString()),
@@ -104,7 +109,10 @@ internal sealed class StoreOperationsAdapter(
                     "Note",
                     $"a dry run: re-run with --yes to delete {collectable.Length} unreachable "
                     + "blob(s). Reachable blobs are never touched."),
-            ]);
+            };
+            return new RichProductResult(
+                true, dryRun, ProductPresentation.Panel("Store collection (dry run)", dryRun));
+        }
 
         var collected = 0;
         var reclaimed = 0L;
@@ -119,12 +127,14 @@ internal sealed class StoreOperationsAdapter(
             }
         }
 
-        return new ProductCommandResult(true,
-        [
+        var swept = new[]
+        {
             new ResultField("Collected", collected.ToString()),
             new ResultField("Reclaimed", Human(reclaimed)),
             new ResultField("Reachable", reachable.Count.ToString()),
-        ]);
+        };
+        return new RichProductResult(
+            true, swept, ProductPresentation.Panel("Store collection", swept));
     }
 
     private static long Length(string path)

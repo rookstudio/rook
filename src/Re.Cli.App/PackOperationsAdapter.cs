@@ -132,8 +132,8 @@ internal sealed class PackOperationsAdapter(
         CancellationToken ct)
     {
         var pack = await InspectPackAsync(Path.GetFullPath(input.File), input.AllowSources, ct);
-        return new ProductCommandResult(true,
-        [
+        var fields = new[]
+        {
             new ResultField("Format", pack.Format),
             new ResultField("Name", pack.Name),
             new ResultField("Version", pack.Version),
@@ -144,7 +144,9 @@ internal sealed class PackOperationsAdapter(
             new ResultField("Conflicts", pack.Conflicts.Count == 0
                 ? "none"
                 : string.Join("; ", pack.Conflicts)),
-        ]);
+        };
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel($"{pack.Name} {pack.Version}", fields));
     }
 
     /// <summary>Inspects the archive, records a pending pack revision, stages its overrides from the
@@ -242,8 +244,8 @@ internal sealed class PackOperationsAdapter(
 
         var active = await registry.ConfirmAppliedAsync(
             instance, pending.State.Revision, pending.Recipe.Generation, ct).ConfigureAwait(false);
-        return new ProductCommandResult(true,
-        [
+        var fields = new[]
+        {
             new ResultField("Instance", instance),
             new ResultField("Operation", "pack import"),
             new ResultField("Pack", $"{pack.Name} {pack.Version}"),
@@ -252,7 +254,9 @@ internal sealed class PackOperationsAdapter(
             new ResultField("Downloads", pending.Recipe.Downloads.Count.ToString()),
             new ResultField("Overrides", pending.Recipe.Overrides.Count.ToString()),
             new ResultField("Applied", applied.Applied.ToString()),
-        ]);
+        };
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel($"Imported {pack.Name} {pack.Version}", fields));
     }
 
     /// <summary>Exports the active generation of one instance as a deterministic modpack, read purely
@@ -347,8 +351,8 @@ internal sealed class PackOperationsAdapter(
 
         var path = Path.GetFullPath(input.File);
         await File.WriteAllBytesAsync(path, bytes, ct).ConfigureAwait(false);
-        return new ProductCommandResult(true,
-        [
+        var fields = new[]
+        {
             new ResultField("Instance", instance.Id),
             new ResultField("Operation", "pack export"),
             new ResultField("Format", format),
@@ -356,7 +360,9 @@ internal sealed class PackOperationsAdapter(
             new ResultField("Generation", recipe.Generation),
             new ResultField("Downloads", recipe.Downloads.Count.ToString()),
             new ResultField("Overrides", recipe.Overrides.Count.ToString()),
-        ]);
+        };
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel($"Exported {instance.Id}", fields));
     }
 
     private static ProductCommandResult OverridesUnavailable(string instance, int count) =>

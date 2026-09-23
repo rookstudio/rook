@@ -68,8 +68,8 @@ public sealed class VersionProductTests
         var show = await fixture.RunAsync("version", "show", "0.16.0", "--loader", "fabric");
 
         refresh.Output.Should().Contain("governed catalog");
-        vanilla.Output.Should().Contain("Vanilla 1.20.1");
-        fabric.Output.Should().Contain("Fabric 0.16.0").And.Contain("Minecraft 1.20.1");
+        vanilla.Output.Should().Contain("Minecraft versions").And.Contain("1.20.1");
+        fabric.Output.Should().Contain("Fabric versions").And.Contain("0.16.0").And.Contain("1.20.1");
         show.Output.Should().Contain("Loader").And.Contain("Fabric");
         fixture.Source.IndexReads.Should().Be(1,
             "the refresh read the source once; every later listing replays the governed catalog");
@@ -84,10 +84,12 @@ public sealed class VersionProductTests
         var fabric = await fixture.RunAsync("version", "list", "--loader", "fabric");
 
         vanilla.Exit.Should().Be(0, vanilla.Output);
-        vanilla.Output.Should().Contain("Vanilla 1.20.1").And.Contain("supported");
+        vanilla.Output.Should().Contain("Minecraft versions").And.Contain("1.20.1")
+            .And.Contain("supported");
         fabric.Exit.Should().Be(0, fabric.Output);
-        fabric.Output.Should().Contain("Fabric 0.16.0")
-            .And.Contain("Minecraft 1.20.1")
+        fabric.Output.Should().Contain("Fabric versions")
+            .And.Contain("0.16.0")
+            .And.Contain("1.20.1")
             .And.NotContain("0.15.0");
         fixture.Transport.Requested.Should().BeEmpty();
     }
@@ -104,7 +106,7 @@ public sealed class VersionProductTests
         var shown = await fixture.RunAsync("version", "list", "--loader", "forge");
 
         shown.Exit.Should().Be(0, shown.Output);
-        shown.Output.Should().Contain("Forge 47.3.0");
+        shown.Output.Should().Contain("Forge versions").And.Contain("47.3.0");
     }
 
     [Fact]

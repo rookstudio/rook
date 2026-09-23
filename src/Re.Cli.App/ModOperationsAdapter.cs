@@ -124,11 +124,22 @@ internal sealed class ModOperationsAdapter(
         if (hits.Count == 0)
             return ProductCommandResult.Success("Mods", "none");
 
-        return new ProductCommandResult(true, hits.Select(hit => new ResultField(
+        var fields = hits.Select(hit => new ResultField(
             hit.Title,
             $"{hit.Provider}:{hit.ProjectId}"
             + (string.IsNullOrWhiteSpace(hit.Summary) ? string.Empty : $" — {hit.Summary}")))
-            .ToArray());
+            .ToArray();
+        var view = ProductPresentation.Table(
+            $"Mods matching \"{input.Query}\"",
+            ["Mod", "Id", "Summary"],
+            hits.Select(hit => new[]
+            {
+                ProductPresentation.Cell(hit.Title, Emphasis.Accent),
+                ProductPresentation.Cell($"{hit.Provider}:{hit.ProjectId}", Emphasis.Muted),
+                ProductPresentation.Cell(
+                    string.IsNullOrWhiteSpace(hit.Summary) ? null : hit.Summary),
+            }));
+        return new RichProductResult(true, fields, view);
     }
 
     private async Task<ProductCommandResult> ListAsync(ModListInput input, CancellationToken ct)
@@ -138,9 +149,22 @@ internal sealed class ModOperationsAdapter(
         if (roots.Count == 0)
             return ProductCommandResult.Success("Mods", "none");
 
-        return new ProductCommandResult(true, roots.Select(root => new ResultField(
+        var fields = roots.Select(root => new ResultField(
             $"{root.Provider}:{root.ProjectId}",
-            root.Enabled ? "enabled" : "disabled")).ToArray());
+            root.Enabled ? "enabled" : "disabled")).ToArray();
+        // The Mod column carries the whole provider:project selector — the exact string a person
+        // pastes back into mod add/remove/enable — rather than splitting it across two columns.
+        var view = ProductPresentation.Table(
+            "Installed mods",
+            ["Mod", "State"],
+            roots.Select(root => new[]
+            {
+                ProductPresentation.Cell($"{root.Provider}:{root.ProjectId}", Emphasis.Accent),
+                root.Enabled
+                    ? ProductPresentation.Cell("enabled", Emphasis.Positive)
+                    : ProductPresentation.Cell("disabled", Emphasis.Muted),
+            }));
+        return new RichProductResult(true, fields, view);
     }
 
     private Task<ProductCommandResult> AddAsync(ModAddInput input, CancellationToken ct)

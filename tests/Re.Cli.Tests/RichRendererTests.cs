@@ -92,6 +92,26 @@ public class RichRendererTests
         written.Should().Contain("Offline").And.Contain("▀");
     }
 
+    [Fact]
+    public void CardsSection_WithIconRoleFallbackSeed_SynthesizesABlockIcon()
+    {
+        var view = new PresentationView([
+            new CardsSection([
+                new PresentedCard(
+                    "Main",
+                    new ImageRef(ImageRole.Icon, string.Empty) { FallbackSeed = "inst:main" },
+                    [PresentedField.Of("Minecraft", "1.21.1")]),
+            ])
+            { Title = "Instances" },
+        ]);
+
+        var written = Capture(() => RichRenderer.Render(view));
+
+        // An icon role with no source but a seed draws a procedural block icon, so an instance card
+        // is illustrated offline the same way an account card is.
+        written.Should().Contain("Instances").And.Contain("Main").And.Contain("▀");
+    }
+
     private static string Capture(Action write)
     {
         var writer = new StringWriter();

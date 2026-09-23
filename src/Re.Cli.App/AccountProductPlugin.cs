@@ -22,7 +22,8 @@ internal sealed class AccountProductPlugin(
     IMinecraftAccountProviderAdapter? microsoftRefresh = null,
     Func<IStore, MinecraftJavaRuntimeFacade>? java = null,
     IProgress<OperationProgress>? progress = null,
-    MinecraftSkinCache? skins = null) : IPlugin
+    MinecraftSkinCache? skins = null,
+    InstanceIconStore? icons = null) : IPlugin
 {
     private IStore? _store;
     private ISecretVault? _secrets;
@@ -54,7 +55,8 @@ internal sealed class AccountProductPlugin(
                 launch is null || _jobs is null
                     ? null
                     : new LaunchOperationWorkflow(
-                        new OperationOrchestrator(_jobs, progress: progress), launch)));
+                        new OperationOrchestrator(_jobs, progress: progress), launch),
+                icons));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(
                 _store ?? throw new InvalidOperationException(
@@ -282,7 +284,8 @@ internal sealed class InstanceOperationsAdapter(
     ISecretVault accountSecrets,
     ReconciliationWorkflow? reconciliation = null,
     ReconciliationOperationWorkflow? reconciliationOperations = null,
-    LaunchOperationWorkflow? launchOperations = null)
+    LaunchOperationWorkflow? launchOperations = null,
+    InstanceIconStore? icons = null)
     : IInstanceOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
@@ -484,14 +487,53 @@ internal sealed class InstanceOperationsAdapter(
                 : $" + {LoaderName(instance.Loader.Uid)} {instance.Loader.Version}")
             + (instance.Id == selected?.Id ? " (selected)" : string.Empty)))
             .ToArray();
-        return new ProductCommandResult(true, fields);
+        // An icon-capable surface draws instances as a card gallery with a block-icon preview; the
+        // flat fields stay the machine-readable and plain truth. Nothing is drawn under --json,
+        // where the store is not wired.
+        if (icons is null)
+            return new ProductCommandResult(true, fields);
+
+        var cards = all.Select(instance => CardOf(instance, instance.Id == selected?.Id)).ToList();
+        var view = new PresentationView([new CardsSection(cards) { Title = "Instances" }]);
+        return new RichProductResult(true, fields, view);
     }
 
     private async Task<ProductCommandResult> ShowAsync(string id, CancellationToken ct)
     {
         var instance = await instances.GetAsync(id, ct)
             ?? throw new MinecraftInstanceNotFoundException(id);
-        return Result(instance, instance.Id == (await instances.SelectedAsync(ct))?.Id);
+        var selected = instance.Id == (await instances.SelectedAsync(ct))?.Id;
+        var flat = Result(instance, selected);
+        if (icons is null)
+            return flat;
+
+        var view = new PresentationView([new CardsSection([CardOf(instance, selected)])]);
+        return new RichProductResult(true, flat.Fields, view);
+    }
+
+    // A card frames the instance's icon beside its detail. The icon is the modpack's own when a pack
+    // was imported, else a brand-tinted procedural block; the fallback seed keeps a card illustrated
+    // even if the file is later removed under the surface.
+    private PresentedCard CardOf(MinecraftInstance instance, bool selected)
+    {
+        var image = new ImageRef(ImageRole.Icon, icons!.Ensure(instance))
+        {
+            FallbackSeed = instance.Id,
+        };
+        var fields = new List<PresentedField>
+        {
+            PresentedField.Of("Minecraft", instance.GameVersion),
+            PresentedField.Of("Loader", instance.Loader is null
+                ? "vanilla"
+                : $"{LoaderName(instance.Loader.Uid)} {instance.Loader.Version}"),
+            PresentedField.Of("Id", instance.Id, Emphasis.Muted),
+        };
+        if (selected)
+            fields.Add(PresentedField.Of("Selected", "yes", Emphasis.Positive));
+        return new PresentedCard(instance.DisplayName, image, fields)
+        {
+            TitleEmphasis = selected ? Emphasis.Positive : Emphasis.Neutral,
+        };
     }
 
     private async Task<ProductCommandResult> DeleteAsync(
@@ -505,6 +547,7 @@ internal sealed class InstanceOperationsAdapter(
         if (!input.Confirmed)
             return ProductCommandResult.Failure("Instance deletion requires --yes.");
         await instances.DeleteAsync(instance.Id, ct);
+        icons?.Remove(instance.Id);
         return ProductCommandResult.Success("Deleted", instance.Id);
     }
 

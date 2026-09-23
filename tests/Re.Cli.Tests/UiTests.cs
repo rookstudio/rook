@@ -97,6 +97,42 @@ public class UiTests
         render(first).Should().NotBe(render(other));
     }
 
+    [Fact]
+    public void ProceduralIcon_IsDeterministicAndTintable()
+    {
+        var render = new Func<Canvas, string>(canvas => Capture(() => Ui.Write(canvas)));
+        var plain = Procedural.Icon("inst:main", scale: 2);
+
+        render(Procedural.Icon("inst:main", scale: 2)).Should().Be(render(plain));
+        render(Procedural.Icon("inst:other", scale: 2)).Should().NotBe(render(plain));
+        // A brand tint changes the drawn colours, so a loader's icon reads distinctly from the
+        // seed-hued default even for the same instance id.
+        render(Procedural.Icon("inst:main", scale: 2, new Spectre.Console.Color(241, 106, 46)))
+            .Should().NotBe(render(plain));
+    }
+
+    [Fact]
+    public void WriteIcon_WritesAReadableSquarePng()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ui-icon-{Guid.NewGuid():N}.png");
+        try
+        {
+            Procedural.WriteIcon(path, "inst:main", (241, 106, 46), pixelsPerCell: 4);
+
+            File.Exists(path).Should().BeTrue();
+            using var image = Image.Load<Rgba32>(path);
+            image.Width.Should().Be(32); // 8 cells * 4 px
+            image.Height.Should().Be(32);
+            // A surface reads the written bytes straight back as a canvas, the same path a real
+            // modpack icon takes.
+            Pixels.From(path).Should().NotBeNull();
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     /// <summary>Every id here is a record struct over one string; the synthesized <c>ToString</c>
     /// would turn a column of ids into debugger output.</summary>
     [Fact]

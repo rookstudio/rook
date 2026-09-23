@@ -38,6 +38,11 @@ public sealed record ProductPaths
     /// <summary>Rebuildable account skin textures, cached by profile id for terminal previews.</summary>
     public string AccountSkinCache => Path.Combine(Cache, "accounts", "skins");
 
+    /// <summary>Rebuildable instance icons, keyed by instance id for terminal previews. A pack
+    /// import writes the modpack's own icon here; an instance without one gets a procedural icon
+    /// synthesized on first read.</summary>
+    public string InstanceIconCache => Path.Combine(Cache, "instances", "icons");
+
     /// <summary>Creates paths from XDG environment variables and the current user's home.</summary>
     public static ProductPaths FromEnvironment()
     {

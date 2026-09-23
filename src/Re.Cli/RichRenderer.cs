@@ -89,11 +89,15 @@ internal static class RichRenderer
     {
         if (image is null)
             return null;
-        var drawn = image.Role == ImageRole.Avatar
-            ? Skin.Head(image.Source, AvatarScale)
-            : Pixels.From(image.Source);
-        return drawn
-            ?? (image.FallbackSeed is { Length: > 0 } seed ? Procedural.Avatar(seed, AvatarScale) : null);
+        var avatar = image.Role == ImageRole.Avatar;
+        var drawn = avatar ? Skin.Head(image.Source, AvatarScale) : Pixels.From(image.Source);
+        if (drawn is not null)
+            return drawn;
+        if (image.FallbackSeed is not { Length: > 0 } seed)
+            return null;
+        // An avatar reads as a face; every other role reads as a block icon — draw the placeholder
+        // that matches the role so a fallback tile is not mistaken for a missing skin.
+        return avatar ? Procedural.Avatar(seed, AvatarScale) : Procedural.Icon(seed, AvatarScale);
     }
 
     private static Tone ToTone(Emphasis emphasis) => emphasis switch

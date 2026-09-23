@@ -21,7 +21,8 @@ internal sealed class PackProductPlugin(
     MinecraftPlugin minecraft,
     ReconciliationWorkflow? reconciliation = null,
     KernelWorkspace? workspace = null,
-    IProgress<OperationProgress>? progress = null) : IPlugin
+    IProgress<OperationProgress>? progress = null,
+    InstanceIconStore? icons = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.product.pack");
     private IStore? _store;
@@ -39,7 +40,8 @@ internal sealed class PackProductPlugin(
             reconciliation is null || _jobs is null
                 ? null
                 : new ReconciliationOperationWorkflow(
-                    new OperationOrchestrator(_jobs, progress: progress), reconciliation)));
+                    new OperationOrchestrator(_jobs, progress: progress), reconciliation),
+            icons));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(Store())));
 
@@ -91,7 +93,8 @@ internal sealed class PackOperationsAdapter(
     KernelWorkspace? workspace = null,
     Re.Eco.Minecraft.Packs.CurseForge.ICurseForgePackResolver? curseForge = null,
     Re.Eco.Minecraft.Mods.MinecraftModRegistry? mods = null,
-    ReconciliationOperationWorkflow? operations = null) : IPackOperations
+    ReconciliationOperationWorkflow? operations = null,
+    InstanceIconStore? icons = null) : IPackOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -160,6 +163,11 @@ internal sealed class PackOperationsAdapter(
         var archivePath = Path.GetFullPath(input.File);
         var pack = await InspectPackAsync(archivePath, input.AllowSources, ct);
         var instance = await ImportTargetAsync(input.Instance, pack, ct);
+
+        // Adopt the modpack's own bundled icon for the instance's terminal preview, overwriting any
+        // prior one. Best-effort and only when an icon store is wired (never under --json); a pack
+        // with no bundled icon keeps its procedural fallback.
+        icons?.ExtractFromArchive(instance, archivePath);
 
         var options = new PackImportOptions(input.AllowUserData, input.Replace);
         var pending = await registry.ImportAsync(instance, pack, options, ct).ConfigureAwait(false);

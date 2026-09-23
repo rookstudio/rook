@@ -91,13 +91,18 @@ using var skinHttp = new HttpClient();
 var skins = machineReadable
     ? null
     : new MinecraftSkinCache(skinHttp, paths.AccountSkinCache);
+// Instance icons are the same human affordance: under --json nothing is drawn, so the store is not
+// wired and neither a listing nor an import synthesizes or extracts an icon.
+var icons = machineReadable
+    ? null
+    : new InstanceIconStore(paths.InstanceIconCache);
 Add(
     ModProductPlugin.Id,
     new ModProductPlugin(minecraft, reconciliation, operationProgress),
     TrustLevel.Signed);
 Add(
     PackProductPlugin.Id,
-    new PackProductPlugin(minecraft, reconciliation, workspace, operationProgress),
+    new PackProductPlugin(minecraft, reconciliation, workspace, operationProgress, icons),
     TrustLevel.Signed);
 Add(
     SnapshotProductPlugin.Id,
@@ -111,7 +116,7 @@ Add(
     AccountProductPlugin.Id,
     new AccountProductPlugin(
         accounts, reconciliation, launch, microsoft, microsoftRefresh,
-        minecraft.JavaRuntimeFacade, operationProgress, skins),
+        minecraft.JavaRuntimeFacade, operationProgress, skins, icons),
     TrustLevel.Signed);
 await host.BuildAsync();
 

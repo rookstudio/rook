@@ -38,6 +38,8 @@ internal static class PackArchive
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (!File.Exists(path))
+            throw new PackResolutionException($"The modpack archive '{path}' does not exist.");
         return await (DetectFormat(path) switch
         {
             Format.Mrpack => MrpackArchive.InspectAsync(path, ct),

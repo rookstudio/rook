@@ -72,11 +72,14 @@ public static class ReCliApplication
     /// <summary>Yields a handler-less group for every path a command mounts under that no command
     /// of its own occupies — <c>plugin</c> for a declared <c>plugin list</c>. Without them the
     /// catalog drops the children with an stderr diagnostic; a bare group answers
-    /// <c>MissingSubcommand</c> and exit 2.</summary>
+    /// <c>MissingSubcommand</c> and exit 2. Root groups come back ranked by <see cref="RootRank"/>:
+    /// the catalog lists children in the order placed, so this is what puts the everyday product
+    /// groups above the low-level diagnostic ones in <c>rl --help</c>.</summary>
     private static IEnumerable<CommandContribution> Groups(
         IReadOnlyList<RespectAdapter.CommandRoute> routes, HashSet<string> occupied)
     {
         var synthesized = new HashSet<string>(StringComparer.Ordinal);
+        var groups = new List<CommandContribution>();
 
         foreach (var route in routes)
         {
@@ -92,7 +95,7 @@ public static class ReCliApplication
 
                 var name = path[^1];
 
-                yield return new CommandContribution
+                groups.Add(new CommandContribution
                 {
                     Descriptor = new RespectDescriptor
                     {
@@ -103,10 +106,40 @@ public static class ReCliApplication
                     SourceId = GroupSourceId,
                     ParentPath = [.. path[..^1]],
                     Priority = CommandContribution.BuiltInPriority,
-                };
+                });
             }
         }
+
+        // Order by the root segment so the whole subtree of a product group sorts with it; a stable
+        // sort leaves same-root and unranked groups in first-seen order. Only the root level is shown
+        // in this order — deeper groups display under their own parent regardless.
+        return groups.OrderBy(group => RootRank(RootSegment(group)));
     }
+
+    /// <summary>The everyday product groups, in journey order: what a person reaches for.</summary>
+    private static readonly string[] ProductOrder =
+        ["account", "instance", "version", "java", "mod", "pack", "snapshot", "store"];
+
+    /// <summary>The low-level diagnostic groups, kept below the product ones.</summary>
+    private static readonly string[] LowLevelOrder = ["plan", "plugin", "journal", "kernel"];
+
+    /// <summary>Sorts a root group: product groups first in journey order, low-level ones last, and
+    /// anything unrecognised between the two rather than ahead of the product groups.</summary>
+    private static int RootRank(string root)
+    {
+        var product = Array.IndexOf(ProductOrder, root);
+        if (product >= 0)
+        {
+            return product;
+        }
+
+        var lowLevel = Array.IndexOf(LowLevelOrder, root);
+        return lowLevel >= 0 ? 100 + lowLevel : 50;
+    }
+
+    /// <summary>The first word of the path a group's id is reached by.</summary>
+    private static string RootSegment(CommandContribution group) =>
+        group.ParentPath.Length > 0 ? group.ParentPath[0] : group.Descriptor.Name;
 
     /// <summary>A person-facing one-line summary for a synthesized command group. The product
     /// groups a person meets first get a sentence about what they are for; the low-level groups say

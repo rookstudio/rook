@@ -48,10 +48,18 @@ public sealed record DoctorResult(
             new("Diagnostics", Diagnostics.Count.ToString()),
             new("Truncated", Truncated ? "yes" : "no"),
         };
-        fields.AddRange(Diagnostics.Select(item => new ResultField(
-            $"{Area(item.Area)} / {item.Probe}",
-            Detail(item))));
+        fields.AddRange(Diagnostics.Select(item => new ResultField(Label(item), Detail(item))));
         return fields;
+    }
+
+    // area / probe, collapsed to one when the probe is the area's only one and names it — the common
+    // case. The pair is kept where a probe id refines its area, so the label stays informative there.
+    private static string Label(DoctorDiagnostic diagnostic)
+    {
+        var area = Area(diagnostic.Area);
+        return string.Equals(area, diagnostic.Probe, StringComparison.Ordinal)
+            ? area
+            : $"{area} / {diagnostic.Probe}";
     }
 
     private static string Detail(DoctorDiagnostic diagnostic) =>

@@ -93,6 +93,30 @@ public class RichRendererTests
     }
 
     [Fact]
+    public void CardsSection_WithCaptionedImage_RendersImageAndDetailAsSeparatePanels()
+    {
+        var view = new PresentationView([
+            new CardsSection([
+                new PresentedCard(
+                    "Account: Offline",
+                    new ImageRef(ImageRole.Avatar, string.Empty)
+                    {
+                        FallbackSeed = "offline:1",
+                        Caption = "Skin",
+                    },
+                    [PresentedField.Of("Provider", "offline")]),
+            ]),
+        ]);
+
+        var written = Capture(() => RichRenderer.Render(view));
+
+        // A captioned image is its own labelled panel beside the detail: both the caption header and
+        // the card title show, and the synthesized skin still draws its canvas half-blocks.
+        written.Should().Contain("Skin").And.Contain("Account: Offline")
+            .And.Contain("Provider").And.Contain("offline").And.Contain("▀");
+    }
+
+    [Fact]
     public void CardsSection_WithIconRoleFallbackSeed_SynthesizesABlockIcon()
     {
         var view = new PresentationView([

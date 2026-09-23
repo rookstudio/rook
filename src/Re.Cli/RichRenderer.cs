@@ -77,13 +77,18 @@ internal static class RichRenderer
         new Rows(cards.Select(RenderCard).ToArray());
 
     // A card frames its detail beside its image when one renders, or on its own when the image is
-    // absent or unreadable — the title always shows.
+    // absent or unreadable — the title always shows. When the image carries its own caption it reads
+    // as a labelled panel of its own beside the detail (a "Skin" frame next to the account's fields),
+    // two frames side by side rather than one frame around both.
     private static IRenderable RenderCard(PresentedCard card)
     {
         var detail = RenderFields(card.Fields);
         var image = RenderImage(card.Image);
+        var title = Theme.Current.Wrap(ToTone(card.TitleEmphasis), card.Title);
+        if (image is not null && card.Image!.Caption is { Length: > 0 } caption)
+            return Ui.Row(Ui.Frame(image, Theme.Current.Wrap(Tone.Muted, caption)), Ui.Frame(detail, title));
         var body = image is null ? detail : Ui.Row(image, detail);
-        return Ui.Frame(body, Theme.Current.Wrap(ToTone(card.TitleEmphasis), card.Title));
+        return Ui.Frame(body, title);
     }
 
     // An avatar is a Minecraft skin, head-cropped; every other role is drawn whole. When the source

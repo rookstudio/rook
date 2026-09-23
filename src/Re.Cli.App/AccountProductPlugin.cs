@@ -989,18 +989,25 @@ internal sealed class AccountOperationsAdapter(
         MinecraftAccount account, bool selected, CancellationToken ct)
     {
         var texture = await skins!.HeadTextureAsync(account, ct) ?? string.Empty;
-        var image = new ImageRef(ImageRole.Avatar, texture) { FallbackSeed = account.Id };
+        // The skin sits in its own captioned panel beside the account's detail, so the one account
+        // reads as a picture next to who they are, the same two-panel shape a person expects.
+        var image = new ImageRef(ImageRole.Avatar, texture)
+        {
+            FallbackSeed = account.Id,
+            Caption = "Skin",
+        };
         var fields = new List<PresentedField>
         {
-            PresentedField.Of("Provider", account.Provider),
-            PresentedField.Of("Profile", account.ProfileId, Emphasis.Muted),
+            PresentedField.Of("Username", account.Username),
+            PresentedField.Of("Provider", account.Provider, ProviderEmphasis(account.Provider)),
+            PresentedField.Of("UUID", account.ProfileId, Emphasis.Muted),
             PresentedField.Of("Id", account.Id, Emphasis.Muted),
         };
         if (selected)
             fields.Add(PresentedField.Of("Selected", "yes", Emphasis.Positive));
-        return new PresentedCard(account.Username, image, fields)
+        return new PresentedCard($"Account: {account.Username}", image, fields)
         {
-            TitleEmphasis = selected ? Emphasis.Positive : Emphasis.Neutral,
+            TitleEmphasis = selected ? Emphasis.Positive : Emphasis.Accent,
         };
     }
 

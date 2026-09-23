@@ -60,7 +60,7 @@ public sealed class AccountSkinPresentationTests
     }
 
     [Fact]
-    public async Task ShowRendersTheSingleAccountAsAnUntitledCard()
+    public async Task ShowRendersTheSingleAccountAsASkinCaptionedCard()
     {
         var accounts = new MinecraftAccountRepository(new InMemoryStore());
         var offline = new OfflineAccountOperations(accounts);
@@ -76,9 +76,12 @@ public sealed class AccountSkinPresentationTests
         network.Sends.Should().Be(0);
         var cards = SingleCardsSection(result, expectedTitle: null);
         var card = cards.Should().ContainSingle().Subject;
-        card.Title.Should().Be("Solo_Player");
+        // The one account reads as two panels: a captioned skin beside an "Account: <name>" detail.
+        card.Title.Should().Be("Account: Solo_Player");
         card.TitleEmphasis.Should().Be(Emphasis.Positive);
         card.Image!.FallbackSeed.Should().Be(id);
+        card.Image!.Caption.Should().Be("Skin");
+        Value(card, "Username").Should().Be("Solo_Player");
         Value(card, "Selected").Should().Be("yes");
 
         result.Fields.Should().Equal((await offline.ShowAsync(id, CancellationToken.None)).Fields);

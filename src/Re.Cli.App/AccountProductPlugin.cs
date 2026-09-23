@@ -66,7 +66,11 @@ internal sealed class AccountProductPlugin(
                     "Java operations require the Minecraft runtime facade."),
             new MinecraftInstanceRegistry(_store ?? throw new InvalidOperationException(
                 "The product instance registry is not active.")),
-            reconciliation));
+            reconciliation,
+            reconciliation is null || _jobs is null
+                ? null
+                : new ReconciliationOperationWorkflow(
+                    new OperationOrchestrator(_jobs, progress: progress), reconciliation)));
         // Managed Java installation needs a reconciliation workflow to materialize the runtime tree;
         // list and install join select and doctor only when this build wired one.
         if (reconciliation is null)
@@ -91,7 +95,8 @@ internal sealed class AccountProductPlugin(
 internal sealed class JavaOperationsAdapter(
     MinecraftJavaRuntimeFacade java,
     MinecraftInstanceRegistry instances,
-    ReconciliationWorkflow? reconciliation = null) : IJavaOperations
+    ReconciliationWorkflow? reconciliation = null,
+    ReconciliationOperationWorkflow? operations = null) : IJavaOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -165,7 +170,26 @@ internal sealed class JavaOperationsAdapter(
             new ReconciliationTarget(instanceId, MinecraftPlugin.Kind),
             SourceConsent(input.AllowSources),
             []);
-        var applied = await reconciliation.InstallAsync(request, ct);
+        // Fetching a JRE is a multi-minute download; route it through the operation workflow so its
+        // speed and ETA draw live on stderr, exactly as instance install does. Fall back to the plain
+        // workflow only in a build that wired no jobs service to carry the operation.
+        ReconciliationApplyResult applied;
+        if (operations is not null)
+        {
+            var outcome = await operations.InstallAsync(
+                $"java:install:{instanceId}", request, ct);
+            if (outcome.Value is not { } value)
+                return new ProductCommandResult(false,
+                [
+                    new ResultField("Instance", instanceId),
+                    new ResultField("Status", outcome.Status.ToString()),
+                ]);
+            applied = value;
+        }
+        else
+        {
+            applied = await reconciliation.InstallAsync(request, ct);
+        }
         if (!applied.Succeeded)
         {
             return new ProductCommandResult(false,

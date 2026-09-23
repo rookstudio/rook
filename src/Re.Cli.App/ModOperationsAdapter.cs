@@ -1,4 +1,6 @@
 using Re.Abi;
+using Re.Application;
+using Re.Application.Execution;
 using Re.Application.Reconciliation;
 using Re.Cli.Commands.Product;
 using Re.Eco.Minecraft;
@@ -14,10 +16,12 @@ namespace Re.Cli.App;
 /// then materializes it as governed kernel fetches — never a direct-FS install.</summary>
 internal sealed class ModProductPlugin(
     MinecraftPlugin minecraft,
-    ReconciliationWorkflow? reconciliation = null) : IPlugin
+    ReconciliationWorkflow? reconciliation = null,
+    IProgress<OperationProgress>? progress = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.product.mod");
     private IStore? _store;
+    private IJobs? _jobs;
 
     public void Configure(IPluginBuilder builder)
     {
@@ -25,7 +29,11 @@ internal sealed class ModProductPlugin(
             minecraft.CreateModSearch(Store()),
             new MinecraftInstanceRegistry(Store()),
             reconciliation is null ? null : minecraft.CreateModRegistry(Store()),
-            reconciliation));
+            reconciliation,
+            reconciliation is null || _jobs is null
+                ? null
+                : new ReconciliationOperationWorkflow(
+                    new OperationOrchestrator(_jobs, progress: progress), reconciliation)));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(Store())));
         builder.Export<Re.Cli.Commands.Product.IInstalledModListing>(_ =>
@@ -42,6 +50,7 @@ internal sealed class ModProductPlugin(
     public Task ActivateAsync(IActivationContext context, CancellationToken ct)
     {
         _store = context.Store;
+        _jobs = context.Jobs;
         return Task.CompletedTask;
     }
 
@@ -60,7 +69,8 @@ internal sealed class ModOperationsAdapter(
     InstanceModSearchService search,
     MinecraftInstanceRegistry instances,
     MinecraftModRegistry? mods = null,
-    ReconciliationWorkflow? reconciliation = null) : IModOperations
+    ReconciliationWorkflow? reconciliation = null,
+    ReconciliationOperationWorkflow? operations = null) : IModOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -203,7 +213,28 @@ internal sealed class ModOperationsAdapter(
             new ReconciliationTarget(instance, MinecraftPlugin.Kind),
             ReconciliationSourceConsent.All,
             []);
-        var applied = await reconciliation.InstallAsync(request, ct).ConfigureAwait(false);
+        // A mod change materializes the whole instance generation — a first add on an uninstalled
+        // instance is a full game install. Route it through the operation workflow so its download
+        // progress, speed and ETA draw live on stderr, exactly as instance install does; fall back to
+        // the plain workflow only in a build that wired no jobs service to carry the operation.
+        ReconciliationApplyResult applied;
+        if (operations is not null)
+        {
+            var outcome = await operations.InstallAsync(
+                $"mod:{operation}:{instance}", request, ct).ConfigureAwait(false);
+            if (outcome.Value is not { } value)
+                return new ProductCommandResult(false,
+                [
+                    new ResultField("Instance", instance),
+                    new ResultField("Operation", $"mod {operation}"),
+                    new ResultField("Status", outcome.Status.ToString()),
+                ]);
+            applied = value;
+        }
+        else
+        {
+            applied = await reconciliation.InstallAsync(request, ct).ConfigureAwait(false);
+        }
         if (!applied.Succeeded)
         {
             return new ProductCommandResult(false,

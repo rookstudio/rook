@@ -179,6 +179,29 @@ public sealed class ModDesiredStatePlannerTests
     }
 
     [Fact]
+    public async Task AModReachedBySlugAndByDependencyIdResolvesToOneFile()
+    {
+        // A root added by slug and the same mod pulled in as another root's required dependency by
+        // its canonical project id are two project keys for one file; the generation must collapse
+        // them rather than refuse a self-inflicted file-name collision.
+        var bySlug = Artifact("sodium", fileId: "shared", fileName: "sodium.jar");
+        var byId = Artifact("AANobbMI", fileId: "shared", fileName: "sodium.jar");
+        var extra = Artifact("extra", fileName: "extra.jar",
+            dependencies: [new ModDependency("modrinth", "AANobbMI", ModRelation.Required)]);
+        var planner = new ModDesiredStatePlanner([new FakeProvider(bySlug, byId, extra)]);
+        var state = (await planner.AddAsync(new(), "modrinth", "sodium", Minecraft, Fabric)).State;
+
+        var pending = await planner.AddAsync(state, "modrinth", "extra", Minecraft, Fabric);
+
+        pending.Recipe.Items.Select(item => item.Target)
+            .Should().BeEquivalentTo(
+                [
+                    $"mod-generations/{pending.Recipe.Generation}/mods/extra.jar",
+                    $"mod-generations/{pending.Recipe.Generation}/mods/sodium.jar",
+                ]);
+    }
+
+    [Fact]
     public async Task SearchUsesOnlyTheProviderNeutralMetadataSeam()
     {
         var provider = new FakeProvider(Artifact("root"));

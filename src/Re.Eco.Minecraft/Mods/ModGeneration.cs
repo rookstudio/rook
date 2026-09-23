@@ -16,18 +16,30 @@ internal static class ModGeneration
             .OrderBy(pin => pin.Artifact.Provider, StringComparer.Ordinal)
             .ThenBy(pin => pin.Artifact.ProjectId, StringComparer.Ordinal)
             .ToList();
-        var duplicate = enabled.GroupBy(
-                pin => pin.Artifact.FileName,
-                StringComparer.OrdinalIgnoreCase)
-            .FirstOrDefault(group => group.Count() > 1);
-        if (duplicate is not null)
-            throw new ModResolutionException(
-                $"Mod file name collision '{duplicate.Key}' in a complete generation.");
 
-        var canonical = enabled.Select(pin => Canonical(pin.Artifact)).ToList();
+        // A generation is the set of files that land in the mods directory. One mod reached by two
+        // roots — added directly and also pulled in as another mod's required dependency, where a
+        // slug and a canonical project id give it two project keys for the same file — is a single
+        // file, not a clash. Collapse byte-identical files (same provider file id) by name; only a
+        // name shared by genuinely different files is the ambiguity the generation must refuse.
+        var distinct = new List<ModPin>();
+        foreach (var group in enabled.GroupBy(
+                     pin => pin.Artifact.FileName, StringComparer.OrdinalIgnoreCase))
+        {
+            var files = group
+                .Select(pin => (pin.Artifact.Provider, pin.Artifact.FileId))
+                .Distinct()
+                .Count();
+            if (files > 1)
+                throw new ModResolutionException(
+                    $"Mod file name collision '{group.Key}' in a complete generation.");
+            distinct.Add(group.First());
+        }
+
+        var canonical = distinct.Select(pin => Canonical(pin.Artifact)).ToList();
         var bytes = JsonSerializer.SerializeToUtf8Bytes(canonical, Json);
         var generation = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        var items = enabled.Select(pin => Item(pin.Artifact, generation)).ToList();
+        var items = distinct.Select(pin => Item(pin.Artifact, generation)).ToList();
         return new ModGenerationRecipe(generation, items);
     }
 

@@ -35,6 +35,9 @@ public sealed record ProductPaths
     /// <summary>Rebuildable Minecraft publisher metadata.</summary>
     public string MinecraftMetadataCache => Path.Combine(Cache, "eco.minecraft", "meta");
 
+    /// <summary>Rebuildable account skin textures, cached by profile id for terminal previews.</summary>
+    public string AccountSkinCache => Path.Combine(Cache, "accounts", "skins");
+
     /// <summary>Creates paths from XDG environment variables and the current user's home.</summary>
     public static ProductPaths FromEnvironment()
     {

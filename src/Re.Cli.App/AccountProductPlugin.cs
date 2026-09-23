@@ -21,7 +21,8 @@ internal sealed class AccountProductPlugin(
     MicrosoftAccountLoginProvider? microsoft = null,
     IMinecraftAccountProviderAdapter? microsoftRefresh = null,
     Func<IStore, MinecraftJavaRuntimeFacade>? java = null,
-    IProgress<OperationProgress>? progress = null) : IPlugin
+    IProgress<OperationProgress>? progress = null,
+    MinecraftSkinCache? skins = null) : IPlugin
 {
     private IStore? _store;
     private ISecretVault? _secrets;
@@ -36,7 +37,8 @@ internal sealed class AccountProductPlugin(
             _secrets ?? throw new InvalidOperationException(
                 "The product account credential store is not active."),
             microsoft,
-            microsoftRefresh));
+            microsoftRefresh,
+            skins));
         builder.Export<IInstanceOperations>(_ =>
             new InstanceOperationsAdapter(
                 new MinecraftInstanceRegistry(_store ?? throw new InvalidOperationException(
@@ -815,7 +817,8 @@ internal sealed class AccountOperationsAdapter(
     MinecraftAccountRepository accounts,
     ISecretVault vault,
     MicrosoftAccountLoginProvider? microsoft = null,
-    IMinecraftAccountProviderAdapter? microsoftRefresh = null) : IAccountOperations
+    IMinecraftAccountProviderAdapter? microsoftRefresh = null,
+    MinecraftSkinCache? skins = null) : IAccountOperations
 {
     private readonly OfflineAccountOperations _operations = new(accounts);
     private readonly MinecraftAccountService _accounts = new(accounts, vault);
@@ -826,13 +829,20 @@ internal sealed class AccountOperationsAdapter(
         IExecutionContext context,
         CancellationToken ct)
     {
+        // A skin-capable surface draws accounts as cards with a head preview; list and show build
+        // that rich view here, keeping their flat fields as the machine-readable and plain truth.
+        switch (operation, input)
+        {
+            case ("account.list", AccountListInput):
+                return await ListAsync(ct);
+            case ("account.show", AccountShowInput show):
+                return await ShowAsync(show.Account, ct);
+        }
+
         var result = (operation, input) switch
         {
             ("account.login", AccountLoginInput value) =>
                 await LoginAsync(value, context, ct),
-            ("account.list", AccountListInput) => await _operations.ListAsync(ct),
-            ("account.show", AccountShowInput value) =>
-                await _operations.ShowAsync(value.Account, ct),
             ("account.use", AccountUseInput value) =>
                 await _operations.UseAsync(value.Account, ct),
             ("account.refresh", AccountRefreshInput value) =>
@@ -844,6 +854,53 @@ internal sealed class AccountOperationsAdapter(
         };
 
         return new ProductCommandResult(result.Succeeded, result.Fields);
+    }
+
+    private async Task<ProductCommandResult> ListAsync(CancellationToken ct)
+    {
+        var flat = await _operations.ListAsync(ct);
+        var all = await accounts.ListAsync(ct);
+        if (skins is null || !flat.Succeeded || all.Count == 0)
+            return new ProductCommandResult(flat.Succeeded, flat.Fields);
+
+        var selectedId = (await accounts.GetSelectedAsync(ct))?.Id;
+        var cards = new List<PresentedCard>(all.Count);
+        foreach (var account in all.OrderBy(a => a.Username, StringComparer.OrdinalIgnoreCase))
+            cards.Add(await CardAsync(account, account.Id == selectedId, ct));
+        var view = new PresentationView([new CardsSection(cards) { Title = "Accounts" }]);
+        return new RichProductResult(true, flat.Fields, view);
+    }
+
+    private async Task<ProductCommandResult> ShowAsync(string id, CancellationToken ct)
+    {
+        var flat = await _operations.ShowAsync(id, ct);
+        var account = await accounts.ResolveAsync(id, ct);
+        if (skins is null || !flat.Succeeded || account is null)
+            return new ProductCommandResult(flat.Succeeded, flat.Fields);
+
+        var selected = (await accounts.GetSelectedAsync(ct))?.Id == account.Id;
+        var card = await CardAsync(account, selected, ct);
+        var view = new PresentationView([new CardsSection([card])]);
+        return new RichProductResult(true, flat.Fields, view);
+    }
+
+    private async Task<PresentedCard> CardAsync(
+        MinecraftAccount account, bool selected, CancellationToken ct)
+    {
+        var texture = await skins!.HeadTextureAsync(account, ct) ?? string.Empty;
+        var image = new ImageRef(ImageRole.Avatar, texture) { FallbackSeed = account.Id };
+        var fields = new List<PresentedField>
+        {
+            PresentedField.Of("Provider", account.Provider),
+            PresentedField.Of("Profile", account.ProfileId, Emphasis.Muted),
+            PresentedField.Of("Id", account.Id, Emphasis.Muted),
+        };
+        if (selected)
+            fields.Add(PresentedField.Of("Selected", "yes", Emphasis.Positive));
+        return new PresentedCard(account.Username, image, fields)
+        {
+            TitleEmphasis = selected ? Emphasis.Positive : Emphasis.Neutral,
+        };
     }
 
     private async Task<AccountOperationResult> LoginAsync(

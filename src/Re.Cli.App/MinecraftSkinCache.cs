@@ -1,0 +1,124 @@
+using System.Text.Json;
+using Re.Accounts.Minecraft;
+
+namespace Re.Cli.App;
+
+/// <summary>Resolves an account's Minecraft skin to a local PNG for a terminal preview, cached by
+/// profile id under the rebuildable cache root. Cache-first and fail-soft: a cached texture is used
+/// without touching the network, and any miss — an offline identity, no connectivity, a slow or
+/// unexpected response — returns null so the surface synthesizes a placeholder instead. It never
+/// throws for a network condition and never blocks a listing for longer than its own short
+/// deadline.</summary>
+internal sealed class MinecraftSkinCache(HttpClient http, string cacheDirectory)
+{
+    private const string ProfileUrl = "https://sessionserver.mojang.com/session/minecraft/profile/";
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(6);
+
+    /// <summary>Returns the local path to the account's head texture, or null when none is
+    /// available. An offline identity has no Mojang texture and returns null at once.</summary>
+    public async Task<string?> HeadTextureAsync(MinecraftAccount account, CancellationToken ct)
+    {
+        if (account.IsOffline)
+            return null;
+        var uuid = Normalize(account.ProfileId);
+        if (uuid is null)
+            return null;
+
+        var path = Path.Combine(cacheDirectory, uuid + ".png");
+        if (File.Exists(path))
+            return path;
+
+        // A bounded deadline of our own so a launcher listing degrades to a synthesized avatar
+        // rather than hanging on a stalled connection; the caller's own cancellation still wins.
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(Deadline);
+        try
+        {
+            var bytes = await FetchSkinAsync(uuid, budget.Token).ConfigureAwait(false);
+            if (bytes is null || bytes.Length == 0)
+                return null;
+            Directory.CreateDirectory(cacheDirectory);
+            var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
+            await File.WriteAllBytesAsync(temporary, bytes, ct).ConfigureAwait(false);
+            File.Move(temporary, path, overwrite: true);
+            return path;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Our deadline, an offline host, a malformed response: none is a launcher failure.
+            return null;
+        }
+    }
+
+    private async Task<byte[]?> FetchSkinAsync(string uuid, CancellationToken ct)
+    {
+        using var profile = await http.GetAsync(ProfileUrl + uuid, ct).ConfigureAwait(false);
+        if (!profile.IsSuccessStatusCode)
+            return null;
+        await using var stream = await profile.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct)
+            .ConfigureAwait(false);
+
+        var skinUrl = TextureUrl(document.RootElement);
+        if (skinUrl is null)
+            return null;
+        return await http.GetByteArrayAsync(skinUrl, ct).ConfigureAwait(false);
+    }
+
+    // The profile carries a base64 "textures" property whose decoded JSON points at the skin PNG.
+    private static string? TextureUrl(JsonElement root)
+    {
+        if (!root.TryGetProperty("properties", out var properties)
+            || properties.ValueKind != JsonValueKind.Array)
+            return null;
+
+        foreach (var property in properties.EnumerateArray())
+        {
+            if (!property.TryGetProperty("name", out var name)
+                || name.GetString() != "textures"
+                || !property.TryGetProperty("value", out var value))
+                continue;
+
+            try
+            {
+                var decoded = Convert.FromBase64String(value.GetString() ?? string.Empty);
+                using var textures = JsonDocument.Parse(decoded);
+                if (textures.RootElement.TryGetProperty("textures", out var kinds)
+                    && kinds.TryGetProperty("SKIN", out var skin)
+                    && skin.TryGetProperty("url", out var url))
+                    return url.GetString();
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    // The session server addresses a profile by its 32 hex digits without dashes; anything else
+    // (an offline synthetic id, a malformed value) has no texture to fetch.
+    private static string? Normalize(string profileId)
+    {
+        var trimmed = profileId.Replace("-", string.Empty, StringComparison.Ordinal);
+        if (trimmed.Length != 32)
+            return null;
+        foreach (var c in trimmed)
+        {
+            var hex = c is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F';
+            if (!hex)
+                return null;
+        }
+
+        return trimmed.ToLowerInvariant();
+    }
+}

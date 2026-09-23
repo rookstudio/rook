@@ -81,6 +81,22 @@ public class UiTests
         Skin.Head("/does/not/exist.png").Should().BeNull();
     }
 
+    [Fact]
+    public void ProceduralAvatar_IsDeterministicAndSquare()
+    {
+        var first = Procedural.Avatar("offline:steve", scale: 2);
+        var second = Procedural.Avatar("offline:steve", scale: 2);
+        var other = Procedural.Avatar("offline:alex", scale: 2);
+
+        first.Width.Should().Be(16); // 8 cells * scale 2
+        first.Height.Should().Be(16);
+
+        // The same seed draws the same tile every run; a different seed draws a different one.
+        var render = new Func<Canvas, string>(canvas => Capture(() => Ui.Write(canvas)));
+        render(first).Should().Be(render(second));
+        render(first).Should().NotBe(render(other));
+    }
+
     /// <summary>Every id here is a record struct over one string; the synthesized <c>ToString</c>
     /// would turn a column of ids into debugger output.</summary>
     [Fact]

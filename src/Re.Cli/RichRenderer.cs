@@ -79,12 +79,22 @@ internal static class RichRenderer
         return Ui.Frame(body, Theme.Current.Wrap(ToTone(card.TitleEmphasis), card.Title));
     }
 
-    // An avatar is a Minecraft skin, head-cropped; every other role is drawn whole. A missing or
-    // unreadable source yields no image and the card degrades to text.
-    private static IRenderable? RenderImage(ImageRef? image) =>
-        image is null ? null
-        : image.Role == ImageRole.Avatar ? Skin.Head(image.Source)
-        : Pixels.From(image.Source);
+    // An avatar is a Minecraft skin, head-cropped; every other role is drawn whole. When the source
+    // is missing or unreadable a deterministic placeholder is synthesized from the fallback seed, so
+    // a card stays illustrated offline; only a card with neither source nor seed degrades to text.
+    // Avatars render small so a gallery of accounts stays compact beside its detail.
+    private const int AvatarScale = 2;
+
+    private static IRenderable? RenderImage(ImageRef? image)
+    {
+        if (image is null)
+            return null;
+        var drawn = image.Role == ImageRole.Avatar
+            ? Skin.Head(image.Source, AvatarScale)
+            : Pixels.From(image.Source);
+        return drawn
+            ?? (image.FallbackSeed is { Length: > 0 } seed ? Procedural.Avatar(seed, AvatarScale) : null);
+    }
 
     private static Tone ToTone(Emphasis emphasis) => emphasis switch
     {

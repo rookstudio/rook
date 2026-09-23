@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Vocab.Core;
+using System.Text.Json.Serialization;
 
 namespace Re.Cli.Commands.Product;
 
@@ -36,7 +37,7 @@ public interface ISnapshotOperations : IProductOperations;
 public interface IStoreOperations : IProductOperations;
 
 /// <summary>A serializable command result shared by terminal and future GUI surfaces.</summary>
-public sealed record ProductCommandResult(
+public record ProductCommandResult(
     bool Succeeded,
     IReadOnlyList<ResultField> Fields) : IPresentableResult, ICommandOutcome
 {
@@ -50,6 +51,19 @@ public sealed record ProductCommandResult(
     /// <summary>Creates a failed result containing one actionable diagnostic.</summary>
     public static ProductCommandResult Failure(string diagnostic) =>
         new(false, [new ResultField("Error", diagnostic)]);
+}
+
+/// <summary>A product result that also offers a rich presentation (cards, tables, images) for a
+/// surface that can draw one, while its inherited flat fields stay the machine-readable and
+/// plain-text truth. The view is never serialized: <c>--json</c> sees only the fields.</summary>
+public sealed record RichProductResult(
+    bool Succeeded,
+    IReadOnlyList<ResultField> Fields,
+    [property: JsonIgnore] PresentationView View)
+    : ProductCommandResult(Succeeded, Fields), IRichlyPresentable
+{
+    /// <inheritdoc />
+    public PresentationView Present() => View;
 }
 
 /// <summary>Base for commands that only adapt CLI input to an application use case.</summary>

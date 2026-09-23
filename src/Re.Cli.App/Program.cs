@@ -85,6 +85,12 @@ var machineReadable = args.Contains("--json", StringComparer.Ordinal);
 var operationProgress = machineReadable
     ? null
     : new ConsoleOperationProgress(Console.Error);
+// Skin previews are a human affordance: under --json the envelope owns stdout and nothing is drawn,
+// so the cache is simply not wired and account listings never touch the texture network.
+using var skinHttp = new HttpClient();
+var skins = machineReadable
+    ? null
+    : new MinecraftSkinCache(skinHttp, paths.AccountSkinCache);
 Add(
     ModProductPlugin.Id,
     new ModProductPlugin(minecraft, reconciliation, operationProgress),
@@ -105,7 +111,7 @@ Add(
     AccountProductPlugin.Id,
     new AccountProductPlugin(
         accounts, reconciliation, launch, microsoft, microsoftRefresh,
-        minecraft.JavaRuntimeFacade, operationProgress),
+        minecraft.JavaRuntimeFacade, operationProgress, skins),
     TrustLevel.Signed);
 await host.BuildAsync();
 

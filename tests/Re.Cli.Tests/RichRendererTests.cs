@@ -74,6 +74,24 @@ public class RichRendererTests
             .And.Contain("UUID").And.Contain("6196b21c");
     }
 
+    [Fact]
+    public void CardsSection_WithFallbackSeed_SynthesizesAnAvatar()
+    {
+        var view = new PresentationView([
+            new CardsSection([
+                new PresentedCard(
+                    "Offline",
+                    new ImageRef(ImageRole.Avatar, string.Empty) { FallbackSeed = "offline:1" },
+                    [PresentedField.Of("Provider", "offline")]),
+            ]),
+        ]);
+
+        var written = Capture(() => RichRenderer.Render(view));
+
+        // A synthesized avatar draws canvas half-blocks; the card is illustrated, not text-only.
+        written.Should().Contain("Offline").And.Contain("▀");
+    }
+
     private static string Capture(Action write)
     {
         var writer = new StringWriter();

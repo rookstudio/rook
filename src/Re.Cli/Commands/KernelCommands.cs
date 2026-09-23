@@ -409,11 +409,19 @@ public sealed class LaunchCommand : ICommand<LaunchInput, LaunchOutput>
 /// <param name="Identity">The identity selected for this launch, interpreted by the ecosystem.</param>
 /// <param name="Executable">An exact executable target; null lets the ecosystem discover one.</param>
 public sealed record LaunchInput(
-    [property: Argument("subject")] string Subject,
-    [property: Flag("--allow-launch")] bool AllowLaunch = false,
-    [property: Option("--kind")] string? Kind = null,
-    [property: Option("--identity")] string? Identity = null,
-    [property: Option("--executable")] string? Executable = null);
+    [property: Argument("subject", help: "The subject to start.")] string Subject,
+    [property: Flag("--allow-launch", help:
+        "Consent to the irreversible process launch; without it the launch is refused.")]
+    bool AllowLaunch = false,
+    [property: Option("--kind", help:
+        "The subject kind, required when several ecosystems can start the same subject.")]
+    string? Kind = null,
+    [property: Option("--identity", help:
+        "The identity to launch as, interpreted by the ecosystem.")]
+    string? Identity = null,
+    [property: Option("--executable", help:
+        "An exact executable to run; omit to let the ecosystem discover one.")]
+    string? Executable = null);
 
 /// <summary>Typed surface result for one launch request.</summary>
 public sealed record LaunchOutput(

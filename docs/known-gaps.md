@@ -149,13 +149,18 @@ not a shipping feature until production composition registers a backed operation
   and NeoForge on both eras — they share the `net.minecraftforge`/`net.neoforged` uids — and
   LiteLoader) gets the generation projected into that directory as one immutable artifact-tree. The
   catalog now marks every loader it maps to a ReLib tier as supported, so `version list` shows them
-  without `--unsupported`. What is still not covered: the gate proves the assembled command rather
-  than a real JVM start, so legacy pre-ModLauncher Forge (1.7.10/1.12.2) and LiteLoader — both wired
-  through the LaunchWrapper tier — await a live launch to confirm end to end (LiteLoader also uses
-  `.litemod` files and a different two-directory story worth checking live). A loader with no ReLib
-  metadata source (e.g. Rift) is genuinely unsupported and refused with a message naming the
-  supported set; Modrinth publishes no LiteLoader facet, so LiteLoader mod search answers from
-  CurseForge only.
+  without `--unsupported`. The gate still proves the assembled command rather than a real JVM start,
+  but the opt-in live suite has now exercised every tier against a real Java: vanilla 1.21.1 (LWJGL-3
+  natives, twice back to back), vanilla 1.7.10 (LWJGL-2 `natives` map, legacy assets, Java 8), Fabric
+  1.21.1 (knot), NeoForge 1.21.1 and modern Forge 1.20.1 (ModLauncher via ForgeWrapper), legacy Forge
+  1.7.10 and LiteLoader 1.10.2 (LaunchWrapper, Java 8) — each reached the main menu and shut down
+  clean. The one combination that fails is LiteLoader 1.12.2-SNAPSHOT, and the cause is upstream, not
+  ours: its jar 302-redirects to `redirector.liteloader.com/snapshot/1.12.2-SNAPSHOT/jar`, which
+  returns HTTP 500, and its `mixin 0.7.4-SNAPSHOT` 404s, so no bytes exist to hash — the fail-closed
+  digest policy correctly refuses an artifact it can neither promise nor download. LiteLoader release
+  builds (1.10.2) install and launch. A loader with no ReLib metadata source (e.g. Rift) is genuinely
+  unsupported and refused with a message naming the supported set; Modrinth publishes no LiteLoader
+  facet, so LiteLoader mod search answers from CurseForge only.
 - **Some published metadata remains intentionally unsupported.** An artifact without a published
   digest is refused rather than installed on trust. The two pre-1.8 asset layouts —
   `AssetLayout.Virtual` (a `legacy` index) and `MapToResources` (a `pre-1.6` index) — are now

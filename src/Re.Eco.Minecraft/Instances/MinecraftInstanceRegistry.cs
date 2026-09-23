@@ -26,11 +26,8 @@ internal sealed class MinecraftInstanceRegistry
         return instance;
     }
 
-    public async Task<MinecraftInstance?> GetAsync(string id, CancellationToken ct = default)
-    {
-        id = MinecraftInstanceRules.Slug(id, nameof(id));
-        return await _store.GetAsync<MinecraftInstance>(Entity(id), ct);
-    }
+    public Task<MinecraftInstance?> GetAsync(string id, CancellationToken ct = default) =>
+        ResolveAsync(id, ct);
 
     public async Task<IReadOnlyList<MinecraftInstance>> ListAsync(CancellationToken ct = default)
     {
@@ -84,13 +81,13 @@ internal sealed class MinecraftInstanceRegistry
 
     public async Task<bool> DeleteAsync(string id, CancellationToken ct = default)
     {
-        id = MinecraftInstanceRules.Slug(id, nameof(id));
-        var removed = await _store.DeleteAsync<MinecraftInstance>(Entity(id), ct);
-        if (!removed)
+        var instance = await ResolveAsync(id, ct);
+        if (instance is null)
             return false;
 
+        await _store.DeleteAsync<MinecraftInstance>(Entity(instance.Id), ct);
         var selection = await SelectionAsync(ct);
-        if (string.Equals(selection?.InstanceId, id, StringComparison.Ordinal))
+        if (string.Equals(selection?.InstanceId, instance.Id, StringComparison.Ordinal))
             await _store.DeleteAsync<MinecraftInstanceSelection>(SelectionEntity(), ct);
         return true;
     }
@@ -126,11 +123,21 @@ internal sealed class MinecraftInstanceRegistry
         return adopted;
     }
 
-    private async Task<MinecraftInstance> RequiredAsync(string id, CancellationToken ct)
+    private async Task<MinecraftInstance> RequiredAsync(string id, CancellationToken ct) =>
+        await ResolveAsync(id, ct) ?? throw new MinecraftInstanceNotFoundException(id);
+
+    /// <summary>Resolves a user-supplied name-or-id to the stored instance, or null when none
+    /// matches. An exact, well-formed id that exists wins verbatim (so an adopted legacy id keeps
+    /// its dotted form); otherwise the value is canonicalized the same way creation derives an id,
+    /// so an instance is reachable by the name it was created with, not only its slug.</summary>
+    private async Task<MinecraftInstance?> ResolveAsync(string id, CancellationToken ct)
     {
-        id = MinecraftInstanceRules.Slug(id, nameof(id));
-        return await _store.GetAsync<MinecraftInstance>(Entity(id), ct)
-            ?? throw new MinecraftInstanceNotFoundException(id);
+        if (MinecraftInstanceRules.IsSlug(id)
+            && await _store.GetAsync<MinecraftInstance>(Entity(id), ct) is { } exact)
+            return exact;
+
+        var canonical = MinecraftInstanceRules.Canonicalize(id, nameof(id));
+        return await _store.GetAsync<MinecraftInstance>(Entity(canonical), ct);
     }
 
     private Task<MinecraftInstanceSelection?> SelectionAsync(CancellationToken ct) =>

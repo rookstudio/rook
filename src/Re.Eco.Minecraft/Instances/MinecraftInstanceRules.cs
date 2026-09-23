@@ -38,6 +38,34 @@ internal static partial class MinecraftInstanceRules
         return value;
     }
 
+    /// <summary>Whether <paramref name="value"/> is already a well-formed instance id, without
+    /// throwing — used to prefer an exact stored id over a re-derived one when resolving a
+    /// user-supplied name-or-id.</summary>
+    public static bool IsSlug(string value) =>
+        !string.IsNullOrWhiteSpace(value) && SlugPattern().IsMatch(value) && value is not ("." or "..");
+
+    /// <summary>Derives an instance id from a free-form name the way instance creation does: lower
+    /// case, every non-alphanumeric run folded to a single dash, trimmed and bounded to 64 chars. The
+    /// single canonicalization both the create path and every by-name lookup share, so
+    /// <c>show MyPack</c> resolves the instance <c>create MyPack</c> made.</summary>
+    public static string Canonicalize(string value, string parameter)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value, parameter);
+        var chars = value.Trim().ToLowerInvariant()
+            .Select(character => character is >= 'a' and <= 'z' or >= '0' and <= '9'
+                ? character
+                : '-')
+            .ToArray();
+        var slug = string.Join('-', new string(chars)
+            .Split('-', StringSplitOptions.RemoveEmptyEntries));
+        if (slug.Length > 64)
+            slug = slug[..64].TrimEnd('-');
+        return string.IsNullOrEmpty(slug)
+            ? throw new ArgumentException(
+                "Instance name must contain at least one ASCII letter or digit.", parameter)
+            : slug;
+    }
+
     public static string DisplayName(string value, string parameter)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value, parameter);

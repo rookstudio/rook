@@ -394,7 +394,8 @@ internal sealed class InstanceOperationsAdapter(
 
         var selectedAccount = await OptionalAccountAsync(input.Account, ct);
         var instance = await instances.CreateAsync(new CreateMinecraftInstance(
-            Slug(input.Name), input.Name, input.Version, loader, selectedAccount?.Id), ct);
+            MinecraftInstanceRules.Canonicalize(input.Name, nameof(input.Name)),
+            input.Name, input.Version, loader, selectedAccount?.Id), ct);
 
         // The first instance a person creates becomes the selected one, so the commands that follow
         // -- java select, install, launch -- act on it without a separate `instance use`. A later
@@ -740,22 +741,6 @@ internal sealed class InstanceOperationsAdapter(
         return true;
     }
 
-    private static string Slug(string displayName)
-    {
-        var chars = displayName.Trim().ToLowerInvariant()
-            .Select(character => character is >= 'a' and <= 'z' or >= '0' and <= '9'
-                ? character
-                : '-')
-            .ToArray();
-        var slug = string.Join('-', new string(chars)
-            .Split('-', StringSplitOptions.RemoveEmptyEntries));
-        if (slug.Length > 64)
-            slug = slug[..64].TrimEnd('-');
-        return string.IsNullOrEmpty(slug)
-            ? throw new ArgumentException(
-                "Instance name must contain at least one ASCII letter or digit.")
-            : slug;
-    }
 }
 
 internal sealed class AccountOperationsAdapter(

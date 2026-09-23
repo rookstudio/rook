@@ -155,9 +155,15 @@ public sealed class MinecraftPlugin : IPlugin
             "The Minecraft instance registry is not active."))
         .CreateAsync(request, ct);
 
-    /// <summary>Creates a read-only catalog over this plugin's exact configured metadata source.</summary>
+    /// <summary>Creates a read-only catalog over this plugin's exact configured metadata source,
+    /// governed by the active store so <c>version refresh</c> persists what a listing reads. The
+    /// store is bound at activation, so a catalog created before the plugin is active is un-governed
+    /// (live only) — every production caller resolves it after activation.</summary>
     internal IMinecraftVersionCatalog CreateVersionCatalog() =>
-        new MinecraftVersionCatalog(new MinecraftCatalog(_metadata), _metadataCache);
+        new MinecraftVersionCatalog(
+            new MinecraftCatalog(_metadata),
+            _metadataCache,
+            _store is null ? null : new MinecraftCatalogRegistry(_store));
 
     /// <summary>The active instance registry, so a snapshot resolves an instance's storage root and
     /// game version from the same durable descriptors every other command reads.</summary>

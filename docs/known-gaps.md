@@ -53,16 +53,21 @@ not a shipping feature until production composition registers a backed operation
   through the same process boundary and proves cancellation tears down the whole wrapper/X/JVM tree;
   and a real client launch (Vanilla 1.21.1 against a live JVM and display) has been verified by hand.
   What no test covers is the two joined — the assembled Minecraft command driven against a live JVM.
-- **Version catalog refresh reaches the source and invalidates the engine's index cache; it does
-  not govern a stored catalog.** Production now registers `version refresh` alongside read-only
-  `version list` and `version show`. Refresh is gated by explicit `--allow-sources` consent, reads
-  the metadata source live to prove reachability and count versions, then drops the on-disk index
-  the engine's install and launch paths revalidate against, so a version published since the last
-  fetch is picked up on the next operation rather than after the one-hour index lifetime lapses. An
-  unreachable source fails the refresh before the cached index is touched, so an installed instance
-  stays launchable offline. What is still not present is a governed catalog the CLI owns and
-  refreshes as durable product state: `version list` reads the source live on every call, so refresh
-  changes what install and launch resolve, not what a list command shows.
+- **Version catalog refresh governs a stored catalog and invalidates the engine's index cache.**
+  Production now registers `version refresh` alongside read-only `version list` and `version show`.
+  Refresh is gated by explicit `--allow-sources` consent, reads the metadata source live once to
+  prove reachability, persists that resolved index as the governed catalog durable product state,
+  then drops the on-disk index the engine's install and launch paths revalidate against, so a version
+  published since the last fetch is picked up on the next operation rather than after the one-hour
+  index lifetime lapses. An unreachable source fails the refresh before either the governed catalog
+  or the cached index is touched, so an installed instance stays launchable — and now listable —
+  offline. `version list` and `version show` read the governed catalog once one has been stored:
+  what a listing shows changes exactly when a person refreshes it, not on the source's own cache
+  lifetime, and a listing needs no network after the first refresh. Versions and loaders are
+  projected from the stored index by the same pure logic a live read uses, so a governed listing
+  equals what the source served at refresh time. Before the first refresh a listing falls back to a
+  live source read, so the launcher is usable out of the box; the durable governance begins at the
+  first `version refresh`.
 - **Mods resolve from Modrinth, and from CurseForge when a key is configured; search is Modrinth
   only.** Production registers `mod search`, `mod add`, `mod list`, `mod enable`, `mod disable`,
   `mod remove`, and `mod update` (one mod with `--mod PROVIDER:PROJECT`, or every requested root at

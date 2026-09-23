@@ -5,19 +5,52 @@ using ReLib.Meta.Abstractions.Sourcing;
 namespace Re.Eco.Minecraft.Catalog;
 
 /// <summary>Builds product-facing Minecraft and loader catalogs from an injected metadata source.
-/// Cache, offline, and network policy remain properties of that source.</summary>
+/// Cache, offline, and network policy remain properties of that source.
+///
+/// <para>The projection from a resolved index to versions and loaders is pure and lives in the
+/// static <see cref="ProjectVersions"/> and <see cref="ProjectLoaders"/> so the same logic serves a
+/// live source read and a governed catalog replayed from durable state — a stored index and a live
+/// one produce byte-identical listings.</para></summary>
 internal sealed class MinecraftCatalog(IMetaSource source)
 {
     private readonly IMetaSource _source = source ?? throw new ArgumentNullException(nameof(source));
 
-    public async Task<IReadOnlyList<MinecraftVersionEntry>> ListVersionsAsync(
-        CancellationToken ct = default)
+    /// <summary>Reads the source index once and projects it to the neutral component shape the
+    /// catalog and the governed store both derive versions and loaders from. This is the single
+    /// live read a refresh proves reachability with and then persists.</summary>
+    public async Task<IReadOnlyList<CatalogComponent>> ReadIndexAsync(CancellationToken ct = default)
     {
         var index = await _source.GetIndexAsync(ct).ConfigureAwait(false);
+        return index.Select(component => new CatalogComponent(
+            component.Kind == ComponentKind.Loader,
+            component.Uid,
+            component.Version,
+            component.Name,
+            component.ReleaseType,
+            component.ReleaseTime,
+            component.Recommended,
+            component.McVersion,
+            component.McVersionRange)).ToArray();
+    }
 
-        return index
+    public async Task<IReadOnlyList<MinecraftVersionEntry>> ListVersionsAsync(
+        CancellationToken ct = default) =>
+        ProjectVersions(await ReadIndexAsync(ct).ConfigureAwait(false));
+
+    public async Task<IReadOnlyList<MinecraftLoaderEntry>> ListLoadersAsync(
+        string minecraftVersion,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(minecraftVersion);
+        return ProjectLoaders(await ReadIndexAsync(ct).ConfigureAwait(false), minecraftVersion);
+    }
+
+    /// <summary>Projects a resolved index to the Minecraft game versions it offers, newest first.</summary>
+    public static IReadOnlyList<MinecraftVersionEntry> ProjectVersions(
+        IReadOnlyList<CatalogComponent> index) =>
+        index
             .Where(component =>
-                component.Kind == ComponentKind.Game
+                !component.IsLoader
                 && string.Equals(component.Uid, WellKnownUids.Minecraft, StringComparison.Ordinal))
             .Select(component => new MinecraftVersionEntry(
                 component.Version,
@@ -29,17 +62,14 @@ internal sealed class MinecraftCatalog(IMetaSource source)
             .OrderByDescending(component => ParseTimestamp(component.ReleaseTime))
             .ThenByDescending(component => component.Version, VersionStringComparer.Instance)
             .ToArray();
-    }
 
-    public async Task<IReadOnlyList<MinecraftLoaderEntry>> ListLoadersAsync(
-        string minecraftVersion,
-        CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(minecraftVersion);
-        var index = await _source.GetIndexAsync(ct).ConfigureAwait(false);
-
-        return index
-            .Where(component => component.Kind == ComponentKind.Loader)
+    /// <summary>Projects a resolved index to the loader versions compatible with one Minecraft
+    /// version, in the product's display order.</summary>
+    public static IReadOnlyList<MinecraftLoaderEntry> ProjectLoaders(
+        IReadOnlyList<CatalogComponent> index,
+        string minecraftVersion) =>
+        index
+            .Where(component => component.IsLoader)
             .Where(component => IsCompatible(component, minecraftVersion))
             .Select(component => new MinecraftLoaderEntry(
                 Profile(component.Uid),
@@ -60,7 +90,6 @@ internal sealed class MinecraftCatalog(IMetaSource source)
             .ThenByDescending(component => component.Version, VersionStringComparer.Instance)
             .ThenBy(component => component.Uid, StringComparer.Ordinal)
             .ToArray();
-    }
 
     private static MinecraftProfile Profile(string uid) => uid switch
     {
@@ -72,7 +101,7 @@ internal sealed class MinecraftCatalog(IMetaSource source)
         _ => MinecraftProfile.UnknownLoader,
     };
 
-    private static bool IsCompatible(MetaComponentRef candidate, string minecraftVersion)
+    private static bool IsCompatible(CatalogComponent candidate, string minecraftVersion)
     {
         if (candidate.McVersion is not null)
             return string.Equals(candidate.McVersion, minecraftVersion, StringComparison.Ordinal);

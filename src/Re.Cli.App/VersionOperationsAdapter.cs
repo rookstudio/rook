@@ -168,6 +168,11 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         [
             new ResultField("Versions", result.VersionCount.ToString()),
             new ResultField(
+                "Catalog",
+                result.CatalogStored
+                    ? $"stored as the governed catalog that version list reads (refreshed {result.RefreshedUtc})"
+                    : "not stored; version list reads the source live in this build"),
+            new ResultField(
                 "Index cache",
                 result.IndexCacheCleared
                     ? "cleared; the next install or launch revalidates against the source"

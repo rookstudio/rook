@@ -3,25 +3,32 @@ namespace Re.Eco.Minecraft.Catalog;
 /// <summary>A read-only Minecraft metadata catalog exposed to the shipping composition root.</summary>
 internal interface IMinecraftVersionCatalog
 {
-    /// <summary>Lists Minecraft game versions from the plugin's configured metadata source.</summary>
+    /// <summary>Lists Minecraft game versions: from the governed catalog once a refresh has stored
+    /// one, otherwise live from the configured metadata source.</summary>
     Task<IReadOnlyList<MinecraftVersionInfo>> ListVersionsAsync(
         CancellationToken ct = default);
 
-    /// <summary>Lists loader versions compatible with one Minecraft version.</summary>
+    /// <summary>Lists loader versions compatible with one Minecraft version, from the same governed
+    /// or live source a version listing reads.</summary>
     Task<IReadOnlyList<MinecraftLoaderInfo>> ListLoadersAsync(
         string minecraftVersion,
         CancellationToken ct = default);
 
-    /// <summary>Reaches the metadata source for its current index and drops the on-disk index the
-    /// engine's install and launch paths revalidate against, so a version published since the last
-    /// fetch is picked up on the next operation rather than after the cache lifetime lapses. The
-    /// live read happens first: a source that cannot be reached fails the refresh before the cached
-    /// index is touched, so an installed instance stays launchable offline.</summary>
+    /// <summary>Reaches the metadata source for its current index, persists it as the governed
+    /// catalog <c>version list</c> reads, and drops the on-disk index the engine's install and launch
+    /// paths revalidate against, so a version published since the last fetch is picked up on the next
+    /// operation rather than after the cache lifetime lapses. The live read happens first: a source
+    /// that cannot be reached fails the refresh before either the governed catalog or the cached
+    /// index is touched, so an installed instance stays launchable and listable offline.</summary>
     Task<CatalogRefreshResult> RefreshAsync(CancellationToken ct = default);
 }
 
 /// <summary>What a catalog refresh reached and invalidated.</summary>
-internal sealed record CatalogRefreshResult(int VersionCount, bool IndexCacheCleared);
+internal sealed record CatalogRefreshResult(
+    int VersionCount,
+    bool IndexCacheCleared,
+    bool CatalogStored,
+    string? RefreshedUtc);
 
 /// <summary>Metadata describing one Minecraft game version.</summary>
 internal sealed record MinecraftVersionInfo(
@@ -43,8 +50,14 @@ internal sealed record MinecraftLoaderInfo(
     bool Recommended,
     bool Supported);
 
-/// <summary>Safe facade over the catalog created from a plugin's exact metadata source.</summary>
-internal sealed class MinecraftVersionCatalog(MinecraftCatalog catalog, string metadataCache)
+/// <summary>Safe facade over the catalog created from a plugin's exact metadata source, backed by an
+/// optional governed store. When a store is present and a refresh has run, reads replay the stored
+/// index; otherwise they resolve the source live, so the launcher is usable before its first refresh
+/// and offline-governed after it.</summary>
+internal sealed class MinecraftVersionCatalog(
+    MinecraftCatalog catalog,
+    string metadataCache,
+    MinecraftCatalogRegistry? governed = null)
     : IMinecraftVersionCatalog
 {
     // The engine's disk cache (ReLibClientFactory) writes the source index here under this exact
@@ -53,22 +66,30 @@ internal sealed class MinecraftVersionCatalog(MinecraftCatalog catalog, string m
     private const string IndexCacheFile = "index.json";
 
     public async Task<IReadOnlyList<MinecraftVersionInfo>> ListVersionsAsync(
-        CancellationToken ct = default) =>
-        (await catalog.ListVersionsAsync(ct).ConfigureAwait(false))
-        .Select(entry => new MinecraftVersionInfo(
+        CancellationToken ct = default)
+    {
+        var stored = await StoredIndexAsync(ct).ConfigureAwait(false);
+        var entries = stored is not null
+            ? MinecraftCatalog.ProjectVersions(stored)
+            : await catalog.ListVersionsAsync(ct).ConfigureAwait(false);
+        return entries.Select(entry => new MinecraftVersionInfo(
             entry.Version,
             entry.Name,
             entry.ReleaseType,
             entry.ReleaseTime,
             entry.Recommended,
-            entry.Supported))
-        .ToArray();
+            entry.Supported)).ToArray();
+    }
 
     public async Task<IReadOnlyList<MinecraftLoaderInfo>> ListLoadersAsync(
         string minecraftVersion,
-        CancellationToken ct = default) =>
-        (await catalog.ListLoadersAsync(minecraftVersion, ct).ConfigureAwait(false))
-        .Select(entry => new MinecraftLoaderInfo(
+        CancellationToken ct = default)
+    {
+        var stored = await StoredIndexAsync(ct).ConfigureAwait(false);
+        var entries = stored is not null
+            ? MinecraftCatalog.ProjectLoaders(stored, minecraftVersion)
+            : await catalog.ListLoadersAsync(minecraftVersion, ct).ConfigureAwait(false);
+        return entries.Select(entry => new MinecraftLoaderInfo(
             LoaderName(entry.Profile),
             entry.Uid,
             entry.Version,
@@ -76,15 +97,25 @@ internal sealed class MinecraftVersionCatalog(MinecraftCatalog catalog, string m
             entry.ReleaseType,
             entry.ReleaseTime,
             entry.Recommended,
-            entry.Supported))
-        .ToArray();
+            entry.Supported)).ToArray();
+    }
 
     public async Task<CatalogRefreshResult> RefreshAsync(CancellationToken ct = default)
     {
         // Reach the source first. This is the read that fails when there is no network, and it must
-        // fail before the cached index is dropped — dropping it and then failing would leave a
-        // slower launcher, not a broken one, but there is no reason to pay even that.
-        var versions = await catalog.ListVersionsAsync(ct).ConfigureAwait(false);
+        // fail before the governed catalog or the cached index is touched — dropping either and then
+        // failing would leave a slower or less current launcher, not a broken one, but there is no
+        // reason to pay even that.
+        var index = await catalog.ReadIndexAsync(ct).ConfigureAwait(false);
+
+        var stored = false;
+        string? refreshedUtc = null;
+        if (governed is not null)
+        {
+            refreshedUtc = DateTimeOffset.UtcNow.ToString("O");
+            await governed.SaveAsync(index, refreshedUtc, ct).ConfigureAwait(false);
+            stored = true;
+        }
 
         var cleared = false;
         var indexFile = Path.Combine(metadataCache, IndexCacheFile);
@@ -106,7 +137,16 @@ internal sealed class MinecraftVersionCatalog(MinecraftCatalog catalog, string m
             cleared = false;
         }
 
-        return new CatalogRefreshResult(versions.Count, cleared);
+        return new CatalogRefreshResult(
+            MinecraftCatalog.ProjectVersions(index).Count, cleared, stored, refreshedUtc);
+    }
+
+    private async Task<IReadOnlyList<CatalogComponent>?> StoredIndexAsync(CancellationToken ct)
+    {
+        if (governed is null)
+            return null;
+        var snapshot = await governed.GetAsync(ct).ConfigureAwait(false);
+        return snapshot?.Components;
     }
 
     private static string LoaderName(MinecraftProfile profile) => profile switch

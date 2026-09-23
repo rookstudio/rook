@@ -58,6 +58,24 @@ public sealed class VersionProductTests
     }
 
     [Fact]
+    public async Task AfterRefreshTheGovernedCatalogServesListingsWithoutTouchingTheSource()
+    {
+        await using var fixture = await Fixture.StartAsync();
+
+        var refresh = await fixture.RunAsync("version", "refresh", "--allow-sources", "all");
+        var vanilla = await fixture.RunAsync("version", "list");
+        var fabric = await fixture.RunAsync("version", "list", "--loader", "fabric");
+        var show = await fixture.RunAsync("version", "show", "0.16.0", "--loader", "fabric");
+
+        refresh.Output.Should().Contain("governed catalog");
+        vanilla.Output.Should().Contain("Vanilla 1.20.1");
+        fabric.Output.Should().Contain("Fabric 0.16.0").And.Contain("Minecraft 1.20.1");
+        show.Output.Should().Contain("Loader").And.Contain("Fabric");
+        fixture.Source.IndexReads.Should().Be(1,
+            "the refresh read the source once; every later listing replays the governed catalog");
+    }
+
+    [Fact]
     public async Task ListShowsVanillaAndCompatibleSupportedFabricMetadata()
     {
         await using var fixture = await Fixture.StartAsync();

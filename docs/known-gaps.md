@@ -93,10 +93,13 @@ not a shipping feature until production composition registers a backed operation
   it lands in `mods/`, `resourcepacks/` or `shaderpacks/`); a file whose author opted out of
   third-party distribution is a conflict rather than a silent drop. That network reach is why CF
   inspect and import are gated by explicit `--allow-sources` consent and need `RELIB_CURSEFORGE_API_KEY`
-  (the API refuses an unkeyed caller), whereas mrpack and Prism need neither. CF's catalogue is mostly
-  Forge and NeoForge, and mod install still covers only the knot loaders, so a CF pack whose files are
-  Forge mods installs the files but the loader mod-loading is not yet wired — the same gap the CF mod
-  provider has. Export writes all three formats — `pack export --format mrpack|prism|curseforge`,
+  (the API refuses an unkeyed caller), whereas mrpack and Prism need neither. CF's catalogue is
+  mostly Forge and NeoForge, whose ModLauncher tier scans `<gameDir>/mods`; a pack stages each mod
+  file into `mods/` (class 6), a resource pack into `resourcepacks/` (12) and a shader pack into
+  `shaderpacks/` (6552), so a CF Forge or NeoForge pack's mods are delivered by the same directory
+  scan the mod command relies on — the earlier caveat, that only knot loaders received pack mods, no
+  longer holds. The one unproven step is the shared live-JVM gap: the assembled command is checked
+  against the gate's stub, not a real client start. Export writes all three formats — `pack export --format mrpack|prism|curseforge`,
   default mrpack — each deterministic and re-importable by its own inspector, with the embedded
   bytes read from the content store by the digest the generation fixed. Honest limits: a CurseForge
   export names files by `projectID`/`fileID`, so a generation carrying a Modrinth-sourced (or any

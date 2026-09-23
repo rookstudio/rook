@@ -8,6 +8,7 @@ using Re.Vocab.Core;
 using Re.Contracts.Commands;
 using Re.Host;
 using Respect.CommandLine;
+using Spectre.Console;
 using AbiCommandId = Re.Abi.CommandId;
 using RespectCommandId = Respect.CommandLine.CommandId;
 
@@ -265,17 +266,23 @@ internal static class RespectAdapter
                 else if (result is IPresentableResult presentable)
                 {
                     // IPresentableResult comes first (ADR 0004): the one drawing path a plugin can
-                    // take without referencing a surface assembly.
+                    // take without referencing a surface assembly. A colour-blind destination
+                    // (--no-color, NO_COLOR, TERM=dumb, a redirected stream) is folded into
+                    // SupportsColor by Respect; project it onto Spectre so the two never disagree.
+                    ApplyColorPreference(context.Output.SupportsColor);
                     Fallback.RenderFields(
-                        presentable.Describe().Select(f => (f.Label, f.Value)).ToList());
+                        presentable.Describe().Select(f => (f.Label, f.Value)).ToList(),
+                        succeeded: result is not ICommandOutcome { Succeeded: false });
                 }
                 else if (RendererRegistry.Default.TryGet(result.GetType()) is { } renderer)
                 {
                     // Legacy typed-renderer path; binds the plugin to this surface (ADR 0004, Inv08b).
+                    ApplyColorPreference(context.Output.SupportsColor);
                     await renderer(result, cancellationToken);
                 }
                 else
                 {
+                    ApplyColorPreference(context.Output.SupportsColor);
                     await Fallback.RenderAsync(result, cancellationToken);
                 }
             }
@@ -287,6 +294,19 @@ internal static class RespectAdapter
             return result is ICommandOutcome { Succeeded: false }
                 ? CommandResult.FromExitCode(ExitCodes.Failure)
                 : CommandResult.Success;
+        }
+
+        /// <summary>Folds Respect's colour decision onto Spectre's global console: when the
+        /// destination cannot keep ANSI styling, the profile is downgraded to no colours so the
+        /// theme's markup renders as plain text. When colour survives, Spectre's own capability
+        /// detection is left untouched — it alone knows the terminal's colour depth.</summary>
+        private static void ApplyColorPreference(bool supportsColor)
+        {
+            if (supportsColor)
+                return;
+            var capabilities = AnsiConsole.Profile.Capabilities;
+            capabilities.ColorSystem = ColorSystem.NoColors;
+            capabilities.Ansi = false;
         }
 
         /// <summary>Builds <c>TIn</c> from parsed values: each constructor parameter pairs with

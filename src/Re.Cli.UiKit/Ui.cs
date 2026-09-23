@@ -44,15 +44,17 @@ public static class Ui
     /// <summary>Stacks <paramref name="rows"/> vertically.</summary>
     public static IRenderable Stack(params IRenderable[] rows) => new Rows(rows);
 
-    /// <summary>A two-column key/value grid of <paramref name="pairs"/>; labels are escaped,
-    /// values may contain markup, and null renders as a dimmed dash.</summary>
+    /// <summary>A two-column key/value grid of <paramref name="pairs"/>; labels are dimmed to the
+    /// theme's muted colour and escaped, values may contain markup, and null renders as a dimmed
+    /// dash.</summary>
     public static IRenderable Pairs(params (string Label, string? Value)[] pairs)
     {
+        var labelStyle = new Style(foreground: Theme.Current.MutedColor);
         var grid = new Grid().AddColumn().AddColumn();
         foreach (var (label, value) in pairs)
             grid.AddRow(
-                $"{Markup.Escape(label)}:",
-                value is null ? "[dim]\u2014[/]" : value);
+                new Markup($"{Markup.Escape(label)}:", labelStyle),
+                new Markup(value ?? "[dim]\u2014[/]"));
         return grid;
     }
 

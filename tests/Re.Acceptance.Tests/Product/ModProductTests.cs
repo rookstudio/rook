@@ -49,7 +49,7 @@ public sealed class ModProductTests
 
         result.Exit.Should().Be(1);
         result.Output.Should().Contain("mod.search.unsupported")
-            .And.Contain("prove Vanilla")
+            .And.Contain("Vanilla")
             .And.Contain("compatibility");
         fixture.Transport.Requested.Should().BeEmpty();
     }

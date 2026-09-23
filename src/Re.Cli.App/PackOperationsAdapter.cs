@@ -230,7 +230,7 @@ internal sealed class PackOperationsAdapter(
             [
                 new ResultField("Error code", "pack.export.instance"),
                 new ResultField("Error",
-                    $"Instance '{input.Instance}' does not exist."),
+                    $"Minecraft instance '{input.Instance}' does not exist."),
             ]);
 
         // An imported pack re-exports the exact generation it was applied from, name and all. An

@@ -4,7 +4,8 @@ using Re.Contracts.Commands;
 namespace Re.Cli.Commands.Product;
 
 /// <summary>Inspects a modpack without mutating an instance.</summary>
-[Command("re.product/pack.inspect", Summary = "Inspect a modpack")]
+[Command("re.product/pack.inspect", Summary = "Inspect a modpack",
+    Examples = new[] { "rl pack inspect modpack.mrpack" })]
 public sealed class PackInspectCommand(IPackOperations service)
     : ProductCommand<IPackOperations, PackInspectInput>(service, "pack.inspect");
 
@@ -20,7 +21,8 @@ public sealed record PackInspectInput(
     string? AllowSources = null);
 
 /// <summary>Imports a modpack through staged desired-state activation.</summary>
-[Command("re.product/pack.import", Summary = "Import a modpack")]
+[Command("re.product/pack.import", Summary = "Import a modpack",
+    Examples = new[] { "rl pack import modpack.mrpack", "rl pack import modpack.mrpack --instance MyPack" })]
 public sealed class PackImportCommand(IPackOperations service)
     : ProductCommand<IPackOperations, PackImportInput>(service, "pack.import");
 
@@ -43,7 +45,8 @@ public sealed record PackImportInput(
     bool AllowUserData = false);
 
 /// <summary>Exports an instance as a deterministic modpack.</summary>
-[Command("re.product/pack.export", Summary = "Export an instance as a modpack")]
+[Command("re.product/pack.export", Summary = "Export an instance as a modpack",
+    Examples = new[] { "rl pack export MyPack MyPack.mrpack", "rl pack export MyPack MyPack.zip --format curseforge" })]
 public sealed class PackExportCommand(IPackOperations service)
     : ProductCommand<IPackOperations, PackExportInput>(service, "pack.export");
 

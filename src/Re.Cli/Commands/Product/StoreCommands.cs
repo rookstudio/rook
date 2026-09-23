@@ -5,7 +5,8 @@ namespace Re.Cli.Commands.Product;
 
 /// <summary>Reclaims content-store blobs no installed instance, pack, mod set, managed runtime, or
 /// snapshot still names.</summary>
-[Command("re.product/store.collect", Summary = "Reclaim unreachable content-store blobs")]
+[Command("re.product/store.collect", Summary = "Reclaim unreachable content-store blobs",
+    Examples = new[] { "rl store collect", "rl store collect --yes" })]
 public sealed class StoreCollectCommand(IStoreOperations service)
     : ProductCommand<IStoreOperations, StoreCollectInput>(service, "store.collect");
 

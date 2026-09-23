@@ -4,7 +4,8 @@ using Re.Contracts.Commands;
 namespace Re.Cli.Commands.Product;
 
 /// <summary>Lists managed and discovered Java runtimes.</summary>
-[Command("re.product/java.list", Summary = "List Java runtimes")]
+[Command("re.product/java.list", Summary = "List Java runtimes",
+    Examples = new[] { "rl java list" })]
 public sealed class JavaListCommand(IJavaOperations service)
     : ProductCommand<IJavaOperations, JavaListInput>(service, "java.list");
 
@@ -12,7 +13,8 @@ public sealed class JavaListCommand(IJavaOperations service)
 public sealed record JavaListInput();
 
 /// <summary>Selects the Java policy or runtime for an instance.</summary>
-[Command("re.product/java.select", Summary = "Select Java for an instance")]
+[Command("re.product/java.select", Summary = "Select Java for an instance",
+    Examples = new[] { "rl java select MyPack automatic", "rl java select MyPack managed" })]
 public sealed class JavaSelectCommand(IJavaOperations service)
     : ProductCommand<IJavaOperations, JavaSelectInput>(service, "java.select");
 
@@ -28,7 +30,8 @@ public sealed record JavaSelectInput(
     string Runtime);
 
 /// <summary>Installs a managed Java runtime.</summary>
-[Command("re.product/java.install", Summary = "Install a managed Java runtime")]
+[Command("re.product/java.install", Summary = "Install a managed Java runtime",
+    Examples = new[] { "rl java install 17" })]
 public sealed class JavaInstallCommand(IJavaOperations service)
     : ProductCommand<IJavaOperations, JavaInstallInput>(service, "java.install");
 
@@ -41,7 +44,8 @@ public sealed record JavaInstallInput(
     string? AllowSources = null);
 
 /// <summary>Checks Java compatibility and executable state.</summary>
-[Command("re.product/java.doctor", Summary = "Check Java runtime health")]
+[Command("re.product/java.doctor", Summary = "Check Java runtime health",
+    Examples = new[] { "rl java doctor --instance MyPack" })]
 public sealed class JavaDoctorCommand(IJavaOperations service)
     : ProductCommand<IJavaOperations, JavaDoctorInput>(service, "java.doctor");
 

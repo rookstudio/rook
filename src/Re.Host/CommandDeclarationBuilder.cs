@@ -25,7 +25,8 @@ internal static class CommandDeclarationBuilder
 
         AssignArgumentPositions(declarations);
         return new CommandDeclaration(
-            new CommandId(command.Id), command.Summary, command.Stability, declarations);
+            new CommandId(command.Id), command.Summary, command.Stability, declarations,
+            command.Description, command.Examples);
     }
 
     /// <summary>The per-command completion config from the first <see cref="CompleterAttribute"/>

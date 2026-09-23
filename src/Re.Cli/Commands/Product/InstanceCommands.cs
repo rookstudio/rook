@@ -4,7 +4,8 @@ using Re.Contracts.Commands;
 namespace Re.Cli.Commands.Product;
 
 /// <summary>Creates a named Minecraft instance.</summary>
-[Command("re.product/instance.create", Summary = "Create a named Minecraft instance")]
+[Command("re.product/instance.create", Summary = "Create a named Minecraft instance",
+    Examples = new[] { "rl instance create MyPack --game-version 1.20.1", "rl instance create Fabric120 --game-version 1.20.1 --loader fabric --loader-version 0.15.11" })]
 public sealed class InstanceCreateCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceCreateInput>(service, "instance.create");
 
@@ -26,7 +27,8 @@ public sealed record InstanceCreateInput(
     string? Account = null);
 
 /// <summary>Lists named instances.</summary>
-[Command("re.product/instance.list", Summary = "List Minecraft instances")]
+[Command("re.product/instance.list", Summary = "List Minecraft instances",
+    Examples = new[] { "rl instance list" })]
 public sealed class InstanceListCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceListInput>(service, "instance.list");
 
@@ -34,7 +36,8 @@ public sealed class InstanceListCommand(IInstanceOperations service)
 public sealed record InstanceListInput();
 
 /// <summary>Shows a named instance.</summary>
-[Command("re.product/instance.show", Summary = "Show a Minecraft instance")]
+[Command("re.product/instance.show", Summary = "Show a Minecraft instance",
+    Examples = new[] { "rl instance show MyPack" })]
 public sealed class InstanceShowCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceShowInput>(service, "instance.show");
 
@@ -45,7 +48,8 @@ public sealed record InstanceShowInput(
     string Instance);
 
 /// <summary>Selects the instance used by default.</summary>
-[Command("re.product/instance.use", Summary = "Select the default Minecraft instance")]
+[Command("re.product/instance.use", Summary = "Select the default Minecraft instance",
+    Examples = new[] { "rl instance use MyPack" })]
 public sealed class InstanceUseCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceUseInput>(service, "instance.use");
 
@@ -56,7 +60,8 @@ public sealed record InstanceUseInput(
     string Instance);
 
 /// <summary>Renames a named instance.</summary>
-[Command("re.product/instance.rename", Summary = "Rename a Minecraft instance")]
+[Command("re.product/instance.rename", Summary = "Rename a Minecraft instance",
+    Examples = new[] { "rl instance rename MyPack BetterName" })]
 public sealed class InstanceRenameCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceRenameInput>(service, "instance.rename");
 
@@ -68,7 +73,8 @@ public sealed record InstanceRenameInput(
     [property: Argument("name", help: "The new name.")] string Name);
 
 /// <summary>Deletes a named instance.</summary>
-[Command("re.product/instance.delete", Summary = "Delete a Minecraft instance")]
+[Command("re.product/instance.delete", Summary = "Delete a Minecraft instance",
+    Examples = new[] { "rl instance delete MyPack --yes" })]
 public sealed class InstanceDeleteCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceDeleteInput>(service, "instance.delete");
 
@@ -81,7 +87,8 @@ public sealed record InstanceDeleteInput(
     bool Confirmed);
 
 /// <summary>Builds an instance operation plan without applying effects.</summary>
-[Command("re.product/instance.plan", Summary = "Show the changes needed by an instance")]
+[Command("re.product/instance.plan", Summary = "Show the changes needed by an instance",
+    Examples = new[] { "rl instance plan MyPack" })]
 public sealed class InstancePlanCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstancePlanInput>(service, "instance.plan");
 
@@ -92,7 +99,8 @@ public sealed record InstancePlanInput(
     string Instance);
 
 /// <summary>Installs or updates an instance from its desired state.</summary>
-[Command("re.product/instance.install", Summary = "Install a Minecraft instance")]
+[Command("re.product/instance.install", Summary = "Install a Minecraft instance",
+    Examples = new[] { "rl instance install MyPack", "rl instance install MyPack --allow-sources all" })]
 public sealed class InstanceInstallCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceInstallInput>(service, "instance.install");
 
@@ -107,7 +115,8 @@ public sealed record InstanceInstallInput(
     string? AllowSources = null);
 
 /// <summary>Launches a named instance through the application launch pipeline.</summary>
-[Command("re.product/instance.launch", Summary = "Launch a Minecraft instance")]
+[Command("re.product/instance.launch", Summary = "Launch a Minecraft instance",
+    Examples = new[] { "rl instance launch MyPack", "rl instance launch MyPack --allow-launch" })]
 public sealed class InstanceLaunchCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceLaunchInput>(service, "instance.launch");
 
@@ -127,7 +136,8 @@ public sealed record InstanceLaunchInput(
     bool AllowLaunch = false);
 
 /// <summary>Repairs managed state without overwriting user-owned data.</summary>
-[Command("re.product/instance.repair", Summary = "Repair a Minecraft instance")]
+[Command("re.product/instance.repair", Summary = "Repair a Minecraft instance",
+    Examples = new[] { "rl instance repair MyPack --allow-sources all" })]
 public sealed class InstanceRepairCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceRepairInput>(service, "instance.repair");
 
@@ -143,7 +153,8 @@ public sealed record InstanceRepairInput(
 
 /// <summary>Configures an instance's launch settings — memory, window size, fullscreen and the
 /// server to auto-join — without touching its game version, loader or account.</summary>
-[Command("re.product/instance.configure", Summary = "Configure instance launch settings")]
+[Command("re.product/instance.configure", Summary = "Configure instance launch settings",
+    Examples = new[] { "rl instance configure MyPack --max-memory 4096", "rl instance configure MyPack --width 1280 --height 720 --fullscreen" })]
 public sealed class InstanceConfigureCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceConfigureInput>(service, "instance.configure");
 

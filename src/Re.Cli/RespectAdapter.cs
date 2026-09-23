@@ -55,6 +55,10 @@ internal static class RespectAdapter
             Id = route.Id,
             Name = route.Name,
             Summary = decl.Summary,
+            Description = decl.Description,
+            Examples = decl.Examples is null
+                ? []
+                : [.. decl.Examples.Select(example => new ExampleDescriptor { CommandLine = example })],
             Visibility = decl.Stability == Stability.Deprecated
                 ? CommandVisibility.Deprecated : CommandVisibility.Normal,
             DeprecationMessage = decl.Stability == Stability.Deprecated

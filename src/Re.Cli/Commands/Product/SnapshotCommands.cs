@@ -4,7 +4,8 @@ using Re.Contracts.Commands;
 namespace Re.Cli.Commands.Product;
 
 /// <summary>Captures an instance's user-owned storage into a restorable snapshot.</summary>
-[Command("re.product/snapshot.create", Summary = "Snapshot an instance's saves and config")]
+[Command("re.product/snapshot.create", Summary = "Snapshot an instance's saves and config",
+    Examples = new[] { "rl snapshot create MyPack --label pre-update" })]
 public sealed class SnapshotCreateCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotCreateInput>(service, "snapshot.create");
 
@@ -18,7 +19,8 @@ public sealed record SnapshotCreateInput(
     string? Label = null);
 
 /// <summary>Lists an instance's snapshots, newest first.</summary>
-[Command("re.product/snapshot.list", Summary = "List an instance's snapshots")]
+[Command("re.product/snapshot.list", Summary = "List an instance's snapshots",
+    Examples = new[] { "rl snapshot list MyPack" })]
 public sealed class SnapshotListCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotListInput>(service, "snapshot.list");
 
@@ -30,7 +32,8 @@ public sealed record SnapshotListInput(
     string? Instance = null);
 
 /// <summary>Restores an instance's user-owned storage from a snapshot.</summary>
-[Command("re.product/snapshot.restore", Summary = "Restore an instance from a snapshot")]
+[Command("re.product/snapshot.restore", Summary = "Restore an instance from a snapshot",
+    Examples = new[] { "rl snapshot restore <snapshot-id> MyPack --yes" })]
 public sealed class SnapshotRestoreCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotRestoreInput>(service, "snapshot.restore");
 
@@ -48,7 +51,8 @@ public sealed record SnapshotRestoreInput(
     bool Confirmed = false);
 
 /// <summary>Deletes one snapshot's manifest.</summary>
-[Command("re.product/snapshot.delete", Summary = "Delete a snapshot")]
+[Command("re.product/snapshot.delete", Summary = "Delete a snapshot",
+    Examples = new[] { "rl snapshot delete <snapshot-id> MyPack --yes" })]
 public sealed class SnapshotDeleteCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotDeleteInput>(service, "snapshot.delete");
 

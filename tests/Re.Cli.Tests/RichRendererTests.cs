@@ -1,0 +1,97 @@
+using FluentAssertions;
+using Re.Vocab.Core;
+using Spectre.Console;
+
+namespace Re.Cli.Tests;
+
+/// <summary>Locks the rich renderer's mapping of the neutral presentation vocabulary onto Spectre:
+/// a fields block, a table and a card gallery each render their labels and values, an emphasized
+/// value survives to the output, and a card whose image is missing degrades to text without
+/// throwing.</summary>
+public class RichRendererTests
+{
+    [Fact]
+    public void FieldsSection_RendersLabelsAndValues()
+    {
+        var view = new PresentationView([
+            new FieldsSection([
+                PresentedField.Of("Name", "Main"),
+                PresentedField.Of("Loader", "Fabric", Emphasis.Positive),
+                PresentedField.Of("Server", null),
+            ])
+            { Title = "Instance" },
+        ]);
+
+        var written = Capture(() => RichRenderer.Render(view));
+
+        written.Should().Contain("Instance")
+            .And.Contain("Name").And.Contain("Main")
+            .And.Contain("Loader").And.Contain("Fabric")
+            .And.Contain("Server").And.Contain("—");
+    }
+
+    [Fact]
+    public void TableSection_RendersHeadersAndPadsShortRows()
+    {
+        var view = new PresentationView([
+            new TableSection(
+                ["Id", "Version"],
+                [
+                    [new PresentedValue("sodium"), new PresentedValue("0.5.3", Emphasis.Accent)],
+                    [new PresentedValue("lithium")], // short row → padded with a dash
+                ])
+            { Title = "Mods" },
+        ]);
+
+        var written = Capture(() => RichRenderer.Render(view));
+
+        written.Should().Contain("Mods")
+            .And.Contain("Id").And.Contain("Version")
+            .And.Contain("sodium").And.Contain("0.5.3")
+            .And.Contain("lithium").And.Contain("—");
+    }
+
+    [Fact]
+    public void CardsSection_WithMissingImage_DegradesToText()
+    {
+        var view = new PresentationView([
+            new CardsSection([
+                new PresentedCard(
+                    "HoSHIZA",
+                    new ImageRef(ImageRole.Avatar, "/does/not/exist.png"),
+                    [PresentedField.Of("UUID", "6196b21c")])
+                {
+                    TitleEmphasis = Emphasis.Positive,
+                },
+            ])
+            { Title = "Accounts" },
+        ]);
+
+        var written = Capture(() => RichRenderer.Render(view));
+
+        written.Should().Contain("Accounts")
+            .And.Contain("HoSHIZA")
+            .And.Contain("UUID").And.Contain("6196b21c");
+    }
+
+    private static string Capture(Action write)
+    {
+        var writer = new StringWriter();
+        var prevAnsi = AnsiConsole.Console;
+        var console = AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Out = new AnsiConsoleOutput(writer),
+        });
+        console.Profile.Width = 200;
+        AnsiConsole.Console = console;
+        try
+        {
+            write();
+            return writer.ToString();
+        }
+        finally
+        {
+            AnsiConsole.Console = prevAnsi;
+        }
+    }
+}

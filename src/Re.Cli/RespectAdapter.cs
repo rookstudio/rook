@@ -263,6 +263,14 @@ internal static class RespectAdapter
                     context.Output.SetData(
                         JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson));
                 }
+                else if (result is IRichlyPresentable rich)
+                {
+                    // A result that describes a rich view (cards, tables, images) is preferred over
+                    // the flat-field path: still no surface reference from the plugin (ADR 0004),
+                    // just a fuller schema the surface draws.
+                    ApplyColorPreference(context.Output.SupportsColor);
+                    RichRenderer.Render(rich.Present());
+                }
                 else if (result is IPresentableResult presentable)
                 {
                     // IPresentableResult comes first (ADR 0004): the one drawing path a plugin can

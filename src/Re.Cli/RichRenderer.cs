@@ -1,0 +1,99 @@
+using Re.Cli.UiKit;
+using Re.Vocab.Core;
+using Spectre.Console;
+using Spectre.Console.Rendering;
+
+namespace Re.Cli;
+
+/// <summary>Draws an <see cref="IRichlyPresentable"/> view with Spectre, through the shared UiKit
+/// primitives and the active <see cref="Theme"/>. This is the one place the neutral presentation
+/// vocabulary meets a concrete surface: it maps a section to a panel, table or card gallery, a
+/// semantic <see cref="Emphasis"/> to a themed colour, and an <see cref="ImageRole"/> to a pixel
+/// renderer (an avatar is head-cropped as a skin, everything else drawn whole).</summary>
+internal static class RichRenderer
+{
+    /// <summary>Renders every section of <paramref name="view"/>, stacked top to bottom.</summary>
+    public static void Render(PresentationView view)
+    {
+        var sections = view.Sections.Select(RenderSection).ToArray();
+        Ui.Write(new Rows(sections));
+    }
+
+    private static IRenderable RenderSection(PresentationSection section) => section switch
+    {
+        FieldsSection fields => Titled(section.Title, RenderFields(fields.Fields)),
+        TableSection table => Titled(section.Title, RenderTable(table)),
+        CardsSection cards => Titled(section.Title, RenderCards(cards.Cards)),
+        _ => new Text(string.Empty),
+    };
+
+    // A titled section sits in a framed panel; an untitled one renders bare so a lone detail is not
+    // always boxed.
+    private static IRenderable Titled(string? title, IRenderable body) =>
+        title is null ? body : Ui.Frame(body, title);
+
+    private static IRenderable RenderFields(IReadOnlyList<PresentedField> fields) =>
+        Ui.Pairs(fields.Select(f => (f.Label, Cell(f.Value))).ToArray());
+
+    // A value becomes coloured, escaped markup once, here; a null value is the dimmed dash Pairs
+    // already draws for a missing value.
+    private static string? Cell(PresentedValue value) =>
+        value.Text is null ? null : Theme.Current.Wrap(ToTone(value.Emphasis), value.Text);
+
+    private static IRenderable RenderTable(TableSection table)
+    {
+        var grid = new Table().Border(TableBorder.Rounded);
+        if (Theme.Current.BorderColor is { } border)
+            grid.BorderColor(border);
+        foreach (var column in table.Columns)
+            grid.AddColumn(new TableColumn(Theme.Current.Wrap(Tone.Muted, column)));
+        foreach (var row in table.Rows)
+            grid.AddRow(RenderRow(table.Columns.Count, row));
+        return grid;
+    }
+
+    // Every column gets a cell even when a row is short, so the table never ragged-ends; a missing
+    // value is the dimmed dash.
+    private static IRenderable[] RenderRow(int columns, IReadOnlyList<PresentedValue> row)
+    {
+        var cells = new IRenderable[columns];
+        for (var i = 0; i < columns; i++)
+        {
+            var value = i < row.Count ? row[i] : new PresentedValue(null);
+            cells[i] = new Markup(Cell(value) ?? "[dim]—[/]");
+        }
+
+        return cells;
+    }
+
+    private static IRenderable RenderCards(IReadOnlyList<PresentedCard> cards) =>
+        new Rows(cards.Select(RenderCard).ToArray());
+
+    // A card frames its detail beside its image when one renders, or on its own when the image is
+    // absent or unreadable — the title always shows.
+    private static IRenderable RenderCard(PresentedCard card)
+    {
+        var detail = RenderFields(card.Fields);
+        var image = RenderImage(card.Image);
+        var body = image is null ? detail : Ui.Row(image, detail);
+        return Ui.Frame(body, Theme.Current.Wrap(ToTone(card.TitleEmphasis), card.Title));
+    }
+
+    // An avatar is a Minecraft skin, head-cropped; every other role is drawn whole. A missing or
+    // unreadable source yields no image and the card degrades to text.
+    private static IRenderable? RenderImage(ImageRef? image) =>
+        image is null ? null
+        : image.Role == ImageRole.Avatar ? Skin.Head(image.Source)
+        : Pixels.From(image.Source);
+
+    private static Tone ToTone(Emphasis emphasis) => emphasis switch
+    {
+        Emphasis.Positive => Tone.Positive,
+        Emphasis.Accent => Tone.Accent,
+        Emphasis.Info => Tone.Info,
+        Emphasis.Warning => Tone.Warning,
+        Emphasis.Negative => Tone.Negative,
+        Emphasis.Muted => Tone.Muted,
+        _ => Tone.Neutral,
+    };
+}

@@ -35,7 +35,13 @@ internal sealed class OfflineAccountOperations(MinecraftAccountRepository accoun
 
         var account = OfflineMinecraftIdentity.Create(name!);
         await accounts.SaveAsync(account, ct);
-        return AccountResult(account, selected: false);
+
+        // The first account a fresh setup signs in becomes the selected one, mirroring how the
+        // first instance is auto-selected, so a new user can launch without a separate account use.
+        var selected = await accounts.GetSelectedAsync(ct) is null;
+        if (selected)
+            await accounts.SelectAsync(account.Id, ct);
+        return AccountResult(account, selected);
     }
 
     public async Task<AccountOperationResult> ListAsync(CancellationToken ct = default)

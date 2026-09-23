@@ -894,6 +894,12 @@ internal sealed class AccountOperationsAdapter(
                 "The Microsoft account could not be stored safely.");
         }
 
+        // The first account a fresh setup signs in becomes the selected one, mirroring the offline
+        // path and how the first instance is auto-selected, so launch works without account use.
+        var selected = await accounts.GetSelectedAsync(ct) is null;
+        if (selected)
+            await accounts.SelectAsync(account.Id, ct);
+
         return new AccountOperationResult(true,
         [
             new ResultField("Account", account.Id),
@@ -901,6 +907,7 @@ internal sealed class AccountOperationsAdapter(
             new ResultField("Profile", account.ProfileId),
             new ResultField("Username", account.Username),
             new ResultField("Expiry", account.ExpiryUtc?.ToString("O") ?? "unknown"),
+            new ResultField("Selected", selected ? "yes" : "no"),
         ]);
     }
 

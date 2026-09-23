@@ -7,6 +7,7 @@ using Re.Eco.Minecraft.Packs;
 using Re.Kernel;
 using Re.Kernel.Contracts;
 using Re.Vocab.Core;
+using ReLib.Meta.Abstractions;
 
 namespace Re.Cli.App;
 
@@ -146,9 +147,9 @@ internal sealed class PackOperationsAdapter(
         if (reconciliation is null)
             return ProductCommandResult.Failure("Pack import is not available in this build.");
 
-        var instance = await InstanceIdAsync(input.Instance, ct);
         var archivePath = Path.GetFullPath(input.File);
         var pack = await InspectPackAsync(archivePath, input.AllowSources, ct);
+        var instance = await ImportTargetAsync(input.Instance, pack, ct);
 
         var options = new PackImportOptions(input.AllowUserData, input.Replace);
         var pending = await registry.ImportAsync(instance, pack, options, ct).ConfigureAwait(false);
@@ -362,8 +363,38 @@ internal sealed class PackOperationsAdapter(
         ?? throw new InvalidOperationException(
             "Pack management is not available in this build.");
 
-    private async Task<string> InstanceIdAsync(string? requested, CancellationToken ct) =>
-        requested ?? (await instances.SelectedAsync(ct))?.Id
-        ?? throw new InvalidOperationException(
-            "No Minecraft instance is selected. Use --instance INSTANCE or run instance use INSTANCE.");
+    /// <summary>Resolves the instance an import lands in. An explicit <c>--instance</c> that already
+    /// exists, or the selected instance when none is named, is imported into as-is. An explicit
+    /// <c>--instance</c> that does not exist yet is created from the pack's declared game and loader,
+    /// so importing a downloaded pack yields a playable instance without a separate <c>instance
+    /// create</c>; the created instance becomes the selected one when nothing else is. Omitting
+    /// <c>--instance</c> with nothing selected stays refused, since there is no name to give a new
+    /// instance.</summary>
+    private async Task<string> ImportTargetAsync(
+        string? requested, InspectedPack pack, CancellationToken ct)
+    {
+        var existing = requested is null
+            ? await instances.SelectedAsync(ct).ConfigureAwait(false)
+            : await instances.GetAsync(requested, ct).ConfigureAwait(false);
+        if (existing is not null)
+            return existing.Id;
+        if (requested is null)
+            throw new InvalidOperationException(
+                "No Minecraft instance is selected. Use --instance INSTANCE or run instance use INSTANCE.");
+
+        var minecraft = pack.ComponentRoots.FirstOrDefault(root => root.Uid == WellKnownUids.Minecraft)
+            ?? throw new InvalidOperationException(
+                $"Pack '{pack.Name}' declares no Minecraft version, so instance '{requested}' "
+                + "cannot be created from it.");
+        var loaderRoot = pack.ComponentRoots.FirstOrDefault(root => root.Uid != WellKnownUids.Minecraft);
+        var created = await instances.CreateAsync(new CreateMinecraftInstance(
+            MinecraftInstanceRules.Canonicalize(requested, "instance"),
+            requested,
+            minecraft.Version,
+            loaderRoot is null ? null : new MinecraftLoader(loaderRoot.Uid, loaderRoot.Version)), ct)
+            .ConfigureAwait(false);
+        if (await instances.SelectedAsync(ct).ConfigureAwait(false) is null)
+            await instances.SelectAsync(created.Id, ct).ConfigureAwait(false);
+        return created.Id;
+    }
 }

@@ -112,6 +112,40 @@ public sealed class MinecraftInstanceRegistryTests
     }
 
     [Fact]
+    public async Task SetLaunch_persists_pre_and_post_hooks()
+    {
+        var store = new MemoryStore();
+        var registry = new MinecraftInstanceRegistry(store);
+        var original = await registry.CreateAsync(
+            new CreateMinecraftInstance("main", "Main", "1.20.1"));
+
+        var settings = original.Launch with
+        {
+            PreLaunchCommand = "echo before",
+            PostExitCommand = "echo after",
+        };
+        var updated = await registry.SetLaunchAsync("main", settings);
+
+        updated.Launch.PreLaunchCommand.Should().Be("echo before");
+        updated.Launch.PostExitCommand.Should().Be("echo after");
+        var reloaded = (await new MinecraftInstanceRegistry(store).GetAsync("main"))!.Launch;
+        reloaded.PreLaunchCommand.Should().Be("echo before");
+        reloaded.PostExitCommand.Should().Be("echo after");
+    }
+
+    [Fact]
+    public async Task SetLaunch_refuses_blank_hook()
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        var original = await registry.CreateAsync(new CreateMinecraftInstance("main", "Main", "1.20.1"));
+
+        var act = () => registry.SetLaunchAsync(
+            "main", original.Launch with { PreLaunchCommand = "   " });
+
+        await act.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
     public async Task SetLaunch_refuses_blank_jvm_argument()
     {
         var registry = new MinecraftInstanceRegistry(new MemoryStore());

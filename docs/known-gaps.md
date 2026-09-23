@@ -18,13 +18,21 @@ not a shipping feature until production composition registers a backed operation
   `NAME=VALUE` pairs); the JVM tokens ride the context's extra-argument slot into the command line,
   and the environment reaches `ProcessSpec.Environment` through ReLib's generic `LaunchOptions.Environment`,
   applied at the supervised process boundary. Because the CLI has no repeatable option, `--jvm-args`
-  and `--env` each replace the whole set and an `--env` value cannot itself contain a comma. Still
-  not exposed: the pre-launch/post-exit shell hooks `LaunchOptions` carries. They are held back
-  deliberately — ReLib's default `SystemShellRunner` runs them via `/bin/sh -c` in the game
-  directory, outside the kernel's supervised, journalled process boundary, so wiring them through
-  instance settings would let stored configuration run arbitrary shell commands outside confinement.
-  Exposing them wants a supervised kernel step (a declared, journalled hook), not a settings
-  passthrough.
+  and `--env` each replace the whole set and an `--env` value cannot itself contain a comma.
+  `instance configure` also sets pre-launch and post-exit shell hooks (`--pre-launch`/`--post-exit`,
+  an empty string clears one), and they run as declared, journalled, capability-granted kernel steps
+  — not ReLib's default `SystemShellRunner`, which shells out below the kernel's supervised
+  boundary. Each hook is a sibling step of the same launch operation: the ecosystem tokenizes the
+  configured command into the platform shell (`/bin/sh -c` on Linux, `cmd /c` on Windows), the
+  workflow gives it its own `StepEnvelope`, capability grant and single-use process boundary, and it
+  is journalled (intent then outcome) exactly like the game. A pre-launch hook gates the launch: a
+  non-zero exit aborts before the game process is created and no post-exit hook runs. Post-exit hooks
+  run only once the game actually started; a failing one makes the launch unsuccessful but does not
+  unstart the game. A hook deliberately carries no launch secret, so the game's scoped credential
+  never reaches it. The honest limit, surfaced as the launch's caveat and consent text: unlike the
+  game, a hook is not sandboxed to the instance's storage boundary — it is the person's own
+  command, run with the game's working directory and environment, and containment for `sh -c` is
+  minimal (journalled, sequenced and cancelled with the launch, not confined).
 - **Managed Java is proven end to end against a canned runtime description, not a live vendor.**
   Production registers `java list`, `java select`, `java install`, and `java doctor` over a
   reconciliation workflow, and an acceptance journey installs a runtime on a machine that has none:

@@ -272,6 +272,58 @@ public sealed class LaunchTests
     }
 
     [Fact]
+    public async Task ConfiguredHooksAreSurfacedAsPlatformShellStepsWithACaveat()
+    {
+        await using var eco = await Ecosystem.StartAsync(new Fake());
+        var instance = await eco.CreateInstanceAsync(new CreateMinecraftInstance(
+            "hooked", "Hooked", Fake.Version,
+            Launch: new MinecraftLaunchSettings() with
+            {
+                PreLaunchCommand = "echo before",
+                PostExitCommand = "echo after",
+                EnvironmentVariables = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["HOOK_ENV"] = "1",
+                },
+            }));
+        var subject = new EntityRef(MinecraftPlugin.Kind, instance.Id);
+
+        var description = await eco.Launch.DescribeAsync(
+            subject, new LaunchRequest("Test_Player"), CancellationToken.None);
+
+        var shell = OperatingSystem.IsWindows() ? "cmd" : "/bin/sh";
+        description.PreLaunch.Should().ContainSingle();
+        var pre = description.PreLaunch![0];
+        pre.Executable.Should().Contain(shell);
+        pre.Arguments.Should().Equal(
+            OperatingSystem.IsWindows() ? "/c" : "-c", "echo before");
+        pre.WorkingArea.Should().Be(instance.StorageRoot);
+        pre.Environment.Should().ContainKey("HOOK_ENV").WhoseValue.Should().Be("1");
+
+        description.PostExit.Should().ContainSingle();
+        description.PostExit![0].Arguments.Should().Equal(
+            OperatingSystem.IsWindows() ? "/c" : "-c", "echo after");
+
+        // A hook carries no launch secret, and the launch honestly says a hook is not sandboxed.
+        description.PreLaunch![0].Environment.Should().NotContainKey("${re_minecraft_access_token}");
+        description.Caveat.Should().Contain("not sandboxed");
+    }
+
+    [Fact]
+    public async Task NoHooksLeaveTheDescriptionUnchanged()
+    {
+        await using var eco = await Ecosystem.StartAsync(new Fake());
+        var subject = new EntityRef(MinecraftPlugin.Kind, Fake.Version);
+
+        var description = await eco.Launch.DescribeAsync(
+            subject, new LaunchRequest("Test_Player"), CancellationToken.None);
+
+        description.PreLaunch.Should().BeNull();
+        description.PostExit.Should().BeNull();
+        description.Caveat.Should().BeNull();
+    }
+
+    [Fact]
     public async Task ExplicitCompatibleJavaIsTheOneReLibHandsToThePlatform()
     {
         var locator = new RecordingJavaLocator(17);

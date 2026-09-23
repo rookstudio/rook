@@ -70,9 +70,9 @@ public sealed class LaunchWorkflow
             return Refused(route, "No process effect was approved.", installationRefusal);
         if (!input.AllowLaunch)
         {
-            var dryStep = ProcessStep(operation, description);
-            var dryProposal = new Proposal(operation, [dryStep]);
-            return Result(route, dryProposal.ConsentText(dryProposal.Stages.Single().Id));
+            var dryPlan = Plan(operation, description);
+            var dryProposal = new Proposal(operation, dryPlan.All);
+            return Result(route, Consent(dryProposal));
         }
 
         if (secret is not null && description.Secrets.Count != 0)
@@ -104,16 +104,19 @@ public sealed class LaunchWorkflow
             };
         }
 
-        var step = ProcessStep(operation, description);
-        var proposal = new Proposal(operation, [step]);
-        var stage = proposal.Stages.Single();
-        var consent = proposal.ConsentText(stage.Id);
+        // A launch is one operation whose steps run in order: any pre-launch hooks, the main
+        // process, then any post-exit hooks. Each is a declared, journalled process the supervisor
+        // grants and starts on its own single-use boundary — a hook is not ReLib's blind shell but a
+        // kernel step exactly like the game, save that it carries no launch secret.
+        var plan = Plan(operation, description);
+        var proposal = new Proposal(operation, plan.All);
+        var consent = Consent(proposal);
 
         await using var session = new KernelSession(
             _workspace,
             storage.WritableRoots,
             storage.Seals,
-            grantedProcesses: [description.Executable],
+            grantedProcesses: plan.Processes,
             secrets: secretLease?.Vault ?? _host.SecretsFor(route.Source));
 
         var recovered = await session.RecoverAsync(ct);
@@ -134,28 +137,85 @@ public sealed class LaunchWorkflow
             };
         }
 
-        proposal.Approve(stage.Id);
+        foreach (var stage in proposal.Stages)
+            proposal.Approve(stage.Id);
+
+        // A pre-launch hook gates the launch: a non-zero exit means the environment the user asked
+        // for is not ready, so the main process must not start and no post-exit hook runs.
+        foreach (var (hookStep, hook) in plan.Pre)
+        {
+            var hookOutcome = await session.Supervisor
+                .Bind(operation, hookStep)
+                .StartAsync(HookSpec(hook), ct);
+            if (!hookOutcome.Successful)
+                return HookFailure(route, consent, description, recoveryDiagnostics, hook, hookOutcome);
+        }
+
         var outcome = await route.Runner.StartAsync(
             route.Subject,
             request,
             description,
-            session.Supervisor.Bind(operation, step),
+            session.Supervisor.Bind(operation, plan.Main),
             ct);
+
+        // Post-exit hooks run only once the main process actually started; a launch that never
+        // started has no exit to react to. A failing post-exit hook does not unstart the game, but
+        // it does make the launch unsuccessful and is reported so a script can see it.
+        string? hookDiagnostics = null;
+        var successful = outcome.Successful;
+        if (outcome.Started)
+        {
+            foreach (var (hookStep, hook) in plan.Post)
+            {
+                var hookOutcome = await session.Supervisor
+                    .Bind(operation, hookStep)
+                    .StartAsync(HookSpec(hook), ct);
+                if (!hookOutcome.Successful)
+                {
+                    successful = false;
+                    hookDiagnostics = $"{hook.Label} failed: "
+                        + (hookOutcome.Error ?? ProcessDiagnostics(hookOutcome) ?? "non-zero exit");
+                    break;
+                }
+            }
+        }
+
         return new ApplicationLaunchResult(
             route.Source,
             route.Subject,
             Approved: true,
             outcome.Started,
-            outcome.Successful,
+            successful,
             outcome.ExitCode,
             outcome.Error,
             consent,
             description.Caveat,
             recoveryDiagnostics,
-            Diagnostics: outcome.Started && !outcome.Successful
-                ? ProcessDiagnostics(outcome)
-                : null);
+            Diagnostics: hookDiagnostics
+                ?? (outcome.Started && !outcome.Successful ? ProcessDiagnostics(outcome) : null));
     }
+
+    /// <summary>An aborted launch whose pre-launch hook exited non-zero: nothing owned by the game
+    /// started, so it reads as an approved launch that did not start, with the hook's own tail as
+    /// the diagnostic a human reads to see why.</summary>
+    private static ApplicationLaunchResult HookFailure(
+        RoutedLaunch route,
+        string consent,
+        LaunchDescription description,
+        IReadOnlyList<string> recoveryDiagnostics,
+        LaunchHook hook,
+        ProcessOutcome outcome) => new(
+            route.Source,
+            route.Subject,
+            Approved: true,
+            Started: false,
+            Successful: false,
+            ExitCode: null,
+            Error: $"{hook.Label} failed, so the launch was aborted before the process started.",
+            consent,
+            description.Caveat,
+            recoveryDiagnostics,
+            Diagnostics: outcome.Error ?? ProcessDiagnostics(outcome));
 
     /// <summary>A bounded tail of what a failed process wrote, so an operator sees why it exited
     /// rather than a bare code. Standard error first, since that is where a crashed runtime reports;
@@ -284,20 +344,71 @@ public sealed class LaunchWorkflow
                 .ToArray());
     }
 
+    // The ordered steps of one launch operation: any pre-launch hooks, the main process, then any
+    // post-exit hooks. Each is its own journalled, capability-granted process; a hook is a sibling
+    // of the game, not a shell the kernel runs blind.
+    private static LaunchPlan Plan(OperationId operation, LaunchDescription description)
+    {
+        var pre = (description.PreLaunch ?? [])
+            .Select((hook, i) => (
+                Step(new StepId($"{operation.Value}#pre{i}"), hook.Executable, hook.WorkingArea, hook.Areas),
+                hook))
+            .ToArray();
+        var post = (description.PostExit ?? [])
+            .Select((hook, i) => (
+                Step(new StepId($"{operation.Value}#post{i}"), hook.Executable, hook.WorkingArea, hook.Areas),
+                hook))
+            .ToArray();
+        var main = Step(
+            new StepId(operation.Value), description.Executable, description.WorkingArea, description.Areas);
+
+        var all = new List<StepEnvelope>(pre.Length + 1 + post.Length);
+        all.AddRange(pre.Select(item => item.Item1));
+        all.Add(main);
+        all.AddRange(post.Select(item => item.Item1));
+
+        var processes = pre.Select(item => item.hook.Executable)
+            .Append(description.Executable)
+            .Concat(post.Select(item => item.hook.Executable))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        return new LaunchPlan(pre, main, post, all, processes);
+    }
+
     // Journal outcomes close earlier intents by step id, so process invocations must not share one.
-    private static StepEnvelope ProcessStep(OperationId operation, LaunchDescription description) =>
+    private static StepEnvelope Step(
+        StepId id, string executable, string workingArea, IReadOnlyDictionary<string, string> areas) =>
         new(
-            new StepId(operation.Value),
+            id,
             [
-                new Effect("proc", description.Executable, Write: true),
-                .. description.Areas.Values
-                    .Append(description.WorkingArea)
+                new Effect("proc", executable, Write: true),
+                .. areas.Values
+                    .Append(workingArea)
                     .Distinct(StringComparer.Ordinal)
                     .Select(area => new Effect("fs", area, Write: false)),
             ],
             Reversibility.Irreversible,
             Interruptible: false,
             new Payload("re.application/process@1", default));
+
+    // A hook deliberately carries no launch secret: it is the person's own command, and the game's
+    // scoped credential must never reach it.
+    private static ProcessSpec HookSpec(LaunchHook hook) => new(
+        hook.Executable,
+        hook.Arguments,
+        hook.WorkingArea,
+        hook.Areas,
+        hook.Environment,
+        new Dictionary<string, SecretRef>(StringComparer.Ordinal),
+        WaitForExit: true,
+        new Dictionary<string, string>(StringComparer.Ordinal),
+        ProcessOwnership.Platform);
+
+    // One consent text per stage; irreversible launch steps each form their own stage, so a launch
+    // with hooks shows a line per process a human is asked to allow.
+    private static string Consent(Proposal proposal) =>
+        string.Join("\n", proposal.Stages.Select(stage => proposal.ConsentText(stage.Id)));
 
     private static ApplicationLaunchResult Result(RoutedLaunch route, string consent) => new(
         route.Source,
@@ -321,6 +432,13 @@ public sealed class LaunchWorkflow
         EntityRef Subject,
         ILaunchable Runner,
         IStorageBoundaryProvider Storage);
+
+    private readonly record struct LaunchPlan(
+        IReadOnlyList<(StepEnvelope Step, LaunchHook Hook)> Pre,
+        StepEnvelope Main,
+        IReadOnlyList<(StepEnvelope Step, LaunchHook Hook)> Post,
+        IReadOnlyList<StepEnvelope> All,
+        IReadOnlyList<string> Processes);
 
     private sealed record SubjectStorage(
         IReadOnlyList<string> WritableRoots,

@@ -485,11 +485,21 @@ internal sealed class InstanceOperationsAdapter(
             Fullscreen = input.Fullscreen || (!input.Windowed && current.Fullscreen),
             ExtraJvmArguments = extraJvmArguments,
             EnvironmentVariables = environment,
+            PreLaunchCommand = MapHook(input.PreLaunch, current.PreLaunchCommand),
+            PostExitCommand = MapHook(input.PostExit, current.PostExitCommand),
         };
 
         var updated = await instances.SetLaunchAsync(instance.Id, settings, ct);
         return Result(updated, updated.Id == (await instances.SelectedAsync(ct))?.Id);
     }
+
+    /// <summary>The stored hook after applying a configure flag: an omitted flag (null) keeps the
+    /// current command, an empty or whitespace value clears it (mirroring <c>--server</c>), and any
+    /// other value is stored trimmed.</summary>
+    private static string? MapHook(string? input, string? current) =>
+        input is null ? current
+        : string.IsNullOrWhiteSpace(input) ? null
+        : input.Trim();
 
     /// <summary>Parses the comma-separated <c>NAME=VALUE</c> list from <c>--env</c> into a variable
     /// map, or reports the first malformed pair. An empty spec is a valid empty map (a clear). The
@@ -642,6 +652,8 @@ internal sealed class InstanceOperationsAdapter(
             new ResultField("Server", ServerSummary(instance.Launch)),
             new ResultField("JVM args", JvmArgsSummary(instance.Launch)),
             new ResultField("Environment", EnvironmentSummary(instance.Launch)),
+            new ResultField("Pre-launch", instance.Launch.PreLaunchCommand ?? "none"),
+            new ResultField("Post-exit", instance.Launch.PostExitCommand ?? "none"),
             new ResultField("Selected", selected ? "yes" : "no"),
         ]);
 

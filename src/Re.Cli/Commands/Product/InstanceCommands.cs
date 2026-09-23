@@ -113,7 +113,8 @@ public sealed class InstanceConfigureCommand(IInstanceOperations service)
 /// separated list of whole JVM argument tokens and <c>--env</c> a comma-separated list of
 /// <c>NAME=VALUE</c> pairs; each replaces the whole set, and an empty string clears it. Because the
 /// CLI has no repeatable option, values passed through <c>--env</c> cannot themselves contain a
-/// comma.</summary>
+/// comma. <c>--pre-launch</c> and <c>--post-exit</c> set shell commands run around the game as
+/// declared, journalled kernel steps; an empty string clears the hook.</summary>
 public sealed record InstanceConfigureInput(
     [property: Argument("instance"), Completer(typeof(InstanceCompleter))] string Instance,
     [property: Option("--min-memory")] int? MinMemoryMiB = null,
@@ -125,7 +126,9 @@ public sealed record InstanceConfigureInput(
     [property: Flag("--fullscreen")] bool Fullscreen = false,
     [property: Flag("--windowed")] bool Windowed = false,
     [property: Option("--jvm-args")] string? JvmArgs = null,
-    [property: Option("--env")] string? Env = null);
+    [property: Option("--env")] string? Env = null,
+    [property: Option("--pre-launch")] string? PreLaunch = null,
+    [property: Option("--post-exit")] string? PostExit = null);
 
 /// <summary>Adds all instance commands to a plugin.</summary>
 public static class InstanceCommandRegistration

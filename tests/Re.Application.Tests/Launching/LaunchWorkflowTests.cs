@@ -260,6 +260,110 @@ public sealed class LaunchWorkflowTests
         (await first).Succeeded.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task PreLaunchHookFailureAbortsBeforeGameStarts()
+    {
+        var runner = new RecordingLaunch
+        {
+            PreLaunch = [Hook("Pre-launch hook", "exit 3")],
+        };
+        var (workflow, workspace) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), Identity: "chosen-one", AllowLaunch: true));
+
+        result.Approved.Should().BeTrue();
+        result.Started.Should().BeFalse();
+        result.Succeeded.Should().BeFalse();
+        result.Error.Should().Contain("Pre-launch hook");
+        runner.Starts.Should().Be(0);
+
+        // Only the pre-launch hook was journalled; the game step was never bound, so no intent for it.
+        await using var session = new KernelSession(workspace, []);
+        var journal = await session.ReadJournalAsync(CancellationToken.None);
+        journal.Select(item => item.Kind).Should().Equal(JournalKind.Intent, JournalKind.Outcome);
+        journal.Select(item => item.Step.Value).Distinct().Should().ContainSingle()
+            .Which.Should().EndWith("#pre0");
+    }
+
+    [Fact]
+    public async Task PreMainAndPostRunInOrderEachJournalled()
+    {
+        var runner = new RecordingLaunch
+        {
+            PreLaunch = [Hook("Pre-launch hook", "exit 0")],
+            PostExit = [Hook("Post-exit hook", "exit 0")],
+        };
+        var (workflow, workspace) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), Identity: "chosen-one", AllowLaunch: true));
+
+        result.Succeeded.Should().BeTrue();
+        runner.Starts.Should().Be(1);
+
+        // Three steps run in order — pre, game, post — each written intent-then-outcome.
+        await using var session = new KernelSession(workspace, []);
+        var journal = await session.ReadJournalAsync(CancellationToken.None);
+        journal.Select(item => item.Kind).Should().Equal(
+            JournalKind.Intent, JournalKind.Outcome,
+            JournalKind.Intent, JournalKind.Outcome,
+            JournalKind.Intent, JournalKind.Outcome);
+        var steps = journal.Where(item => item.Kind == JournalKind.Intent)
+            .Select(item => item.Step.Value)
+            .ToArray();
+        steps.Should().HaveCount(3);
+        steps[0].Should().EndWith("#pre0");
+        steps[2].Should().EndWith("#post0");
+        steps[1].Should().NotContain("#");
+    }
+
+    [Fact]
+    public async Task PostExitHookFailureLeavesGameStartedButLaunchUnsuccessful()
+    {
+        var runner = new RecordingLaunch
+        {
+            PostExit = [Hook("Post-exit hook", "exit 5")],
+        };
+        var (workflow, _) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), Identity: "chosen-one", AllowLaunch: true));
+
+        runner.Starts.Should().Be(1);
+        result.Started.Should().BeTrue();
+        result.Successful.Should().BeFalse();
+        result.Succeeded.Should().BeFalse();
+        result.Diagnostics.Should().Contain("Post-exit hook");
+    }
+
+    [Fact]
+    public async Task ConsentEnumeratesEveryHookAsItsOwnStage()
+    {
+        var runner = new RecordingLaunch
+        {
+            PreLaunch = [Hook("Pre-launch hook", "exit 0")],
+            PostExit = [Hook("Post-exit hook", "exit 0")],
+        };
+        var (workflow, _) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind)));
+
+        // A dry run: each irreversible step is its own stage, so consent has a line per process.
+        result.Approved.Should().BeFalse();
+        result.Consent.Split('\n').Should().HaveCount(3);
+        result.Consent.Should().Contain("stage 0").And.Contain("stage 1").And.Contain("stage 2");
+    }
+
+    private static LaunchHook Hook(string label, string command) => new(
+        label,
+        "/bin/sh",
+        ["-c", command],
+        "subject",
+        new Dictionary<string, string>(),
+        new Dictionary<string, string>());
+
     private const string Kind = "eco:test/launch";
     private const string Placeholder = "${access_token}";
     private static readonly SecretRef SourceReference = new("provider/access-token");
@@ -384,6 +488,8 @@ public sealed class LaunchWorkflowTests
         public LaunchDescription? Approved { get; private set; }
         public bool IncludeApprovedSecrets { get; init; }
         public string? Caveat { get; init; }
+        public IReadOnlyList<LaunchHook>? PreLaunch { get; init; }
+        public IReadOnlyList<LaunchHook>? PostExit { get; init; }
         public Func<CancellationToken, Task>? BeforeStartAsync { get; init; }
 
         public Task<LaunchDescription> DescribeAsync(
@@ -396,7 +502,9 @@ public sealed class LaunchWorkflowTests
                 new Dictionary<string, string>(),
                 new Dictionary<string, SecretRef>(),
                 ProcessOwnership.Platform,
-                Caveat));
+                Caveat,
+                PreLaunch,
+                PostExit));
 
         public async Task<ProcessOutcome> StartAsync(
             EntityRef subject,

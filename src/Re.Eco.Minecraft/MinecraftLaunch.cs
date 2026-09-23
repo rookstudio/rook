@@ -69,6 +69,13 @@ internal sealed class MinecraftLaunch : ILaunchable
             managed?.Target ?? request.ExecutableTarget ?? _javaTarget,
             ct);
 
+        var pre = HooksFor(
+            instance.Launch.PreLaunchCommand, "Pre-launch hook",
+            instance.StorageRoot, instance.Launch.EnvironmentVariables);
+        var post = HooksFor(
+            instance.Launch.PostExitCommand, "Post-exit hook",
+            instance.StorageRoot, instance.Launch.EnvironmentVariables);
+
         return new LaunchDescription(
             Executable: selected.JavaPath,
             Arguments: ["<assembled by ReLib>"],
@@ -81,7 +88,47 @@ internal sealed class MinecraftLaunch : ILaunchable
                 await ActiveModsAsync(instance, ct)),
             Secrets: new Dictionary<string, SecretRef>(),
             Ownership: ProcessOwnership.Platform,
-            Caveat: null);
+            Caveat: pre is null && post is null ? null : HookCaveat,
+            PreLaunch: pre,
+            PostExit: post);
+    }
+
+    // A launch hook is the person's own command. It is declared up front as a fully tokenized shell
+    // invocation the platform grants, supervises and journals exactly like the game, and it is
+    // sequenced with — and cancelled with — the launch. Unlike the game it is not confined to a
+    // storage boundary: an operator asking to run a shell command is asking for one, so the honest
+    // caveat is that a hook runs arbitrary code with the game's working directory and environment.
+    private const string HookCaveat =
+        "a launch hook runs your own shell command: it is declared, journalled, sequenced with the "
+        + "launch and cancelled with it, but unlike the game it is not sandboxed to the instance's "
+        + "storage boundary";
+
+    /// <summary>Turns a configured hook command into the single tokenized shell invocation the
+    /// platform supervises, choosing the platform shell so the kernel never splits a string itself;
+    /// null when no command is configured.</summary>
+    private static IReadOnlyList<LaunchHook>? HooksFor(
+        string? command,
+        string label,
+        string workingArea,
+        IReadOnlyDictionary<string, string> environment)
+    {
+        if (string.IsNullOrWhiteSpace(command))
+            return null;
+
+        var (shell, arguments) = OperatingSystem.IsWindows()
+            ? (Environment.GetEnvironmentVariable("ComSpec")
+                ?? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe"),
+               (IReadOnlyList<string>)["/c", command])
+            : ("/bin/sh", (IReadOnlyList<string>)["-c", command]);
+
+        return [new LaunchHook(
+            label,
+            shell,
+            arguments,
+            workingArea,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            environment)];
     }
 
     public async Task<ProcessOutcome> StartAsync(
@@ -117,8 +164,10 @@ internal sealed class MinecraftLaunch : ILaunchable
         // LaunchAsync carry only what the context cannot express and the supervisor must apply at the
         // process boundary: the instance's extra environment variables. They reach
         // ProcessLaunchConfig.EnvironmentVariables → ProcessSpec.Environment, fully supervised.
-        // Pre/post shell hooks are intentionally not passed — see docs/known-gaps.md for why they
-        // need a supervised kernel step rather than a settings passthrough.
+        // Pre/post shell hooks are NOT passed to ReLib: ReLib's own hook runner would shell out
+        // below the kernel. They are surfaced instead through LaunchDescription.PreLaunch/PostExit,
+        // which the platform runs as declared, journalled, capability-granted kernel steps around
+        // this one — see DescribeAsync and docs/known-gaps.md.
         var launchOptions = LaunchOptionsFor(instance.Launch);
         var pipelineOptions = instance.Launch.EnvironmentVariables.Count > 0
             ? new LaunchOptions { Environment = instance.Launch.EnvironmentVariables }

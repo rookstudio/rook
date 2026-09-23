@@ -106,6 +106,13 @@ internal static partial class MinecraftInstanceRules
             if (value.Contains('\0'))
                 throw new ArgumentException("Environment variable values must not contain NUL.", parameter);
         }
+
+        // A stored hook is either absent (null) or a real command. Whitespace-only is neither: the
+        // CLI maps an empty flag to "clear" (null), so a blank string reaching here is a mistake.
+        if (settings.PreLaunchCommand is { } pre && string.IsNullOrWhiteSpace(pre))
+            throw new ArgumentException("A pre-launch hook must be a non-empty command or unset.", parameter);
+        if (settings.PostExitCommand is { } post && string.IsNullOrWhiteSpace(post))
+            throw new ArgumentException("A post-exit hook must be a non-empty command or unset.", parameter);
     }
 
     private static readonly char[] EnvNameForbidden = ['=', '\0'];

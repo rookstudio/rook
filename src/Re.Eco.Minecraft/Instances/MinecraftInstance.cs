@@ -80,6 +80,15 @@ internal sealed record MinecraftLaunchSettings(
     /// <summary>Extra environment variables for the game process, keyed by variable name. Merged
     /// onto the launcher's own environment at the supervised process boundary.</summary>
     public IReadOnlyDictionary<string, string> EnvironmentVariables { get; init; } = NoEnvironment;
+
+    /// <summary>A shell command run before the game starts; a non-zero exit aborts the launch before
+    /// the game process is created. Null means none. Runs as a declared, journalled kernel step, not
+    /// a passthrough to a blind shell — see the launch workflow.</summary>
+    public string? PreLaunchCommand { get; init; }
+
+    /// <summary>A shell command run after the game process exits, only when it actually started; its
+    /// failure makes the launch unsuccessful but does not unstart the game. Null means none.</summary>
+    public string? PostExitCommand { get; init; }
 }
 
 /// <summary>Origin of a pack which contributed the current desired state.</summary>

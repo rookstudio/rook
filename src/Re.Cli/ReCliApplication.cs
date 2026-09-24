@@ -120,11 +120,16 @@ public static class ReCliApplication
     private static readonly string[] ProductOrder =
         ["account", "instance", "version", "java", "mod", "pack", "snapshot", "store"];
 
+    /// <summary>The operation-management groups the daemon adds, kept below the everyday product
+    /// groups but above the low-level diagnostics.</summary>
+    private static readonly string[] OperationalOrder = ["daemon", "ops", "attach"];
+
     /// <summary>The low-level diagnostic groups, kept below the product ones.</summary>
     private static readonly string[] LowLevelOrder = ["plan", "plugin", "journal", "kernel"];
 
-    /// <summary>Sorts a root group: product groups first in journey order, low-level ones last, and
-    /// anything unrecognised between the two rather than ahead of the product groups.</summary>
+    /// <summary>Sorts a root group: product groups first in journey order, then the daemon's
+    /// operation-management groups, then anything unrecognised, with the low-level diagnostics last.
+    /// </summary>
     private static int RootRank(string root)
     {
         var product = Array.IndexOf(ProductOrder, root);
@@ -133,8 +138,14 @@ public static class ReCliApplication
             return product;
         }
 
+        var operational = Array.IndexOf(OperationalOrder, root);
+        if (operational >= 0)
+        {
+            return 50 + operational;
+        }
+
         var lowLevel = Array.IndexOf(LowLevelOrder, root);
-        return lowLevel >= 0 ? 100 + lowLevel : 50;
+        return lowLevel >= 0 ? 100 + lowLevel : 70;
     }
 
     /// <summary>The first word of the path a group's id is reached by.</summary>
@@ -156,6 +167,8 @@ public static class ReCliApplication
             "pack" => "Inspect, import, and export modpacks",
             "snapshot" => "Back up and restore an instance's saves and config",
             "store" => "Reclaim disk from the shared content store",
+            "daemon" => "Start, stop, and check the background operation daemon",
+            "ops" => "List the operations running in the daemon",
             "plan" => "Low-level: inspect and apply a raw plan (diagnostic)",
             "plugin" => "Low-level: list loaded plugins (diagnostic)",
             "journal" => "Low-level: read the effect journal (diagnostic)",

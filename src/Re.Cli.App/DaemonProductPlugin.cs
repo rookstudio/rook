@@ -111,15 +111,53 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
 
         if (ops.Count == 0)
             return ProductCommandResult.Success("Operations", "none");
-        var fields = ops
-            .OrderByDescending(op => op.StartedAt)
+
+        var ordered = ops.OrderByDescending(op => op.StartedAt).ToList();
+        // The flat fields stay the machine-readable and plain-text truth; the table below only adds
+        // the coloured view a drawing surface prefers.
+        var fields = ordered
             .Select(op => new ResultField(
                 op.OperationId,
-                $"{op.Status.ToLowerInvariant()} {(int)Math.Round(op.Fraction * 100)}%"
+                $"{op.Status.ToLowerInvariant()} {Percent(op.Fraction)}"
                     + (op.Stage is { Length: > 0 } stage ? $" — {stage}" : string.Empty)))
             .ToList();
-        return new ProductCommandResult(true, fields);
+        var view = ProductPresentation.Table(
+            "Operations in the daemon",
+            [" ", "Operation", "Status", "Progress", "Stage"],
+            ordered.Select(op =>
+            {
+                var (glyph, emphasis) = StatusStyle(op.Status);
+                return new[]
+                {
+                    ProductPresentation.Cell(glyph, emphasis),
+                    ProductPresentation.Cell(op.OperationId, Emphasis.Accent),
+                    ProductPresentation.Cell(op.Status.ToLowerInvariant(), emphasis),
+                    ProductPresentation.Cell(Percent(op.Fraction), Emphasis.Muted),
+                    ProductPresentation.Cell(
+                        op.Stage is { Length: > 0 } stage ? stage : null),
+                };
+            }));
+        return new RichProductResult(true, fields, view);
     }
+
+    /// <summary>Renders a completion fraction as a whole-percent cell.</summary>
+    private static string Percent(double fraction) =>
+        $"{(int)Math.Round(Math.Clamp(fraction, 0, 1) * 100)}%";
+
+    /// <summary>Maps an operation's status string to the glyph and emphasis a surface colours it by:
+    /// a live or done operation reads positive/accent, a failed or recovery-needing one reads as a
+    /// warning or failure, and a cancelled one fades to muted.</summary>
+    private static (string Glyph, Emphasis Emphasis) StatusStyle(string status) =>
+        status.ToLowerInvariant() switch
+        {
+            "succeeded" => ("●", Emphasis.Positive),
+            "running" => ("●", Emphasis.Accent),
+            "pending" => ("○", Emphasis.Info),
+            "failed" => ("✗", Emphasis.Negative),
+            "canceled" or "cancelled" => ("·", Emphasis.Muted),
+            "recoveryrequired" => ("▲", Emphasis.Warning),
+            _ => ("·", Emphasis.Neutral),
+        };
 
     private async Task<ProductCommandResult> AttachAsync(string operationId, CancellationToken ct)
     {

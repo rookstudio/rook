@@ -139,8 +139,103 @@ public sealed class OperationSessionHostTests
         seen[^1].Status.Should().Be(OperationStatus.Succeeded);
     }
 
+    [Fact]
+    public async Task A_started_operation_is_recorded_in_flight_then_removed_when_it_ends()
+    {
+        var ledger = new RecordingLedger();
+        var host = new OperationSessionHost(ledger: ledger);
+        var ticket = host.Submit("op", "Install", (progress, ct) =>
+            Task.FromResult(new OperationTerminal(OperationStatus.Succeeded)));
+        await ticket.Completion;
+
+        // The row is written before the work and deleted at its terminal, so a clean run leaves the
+        // in-flight set empty — only a crash between the two would leave a row behind.
+        await AssertEventuallyAsync(() => ledger.Ended.Contains("op"));
+        ledger.Started.Should().Contain("op");
+        (await ledger.LoadInflightAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Seed_lists_and_attaches_a_recovered_operation_as_a_terminal_snapshot()
+    {
+        var host = new OperationSessionHost();
+        host.Seed(new OperationSessionSnapshot(
+            "op", "Install", OperationStatus.RecoveryRequired, 0, "interrupted",
+            DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow));
+
+        var listed = host.List();
+        var seen = await Collect(host.Attach("op", CancellationToken.None));
+
+        listed.Should().ContainSingle().Which.Status.Should().Be(OperationStatus.RecoveryRequired);
+        seen.Should().ContainSingle();
+        seen[0].Status.Should().Be(OperationStatus.RecoveryRequired);
+        seen[0].Stage.Should().Be("interrupted");
+    }
+
+    [Fact]
+    public void A_live_submit_wins_over_a_seed_for_the_same_id()
+    {
+        var host = new OperationSessionHost();
+        var release = new TaskCompletionSource();
+        host.Submit("op", "Install", async (progress, ct) =>
+        {
+            await release.Task;
+            return new OperationTerminal(OperationStatus.Succeeded);
+        });
+
+        host.Seed(new OperationSessionSnapshot(
+            "op", "Install", OperationStatus.RecoveryRequired, 0, "interrupted",
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+
+        host.List().Should().ContainSingle().Which.Status.Should().NotBe(OperationStatus.RecoveryRequired);
+        release.SetResult();
+    }
+
     private static OperationProgress Running(string id, double fraction, string stage) =>
         new(id, OperationStatus.Running, stage, stage, fraction, 0, 0, 0, 0);
+
+    private static async Task AssertEventuallyAsync(Func<bool> condition)
+    {
+        for (var attempt = 0; attempt < 100 && !condition(); attempt++)
+            await Task.Delay(10);
+        condition().Should().BeTrue();
+    }
+
+    private sealed class RecordingLedger : IOperationLedger
+    {
+        private readonly object _gate = new();
+        private readonly Dictionary<string, OperationLedgerEntry> _inflight = new(StringComparer.Ordinal);
+
+        public List<string> Started { get; } = [];
+        public List<string> Ended { get; } = [];
+
+        public Task RecordStartedAsync(
+            string operationId, string title, DateTimeOffset startedAt, CancellationToken ct)
+        {
+            lock (_gate)
+            {
+                Started.Add(operationId);
+                _inflight[operationId] = new OperationLedgerEntry(operationId, title, startedAt);
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task RecordEndedAsync(string operationId, CancellationToken ct)
+        {
+            lock (_gate)
+            {
+                Ended.Add(operationId);
+                _inflight.Remove(operationId);
+            }
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<OperationLedgerEntry>> LoadInflightAsync(CancellationToken ct)
+        {
+            lock (_gate)
+                return Task.FromResult<IReadOnlyList<OperationLedgerEntry>>(_inflight.Values.ToArray());
+        }
+    }
 
     private static async Task<List<OperationProgress>> Collect(
         IAsyncEnumerable<OperationProgress> stream)

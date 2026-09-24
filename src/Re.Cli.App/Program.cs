@@ -182,7 +182,28 @@ async Task<int> RunDaemonAsync()
         daemonCts.Cancel();
     });
 
-    var sessionHost = new OperationSessionHost();
+    var ledger = new StoreOperationLedger(host.Store);
+    var sessionHost = new OperationSessionHost(ledger: ledger);
+
+    // Before serving, close out whatever the previous daemon left in flight: run the kernel's
+    // effect-level recovery once, then surface each interrupted operation as needing attention. This
+    // reconciles the interrupted effects; it does not resume a reconcile from its middle.
+    await DaemonRecovery.RunAsync(
+        ledger,
+        sessionHost,
+        async token =>
+        {
+            await using var session = new KernelSession(workspace, []);
+            var report = await session.RecoverAsync(token);
+            if (report.Steps.Count == 0)
+                return null;
+            var summary = $"recovered {report.Steps.Count} step(s)";
+            return report.Quarantined.Count > 0
+                ? $"{summary}, {report.Quarantined.Count} need attention"
+                : summary;
+        },
+        daemonCts.Token);
+
     var server = new DaemonServer(sessionHost, ResolveSubmit);
     try
     {

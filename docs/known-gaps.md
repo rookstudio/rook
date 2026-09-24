@@ -148,12 +148,19 @@ not a shipping feature until production composition registers a backed operation
   managed selection that never resolved — from durable state alone, and the storage-capacity probe
   now also reports when the content store and the world are on different volumes. The doctor's
   read-only surface is a complete product diagnosis on Linux, where the mount table can be read.
-- **A running operation's progress is not resumable after a restart.** Production install, repair,
-  and launch now construct the full reporting path: the reconciler streams a settled-step count and
-  declared bytes through the operation orchestrator, and the CLI draws a live stage/percent/bytes
-  view with a smoothed speed and ETA on standard error, while `--json` carries the same typed result
-  with nothing drawn. The jobs that back these operations are durable, but there is no command to
-  re-attach a live view to an operation already in flight after the process restarts.
+- **An interrupted operation is recovered and surfaced, not resumed from its middle.** Production
+  install, repair, and launch construct the full reporting path: the reconciler streams a
+  settled-step count and declared bytes through the operation orchestrator, and the CLI draws a live
+  stage/percent/bytes view with a smoothed speed and ETA on standard error, while `--json` carries
+  the same typed result with nothing drawn. With the background daemon these operations outlive the
+  CLI: a `--background` submit hands the work to the daemon and any later `rl attach` replays the
+  operation's history and tails its live remainder. A durable in-flight ledger closes the crash gap:
+  the daemon records each operation before its work touches the world and deletes the row at its
+  terminal, so whatever remains after a restart is exactly what a crash interrupted. On start the
+  daemon runs the kernel's effect-level recovery once and surfaces each interrupted operation as
+  `recoveryrequired` in `ops list` and `attach`. What is deliberately not done is resuming a
+  reconcile from its middle — that needs a checkpoint model inside reconciliation the kernel does not
+  yet have; recovery reconciles the interrupted effects, it does not re-run the remaining work.
 - **No desktop GUI is promised.** The current product is a terminal application. The phrase
   “pre-GUI” names trajectory, not a committed second surface or schedule.
 - **Microsoft authentication is deployment-configured.** Login and explicit refresh require

@@ -11,6 +11,7 @@ internal sealed class OperationSession
     private readonly string _id;
     private readonly string _title;
     private readonly int _historyLimit;
+    private readonly IOperationLedger? _ledger;
     private readonly object _gate = new();
     private readonly List<OperationProgress> _history = [];
     private readonly List<Channel<OperationProgress>> _subscribers = [];
@@ -22,20 +23,60 @@ internal sealed class OperationSession
     private double _fraction;
     private string? _stage;
     private bool _finalized;
-    private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
+    private readonly DateTimeOffset _startedAt;
     private DateTimeOffset? _completedAt;
 
-    public OperationSession(string id, string title, int historyLimit)
+    public OperationSession(
+        string id,
+        string title,
+        int historyLimit,
+        IOperationLedger? ledger = null,
+        DateTimeOffset? startedAt = null)
     {
         _id = id;
         _title = title;
         _historyLimit = historyLimit;
+        _ledger = ledger;
+        _startedAt = startedAt ?? DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>Builds a session that is already terminal — the shape a restarted daemon seeds from
+    /// its ledger so an operation a crash interrupted still lists and attaches, replaying one final
+    /// snapshot before ending. No work runs and cancellation is a no-op.</summary>
+    public static OperationSession Seeded(OperationSessionSnapshot snapshot, int historyLimit)
+    {
+        var session = new OperationSession(
+            snapshot.OperationId, snapshot.Title, historyLimit, startedAt: snapshot.StartedAt);
+        session._status = snapshot.Status;
+        session._fraction = snapshot.Fraction;
+        session._stage = snapshot.Stage;
+        session._completedAt = snapshot.CompletedAt ?? DateTimeOffset.UtcNow;
+        session._finalized = true;
+        session._history.Add(new OperationProgress(
+            snapshot.OperationId, snapshot.Status, snapshot.Stage, snapshot.Stage,
+            snapshot.Fraction, 0, 0, 0, 0));
+        session._completion.TrySetResult(new OperationTerminal(snapshot.Status, snapshot.Stage));
+        return session;
     }
 
     public void Start(
         Func<IProgress<OperationProgress>, CancellationToken, Task<OperationTerminal>> run) =>
         _ = Task.Run(async () =>
         {
+            // Record the operation in flight before its work touches the world, so a crash between
+            // here and the terminal leaves a ledger row the next daemon recovers.
+            if (_ledger is not null)
+                try
+                {
+                    await _ledger.RecordStartedAsync(_id, _title, _startedAt, _cts.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    // A ledger that cannot record must not sink the operation; it only weakens crash
+                    // recovery, which is a strict improvement over not running the work at all.
+                }
+
             OperationTerminal terminal;
             try
             {
@@ -51,6 +92,19 @@ internal sealed class OperationSession
             }
 
             Finalize(terminal);
+
+            // A reached terminal — success, failure or cancellation alike — is a clean end, so drop
+            // the in-flight row; only a crash now leaves it behind. Cleanup outlives cancellation.
+            if (_ledger is not null)
+                try
+                {
+                    await _ledger.RecordEndedAsync(_id, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    // A stale in-flight row costs one redundant recovery pass next start, never
+                    // correctness; recovery is idempotent, so a failed delete is survivable.
+                }
         });
 
     public OperationTicket Ticket(bool alreadyRunning) =>

@@ -30,15 +30,18 @@ public sealed record OperationTicket(
 public sealed class OperationSessionHost
 {
     private readonly int _historyLimit;
+    private readonly IOperationLedger? _ledger;
     private readonly object _gate = new();
     private readonly Dictionary<string, OperationSession> _sessions = new(StringComparer.Ordinal);
 
     /// <summary>Creates a host retaining at most <paramref name="historyLimit"/> snapshots per
-    /// operation, so an operation that reports for hours cannot grow without bound.</summary>
-    public OperationSessionHost(int historyLimit = 512)
+    /// operation, so an operation that reports for hours cannot grow without bound. A ledger, when
+    /// given, is threaded into every started session so its in-flight row survives a daemon crash.</summary>
+    public OperationSessionHost(int historyLimit = 512, IOperationLedger? ledger = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(historyLimit, 1);
         _historyLimit = historyLimit;
+        _ledger = ledger;
     }
 
     /// <summary>Starts one operation under a stable id, or returns the running one unchanged. The
@@ -56,11 +59,21 @@ public sealed class OperationSessionHost
         {
             if (_sessions.TryGetValue(operationId, out var existing))
                 return existing.Ticket(alreadyRunning: true);
-            var session = new OperationSession(operationId, title, _historyLimit);
+            var session = new OperationSession(operationId, title, _historyLimit, _ledger);
             _sessions[operationId] = session;
             session.Start(run);
             return session.Ticket(alreadyRunning: false);
         }
+    }
+
+    /// <summary>Inserts an already-terminal session a restart recovered from its ledger, so an
+    /// operation a crash interrupted still lists and attaches, replaying one final snapshot before
+    /// ending. A snapshot for an id already hosted is ignored — a live submit always wins.</summary>
+    public void Seed(OperationSessionSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        lock (_gate)
+            _sessions.TryAdd(snapshot.OperationId, OperationSession.Seeded(snapshot, _historyLimit));
     }
 
     /// <summary>Snapshots every operation the host has hosted since it started, running or ended.</summary>

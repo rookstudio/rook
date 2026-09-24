@@ -88,15 +88,19 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
             $"Minecraft {match.MinecraftVersion}; {Summary(match.Entry)}")).ToArray();
         // The table title already names the loader, so a per-row Loader column would only repeat it;
         // the columns carry what actually varies down the list.
+        // A leading dot flags the recommended build, the version type is coloured (a release reads
+        // green, a snapshot amber), and support stays a positive/warning word -- the same signals a
+        // person picks a version by.
         var view = ProductPresentation.Table(
             $"{DisplayLoader(loader)} versions",
-            ["Version", "Minecraft", "Type", "Support"],
+            [" ", "Version", "Minecraft", "Type", "Support"],
             visible.Select(match => new[]
             {
+                RecommendedCell(match.Entry.Recommended),
                 ProductPresentation.Cell(
                     match.Entry.Version, match.Entry.Recommended ? Emphasis.Accent : Emphasis.Neutral),
                 ProductPresentation.Cell(match.MinecraftVersion, Emphasis.Muted),
-                ProductPresentation.Cell(match.Entry.ReleaseType ?? "unknown"),
+                TypeCell(match.Entry.ReleaseType),
                 SupportCell(match.Entry.Supported),
             }));
         return new RichProductResult(true, fields, view);
@@ -114,12 +118,13 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
             $"Vanilla {version.Version}", Summary(version))).ToArray();
         var view = ProductPresentation.Table(
             "Minecraft versions",
-            ["Version", "Type", "Support"],
+            [" ", "Version", "Type", "Support"],
             visible.Select(version => new[]
             {
+                RecommendedCell(version.Recommended),
                 ProductPresentation.Cell(
                     version.Version, version.Recommended ? Emphasis.Accent : Emphasis.Neutral),
-                ProductPresentation.Cell(version.ReleaseType ?? "unknown"),
+                TypeCell(version.ReleaseType),
                 SupportCell(version.Supported),
             }));
         return new RichProductResult(true, fields, view);
@@ -128,6 +133,27 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
     private static PresentedValue SupportCell(bool supported) => supported
         ? ProductPresentation.Cell("supported", Emphasis.Positive)
         : ProductPresentation.Cell("unsupported", Emphasis.Warning);
+
+    // A leading dot in accent flags the recommended build so the eye lands on it; every other row
+    // carries a blank cell in that column.
+    private static PresentedValue RecommendedCell(bool recommended) =>
+        ProductPresentation.Cell(recommended ? "\u25cf" : " ", Emphasis.Accent);
+
+    // Colour a version's release type so a scan of a long list reads at a glance: a stable release
+    // is positive green, a snapshot or pre-release an amber caveat, an old alpha/beta muted, and an
+    // unrecognised type stays neutral rather than mislabelled.
+    private static PresentedValue TypeCell(string? releaseType)
+    {
+        var type = releaseType ?? "unknown";
+        var emphasis = type.ToLowerInvariant() switch
+        {
+            "release" or "stable" => Emphasis.Positive,
+            "snapshot" or "beta" or "pre-release" or "prerelease" or "rc" => Emphasis.Warning,
+            "old_beta" or "old_alpha" or "alpha" or "experimental" => Emphasis.Muted,
+            _ => Emphasis.Neutral,
+        };
+        return ProductPresentation.Cell(type, emphasis);
+    }
 
     private async Task<ProductCommandResult> ShowAsync(
         VersionShowInput input,

@@ -1,6 +1,7 @@
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Host;
+using Re.Vocab.Core;
 
 namespace Re.Cli.Commands;
 
@@ -31,5 +32,50 @@ public sealed record PluginListInput();
 /// the renderer.</summary>
 public sealed record PluginRow(PluginId Id, PluginState State, TrustLevel Trust);
 
-/// <summary>Output of <see cref="PluginListCommand"/>.</summary>
-public sealed record PluginListOutput(IReadOnlyList<PluginRow> Plugins);
+/// <summary>Output of <see cref="PluginListCommand"/>. A drawing surface reads it as a plugins
+/// table whose leading glyph and state cell are coloured by lifecycle (an active plugin reads
+/// positive, a failed or quarantined one negative, a disabled one muted) and whose trust cell is
+/// coloured by tier (a pinned first-party plugin positive, a merely-signed one informational, an
+/// unsigned one an amber caveat). The plain record stays the machine-readable truth under
+/// <c>--json</c>.</summary>
+public sealed record PluginListOutput(IReadOnlyList<PluginRow> Plugins) : IRichlyPresentable
+{
+    /// <inheritdoc />
+    public PresentationView Present()
+    {
+        var rows = Plugins
+            .Select(plugin => (IReadOnlyList<PresentedValue>)
+            [
+                new PresentedValue(StateGlyph(plugin.State), StateEmphasis(plugin.State)),
+                new PresentedValue(plugin.Id.Value),
+                new PresentedValue(plugin.State.ToString(), StateEmphasis(plugin.State)),
+                new PresentedValue(plugin.Trust.ToString(), TrustEmphasis(plugin.Trust)),
+            ])
+            .ToList();
+        return new PresentationView(
+            [new TableSection([" ", "Id", "State", "Trust"], rows) { Title = "Plugins" }]);
+    }
+
+    private static string StateGlyph(PluginState state) => state switch
+    {
+        PluginState.Active => "\u25cf",
+        PluginState.Failed or PluginState.Quarantined => "\u2716",
+        PluginState.Disabled => "\u00b7",
+        _ => "\u25cb",
+    };
+
+    private static Emphasis StateEmphasis(PluginState state) => state switch
+    {
+        PluginState.Active => Emphasis.Positive,
+        PluginState.Failed or PluginState.Quarantined => Emphasis.Negative,
+        PluginState.Disabled => Emphasis.Muted,
+        _ => Emphasis.Info,
+    };
+
+    private static Emphasis TrustEmphasis(TrustLevel trust) => trust switch
+    {
+        TrustLevel.Trusted => Emphasis.Positive,
+        TrustLevel.Signed => Emphasis.Info,
+        _ => Emphasis.Warning,
+    };
+}

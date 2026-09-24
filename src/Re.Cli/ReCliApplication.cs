@@ -152,7 +152,7 @@ public static class ReCliApplication
             "instance" => "Create, install, repair, and launch your games",
             "version" => "Browse the Minecraft and loader versions you can pick",
             "java" => "Choose or install the Java an instance runs on",
-            "mod" => "Add and manage Modrinth mods on an instance",
+            "mod" => "Add and manage mods on an instance, from Modrinth or CurseForge",
             "pack" => "Inspect, import, and export modpacks",
             "snapshot" => "Back up and restore an instance's saves and config",
             "store" => "Reclaim disk from the shared content store",

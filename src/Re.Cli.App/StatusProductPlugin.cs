@@ -5,6 +5,7 @@ using Re.Contracts.Commands;
 using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Mods;
 using Re.Accounts.Minecraft;
+using ReLib.Meta.Abstractions;
 using Spectre.Console;
 using Spectre.Console.Rendering;
 
@@ -121,10 +122,22 @@ internal sealed class MinecraftStatusSource(
         return new StatusInstance(
             instance.DisplayName,
             instance.GameVersion,
-            instance.Loader is { } loader ? $"Fabric {loader.Version}" : null,
+            instance.Loader is { } loader ? $"{LoaderName(loader.Uid)} {loader.Version}" : null,
             Java(instance.Java),
             mods?.Requested.Count ?? 0);
     }
+
+    // The human loader name for a pinned loader uid, so the overview names Forge as Forge rather
+    // than mislabelling every loader "Fabric"; an unknown pin shows its raw uid honestly.
+    private static string LoaderName(string uid) => uid switch
+    {
+        WellKnownUids.Fabric => "Fabric",
+        WellKnownUids.Quilt => "Quilt",
+        WellKnownUids.Forge => "Forge",
+        WellKnownUids.NeoForge => "NeoForge",
+        WellKnownUids.LiteLoader => "LiteLoader",
+        _ => uid,
+    };
 
     private static string Java(MinecraftJavaPolicy java) => java.Mode switch
     {

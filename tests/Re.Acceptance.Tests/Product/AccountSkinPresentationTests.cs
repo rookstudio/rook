@@ -14,12 +14,12 @@ using CliApp = cliapp::Re.Cli.App;
 
 namespace Re.Acceptance.Tests.Product;
 
-/// <summary>A skin-capable surface draws the account list as a scannable table with a head-preview
-/// column, while the one account of a show is a card; the flat fields stay the machine-readable and
-/// plain truth throughout. These lock that an offline listing builds the rich table without ever
-/// touching the texture network, orders it by username, gives every skin cell an illustratable
-/// image, lights the selected account, and that show renders the one account as a card the same
-/// way.</summary>
+/// <summary>A skin-capable surface draws the account list as a compact, scannable table — a lit dot
+/// marks the active account and the face is kept for the show — while the one account of a show is a
+/// skin-captioned card; the flat fields stay the machine-readable and plain truth throughout. These
+/// lock that an offline listing builds the rich table without ever touching the texture network,
+/// orders the active account first then by username, lights the selected account, and that show
+/// renders the one account as a captioned card.</summary>
 public sealed class AccountSkinPresentationTests
 {
     [Fact]
@@ -42,18 +42,22 @@ public sealed class AccountSkinPresentationTests
         network.Sends.Should().Be(0);
 
         var table = SingleTableSection(result, expectedTitle: "Accounts");
-        table.Columns.Should().Equal("Skin", "Username", "Provider", "UUID");
+        table.Columns.Should().Equal(" ", "Username", "Provider", "UUID");
         table.Rows.Should().HaveCount(2);
-        // The Username column carries the identity, ordered alphabetically.
+        // The active account leads, the rest follow by username; the face lives in the show, so the
+        // list carries no skin column.
         table.Rows.Select(row => row[1].Text).Should().ContainInOrder("Aardvark", "Zed_Player");
-        // Every skin cell is an illustratable avatar image, even offline (a fallback-seed head).
-        table.Rows.Should().OnlyContain(row => IsIllustratedAvatar(row[0]));
         table.Rows.Should().OnlyContain(row => row[2].Text == "offline");
 
+        // A lit dot marks the selected account and lights its name to match; the rest carry a blank
+        // marker and a neutral name.
         var picked = table.Rows.Single(row => row[1].Text == "Aardvark");
+        picked[0].Text.Should().Be("●");
+        picked[0].Emphasis.Should().Be(Emphasis.Positive);
         picked[1].Emphasis.Should().Be(Emphasis.Positive);
         var other = table.Rows.Single(row => row[1].Text == "Zed_Player");
-        other[1].Emphasis.Should().Be(Emphasis.Accent);
+        other[0].Text.Should().Be(" ");
+        other[1].Emphasis.Should().Be(Emphasis.Neutral);
 
         // The rich view is an addition: the flat fields still say exactly what the plain path says.
         result.Fields.Should().Equal((await offline.ListAsync(CancellationToken.None)).Fields);
@@ -128,12 +132,6 @@ public sealed class AccountSkinPresentationTests
 
     private static string Id(AccountOperationResult login) =>
         login.Fields.Single(field => field.Label == "Account").Value!;
-
-    // An offline skin cell has no fetched texture, so it is an avatar image illustrated from its
-    // fallback seed rather than a Mojang head.
-    private static bool IsIllustratedAvatar(PresentedValue cell) =>
-        cell.Image is { Role: ImageRole.Avatar, Source: "" } image
-        && image.FallbackSeed is { Length: > 0 };
 
     private static string? Value(PresentedCard card, string label) =>
         card.Fields.Single(field => field.Label == label).Value.Text;

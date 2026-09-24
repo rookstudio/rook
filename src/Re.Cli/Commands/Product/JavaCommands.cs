@@ -45,7 +45,11 @@ public sealed record JavaInstallInput(
     [property: Option("--allow-sources", help:
         "Allow the network downloads a managed runtime needs, by host prefix or 'all'. The install "
         + "is refused without consent.")]
-    string? AllowSources = null);
+    string? AllowSources = null,
+    [property: Flag("--background", help:
+        "Run the runtime fetch in the daemon so it survives this command exiting; requires a running "
+        + "daemon (rl daemon start). Without --json the command attaches a live view.")]
+    bool Background = false);
 
 /// <summary>Checks Java compatibility and executable state.</summary>
 [Command("re.product/java.doctor", Summary = "Check Java runtime health",

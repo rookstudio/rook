@@ -11,7 +11,7 @@ public sealed class ModSearchCommand(IModOperations service)
 
 /// <summary>Input for mod search.</summary>
 public sealed record ModSearchInput(
-    [property: Argument("query", help: "Text to search Modrinth for, e.g. a mod name or keyword.")]
+    [property: Argument("query", help: "Text to search for, e.g. a mod name or keyword.")]
     string Query,
     [property: Option("--instance", help:
         "Instance whose game version and loader filter the results (name or id); defaults to the "
@@ -21,7 +21,7 @@ public sealed record ModSearchInput(
 
 /// <summary>Adds a mod to an instance's desired state.</summary>
 [Command("re.product/mod.add", Summary = "Add a mod to an instance",
-    Examples = new[] { "rl mod add MyPack sodium", "rl mod add MyPack fabric-api --mod-version <version-id>" })]
+    Examples = new[] { "rl mod add MyPack sodium", "rl mod add MyPack curseforge:238222", "rl mod add MyPack fabric-api --mod-version <version-id>" })]
 public sealed class ModAddCommand(IModOperations service)
     : ProductCommand<IModOperations, ModAddInput>(service, "mod.add");
 
@@ -30,10 +30,14 @@ public sealed record ModAddInput(
     [property: Argument("instance", help: "The instance to add the mod to (name or id; Tab-completes)."),
         Completer(typeof(InstanceCompleter))]
     string Instance,
-    [property: Argument("mod", help: "Modrinth project id or slug of the mod to add.")] string Mod,
+    [property: Argument("mod", help: "The mod to add: a Modrinth id or slug, or provider:project such as curseforge:238222.")] string Mod,
     [property: Option("--mod-version", help:
         "Specific mod version to pin; defaults to the newest compatible one.")]
-    string? Version = null);
+    string? Version = null,
+    [property: Flag("--background", help:
+        "Run the apply in the daemon so it survives this command exiting; requires a running daemon "
+        + "(rl daemon start). Without --json the command attaches a live view.")]
+    bool Background = false);
 
 /// <summary>Lists mods in an instance.</summary>
 [Command("re.product/mod.list", Summary = "List instance mods",
@@ -106,7 +110,11 @@ public sealed record ModUpdateInput(
     [property: Option("--mod", help:
         "A single mod to update (id or slug); omit to update every mod on the instance."),
         Completer(typeof(InstalledModCompleter), Dependencies = new[] { "instance" })]
-    string? Mod = null);
+    string? Mod = null,
+    [property: Flag("--background", help:
+        "Run the apply in the daemon so it survives this command exiting; requires a running daemon "
+        + "(rl daemon start). Without --json the command attaches a live view.")]
+    bool Background = false);
 
 /// <summary>Adds mod commands to a plugin.</summary>
 public static class ModCommandRegistration

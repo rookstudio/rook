@@ -1,6 +1,8 @@
 using Re.Abi;
 using Re.Accounts.Minecraft;
 using Re.Application.Doctor;
+using Re.Application.Execution;
+using Re.Application.Operations;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
 using Re.Cli;
@@ -13,21 +15,28 @@ using Re.Platform.Local;
 using Re.Platform.Local.Jobs;
 using Re.Platform.Local.Secrets;
 using Respect.CommandLine;
+using System.Runtime.InteropServices;
 
 // Production composition root. Product state, jobs and credentials are durable platform services;
 // samples remain test fixtures and are deliberately absent from the shipping executable.
 var paths = ProductPaths.FromEnvironment();
 var workspace = new KernelWorkspace(paths.KernelWorkspace);
 var store = new SqliteAppStore(paths.Store);
+var jobs = new LocalJobs();
 var host = new PluginHost(
     store,
     new AppEvents(),
-    new LocalJobs(),
+    jobs,
     new SecretServiceVault(),
     prompt: new TerminalPrompt(Console.In, Console.Error));
 var context = new GameContextResolver(store, paths.Config);
 var accounts = new MinecraftAccountRepository(store);
-var instances = new MinecraftInstanceRegistry(store);
+// The daemon resolves instance names to ids out of band, so it must read them through the host's
+// migration-aware store — the same enveloped rows the Minecraft plugin writes. Built on the raw
+// store the lookup finds nothing, because every component is persisted under a StoredComponent
+// envelope. The registry only reads at submit time, long after BuildAsync has registered the
+// instance component on this store.
+var instances = new MinecraftInstanceRegistry(host.Store);
 using var fetcher = new HttpFetcher();
 var reconciliation = new ReconciliationWorkflow(host, workspace, fetcher);
 var launch = new LaunchWorkflow(host, workspace, reconciliation);
@@ -103,13 +112,22 @@ var skins = machineReadable
 var icons = machineReadable
     ? null
     : new InstanceIconStore(paths.InstanceIconCache);
+// The daemon is the launcher's own helper process, addressed over a Unix domain socket. The
+// gateway is the client side (start/stop/status/attach and the --background submit); the same
+// socket is served by the hidden `daemon run` subcommand below. It is built before the product
+// plugins so the mod and pack surfaces can offer their own --background submit.
+var daemonGateway = new DaemonGateway(
+    paths.DaemonSocket,
+    paths.DaemonPid,
+    new ProcessDaemonLauncher(Environment.ProcessPath ?? "rl"));
 Add(
     ModProductPlugin.Id,
-    new ModProductPlugin(minecraft, reconciliation, operationProgress),
+    new ModProductPlugin(minecraft, reconciliation, operationProgress, daemonGateway, machineReadable),
     TrustLevel.Signed);
 Add(
     PackProductPlugin.Id,
-    new PackProductPlugin(minecraft, reconciliation, workspace, operationProgress, icons),
+    new PackProductPlugin(
+        minecraft, reconciliation, workspace, operationProgress, icons, daemonGateway, machineReadable),
     TrustLevel.Signed);
 Add(
     SnapshotProductPlugin.Id,
@@ -123,10 +141,155 @@ Add(
     AccountProductPlugin.Id,
     new AccountProductPlugin(
         accounts, reconciliation, launch, microsoft, microsoftRefresh, elyBy, elyByRefresh,
-        minecraft.JavaRuntimeFacade, operationProgress, skins, icons),
+        minecraft.JavaRuntimeFacade, operationProgress, skins, icons, daemonGateway, machineReadable),
+    TrustLevel.Signed);
+Add(
+    DaemonProductPlugin.Id,
+    new DaemonProductPlugin(daemonGateway, machineReadable),
     TrustLevel.Signed);
 await host.BuildAsync();
+
+// Hidden subcommand: `rl daemon run` is the daemon itself. It shares this composition root, then
+// serves the socket instead of running a one-shot command, so the daemon is the same rl binary.
+if (args is ["daemon", "run", ..])
+    return await RunDaemonAsync();
 
 var app = ReCliApplication.Create(
     host, new ApplicationOptions { Name = "rl", Help = HelpOptions.Compact });
 return await app.RunAsync(args);
+
+// Serves long operations over the socket until a stop request or a termination signal. Reconciliation
+// is resolved fresh per submit against a session-scoped progress sink, so every attached view sees
+// the same stream the running work reports.
+async Task<int> RunDaemonAsync()
+{
+    Directory.CreateDirectory(paths.RuntimeRoot);
+    if (!OperatingSystem.IsWindows())
+        File.SetUnixFileMode(
+            paths.RuntimeRoot,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    await File.WriteAllTextAsync(paths.DaemonPid, Environment.ProcessId.ToString());
+
+    using var daemonCts = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, eventArgs) =>
+    {
+        eventArgs.Cancel = true;
+        daemonCts.Cancel();
+    };
+    using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+    {
+        context.Cancel = true;
+        daemonCts.Cancel();
+    });
+
+    var sessionHost = new OperationSessionHost();
+    var server = new DaemonServer(sessionHost, ResolveSubmit);
+    try
+    {
+        await server.RunAsync(paths.DaemonSocket, daemonCts.Token);
+    }
+    catch (OperationCanceledException)
+    {
+        // A stop request or signal tore down the accept loop; that is the graceful shutdown.
+    }
+    finally
+    {
+        try
+        {
+            File.Delete(paths.DaemonPid);
+        }
+        catch (IOException)
+        {
+            // The pid file may already be gone; nothing depends on its removal succeeding.
+        }
+    }
+    return 0;
+}
+
+// Turns a neutral submit (kind + target instance) into real reconciliation work, resolving the
+// instance name to an id before the operation is acked. install/repair reconcile the whole instance
+// and carry no post-apply confirm; mod/pack/java reconcile the same target and, on a full success,
+// promote the pending revision the CLI recorded during its local prepare — the same confirm the
+// foreground adapters issue in-process, moved across the socket unchanged.
+async Task<SubmitResolution> ResolveSubmit(DaemonRequest request, CancellationToken token)
+{
+    var repair = request.Kind == "repair";
+    var install = request.Kind == "install";
+    var confirmKind = request.Kind is "mod" or "pack" or "java";
+    if (!repair && !install && !confirmKind)
+        return SubmitResolution.Refuse($"unknown operation kind '{request.Kind}'");
+    if (string.IsNullOrWhiteSpace(request.Target))
+        return SubmitResolution.Refuse("a submit needs a target instance");
+    // A confirm kind cannot promote a generation it was not told, so refuse an ill-formed submit
+    // before it is acked rather than reconciling and then failing to confirm.
+    if (confirmKind && request is not { Revision: not null, Generation: not null })
+        return SubmitResolution.Refuse(
+            $"a {request.Kind} submit needs the pending revision and generation");
+
+    var subject = await instances.GetAsync(request.Target, token);
+    if (subject is null)
+        return SubmitResolution.Refuse($"no instance '{request.Target}'");
+
+    var applyRequest = new ReconciliationApplyRequest(
+        new ReconciliationTarget(subject.Id, MinecraftPlugin.Kind),
+        DaemonSourceConsent(request.AllowSources),
+        []);
+    var (operationId, title) = request.Kind switch
+    {
+        "repair" => ($"instance:repair:{subject.Id}", "Repair " + subject.DisplayName),
+        "install" => ($"instance:install:{subject.Id}", "Install " + subject.DisplayName),
+        "mod" => ($"mod:apply:{subject.Id}", "Update mods on " + subject.DisplayName),
+        "pack" => ($"pack:import:{subject.Id}", "Import pack into " + subject.DisplayName),
+        _ => ($"java:install:{subject.Id}", "Install Java for " + subject.DisplayName),
+    };
+
+    return SubmitResolution.Accept(new SubmitSpec(operationId, title, async (progress, runToken) =>
+    {
+        var orchestrator = new OperationOrchestrator(jobs, progress: progress);
+        var workflow = new ReconciliationOperationWorkflow(orchestrator, reconciliation);
+        var result = repair
+            ? await workflow.RepairAsync(operationId, applyRequest, runToken)
+            : await workflow.InstallAsync(operationId, applyRequest, runToken);
+
+        // Promote the pending revision only on a fully-applied reconcile, exactly as the foreground
+        // adapters do; a refused or partial apply leaves the pending untouched so a launch still
+        // refuses an unmaterialized generation. A throwing confirm surfaces as a failed terminal.
+        if (confirmKind
+            && result.IsSuccess
+            && result.Value is { Succeeded: true }
+            && request is { Revision: { } revision, Generation: { } generation })
+        {
+            switch (request.Kind)
+            {
+                case "mod":
+                    await minecraft.CreateModRegistry(host.Store)
+                        .ConfirmAppliedAsync(subject.Id, revision, generation, runToken);
+                    break;
+                case "pack":
+                    await minecraft.PackRegistry()
+                        .ConfirmAppliedAsync(subject.Id, revision, generation, runToken);
+                    break;
+                default:
+                    await minecraft.JavaRuntimeFacade(host.Store)
+                        .ConfirmManagedAsync(subject.Id, revision, generation, runToken);
+                    break;
+            }
+        }
+
+        var summary = result.Diagnostics.Count == 0
+            ? null
+            : string.Join("; ", result.Diagnostics.Select(d => $"{d.Code}: {d.Message}"));
+        return new OperationTerminal(result.Status, summary);
+    }));
+}
+
+// Mirrors the CLI's --allow-sources parsing: 'all' consents to every declared source, otherwise a
+// comma-separated allowlist of host prefixes; empty consents to nothing.
+static ReconciliationSourceConsent DaemonSourceConsent(string? value)
+{
+    var prefixes = (value ?? string.Empty).Split(
+        ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    return prefixes.Any(prefix => string.Equals(prefix, "all", StringComparison.OrdinalIgnoreCase))
+        ? ReconciliationSourceConsent.All
+        : new ReconciliationSourceConsent(false, prefixes);
+}

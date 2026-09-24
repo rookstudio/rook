@@ -116,7 +116,11 @@ public sealed record InstanceInstallInput(
     [property: Option("--allow-sources", help:
         "Allow network downloads from these comma-separated host prefixes, or 'all'. Downloads are "
         + "refused without consent.")]
-    string? AllowSources = null);
+    string? AllowSources = null,
+    [property: Flag("--background", help:
+        "Run the install in the daemon so it survives this command exiting; requires a running "
+        + "daemon (rl daemon start). Without --json the command attaches a live view.")]
+    bool Background = false);
 
 /// <summary>Launches a named instance through the application launch pipeline.</summary>
 [Command("re.product/instance.launch", Summary = "Launch a Minecraft instance",
@@ -157,7 +161,11 @@ public sealed record InstanceRepairInput(
     [property: Option("--allow-sources", help:
         "Allow network downloads from these comma-separated host prefixes, or 'all'. Downloads are "
         + "refused without consent.")]
-    string? AllowSources = null);
+    string? AllowSources = null,
+    [property: Flag("--background", help:
+        "Run the repair in the daemon so it survives this command exiting; requires a running "
+        + "daemon (rl daemon start). Without --json the command attaches a live view.")]
+    bool Background = false);
 
 /// <summary>Configures an instance's launch settings — memory, window size, fullscreen and the
 /// server to auto-join — without touching its game version, loader or account.</summary>

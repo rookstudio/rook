@@ -1,6 +1,7 @@
 using Re.Abi;
 using Re.Application;
 using Re.Application.Execution;
+using Re.Application.Operations;
 using Re.Application.Reconciliation;
 using Re.Cli.Commands.Product;
 using Re.Eco.Minecraft;
@@ -22,7 +23,9 @@ internal sealed class PackProductPlugin(
     ReconciliationWorkflow? reconciliation = null,
     KernelWorkspace? workspace = null,
     IProgress<OperationProgress>? progress = null,
-    InstanceIconStore? icons = null) : IPlugin
+    InstanceIconStore? icons = null,
+    DaemonGateway? daemon = null,
+    bool machineReadable = false) : IPlugin
 {
     internal static readonly PluginId Id = new("re.product.pack");
     private IStore? _store;
@@ -41,7 +44,9 @@ internal sealed class PackProductPlugin(
                 ? null
                 : new ReconciliationOperationWorkflow(
                     new OperationOrchestrator(_jobs, progress: progress), reconciliation),
-            icons));
+            icons,
+            daemon,
+            machineReadable));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(Store())));
 
@@ -94,7 +99,9 @@ internal sealed class PackOperationsAdapter(
     Re.Eco.Minecraft.Packs.CurseForge.ICurseForgePackResolver? curseForge = null,
     Re.Eco.Minecraft.Mods.MinecraftModRegistry? mods = null,
     ReconciliationOperationWorkflow? operations = null,
-    InstanceIconStore? icons = null) : IPackOperations
+    InstanceIconStore? icons = null,
+    DaemonGateway? daemon = null,
+    bool machineReadable = false) : IPackOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -162,6 +169,13 @@ internal sealed class PackOperationsAdapter(
         if (reconciliation is null)
             return ProductCommandResult.Failure("Pack import is not available in this build.");
 
+        // Refuse a background submit up front, before the import records a pending revision and stages
+        // overrides into the content store that would otherwise linger unapplied without a daemon.
+        if (input.Background
+            && await DaemonBackground.UnavailableAsync(daemon, ct).ConfigureAwait(false)
+                is { } unavailable)
+            return unavailable;
+
         var archivePath = Path.GetFullPath(input.File);
         var pack = await InspectPackAsync(archivePath, input.AllowSources, ct);
         var instance = await ImportTargetAsync(input.Instance, pack, ct);
@@ -205,6 +219,23 @@ internal sealed class PackOperationsAdapter(
             new ReconciliationTarget(instance, MinecraftPlugin.Kind),
             ReconciliationSourceConsent.All,
             []);
+        // The overrides now live in the content store and the pending revision is durable, so a
+        // background submit hands the download-heavy reconcile and the confirm to the daemon: it
+        // re-materializes those overrides from the store and promotes this exact revision on success.
+        if (input.Background)
+        {
+            var submit = new DaemonRequest(
+                DaemonProtocol.Submit,
+                Kind: "pack",
+                Target: instance,
+                // The inline path reconciles an import with full source consent; carry the same across
+                // the socket so the daemon's declared-download fetches are not refused.
+                AllowSources: "all",
+                Revision: pending.State.Revision,
+                Generation: pending.Recipe.Generation);
+            return await DaemonBackground.SubmitAsync(daemon!, machineReadable, submit, ct)
+                .ConfigureAwait(false);
+        }
         // An import materializes the pack's declared downloads — a full game plus every mod. Route it
         // through the operation workflow so its speed and ETA draw live on stderr, exactly as instance
         // install does; fall back to the plain workflow only in a build that wired no jobs service.

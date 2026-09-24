@@ -5,8 +5,12 @@ public sealed record ProductPaths
 {
     private const string ProductDirectory = "relauncher";
 
-    /// <summary>Creates product paths from explicit XDG roots.</summary>
-    public ProductPaths(string dataHome, string configHome, string cacheHome)
+    private readonly string? _runtimeHome;
+
+    /// <summary>Creates product paths from explicit XDG roots. The runtime home holds the ephemeral
+    /// daemon socket and pid; when omitted it falls back under <see cref="Data"/>.</summary>
+    public ProductPaths(
+        string dataHome, string configHome, string cacheHome, string? runtimeHome = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataHome);
         ArgumentException.ThrowIfNullOrWhiteSpace(configHome);
@@ -15,6 +19,7 @@ public sealed record ProductPaths
         Data = ProductPath(dataHome);
         Config = ProductPath(configHome);
         Cache = ProductPath(cacheHome);
+        _runtimeHome = string.IsNullOrWhiteSpace(runtimeHome) ? null : runtimeHome;
     }
 
     /// <summary>Durable product data root.</summary>
@@ -43,6 +48,19 @@ public sealed record ProductPaths
     /// synthesized on first read.</summary>
     public string InstanceIconCache => Path.Combine(Cache, "instances", "icons");
 
+    /// <summary>Ephemeral per-user runtime root holding the daemon socket and pid. Lives under
+    /// <c>XDG_RUNTIME_DIR</c> when one exists (tmpfs, cleared on logout); otherwise falls back under
+    /// durable data so a headless box without a runtime dir still has a stable location.</summary>
+    public string RuntimeRoot => _runtimeHome is null
+        ? Path.Combine(Data, "run")
+        : Path.GetFullPath(Path.Combine(_runtimeHome, ProductDirectory));
+
+    /// <summary>Unix domain socket the daemon listens on and clients connect to.</summary>
+    public string DaemonSocket => Path.Combine(RuntimeRoot, "daemon.sock");
+
+    /// <summary>File recording the running daemon's process id, for status and graceful stop.</summary>
+    public string DaemonPid => Path.Combine(RuntimeRoot, "daemon.pid");
+
     /// <summary>Creates paths from XDG environment variables and the current user's home.</summary>
     public static ProductPaths FromEnvironment()
     {
@@ -58,7 +76,8 @@ public sealed record ProductPaths
             Environment.GetEnvironmentVariable("XDG_CONFIG_HOME")
                 ?? Path.Combine(home, ".config"),
             Environment.GetEnvironmentVariable("XDG_CACHE_HOME")
-                ?? Path.Combine(home, ".cache"));
+                ?? Path.Combine(home, ".cache"),
+            Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"));
     }
 
     private static string ProductPath(string root) =>

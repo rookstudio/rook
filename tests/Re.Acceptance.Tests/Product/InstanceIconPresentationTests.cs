@@ -13,21 +13,23 @@ using CliApp = cliapp::Re.Cli.App;
 
 namespace Re.Acceptance.Tests.Product;
 
-/// <summary>An icon-capable surface draws instances as a card gallery with a block-icon preview,
-/// while the flat fields stay the machine-readable and plain truth. These lock that an offline
-/// listing builds the rich view with a real icon synthesized on disk, colours the selected instance,
-/// keeps flat-field parity with a machine-readable build, and that a pack import adopts the
-/// modpack's own bundled icon from a hand-built archive without a byte of network.</summary>
+/// <summary>An icon-capable surface draws the instance list as a compact, scannable table — a lit
+/// dot marks the selected instance and the icon is kept for the show, which renders the one instance
+/// as an icon-beside-detail card — while the flat fields stay the machine-readable and plain truth.
+/// These lock that an offline listing builds the rich table, colours the selected instance, keeps
+/// flat-field parity with a machine-readable build, that show synthesizes a real icon on disk, and
+/// that a pack import adopts the modpack's own bundled icon from a hand-built archive without a byte
+/// of network.</summary>
 public sealed class InstanceIconPresentationTests
 {
     [Fact]
-    public async Task ListBuildsACardGalleryOfInstancesWithOnDiskIcons()
+    public async Task ListBuildsAScannableTableOfInstances()
     {
         var store = new InMemoryStore();
         var iconDir = TempDir();
         var operations = await InstanceOperationsAsync(store, new CliApp.InstanceIconStore(iconDir));
 
-        // Two names out of alphabetical order, so the gallery's own ordering is under test.
+        // Two names out of alphabetical order, so the table's own ordering is under test.
         var bravo = Id(await Create(operations, "Bravo", "1.20.1"));
         var alpha = Id(await Create(
             operations, "Alpha", "1.21.1", loader: "fabric", loaderVersion: "0.15.11"));
@@ -37,21 +39,24 @@ public sealed class InstanceIconPresentationTests
         var result = await operations.ExecuteAsync(
             "instance.list", new InstanceListInput(), Context, default);
 
-        var cards = SingleCardsSection(result, expectedTitle: "Instances");
-        cards.Select(card => card.Title).Should().ContainInOrder("Alpha", "Bravo");
-        // Every card previews an icon role, carries a fallback seed, and its source is a real file
-        // an icon store synthesized on first read, so a gallery is always illustrated offline.
-        cards.Should().OnlyContain(card =>
-            card.Image!.Role == ImageRole.Icon
-            && card.Image.FallbackSeed!.Length > 0
-            && File.Exists(card.Image.Source));
+        var table = SingleTableSection(result, expectedTitle: "Instances");
+        table.Columns.Should().Equal(" ", "Name", "Minecraft", "Loader", "Id");
+        table.Rows.Should().HaveCount(2);
+        // The selected instance leads, the rest follow by name; the icon lives in the show, so the
+        // list carries no icon column.
+        table.Rows.Select(row => row[1].Text).Should().ContainInOrder("Alpha", "Bravo");
 
-        var picked = cards.Single(card => card.Title == "Alpha");
-        picked.TitleEmphasis.Should().Be(Emphasis.Positive);
-        Value(picked, "Selected").Should().Be("yes");
-        var other = cards.Single(card => card.Title == "Bravo");
-        other.TitleEmphasis.Should().Be(Emphasis.Neutral);
-        other.Fields.Should().NotContain(field => field.Label == "Selected");
+        // A lit dot marks the selected instance and lights its name to match; the rest carry a blank
+        // marker and a neutral name. The loader cell reads the pinned family, vanilla stays muted.
+        var picked = table.Rows.Single(row => row[1].Text == "Alpha");
+        picked[0].Text.Should().Be("●");
+        picked[0].Emphasis.Should().Be(Emphasis.Positive);
+        picked[1].Emphasis.Should().Be(Emphasis.Positive);
+        picked[3].Text.Should().Be("Fabric 0.15.11");
+        var other = table.Rows.Single(row => row[1].Text == "Bravo");
+        other[0].Text.Should().Be(" ");
+        other[1].Emphasis.Should().Be(Emphasis.Neutral);
+        other[3].Text.Should().Be("vanilla");
 
         // A machine-readable build wires no icons: the result stays a plain one and its flat fields
         // are exactly the rich result's fields.
@@ -61,7 +66,9 @@ public sealed class InstanceIconPresentationTests
         plainResult.Should().NotBeAssignableTo<IRichlyPresentable>();
         result.Fields.Should().Equal(plainResult.Fields);
 
-        Directory.Delete(iconDir, recursive: true);
+        // The list draws no icons, so the store may never have touched its directory offline.
+        if (Directory.Exists(iconDir))
+            Directory.Delete(iconDir, recursive: true);
     }
 
     [Fact]
@@ -187,6 +194,16 @@ public sealed class InstanceIconPresentationTests
             .Should().BeOfType<CardsSection>().Subject;
         section.Title.Should().Be(expectedTitle);
         return section.Cards;
+    }
+
+    private static TableSection SingleTableSection(
+        ProductCommandResult result, string? expectedTitle)
+    {
+        var view = result.Should().BeAssignableTo<IRichlyPresentable>().Subject.Present();
+        var section = view.Sections.Should().ContainSingle().Subject
+            .Should().BeOfType<TableSection>().Subject;
+        section.Title.Should().Be(expectedTitle);
+        return section;
     }
 
     private static string Id(ProductCommandResult result) =>

@@ -1,0 +1,97 @@
+using System.Threading.Channels;
+
+namespace Re.Application.Operations;
+
+/// <summary>The terminal a submitted operation reaches, carried back to whoever awaits it and, when
+/// the operation never published a terminal progress snapshot of its own, used to synthesize one so
+/// every attached view still ends.</summary>
+public sealed record OperationTerminal(OperationStatus Status, string? Summary = null);
+
+/// <summary>A durable, surface-neutral view of one operation the daemon is hosting.</summary>
+public sealed record OperationSessionSnapshot(
+    string OperationId,
+    string Title,
+    OperationStatus Status,
+    double Fraction,
+    string? Stage,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? CompletedAt);
+
+/// <summary>The handle returned by a submit: the operation id, whether the submit found work already
+/// in flight rather than starting it, and a task that completes when the operation reaches its
+/// terminal.</summary>
+public sealed record OperationTicket(
+    string OperationId, bool AlreadyRunning, Task<OperationTerminal> Completion);
+
+/// <summary>Hosts long operations so their progress outlives any one attached client. Work runs once
+/// per operation id; every snapshot it reports is retained in a bounded history and fanned out to
+/// live subscribers, so a late attacher replays the history and then tails the live remainder until
+/// the operation ends. This is the surface-neutral core behind "re-attach a live view".</summary>
+public sealed class OperationSessionHost
+{
+    private readonly int _historyLimit;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, OperationSession> _sessions = new(StringComparer.Ordinal);
+
+    /// <summary>Creates a host retaining at most <paramref name="historyLimit"/> snapshots per
+    /// operation, so an operation that reports for hours cannot grow without bound.</summary>
+    public OperationSessionHost(int historyLimit = 512)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(historyLimit, 1);
+        _historyLimit = historyLimit;
+    }
+
+    /// <summary>Starts one operation under a stable id, or returns the running one unchanged. The
+    /// delegate receives the progress sink every attached view observes; its returned terminal is
+    /// authoritative when the work published no terminal snapshot itself.</summary>
+    public OperationTicket Submit(
+        string operationId,
+        string title,
+        Func<IProgress<OperationProgress>, CancellationToken, Task<OperationTerminal>> run)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        ArgumentNullException.ThrowIfNull(run);
+        lock (_gate)
+        {
+            if (_sessions.TryGetValue(operationId, out var existing))
+                return existing.Ticket(alreadyRunning: true);
+            var session = new OperationSession(operationId, title, _historyLimit);
+            _sessions[operationId] = session;
+            session.Start(run);
+            return session.Ticket(alreadyRunning: false);
+        }
+    }
+
+    /// <summary>Snapshots every operation the host has hosted since it started, running or ended.</summary>
+    public IReadOnlyList<OperationSessionSnapshot> List()
+    {
+        lock (_gate)
+            return _sessions.Values.Select(session => session.Snapshot()).ToArray();
+    }
+
+    /// <summary>Requests cancellation of one operation; false when no such operation is known.</summary>
+    public bool Cancel(string operationId)
+    {
+        OperationSession? session;
+        lock (_gate)
+            _sessions.TryGetValue(operationId, out session);
+        return session?.Cancel() ?? false;
+    }
+
+    /// <summary>Replays one operation's retained history and then tails its live snapshots until it
+    /// ends. An unknown id yields nothing; an already-ended operation yields its full history.</summary>
+    public IAsyncEnumerable<OperationProgress> Attach(string operationId, CancellationToken ct)
+    {
+        OperationSession? session;
+        lock (_gate)
+            _sessions.TryGetValue(operationId, out session);
+        return session is null ? EmptyAsync() : session.Attach(ct);
+    }
+
+    private static async IAsyncEnumerable<OperationProgress> EmptyAsync()
+    {
+        await Task.CompletedTask.ConfigureAwait(false);
+        yield break;
+    }
+}

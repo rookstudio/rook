@@ -3,7 +3,9 @@ using Re.Accounts.Minecraft;
 using Re.Application;
 using Re.Application.Execution;
 using Re.Application.Launching;
+using Re.Application.Operations;
 using Re.Application.Reconciliation;
+using Re.Cli;
 using Re.Cli.Commands.Product;
 using Re.Eco.Minecraft;
 using Re.Eco.Minecraft.Instances;
@@ -25,7 +27,9 @@ internal sealed class AccountProductPlugin(
     Func<IStore, MinecraftJavaRuntimeFacade>? java = null,
     IProgress<OperationProgress>? progress = null,
     MinecraftSkinCache? skins = null,
-    InstanceIconStore? icons = null) : IPlugin
+    InstanceIconStore? icons = null,
+    DaemonGateway? daemon = null,
+    bool machineReadable = false) : IPlugin
 {
     private IStore? _store;
     private ISecretVault? _secrets;
@@ -60,7 +64,9 @@ internal sealed class AccountProductPlugin(
                     ? null
                     : new LaunchOperationWorkflow(
                         new OperationOrchestrator(_jobs, progress: progress), launch),
-                icons));
+                icons,
+                daemon,
+                machineReadable));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(
                 _store ?? throw new InvalidOperationException(
@@ -78,7 +84,9 @@ internal sealed class AccountProductPlugin(
             reconciliation is null || _jobs is null
                 ? null
                 : new ReconciliationOperationWorkflow(
-                    new OperationOrchestrator(_jobs, progress: progress), reconciliation)));
+                    new OperationOrchestrator(_jobs, progress: progress), reconciliation),
+            daemon,
+            machineReadable));
         // Managed Java installation needs a reconciliation workflow to materialize the runtime tree;
         // list and install join select and doctor only when this build wired one.
         if (reconciliation is null)
@@ -104,7 +112,9 @@ internal sealed class JavaOperationsAdapter(
     MinecraftJavaRuntimeFacade java,
     MinecraftInstanceRegistry instances,
     ReconciliationWorkflow? reconciliation = null,
-    ReconciliationOperationWorkflow? operations = null) : IJavaOperations
+    ReconciliationOperationWorkflow? operations = null,
+    DaemonGateway? daemon = null,
+    bool machineReadable = false) : IJavaOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -162,6 +172,12 @@ internal sealed class JavaOperationsAdapter(
                 "Managed Java installation is not available in this build.");
         if (input.Major <= 0)
             return ProductCommandResult.Failure("A Java major version must be positive.");
+        // Refuse a background submit before SetManagedAsync resolves and records a pending generation
+        // that would otherwise linger unapplied when no daemon is running to materialize it.
+        if (input.Background
+            && await DaemonBackground.UnavailableAsync(daemon, ct).ConfigureAwait(false)
+                is { } unavailable)
+            return unavailable;
 
         var instanceId = await InstanceIdAsync(requested: null, ct);
         var selected = await java.SetManagedAsync(instanceId, ct);
@@ -174,6 +190,25 @@ internal sealed class JavaOperationsAdapter(
         var pending = await java.PendingManagedAsync(instanceId, ct)
             ?? throw new InvalidOperationException(
                 "No pending managed Java generation was prepared.");
+
+        // The pending generation is durable, so a background submit hands the multi-minute JRE fetch
+        // and the confirm to the daemon: it reconciles the runtime tree and promotes this exact
+        // revision on success, exactly as the inline path below does in-process.
+        if (input.Background)
+        {
+            var submit = new DaemonRequest(
+                DaemonProtocol.Submit,
+                Kind: "java",
+                Target: instanceId,
+                // The inline path reconciles with the caller's --allow-sources; carry the same across
+                // the socket so the daemon's runtime fetch honours the same consent.
+                AllowSources: input.AllowSources,
+                Revision: pending.State.Revision,
+                Generation: pending.Generation.Generation);
+            return await DaemonBackground.SubmitAsync(daemon!, machineReadable, submit, ct)
+                .ConfigureAwait(false);
+        }
+
         var request = new ReconciliationApplyRequest(
             new ReconciliationTarget(instanceId, MinecraftPlugin.Kind),
             SourceConsent(input.AllowSources),
@@ -314,7 +349,9 @@ internal sealed class InstanceOperationsAdapter(
     ReconciliationWorkflow? reconciliation = null,
     ReconciliationOperationWorkflow? reconciliationOperations = null,
     LaunchOperationWorkflow? launchOperations = null,
-    InstanceIconStore? icons = null)
+    InstanceIconStore? icons = null,
+    DaemonGateway? daemon = null,
+    bool machineReadable = false)
     : IInstanceOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
@@ -343,6 +380,10 @@ internal sealed class InstanceOperationsAdapter(
                     await DeleteAsync(value, ct),
                 ("instance.plan", InstancePlanInput value) when reconciliation is not null =>
                     await PlanAsync(value, ct),
+                ("instance.install", InstanceInstallInput { Background: true } value) =>
+                    await BackgroundAsync(value.Instance, value.AllowSources, repair: false, ct),
+                ("instance.repair", InstanceRepairInput { Background: true } value) =>
+                    await BackgroundAsync(value.Instance, value.AllowSources, repair: true, ct),
                 ("instance.install", InstanceInstallInput value)
                     when reconciliationOperations is not null =>
                     await ApplyAsync(value.Instance, value.AllowSources, repair: false, ct),
@@ -524,14 +565,20 @@ internal sealed class InstanceOperationsAdapter(
                 : $" + {LoaderName(instance.Loader.Uid)} {instance.Loader.Version}")
             + (instance.Id == selected?.Id ? " (selected)" : string.Empty)))
             .ToArray();
-        // An icon-capable surface draws instances as a card gallery with a block-icon preview; the
-        // flat fields stay the machine-readable and plain truth. Nothing is drawn under --json,
-        // where the store is not wired.
+        // A drawing surface scans instances as one compact table: a lit dot marks the selected
+        // instance and lights its name to match, the loader cell is coloured by family, and the
+        // canonical id trails muted -- the at-a-glance shape an instance list wants. The flat fields
+        // stay the machine and plain truth; nothing is drawn under --json, where icons are unwired.
         if (icons is null)
             return new ProductCommandResult(true, fields);
 
-        var cards = all.Select(instance => CardOf(instance, instance.Id == selected?.Id)).ToList();
-        var view = new PresentationView([new CardsSection(cards) { Title = "Instances" }]);
+        var rows = all
+            .OrderByDescending(instance => instance.Id == selected?.Id)
+            .ThenBy(instance => instance.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Select(instance => InstanceRow(instance, instance.Id == selected?.Id))
+            .ToList();
+        var view = ProductPresentation.Table(
+            "Instances", [" ", "Name", "Minecraft", "Loader", "Id"], rows);
         return new RichProductResult(true, fields, view);
     }
 
@@ -548,30 +595,82 @@ internal sealed class InstanceOperationsAdapter(
         return new RichProductResult(true, flat.Fields, view);
     }
 
-    // A card frames the instance's icon beside its detail. The icon is the modpack's own when a pack
-    // was imported, else a brand-tinted procedural block; the fallback seed keeps a card illustrated
-    // even if the file is later removed under the surface.
+    // A card frames the instance's icon beside its full detail -- the same field set the flat show
+    // result carries, so a framed show reads as richly as the plain one rather than as a four-field
+    // stub. The icon is the modpack's own when a pack was imported, else a brand-tinted procedural
+    // block; a caption gives the icon its own sub-panel beside the detail, and the fallback seed
+    // keeps a card illustrated even if the file is later removed under the surface.
     private PresentedCard CardOf(MinecraftInstance instance, bool selected)
     {
         var image = new ImageRef(ImageRole.Icon, icons!.Ensure(instance))
         {
             FallbackSeed = instance.Id,
+            Caption = "Icon",
         };
-        var fields = new List<PresentedField>
-        {
-            PresentedField.Of("Minecraft", instance.GameVersion),
-            PresentedField.Of("Loader", instance.Loader is null
-                ? "vanilla"
-                : $"{LoaderName(instance.Loader.Uid)} {instance.Loader.Version}"),
-            PresentedField.Of("Id", instance.Id, Emphasis.Muted),
-        };
-        if (selected)
-            fields.Add(PresentedField.Of("Selected", "yes", Emphasis.Positive));
-        return new PresentedCard(instance.DisplayName, image, fields)
+        return new PresentedCard(
+            instance.DisplayName, image, InstanceDetailFields(instance, selected))
         {
             TitleEmphasis = selected ? Emphasis.Positive : Emphasis.Neutral,
         };
     }
+
+    // The instance's full detail as coloured fields, mirroring the flat show result: the loader by
+    // family, the selected flag lit when set. The name lives in the card title, so it is not
+    // repeated as a field.
+    private static IReadOnlyList<PresentedField> InstanceDetailFields(
+        MinecraftInstance instance, bool selected) =>
+    [
+        PresentedField.Of("Id", instance.Id, Emphasis.Muted),
+        PresentedField.Of("Minecraft", instance.GameVersion),
+        instance.Loader is null
+            ? PresentedField.Of("Loader", "vanilla", Emphasis.Muted)
+            : PresentedField.Of(
+                "Loader",
+                $"{LoaderName(instance.Loader.Uid)} {instance.Loader.Version}",
+                LoaderEmphasis(instance.Loader.Uid)),
+        PresentedField.Of("Java", JavaSummary(instance.Java)),
+        PresentedField.Of("Memory",
+            $"{instance.Launch.MinimumMemoryMiB}-{instance.Launch.MaximumMemoryMiB} MiB"),
+        PresentedField.Of("Window", WindowSummary(instance.Launch)),
+        PresentedField.Of("Server", ServerSummary(instance.Launch)),
+        PresentedField.Of("JVM args", JvmArgsSummary(instance.Launch)),
+        PresentedField.Of("Environment", EnvironmentSummary(instance.Launch)),
+        PresentedField.Of("Pre-launch", instance.Launch.PreLaunchCommand ?? "none"),
+        PresentedField.Of("Post-exit", instance.Launch.PostExitCommand ?? "none"),
+        PresentedField.Of(
+            "Selected", selected ? "yes" : "no", selected ? Emphasis.Positive : Emphasis.Muted),
+    ];
+
+    // One instance as a table row: a lit dot for the selected instance, its name lit to match, the
+    // Minecraft version, a loader cell coloured by family, and the canonical id trailing muted. The
+    // unselected marker is a blank cell, so only the current instance carries the dot.
+    private static IReadOnlyList<PresentedValue> InstanceRow(
+        MinecraftInstance instance, bool selected) =>
+    [
+        ProductPresentation.Cell(selected ? "\u25cf" : " ", Emphasis.Positive),
+        ProductPresentation.Cell(
+            instance.DisplayName, selected ? Emphasis.Positive : Emphasis.Neutral),
+        ProductPresentation.Cell(instance.GameVersion),
+        instance.Loader is null
+            ? ProductPresentation.Cell("vanilla", Emphasis.Muted)
+            : ProductPresentation.Cell(
+                $"{LoaderName(instance.Loader.Uid)} {instance.Loader.Version}",
+                LoaderEmphasis(instance.Loader.Uid)),
+        ProductPresentation.Cell(instance.Id, Emphasis.Muted),
+    ];
+
+    // Colour a loader by family so a list of mixed instances tells them apart at a glance: Fabric
+    // reads informational aqua, Quilt positive green, Forge accented gold, NeoForge a warning amber,
+    // LiteLoader aqua; any other pinned loader stays accented rather than mislabelled.
+    private static Emphasis LoaderEmphasis(string uid) => uid switch
+    {
+        WellKnownUids.Fabric => Emphasis.Info,
+        WellKnownUids.Quilt => Emphasis.Positive,
+        WellKnownUids.Forge => Emphasis.Accent,
+        WellKnownUids.NeoForge => Emphasis.Warning,
+        WellKnownUids.LiteLoader => Emphasis.Info,
+        _ => Emphasis.Accent,
+    };
 
     private async Task<ProductCommandResult> DeleteAsync(
         InstanceDeleteInput input,
@@ -756,6 +855,28 @@ internal sealed class InstanceOperationsAdapter(
         return new ProductCommandResult(result.Succeeded && operationResult.IsSuccess, fields);
     }
 
+    private async Task<ProductCommandResult> BackgroundAsync(
+        string instance,
+        string? allowedSources,
+        bool repair,
+        CancellationToken ct)
+    {
+        if (await DaemonBackground.UnavailableAsync(daemon, ct).ConfigureAwait(false) is { } unavailable)
+            return unavailable;
+
+        // Resolve first so a mistyped name fails here rather than in the daemon, and so the printed
+        // operation id names the resolved instance id.
+        var subject = await instances.GetAsync(instance, ct).ConfigureAwait(false)
+            ?? throw new MinecraftInstanceNotFoundException(instance);
+        var request = new DaemonRequest(
+            DaemonProtocol.Submit,
+            Kind: repair ? "repair" : "install",
+            Target: subject.Id,
+            AllowSources: allowedSources);
+        return await DaemonBackground.SubmitAsync(daemon!, machineReadable, request, ct)
+            .ConfigureAwait(false);
+    }
+
     private static string StableOperationId(string operation, string instance) =>
         $"instance:{operation}:{instance}";
 
@@ -787,26 +908,35 @@ internal sealed class InstanceOperationsAdapter(
 
     private static ProductCommandResult Result(
         MinecraftInstance instance,
-        bool selected = false) =>
-        new(true,
-        [
-            new ResultField("Instance", instance.Id),
-            new ResultField("Name", instance.DisplayName),
-            new ResultField("Minecraft", instance.GameVersion),
-            new ResultField("Loader", instance.Loader is null
+        bool selected = false)
+    {
+        // The flat fields stay the machine-readable and plain truth (--json sees only them); a
+        // drawing surface frames the same instance as a titled, colour-coded detail panel, so a
+        // create, select, rename or configure confirmation reads as richly as instance show rather
+        // than a bare key/value dump.
+        var fields = new ResultField[]
+        {
+            new("Instance", instance.Id),
+            new("Name", instance.DisplayName),
+            new("Minecraft", instance.GameVersion),
+            new("Loader", instance.Loader is null
                 ? "vanilla"
                 : $"{LoaderName(instance.Loader.Uid)} {instance.Loader.Version}"),
-            new ResultField("Java", JavaSummary(instance.Java)),
-            new ResultField("Memory",
+            new("Java", JavaSummary(instance.Java)),
+            new("Memory",
                 $"{instance.Launch.MinimumMemoryMiB}-{instance.Launch.MaximumMemoryMiB} MiB"),
-            new ResultField("Window", WindowSummary(instance.Launch)),
-            new ResultField("Server", ServerSummary(instance.Launch)),
-            new ResultField("JVM args", JvmArgsSummary(instance.Launch)),
-            new ResultField("Environment", EnvironmentSummary(instance.Launch)),
-            new ResultField("Pre-launch", instance.Launch.PreLaunchCommand ?? "none"),
-            new ResultField("Post-exit", instance.Launch.PostExitCommand ?? "none"),
-            new ResultField("Selected", selected ? "yes" : "no"),
-        ]);
+            new("Window", WindowSummary(instance.Launch)),
+            new("Server", ServerSummary(instance.Launch)),
+            new("JVM args", JvmArgsSummary(instance.Launch)),
+            new("Environment", EnvironmentSummary(instance.Launch)),
+            new("Pre-launch", instance.Launch.PreLaunchCommand ?? "none"),
+            new("Post-exit", instance.Launch.PostExitCommand ?? "none"),
+            new("Selected", selected ? "yes" : "no"),
+        };
+        var view = PresentationView.Detail(
+            instance.DisplayName, InstanceDetailFields(instance, selected));
+        return new RichProductResult(true, fields, view);
+    }
 
     private static string JavaSummary(MinecraftJavaPolicy java) => java.Mode switch
     {
@@ -947,35 +1077,28 @@ internal sealed class AccountOperationsAdapter(
             return new ProductCommandResult(flat.Succeeded, flat.Fields);
 
         var selectedId = (await accounts.GetSelectedAsync(ct))?.Id;
-        var ordered = all
-            .OrderBy(account => account.Username, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        var rows = new List<IReadOnlyList<PresentedValue>>(ordered.Length);
-        foreach (var account in ordered)
-            rows.Add(await RowAsync(account, account.Id == selectedId, ct));
-
-        // A picture column, then who and what they are: the same three facts a person scans a client
-        // for, with the active account's name lit. The UUID trails as the exact handle; the full id
-        // and every other field stay in --json and in account show.
+        // Who and what, one compact row each: a lit dot marks the active account, the provider cell
+        // is coloured by provider, and the UUID trails muted as the exact handle. The face lives in
+        // account show, so a long list stays scannable rather than a column of tall heads. The flat
+        // fields stay the machine and plain truth.
+        var rows = all
+            .OrderByDescending(account => account.Id == selectedId)
+            .ThenBy(account => account.Username, StringComparer.OrdinalIgnoreCase)
+            .Select(account => Row(account, account.Id == selectedId))
+            .ToList();
         var view = ProductPresentation.Table(
-            "Accounts", ["Skin", "Username", "Provider", "UUID"], rows);
+            "Accounts", [" ", "Username", "Provider", "UUID"], rows);
         return new RichProductResult(true, flat.Fields, view);
     }
 
-    private async Task<IReadOnlyList<PresentedValue>> RowAsync(
-        MinecraftAccount account, bool selected, CancellationToken ct)
-    {
-        var texture = await skins!.HeadTextureAsync(account, ct) ?? string.Empty;
-        var skin = new ImageRef(ImageRole.Avatar, texture) { FallbackSeed = account.Id };
-        return
-        [
-            ProductPresentation.ImageCell(skin),
-            ProductPresentation.Cell(
-                account.Username, selected ? Emphasis.Positive : Emphasis.Accent),
-            ProductPresentation.Cell(account.Provider, ProviderEmphasis(account.Provider)),
-            ProductPresentation.Cell(account.ProfileId, Emphasis.Muted),
-        ];
-    }
+    private static IReadOnlyList<PresentedValue> Row(MinecraftAccount account, bool selected) =>
+    [
+        ProductPresentation.Cell(selected ? "\u25cf" : " ", Emphasis.Positive),
+        ProductPresentation.Cell(
+            account.Username, selected ? Emphasis.Positive : Emphasis.Neutral),
+        ProductPresentation.Cell(account.Provider, ProviderEmphasis(account.Provider)),
+        ProductPresentation.Cell(account.ProfileId, Emphasis.Muted),
+    ];
 
     // Colour by provider so a table of mixed accounts reads at a glance: an offline identity is
     // muted, a Microsoft account reads as an informational online one, an Ely.by account is

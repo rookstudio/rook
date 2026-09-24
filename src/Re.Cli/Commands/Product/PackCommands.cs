@@ -44,7 +44,12 @@ public sealed record PackImportInput(
     bool Replace = false,
     [property: Flag("--allow-user-data", help:
         "Allow the pack to place files under user-owned data paths (e.g. saves, options).")]
-    bool AllowUserData = false);
+    bool AllowUserData = false,
+    [property: Flag("--background", help:
+        "Run the download-heavy apply in the daemon so it survives this command exiting; requires a "
+        + "running daemon (rl daemon start). Overrides are staged locally first. Without --json the "
+        + "command attaches a live view.")]
+    bool Background = false);
 
 /// <summary>Exports an instance as a deterministic modpack.</summary>
 [Command("re.product/pack.export", Summary = "Export an instance as a modpack",

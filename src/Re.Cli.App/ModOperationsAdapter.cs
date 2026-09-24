@@ -1,6 +1,7 @@
 using Re.Abi;
 using Re.Application;
 using Re.Application.Execution;
+using Re.Application.Operations;
 using Re.Application.Reconciliation;
 using Re.Cli.Commands.Product;
 using Re.Eco.Minecraft;
@@ -17,7 +18,9 @@ namespace Re.Cli.App;
 internal sealed class ModProductPlugin(
     MinecraftPlugin minecraft,
     ReconciliationWorkflow? reconciliation = null,
-    IProgress<OperationProgress>? progress = null) : IPlugin
+    IProgress<OperationProgress>? progress = null,
+    DaemonGateway? daemon = null,
+    bool machineReadable = false) : IPlugin
 {
     internal static readonly PluginId Id = new("re.product.mod");
     private IStore? _store;
@@ -33,7 +36,9 @@ internal sealed class ModProductPlugin(
             reconciliation is null || _jobs is null
                 ? null
                 : new ReconciliationOperationWorkflow(
-                    new OperationOrchestrator(_jobs, progress: progress), reconciliation)));
+                    new OperationOrchestrator(_jobs, progress: progress), reconciliation),
+            daemon,
+            machineReadable));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(Store())));
         builder.Export<Re.Cli.Commands.Product.IInstalledModListing>(_ =>
@@ -70,7 +75,9 @@ internal sealed class ModOperationsAdapter(
     MinecraftInstanceRegistry instances,
     MinecraftModRegistry? mods = null,
     ReconciliationWorkflow? reconciliation = null,
-    ReconciliationOperationWorkflow? operations = null) : IModOperations
+    ReconciliationOperationWorkflow? operations = null,
+    DaemonGateway? daemon = null,
+    bool machineReadable = false) : IModOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -156,9 +163,12 @@ internal sealed class ModOperationsAdapter(
         // pastes back into mod add/remove/enable — rather than splitting it across two columns.
         var view = ProductPresentation.Table(
             "Installed mods",
-            ["Mod", "State"],
+            [" ", "Mod", "State"],
             roots.Select(root => new[]
             {
+                root.Enabled
+                    ? ProductPresentation.Cell("\u25cf", Emphasis.Positive)
+                    : ProductPresentation.Cell("\u00b7", Emphasis.Muted),
                 ProductPresentation.Cell($"{root.Provider}:{root.ProjectId}", Emphasis.Accent),
                 root.Enabled
                     ? ProductPresentation.Cell("enabled", Emphasis.Positive)
@@ -173,6 +183,7 @@ internal sealed class ModOperationsAdapter(
         return ApplyAsync(
             "add", input.Instance,
             (registry, token) => registry.AddAsync(input.Instance, provider, projectId, token),
+            input.Background,
             ct);
     }
 
@@ -182,6 +193,7 @@ internal sealed class ModOperationsAdapter(
         return ApplyAsync(
             "remove", input.Instance,
             (registry, token) => registry.RemoveAsync(input.Instance, provider, projectId, token),
+            background: false,
             ct);
     }
 
@@ -192,6 +204,7 @@ internal sealed class ModOperationsAdapter(
         return ApplyAsync(
             "enable", input.Instance,
             (registry, token) => registry.EnableAsync(input.Instance, provider, projectId, token),
+            background: false,
             ct);
     }
 
@@ -201,6 +214,7 @@ internal sealed class ModOperationsAdapter(
         return ApplyAsync(
             "disable", input.Instance,
             (registry, token) => registry.DisableAsync(input.Instance, provider, projectId, token),
+            background: false,
             ct);
     }
 
@@ -210,11 +224,13 @@ internal sealed class ModOperationsAdapter(
             return ApplyAsync(
                 "update", input.Instance,
                 (registry, token) => registry.UpdateAllAsync(input.Instance, token),
+                input.Background,
                 ct);
         var (provider, projectId) = Selector(input.Mod);
         return ApplyAsync(
             "update", input.Instance,
             (registry, token) => registry.UpdateAsync(input.Instance, provider, projectId, token),
+            input.Background,
             ct);
     }
 
@@ -225,6 +241,7 @@ internal sealed class ModOperationsAdapter(
         string operation,
         string instance,
         Func<MinecraftModRegistry, CancellationToken, Task<PendingModRevision>> change,
+        bool background,
         CancellationToken ct)
     {
         var registry = Registry();
@@ -232,7 +249,34 @@ internal sealed class ModOperationsAdapter(
             return ProductCommandResult.Failure(
                 $"Mod {operation} is not available in this build.");
 
+        // For a background submit, refuse before recording anything if no daemon can serve it, so a
+        // missing daemon never leaves a pending revision lingering unapplied on the instance.
+        if (background
+            && await DaemonBackground.UnavailableAsync(daemon, ct).ConfigureAwait(false)
+                is { } unavailable)
+            return unavailable;
+
         var pending = await change(registry, ct).ConfigureAwait(false);
+
+        // A background submit hands the long apply to the daemon: the pending revision is durable in
+        // the store, so the daemon reconciles the instance and confirms this exact revision itself.
+        if (background)
+        {
+            var subject = await instances.GetAsync(instance, ct).ConfigureAwait(false)
+                ?? throw new MinecraftInstanceNotFoundException(instance);
+            var submit = new DaemonRequest(
+                DaemonProtocol.Submit,
+                Kind: "mod",
+                Target: subject.Id,
+                // The inline path reconciles a mod change with full source consent; carry the same
+                // across the socket so the daemon's fetches are not refused.
+                AllowSources: "all",
+                Revision: pending.Lock.Revision,
+                Generation: pending.Recipe.Generation);
+            return await DaemonBackground.SubmitAsync(daemon!, machineReadable, submit, ct)
+                .ConfigureAwait(false);
+        }
+
         var request = new ReconciliationApplyRequest(
             new ReconciliationTarget(instance, MinecraftPlugin.Kind),
             ReconciliationSourceConsent.All,

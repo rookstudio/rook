@@ -39,6 +39,13 @@ var microsoft = string.IsNullOrWhiteSpace(microsoftClientId)
 var microsoftRefresh = string.IsNullOrWhiteSpace(microsoftClientId)
     ? null
     : new MicrosoftAccountRefreshProvider(authHttp, microsoftClientId);
+var elyByClientId = Environment.GetEnvironmentVariable("RELIB_ELYBY_CLIENT_ID");
+var elyBy = string.IsNullOrWhiteSpace(elyByClientId)
+    ? null
+    : new ElyByAccountLoginProvider(authHttp, elyByClientId);
+var elyByRefresh = string.IsNullOrWhiteSpace(elyByClientId)
+    ? null
+    : new ElyByAccountRefreshProvider(authHttp, elyByClientId);
 
 // Every registration goes through PlatformTrust.Clamp: the host takes the caller's word for a trust
 // tier, so the root is the last place a wrong claim is bounded.
@@ -115,7 +122,7 @@ Add(
 Add(
     AccountProductPlugin.Id,
     new AccountProductPlugin(
-        accounts, reconciliation, launch, microsoft, microsoftRefresh,
+        accounts, reconciliation, launch, microsoft, microsoftRefresh, elyBy, elyByRefresh,
         minecraft.JavaRuntimeFacade, operationProgress, skins, icons),
     TrustLevel.Signed);
 await host.BuildAsync();

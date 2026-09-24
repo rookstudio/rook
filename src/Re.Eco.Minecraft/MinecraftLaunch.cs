@@ -480,6 +480,9 @@ internal sealed class MinecraftLaunch : ILaunchable
     internal static string MicrosoftIdentity(string username, string profileId) =>
         $"msa|{username}|{profileId}";
 
+    internal static string ElyByIdentity(string username, string profileId) =>
+        $"elyby|{username}|{profileId}";
+
     private sealed record LaunchIdentity(
         string Name,
         string Uuid,
@@ -495,6 +498,16 @@ internal sealed class MinecraftLaunch : ILaunchable
                     throw new InvalidOperationException(
                         "Microsoft Minecraft profile id must be a UUID.");
                 return new LaunchIdentity(username, uuid.ToString(), MinecraftLaunch.AccessToken, "msa");
+            }
+
+            if (value?.Split('|') is ["elyby", var elyName, var elyProfileId])
+            {
+                ValidateName(elyName);
+                if (!Guid.TryParse(elyProfileId, out var elyUuid))
+                    throw new InvalidOperationException(
+                        "Ely.by Minecraft profile id must be a UUID.");
+                return new LaunchIdentity(
+                    elyName, elyUuid.ToString(), MinecraftLaunch.AccessToken, "elyby");
             }
 
             return Offline(value);

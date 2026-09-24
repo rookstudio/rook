@@ -8,22 +8,30 @@ public sealed class MinecraftAccountService(
     ISecretVault vault)
 {
     /// <summary>Stores Microsoft credentials before publishing their non-secret account metadata.</summary>
-    public async Task<MinecraftAccount> AddMicrosoftAsync(
+    public Task<MinecraftAccount> AddMicrosoftAsync(
+        ProviderRefreshResult authentication,
+        CancellationToken ct = default) =>
+        AddAsync(MinecraftAccountProviders.Microsoft, authentication, ct);
+
+    /// <summary>Stores one provider's credentials before publishing its non-secret account metadata.</summary>
+    public async Task<MinecraftAccount> AddAsync(
+        string provider,
         ProviderRefreshResult authentication,
         CancellationToken ct = default)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(provider);
         ArgumentNullException.ThrowIfNull(authentication);
         ArgumentException.ThrowIfNullOrWhiteSpace(authentication.ProfileId);
         ArgumentException.ThrowIfNullOrWhiteSpace(authentication.Username);
 
-        var accountId = $"{MinecraftAccountProviders.Microsoft}:{authentication.ProfileId.ToLowerInvariant()}";
+        var accountId = $"{provider}:{authentication.ProfileId.ToLowerInvariant()}";
         var existing = await accounts.GetAsync(accountId, ct);
         var credential = await vault.StoreAsync(
             MinecraftCredentialBundleCodec.Serialize(authentication.Credentials), ct);
         var account = new MinecraftAccount
         {
             Id = accountId,
-            Provider = MinecraftAccountProviders.Microsoft,
+            Provider = provider,
             ProfileId = authentication.ProfileId,
             Username = authentication.Username,
             ExpiryUtc = authentication.ExpiryUtc,

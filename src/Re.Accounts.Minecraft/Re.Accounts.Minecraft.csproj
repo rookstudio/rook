@@ -7,5 +7,6 @@
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
     <PackageReference Include="ReLib.Auth.Microsoft" />
+    <PackageReference Include="ReLib.Auth.ElyBy" />
   </ItemGroup>
 </Project>

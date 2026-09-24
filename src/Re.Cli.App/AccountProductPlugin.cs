@@ -20,6 +20,8 @@ internal sealed class AccountProductPlugin(
     LaunchWorkflow? launch = null,
     MicrosoftAccountLoginProvider? microsoft = null,
     IMinecraftAccountProviderAdapter? microsoftRefresh = null,
+    ElyByAccountLoginProvider? elyby = null,
+    IMinecraftAccountProviderAdapter? elyByRefresh = null,
     Func<IStore, MinecraftJavaRuntimeFacade>? java = null,
     IProgress<OperationProgress>? progress = null,
     MinecraftSkinCache? skins = null,
@@ -39,6 +41,8 @@ internal sealed class AccountProductPlugin(
                 "The product account credential store is not active."),
             microsoft,
             microsoftRefresh,
+            elyby,
+            elyByRefresh,
             skins));
         builder.Export<IInstanceOperations>(_ =>
             new InstanceOperationsAdapter(
@@ -357,6 +361,16 @@ internal sealed class InstanceOperationsAdapter(
         }
     }
 
+    // Offline launches carry the bare username; each online provider encodes a launch identity the
+    // Minecraft launcher decodes back into its access-token context.
+    private static string OnlineLaunchIdentity(MinecraftAccount account) => account.Provider switch
+    {
+        _ when account.IsOffline => account.Username,
+        MinecraftAccountProviders.ElyBy =>
+            MinecraftLaunch.ElyByIdentity(account.Username, account.ProfileId),
+        _ => MinecraftLaunch.MicrosoftIdentity(account.Username, account.ProfileId),
+    };
+
     private async Task<ProductCommandResult> LaunchAsync(
         InstanceLaunchInput input,
         CancellationToken ct)
@@ -366,9 +380,7 @@ internal sealed class InstanceOperationsAdapter(
         var account = await LaunchAccountAsync(input.Account, instance.SelectedAccountId, ct);
         var request = new ApplicationLaunchRequest(
             new LaunchTarget(instance.Id, MinecraftPlugin.Kind),
-            account.IsOffline
-                ? account.Username
-                : MinecraftLaunch.MicrosoftIdentity(account.Username, account.ProfileId),
+            OnlineLaunchIdentity(account),
             Executable: instance.Java.Mode == MinecraftJavaMode.Explicit
                 ? instance.Java.Target
                 : null,
@@ -384,12 +396,12 @@ internal sealed class InstanceOperationsAdapter(
             if (account.ExpiryUtc is { } expiry && expiry <= DateTimeOffset.UtcNow)
             {
                 return ProductCommandResult.Failure(
-                    "The selected Microsoft account credential has expired. Sign in again before launching.");
+                    "The selected online account credential has expired. Sign in again before launching.");
             }
             if (string.IsNullOrWhiteSpace(account.CredentialHandle))
             {
                 return ProductCommandResult.Failure(
-                    "The selected Microsoft account has no launch credential. Sign in again before launching.");
+                    "The selected online account has no launch credential. Sign in again before launching.");
             }
 
             var credential = new SecretRef(account.CredentialHandle);
@@ -886,6 +898,8 @@ internal sealed class AccountOperationsAdapter(
     ISecretVault vault,
     MicrosoftAccountLoginProvider? microsoft = null,
     IMinecraftAccountProviderAdapter? microsoftRefresh = null,
+    ElyByAccountLoginProvider? elyby = null,
+    IMinecraftAccountProviderAdapter? elyByRefresh = null,
     MinecraftSkinCache? skins = null) : IAccountOperations
 {
     private readonly OfflineAccountOperations _operations = new(accounts);
@@ -964,11 +978,13 @@ internal sealed class AccountOperationsAdapter(
     }
 
     // Colour by provider so a table of mixed accounts reads at a glance: an offline identity is
-    // muted, a Microsoft account is lit as an online one, and any other provider stays accented.
+    // muted, a Microsoft account reads as an informational online one, an Ely.by account is
+    // accented as the alternative online provider, and any other provider stays accented.
     private static Emphasis ProviderEmphasis(string provider) => provider switch
     {
         MinecraftAccountProviders.Offline => Emphasis.Muted,
         MinecraftAccountProviders.Microsoft => Emphasis.Info,
+        MinecraftAccountProviders.ElyBy => Emphasis.Accent,
         _ => Emphasis.Accent,
     };
 
@@ -1016,30 +1032,58 @@ internal sealed class AccountOperationsAdapter(
         IExecutionContext context,
         CancellationToken ct)
     {
-        if (!string.Equals(input.Provider, MinecraftAccountProviders.Microsoft,
+        // Device-code providers share one flow; offline and any unknown provider fall to the flat
+        // path, which records an offline name or refuses the provider by name.
+        if (string.Equals(input.Provider, MinecraftAccountProviders.Microsoft,
                 StringComparison.OrdinalIgnoreCase))
-            return await _operations.LoginAsync(input.Provider, input.Name, ct);
+        {
+            DeviceCodeAuthenticator? authenticate = microsoft is null ? null : microsoft.AuthenticateAsync;
+            return await DeviceCodeLoginAsync(
+                MinecraftAccountProviders.Microsoft, "microsoft", "Microsoft", "Microsoft sign-in",
+                authenticate, input, context, ct);
+        }
+        if (string.Equals(input.Provider, MinecraftAccountProviders.ElyBy,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            DeviceCodeAuthenticator? authenticate = elyby is null ? null : elyby.AuthenticateAsync;
+            return await DeviceCodeLoginAsync(
+                MinecraftAccountProviders.ElyBy, "elyby", "Ely.by", "Ely.by sign-in",
+                authenticate, input, context, ct);
+        }
+        return await _operations.LoginAsync(input.Provider, input.Name, ct);
+    }
+
+    // A device-code provider drives its own polling and calls back with the safe user challenge.
+    private delegate Task<ProviderRefreshResult> DeviceCodeAuthenticator(
+        Func<string, string, CancellationToken, Task> presentChallenge, CancellationToken ct);
+
+    private async Task<AccountOperationResult> DeviceCodeLoginAsync(
+        string provider,
+        string errorProvider,
+        string displayName,
+        string promptTitle,
+        DeviceCodeAuthenticator? authenticate,
+        AccountLoginInput input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
         if (input.Name is not null)
             return AccountOperationResult.Failure("--name is only valid for offline accounts.");
-        if (microsoft is null)
-        {
-            return new AccountOperationResult(false,
-            [
-                new ResultField("Error code", "account.microsoft.not-configured"),
-                new ResultField("Error", "Microsoft sign-in is not configured."),
-            ]);
-        }
+        if (authenticate is null)
+            return AccountFailure(
+                $"account.{errorProvider}.not-configured",
+                $"{displayName} sign-in is not configured.");
 
         ProviderRefreshResult authentication;
         try
         {
-            authentication = await microsoft.AuthenticateAsync(
+            authentication = await authenticate(
                 (code, uri, token) => context.Prompt.ShowAsync(
-                    "Microsoft sign-in",
+                    promptTitle,
                     [
                         $"Open: {uri}",
                         $"Enter code: {code}",
-                        "Waiting for Microsoft sign-in to complete...",
+                        $"Waiting for {displayName} sign-in to complete...",
                     ],
                     token),
                 ct);
@@ -1051,26 +1095,26 @@ internal sealed class AccountOperationsAdapter(
         catch (ReLib.Auth.Abstractions.AuthenticationException)
         {
             return AccountFailure(
-                "account.microsoft.authentication-failed",
-                "Microsoft sign-in did not complete. Start a new device-code login.");
+                $"account.{errorProvider}.authentication-failed",
+                $"{displayName} sign-in did not complete. Start a new device-code login.");
         }
         catch (HttpRequestException)
         {
             return AccountFailure(
-                "account.microsoft.unreachable",
-                "The Microsoft authentication service could not be reached.");
+                $"account.{errorProvider}.unreachable",
+                $"The {displayName} authentication service could not be reached.");
         }
         catch (Exception)
         {
             return AccountFailure(
-                "account.microsoft.internal-failure",
-                "Microsoft sign-in could not be completed safely.");
+                $"account.{errorProvider}.internal-failure",
+                $"{displayName} sign-in could not be completed safely.");
         }
 
         MinecraftAccount account;
         try
         {
-            account = await _accounts.AddMicrosoftAsync(authentication, ct);
+            account = await _accounts.AddAsync(provider, authentication, ct);
         }
         catch (OperationCanceledException)
         {
@@ -1092,7 +1136,7 @@ internal sealed class AccountOperationsAdapter(
         {
             return AccountFailure(
                 "account.credential-store-failed",
-                "The Microsoft account could not be stored safely.");
+                $"The {displayName} account could not be stored safely.");
         }
 
         // The first account a fresh setup signs in becomes the selected one, mirroring the offline
@@ -1119,18 +1163,28 @@ internal sealed class AccountOperationsAdapter(
         var account = await accounts.ResolveAsync(accountId, ct);
         if (account is null)
             return AccountFailure("account.not-found", $"Minecraft account '{accountId}' does not exist.");
-        if (account.IsOffline || !string.Equals(
-                account.Provider, MinecraftAccountProviders.Microsoft, StringComparison.Ordinal))
+
+        // Each online provider brings its own refresh adapter and error namespace; offline and any
+        // other provider have nothing to rotate.
+        var (adapter, errorProvider, displayName) = account.Provider switch
+        {
+            MinecraftAccountProviders.Microsoft =>
+                (microsoftRefresh, (string?)"microsoft", (string?)"Microsoft"),
+            MinecraftAccountProviders.ElyBy =>
+                (elyByRefresh, (string?)"elyby", (string?)"Ely.by"),
+            _ => ((IMinecraftAccountProviderAdapter?)null, null, null),
+        };
+        if (account.IsOffline || errorProvider is null || displayName is null)
         {
             return AccountFailure(
                 "account.refresh-unavailable",
                 "This account cannot be refreshed.");
         }
-        if (microsoftRefresh is null)
+        if (adapter is null)
         {
             return AccountFailure(
-                "account.microsoft.not-configured",
-                "Microsoft account refresh is not configured.");
+                $"account.{errorProvider}.not-configured",
+                $"{displayName} account refresh is not configured.");
         }
         if (string.IsNullOrWhiteSpace(account.CredentialHandle))
         {
@@ -1142,7 +1196,7 @@ internal sealed class AccountOperationsAdapter(
         AccountRefreshResult refreshed;
         try
         {
-            refreshed = await _accounts.RefreshAsync(account.Id, microsoftRefresh, ct);
+            refreshed = await _accounts.RefreshAsync(account.Id, adapter, ct);
         }
         catch (OperationCanceledException)
         {
@@ -1166,29 +1220,32 @@ internal sealed class AccountOperationsAdapter(
                 "account.credential-missing",
                 "The stored account credential is missing. Sign in again.");
         }
-        catch (MicrosoftAccountRefreshUnavailableException)
+        catch (Exception ex) when (
+            ex is MicrosoftAccountRefreshUnavailableException
+                or ElyByAccountRefreshUnavailableException)
         {
             return AccountFailure(
-                "account.microsoft.refresh-unavailable",
-                "This Microsoft session cannot be refreshed. Sign in again.");
+                $"account.{errorProvider}.refresh-unavailable",
+                $"This {displayName} session cannot be refreshed. Sign in again.");
         }
         catch (HttpRequestException)
         {
             return AccountFailure(
-                "account.microsoft.unreachable",
-                "The Microsoft authentication service could not be reached.");
+                $"account.{errorProvider}.unreachable",
+                $"The {displayName} authentication service could not be reached.");
         }
-        catch (MicrosoftAccountRefreshException)
+        catch (Exception ex) when (
+            ex is MicrosoftAccountRefreshException or ElyByAccountRefreshException)
         {
             return AccountFailure(
-                "account.microsoft.refresh-failed",
-                "The Microsoft account could not be refreshed. Sign in again if the problem continues.");
+                $"account.{errorProvider}.refresh-failed",
+                $"The {displayName} account could not be refreshed. Sign in again if the problem continues.");
         }
         catch (Exception)
         {
             return AccountFailure(
-                "account.microsoft.internal-failure",
-                "The Microsoft account could not be refreshed safely.");
+                $"account.{errorProvider}.internal-failure",
+                $"The {displayName} account could not be refreshed safely.");
         }
 
         return new AccountOperationResult(true,

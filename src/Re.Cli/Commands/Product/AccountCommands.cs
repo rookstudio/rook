@@ -6,18 +6,25 @@ namespace Re.Cli.Commands.Product;
 /// <summary>Starts an account login flow and presents interactive challenges through <c>IPrompt</c>.</summary>
 [Command("re.product/account.login", Summary = "Sign in to a Minecraft account",
     Description =
-        "Sign in to an account. 'microsoft' runs a device-code flow in your browser; 'offline' just records a local --name.",
-    Examples = new[] { "rl account login microsoft", "rl account login offline --name Steve" })]
+        "Sign in to an account. 'microsoft' and 'elyby' run a device-code flow in your browser; "
+        + "'offline' just records a local --name.",
+    Examples = new[]
+    {
+        "rl account login microsoft",
+        "rl account login elyby",
+        "rl account login offline --name Steve",
+    })]
 public sealed class AccountLoginCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountLoginInput>(service, "account.login");
 
 /// <summary>Input for account login; credentials are intentionally absent.</summary>
 public sealed record AccountLoginInput(
     [property: Argument("provider", help:
-        "Account type: 'microsoft' to sign in to a real account, or 'offline' for a local username.")]
+        "Account type: 'microsoft' or 'elyby' to sign in to a real account, "
+        + "or 'offline' for a local username.")]
     string Provider,
     [property: Option("--name", help:
-        "Username for an offline account. Offline accounts only; ignored for microsoft.")]
+        "Username for an offline account. Offline accounts only; ignored for online providers.")]
     string? Name = null);
 
 /// <summary>Lists accounts without exposing credential handles or tokens.</summary>

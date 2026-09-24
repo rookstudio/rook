@@ -16,6 +16,7 @@
     <PackageVersion Include="SQLitePCLRaw.provider.e_sqlite3" Version="2.1.13" />
     <PackageVersion Include="MinVer" Version="7.0.0" />
     <PackageVersion Include="ReLib.Auth.Microsoft" Version="0.2.0" />
+    <PackageVersion Include="ReLib.Auth.ElyBy" Version="0.2.0" />
     <PackageVersion Include="Spectre.Console" Version="0.57.2" />
     <PackageVersion Include="SixLabors.ImageSharp" Version="3.1.11" />
   </ItemGroup>

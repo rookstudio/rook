@@ -11,20 +11,22 @@ namespace Re.Cli.App;
 /// deadline.</summary>
 internal sealed class MinecraftSkinCache(HttpClient http, string cacheDirectory)
 {
-    private const string ProfileUrl = "https://sessionserver.mojang.com/session/minecraft/profile/";
+    private const string MojangProfileUrl =
+        "https://sessionserver.mojang.com/session/minecraft/profile/";
+    // Ely.by serves the same textures document as Mojang, but addressed by profile name.
+    private const string ElyByProfileUrl = "https://skinsystem.ely.by/profile/";
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(6);
 
     /// <summary>Returns the local path to the account's head texture, or null when none is
-    /// available. An offline identity has no Mojang texture and returns null at once.</summary>
+    /// available. An offline identity has no online texture and returns null at once.</summary>
     public async Task<string?> HeadTextureAsync(MinecraftAccount account, CancellationToken ct)
     {
         if (account.IsOffline)
             return null;
-        var uuid = Normalize(account.ProfileId);
-        if (uuid is null)
+        if (SkinSource(account) is not (var cacheKey, var profileUrl))
             return null;
 
-        var path = Path.Combine(cacheDirectory, uuid + ".png");
+        var path = Path.Combine(cacheDirectory, cacheKey + ".png");
         if (File.Exists(path))
             return path;
 
@@ -34,7 +36,7 @@ internal sealed class MinecraftSkinCache(HttpClient http, string cacheDirectory)
         budget.CancelAfter(Deadline);
         try
         {
-            var bytes = await FetchSkinAsync(uuid, budget.Token).ConfigureAwait(false);
+            var bytes = await FetchSkinAsync(profileUrl, budget.Token).ConfigureAwait(false);
             if (bytes is null || bytes.Length == 0)
                 return null;
             Directory.CreateDirectory(cacheDirectory);
@@ -54,9 +56,26 @@ internal sealed class MinecraftSkinCache(HttpClient http, string cacheDirectory)
         }
     }
 
-    private async Task<byte[]?> FetchSkinAsync(string uuid, CancellationToken ct)
+    // Each online provider names the textures document differently: Mojang by profile uuid, Ely.by
+    // by profile name. The cache key stays provider-scoped so two providers never collide on disk.
+    private static (string CacheKey, string ProfileUrl)? SkinSource(MinecraftAccount account)
     {
-        using var profile = await http.GetAsync(ProfileUrl + uuid, ct).ConfigureAwait(false);
+        if (string.Equals(account.Provider, MinecraftAccountProviders.ElyBy, StringComparison.Ordinal))
+        {
+            var name = account.Username;
+            if (string.IsNullOrWhiteSpace(name))
+                return null;
+            var key = Normalize(account.ProfileId) ?? name.ToLowerInvariant();
+            return ("elyby-" + key, ElyByProfileUrl + Uri.EscapeDataString(name));
+        }
+
+        var uuid = Normalize(account.ProfileId);
+        return uuid is null ? null : (uuid, MojangProfileUrl + uuid);
+    }
+
+    private async Task<byte[]?> FetchSkinAsync(string profileUrl, CancellationToken ct)
+    {
+        using var profile = await http.GetAsync(profileUrl, ct).ConfigureAwait(false);
         if (!profile.IsSuccessStatusCode)
             return null;
         await using var stream = await profile.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);

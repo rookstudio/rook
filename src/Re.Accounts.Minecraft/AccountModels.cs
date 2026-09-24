@@ -5,6 +5,8 @@ public static class MinecraftAccountProviders
 {
     /// <summary>Microsoft OAuth and Minecraft Services account.</summary>
     public const string Microsoft = "microsoft";
+    /// <summary>Ely.by OAuth device-code account.</summary>
+    public const string ElyBy = "elyby";
     /// <summary>Local identity with no online credentials.</summary>
     public const string Offline = "offline";
 }

@@ -67,11 +67,50 @@ public sealed class LaunchTests
             "--userType", "msa");
     }
 
+    [Fact]
+    public async Task ElyByIdentityBuildsReLibContextWithProfileAndAccessTokenPlaceholder()
+    {
+        await using var eco = await Ecosystem.StartAsync(new Fake());
+        var starter = new RecordingStarter();
+        const string profileId = "12345678-1234-5678-9abc-def012345678";
+
+        var outcome = await eco.LaunchAsync(
+            starter,
+            new LaunchRequest($"elyby|Valid_Player|{profileId}"));
+
+        outcome.Successful.Should().BeTrue();
+        starter.Request!.Arguments.Should().ContainInOrder(
+            "--username", "Valid_Player",
+            "--uuid", profileId,
+            "--accessToken", "${re_minecraft_access_token}",
+            "--userType", "elyby");
+    }
+
+    [Fact]
+    public async Task ElyByIdentityNormalizesADashlessProfileUuid()
+    {
+        await using var eco = await Ecosystem.StartAsync(new Fake());
+        var starter = new RecordingStarter();
+
+        var outcome = await eco.LaunchAsync(
+            starter,
+            new LaunchRequest("elyby|Valid_Player|123456781234567890abcdef01234567"));
+
+        outcome.Successful.Should().BeTrue();
+        starter.Request!.Arguments.Should().ContainInOrder(
+            "--username", "Valid_Player",
+            "--uuid", "12345678-1234-5678-90ab-cdef01234567",
+            "--userType", "elyby");
+    }
+
     [Theory]
     [InlineData("msa|ab|12345678-1234-5678-9abc-def012345678")]
     [InlineData("msa|invalid-name|12345678-1234-5678-9abc-def012345678")]
     [InlineData("msa|Valid_Player|not-a-uuid")]
-    public async Task MicrosoftEncodedIdentityValidatesProfileUuidAndName(string identity)
+    [InlineData("elyby|ab|12345678-1234-5678-9abc-def012345678")]
+    [InlineData("elyby|invalid-name|12345678-1234-5678-9abc-def012345678")]
+    [InlineData("elyby|Valid_Player|not-a-uuid")]
+    public async Task EncodedOnlineIdentityValidatesProfileUuidAndName(string identity)
     {
         await using var eco = await Ecosystem.StartAsync(new Fake());
         var starter = new RecordingStarter();

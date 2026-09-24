@@ -32,20 +32,20 @@ using var fetcher = new HttpFetcher();
 var reconciliation = new ReconciliationWorkflow(host, workspace, fetcher);
 var launch = new LaunchWorkflow(host, workspace, reconciliation);
 using var authHttp = new HttpClient();
-var microsoftClientId = Environment.GetEnvironmentVariable("RELIB_MICROSOFT_CLIENT_ID");
-var microsoft = string.IsNullOrWhiteSpace(microsoftClientId)
-    ? null
-    : new MicrosoftAccountLoginProvider(authHttp, microsoftClientId);
-var microsoftRefresh = string.IsNullOrWhiteSpace(microsoftClientId)
-    ? null
-    : new MicrosoftAccountRefreshProvider(authHttp, microsoftClientId);
-var elyByClientId = Environment.GetEnvironmentVariable("RELIB_ELYBY_CLIENT_ID");
-var elyBy = string.IsNullOrWhiteSpace(elyByClientId)
-    ? null
-    : new ElyByAccountLoginProvider(authHttp, elyByClientId);
-var elyByRefresh = string.IsNullOrWhiteSpace(elyByClientId)
-    ? null
-    : new ElyByAccountRefreshProvider(authHttp, elyByClientId);
+// Public device-code client identifiers, not secrets: they name the launcher to the identity
+// provider, carry no credential, and ship in every desktop launcher's binary. Baked in so login
+// works out of the box; an env var overrides for a deployment that registered its own client. The
+// CurseForge key below stays env-only by contrast, because it is an actual secret.
+var microsoftClientId = Environment.GetEnvironmentVariable("RELIB_MICROSOFT_CLIENT_ID") is { Length: > 0 } microsoftEnv
+    ? microsoftEnv
+    : "6da3e803-e7d0-4b38-bc0b-e452d542fe46";
+var elyByClientId = Environment.GetEnvironmentVariable("RELIB_ELYBY_CLIENT_ID") is { Length: > 0 } elyByEnv
+    ? elyByEnv
+    : "relauncher2";
+var microsoft = new MicrosoftAccountLoginProvider(authHttp, microsoftClientId);
+var microsoftRefresh = new MicrosoftAccountRefreshProvider(authHttp, microsoftClientId);
+var elyBy = new ElyByAccountLoginProvider(authHttp, elyByClientId);
+var elyByRefresh = new ElyByAccountRefreshProvider(authHttp, elyByClientId);
 
 // Every registration goes through PlatformTrust.Clamp: the host takes the caller's word for a trust
 // tier, so the root is the last place a wrong claim is bounded.

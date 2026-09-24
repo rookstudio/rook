@@ -75,17 +75,17 @@ public class BindingTests
     }
 
     [Fact]
-    public async Task MixedCaseEnumValue_IsAUsageError_WithASuggestion()
+    public async Task MixedCaseEnumValue_IsAcceptedCaseInsensitively_AndBindsTheDeclaredToken()
     {
         var harness = await Fixture();
 
-        // The closed set is enforced ordinally against the lowercase tokens, so the CLR spelling is
-        // not accepted; the miss is a usage error that points at the real token.
+        // Respect matches a closed set OrdinalIgnoreCase and hands the converter the author's
+        // declared spelling, so the CLR-cased "Careful" binds the same lowercase token "careful"
+        // would — a value typed in the wrong case can no longer be rejected by the set that accepts it.
         var captured = await harness.RunAsync(["bind", "a", "-l", "x", "--mode", "Careful"]);
 
-        captured.Exit.Should().Be(2);
-        captured.Error.Should().Contain("careful");
-        SurfaceFixture.BindCommand.Last.Should().BeNull("a rejected value must not run the command");
+        captured.Exit.Should().Be(0);
+        SurfaceFixture.BindCommand.Last!.Mode.Should().Be(SurfaceFixture.BindMode.Careful);
     }
 
     [Fact]

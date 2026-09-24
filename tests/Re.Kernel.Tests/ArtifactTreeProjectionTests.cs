@@ -463,6 +463,47 @@ public sealed class ArtifactTreeProjectionTests
         adopted.Steps.Single().Case.Should().Be(RecoveryCase.Adopted);
     }
 
+    [Fact]
+    public async Task ASatisfiedTreeNeedsNoSourcesOnceItsDigestIsRecorded()
+    {
+        await using var rig = await Rig.OpenAsync();
+        var source = await rig.FileSourceAsync("bin/app", "right", 0x1A4);
+        var planned = rig.Step(ArtifactTreeProjectionKind.Files, [source], 0, "bin/app", 0x1ED);
+        (await rig.ExecuteAsync(planned)).Kind.Should().Be(OutcomeKind.Complete);
+
+        // The source the tree was expanded from is gone; the digest recorded on commit lets the
+        // satisfaction check confirm the tree by hashing it, without reopening a single source.
+        File.Delete(rig.World(source.Target));
+
+        var write = planned.Step.Effects.Single(effect => effect.Write);
+        var promise = new Fingerprint(planned.Expected[write.Target]);
+        (await rig.Observer.ObserveAsync(write, promise, CancellationToken.None))
+            .Should().Be(promise, "a recorded digest satisfies the tree without its sources");
+    }
+
+    [Fact]
+    public async Task ARecordedTreeDigestCannotMaskATamperedOutput()
+    {
+        await using var rig = await Rig.OpenAsync();
+        var source = await rig.FileSourceAsync("bin/app", "right", 0x1A4);
+        var planned = rig.Step(ArtifactTreeProjectionKind.Files, [source], 0, "bin/app", 0x1ED);
+        (await rig.ExecuteAsync(planned)).Kind.Should().Be(OutcomeKind.Complete);
+
+        // Tamper a published output. The visible tree no longer hashes to the recorded digest, so
+        // the fast path cannot fire and the full inspection reports the mismatch — the record can
+        // only ever confirm an unchanged tree.
+        var output = rig.Output(planned, "bin/app");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(output, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        await File.WriteAllTextAsync(output, "tampered!!");
+
+        var write = planned.Step.Effects.Single(effect => effect.Write);
+        var promise = new Fingerprint(planned.Expected[write.Target]);
+        (await rig.Observer.ObserveAsync(write, promise, CancellationToken.None))
+            .Should().Be(new Fingerprint(ArtifactTreeProjectionProtocol.MismatchToken),
+                "a recorded digest never masks a change to the tree it described");
+    }
+
     private static int Mode(string path)
     {
         if (OperatingSystem.IsWindows())
@@ -543,7 +584,7 @@ public sealed class ArtifactTreeProjectionTests
         {
             var root = Path.Combine(Path.GetTempPath(), "re-tree-" + Guid.NewGuid().ToString("N"));
             var realm = new LocalRealm(Path.Combine(root, "world"), Path.Combine(root, "stage"),
-                Path.Combine(root, "store"));
+                Path.Combine(root, "store"), projections: Path.Combine(root, "projections"));
             var journal = new SqliteJournal(Path.Combine(root, "journal.db"));
             var broker = new CapabilityBroker(new Dictionary<string, IReadOnlyList<string>>
             {

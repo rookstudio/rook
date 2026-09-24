@@ -201,6 +201,13 @@ public sealed class ArchiveProjectionExecutor(LocalRealm realm, IStepExecutor fa
         }
 
         realm.CommitTree(step.Id, target);
+
+        // Record the canonical tree digest so the next satisfaction check is a digest comparison
+        // rather than a re-derivation from sources. Best-effort: a tree that cannot be re-hashed
+        // here simply verifies in full next time.
+        var committed = await ArchiveProjectionVerifier.FlatTreeDigestAsync(realm.Inspect(target), ct);
+        if (committed is not null)
+            await realm.RecordProjectionAsync(target, promise, committed, ct);
     }
 
     internal static void ValidateObservation(
@@ -392,6 +399,19 @@ internal static class ArchiveProjectionVerifier
         if (!Directory.Exists(root))
             return File.Exists(root) ? ProjectionState.Mismatch : ProjectionState.Missing;
 
+        // A recorded digest the visible tree still hashes to is a match without reopening a single
+        // source archive — the durability the fast path exists for. It is fail-safe: an absent,
+        // stale or unreadable record falls through to the full verification below, and a digest can
+        // only ever confirm an unchanged tree, never mask a change, so this never returns a verdict
+        // other than Match.
+        var recorded = await realm.RecordedProjectionDigestAsync(target, promise, ct);
+        if (recorded is not null)
+        {
+            var seen = await FlatTreeDigestAsync(root, ct);
+            if (seen is not null && string.Equals(seen, recorded, StringComparison.Ordinal))
+                return ProjectionState.Match;
+        }
+
         try
         {
             var sources = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -431,7 +451,15 @@ internal static class ArchiveProjectionVerifier
                 return ProjectionState.Mismatch;
             var names = visible.Select(path => Path.GetFileName(path)!)
                 .ToHashSet(expected.Comparer);
-            return names.SetEquals(expected) ? ProjectionState.Match : ProjectionState.Mismatch;
+            if (!names.SetEquals(expected))
+                return ProjectionState.Mismatch;
+
+            // The tree matches its recipe; record its canonical digest so the next check can take
+            // the fast path above and skip reopening the sources entirely.
+            var digest = await FlatTreeDigestAsync(root, ct);
+            if (digest is not null)
+                await realm.RecordProjectionAsync(target, promise, digest, ct);
+            return ProjectionState.Match;
         }
         catch (OperationCanceledException)
         {
@@ -443,6 +471,56 @@ internal static class ArchiveProjectionVerifier
         {
             return ProjectionState.Mismatch;
         }
+    }
+
+    /// <summary>The canonical digest of a flat projected tree: every top-level entry must be a
+    /// regular non-symlink file, captured as {name, unix mode, sha256(content)}, ordered by ordinal
+    /// name and folded into one SHA256. Returns null when the tree holds anything but regular files
+    /// or cannot be read, so a caller falls to full verification rather than trusting a digest it
+    /// could not honestly form. Because a tampered output hashes differently, a recorded digest can
+    /// only ever confirm an unchanged tree.</summary>
+    internal static async Task<string?> FlatTreeDigestAsync(string root, CancellationToken ct)
+    {
+        List<string> paths;
+        try
+        {
+            paths = Directory
+                .EnumerateFileSystemEntries(root, "*", SearchOption.TopDirectoryOnly)
+                .ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        paths.Sort((a, b) => string.CompareOrdinal(Path.GetFileName(a), Path.GetFileName(b)));
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        try
+        {
+            foreach (var path in paths)
+            {
+                ct.ThrowIfCancellationRequested();
+                var info = new FileInfo(path);
+                if (!info.Exists || info.LinkTarget is not null)
+                    return null;
+
+                var mode = OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(path);
+                hash.AppendData(Encoding.UTF8.GetBytes(Path.GetFileName(path)!));
+                hash.AppendData([0]);
+                hash.AppendData(BitConverter.GetBytes(mode));
+
+                await using var file = new FileStream(
+                    path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
+                hash.AppendData(await SHA256.HashDataAsync(file, ct));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
     }
 
     private static async Task<bool> BytesMatchAsync(

@@ -239,6 +239,47 @@ public sealed class ArchiveProjectionTests
         (await rig.Journal.ReadAllAsync(CancellationToken.None)).Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task ASatisfiedProjectionNeedsNoSourcesOnceItsDigestIsRecorded()
+    {
+        await using var rig = await Rig.OpenAsync();
+        var source = await rig.SourceAsync(("linux/native.so", "bytes"));
+        var planned = rig.Step([source]);
+        (await rig.ApplyAsync(planned)).Kind.Should().Be(OutcomeKind.Complete);
+
+        // The source jar the tree was derived from is gone; the digest recorded on commit lets the
+        // satisfaction check confirm the tree by hashing it, without reopening a single source.
+        var sourcePath = rig.World(source.Target);
+        File.SetAttributes(sourcePath, FileAttributes.Normal);
+        File.Delete(sourcePath);
+
+        var write = planned.Step.Effects.Single(e => e.Write);
+        var promise = new Fingerprint(planned.Expected[write.Target]);
+        (await rig.Observer.ObserveAsync(write, promise, CancellationToken.None))
+            .Should().Be(promise, "a recorded digest satisfies the projection without its sources");
+    }
+
+    [Fact]
+    public async Task ARecordedDigestCannotMaskATamperedOutput()
+    {
+        await using var rig = await Rig.OpenAsync();
+        var source = await rig.SourceAsync(("linux/native.so", "bytes"));
+        var planned = rig.Step([source]);
+        (await rig.ApplyAsync(planned)).Kind.Should().Be(OutcomeKind.Complete);
+
+        // Tamper a published output. The visible tree no longer hashes to the recorded digest, so
+        // the fast path cannot fire and the full verification reports the mismatch — the record can
+        // only ever confirm an unchanged tree.
+        var output = Path.Combine(rig.World(planned.Step.Id.Value), "native.so");
+        await File.WriteAllTextAsync(output, "tampered");
+
+        var write = planned.Step.Effects.Single(e => e.Write);
+        var promise = new Fingerprint(planned.Expected[write.Target]);
+        (await rig.Observer.ObserveAsync(write, promise, CancellationToken.None))
+            .Should().Be(new Fingerprint("archive-projection-v1:mismatch"),
+                "a recorded digest never masks a change to the tree it described");
+    }
+
     private static string Promise(byte[] bytes) =>
         $"sha256:{Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes))}";
 
@@ -268,7 +309,7 @@ public sealed class ArchiveProjectionTests
             var root = Path.Combine(Path.GetTempPath(), $"re-archive-{Guid.NewGuid():N}");
             var realm = new LocalRealm(
                 Path.Combine(root, "world"), Path.Combine(root, "stage"),
-                Path.Combine(root, "store"));
+                Path.Combine(root, "store"), projections: Path.Combine(root, "projections"));
             var journal = new SqliteJournal(Path.Combine(root, "journal.db"));
             var broker = new CapabilityBroker(new Dictionary<string, IReadOnlyList<string>>
             {

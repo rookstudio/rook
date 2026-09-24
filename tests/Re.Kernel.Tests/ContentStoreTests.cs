@@ -282,11 +282,47 @@ public class ContentStoreTests : IAsyncLifetime
         store.Has(id).Should().BeFalse("a sealed blob is still collectable");
     }
 
+    [Fact]
+    public async Task EquivalentBytesUnderTwoAlgorithmsCostOneCopy()
+    {
+        var realm = Realm();
+        var store = realm.Store;
+        var content = Encoding.UTF8.GetBytes("same bytes, two digest currencies, over and over ...");
+
+        // One source promises sha1, another sha256 - the store keeps each publisher's currency as a
+        // distinct address, but the bytes behind them are one.
+        var underSha1 = await AdmitAs(store, content, "sha1");
+        var underSha256 = await AdmitAs(store, content, "sha256");
+
+        underSha1.Algorithm.Should().Be("sha1");
+        underSha256.Algorithm.Should().Be("sha256");
+        store.Has(underSha1).Should().BeTrue();
+        store.Has(underSha256).Should().BeTrue();
+
+        // Either address hands back the one content, whether the second was shared or copied.
+        var out256 = Path.Combine(_root, "world", "out256.bin");
+        store.Materialize(underSha256, out256, MaterializationPolicy.Independent);
+        File.ReadAllBytes(out256).Should().Equal(content);
+
+        // Where the filesystem admits hard links, the second currency is the same inode: one copy of
+        // the bytes, two addresses. Where it does not, an honest independent copy is stored instead.
+        if (realm.Features.Hardlink)
+            Inode(store.PathOf(underSha256)).Should().Be(Inode(store.PathOf(underSha1)),
+                "cross-algorithm equivalence must share the bytes, not store them twice");
+    }
+
     private static async Task<BlobId> Admit(ContentStore store, string content)
     {
         var path = Path.Combine(store.Root, "..", $"admit-{Guid.NewGuid():N}");
         await File.WriteAllBytesAsync(path, Encoding.UTF8.GetBytes(content));
         return await store.AdmitAsync(path, "sha256", CancellationToken.None);
+    }
+
+    private async Task<BlobId> AdmitAs(ContentStore store, byte[] content, string algorithm)
+    {
+        var path = Path.Combine(_root, $"admit-{Guid.NewGuid():N}");
+        await File.WriteAllBytesAsync(path, content);
+        return await store.AdmitAsync(path, algorithm, CancellationToken.None);
     }
 
     private IEnumerable<string> Blobs() => Directory

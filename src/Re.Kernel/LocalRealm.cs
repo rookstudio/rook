@@ -15,6 +15,7 @@ public sealed class LocalRealm : IRealm
     private readonly string _kind;
     private readonly string _algorithm;
     private readonly MaterializationPolicy _policy;
+    private readonly ProjectionLedger _projections;
 
     /// <summary>Opens a realm rooted at <paramref name="root"/>.</summary>
     /// <param name="root">Directory the realm owns. Nothing outside it is reachable.</param>
@@ -26,6 +27,8 @@ public sealed class LocalRealm : IRealm
     /// shares an inode, since only a realm whose targets are read-only content may do that.</param>
     /// <param name="algorithm">How this realm names content when nothing asks for another.</param>
     /// <param name="maxBlobBytes">Optional admission ceiling for one staged blob.</param>
+    /// <param name="projections">Optional directory for the projection digest ledger; null keeps
+    /// the realm verifying every derived tree in full rather than by a recorded digest.</param>
     public LocalRealm(
         string root,
         string stage,
@@ -33,7 +36,8 @@ public sealed class LocalRealm : IRealm
         string kind = "fs",
         MaterializationPolicy? materialization = null,
         string algorithm = "sha256",
-        long? maxBlobBytes = null)
+        long? maxBlobBytes = null,
+        string? projections = null)
     {
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(stage);
@@ -47,6 +51,7 @@ public sealed class LocalRealm : IRealm
         Directory.CreateDirectory(_root);
         Directory.CreateDirectory(_stage);
         Store = new ContentStore(store, maxBlobBytes);
+        _projections = new ProjectionLedger(projections);
 
         // The probe lives in the staging area so it measures the volume the commits rename within,
         // and the world stays byte-free by construction.
@@ -179,6 +184,20 @@ public sealed class LocalRealm : IRealm
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         Directory.Move(stage, path);
     }
+
+    /// <summary>The canonical tree digest recorded for a derived target under exactly this promise,
+    /// or null when none is held. A projection verifier compares it against the visible tree to
+    /// answer "satisfied" without reopening a single source archive.</summary>
+    internal Task<string?> RecordedProjectionDigestAsync(
+        string target, Fingerprint promise, CancellationToken ct) =>
+        _projections.RecordedDigestAsync(target, promise, ct);
+
+    /// <summary>Records the canonical tree digest a verified projection hashed to, so the next check
+    /// is a digest comparison rather than a re-derivation. Best-effort: a record that will not
+    /// persist only costs a future full verification.</summary>
+    internal Task RecordProjectionAsync(
+        string target, Fingerprint promise, string digest, CancellationToken ct) =>
+        _projections.RecordAsync(target, promise, digest, ct);
 
     /// <summary>Creates a private projection workspace on the realm staging volume.</summary>
     internal string CreatePrivateProjectionWorkspace(string purpose)

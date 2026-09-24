@@ -171,21 +171,72 @@ public sealed class ContentStore
         return new BlobId(algorithm, Convert.ToHexStringLower(hash.GetHashAndReset()));
     }
 
+    /// <summary>Names a file under every algorithm the store knows in one read pass, the asked-for
+    /// currency leading. Admission uses this so equivalent bytes are recognised whichever digest a
+    /// source published them in; a game jar is still read once, not once per algorithm.</summary>
+    private static async Task<Dictionary<string, BlobId>> DigestAllAsync(
+        string path, string primary, CancellationToken ct)
+    {
+        var algorithms = new List<string> { primary };
+        algorithms.AddRange(
+            BlobId.Algorithms.Where(a => !string.Equals(a, primary, StringComparison.Ordinal)));
+        var hashes = algorithms.ToDictionary(
+            a => a, a => IncrementalHash.CreateHash(BlobId.Name(a)), StringComparer.Ordinal);
+        try
+        {
+            await using var file = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
+            var buffer = new byte[1 << 16];
+            int read;
+            while ((read = await file.ReadAsync(buffer, ct)) > 0)
+                foreach (var hash in hashes.Values)
+                    hash.AppendData(buffer, 0, read);
+
+            return hashes.ToDictionary(
+                pair => pair.Key,
+                pair => new BlobId(pair.Key, Convert.ToHexStringLower(pair.Value.GetHashAndReset())),
+                StringComparer.Ordinal);
+        }
+        finally
+        {
+            foreach (var hash in hashes.Values)
+                hash.Dispose();
+        }
+    }
     /// <summary>Takes ownership of a written file: it becomes the blob its digest names, or is
-    /// deleted because that blob is already held - which is where deduplication actually happens.
-    /// The file is consumed either way, so a caller cannot keep using the path it passed.</summary>
+    /// deleted because that blob - or the same bytes under another algorithm's address - is already
+    /// held, which is where deduplication actually happens. The file is consumed either way, so a
+    /// caller cannot keep using the path it passed.</summary>
     public async Task<BlobId> AdmitAsync(string path, string algorithm, CancellationToken ct)
     {
         if (_maxBlobBytes is { } limit && new FileInfo(path).Length > limit)
             throw new IOException($"blob exceeds the store admission limit of {limit} bytes");
 
-        var id = await DigestAsync(path, algorithm, ct);
+        // One read pass names the bytes in every currency the store knows, so an admission can
+        // recognise content it already holds under a different algorithm than the one asked for.
+        var digests = await DigestAllAsync(path, algorithm, ct);
+        var id = digests[algorithm];
         var blob = PathOf(id);
         if (File.Exists(blob))
         {
             await VerifyExistingAsync(blob, id, ct);
             File.Delete(path);
             return id;
+        }
+
+        // The same bytes may already sit under a different digest currency - one source promised
+        // sha1, another sha256. Publish this address as a share of those bytes rather than a second
+        // copy, so cross-algorithm equivalence costs nothing a filesystem can link or clone. A store
+        // on a filesystem that can do neither falls through to the honest independent copy below.
+        foreach (var (siblingAlgorithm, siblingId) in digests)
+        {
+            if (string.Equals(siblingAlgorithm, algorithm, StringComparison.Ordinal))
+                continue;
+            if (File.Exists(PathOf(siblingId)) && await TryShareAsync(siblingId, id, ct))
+            {
+                File.Delete(path);
+                return id;
+            }
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(blob)!);
@@ -202,6 +253,48 @@ public sealed class ContentStore
 
         Seal(blob);
         return id;
+    }
+
+    /// <summary>Publishes <paramref name="alias"/> as a link or clone of an equivalent blob already
+    /// held under <paramref name="source"/>, so bytes promised in two digest currencies cost one
+    /// copy. Both addresses name sealed, immutable content, so a hard link - one inode, no second
+    /// bytes - is the right share and a clone is the fallback. Returns false when the source no
+    /// longer verifies or the filesystem can neither link nor clone; the caller then stores the
+    /// bytes it holds. The alias appears by rename, so a reader never sees a partial share.</summary>
+    private async Task<bool> TryShareAsync(BlobId source, BlobId alias, CancellationToken ct)
+    {
+        var from = PathOf(source);
+        try
+        {
+            await VerifyExistingAsync(from, source, ct);
+        }
+        catch (IOException)
+        {
+            return false; // an equivalent blob that no longer holds its content is no basis to share
+        }
+
+        var to = PathOf(alias);
+        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        var pending = to + ".re-pending";
+        File.Delete(pending);
+        try
+        {
+            if (!FileLinks.TryHardLink(pending, from) && !FileLinks.TryClone(from, pending))
+                return false;
+            File.Move(pending, to, overwrite: false);
+            Seal(to);
+            return true;
+        }
+        catch (IOException) when (File.Exists(to))
+        {
+            return true; // another admission won the race to publish this address
+        }
+        finally
+        {
+            // A refused or superseded share leaves no half-built alias beside the blob.
+            if (File.Exists(pending))
+                File.Delete(pending);
+        }
     }
 
     /// <summary>Puts a held blob at <paramref name="target"/> and says how, degrading down the

@@ -26,6 +26,11 @@ public sealed record KernelWorkspace(string Root)
 
     /// <summary>The journal database.</summary>
     public string Journal => Path.Combine(Root, "journal.db");
+
+    /// <summary>Where a projection's canonical tree digest is recorded, beside the journal. It only
+    /// accelerates the satisfaction check, so a lost record costs a full verification rather than
+    /// correctness — which is why it lives here and not inside the write-ahead journal.</summary>
+    public string Projections => Path.Combine(Root, "projections");
 }
 
 /// <summary>Assembles the kernel for one command: a thin bridge that takes a plan from an
@@ -73,7 +78,8 @@ public sealed class KernelSession : IAsyncDisposable
     {
         Directory.CreateDirectory(workspace.Root);
         _journal = new SqliteJournal(workspace.Journal);
-        _realm = new LocalRealm(workspace.World, workspace.Stage, workspace.Store);
+        _realm = new LocalRealm(
+            workspace.World, workspace.Stage, workspace.Store, projections: workspace.Projections);
         // One consented list drives both enforcement points: the broker covers the address a step
         // declared, and the fetcher covers wherever a publisher redirects it - which no plan could
         // have declared, and which nothing outside this list may reach.

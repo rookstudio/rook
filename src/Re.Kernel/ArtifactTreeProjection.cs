@@ -261,6 +261,15 @@ public sealed class ArtifactTreeProjectionExecutor : IStepExecutor
                 "artifact-tree.target-exists",
                 $"tree target '{shape.Target}' was created before the immutable commit");
         }
+
+        // Record the committed tree's canonical digest so the next satisfaction check is a digest
+        // comparison rather than a re-expansion of every source archive. Best-effort: a tree that
+        // cannot be re-hashed here simply verifies in full next time.
+        var promise = new Fingerprint(expected[shape.Target]);
+        var committed = await ArtifactTreeProjectionVerifier.NestedTreeDigestAsync(
+            targetPath, _limits, ct);
+        if (committed is not null)
+            await _realm.RecordProjectionAsync(shape.Target, promise, committed, ct);
     }
 
     internal static void ValidateObservation(
@@ -914,8 +923,31 @@ internal static class ArtifactTreeProjectionVerifier
             var targetRoot = realm.InspectWithoutFinalLink(target);
             if (!PathExists(targetRoot))
                 return ArtifactTreeProjectionState.Missing;
+
+            // Fast path: a recorded digest the visible tree still hashes to is a Match without
+            // reopening and re-expanding a single source archive — the win this record exists for.
+            // Fail-safe: an absent, stale, unreadable or non-matching record falls through to the
+            // full inspection below, and the digest can only ever short-circuit to Match, never mask
+            // a change, so no other verdict is reachable from here.
+            var recorded = await realm.RecordedProjectionDigestAsync(target, promise, ct);
+            if (recorded is not null)
+            {
+                var seen = await NestedTreeDigestAsync(targetRoot, limits, ct);
+                if (seen is not null && string.Equals(seen, recorded, StringComparison.Ordinal))
+                    return ArtifactTreeProjectionState.Match;
+            }
+
             var expected = await ArtifactTreeMaterializer.InspectAsync(realm, recipe, limits, ct);
-            return await CompareManifestAsync(targetRoot, expected, limits, ct);
+            var state = await CompareManifestAsync(targetRoot, expected, limits, ct);
+            if (state == ArtifactTreeProjectionState.Match)
+            {
+                // The tree matches its recipe; record its canonical digest so the next check can
+                // take the fast path above rather than re-expand the sources.
+                var digest = await NestedTreeDigestAsync(targetRoot, limits, ct);
+                if (digest is not null)
+                    await realm.RecordProjectionAsync(target, promise, digest, ct);
+            }
+            return state;
         }
         catch (OperationCanceledException)
         {
@@ -963,10 +995,61 @@ internal static class ArtifactTreeProjectionVerifier
         return ArtifactTreeProjectionState.Match;
     }
 
+    /// <summary>The canonical digest of a nested projected tree: the root mode, then every visible
+    /// entry ordered by ordinal relative path as {path, directory flag, unix mode, and for a file
+    /// its sha256}. Returns null when the tree holds a link, a special file, or anything that trips
+    /// the safe enumeration, or cannot be read — so a caller falls to the full inspection rather
+    /// than trusting a digest it could not honestly form. Because a tampered tree hashes
+    /// differently, a recorded digest can only ever confirm an unchanged tree.</summary>
+    internal static async Task<string?> NestedTreeDigestAsync(
+        string root, ArtifactTreeProjectionLimits limits, CancellationToken ct)
+    {
+        Dictionary<string, VisibleNode> visible;
+        int rootMode;
+        try
+        {
+            var info = new DirectoryInfo(root);
+            if (!info.Exists || IsLink(info))
+                return null;
+            rootMode = OperatingSystem.IsWindows() ? 0 : (int)File.GetUnixFileMode(root) & 0x1FF;
+            visible = EnumerateSafe(root, limits, ct);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+                                       or InvalidDataException or PlatformNotSupportedException)
+        {
+            return null;
+        }
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(BitConverter.GetBytes(rootMode));
+        try
+        {
+            foreach (var path in visible.Keys.OrderBy(key => key, StringComparer.Ordinal))
+            {
+                ct.ThrowIfCancellationRequested();
+                var node = visible[path];
+                hash.AppendData(Encoding.UTF8.GetBytes(path));
+                hash.AppendData([0]);
+                hash.AppendData([(byte)(node.Directory ? 1 : 0)]);
+                hash.AppendData(BitConverter.GetBytes(node.Mode));
+                if (node.Directory)
+                    continue;
+                await using var file = RegularFileHandle.Open(node.FullPath);
+                hash.AppendData(await SHA256.HashDataAsync(file, ct));
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+                                       or PlatformNotSupportedException)
+        {
+            return null;
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
+
     internal static Task<ArtifactTreeProjectionState> CompareTreeAsync(
         string actual, string expected, CancellationToken ct) =>
         CompareTreeAsync(actual, expected, ArtifactTreeProjectionLimits.Default, ct);
-
     internal static async Task<ArtifactTreeProjectionState> CompareTreeAsync(
         string actual, string expected, ArtifactTreeProjectionLimits limits, CancellationToken ct)
     {

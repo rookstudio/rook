@@ -200,9 +200,19 @@ not a shipping feature until production composition registers a backed operation
   launch points `--assetsDir` at that same root, so those versions install and launch rather than
   being refused. The hermetic fixture coverage must not be advertised as every Minecraft version
   working.
-- **Native projection re-reads classifier jars during verification.** The derived native tree is
-  immutable, journalled, and traversal-safe, but its promise stores extraction recipes rather than a
-  precomputed tree digest. Satisfaction checks therefore reopen verified inputs.
+- **Native projection verification is accelerated by a durable tree digest.** The derived native
+  tree is immutable, journalled, and traversal-safe, and its promise still stores the extraction
+  recipe (so recovery needs nothing else). A commit and a full verification now also record the
+  tree's canonical flat digest in a `projections/` directory beside the journal; the next
+  satisfaction check hashes only the visible tree and returns Match when it still hashes to that
+  record, without reopening a single source classifier jar. The record is a fail-safe accelerator:
+  it may only ever short-circuit to Match, and an absent, stale, unreadable, or non-matching record
+  costs one full verification, never correctness — a tampered output hashes differently and falls
+  through to the mismatch verdict. The sibling artifact-tree projection (mods/runtime) carries the
+  same acceleration: a commit and a full inspection record the tree's canonical nested digest (root
+  mode, then every entry as {path, directory flag, mode, and for a file its sha256}), and the next
+  check hashes only the visible tree rather than re-expanding every source archive. One minor gap
+  remains: an orphaned record (its target gone) is never collected.
 - **Native extraction covers both native representations.** The projection extracts the LWJGL-2 era
   form (a parent library with a per-OS `natives` classifier map) and the modern LWJGL-3 form
   (standalone libraries whose coordinate carries a `:natives-<platform>` classifier and no `natives`
@@ -251,10 +261,15 @@ not a shipping feature until production composition registers a backed operation
   it would reclaim until `--yes`, and fail-closed: if the reachable set cannot be fully derived — a
   cold metadata cache with no network, an instance whose plan will not resolve — it deletes nothing,
   because a blob wrongly judged unreachable is worse than a cache that never shrinks. What is still
-  not present: the reachable set is recomputed on every run rather than tracked incrementally, and a
-  cross-algorithm equivalence (below) still stores the same bytes twice.
-- **Equivalent bytes promised under different digest algorithms are stored separately.** Store keys
-  preserve the publisher's digest currency but there is no cross-algorithm secondary index.
+  not present: the reachable set is recomputed on every run rather than tracked incrementally.
+- **Equivalent bytes promised under different digest algorithms cost one copy where the filesystem
+  can share it.** Store keys still preserve the publisher's digest currency — the same bytes named in
+  sha1 and in sha256 remain two addresses, because a promise must be verifiable in the currency it
+  was made — but admission now hashes an incoming file under every known algorithm in one read pass,
+  and when an equivalent blob is already held under another algorithm it publishes the new address as
+  a hard link (or clone) of those bytes rather than a second copy. On a filesystem that can neither
+  link nor clone the fallback is still an independent copy, so the guarantee is best-effort, not
+  absolute.
 - **No sandboxed out-of-process step executor exists.** Child game processes cross the supervised
   `IProcessStarter` boundary; reconciliation steps and plugin code still execute in the host process.
   Launch supervision must not be presented as plugin isolation.

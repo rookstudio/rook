@@ -63,14 +63,29 @@ public class BindingTests
     }
 
     [Fact]
-    public async Task EnumValue_BindsCaseInsensitively()
+    public async Task EnumValue_BindsItsLowercaseToken()
     {
         var harness = await Fixture();
 
+        // The accepted token is the member name lowercased — exactly what completion and help offer.
         var captured = await harness.RunAsync(["bind", "a", "-l", "x", "--mode", "careful"]);
 
         captured.Exit.Should().Be(0);
         SurfaceFixture.BindCommand.Last!.Mode.Should().Be(SurfaceFixture.BindMode.Careful);
+    }
+
+    [Fact]
+    public async Task MixedCaseEnumValue_IsAUsageError_WithASuggestion()
+    {
+        var harness = await Fixture();
+
+        // The closed set is enforced ordinally against the lowercase tokens, so the CLR spelling is
+        // not accepted; the miss is a usage error that points at the real token.
+        var captured = await harness.RunAsync(["bind", "a", "-l", "x", "--mode", "Careful"]);
+
+        captured.Exit.Should().Be(2);
+        captured.Error.Should().Contain("careful");
+        SurfaceFixture.BindCommand.Last.Should().BeNull("a rejected value must not run the command");
     }
 
     [Fact]
@@ -81,7 +96,7 @@ public class BindingTests
         var captured = await harness.RunAsync(["bind", "a", "-l", "x", "--mode", "sideways"]);
 
         captured.Exit.Should().Be(2);
-        captured.Error.Should().Contain("Careful");
+        captured.Error.Should().Contain("careful");
     }
 
     [Fact]

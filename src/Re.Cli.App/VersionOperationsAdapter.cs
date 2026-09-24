@@ -59,9 +59,7 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         if (input.Loader is null)
             return VersionList(versions, input.IncludeUnsupported);
 
-        var loader = NormalizeLoader(input.Loader);
-        if (loader is null)
-            return ProductCommandResult.Failure($"Loader '{input.Loader}' is not known.");
+        var loader = LoaderToken(input.Loader.Value);
 
         var matches = new List<CompatibleLoader>();
         foreach (var version in versions)
@@ -75,10 +73,10 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
 
         if (matches.Count == 0)
             return ProductCommandResult.Failure(
-                $"Loader '{input.Loader}' has no catalog entries compatible with available Minecraft versions.");
+                $"Loader '{loader}' has no catalog entries compatible with available Minecraft versions.");
         if (!input.IncludeUnsupported && matches.All(match => !match.Entry.Supported))
             return ProductCommandResult.Failure(
-                $"Loader '{input.Loader}' is unsupported; re-run with --unsupported to inspect known metadata.");
+                $"Loader '{loader}' is unsupported; re-run with --unsupported to inspect known metadata.");
 
         var visible = input.IncludeUnsupported
             ? matches
@@ -170,9 +168,7 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
                 : VersionDetails(version);
         }
 
-        var loader = NormalizeLoader(input.Loader);
-        if (loader is null)
-            return ProductCommandResult.Failure($"Loader '{input.Loader}' is not known.");
+        var loader = LoaderToken(input.Loader.Value);
 
         var matches = new List<CompatibleLoader>();
         foreach (var version in versions)
@@ -285,14 +281,15 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         _ => loader,
     };
 
-    private static string? NormalizeLoader(string loader) => loader.Trim().ToLowerInvariant() switch
+    /// <summary>The catalog token for a loader family. The surface validated the value into a
+    /// <see cref="LoaderKind"/> already, so this is a total map, not a parse.</summary>
+    private static string LoaderToken(LoaderKind loader) => loader switch
     {
-        "fabric" => "fabric",
-        "forge" => "forge",
-        "neoforge" or "neo-forge" => "neoforge",
-        "quilt" => "quilt",
-        "liteloader" or "lite-loader" => "liteloader",
-        _ => null,
+        LoaderKind.Forge => "forge",
+        LoaderKind.NeoForge => "neoforge",
+        LoaderKind.Quilt => "quilt",
+        LoaderKind.LiteLoader => "liteloader",
+        _ => "fabric",
     };
 
     private sealed record CompatibleLoader(string MinecraftVersion, MinecraftLoaderInfo Entry);

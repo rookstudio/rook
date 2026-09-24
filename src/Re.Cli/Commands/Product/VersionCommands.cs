@@ -14,7 +14,7 @@ public sealed record VersionListInput(
     [property: Option("--loader", help:
         "Loader whose versions to list: fabric, quilt, forge, neoforge or liteloader. Omit for "
         + "Minecraft versions.")]
-    string? Loader = null,
+    LoaderKind? Loader = null,
     [property: Flag("--unsupported", help:
         "Include versions this launcher does not support launching.")]
     bool IncludeUnsupported = false);
@@ -30,7 +30,7 @@ public sealed record VersionShowInput(
     [property: Argument("version-id", help: "The version to show, e.g. 1.20.1.")] string Version,
     [property: Option("--loader", help:
         "Read the version from this loader's catalog: fabric, quilt, forge, neoforge or liteloader.")]
-    string? Loader = null);
+    LoaderKind? Loader = null);
 
 /// <summary>Refreshes the governed version catalog.</summary>
 [Command("re.product/version.refresh", Summary = "Refresh the version catalog",

@@ -17,7 +17,7 @@ public sealed record InstanceCreateInput(
     string Version,
     [property: Option("--loader", help:
         "Mod loader: fabric, quilt, forge, neoforge or liteloader. Omit for vanilla.")]
-    string? Loader = null,
+    LoaderKind? Loader = null,
     [property: Option("--loader-version", help:
         "Loader version to install; required whenever --loader is given.")]
     string? LoaderVersion = null,

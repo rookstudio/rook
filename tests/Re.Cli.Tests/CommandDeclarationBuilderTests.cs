@@ -48,6 +48,10 @@ public class CommandDeclarationBuilderTests
         flavor.LongName.Should().Be("--flavor");
         flavor.ShortName.Should().Be("-f");
         flavor.Position.Should().BeNull();
+        // The closed set travels as the surface spells it: member names lowercased, so completion
+        // and help can offer them and the binder parses them back case-insensitively.
+        flavor.EnumValues.Should().Equal("vanilla", "fabric");
+        name.EnumValues.Should().BeNull("only an enum parameter carries a closed set");
 
         var force = declaration.Params.Single(p => p.Name == "force");
         force.Kind.Should().Be(ParamKind.Flag);

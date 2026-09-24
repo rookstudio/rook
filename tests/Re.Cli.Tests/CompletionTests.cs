@@ -80,6 +80,35 @@ public class CompletionTests
     }
 
     [Fact]
+    public async Task Complete_EnumOption_OffersItsLowercaseTokens_WithoutAProvider()
+    {
+        var harness = await SurfaceFixture.BuildCliAsync(
+            SurfaceFixture.ConfigDir(),
+            (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted));
+
+        // The enum carries no completion provider; its closed set travels on the declaration as
+        // lowercase tokens and Respect offers them straight from AllowedValues — no network, no source.
+        var all = await harness.RunAsync(["completion", "complete", "rl-test bind t --mode "]);
+
+        all.Exit.Should().Be(0);
+        all.Written.Should().Contain("fast").And.Contain("careful");
+    }
+
+    [Fact]
+    public async Task Complete_EnumOption_FiltersByPrefix_CaseSensitiveOnTheLowercaseSet()
+    {
+        var harness = await SurfaceFixture.BuildCliAsync(
+            SurfaceFixture.ConfigDir(),
+            (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted));
+
+        // Respect's Matching is ordinal StartsWith, so the lowercase 'c' selects careful and only it.
+        var captured = await harness.RunAsync(["completion", "complete", "rl-test bind t --mode c"]);
+
+        captured.Exit.Should().Be(0);
+        captured.Written.Should().Contain("careful").And.NotContain("fast");
+    }
+
+    [Fact]
     public async Task Complete_UnknownCommand_OffersNothingAndStillSucceeds()
     {
         var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir());

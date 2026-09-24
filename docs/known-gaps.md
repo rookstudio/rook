@@ -311,8 +311,12 @@ not a shipping feature until production composition registers a backed operation
   compatibility commands. Their subject ids must not be used to describe named-instance storage.
 - **A global `--game` cannot appear anywhere in argv.** A command-specific `--game` option must be
   placed where its descriptor declares it.
-- **Enum values are absent from declarations.** Allowed enum members appear in neither generated help
-  nor completion; invalid values are rejected during binding.
+- **Only genuinely-closed CLI sets are enums.** A closed parameter (`--loader`, `--format`) is a CLR
+  enum: its lowercase member names travel on the declaration as `EnumValues`, become the descriptor's
+  `AllowedValues`, and so surface in generated help and completion and are enforced ordinally at bind
+  time (a miss is a usage error with a did-you-mean). A plugin-contributed open set — notably `--kind`
+  on the kernel `plan`/`launch` surfaces — is not an enum; offering it needs a host-exposed kind
+  registry, which is not built yet.
 - **A synthesized group can survive after its only child is rejected.** It then produces a no-handler
   execution failure rather than a parse error.
 - **Late plugin loading would miss synthesized parents.** The catalog is built from the current static

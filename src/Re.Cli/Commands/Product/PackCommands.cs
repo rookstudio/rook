@@ -68,7 +68,7 @@ public sealed record PackExportInput(
     [property: Argument("file", help: "Path to write the exported modpack archive to.")] string File,
     [property: Option("--format", help:
         "Output format: mrpack (default, most portable), prism or curseforge.")]
-    string? Format = null);
+    PackExportFormat? Format = null);
 
 /// <summary>Adds all pack commands to a plugin.</summary>
 public static class PackCommandRegistration

@@ -57,7 +57,7 @@ internal static class CommandDeclarationBuilder
         if (argument is not null)
             return BindArgument(property, argument, completerTypeName, completer?.Dependencies, seenNames);
 
-        var wireType = ResolveWireType(property, out var idTypeName);
+        var wireType = ResolveWireType(property, out var idTypeName, out var enumValues);
         if (option is not null)
         {
             var name = TrimDashes(option.LongName);
@@ -65,7 +65,7 @@ internal static class CommandDeclarationBuilder
             return new ParamDeclaration(
                 name, ParamKind.Option, wireType, option.Required, Position: null,
                 option.LongName, option.ShortName, option.Help, completerTypeName,
-                completer?.Dependencies, idTypeName);
+                completer?.Dependencies, idTypeName, enumValues);
         }
 
         if (property.PropertyType != typeof(bool))
@@ -84,12 +84,12 @@ internal static class CommandDeclarationBuilder
         PropertyInfo property, ArgumentAttribute argument, string? completerTypeName,
         string[]? dependencies, HashSet<string> seenNames)
     {
-        var wireType = ResolveWireType(property, out var idTypeName);
+        var wireType = ResolveWireType(property, out var idTypeName, out var enumValues);
         CheckUniqueName(argument.Name, property, seenNames);
         return new ParamDeclaration(
             argument.Name, ParamKind.Argument, wireType, argument.Required,
             argument.Position, LongName: null, ShortName: null, argument.Help,
-            completerTypeName, dependencies, idTypeName);
+            completerTypeName, dependencies, idTypeName, enumValues);
     }
 
     /// <summary>Assigns <see cref="ParamDeclaration.Position"/> for arguments: explicit positions
@@ -140,8 +140,10 @@ internal static class CommandDeclarationBuilder
         return completer.CompleterType.AssemblyQualifiedName;
     }
 
-    private static WireType ResolveWireType(PropertyInfo property, out string? idTypeName)
+    private static WireType ResolveWireType(
+        PropertyInfo property, out string? idTypeName, out string[]? enumValues)
     {
+        enumValues = null;
         // An optional value-typed option is spelled int?/Guid? — the wire type is the underlying
         // one and absence is carried by the null, not a sentinel: a plain int cannot distinguish
         // "not given" from "given as zero".
@@ -173,6 +175,12 @@ internal static class CommandDeclarationBuilder
         if (type.IsEnum)
         {
             idTypeName = null;
+            // The surface spells a closed set in lowercase (--loader fabric, --format mrpack), and
+            // the binder parses it back case-insensitively, so the member name lowercased is exactly
+            // the accepted token. Carry it so completion and help can offer the set without the type.
+            enumValues = Enum.GetNames(type)
+                .Select(name => name.ToLowerInvariant())
+                .ToArray();
             return WireType.Enum;
         }
 

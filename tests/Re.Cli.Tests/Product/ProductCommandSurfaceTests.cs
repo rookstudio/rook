@@ -40,7 +40,7 @@ public sealed class ProductCommandSurfaceTests
         result.Exit.Should().Be(0);
         fixture.Operations.LastOperation.Should().Be("instance.create");
         fixture.Operations.LastInput.Should().BeEquivalentTo(
-            new InstanceCreateInput("Survival", "1.20.1", "fabric", null, null));
+            new InstanceCreateInput("Survival", "1.20.1", LoaderKind.Fabric, null, null));
         result.Written.Should().Contain("instance.create");
     }
 

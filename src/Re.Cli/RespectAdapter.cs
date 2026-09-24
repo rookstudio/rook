@@ -149,6 +149,7 @@ internal static class RespectAdapter
         Name = p.Name,
         ValueType = MapWireType(p),
         Arity = p.Required ? Arity.ExactlyOne : Arity.ZeroOrOne,
+        AllowedValues = AllowedValues(p),
         Summary = p.Help,
         Completion = MapCompletionHint(pluginId, commandId, p),
     };
@@ -163,6 +164,7 @@ internal static class RespectAdapter
         // carried over or a mandatory option silently becomes optional.
         Arity = Arity.ExactlyOne,
         Required = p.Required,
+        AllowedValues = AllowedValues(p),
         Summary = p.Help,
         Completion = MapCompletionHint(pluginId, commandId, p),
     };
@@ -181,14 +183,22 @@ internal static class RespectAdapter
     private static char? ShortName(ParamDeclaration p)
         => p.ShortName?.TrimStart('-') is { Length: 1 } s ? s[0] : null;
 
+    /// <summary>The closed set a parameter accepts, as Respect's completion and help consume it: an
+    /// enum's tokens become <see cref="ArgumentDescriptor.AllowedValues"/>, which the completion
+    /// engine offers directly — no provider, no network — before it consults any hint. Empty for
+    /// everything else, so an open value stays open.</summary>
+    private static ImmutableArray<string> AllowedValues(ParamDeclaration p)
+        => p.EnumValues is { Length: > 0 } values ? [.. values] : [];
+
     private static ValueTypeRef MapWireType(ParamDeclaration p) => p.WireType switch
     {
         WireType.String => ValueTypeRef.String,
         WireType.Int32 => ValueTypeRef.Int32,
         WireType.Boolean => ValueTypeRef.Boolean,
         WireType.Guid => new ValueTypeRef(ValueTypeNames.Guid),
-        // Respect has no enum value type by design: a closed set is a string plus AllowedValues,
-        // and a bad value is caught when the input record is built.
+        // Respect has no enum value type by design: a closed set is a string plus AllowedValues
+        // (populated from the declaration's EnumValues above), and a bad value is caught when the
+        // input record is built.
         WireType.Enum => ValueTypeRef.String,
         WireType.Id => ValueTypeRef.String,
         _ => ValueTypeRef.String,
@@ -380,9 +390,12 @@ internal static class RespectAdapter
             };
         }
 
-        /// <summary>Case-insensitive; a numeric string outside the enum is refused, not cast.</summary>
+        /// <summary>Case-insensitive; a numeric string outside the enum is refused, not cast. An
+        /// optional enum is spelled <c>Loader?</c>, so the nullable wrapper is unwrapped to the
+        /// underlying enum before parsing.</summary>
         private static object ToEnum(Type target, object raw, string wireName)
         {
+            target = Nullable.GetUnderlyingType(target) ?? target;
             var text = raw as string ?? raw.ToString()!;
             if (Enum.TryParse(target, text, ignoreCase: true, out var value)
                 && value is not null && Enum.IsDefined(target, value))
@@ -392,7 +405,7 @@ internal static class RespectAdapter
 
             throw new InvalidValueException(
                 $"'{text}' is not a valid value for '{wireName}'. " +
-                $"Expected one of: {string.Join(", ", Enum.GetNames(target))}.");
+                $"Expected one of: {string.Join(", ", Enum.GetNames(target).Select(n => n.ToLowerInvariant()))}.");
         }
 
         private static object ToId(ParamDeclaration declared, object raw, string wireName)

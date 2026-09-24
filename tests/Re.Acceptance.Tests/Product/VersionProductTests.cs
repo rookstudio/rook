@@ -137,8 +137,11 @@ public sealed class VersionProductTests
 
         var result = await fixture.RunAsync("version", "list", "--loader", "unknown");
 
-        result.Exit.Should().Be(1);
-        result.Output.Should().Contain("Loader 'unknown' is not known");
+        // --loader is a closed enum now, so a bad value is a usage error caught at bind time (exit 2),
+        // and the message names the accepted set instead of a bare "not known". A usage diagnostic is
+        // written to standard error, not the rendered output.
+        result.Exit.Should().Be(2);
+        result.Error.Should().Contain("fabric, quilt, forge, neoforge, liteloader");
         fixture.Source.ComponentReads.Should().Be(0);
         fixture.Transport.Requested.Should().BeEmpty();
     }

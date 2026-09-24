@@ -1040,7 +1040,7 @@ internal sealed class InstanceOperationsAdapter(
     {
         loader = null;
         failure = null;
-        if (input.Loader is null)
+        if (input.Loader is not { } kind)
         {
             if (input.LoaderVersion is null)
                 return true;
@@ -1048,24 +1048,17 @@ internal sealed class InstanceOperationsAdapter(
                 + "(fabric, quilt, forge, neoforge or liteloader).";
             return false;
         }
-        var normalized = input.Loader.ToLowerInvariant();
-        if (normalized is not ("fabric" or "quilt" or "forge" or "neoforge" or "liteloader"))
-        {
-            failure = $"Loader '{input.Loader}' is unsupported; "
-                + "only fabric, quilt, forge, neoforge and liteloader are supported.";
-            return false;
-        }
         if (string.IsNullOrWhiteSpace(input.LoaderVersion))
         {
-            failure = $"{normalized} requires --loader-version.";
+            failure = $"{kind.ToString().ToLowerInvariant()} requires --loader-version.";
             return false;
         }
-        loader = normalized switch
+        loader = kind switch
         {
-            "quilt" => MinecraftLoader.Quilt(input.LoaderVersion),
-            "forge" => MinecraftLoader.Forge(input.LoaderVersion),
-            "neoforge" => MinecraftLoader.NeoForge(input.LoaderVersion),
-            "liteloader" => MinecraftLoader.LiteLoader(input.LoaderVersion),
+            LoaderKind.Quilt => MinecraftLoader.Quilt(input.LoaderVersion),
+            LoaderKind.Forge => MinecraftLoader.Forge(input.LoaderVersion),
+            LoaderKind.NeoForge => MinecraftLoader.NeoForge(input.LoaderVersion),
+            LoaderKind.LiteLoader => MinecraftLoader.LiteLoader(input.LoaderVersion),
             _ => MinecraftLoader.Fabric(input.LoaderVersion),
         };
         return true;

@@ -32,7 +32,7 @@ public sealed class InstanceIconPresentationTests
         // Two names out of alphabetical order, so the table's own ordering is under test.
         var bravo = Id(await Create(operations, "Bravo", "1.20.1"));
         var alpha = Id(await Create(
-            operations, "Alpha", "1.21.1", loader: "fabric", loaderVersion: "0.15.11"));
+            operations, "Alpha", "1.21.1", loader: LoaderKind.Fabric, loaderVersion: "0.15.11"));
         (await operations.ExecuteAsync("instance.use", new InstanceUseInput(alpha), Context, default))
             .Succeeded.Should().BeTrue();
 
@@ -147,7 +147,7 @@ public sealed class InstanceIconPresentationTests
         IInstanceOperations operations,
         string name,
         string version,
-        string? loader = null,
+        LoaderKind? loader = null,
         string? loaderVersion = null) =>
         operations.ExecuteAsync(
             "instance.create",

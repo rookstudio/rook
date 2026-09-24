@@ -329,17 +329,12 @@ internal sealed class PackOperationsAdapter(
             provenance = InstancePackProjection.Provenance(instance);
         }
 
-        var format = string.IsNullOrWhiteSpace(input.Format)
-            ? "mrpack"
-            : input.Format.ToLowerInvariant();
-        if (!PackDesiredStatePlanner.IsKnownFormat(format))
-            return new ProductCommandResult(false,
-            [
-                new ResultField("Error code", "pack.export.format"),
-                new ResultField("Error",
-                    $"Export format '{input.Format}' is not supported. Supported: "
-                    + string.Join(", ", PackDesiredStatePlanner.ExportFormats) + "."),
-            ]);
+        var format = input.Format switch
+        {
+            PackExportFormat.Prism => "prism",
+            PackExportFormat.CurseForge => "curseforge",
+            _ => "mrpack",
+        };
 
         // Each format embeds a different set of files as bytes: Prism is a byte bundle and embeds
         // every download and override, while mrpack and curseforge name downloads by URL/id and

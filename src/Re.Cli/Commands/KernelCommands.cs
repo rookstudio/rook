@@ -56,7 +56,8 @@ public sealed class PlanShowCommand : ICommand<PlanShowInput, PlanShowOutput>
 public sealed record PlanShowInput(
     [property: Argument("subject", help: "The subject to plan for.")] string Subject,
     [property: Option("--kind", help:
-        "The subject kind, required when several reconcilable ecosystems are installed.")]
+        "The subject kind, required when several reconcilable ecosystems are installed."),
+        Completer(typeof(ReconcilableKindCompleter))]
     string? Kind = null);
 
 /// <summary>One source an ecosystem declared it needs to reach, as a surface shows it.</summary>
@@ -195,7 +196,8 @@ public sealed record PlanApplyInput(
         "Comma-separated stage numbers consented to; absent consents to none.")]
     string? AllowIrreversible = null,
     [property: Option("--kind", help:
-        "The subject kind, required when several reconcilable ecosystems are installed.")]
+        "The subject kind, required when several reconcilable ecosystems are installed."),
+        Completer(typeof(ReconcilableKindCompleter))]
     string? Kind = null,
     [property: Option("--allow-sources", help:
         "Comma-separated address prefixes this run may read from, as plan show printed them, "
@@ -425,7 +427,8 @@ public sealed record LaunchInput(
         "Consent to the irreversible process launch; without it the launch is refused.")]
     bool AllowLaunch = false,
     [property: Option("--kind", help:
-        "The subject kind, required when several ecosystems can start the same subject.")]
+        "The subject kind, required when several ecosystems can start the same subject."),
+        Completer(typeof(LaunchableKindCompleter))]
     string? Kind = null,
     [property: Option("--identity", help:
         "The identity to launch as, interpreted by the ecosystem.")]

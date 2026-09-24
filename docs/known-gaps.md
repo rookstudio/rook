@@ -313,10 +313,12 @@ not a shipping feature until production composition registers a backed operation
   placed where its descriptor declares it.
 - **Only genuinely-closed CLI sets are enums.** A closed parameter (`--loader`, `--format`) is a CLR
   enum: its lowercase member names travel on the declaration as `EnumValues`, become the descriptor's
-  `AllowedValues`, and so surface in generated help and completion and are enforced ordinally at bind
-  time (a miss is a usage error with a did-you-mean). A plugin-contributed open set — notably `--kind`
-  on the kernel `plan`/`launch` surfaces — is not an enum; offering it needs a host-exposed kind
-  registry, which is not built yet.
+  `AllowedValues`, and so surface in generated help and completion. Respect matches the set
+  `OrdinalIgnoreCase` at bind time and hands back the declared spelling (a truly out-of-set value is a
+  usage error with a did-you-mean). A plugin-contributed open set — notably `--kind` on the kernel
+  `plan`/`launch` surfaces — is not an enum: it completes through two aspect-specific completers
+  (`ReconcilableKindCompleter` for `plan`, `LaunchableKindCompleter` for `launch`) over the live
+  `SubjectKinds` registry, so a verb is only ever offered the kinds it can route to.
 - **A synthesized group can survive after its only child is rejected.** It then produces a no-handler
   execution failure rather than a parse error.
 - **Late plugin loading would miss synthesized parents.** The catalog is built from the current static

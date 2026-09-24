@@ -56,6 +56,10 @@ public sealed class ReCliPlugin : IPlugin
             new ReconciliationWorkflow(_host, _workspace, _fetcher));
         builder.Export<LaunchWorkflow>(_ => new LaunchWorkflow(_host, _workspace));
 
+        // Backs the --kind completers on the kernel plan/launch surfaces: it reads the host's live
+        // subject-kind registry, so Tab offers only the kinds a verb can route to, never a network.
+        builder.Export<IKindListing>(_ => new HostKindListing(_host));
+
         // Exported only when chosen: an absent registration leaves each command's optional
         // parameter at its default, which is exactly what a plain deployment wants.
         if (_workspace is not null)

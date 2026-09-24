@@ -128,13 +128,54 @@ public sealed class MicrosoftAccountJourneyTests
         AssertSecretFree(await fixture.PersistedTextAsync(launcher));
     }
 
-    private static AuthSession Session(string access, string refresh) => new()
+    [Fact]
+    public async Task ExpiredAccountRefreshesTransparentlyOnLaunchWithoutAnExplicitRefresh()
+    {
+        using var fixture = new JourneyFixture();
+        var loginProvider = new ControllableLoginProvider(
+            Session(InitialAccess, InitialRefresh, DateTimeOffset.UtcNow.AddMinutes(-5)));
+        var refreshProvider = new RecordingRefreshProvider();
+
+        await using var launcher = await fixture.StartAsync(loginProvider, refreshProvider);
+        var challenge = launcher.RunAsync("--json", "account", "login", "microsoft");
+        await loginProvider.ChallengeReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        loginProvider.Present("WXYZ-1234", "https://microsoft.com/link");
+        await loginProvider.ChallengePresented.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        loginProvider.Complete();
+        (await challenge).Exit.Should().Be(0);
+
+        var account = (await launcher.Accounts.ListAsync()).Should().ContainSingle().Subject;
+        account.ExpiryUtc.Should().BeBefore(DateTimeOffset.UtcNow, "the login credential is already spent");
+        await launcher.Accounts.SelectAsync(account.Id);
+
+        var installed = await launcher.RunAsync(
+            "instance", "create", "Acceptance Journey", "--game-version", "1.20.1");
+        installed.Exit.Should().Be(0, installed.Visible);
+
+        // No explicit `account refresh` — the launch itself must rotate the spent credential.
+        var launched = await launcher.RunAsync(
+            "instance", "launch", "acceptance-journey", "--allow-launch");
+
+        launched.Exit.Should().Be(0, launched.Visible);
+        refreshProvider.Calls.Should().Be(1, "an expired credential is refreshed transparently at launch");
+        refreshProvider.Observed.Should().ContainSingle().Which.Should().Be((InitialAccess, InitialRefresh));
+        launcher.Process.Starts.Should().Be(1);
+        launcher.Process.Arguments.Should().Contain(RotatedAccess).And.NotContain(InitialAccess);
+        AssertSecretFree(launched.Visible);
+        launcher.Process.DeleteRecord();
+        AssertRefreshSecretFree(await fixture.PersistedTextAsync(launcher));
+    }
+
+    private static AuthSession Session(string access, string refresh) =>
+        Session(access, refresh, DateTimeOffset.UtcNow.AddHours(1));
+
+    private static AuthSession Session(string access, string refresh, DateTimeOffset expiry) => new()
     {
         Uuid = "550e8400-e29b-41d4-a716-446655440000",
         Username = "JourneyPlayer",
         AccessToken = access,
         RefreshToken = refresh,
-        ExpiryUtc = DateTimeOffset.UtcNow.AddHours(1),
+        ExpiryUtc = expiry,
     };
 
     private static void AssertSecretFree(string text)

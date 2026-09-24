@@ -167,9 +167,13 @@ not a shipping feature until production composition registers a backed operation
   `RELIB_MICROSOFT_CLIENT_ID`, network access, and Linux Secret Service. If the client id is absent,
   the command reports that Microsoft authentication is not configured. An unavailable or locked
   credential store is a named failure; there is deliberately no plaintext fallback.
-- **Account refresh is explicit.** Microsoft access can be refreshed with `account refresh`, but
-  expiry does not trigger a transparent background refresh during launch. An expired credential is
-  refused and the user is told to sign in again.
+- **Launch refreshes a spent credential transparently.** An online launch rotates an expired — or
+  about-to-expire, within a two-minute skew — Microsoft or Ely.by bundle before minting the launch
+  secret, the same rotation `account refresh` performs, so a returning player launches without a
+  manual step. Refresh runs only on an online, `--allow-launch` launch; a restart still never
+  refreshes silently. When no provider adapter is wired, the vault is locked or unavailable, or the
+  provider rejects the refresh, the launch falls back to the plain refusal telling the user to sign
+  in again — an unrefreshable or still-dead credential is never launched with.
 
 ## Minecraft ecosystem
 

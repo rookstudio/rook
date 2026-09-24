@@ -66,6 +66,8 @@ internal sealed class AccountProductPlugin(
                         new OperationOrchestrator(_jobs, progress: progress), launch),
                 icons,
                 daemon,
+                microsoftRefresh,
+                elyByRefresh,
                 machineReadable));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(
@@ -351,9 +353,14 @@ internal sealed class InstanceOperationsAdapter(
     LaunchOperationWorkflow? launchOperations = null,
     InstanceIconStore? icons = null,
     DaemonGateway? daemon = null,
+    IMinecraftAccountProviderAdapter? microsoftRefresh = null,
+    IMinecraftAccountProviderAdapter? elyByRefresh = null,
     bool machineReadable = false)
     : IInstanceOperations
 {
+    // A launch's own credential can be rotated on its way out the door; refreshing this early
+    // absorbs a token that expires during the handshake, not only one already dead.
+    private static readonly TimeSpan ExpirySkew = TimeSpan.FromMinutes(2);
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
         object input,
@@ -419,6 +426,15 @@ internal sealed class InstanceOperationsAdapter(
         var instance = await instances.GetAsync(input.Instance, ct)
             ?? throw new MinecraftInstanceNotFoundException(input.Instance);
         var account = await LaunchAccountAsync(input.Account, instance.SelectedAccountId, ct);
+        // An online launch mints a scoped, short-lived credential from the account's stored bundle.
+        // Rotate an expired-or-expiring bundle transparently first — the same refresh `account
+        // refresh` performs — so a returning player launches without a manual step. Only an
+        // unrefreshable or still-dead credential is refused, exactly as before.
+        ProductCommandResult? credentialFailure = null;
+        if (!account.IsOffline && input.AllowLaunch)
+            (account, credentialFailure) = await EnsureLaunchCredentialAsync(account, ct);
+        if (credentialFailure is not null)
+            return credentialFailure;
         var request = new ApplicationLaunchRequest(
             new LaunchTarget(instance.Id, MinecraftPlugin.Kind),
             OnlineLaunchIdentity(account),
@@ -434,18 +450,8 @@ internal sealed class InstanceOperationsAdapter(
         }
         else
         {
-            if (account.ExpiryUtc is { } expiry && expiry <= DateTimeOffset.UtcNow)
-            {
-                return ProductCommandResult.Failure(
-                    "The selected online account credential has expired. Sign in again before launching.");
-            }
-            if (string.IsNullOrWhiteSpace(account.CredentialHandle))
-            {
-                return ProductCommandResult.Failure(
-                    "The selected online account has no launch credential. Sign in again before launching.");
-            }
-
-            var credential = new SecretRef(account.CredentialHandle);
+            // EnsureLaunchCredentialAsync guarantees a present, non-expired handle on this path.
+            var credential = new SecretRef(account.CredentialHandle!);
             var projection = MinecraftAccessTokenProjection.Create(accountSecrets, credential);
             operationResult = await launchOperations!.LaunchAsync(
                 operationId,
@@ -493,6 +499,50 @@ internal sealed class InstanceOperationsAdapter(
         // Exit success needs both the domain outcome and the operation status: a declined dry run
         // succeeds domain-side with a successful operation, while a refused launch fails either way.
         return new ProductCommandResult(result.Succeeded && operationResult.IsSuccess, fields);
+    }
+
+    // Rotates an online account's stored credential when it is spent or about to be, so a launch
+    // uses a live token rather than being refused. On success the refreshed account is returned;
+    // any inability to refresh (no provider adapter, an offline account, a locked or unavailable
+    // vault, a provider error) falls through to the plain refusal below — the pre-refresh behaviour.
+    private async Task<(MinecraftAccount Account, ProductCommandResult? Failure)>
+        EnsureLaunchCredentialAsync(MinecraftAccount account, CancellationToken ct)
+    {
+        var expiring = account.ExpiryUtc is { } expiry
+            && expiry <= DateTimeOffset.UtcNow.Add(ExpirySkew);
+        var adapter = account.Provider switch
+        {
+            MinecraftAccountProviders.Microsoft => microsoftRefresh,
+            MinecraftAccountProviders.ElyBy => elyByRefresh,
+            _ => null,
+        };
+        if (expiring
+            && adapter is not null
+            && !string.IsNullOrWhiteSpace(account.CredentialHandle))
+        {
+            try
+            {
+                var service = new MinecraftAccountService(accounts, accountSecrets);
+                var refreshed = await service.RefreshAsync(account.Id, adapter, ct);
+                account = refreshed.Account;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // Leave the stale account in place; the checks below refuse it clearly.
+            }
+        }
+
+        if (account.ExpiryUtc is { } stillExpired && stillExpired <= DateTimeOffset.UtcNow)
+            return (account, ProductCommandResult.Failure(
+                "The selected online account credential has expired. Sign in again before launching."));
+        if (string.IsNullOrWhiteSpace(account.CredentialHandle))
+            return (account, ProductCommandResult.Failure(
+                "The selected online account has no launch credential. Sign in again before launching."));
+        return (account, null);
     }
 
     private async Task<MinecraftAccount> LaunchAccountAsync(

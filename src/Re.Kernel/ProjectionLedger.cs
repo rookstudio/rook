@@ -105,6 +105,58 @@ internal sealed class ProjectionLedger
         }
     }
 
+    /// <summary>Every target a record is currently held for, so a caller can re-resolve each and
+    /// collect the records whose target is gone. A record whose file is unreadable or malformed is
+    /// skipped rather than yielded — the same miss-not-fail stance <see cref="RecordedDigestAsync"/>
+    /// takes — because a ledger that cannot be swept cleanly is still only a slower launch. A null
+    /// directory yields nothing.</summary>
+    public async IAsyncEnumerable<string> EnumerateTargetsAsync(
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        if (_directory is null)
+            yield break;
+
+        foreach (var path in Directory.EnumerateFiles(_directory, "*.json"))
+        {
+            ct.ThrowIfCancellationRequested();
+
+            Record? record = null;
+            try
+            {
+                await using var file = new FileStream(
+                    path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    1 << 12, useAsync: true);
+                record = await JsonSerializer.DeserializeAsync<Record>(file, Json, ct);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+            {
+                // A record we cannot read cannot be re-resolved, so a sweep skips it rather than
+                // treating an unreadable file as either live or orphaned.
+            }
+
+            if (record is not null)
+                yield return record.Target;
+        }
+    }
+
+    /// <summary>Deletes the record held for this target, if any. Best-effort and idempotent: a
+    /// record that will not delete is left in place, because the accelerator has no say over
+    /// correctness and a stale record only ever costs a future full verification.</summary>
+    public void Prune(string target)
+    {
+        if (_directory is null)
+            return;
+
+        try
+        {
+            File.Delete(RecordPath(target));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // A record that resists deletion is left in place; it stays a harmless accelerator.
+        }
+    }
+
     private string RecordPath(string target) => Path.Combine(
         _directory!,
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(target))) + ".json");

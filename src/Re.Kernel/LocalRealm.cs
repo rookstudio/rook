@@ -199,6 +199,53 @@ public sealed class LocalRealm : IRealm
         string target, Fingerprint promise, string digest, CancellationToken ct) =>
         _projections.RecordAsync(target, promise, digest, ct);
 
+    /// <summary>Collects projection ledger records whose target no longer exists, so the accelerator's
+    /// on-disk footprint tracks the live projections rather than growing without bound as generations
+    /// come and go. A record is a pure fail-safe accelerator — it may only ever short-circuit a
+    /// satisfaction check to a match — so collecting one is free of correctness risk: the worst case
+    /// is one later full verification. A target counts as gone only when it is present under neither
+    /// the final-link resolver an archive projection verifies through nor the no-final-link resolver
+    /// the artifact-tree family uses, so a live projection under either shape is never collected and
+    /// no per-record projection-kind discriminator is needed. Returns the number of records
+    /// collected.</summary>
+    internal async Task<int> PruneOrphanedProjectionsAsync(CancellationToken ct)
+    {
+        var collected = 0;
+        await foreach (var target in _projections.EnumerateTargetsAsync(ct).ConfigureAwait(false))
+        {
+            if (TargetPresent(target))
+                continue;
+
+            _projections.Prune(target);
+            collected++;
+        }
+
+        return collected;
+    }
+
+    /// <summary>True when the target resolves to an existing path under either verifier resolver.
+    /// A target that resolves outside the realm can never name a live projection, so it reads as
+    /// absent rather than throwing.</summary>
+    private bool TargetPresent(string target)
+    {
+        return ResolvesToExisting(Inspect) || ResolvesToExisting(InspectWithoutFinalLink);
+
+        bool ResolvesToExisting(Func<string, string> resolve)
+        {
+            string path;
+            try
+            {
+                path = resolve(target);
+            }
+            catch (CapabilityRefusedException)
+            {
+                return false;
+            }
+
+            return File.Exists(path) || Directory.Exists(path);
+        }
+    }
+
     /// <summary>Creates a private projection workspace on the realm staging volume.</summary>
     internal string CreatePrivateProjectionWorkspace(string purpose)
     {

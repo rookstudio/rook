@@ -143,9 +143,16 @@ public sealed class KernelSession : IAsyncDisposable
     public Diagnostic? Validate(StepEnvelope step) => _broker.Validate(step);
 
     /// <summary>Recovers anything an earlier run left unfinished; an interrupted run is the normal
-    /// case, so this runs before any command touches the world.</summary>
-    public Task<RecoveryReport> RecoverAsync(CancellationToken ct) =>
-        new Recovery(_journal, Observer).RunAsync(ct);
+    /// case, so this runs before any command touches the world. It also collects projection ledger
+    /// records whose target is gone — a harmless accelerator sweep folded into the pass that already
+    /// runs once before work begins, so the ledger tracks live projections rather than growing
+    /// without bound.</summary>
+    public async Task<RecoveryReport> RecoverAsync(CancellationToken ct)
+    {
+        var report = await new Recovery(_journal, Observer).RunAsync(ct).ConfigureAwait(false);
+        await _realm.PruneOrphanedProjectionsAsync(ct).ConfigureAwait(false);
+        return report;
+    }
 
     /// <summary>Reads every journal row, oldest first.</summary>
     public Task<IReadOnlyList<JournalEntry>> ReadJournalAsync(CancellationToken ct) =>

@@ -30,6 +30,7 @@ public sealed class HorizonProductTests
     {
         await using var launcher = await StartAsync();
 
+        var status = await launcher.RunAsync("horizon", "status");
         var instances = await launcher.RunAsync("horizon", "instances");
         var show = await launcher.RunAsync("horizon", "show", "demo");
         var present = await launcher.RunAsync(
@@ -37,6 +38,8 @@ public sealed class HorizonProductTests
         var contain = await launcher.RunAsync(
             "contain", "demo", "--kind", HorizonPlugin.Kind);
 
+        status.Exit.Should().Be(0, status.Output);
+        status.Output.Should().Contain("Launcher version").And.Contain("horizon-launcher test");
         instances.Exit.Should().Be(0, instances.Output);
         instances.Output.Should().Contain("Demo").And.Contain("demo");
         show.Exit.Should().Be(0, show.Output);

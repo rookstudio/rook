@@ -12,12 +12,13 @@ Sunrise launcher is not installed and is not invoked.
 
 | Step | Behaviour |
 |---|---|
-| Install | `rl horizon install` downloads the public `sunrise-linux-x86_64.tar.gz` (or the platform's archive) from the published release, verifies its SHA-256 against `SHA256SUMS`, extracts it under the product data folder and marks the build installed. It selects by default the newest published build from the release listing; an explicit `--build TAG` uses its public download URL directly. |
+| Install | `rl horizon install` downloads the public `sunrise-linux-x86_64.tar.gz` (or the platform's archive) from the published release, verifies its SHA-256 against `SHA256SUMS`, extracts it under the product data folder and marks the build installed. It discovers the newest game build from GitHub's public release Atom feed, avoiding the rate-limited API; an explicit `--build TAG` uses its public download URL directly. |
 | Prepare | `rl horizon prepare` reads the build's `research-lock.json`, downloads the matching Minecraft version JSON, client/server jars, libraries and asset objects from Mojang, then runs the `sunrise-prepare` tool shipped in the game archive. It downloads a Java runtime if no Java 25+ is available. |
-| Instances | The default `horizon` instance and named instances live in `rl`'s own state. `rl horizon create`, `select` and `remove` manage them; their game folders hold saves, options and local content. |
+| Setup | `rl horizon setup` runs install and prepare back to back with live progress. It is the shortest first-run path; the separate commands remain available for retries and explicit builds. |
+| Instances | The default `sunrise` instance and named instances live in `rl`'s own state. `rl horizon create`, `select` and `remove` manage them; their game folders hold saves, options and local content. |
 | Session | A selected Microsoft account in `rl` supplies a read-once Minecraft session file. Without one, `--offline` starts the game with an offline player name and no Microsoft session. |
 | Play | The kernel starts `<data>/sunrise/versions/<tag>/sunrise-client --resources <prepared>`, with `SUNRISE_HOME` and either `SUNRISE_SESSION_FILE` or `SUNRISE_PLAYER_NAME`. There is no inner launch. |
-| Inspect | `present` reads local instance settings; `contain` describes the instance's game folder and seals user data; `mods` lists local `.smod`/`.smod` files. |
+| Inspect | `present` reads local instance settings; `contain` describes the instance's game folder and seals user data; `mods` lists local `.smod` files. |
 
 ## Commands
 
@@ -25,6 +26,7 @@ Sunrise launcher is not installed and is not invoked.
 rl horizon status
 rl horizon install [--build TAG]
 rl horizon prepare [--build TAG] [--java-home PATH]
+rl horizon setup [--build TAG] [--java-home PATH]
 rl horizon instances
 rl horizon create NAME
 rl horizon select INSTANCE
@@ -36,9 +38,11 @@ rl horizon accounts
 rl horizon mods [INSTANCE]
 ```
 
-`status` shows the local installation root, installed/selected build, selected instance and which
-session path Play will use. `install` and `prepare` are the only networked setup steps. `play`
-describes the process by default; `--allow-launch` is the explicit consent that starts it.
+`status` shows the local installation root, selected build, whether that build is prepared, the
+selected instance, the Play session and the exact next command. `install`, `prepare` and `setup`
+are the networked setup steps; install and prepare stream live progress on standard error (and
+nothing under `--json`). `play` describes the process by default; `--allow-launch` is the explicit
+consent that starts it.
 
 ## Data layout
 

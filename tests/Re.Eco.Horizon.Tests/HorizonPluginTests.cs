@@ -25,7 +25,7 @@ public sealed class HorizonPluginTests
             .Contributions
             .Should().ContainSingle(item => item.Value.Kind == HorizonPlugin.Kind).Which.Value;
         kind.Aspects.Should().BeEquivalentTo([Aspects.Presentable, Aspects.Launchable]);
-        kind.DisplayName.Should().Be("Horizon instance");
+        kind.DisplayName.Should().Be("Sunrise instance");
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class HorizonPluginTests
             .Should().Be("/tmp/horizon/instances/demo");
         declaration.SealedSubtrees.Should().Contain(seal =>
             seal.Prefix == "/tmp/horizon/instances/demo/saves"
-            && seal.Reason == "horizon-user-saves"
+            && seal.Reason == "sunrise-user-saves"
             && seal.Custody == Custody.Borrowed);
         declaration.SealedSubtrees.Should().Contain(seal =>
             seal.Prefix == "/tmp/horizon/instances/demo/sunrise-mods");

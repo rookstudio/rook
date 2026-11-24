@@ -1,8 +1,8 @@
 using System.Formats.Tar;
 using System.IO.Compression;
-using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Xml.Linq;
 
 namespace Re.Eco.Horizon;
 
@@ -14,7 +14,8 @@ public sealed record HorizonRelease(
     string? AssetName,
     string? AssetUrl,
     long AssetSize,
-    string? SumsUrl);
+    string? SumsUrl,
+    string? Published = null);
 
 /// <summary>A download or extraction step for the terminal/JSON surface.</summary>
 public sealed record HorizonInstallProgress(string Message, double Fraction);
@@ -23,60 +24,80 @@ public sealed record HorizonInstallProgress(string Message, double Fraction);
 /// installs the archive's version folder. Horizon's launcher is not involved.</summary>
 public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
 {
-    private const string ReleasesUrl =
-        "https://api.github.com/repos/sunrise-org/sunrise/releases?per_page=100";
+    private const string ReleasesFeed =
+        "https://github.com/sunrise-org/sunrise/releases.atom";
+    private const string DownloadBase =
+        "https://github.com/sunrise-org/sunrise/releases/download";
+    private static readonly XNamespace Feed = "http://www.w3.org/2005/Atom";
 
-    /// <summary>Every published build with a download for this platform, newest first.</summary>
+    /// <summary>Every published game build, newest first. The public Atom feed is used instead of
+    /// GitHub's rate-limited API, so a first install does not fail because an IP shared its quota.</summary>
     public async Task<IReadOnlyList<HorizonRelease>> ReleasesAsync(CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesUrl);
-        request.Headers.UserAgent.ParseAdd("rl/1.0 (Horizon installer)");
+        using var request = new HttpRequestMessage(HttpMethod.Get, ReleasesFeed);
+        request.Headers.UserAgent.ParseAdd("rl/1.0 (Sunrise installer)");
         using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
             throw new HorizonGameException(
-                $"GitHub's Horizon release listing failed with HTTP {(int)response.StatusCode}. "
+                $"GitHub's Sunrise release feed failed with HTTP {(int)response.StatusCode}. "
                 + "Try again later, or pass an explicit build: rl horizon install --build TAG");
         }
 
-        using var document = await response.Content.ReadFromJsonAsync<JsonDocument>(
-            cancellationToken: ct).ConfigureAwait(false)
-            ?? throw new HorizonGameException("GitHub returned an empty release listing.");
-        if (document.RootElement.ValueKind != JsonValueKind.Array)
-            throw new HorizonGameException("GitHub's release listing is not an array.");
+        var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        XDocument document;
+        try
+        {
+            document = XDocument.Parse(text);
+        }
+        catch (System.Xml.XmlException exception)
+        {
+            throw new HorizonGameException(
+                "GitHub's Sunrise release feed was not valid XML: " + exception.Message);
+        }
 
         var asset = GameAsset();
         var releases = new List<HorizonRelease>();
-        foreach (var item in document.RootElement.EnumerateArray())
+        foreach (var entry in document.Root?.Elements(Feed + "entry") ?? [])
         {
-            var tag = item.TryGetProperty("tag_name", out var tagValue)
-                ? tagValue.GetString()
+            var id = entry.Element(Feed + "id")?.Value;
+            if (string.IsNullOrWhiteSpace(id))
+                continue;
+            var slash = id.LastIndexOf('/');
+            if (slash < 0 || slash == id.Length - 1)
+                continue;
+            var tag = id[(slash + 1)..];
+            if (!IsGameTag(tag))
+                continue;
+            var title = entry.Element(Feed + "title")?.Value ?? tag;
+            var updated = entry.Element(Feed + "updated")?.Value;
+            var published = DateTimeOffset.TryParse(updated, out var moment)
+                ? moment.UtcDateTime.ToString("yyyy-MM-dd")
                 : null;
-            if (string.IsNullOrWhiteSpace(tag))
-                continue;
-            var assets = item.TryGetProperty("assets", out var assetList)
-                && assetList.ValueKind == JsonValueKind.Array
-                ? assetList.EnumerateArray().ToArray()
-                : [];
-            var game = assets.FirstOrDefault(entry =>
-                string.Equals(entry.GetProperty("name").GetString(), asset, StringComparison.Ordinal));
-            if (game.ValueKind != JsonValueKind.Object)
-                continue;
-            var sums = assets.FirstOrDefault(entry =>
-                string.Equals(entry.GetProperty("name").GetString(), "SHA256SUMS", StringComparison.Ordinal));
+            var baseUrl = $"{DownloadBase}/{Uri.EscapeDataString(tag)}";
             releases.Add(new HorizonRelease(
                 tag,
-                item.TryGetProperty("name", out var name) ? name.GetString() ?? tag : tag,
-                item.TryGetProperty("prerelease", out var pre) && pre.GetBoolean(),
+                title,
+                !tag.StartsWith('v'),
                 asset,
-                game.GetProperty("browser_download_url").GetString(),
-                game.TryGetProperty("size", out var size) ? size.GetInt64() : 0,
-                sums.ValueKind == JsonValueKind.Object
-                    ? sums.GetProperty("browser_download_url").GetString()
-                    : null));
+                $"{baseUrl}/{asset}",
+                0,
+                $"{baseUrl}/SHA256SUMS",
+                published));
         }
+
+        if (releases.Count == 0)
+            throw new HorizonGameException(
+                "Sunrise's release feed names no game build. Try again later, or pass an "
+                + "explicit build: rl horizon install --build TAG");
         return releases;
     }
+
+    private static bool IsGameTag(string tag) =>
+        tag.StartsWith("dev-", StringComparison.Ordinal)
+        || tag.StartsWith("nightly", StringComparison.Ordinal)
+        || tag.StartsWith("snapshot-", StringComparison.Ordinal)
+        || (tag.Length > 1 && tag[0] == 'v' && char.IsAsciiDigit(tag[1]));
 
     /// <summary>Installs the newest published build (or the requested tag) and returns its local
     /// layout facts. An existing folder is replaced only after the new archive is verified.</summary>
@@ -89,10 +110,9 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
         if (string.IsNullOrWhiteSpace(requested))
         {
             var releases = await ReleasesAsync(ct).ConfigureAwait(false);
-            release = releases.FirstOrDefault(item => !item.Prerelease && item.AssetUrl is not null)
-                ?? releases.FirstOrDefault(item => item.AssetUrl is not null)
+            release = releases.FirstOrDefault(item => item.AssetUrl is not null)
                 ?? throw new HorizonGameException(
-                    "Horizon has no published game build for this platform right now.");
+                    "Sunrise has no published game build for this platform right now.");
         }
         else
         {
@@ -100,7 +120,7 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
             // from horizon-rust/horizon to sunrise-org/sunrise; the old path is a hard 404.
             var tag = requested.Trim();
             if (tag is "." or ".." || tag.IndexOf('/') >= 0 || tag.IndexOf('\\') >= 0)
-                throw new HorizonGameException($"'{tag}' is not a usable Horizon release tag.");
+                throw new HorizonGameException($"'{tag}' is not a usable Sunrise release tag.");
             var asset = GameAsset();
             var baseUrl = "https://github.com/sunrise-org/sunrise/releases/download/"
                 + Uri.EscapeDataString(tag);
@@ -115,20 +135,21 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
         try
         {
             progress?.Report(new("Fetching published checksums", 0.01));
-            var sums = await http.GetStringAsync(release.SumsUrl!, ct).ConfigureAwait(false);
+            var sums = await ReadSumsAsync(release, ct).ConfigureAwait(false);
             var expected = ParseSums(sums, release.AssetName!);
             progress?.Report(new($"Downloading {release.AssetName}", 0.03));
-            await DownloadAsync(release.AssetUrl!, archive, release.AssetSize, progress, ct)
-                .ConfigureAwait(false);
+            await DownloadAsync(
+                release.AssetUrl!, archive, release.AssetName ?? "Sunrise archive",
+                release.AssetSize, progress, ct).ConfigureAwait(false);
             var actual = await Sha256Async(archive, ct).ConfigureAwait(false);
             if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
             {
                 throw new HorizonGameException(
-                    $"Horizon {release.Tag}'s archive failed its published SHA-256 check; "
+                    $"Sunrise {release.Tag}'s archive failed its published SHA-256 check; "
                     + "nothing was installed.");
             }
 
-            progress?.Report(new("Unpacking Horizon", 0.94));
+            progress?.Report(new("Unpacking Sunrise", 0.94));
             Directory.CreateDirectory(unpacked);
             Extract(archive, release.AssetName!, unpacked);
             var top = FindTop(unpacked);
@@ -137,10 +158,13 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
                 : "sunrise-client");
             if (!File.Exists(client))
                 throw new HorizonGameException("Sunrise's archive has no sunrise-client binary.");
-            if (!File.Exists(Path.Combine(top, "sunrise-prepare")))
+            var prepareName = OperatingSystem.IsWindows()
+                ? "sunrise-prepare.exe"
+                : "sunrise-prepare";
+            if (!File.Exists(Path.Combine(top, prepareName)))
                 throw new HorizonGameException("Sunrise's archive has no sunrise-prepare tool.");
             if (!File.Exists(Path.Combine(top, "research-lock.json")))
-                throw new HorizonGameException("Horizon's archive has no research-lock.json.");
+                throw new HorizonGameException("Sunrise's archive has no research-lock.json.");
 
             var target = Path.Combine(layout.Versions, release.Tag);
             Directory.CreateDirectory(layout.Versions);
@@ -185,7 +209,7 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
 
             var lockFile = ReadLock(target);
             File.WriteAllText(Path.Combine(layout.Versions, "selected"), release.Tag);
-            progress?.Report(new($"Installed Horizon {release.Tag}", 1.0));
+            progress?.Report(new($"Installed Sunrise {release.Tag}", 1.0));
             return new HorizonInstallResult(
                 release.Tag, target, lockFile.Minecraft, lockFile.JavaMajor);
         }
@@ -197,14 +221,24 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
         }
     }
 
-    /// <summary>The game asset this platform's Horizon builds are published as.</summary>
+    /// <summary>The game asset this platform's Sunrise builds are published as.</summary>
     public static string GameAsset()
     {
         if (OperatingSystem.IsWindows())
-            return Environment.Is64BitProcess ? "sunrise-windows-x64.zip" : "sunrise-windows-arm64.zip";
+            return "sunrise-windows-x64.zip";
         if (OperatingSystem.IsMacOS())
-            return Environment.Is64BitProcess ? "sunrise-macos-x64.zip" : "sunrise-macos-arm64.zip";
-        return "sunrise-linux-x86_64.tar.gz";
+        {
+            return System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+                == System.Runtime.InteropServices.Architecture.Arm64
+                ? "sunrise-macos-arm64.zip"
+                : throw new HorizonGameException(
+                    "Sunrise publishes no macOS x64 game build. Use an Apple-silicon Mac.");
+        }
+        return System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
+            == System.Runtime.InteropServices.Architecture.X64
+            ? "sunrise-linux-x86_64.tar.gz"
+            : throw new HorizonGameException(
+                "Sunrise publishes no Linux build for this CPU architecture.");
     }
 
     internal static (string Minecraft, int JavaMajor) ReadLock(string versionDir)
@@ -214,22 +248,46 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
         var minecraft = document.RootElement.GetProperty("minecraft");
         return (
             minecraft.GetProperty("version").GetString()
-                ?? throw new HorizonGameException("Horizon's research-lock has no Minecraft version."),
+                ?? throw new HorizonGameException("Sunrise's research-lock has no Minecraft version."),
             minecraft.TryGetProperty("java_major", out var java) ? java.GetInt32() : 0);
+    }
+
+    private async Task<string> ReadSumsAsync(HorizonRelease release, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(release.SumsUrl))
+            throw new HorizonGameException(
+                $"Sunrise {release.Tag} publishes no SHA256SUMS, so its archive cannot be verified.");
+        using var response = await http.GetAsync(release.SumsUrl, ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HorizonGameException(
+                $"Sunrise {release.Tag} has no published SHA256SUMS (HTTP "
+                + $"{(int)response.StatusCode}). Check the tag with: "
+                + "rl horizon versions --available");
+        }
+        return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
     }
 
     private async Task DownloadAsync(
         string url,
         string path,
+        string label,
         long size,
         IProgress<HorizonInstallProgress>? progress,
         CancellationToken ct)
     {
         using var response = await http.GetAsync(
             url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new HorizonGameException(
+                $"Downloading {label} from {url} failed with HTTP "
+                + $"{(int)response.StatusCode}. Check the build tag with: "
+                + "rl horizon versions --available");
+        }
         await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         await using var target = File.Create(path);
+        var total = size > 0 ? size : response.Content.Headers.ContentLength ?? 0;
         var buffer = new byte[1 << 16];
         long done = 0;
         while (true)
@@ -239,11 +297,11 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
                 break;
             await target.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
             done += read;
-            if (size > 0)
+            if (total > 0)
             {
                 progress?.Report(new(
-                    $"Downloading {Path.GetFileName(path)}",
-                    0.03 + (0.9 * done / size)));
+                    $"Downloading {label}",
+                    0.03 + (0.9 * done / total)));
             }
         }
     }
@@ -262,7 +320,7 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
         }
         else
         {
-            throw new HorizonGameException($"Unsupported Horizon archive '{name}'.");
+            throw new HorizonGameException($"Unsupported Sunrise archive '{name}'.");
         }
     }
 
@@ -285,12 +343,12 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
             if (string.Equals(name, asset, StringComparison.Ordinal))
             {
                 if (hash.Length != 64 || !hash.All(Uri.IsHexDigit))
-                    throw new HorizonGameException("Horizon published a malformed SHA-256 sum.");
+                    throw new HorizonGameException("Sunrise published a malformed SHA-256 sum.");
                 return hash;
             }
         }
         throw new HorizonGameException(
-            $"Horizon's SHA256SUMS does not name {asset}; refusing to install an unverified archive.");
+            $"Sunrise's SHA256SUMS does not name {asset}; refusing to install an unverified archive.");
     }
 
     private static async Task<string> Sha256Async(string path, CancellationToken ct)

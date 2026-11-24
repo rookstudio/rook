@@ -3,8 +3,8 @@ using Re.Vocab.Core;
 
 namespace Re.Eco.Horizon;
 
-/// <summary>Describes the files a Horizon instance owns and the user-owned subtrees an operation
-/// must never overwrite. Horizon's own launcher writes these files; the platform only needs the
+/// <summary>Describes the files a Sunrise instance owns and the user-owned subtrees an operation
+/// must never overwrite. The game writes these files directly; the platform only needs the
 /// declaration to grant a launch and to show containment.</summary>
 internal sealed class HorizonStorage(IHorizonLauncher launcher) : IStorageBoundaryProvider
 {
@@ -25,11 +25,11 @@ internal sealed class HorizonStorage(IHorizonLauncher launcher) : IStorageBounda
         return new StorageBoundaryDeclaration(
             [new WritableRootDeclaration("fs", root, Custody.Owned)],
             [
-                Protected(root, "saves", "horizon-user-saves"),
-                Protected(root, "screenshots", "horizon-user-screenshots"),
-                Protected(root, "resourcepacks", "horizon-user-resourcepacks"),
-                Protected(root, "shaderpacks", "horizon-user-shaderpacks"),
-                Protected(root, "options.txt", "horizon-user-options"),
+                Protected(root, "saves", "sunrise-user-saves"),
+                Protected(root, "screenshots", "sunrise-user-screenshots"),
+                Protected(root, "resourcepacks", "sunrise-user-resourcepacks"),
+                Protected(root, "shaderpacks", "sunrise-user-shaderpacks"),
+                Protected(root, "options.txt", "sunrise-user-options"),
                 Protected(root, "sunrise-mods", "sunrise-user-mods"),
                 Protected(root, "sunrise-native-mods", "sunrise-user-native-mods"),
             ]);

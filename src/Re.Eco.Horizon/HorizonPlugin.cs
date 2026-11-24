@@ -17,15 +17,15 @@ public sealed class HorizonPlugin : IPlugin
     /// <summary>What the platform cannot promise about a Horizon Play: the kernel starts the game
     /// binary itself, and the session comes from the selected rl account.</summary>
     public const string LaunchCaveat =
-        "rl starts Horizon's game binary directly. The selected Microsoft account in rl supplies "
-        + "a read-once session; no horizon-launcher process is involved. Play needs an account "
+        "rl starts the Sunrise game binary directly. The selected Microsoft account in rl supplies "
+        + "a read-once session; no separate launcher process is involved. Play needs an account "
         + "that owns Minecraft: Java Edition, or --offline for a local profile.";
 
     /// <summary>What offline Play means: a local profile, no Microsoft session and no online
     /// services; the game itself still starts directly.</summary>
     public const string OfflineLaunchCaveat =
-        "Offline Play starts Horizon's game binary with a local player name, without a Microsoft "
-        + "session. Single-player works; online servers and account-bound features do not. Press "
+        "Offline Play starts the Sunrise game binary with a local player name, without a Microsoft "
+        + "session. Single-player works; online servers and account-bound features do not. Run "
         + "Play again without --offline to use the selected Microsoft account.";
 
     private readonly IHorizonLauncher _launcher;
@@ -57,7 +57,7 @@ public sealed class HorizonPlugin : IPlugin
             new SubjectKindDeclaration(
                 Kind,
                 [Aspects.Presentable, Aspects.Launchable],
-                DisplayName: "Horizon instance"));
+                DisplayName: "Sunrise instance"));
 
         builder.Export<IStorageBoundaryProvider>(_ => _storage);
         builder.Export<IPresentable>(_ => _settings);

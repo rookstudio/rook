@@ -16,7 +16,8 @@ public sealed class HorizonLocalLauncher(
         var instances = await InstancesAsync(ct).ConfigureAwait(false);
         var versions = await VersionsAsync(includeAvailable: false, ct).ConfigureAwait(false);
         var accounts = await AccountsAsync(ct).ConfigureAwait(false);
-        return new HorizonStatus(layout.Root, "rl built-in", instances, versions, accounts);
+        return new HorizonStatus(
+            layout.Root, "rl built-in", instances, versions, accounts, Prepared(versions.Selected));
     }
 
     /// <inheritdoc />
@@ -65,7 +66,7 @@ public sealed class HorizonLocalLauncher(
             .Select(release => new HorizonVersion(
                 release.Tag,
                 release.Name,
-                null,
+                release.Published,
                 installed.Contains(release.Tag, StringComparer.Ordinal),
                 true,
                 release.Prerelease))
@@ -106,6 +107,29 @@ public sealed class HorizonLocalLauncher(
             }
         }
         return mods;
+    }
+
+    private bool Prepared(string? tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag))
+            return false;
+        var versionDir = Path.Combine(layout.Versions, tag);
+        if (!File.Exists(Path.Combine(versionDir, ".installed"))
+            || !File.Exists(Path.Combine(versionDir, "research-lock.json")))
+        {
+            return false;
+        }
+
+        try
+        {
+            var (minecraft, _) = HorizonInstaller.ReadLock(versionDir);
+            return File.Exists(Path.Combine(
+                versionDir, ".local", "sunrise-client", minecraft, "sunrise-resources.json"));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     private string[] Installed() =>

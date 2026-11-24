@@ -184,6 +184,7 @@ public static class ReCliApplication
             "snapshot" => "Back up and restore an instance's saves and config",
             "store" => "Reclaim disk from the shared content store",
             "daemon" => "Start, stop, and check the background operation daemon",
+            "horizon" => "Install, prepare and play the Sunrise game",
             "ops" => "List the operations running in the daemon",
             "plan" => "Low-level: inspect and apply a raw plan (diagnostic)",
             "plugin" => "Low-level: list loaded plugins (diagnostic)",

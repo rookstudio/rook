@@ -17,7 +17,7 @@ public sealed class HorizonLocalTests
 
             var initial = await state.ListAsync(CancellationToken.None);
             initial.Should().ContainSingle();
-            initial[0].Id.Should().Be("horizon");
+            initial[0].Id.Should().Be("sunrise");
             initial[0].Selected.Should().BeTrue();
             Directory.Exists(initial[0].Home).Should().BeTrue();
 
@@ -27,14 +27,36 @@ public sealed class HorizonLocalTests
             afterCreate.Should().HaveCount(2);
             afterCreate.Single(item => item.Selected).Id.Should().Be("survival");
 
-            var selected = await state.SelectAsync("Horizon", CancellationToken.None);
-            selected.Id.Should().Be("horizon");
+            var selected = await state.SelectAsync("Sunrise", CancellationToken.None);
+            selected.Id.Should().Be("sunrise");
             (await state.ListAsync(CancellationToken.None))
-                .Single(item => item.Selected).Id.Should().Be("horizon");
+                .Single(item => item.Selected).Id.Should().Be("sunrise");
 
             await state.RemoveAsync("survival", CancellationToken.None);
             (await state.ListAsync(CancellationToken.None)).Should().ContainSingle()
-                .Which.Id.Should().Be("horizon");
+                .Which.Id.Should().Be("sunrise");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task MissingInstanceIsReportedBeforeTheLastInstanceGuard()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-horizon-local-{Guid.NewGuid():n}");
+        try
+        {
+            var state = new HorizonState(new HorizonLayout(root));
+            await state.ListAsync(CancellationToken.None);
+
+            var remove = async () =>
+                await state.RemoveAsync("does-not-exist", CancellationToken.None);
+
+            await remove.Should().ThrowAsync<InvalidOperationException>()
+                .WithMessage("No Sunrise instance 'does-not-exist'*");
         }
         finally
         {
@@ -53,6 +75,14 @@ public sealed class HorizonLocalTests
             var version = Path.Combine(layout.Versions, "nightly");
             Directory.CreateDirectory(version);
             File.WriteAllText(Path.Combine(version, ".installed"), string.Empty);
+            File.WriteAllText(
+                Path.Combine(version, "research-lock.json"),
+                """{"minecraft":{"version":"26.3"}}""");
+            var resources = Path.Combine(
+                version, ".local", "sunrise-client", "26.3");
+            Directory.CreateDirectory(resources);
+            File.WriteAllText(
+                Path.Combine(resources, "sunrise-resources.json"), "{}");
             File.WriteAllText(Path.Combine(layout.Versions, "selected"), "nightly");
             using var http = new HttpClient();
             var launcher = new HorizonLocalLauncher(
@@ -67,6 +97,7 @@ public sealed class HorizonLocalTests
             var status = await launcher.StatusAsync(CancellationToken.None);
             status.LauncherVersion.Should().Be("rl built-in");
             status.SelectedInstance.Should().NotBeNull();
+            status.Prepared.Should().BeTrue();
         }
         finally
         {

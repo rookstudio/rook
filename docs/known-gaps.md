@@ -210,9 +210,9 @@ not a shipping feature until production composition registers a backed operation
   read from the product vault, written with owner-only permissions, passed as
   `SUNRISE_SESSION_FILE`, and deleted after exit. `--offline` skips the account and session and uses
   the requested local player name. Ely.by accounts do not apply to Sunrise.
-- **Local instances are rl's own.** The default `horizon` instance and named instances are stored in
+- **Local instances are rl's own.** The default `sunrise` instance and named instances are stored in
   `instances.json`; each has a game folder for saves, options and local content. `create`, `select`
-  and `remove` manage them. `mods` lists local `.hmod`/`.hnmod` files only.
+  and `remove` manage them. `mods` lists local `.smod` files only.
 - **Preparation needs Java 25+ and public Mojang files.** `rl` finds a Java 25+ home (or downloads
   one from Adoptium) and caches Mojang metadata under `cache/minecraft`. The cache is rebuildable.
   The prepare step uses about 1.2 GB of downloads and needs network.

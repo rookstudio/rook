@@ -98,7 +98,8 @@ public sealed record HorizonStatus(
     string LauncherVersion,
     IReadOnlyList<HorizonInstance> Instances,
     HorizonVersions Versions,
-    HorizonAccounts Accounts)
+    HorizonAccounts Accounts,
+    bool Prepared = false)
 {
     /// <summary>The selected instance, or null when no instance is selected.</summary>
     public HorizonInstance? SelectedInstance =>

@@ -56,6 +56,13 @@ var microsoft = new MicrosoftAccountLoginProvider(authHttp, microsoftClientId);
 var microsoftRefresh = new MicrosoftAccountRefreshProvider(authHttp, microsoftClientId);
 var elyBy = new ElyByAccountLoginProvider(authHttp, elyByClientId);
 var elyByRefresh = new ElyByAccountRefreshProvider(authHttp, elyByClientId);
+// A live speed/ETA view is drawn on standard error while an operation runs. Under --json the
+// envelope owns standard output and nothing human is drawn, so the view is simply not attached; the
+// same typed result still travels through the machine-readable path.
+var machineReadable = args.Contains("--json", StringComparer.Ordinal);
+var operationProgress = machineReadable
+    ? null
+    : new ConsoleOperationProgress(Console.Error);
 
 // Every registration goes through PlatformTrust.Clamp: the host takes the caller's word for a trust
 // tier, so the root is the last place a wrong claim is bounded.
@@ -114,7 +121,8 @@ Add(
         horizonSessions,
         horizonInstaller,
         horizonPreparation,
-        horizonState),
+        horizonState,
+        operationProgress),
     TrustLevel.Signed);
 
 Add(
@@ -125,13 +133,6 @@ Add(
     StatusProductPlugin.Id,
     new StatusProductPlugin(accounts, paths.Data),
     TrustLevel.Signed);
-// A live speed/ETA view is drawn on standard error while an operation runs. Under --json the
-// envelope owns standard output and nothing human is drawn, so the view is simply not attached; the
-// same typed result still travels through the machine-readable path.
-var machineReadable = args.Contains("--json", StringComparer.Ordinal);
-var operationProgress = machineReadable
-    ? null
-    : new ConsoleOperationProgress(Console.Error);
 // Skin previews are a human affordance: under --json the envelope owns stdout and nothing is drawn,
 // so the cache is simply not wired and account listings never touch the texture network.
 using var skinHttp = new HttpClient();

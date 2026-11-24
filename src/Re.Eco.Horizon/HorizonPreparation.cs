@@ -35,7 +35,7 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         var versionDir = Path.Combine(layout.Versions, tag);
         if (!File.Exists(Path.Combine(versionDir, ".installed")))
             throw new HorizonGameException(
-                $"Horizon {tag} is not installed. Run: rl horizon install");
+                $"Sunrise {tag} is not installed. Run: rl horizon install");
 
         var (minecraft, javaMajor) = HorizonInstaller.ReadLock(versionDir);
         var cache = Path.Combine(layout.Cache, "minecraft", minecraft);
@@ -63,11 +63,13 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         await DownloadAssetsAsync(versionJson, assets, progress, ct).ConfigureAwait(false);
 
         var java = await EnsureJavaAsync(javaMajor, javaHome, progress, ct).ConfigureAwait(false);
-        var prepare = Path.Combine(versionDir, "sunrise-prepare");
+        var prepare = Path.Combine(
+            versionDir,
+            OperatingSystem.IsWindows() ? "sunrise-prepare.exe" : "sunrise-prepare");
         if (!File.Exists(prepare))
             throw new HorizonGameException(
-                $"Horizon {tag} has no sunrise-prepare tool. Reinstall it: rl horizon install");
-        progress?.Report(new("Preparing Horizon resources", 0.86));
+                $"Sunrise {tag} has no sunrise-prepare tool. Reinstall it: rl horizon install");
+        progress?.Report(new("Preparing Sunrise resources", 0.86));
         var output = await RunPrepareAsync(
             prepare, versionDir, versionJsonPath, client, server, libraries, assets, java,
             progress, ct).ConfigureAwait(false);
@@ -104,8 +106,14 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         {
             try
             {
-                using var cached = JsonDocument.Parse(File.ReadAllText(path));
-                return cached.RootElement.Clone();
+                var text = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+                var cachedHash = Sha1Text(text);
+                if (accepted.Contains(cachedHash, StringComparer.OrdinalIgnoreCase))
+                {
+                    using var cached = JsonDocument.Parse(text);
+                    return cached.RootElement.Clone();
+                }
+                File.Delete(path);
             }
             catch (JsonException)
             {
@@ -116,7 +124,17 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         foreach (var sha1 in accepted)
         {
             var url = $"{Piston}/v1/packages/{sha1}/{minecraft}.json";
-            var text = await http.GetStringAsync(url, ct).ConfigureAwait(false);
+            string text;
+            try
+            {
+                text = await http.GetStringAsync(url, ct).ConfigureAwait(false);
+            }
+            catch (HttpRequestException)
+            {
+                // A pinned manifest Mojang no longer serves is skipped in favour of another
+                // accepted hash; the final error below explains the whole set.
+                continue;
+            }
             if (string.Equals(Sha1Text(text), sha1, StringComparison.OrdinalIgnoreCase))
             {
                 await File.WriteAllTextAsync(path, text, ct).ConfigureAwait(false);
@@ -127,8 +145,8 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         }
 
         throw new HorizonGameException(
-            $"Horizon {minecraft} pins no version JSON Mojang still serves under an accepted "
-            + "manifest hash. Reinstall Horizon so its research-lock matches a public version.");
+            $"Sunrise {minecraft} pins no version JSON Mojang still serves under an accepted "
+            + "manifest hash. Reinstall Sunrise so its research-lock matches a public version.");
     }
 
     private async Task DownloadLibrariesAsync(
@@ -224,7 +242,7 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
                 return home;
             throw new HorizonGameException(
                 $"Java at '{requested}' is not version {required} or newer. Pass --java-home to a "
-                + "JDK that Horizon's research-lock names.");
+                + "JDK that Sunrise's research-lock names.");
         }
 
         foreach (var candidate in CandidateJavas())
@@ -421,7 +439,7 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
                 else if (root.TryGetProperty("fraction", out var fraction))
                 {
                     progress?.Report(new(
-                        "Preparing Horizon resources",
+                        "Preparing Sunrise resources",
                         0.86 + (0.14 * fraction.GetDouble())));
                 }
                 else if (root.TryGetProperty("error", out var error))

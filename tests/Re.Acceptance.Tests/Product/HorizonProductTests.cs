@@ -22,6 +22,7 @@ public sealed class HorizonProductTests
             .And.Contain("play")
             .And.Contain("install")
             .And.Contain("prepare")
+            .And.Contain("setup")
             .And.Contain("create")
             .And.Contain("select")
             .And.Contain("remove")
@@ -44,7 +45,8 @@ public sealed class HorizonProductTests
             "contain", "demo", "--kind", HorizonPlugin.Kind);
 
         status.Exit.Should().Be(0, status.Output);
-        status.Output.Should().Contain("Build source").And.Contain("horizon-launcher test");
+        status.Output.Should().Contain("Build").And.Contain("Prepared")
+            .And.Contain("Sunrise");
         instances.Exit.Should().Be(0, instances.Output);
         instances.Output.Should().Contain("Demo").And.Contain("demo");
         show.Exit.Should().Be(0, show.Output);
@@ -52,7 +54,7 @@ public sealed class HorizonProductTests
         present.Exit.Should().Be(0, present.Output);
         present.Output.Should().Contain("Instance name").And.Contain("Demo");
         contain.Exit.Should().Be(0, contain.Output);
-        contain.Output.Should().Contain("horizon-user-saves");
+        contain.Output.Should().Contain("sunrise-user-saves");
     }
 
     [Fact]

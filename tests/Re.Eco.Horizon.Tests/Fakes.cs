@@ -72,7 +72,7 @@ internal sealed class FakeLauncher : IHorizonLauncher
 
     public List<HorizonMod> Mods { get; } =
     [
-        new("Zoom", "1.2.0", "Horizon", "zoom", "zoom.hmod", "sha256:abc", "mod"),
+        new("Zoom", "1.2.0", "Sunrise", "zoom", "zoom.smod", "sha256:abc", "mod"),
     ];
 
     public Task<HorizonStatus> StatusAsync(CancellationToken ct) =>

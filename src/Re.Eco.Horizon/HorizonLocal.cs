@@ -88,7 +88,7 @@ public sealed class HorizonState(HorizonLayout layout)
                 string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(item.Name, clean, StringComparison.OrdinalIgnoreCase)))
             {
-                throw new InvalidOperationException($"A Horizon instance named '{clean}' exists.");
+                throw new InvalidOperationException($"A Sunrise instance named '{clean}' exists.");
             }
 
             var home = Path.Combine(layout.Instances, id);
@@ -136,9 +136,9 @@ public sealed class HorizonState(HorizonLayout layout)
         try
         {
             var document = await ReadAsync(ct).ConfigureAwait(false);
-            if (document.Instances.Count <= 1)
-                throw new InvalidOperationException("The last Horizon instance cannot be removed.");
             var found = Find(document.Instances, idOrName);
+            if (document.Instances.Count <= 1)
+                throw new InvalidOperationException("The last Sunrise instance cannot be removed.");
             var remaining = document.Instances
                 .Where(item => item.Id != found.Id)
                 .ToArray();
@@ -201,7 +201,7 @@ public sealed class HorizonState(HorizonLayout layout)
         {
             Instances =
             [
-                new HorizonLocalInstance("horizon", "Horizon", layout.GameHome, true),
+                new HorizonLocalInstance("sunrise", "Sunrise", layout.GameHome, true),
             ],
         };
     }
@@ -220,9 +220,9 @@ public sealed class HorizonState(HorizonLayout layout)
         {
             1 => matches[0],
             0 => throw new InvalidOperationException(
-                $"No Horizon instance '{idOrName}'. Run: rl horizon instances"),
+                $"No Sunrise instance '{idOrName}'. Run: rl horizon instances"),
             _ => throw new InvalidOperationException(
-                $"Horizon instance name '{idOrName}' is ambiguous; use one of: "
+                $"Sunrise instance name '{idOrName}' is ambiguous; use one of: "
                 + string.Join(", ", matches.Select(item => item.Id))),
         };
     }
@@ -235,7 +235,7 @@ public sealed class HorizonState(HorizonLayout layout)
             .Select(character =>
                 char.IsAsciiLetterOrDigit(character) ? character : '-')
             .ToArray()).Trim('-');
-        return slug.Length == 0 ? "horizon" : slug;
+        return slug.Length == 0 ? "sunrise" : slug;
     }
 
     private sealed record Document(int Schema, IReadOnlyList<HorizonLocalInstance> Instances);

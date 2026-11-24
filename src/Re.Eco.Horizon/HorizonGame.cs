@@ -55,7 +55,7 @@ public sealed class HorizonGameLocator : IHorizonGames
             : Path.GetFullPath(gameHome.Trim());
     }
 
-    /// <summary>The product.s Sunrise data folder: <c>XDG_DATA_HOME/relauncher/sunrise</c>.</summary>
+    /// <summary>The The product Sunrise data folder: <c>XDG_DATA_HOME/relauncher/sunrise</c>.</summary>
     public static string DefaultDataRoot()
     {
         var data = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
@@ -67,7 +67,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         return Path.Combine(
             string.IsNullOrWhiteSpace(xdg) ? Path.Combine(Home(), ".local", "share") : xdg,
             "relauncher",
-            "horizon");
+            "sunrise");
     }
 
     /// <summary>The game's default home: <c>SUNRISE_HOME</c>, else the product's
@@ -87,7 +87,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         return Path.Combine(
             string.IsNullOrWhiteSpace(xdg) ? Path.Combine(Home(), ".local", "share") : xdg,
             "relauncher",
-            "horizon",
+            "sunrise",
             "game");
     }
 
@@ -98,14 +98,14 @@ public sealed class HorizonGameLocator : IHorizonGames
         var tag = (versionTag ?? string.Empty).Trim();
         if (tag.Length == 0)
             throw new HorizonGameException(
-                "No Horizon version is selected. Install one with: rl horizon install");
+                "No Sunrise version is selected. Install one with: rl horizon install");
 
         if (tag is "." or ".."
             || tag.IndexOf(Path.DirectorySeparatorChar) >= 0
             || tag.IndexOf(Path.AltDirectorySeparatorChar) >= 0)
         {
             throw new HorizonGameException(
-                $"Horizon reported an unusable version tag '{tag}'; refusing to resolve it as a path.");
+                $"The selected record has an unusable version tag '{tag}'; refusing to resolve it as a path.");
         }
 
         var versionDir = Path.Combine(_dataRoot, "versions", tag);
@@ -124,8 +124,8 @@ public sealed class HorizonGameLocator : IHorizonGames
         if (!File.Exists(Path.Combine(resources, "sunrise-resources.json")))
         {
             throw new HorizonGameException(
-                $"Horizon {baseTag} is installed but not prepared for {gameVersion}. Prepare it "
-                + $"first: rl horizon prepare --version {baseTag}");
+                $"Sunrise {baseTag} is installed but not prepared for {gameVersion}. Prepare it "
+                + $"first: rl horizon prepare --build {baseTag}");
         }
 
         var executable = Path.Combine(
@@ -134,7 +134,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         if (!File.Exists(executable))
         {
             throw new HorizonGameException(
-                $"Horizon {tag} has no game binary. Reinstall it: rl horizon install --version {tag}");
+                $"Sunrise {tag} has no game binary. Reinstall it: rl horizon install --build {tag}");
         }
 
         var home = string.IsNullOrWhiteSpace(instance.Home)
@@ -156,7 +156,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         if (!Directory.Exists(directory) || !File.Exists(Path.Combine(directory, ".installed")))
         {
             throw new HorizonGameException(
-                $"Horizon {tag} is not installed. Install it first: rl horizon install");
+                $"Sunrise {tag} is not installed. Install it first: rl horizon install");
         }
     }
 
@@ -177,7 +177,7 @@ public sealed class HorizonGameLocator : IHorizonGames
                 && !string.Equals(target, "client", StringComparison.Ordinal))
             {
                 throw new HorizonGameException(
-                    $"Horizon {Path.GetFileName(versionDir)} is a {target} build, not a playable "
+                    $"Sunrise {Path.GetFileName(versionDir)} is a {target} build, not a playable "
                     + "client. Install a client version.");
             }
 
@@ -189,13 +189,13 @@ public sealed class HorizonGameLocator : IHorizonGames
         catch (JsonException exception)
         {
             throw new HorizonGameException(
-                $"Horizon's native build record in {versionDir} is not valid JSON: "
+                $"Sunrise's native build record in {versionDir} is not valid JSON: "
                 + exception.Message);
         }
         catch (IOException exception)
         {
             throw new HorizonGameException(
-                $"Horizon's native build record in {versionDir} could not be read: "
+                $"Sunrise's native build record in {versionDir} could not be read: "
                 + exception.Message);
         }
     }
@@ -206,8 +206,8 @@ public sealed class HorizonGameLocator : IHorizonGames
         if (!File.Exists(path))
         {
             throw new HorizonGameException(
-                $"Horizon {tag} has no research-lock.json, so the prepared resources cannot be "
-                + $"resolved. Reinstall it: rl horizon install --version {tag}");
+                $"Sunrise {tag} has no research-lock.json, so the prepared resources cannot be "
+                + $"resolved. Reinstall it: rl horizon install --build {tag}");
         }
 
         try
@@ -223,16 +223,16 @@ public sealed class HorizonGameLocator : IHorizonGames
         catch (JsonException exception)
         {
             throw new HorizonGameException(
-                $"Horizon {tag}'s research-lock.json is not valid JSON: {exception.Message}");
+                $"Sunrise {tag}'s research-lock.json is not valid JSON: {exception.Message}");
         }
         catch (IOException exception)
         {
             throw new HorizonGameException(
-                $"Horizon {tag}'s research-lock.json could not be read: {exception.Message}");
+                $"Sunrise {tag}'s research-lock.json could not be read: {exception.Message}");
         }
 
         throw new HorizonGameException(
-            $"Horizon {tag}'s research-lock.json does not name its Minecraft version.");
+            $"Sunrise {tag}'s research-lock.json does not name its Minecraft version.");
     }
 
     private static string Home() =>

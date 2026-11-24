@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Application;
 using Re.Application.Launching;
 using Re.Cli.Commands.Product;
 using Re.Contracts.Commands;
@@ -16,7 +17,8 @@ internal sealed class HorizonProductPlugin(
     IHorizonSessionSource? sessions = null,
     HorizonInstaller? installer = null,
     HorizonPreparation? preparation = null,
-    HorizonState? state = null) : IPlugin
+    HorizonState? state = null,
+    IProgress<OperationProgress>? operationProgress = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.product.horizon");
 
@@ -24,7 +26,7 @@ internal sealed class HorizonProductPlugin(
     {
         builder.Export<IHorizonOperations>(_ =>
             new HorizonOperationsAdapter(
-                launcher, launch, sessions, installer, preparation, state));
+                launcher, launch, sessions, installer, preparation, state, operationProgress));
         builder.Export<IHorizonInstanceListing>(_ => new HorizonInstanceListing(launcher));
         builder.AddHorizonCommands();
     }
@@ -43,7 +45,8 @@ internal sealed class HorizonOperationsAdapter(
     IHorizonSessionSource? sessions = null,
     HorizonInstaller? installer = null,
     HorizonPreparation? preparation = null,
-    HorizonState? state = null) : IHorizonOperations
+    HorizonState? state = null,
+    IProgress<OperationProgress>? operationProgress = null) : IHorizonOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -61,6 +64,7 @@ internal sealed class HorizonOperationsAdapter(
                 ("horizon.play", HorizonPlayInput value) => await PlayAsync(value, ct),
                 ("horizon.install", HorizonInstallInput value) => await InstallAsync(value, ct),
                 ("horizon.prepare", HorizonPrepareInput value) => await PrepareAsync(value, ct),
+                ("horizon.setup", HorizonSetupInput value) => await SetupAsync(value, ct),
                 ("horizon.create", HorizonCreateInput value) => await CreateAsync(value, ct),
                 ("horizon.select", HorizonSelectInput value) => await SelectAsync(value, ct),
                 ("horizon.remove", HorizonRemoveInput value) => await RemoveAsync(value, ct),
@@ -81,36 +85,33 @@ internal sealed class HorizonOperationsAdapter(
     {
         var status = await launcher.StatusAsync(ct);
         var platformSession = sessions is not null && await sessions.CanProvideAsync(ct);
-        var canPlay = status.Accounts.Owner || platformSession;
         var selected = status.SelectedInstance;
-        var account = status.Accounts.Accounts.FirstOrDefault(item => item.Selected);
+        var tag = status.Versions.Selected;
         var fields = new List<ResultField>
         {
             new("Installation", status.LauncherPath),
-            new("Build source", status.LauncherVersion),
+            new("Build", tag ?? "none"),
+            new("Prepared", tag is null ? "no build" : status.Prepared ? "yes" : "no"),
             new("Instances", status.Instances.Count.ToString()),
             new("Selected instance", selected is null
                 ? "none"
                 : $"{selected.Name} ({selected.Id})"),
-            new("Selected version", status.Versions.Selected ?? "none"),
-            new("Signed-in account", account is null ? "none" : account.Name),
             new("Play session", platformSession
-                ? "selected rl Microsoft account"
-                : status.Accounts.Owner ? "Horizon account" : "none"),
-            new("Owns Minecraft", canPlay ? "yes" : "no"),
-            new("Sign-in configured", status.Accounts.SignInConfigured ? "yes" : "no"),
+                ? "Microsoft account selected"
+                : "offline only; no Microsoft account selected"),
         };
-        if (!canPlay)
-        {
-            fields.Add(new ResultField(
-                "Next",
-                status.Versions.Selected is null
-                    ? "Install and prepare a build: rl horizon install; rl horizon prepare"
-                    : "Play offline: rl horizon play --offline --allow-launch; or select a "
-                        + "Microsoft account: rl account login microsoft"));
-        }
+        fields.Add(new ResultField(
+            "Next",
+            tag is null
+                ? "Install and prepare: rl horizon install; rl horizon prepare"
+                : !status.Prepared
+                    ? $"Prepare: rl horizon prepare --build {tag}"
+                    : platformSession
+                        ? "Play: rl horizon play --allow-launch"
+                        : "Play offline: rl horizon play --offline --username NAME "
+                            + "--allow-launch; or sign in: rl account login microsoft"));
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel("Horizon", fields));
+            true, fields, ProductPresentation.Panel("Sunrise", fields));
     }
 
     private async Task<ProductCommandResult> InstancesAsync(CancellationToken ct)
@@ -125,7 +126,7 @@ internal sealed class HorizonOperationsAdapter(
                 $"{instance.Kind}; {instance.HorizonVersion}; {Played(instance)}"))
             .ToArray();
         var view = ProductPresentation.Table(
-            "Horizon instances",
+            "Sunrise instances",
             [" ", "Name", "Id", "Kind", "Version", "Played"],
             instances.Select(instance => new[]
             {
@@ -157,6 +158,12 @@ internal sealed class HorizonOperationsAdapter(
         HorizonPlayInput input,
         CancellationToken ct)
     {
+        if (!input.Offline && !string.IsNullOrWhiteSpace(input.Username))
+        {
+            return ProductCommandResult.Failure(
+                "--username only applies to --offline Play; online Play uses the selected "
+                + "Microsoft account.");
+        }
         var instance = await HorizonResolver.ResolveAsync(launcher, input.Instance, ct);
         var result = await launch.LaunchAsync(
             new ApplicationLaunchRequest(
@@ -190,7 +197,7 @@ internal sealed class HorizonOperationsAdapter(
 
         if (result.Refusal is not null || (result.Approved && !result.Successful))
             return new ProductCommandResult(false, fields);
-        return new RichProductResult(true, fields, ProductPresentation.Panel("Horizon Play", fields));
+        return new RichProductResult(true, fields, ProductPresentation.Panel("Sunrise Play", fields));
     }
 
     private async Task<ProductCommandResult> InstallAsync(
@@ -198,17 +205,29 @@ internal sealed class HorizonOperationsAdapter(
         CancellationToken ct)
     {
         if (installer is null)
-            return ProductCommandResult.Failure("This build has no Horizon installer.");
-        var result = await installer.InstallAsync(input.Version, progress: null, ct);
+            return ProductCommandResult.Failure("This build has no Sunrise installer.");
+        var sink = new HorizonProgress<HorizonInstallProgress>(
+            operationProgress, "sunrise.install", value => (value.Message, value.Fraction));
+        HorizonInstallResult result;
+        try
+        {
+            result = await installer.InstallAsync(input.Version, sink, ct);
+            sink.Complete($"Installed Sunrise {result.Tag}");
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            sink.Fail(exception.Message);
+            throw;
+        }
         var fields = new List<ResultField>
         {
             new("Tag", result.Tag),
             new("Directory", result.Directory),
             new("Minecraft", result.Minecraft),
             new("Java", result.JavaMajor.ToString()),
-            new("Prepared", "no; run: rl horizon prepare --build " + result.Tag),
+            new("Next", "rl horizon prepare --build " + result.Tag),
         };
-        return new RichProductResult(true, fields, ProductPresentation.Panel("Horizon installed", fields));
+        return new RichProductResult(true, fields, ProductPresentation.Panel("Sunrise installed", fields));
     }
 
     private async Task<ProductCommandResult> PrepareAsync(
@@ -216,30 +235,92 @@ internal sealed class HorizonOperationsAdapter(
         CancellationToken ct)
     {
         if (preparation is null)
-            return ProductCommandResult.Failure("This build has no Horizon preparation pipeline.");
+            return ProductCommandResult.Failure("This build has no Sunrise preparation pipeline.");
         var tag = input.Version;
         if (string.IsNullOrWhiteSpace(tag))
             tag = (await launcher.VersionsAsync(includeAvailable: false, ct)).Selected;
         if (string.IsNullOrWhiteSpace(tag))
             return ProductCommandResult.Failure(
-                "No Horizon build is installed. Run: rl horizon install");
-        var result = await preparation.PrepareAsync(tag, input.JavaHome, progress: null, ct);
+                "No Sunrise build is installed. Run: rl horizon install");
+        var sink = new HorizonProgress<HorizonPrepareProgress>(
+            operationProgress, "sunrise.prepare", value => (value.Message, value.Fraction));
+        HorizonPrepareResult result;
+        try
+        {
+            result = await preparation.PrepareAsync(tag, input.JavaHome, sink, ct);
+            sink.Complete($"Prepared Sunrise {result.Version}");
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            sink.Fail(exception.Message);
+            throw;
+        }
         var fields = new List<ResultField>
         {
             new("Tag", result.Version),
             new("Minecraft", result.Minecraft),
             new("Resources", result.ResourcesDirectory),
-            new("Next", "rl horizon play --allow-launch"),
+            new("Next", await PlayHintAsync(ct)),
         };
-        return new RichProductResult(true, fields, ProductPresentation.Panel("Horizon prepared", fields));
+        return new RichProductResult(true, fields, ProductPresentation.Panel("Sunrise prepared", fields));
     }
+
+    private async Task<ProductCommandResult> SetupAsync(
+        HorizonSetupInput input,
+        CancellationToken ct)
+    {
+        if (installer is null || preparation is null)
+            return ProductCommandResult.Failure("This build has no Sunrise installer.");
+
+        var installSink = new HorizonProgress<HorizonInstallProgress>(
+            operationProgress, "sunrise.install", value => (value.Message, value.Fraction));
+        HorizonInstallResult installed;
+        try
+        {
+            installed = await installer.InstallAsync(input.Version, installSink, ct);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            installSink.Fail(exception.Message);
+            throw;
+        }
+
+        var prepareSink = new HorizonProgress<HorizonPrepareProgress>(
+            operationProgress, "sunrise.prepare", value => (value.Message, value.Fraction));
+        HorizonPrepareResult prepared;
+        try
+        {
+            prepared = await preparation.PrepareAsync(installed.Tag, input.JavaHome, prepareSink, ct);
+            prepareSink.Complete($"Prepared Sunrise {prepared.Version}");
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            prepareSink.Fail(exception.Message);
+            throw;
+        }
+
+        var fields = new List<ResultField>
+        {
+            new("Tag", installed.Tag),
+            new("Minecraft", prepared.Minecraft),
+            new("Resources", prepared.ResourcesDirectory),
+            new("Next", await PlayHintAsync(ct)),
+        };
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("Sunrise ready", fields));
+    }
+
+    private async Task<string> PlayHintAsync(CancellationToken ct) =>
+        sessions is not null && await sessions.CanProvideAsync(ct)
+            ? "rl horizon play --allow-launch"
+            : "rl horizon play --offline --username NAME --allow-launch";
 
     private async Task<ProductCommandResult> CreateAsync(
         HorizonCreateInput input,
         CancellationToken ct)
     {
         if (state is null)
-            return ProductCommandResult.Failure("This build has no local Horizon instance state.");
+            return ProductCommandResult.Failure("This build has no local Sunrise instance state.");
         var instance = await state.CreateAsync(input.Name, ct);
         var fields = new List<ResultField>
         {
@@ -248,7 +329,7 @@ internal sealed class HorizonOperationsAdapter(
             new("Home", instance.Home),
             new("Selected", "yes"),
         };
-        return new RichProductResult(true, fields, ProductPresentation.Panel("Horizon instance created", fields));
+        return new RichProductResult(true, fields, ProductPresentation.Panel("Sunrise instance created", fields));
     }
 
     private async Task<ProductCommandResult> SelectAsync(
@@ -256,7 +337,7 @@ internal sealed class HorizonOperationsAdapter(
         CancellationToken ct)
     {
         if (state is null)
-            return ProductCommandResult.Failure("This build has no local Horizon instance state.");
+            return ProductCommandResult.Failure("This build has no local Sunrise instance state.");
         var instance = await state.SelectAsync(input.Instance, ct);
         return ProductCommandResult.Success(
             "Selected", $"{instance.Name} ({instance.Id})");
@@ -267,11 +348,11 @@ internal sealed class HorizonOperationsAdapter(
         CancellationToken ct)
     {
         if (state is null)
-            return ProductCommandResult.Failure("This build has no local Horizon instance state.");
+            return ProductCommandResult.Failure("This build has no local Sunrise instance state.");
         var removed = await state.RemoveAsync(input.Instance, ct);
         return removed
             ? ProductCommandResult.Success("Removed", input.Instance)
-            : ProductCommandResult.Failure($"No Horizon instance '{input.Instance}'.");
+            : ProductCommandResult.Failure($"No Sunrise instance '{input.Instance}'.");
     }
 
     private async Task<ProductCommandResult> VersionsAsync(
@@ -282,7 +363,7 @@ internal sealed class HorizonOperationsAdapter(
         if (versions.Entries.Count == 0)
             return ProductCommandResult.Success(
                 "Versions",
-                input.Available ? "Horizon published none" : "none installed");
+                input.Available ? "Sunrise published none" : "none installed");
 
         var fields = versions.Entries
             .Select(version => new ResultField(
@@ -292,7 +373,7 @@ internal sealed class HorizonOperationsAdapter(
                     : version.AvailableHere ? "available" : "no build for this platform"))
             .ToArray();
         var view = ProductPresentation.Table(
-            input.Available ? "Horizon releases" : "Installed Horizon builds",
+            input.Available ? "Sunrise releases" : "Installed Sunrise builds",
             [" ", "Tag", "Date", "State"],
             versions.Entries.Select(version => new[]
             {
@@ -334,13 +415,18 @@ internal sealed class HorizonOperationsAdapter(
         var instance = await HorizonResolver.ResolveAsync(launcher, input.Instance, ct);
         var mods = await launcher.ModsAsync(instance.Id, ct);
         if (mods.Count == 0)
-            return ProductCommandResult.Success("Mods", "none installed by Horizon's browser");
+        {
+            return ProductCommandResult.Success(
+                "Mods",
+                $"{instance.Name} has no .smod content in its sunrise-mods or "
+                + "sunrise-native-mods folder.");
+        }
 
         var fields = mods
             .Select(mod => new ResultField($"{mod.Title} ({mod.Slug})", $"{mod.Version}, {mod.Source}"))
             .ToArray();
         var view = ProductPresentation.Table(
-            $"Horizon mods — {instance.Name}",
+            $"Sunrise mods — {instance.Name}",
             ["Title", "Version", "Source", "Slug", "File"],
             mods.Select(mod => new[]
             {
@@ -390,6 +476,57 @@ internal sealed class HorizonOperationsAdapter(
             ? $"{(int)played.TotalHours}h {played.Minutes}m"
             : $"{played.Minutes}m";
     }
+}
+
+/// <summary>Projects Sunrise install/prepare reports onto the shared live progress contract. A
+/// missing sink (for example under <c>--json</c>) is a no-op, so no human text contaminates the
+/// machine-readable envelope.</summary>
+internal sealed class HorizonProgress<T>(
+    IProgress<OperationProgress>? sink,
+    string operationId,
+    Func<T, (string Message, double Fraction)> project) : IProgress<T>
+{
+    private bool _finished;
+    private double _fraction;
+
+    public void Report(T value)
+    {
+        if (sink is null || _finished)
+            return;
+        var (message, fraction) = project(value);
+        // Keep the line open even at 100%: setup runs install and prepare through the same
+        // ConsoleOperationProgress, and that view terminates after its first terminal report.
+        _fraction = Math.Clamp(fraction, 0, 1);
+        Emit(message, _fraction, OperationStatus.Running);
+    }
+
+    public void Complete(string message)
+    {
+        if (sink is null || _finished)
+            return;
+        Emit(message, 1, OperationStatus.Succeeded);
+        _finished = true;
+    }
+
+    public void Fail(string message)
+    {
+        if (sink is null || _finished)
+            return;
+        Emit(message, _fraction, OperationStatus.Failed);
+        _finished = true;
+    }
+
+    private void Emit(string message, double fraction, OperationStatus status) =>
+        sink!.Report(new OperationProgress(
+            operationId,
+            status,
+            operationId,
+            message,
+            Math.Clamp(fraction, 0, 1),
+            0,
+            0,
+            0,
+            0));
 }
 
 /// <summary>Completion over Horizon's local instance list; a missing state file is an empty menu,

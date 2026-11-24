@@ -165,7 +165,7 @@ internal sealed class HorizonLaunch(
             {
                 throw new HorizonLauncherException(
                     "Horizon needs a Microsoft account that owns Minecraft: Java Edition. "
-                    + "Select one in rl (`rl account add microsoft`) or pass --offline.");
+                    + "Select one in rl (`rl account login microsoft`) or pass --offline.");
             }
         }
 

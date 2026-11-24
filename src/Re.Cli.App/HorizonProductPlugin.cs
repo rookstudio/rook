@@ -107,7 +107,7 @@ internal sealed class HorizonOperationsAdapter(
                 status.Versions.Selected is null
                     ? "Install and prepare a build: rl horizon install; rl horizon prepare"
                     : "Play offline: rl horizon play --offline --allow-launch; or select a "
-                        + "Microsoft account: rl account add microsoft"));
+                        + "Microsoft account: rl account login microsoft"));
         }
         return new RichProductResult(
             true, fields, ProductPresentation.Panel("Horizon", fields));
@@ -324,7 +324,7 @@ internal sealed class HorizonOperationsAdapter(
         return ProductCommandResult.Success(
             "Account",
             "no Microsoft account is selected in rl; Play can use --offline or: "
-            + "rl account add microsoft");
+            + "rl account login microsoft");
     }
 
     private async Task<ProductCommandResult> ModsAsync(

@@ -24,7 +24,7 @@ public sealed record HorizonInstallProgress(string Message, double Fraction);
 public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
 {
     private const string ReleasesUrl =
-        "https://api.github.com/repos/horizon-rust/horizon/releases?per_page=100";
+        "https://api.github.com/repos/arismoko/horizon/releases?per_page=100";
 
     /// <summary>Every published build with a download for this platform, newest first.</summary>
     public async Task<IReadOnlyList<HorizonRelease>> ReleasesAsync(CancellationToken ct)
@@ -34,17 +34,9 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
         using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
-            // The API is rate-limited per IP; the public release URLs are not. A listing failure
-            // must not make the one build the direct installer can always fetch invisible.
-            var fallbackAsset = GameAsset();
-            var fallback =
-                "https://github.com/horizon-rust/horizon/releases/download/nightly/";
-            return
-            [
-                new HorizonRelease(
-                    "nightly", "Nightly", false, fallbackAsset,
-                    fallback + fallbackAsset, 0, fallback + "SHA256SUMS"),
-            ];
+            throw new HorizonGameException(
+                $"GitHub's Horizon release listing failed with HTTP {(int)response.StatusCode}. "
+                + "Try again later, or pass an explicit build: rl horizon install --build TAG");
         }
 
         using var document = await response.Content.ReadFromJsonAsync<JsonDocument>(
@@ -60,11 +52,8 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
             var tag = item.TryGetProperty("tag_name", out var tagValue)
                 ? tagValue.GetString()
                 : null;
-            if (string.IsNullOrWhiteSpace(tag)
-                || !(tag == "nightly" || tag.StartsWith('v')))
-            {
+            if (string.IsNullOrWhiteSpace(tag))
                 continue;
-            }
             var assets = item.TryGetProperty("assets", out var assetList)
                 && assetList.ValueKind == JsonValueKind.Array
                 ? assetList.EnumerateArray().ToArray()
@@ -89,34 +78,36 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
         return releases;
     }
 
-    /// <summary>Installs the newest nightly (or the requested tag/release) and returns its local
+    /// <summary>Installs the newest published build (or the requested tag) and returns its local
     /// layout facts. An existing folder is replaced only after the new archive is verified.</summary>
     public async Task<HorizonInstallResult> InstallAsync(
         string? requested,
         IProgress<HorizonInstallProgress>? progress,
         CancellationToken ct)
     {
-        // The release download URL is stable and public; GitHub's API is rate-limited per IP and
-        // is not needed to install. A direct tag also avoids trusting an API's asset ordering.
-        var tag = string.IsNullOrWhiteSpace(requested) ? "nightly" : requested.Trim();
-        if (tag is "." or ".."
-            || tag.IndexOf('/') >= 0
-            || tag.IndexOf('\\') >= 0)
+        HorizonRelease release;
+        if (string.IsNullOrWhiteSpace(requested))
         {
-            throw new HorizonGameException(
-                $"'{tag}' is not a usable Horizon release tag.");
+            var releases = await ReleasesAsync(ct).ConfigureAwait(false);
+            release = releases.FirstOrDefault(item => !item.Prerelease && item.AssetUrl is not null)
+                ?? releases.FirstOrDefault(item => item.AssetUrl is not null)
+                ?? throw new HorizonGameException(
+                    "Horizon has no published game build for this platform right now.");
         }
-        var asset = GameAsset();
-        var baseUrl = "https://github.com/horizon-rust/horizon/releases/download/"
-            + Uri.EscapeDataString(tag);
-        var release = new HorizonRelease(
-            tag,
-            tag,
-            tag != "nightly",
-            asset,
-            $"{baseUrl}/{asset}",
-            0,
-            $"{baseUrl}/SHA256SUMS");
+        else
+        {
+            // A direct tag is public and avoids trusting the API's ordering. The repository moved
+            // from horizon-rust/horizon to arismoko/horizon; the old path is a hard 404.
+            var tag = requested.Trim();
+            if (tag is "." or ".." || tag.IndexOf('/') >= 0 || tag.IndexOf('\\') >= 0)
+                throw new HorizonGameException($"'{tag}' is not a usable Horizon release tag.");
+            var asset = GameAsset();
+            var baseUrl = "https://github.com/arismoko/horizon/releases/download/"
+                + Uri.EscapeDataString(tag);
+            release = new HorizonRelease(
+                tag, tag, true, asset, $"{baseUrl}/{asset}", 0,
+                $"{baseUrl}/SHA256SUMS");
+        }
 
         Directory.CreateDirectory(layout.Root);
         var archive = Path.Combine(layout.Root, $".download-{Guid.NewGuid():n}");

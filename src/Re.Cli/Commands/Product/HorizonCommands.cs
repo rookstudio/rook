@@ -105,7 +105,7 @@ public sealed class HorizonInstallCommand(IHorizonOperations service)
 /// <summary>Input for installing a Horizon build.</summary>
 public sealed record HorizonInstallInput(
     [property: Option("--build", help:
-        "The release tag to install; absent installs the newest nightly.")]
+        "The release tag to install; absent installs the newest published build.")]
     string? Version = null);
 
 /// <summary>Prepares an installed build from Mojang's public files.</summary>

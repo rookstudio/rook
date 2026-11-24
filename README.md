@@ -71,6 +71,7 @@ rl pack inspect FILE
 rl pack import FILE --instance INSTANCE --allow-sources all
 rl pack export INSTANCE FILE [--format mrpack|prism|curseforge]
 rl snapshot create|list|restore|delete ...
+rl snapshot describe SUBJECT [--kind KIND]
 rl store collect [--yes]
 
 rl daemon start|stop|status

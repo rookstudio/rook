@@ -303,16 +303,18 @@ not a shipping feature until production composition registers a backed operation
 - **No third-party plugin is dynamically loaded.** Production and sample plugins are compiled
   references. There is no manifest verification, signature check, isolated assembly load context,
   unload, or repository installation path.
-- **Several vocabulary verbs lack generic commands.** Reconciliation and launch have generic legacy
-  surfaces; presentation, enumeration, and containment declarations do not. Snapshot has a working
-  product surface but not a generic one: `rl snapshot create/list/restore` capture and restore a
-  Minecraft instance's user-owned storage into content-addressed blobs, but the ecosystem does not
-  yet claim the `re.vocab/snapshotable@1` aspect, so a third-party plugin cannot drive a snapshot of
-  a foreign kind through the platform. Restore is additive — it overwrites the snapshot's files and
-  recreates deleted ones, always taking an automatic pre-restore snapshot first, but does not delete
-  files added since the snapshot; it is confined to the instance's own sealed subtrees and gated by
-  `--yes`. A snapshot's blobs are reachable while its manifest names them, so `store collect` (below)
-  reclaims them only after the snapshot is deleted.
+- **Several vocabulary verbs lack generic commands.** Reconciliation, launch and snapshot
+  description have generic surfaces; presentation, enumeration, and containment declarations do
+  not. `rl snapshot describe` drives the `re.vocab/snapshotable@1` verb for any conforming kind:
+  Minecraft now claims it and exports a describer, so the command and any third-party backup
+  plugin receive the same plan — the four sealed user-data subtrees, a byte-exact restore promise,
+  and the named exclusions with their reasons. Capture, restore, list and delete remain product
+  commands: the verb deliberately describes coverage without prescribing storage, because a
+  foreign ecosystem's bytes may live behind a custodian or DRM. Restore is additive — it overwrites
+  the snapshot's files and recreates deleted ones, always taking an automatic pre-restore snapshot
+  first, but does not delete files added since the snapshot; it is confined to the instance's own
+  sealed subtrees and gated by `--yes`. A snapshot's blobs are reachable while its manifest names
+  them, so `store collect` (below) reclaims them only after the snapshot is deleted.
 - **The store must share a volume with the world for efficient materialization.** The default
   workspace construction does so, but cross-volume worlds would silently fall back to copies. The
   storage-capacity doctor probe now reports the boundary where the mount table can be read, so the

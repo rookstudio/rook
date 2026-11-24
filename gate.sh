@@ -115,6 +115,8 @@ for module_dir in modules/Re.Module.Minecraft modules/Re.Module.Sunrise; do
   module_name=$(basename "$module_dir" | sed 's/^Re\.Module\.//' | tr '[:upper:]' '[:lower:]')
   dotnet publish "$module_dir" \
     --configuration Release \
+    --runtime linux-x64 \
+    --self-contained false \
     -p:DebugType=None \
     -p:DebugSymbols=false \
     --output "$publish_dir/modules/$module_name" \

@@ -1,6 +1,7 @@
 using Re.Abi;
 using Re.Host;
 using Respect.CommandLine;
+using RespectCommandId = Respect.CommandLine.CommandId;
 using RespectDescriptor = Respect.CommandLine.CommandDescriptor;
 
 namespace Re.Cli;
@@ -34,6 +35,7 @@ public static class ReCliApplication
         var providers = new List<ICompletionProvider>();
         var routes = new List<RespectAdapter.CommandRoute>();
         var occupied = new HashSet<string>(StringComparer.Ordinal);
+        var claimedIds = new HashSet<RespectCommandId>();
 
         foreach (var plugin in host.InstalledPlugins)
         {
@@ -44,6 +46,12 @@ public static class ReCliApplication
             {
                 var command = host.CommandDescriptor(plugin.Id, commandId);
                 var route = RespectAdapter.Route(commandId);
+                var contribution = RespectAdapter.ToContribution(plugin.Id, command.Declaration);
+
+                // Match the catalog's admission: invalid descriptors claim nothing, and the first
+                // valid contribution owns an id. The provider still supplies every diagnostic.
+                if (!DescriptorValidator.Validate(contribution.Descriptor).IsValid || !claimedIds.Add(route.Id))
+                    continue;
 
                 app.Handlers.Add(
                     route.Id,
@@ -59,7 +67,7 @@ public static class ReCliApplication
 
         // Groups are synthesized once over all routes, not per plugin: contributions are
         // re-attributed to the provider's own SourceId, so per-plugin groups would shadow each other.
-        foreach (var group in Groups(routes, occupied))
+        foreach (var group in Groups(routes, occupied, claimedIds))
         {
             app.Registry.Register(group);
         }
@@ -76,9 +84,12 @@ public static class ReCliApplication
     /// the catalog lists children in the order placed, so this is what puts the everyday product
     /// groups above the low-level diagnostic ones in <c>rl --help</c>.</summary>
     private static IEnumerable<CommandContribution> Groups(
-        IReadOnlyList<RespectAdapter.CommandRoute> routes, HashSet<string> occupied)
+        IReadOnlyList<RespectAdapter.CommandRoute> routes,
+        HashSet<string> occupied,
+        IReadOnlySet<RespectCommandId> claimedIds)
     {
         var synthesized = new HashSet<string>(StringComparer.Ordinal);
+        var reservedIds = new HashSet<RespectCommandId>(claimedIds);
         var groups = new List<CommandContribution>();
 
         foreach (var route in routes)
@@ -94,12 +105,17 @@ public static class ReCliApplication
                 }
 
                 var name = path[^1];
+                var id = route.Ancestor(depth);
+                // Namespace/path splits can flatten to the same id. A group must never borrow
+                // a real command's handler or displace that command from the catalog.
+                while (!reservedIds.Add(id))
+                    id = new RespectCommandId($"{GroupSourceId}.{id.Value}");
 
                 groups.Add(new CommandContribution
                 {
                     Descriptor = new RespectDescriptor
                     {
-                        Id = route.Ancestor(depth),
+                        Id = id,
                         Name = name,
                         Summary = GroupSummary(name, depth),
                     },

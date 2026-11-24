@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
 using Re.Kernel.Contracts;
@@ -61,33 +62,100 @@ public sealed class HorizonPluginTests
     }
 
     [Fact]
-    public async Task BuildsTheLauncherInvocationAndStartsOnlyTheApprovedProcess()
+    public async Task StartsTheGameBinaryNotAnotherLauncher()
     {
-        var launcher = new FakeLauncher();
-        var launch = new HorizonLaunch(launcher);
-        var subject = new EntityRef(HorizonPlugin.Kind, "demo");
+        var home = Path.Combine(
+            Path.GetTempPath(), $"re-horizon-launch-{Guid.NewGuid():n}");
+        Directory.CreateDirectory(home);
+        try
+        {
+            var launcher = new FakeLauncher();
+            launcher.Instances[1] = launcher.Instances[1] with { Home = home };
+            var launch = new HorizonLaunch(launcher, new FakeGames());
+            var subject = new EntityRef(HorizonPlugin.Kind, "demo");
 
-        var description = await launch.DescribeAsync(
-            subject, new LaunchRequest(Identity: null), CancellationToken.None);
-        description.Executable.Should().Be("/fake/horizon-launcher");
-        description.Arguments.Should().Equal("play", "--instance", "demo");
-        description.WorkingArea.Should().Be("/tmp/horizon/instances/demo");
-        description.Caveat.Should().Contain("Horizon's own launcher");
+            var description = await launch.DescribeAsync(
+                subject, new LaunchRequest(Identity: null), CancellationToken.None);
+            description.Executable.Should().Be(
+                "/games/horizon/versions/v2026.11.01/horizon-client");
+            description.Arguments.Should().Equal(
+                "--resources",
+                "/games/horizon/versions/v2026.11.01/.local/horizon-client/26.3");
+            description.WorkingArea.Should().Be(home);
+            description.Caveat.Should().Contain("game binary directly");
 
-        var starter = new RecordingStarter();
-        var outcome = await launch.StartAsync(
-            subject,
-            new LaunchRequest(Identity: null),
-            description,
-            starter,
-            CancellationToken.None);
+            var starter = new RecordingStarter();
+            var outcome = await launch.StartAsync(
+                subject,
+                new LaunchRequest(Identity: null),
+                description,
+                starter,
+                CancellationToken.None);
 
-        outcome.Successful.Should().BeTrue();
-        starter.Spec.Should().NotBeNull();
-        starter.Spec!.Executable.Should().Be(description.Executable);
-        starter.Spec.Arguments.Should().Equal(description.Arguments);
-        starter.Spec.WaitForExit.Should().BeTrue();
-        starter.Spec.Ownership.Should().Be(ProcessOwnership.Platform);
+            outcome.Successful.Should().BeTrue();
+            starter.Spec.Should().NotBeNull();
+            starter.Spec!.Executable.Should().Be(description.Executable);
+            starter.Spec.Arguments.Should().Equal(description.Arguments);
+            starter.Spec.WaitForExit.Should().BeTrue();
+            starter.Spec.Ownership.Should().Be(ProcessOwnership.Platform);
+            starter.Spec.Environment.Should().ContainKey("HORIZON_SESSION_FILE")
+                .WhoseValue.Should().Be("/tmp/horizon/sessions/uuid-alex-session");
+            starter.Spec.Environment["HORIZON_HOME"].Should().Be(home);
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task UsesTheSelectedPlatformMicrosoftSessionWithoutHorizonsAccount()
+    {
+        var home = Path.Combine(
+            Path.GetTempPath(), $"re-horizon-platform-{Guid.NewGuid():n}");
+        Directory.CreateDirectory(home);
+        try
+        {
+            var launcher = new FakeLauncher();
+            launcher.Instances[1] = launcher.Instances[1] with { Home = home };
+            launcher.Accounts = launcher.Accounts with { Owner = false };
+            var sessions = new FakeSessions(new HorizonSession(
+                "Alex", "069a79f4-44e9-4726-a5be-fca90e38aaf5", "minecraft-access-token"));
+            var launch = new HorizonLaunch(launcher, new FakeGames(), sessions);
+            var subject = new EntityRef(HorizonPlugin.Kind, "demo");
+
+            var description = await launch.DescribeAsync(
+                subject, new LaunchRequest(Identity: null), CancellationToken.None);
+            var starter = new SessionCapturingStarter();
+            var outcome = await launch.StartAsync(
+                subject,
+                new LaunchRequest(Identity: null),
+                description,
+                starter,
+                CancellationToken.None);
+
+            outcome.Successful.Should().BeTrue();
+            starter.Spec!.Environment.Should().NotContainKey("HORIZON_LAUNCHER_EXE");
+            using var session = JsonDocument.Parse(starter.SessionJson!);
+            session.RootElement.GetProperty("name").GetString().Should().Be("Alex");
+            session.RootElement.GetProperty("uuid").GetString()
+                .Should().Be("069a79f4-44e9-4726-a5be-fca90e38aaf5");
+            session.RootElement.GetProperty("access_token").GetString()
+                .Should().Be("minecraft-access-token");
+            session.RootElement.GetProperty("user_type").GetString().Should().Be("msa");
+            if (!OperatingSystem.IsWindows())
+            {
+                starter.SessionMode.Should().Be(
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                    "the game refuses a session file other users can read");
+            }
+            File.Exists(starter.SessionPath).Should().BeFalse(
+                "the read-once session must not outlive the launch");
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
     }
 
     [Fact]

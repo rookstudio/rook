@@ -61,11 +61,12 @@ public sealed record HorizonShowInput(
         Completer(typeof(HorizonInstanceCompleter))]
     string Instance);
 
-/// <summary>Describes or starts Play through Horizon's own launcher.</summary>
+/// <summary>Describes or starts the installed Horizon game binary directly.</summary>
 [Command("re.product/horizon.play", Summary = "Play a Horizon instance",
     Description =
-        "Describe the launcher invocation by default; pass --allow-launch to start Horizon. "
-        + "Horizon owns authentication and the game process.",
+        "Describe the installed game process by default; pass --allow-launch to start "
+        + "horizon-client directly. Authentication comes from the selected Microsoft account in "
+        + "rl, or from Horizon's session helper; Horizon's launcher does not start the game.",
     Examples = new[] { "rl horizon play", "rl horizon play MyInstance --allow-launch" })]
 public sealed class HorizonPlayCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonPlayInput>(service, "horizon.play");
@@ -73,12 +74,12 @@ public sealed class HorizonPlayCommand(IHorizonOperations service)
 /// <summary>Input for Horizon Play.</summary>
 public sealed record HorizonPlayInput(
     [property: Argument("instance", required: false, help:
-        "The Horizon instance id or name; defaults to the launcher's selected instance."),
+        "The Horizon instance id or name; defaults to the selected Horizon instance."),
         Completer(typeof(HorizonInstanceCompleter))]
     string? Instance = null,
     [property: Flag("--allow-launch", help:
-        "Actually start Horizon's launcher; without it the command describes the process it would "
-        + "start.")]
+        "Actually start the installed Horizon game; without it the command describes the process "
+        + "it would start.")]
     bool AllowLaunch = false);
 
 /// <summary>Lists installed Horizon builds, or every published build with <c>--available</c>.</summary>

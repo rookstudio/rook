@@ -65,7 +65,7 @@ internal sealed class FakeLauncher : IHorizonLauncher
         [new HorizonVersion("v2026.11.01", null, null, true, true, false)],
         "v2026.11.01");
 
-    public HorizonAccounts Accounts { get; } = new(
+    public HorizonAccounts Accounts { get; set; } = new(
         [new HorizonAccount("Alex", "uuid-alex", true, "ready", null)],
         true,
         true);
@@ -89,6 +89,57 @@ internal sealed class FakeLauncher : IHorizonLauncher
 
     public Task<IReadOnlyList<HorizonMod>> ModsAsync(string instanceId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<HorizonMod>>(Mods);
+
+    public Task<string> SessionFileAsync(string accountUuid, CancellationToken ct) =>
+        Task.FromResult($"/tmp/horizon/sessions/{accountUuid}-session");
+}
+
+internal sealed class FakeGames : IHorizonGames
+{
+    public HorizonGameInstallation Locate(HorizonInstance instance, string versionTag) =>
+        new(
+            versionTag,
+            versionTag,
+            $"/games/horizon/versions/{versionTag}",
+            $"/games/horizon/versions/{versionTag}/horizon-client",
+            $"/games/horizon/versions/{versionTag}/.local/horizon-client/26.3",
+            instance.Home,
+            "26.3",
+            "/games/horizon/sessions");
+}
+
+internal sealed class FakeSessions(HorizonSession? session) : IHorizonSessionSource
+{
+    public Task<bool> CanProvideAsync(CancellationToken ct) =>
+        Task.FromResult(session is not null);
+
+    public Task<HorizonSession?> GetAsync(CancellationToken ct) =>
+        Task.FromResult(session);
+}
+
+internal sealed class SessionCapturingStarter : IProcessStarter
+{
+    public ProcessSpec? Spec { get; private set; }
+    public string? SessionPath { get; private set; }
+    public string? SessionJson { get; private set; }
+    public UnixFileMode? SessionMode { get; private set; }
+
+    public Task<ProcessOutcome> StartAsync(ProcessSpec spec, CancellationToken ct)
+    {
+        Spec = spec;
+        SessionPath = spec.Environment["HORIZON_SESSION_FILE"];
+        SessionJson = File.ReadAllText(SessionPath!);
+        if (!OperatingSystem.IsWindows())
+            SessionMode = File.GetUnixFileMode(SessionPath!);
+        return Task.FromResult(new ProcessOutcome(
+            Started: true,
+            Successful: true,
+            ExitCode: 0,
+            StandardOutput: null,
+            StandardError: null,
+            Error: null,
+            Duration: TimeSpan.Zero));
+    }
 }
 
 internal sealed class RecordingStarter : IProcessStarter

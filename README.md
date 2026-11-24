@@ -19,7 +19,7 @@ at `../launcher-core/`; it never references anything here.
 | `src/Re.Platform.Local` | internal | XDG-aware SQLite state, local jobs, and Linux Secret Service credentials. |
 | `src/Re.Kernel` | internal | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection, and process supervision. |
 | `src/Re.Eco.Minecraft` | internal | Named instances, loader and mod generations, pack formats, Minecraft metadata and installation layout, and the adapter from ReLib launch assembly to the neutral process boundary. |
-| `src/Re.Eco.Horizon` | internal | A second real ecosystem: reads Horizon's launcher state, describes its instances and starts its Play path through the neutral process boundary. |
+| `src/Re.Eco.Horizon` | internal | A second real ecosystem: reads Horizon's launcher state, describes its instances and starts the installed game binary directly through the neutral process boundary. |
 | `src/Re.Accounts.Minecraft` | internal | Offline, Microsoft and Ely.by accounts, durable selection, credential references, and refresh orchestration. |
 
 Build with `dotnet build`; warnings are errors. Test with `dotnet test`. The single authority on
@@ -134,9 +134,11 @@ verb's surface, and an ambiguous set always requires `--kind` rather than pickin
 order.
 
 Horizon is the second real ecosystem behind those verbs. `rl horizon` reads Horizon's own launcher
-state (instances, builds, accounts, browser mods) and routes `play` through the same consented,
-journalled process boundary; Horizon remains the owner of install, preparation, authentication and
-content. See [`docs/horizon.md`](docs/horizon.md) for the exact split and requirements.
+state (instances, builds, accounts, browser mods) and starts the installed `horizon-client` binary
+through the same consented, journalled process boundary. A selected Microsoft account in `rl`
+supplies its own read-once session; otherwise Horizon's launcher is used only to mint one. Neither
+path starts the game. Horizon remains the owner of install, preparation and content. See
+[`docs/horizon.md`](docs/horizon.md) for the exact split and requirements.
 
 The executable also retains the lower-level diagnostic and compatibility surface:
 

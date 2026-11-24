@@ -46,7 +46,7 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Platform | Self-contained Linux x86-64 release artifact | Windows, macOS, Linux ARM, or portable Secret Service substitutes |
 | Accounts | Durable offline, Microsoft and Ely.by accounts; selection, logout, explicit refresh, and credential refresh when an approved online launch needs it | Silent refresh merely on startup, plaintext credential fallback, or online login without network and Secret Service |
 | Instances | Durable named Vanilla, Fabric, Quilt, Forge, NeoForge and LiteLoader instances; configurable launch settings; multiple instances may use one game version | A claim that every historical or snapshot metadata shape and publisher endpoint works |
-| Horizon | A separate `eco:horizon/instance` ecosystem: `rl horizon` reads the Horizon launcher's instances, builds, accounts and browser mods, and `play` starts its launcher through the consented kernel process boundary; `present` and `contain` route to the same kind | Horizon installation, preparation, sign-in, mods or modpacks managed by `rl`; a Horizon plan or snapshot; supervising the game child rather than the launcher |
+| Horizon | A separate `eco:horizon/instance` ecosystem: `rl horizon` reads the Horizon launcher's instances, builds, accounts and browser mods, and `play` starts the installed `horizon-client` binary through the consented kernel process boundary; `present` and `contain` route to the same kind | Horizon installation, preparation, sign-in, mods or modpacks managed by `rl`; a Horizon plan or snapshot; direct Play of ported modpack instances |
 | Installation | Plan, install, and repair with explicit source consent and protected user data | A repository browser or unconstrained network access |
 | Launch | Account-aware ReLib assembly handed to the supervised neutral process boundary; declared pre-launch and post-exit hooks | Sandboxed plugin execution or confinement of a person's shell hook to instance storage |
 | Java | `java list`, `java select`, `java install`, and `java doctor`; a hermetic clean-machine managed-runtime journey | A hermetic gate proving live-vendor provisioning or a real Minecraft JVM start |
@@ -60,10 +60,12 @@ and command assembly; the kernel owns the final supervised process boundary and 
 
 Horizon is the second real ecosystem, not a rename of Minecraft. It is Rust-native, has no JVM,
 owns its own launcher and `.hmod` content, and signs in to Microsoft itself. The adapter reads its
-public CLI JSON, describes instances through `present`/`contain`, and starts
-`horizon-launcher play` through the same launch workflow as any other kind. Installation,
-preparation, authentication and content stay with Horizon's launcher; duplicating them would create
-two owners of the same effects. See [`horizon.md`](horizon.md).
+public CLI JSON, describes instances through `present`/`contain`, and starts the installed
+`horizon-client` binary through the same launch workflow as any other kind. A selected Microsoft
+account in `rl` supplies its own read-once session; otherwise Horizon's launcher is used only to
+mint one, never to start the game. Installation, preparation and content stay with Horizon's
+launcher; duplicating them would create two owners of the same effects. See
+[`horizon.md`](horizon.md).
 
 The tests use pinned fixtures such as Minecraft 1.20.1 for deterministic proof. The CLI accepts a
 version requested for an instance, but this does not generalize fixture coverage into a promise that

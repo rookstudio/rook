@@ -12,14 +12,15 @@ namespace Re.Cli.App;
 /// Horizon's installation, authentication or content changes.</summary>
 internal sealed class HorizonProductPlugin(
     IHorizonLauncher launcher,
-    LaunchWorkflow launch) : IPlugin
+    LaunchWorkflow launch,
+    IHorizonSessionSource? sessions = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.product.horizon");
 
     public void Configure(IPluginBuilder builder)
     {
         builder.Export<IHorizonOperations>(_ =>
-            new HorizonOperationsAdapter(launcher, launch));
+            new HorizonOperationsAdapter(launcher, launch, sessions));
         builder.Export<IHorizonInstanceListing>(_ => new HorizonInstanceListing(launcher));
         builder.AddHorizonCommands();
     }
@@ -34,7 +35,8 @@ internal sealed class HorizonProductPlugin(
 /// uses, so JSON scripts and the terminal see one contract.</summary>
 internal sealed class HorizonOperationsAdapter(
     IHorizonLauncher launcher,
-    LaunchWorkflow launch) : IHorizonOperations
+    LaunchWorkflow launch,
+    IHorizonSessionSource? sessions = null) : IHorizonOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -66,6 +68,8 @@ internal sealed class HorizonOperationsAdapter(
     private async Task<ProductCommandResult> StatusAsync(CancellationToken ct)
     {
         var status = await launcher.StatusAsync(ct);
+        var platformSession = sessions is not null && await sessions.CanProvideAsync(ct);
+        var canPlay = status.Accounts.Owner || platformSession;
         var selected = status.SelectedInstance;
         var account = status.Accounts.Accounts.FirstOrDefault(item => item.Selected);
         var fields = new List<ResultField>
@@ -78,15 +82,18 @@ internal sealed class HorizonOperationsAdapter(
                 : $"{selected.Name} ({selected.Id})"),
             new("Selected version", status.Versions.Selected ?? "none"),
             new("Signed-in account", account is null ? "none" : account.Name),
-            new("Owns Minecraft", status.Accounts.Owner ? "yes" : "no"),
+            new("Play session", platformSession
+                ? "selected rl Microsoft account"
+                : status.Accounts.Owner ? "Horizon account" : "none"),
+            new("Owns Minecraft", canPlay ? "yes" : "no"),
             new("Sign-in configured", status.Accounts.SignInConfigured ? "yes" : "no"),
         };
-        if (!status.Accounts.Owner)
+        if (!canPlay)
         {
             fields.Add(new ResultField(
                 "Next",
                 "Horizon plays only after a Microsoft account that owns Minecraft: Java Edition is "
-                + "signed in: horizon-launcher account sign-in"));
+                + "selected in rl, or signed in to Horizon: horizon-launcher account sign-in"));
         }
         return new RichProductResult(
             true, fields, ProductPresentation.Panel("Horizon", fields));

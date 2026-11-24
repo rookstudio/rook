@@ -51,17 +51,25 @@ public sealed class HorizonProductTests
     }
 
     [Fact]
-    public async Task PlayPreviewsAndThenStartsTheApprovedProcess()
+    public async Task PlayPreviewsAndThenStartsTheGameBinaryDirectly()
     {
-        await using var launcher = await StartAsync();
+        var fake = new FakeHorizon();
+        await using var launcher = await StartAsync(fake);
 
         var preview = await launcher.RunAsync("horizon", "play", "demo");
         var started = await launcher.RunAsync("horizon", "play", "demo", "--allow-launch");
 
         preview.Exit.Should().Be(0, preview.Output);
         preview.Output.Should().Contain("preview").And.Contain("Consent");
+        preview.Output.Should().Contain("game binary directly");
+        preview.Output.Should().NotContain("horizon-launcher play");
         started.Exit.Should().Be(0, started.Output);
         started.Output.Should().Contain("Started").And.Contain("yes");
+        File.Exists(fake.GameLog).Should().BeTrue(
+            "the kernel must have started the installed game binary, not the launcher");
+        var log = await File.ReadAllTextAsync(fake.GameLog);
+        log.Should().Contain("--resources");
+        log.Should().Contain(fake.Home);
     }
 
     [Fact]
@@ -81,12 +89,11 @@ public sealed class HorizonProductTests
         mods.Output.Should().Contain("Zoom").And.Contain("horizon");
     }
 
-    private static Task<Launcher> StartAsync()
+    private static Task<Launcher> StartAsync(FakeHorizon? fake = null)
     {
-        var fake = new FakeHorizon();
-        Directory.CreateDirectory(fake.Home);
+        fake ??= new FakeHorizon();
         return Launcher.StartAsync(
-            Vanilla.Transport(), [Vanilla.Component()], horizon: fake);
+            Vanilla.Transport(), [Vanilla.Component()], horizon: fake, horizonGames: fake.Games);
     }
 
     private sealed class FakeHorizon : IHorizonLauncher
@@ -96,12 +103,48 @@ public sealed class HorizonProductTests
         public string Home { get; } = Path.Combine(
             Path.GetTempPath(), "re-horizon-acceptance", Guid.NewGuid().ToString("n"));
 
+        public string GameLog { get; }
+
+        public IHorizonGames Games { get; }
+
         public FakeHorizon()
         {
+            Directory.CreateDirectory(Home);
+            var data = Path.Combine(Home, "launcher");
+            var version = Path.Combine(data, "versions", "v2026.11.01");
+            var resources = Path.Combine(
+                version, ".local", "horizon-client", "26.3");
+            Directory.CreateDirectory(resources);
+            Directory.CreateDirectory(Path.Combine(Home, "sessions"));
+            File.WriteAllText(Path.Combine(version, ".installed"), string.Empty);
+            File.WriteAllText(
+                Path.Combine(version, "research-lock.json"),
+                """{"minecraft":{"version":"26.3"}}""");
+            File.WriteAllText(
+                Path.Combine(resources, "horizon-resources.json"),
+                "{}");
+
+            GameLog = Path.Combine(Home, "game.log");
+            var executable = Path.Combine(version, "horizon-client");
+            File.WriteAllText(
+                executable,
+                "#!/bin/sh\n"
+                + $"printf '%s\\n' \"$*\" > '{GameLog}'\n"
+                + $"printf '%s\\n' \"$HORIZON_HOME\" >> '{GameLog}'\n"
+                + $"printf '%s\\n' \"$HORIZON_SESSION_FILE\" >> '{GameLog}'\n"
+                + "exit 0\n");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(
+                    executable,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            Games = new HorizonGameLocator(data, Home);
             Instances =
             [
                 new(
-                    "horizon", "Horizon", "default", Path.GetTempPath(),
+                    "horizon", "Horizon", "default", Home,
                     null, null, true, null, null, null, 0, null),
                 new(
                     "demo", "Demo", "own", Home,
@@ -124,6 +167,13 @@ public sealed class HorizonProductTests
 
         public Task<IReadOnlyList<HorizonMod>> ModsAsync(string instanceId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<HorizonMod>>(Mods);
+
+        public Task<string> SessionFileAsync(string accountUuid, CancellationToken ct)
+        {
+            var file = Path.Combine(Home, "sessions", $"{accountUuid}.session");
+            File.WriteAllText(file, "{}");
+            return Task.FromResult(file);
+        }
 
         private IReadOnlyList<HorizonInstance> Instances { get; }
 

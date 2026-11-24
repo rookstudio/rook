@@ -125,6 +125,27 @@ public sealed class HorizonLauncherClientTests
     }
 
     [Fact]
+    public async Task ReadsTheReadOnceSessionFileHorizonMintsForOneLaunch()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"horizon-session-{Guid.NewGuid():n}");
+        File.WriteAllText(file, "{}");
+        try
+        {
+            var runner = new FakeRunner();
+            runner.Json("account session u-1", $$"""{"session_file":"{{file.Replace("\\", "\\\\")}}"}""");
+            var client = Client(runner);
+
+            var session = await client.SessionFileAsync("u-1", CancellationToken.None);
+
+            session.Should().Be(Path.GetFullPath(file));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
     public async Task ReportsTheLauncherOutputWhenTheCommandFails()
     {
         var runner = new FakeRunner();

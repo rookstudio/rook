@@ -88,14 +88,22 @@ var minecraft = new MinecraftPlugin(
     curseForgeApiKey: Environment.GetEnvironmentVariable("RELIB_CURSEFORGE_API_KEY"));
 Add(MinecraftPlugin.Id, minecraft, TrustLevel.Signed);
 
-// Horizon is a second real ecosystem, not another Minecraft surface. It keeps its own launcher
-// contract: this composition reads that launcher's state and routes Play through the neutral
-// process boundary, while Horizon remains the owner of installation, preparation and accounts.
-var horizon = new HorizonPlugin(new HorizonLauncherClient());
+// Horizon is a second real ecosystem, not another Minecraft surface. This composition reads that
+// launcher's state and routes Play through the neutral process boundary. A selected Microsoft
+// account in rl supplies the game session directly; Horizon's launcher remains the owner of
+// installation, preparation and the fallback account store.
+var horizonSessions = new HorizonPlatformSessions(
+    accounts,
+    () => host.SecretsFor(AccountProductPlugin.Id),
+    microsoftRefresh);
+var horizon = new HorizonPlugin(
+    new HorizonLauncherClient(),
+    new HorizonGameLocator(),
+    horizonSessions);
 Add(HorizonPlugin.Id, horizon, TrustLevel.Signed);
 Add(
     HorizonProductPlugin.Id,
-    new HorizonProductPlugin(horizon.Launcher, launch),
+    new HorizonProductPlugin(horizon.Launcher, launch, horizonSessions),
     TrustLevel.Signed);
 
 Add(

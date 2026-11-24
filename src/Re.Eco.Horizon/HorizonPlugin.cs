@@ -4,9 +4,9 @@ using Re.Vocab.Core;
 namespace Re.Eco.Horizon;
 
 /// <summary>Horizon as a second real ecosystem. It owns one kind of subject and contributes only
-/// the verbs it can honestly serve: describe settings and start the launcher's own play path.
-/// Horizon's launcher remains the owner of installation, preparation, authentication and content;
-/// this plugin does not duplicate those effects.</summary>
+/// the verbs it can honestly serve: describe settings and start the game binary itself. Horizon's
+/// launcher remains the owner of installation, preparation and the Microsoft credential store; the
+/// kernel starts <c>horizon-client</c>, not an inner <c>horizon-launcher play</c>.</summary>
 public sealed class HorizonPlugin : IPlugin
 {
     /// <summary>This ecosystem's identity.</summary>
@@ -15,13 +15,13 @@ public sealed class HorizonPlugin : IPlugin
     /// <summary>This ecosystem's opaque subject kind.</summary>
     public const string Kind = "eco:horizon/instance";
 
-    /// <summary>What the platform cannot promise about a Horizon Play: Horizon owns the launcher,
-    /// authentication, installation and the game it starts.</summary>
+    /// <summary>What the platform cannot promise about a Horizon Play: Horizon owns install,
+    /// preparation and the Microsoft session, but the kernel starts the game binary itself.</summary>
     public const string LaunchCaveat =
-        "Horizon's own launcher starts the game: it is the owner of install, prepare, Microsoft "
-        + "authentication and updates, and it may start its own child processes. The platform "
-        + "supervises the launcher invocation, not every child it creates. Play needs an account "
-        + "signed in to Horizon that owns Minecraft: Java Edition.";
+        "rl starts Horizon's game binary directly. A selected Microsoft account in rl supplies a "
+        + "read-once session; otherwise Horizon's launcher is used only to mint one. Neither path "
+        + "starts the game. Install, prepare and updates remain Horizon's. Play needs an account "
+        + "that owns Minecraft: Java Edition.";
 
     private readonly IHorizonLauncher _launcher;
     private readonly HorizonSettings _settings;
@@ -29,18 +29,22 @@ public sealed class HorizonPlugin : IPlugin
     private readonly HorizonLaunch _launch;
 
     /// <summary>Creates the ecosystem over the launcher found on this machine.</summary>
-    public HorizonPlugin() : this(new HorizonLauncherClient())
+    public HorizonPlugin()
+        : this(new HorizonLauncherClient(), new HorizonGameLocator(), null)
     {
     }
 
-    /// <summary>Creates the ecosystem over a supplied launcher reader, which is also the seam tests
-    /// use without a Horizon install.</summary>
-    public HorizonPlugin(IHorizonLauncher launcher)
+    /// <summary>Creates the ecosystem over a supplied launcher reader, game layout and optional
+    /// platform session source; tests use this without a Horizon install.</summary>
+    public HorizonPlugin(
+        IHorizonLauncher launcher,
+        IHorizonGames? games = null,
+        IHorizonSessionSource? sessions = null)
     {
         _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
         _settings = new HorizonSettings(_launcher);
         _storage = new HorizonStorage(_launcher);
-        _launch = new HorizonLaunch(_launcher);
+        _launch = new HorizonLaunch(_launcher, games, sessions);
     }
 
     /// <summary>The launcher reader this ecosystem was built over.</summary>

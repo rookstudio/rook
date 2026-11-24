@@ -196,26 +196,36 @@ not a shipping feature until production composition registers a backed operation
 
 ## Horizon ecosystem
 
-- **The adapter reads Horizon's public terminal JSON; it does not own Horizon's effects.** Production
+- **The adapter reads Horizon's public terminal JSON; it starts the game directly.** Production
   registers `Re.Eco.Horizon` and the separate `rl horizon` command group. `status`, `instances`,
   `show`, `versions`, `accounts` and `mods` are read-only views of `horizon-launcher ... --json`;
-  `play` describes `horizon-launcher play --instance <id>` and starts it only with `--allow-launch`
-  through the ordinary kernel process boundary. Horizon's launcher remains the owner of install,
-  prepare, Microsoft sign-in, modpacks, native-mod compilation and updates. The split is deliberate:
-  reimplementing those effects would create a second source of truth for a launcher that already
-  publishes them.
-- **Accounts cross the boundary as metadata only.** The adapter reads names, UUIDs, selection and
-  the launcher's authentication state; it never reads or stores a token. Sign-in stays
-  `horizon-launcher account sign-in`, because that flow needs the launcher's browser/device-code
-  state and its keychain.
-- **The launch caveat is real.** The kernel supervises the `horizon-launcher` process, not every
-  child it starts. Horizon's game process, authentication and prepared Minecraft 26.3 installation
-  are outside the platform's process ownership. A missing launcher or malformed JSON is a named
-  failure, not an empty instance list; an absolute external working directory is accepted for an
-  external ecosystem, while realm-relative targets keep the confined resolution.
+  `play` resolves the installed `versions/<tag>/horizon-client`, passes `--resources`, and starts it
+  only with `--allow-launch` through the ordinary kernel process boundary. There is no inner
+  `horizon-launcher play`. Horizon's launcher remains the owner of install, prepare, Microsoft
+  sign-in, modpacks, native-mod compilation and updates.
+- **A selected Microsoft account removes the launcher from Play entirely.** `rl` reads the selected
+  Microsoft account's Minecraft Services token from its own vault, writes the session JSON with
+  owner-only permissions, passes its path as `HORIZON_SESSION_FILE`, and deletes the file after the
+  process exits. `HORIZON_LAUNCHER_EXE` is deliberately not set on this path, so the game has no
+  launcher to call. Ely.by and offline accounts do not apply.
+- **The Horizon account store remains a fallback for authentication.** When no Microsoft account is
+  selected in `rl`, `account session <uuid> --json` renews the account signed in to Horizon and
+  writes a private, read-once file. `rl` passes that path to the game and still does not start an
+  inner `horizon-launcher play`. Sign-in stays `horizon-launcher account sign-in`, because that flow
+  needs the launcher's browser/device-code state and its keychain.
+- **Direct Play covers installed `default` and `own` builds.** The adapter validates `.installed`,
+  `research-lock.json`, `horizon-resources.json`, the native-mod base record and the game binary
+  before it offers a process. An unprepared version is refused with the exact `prepare` command.
+  `port` and `pack` instances are refused because their carried mods are projected by Horizon's
+  launcher; starting the game without that projection would silently run the wrong content.
+- **The launch caveat is real.** The kernel supervises the game process it starts, not every helper
+  the game may spawn. Horizon's authentication and prepared Minecraft 26.3 installation are outside
+  the platform's process ownership. A missing launcher, malformed JSON or missing installed file is
+  a named failure, not an empty instance list; an absolute external working directory is accepted
+  for an external ecosystem, while realm-relative targets keep the confined resolution.
 - **No Horizon plan or snapshot is claimed.** Horizon's launcher installs and prepares; a platform
   plan would have to duplicate those rules. `present`/`contain` describe the instance, and `play`
-  launches it, but `snapshot` coverage is not claimed yet.
+  launches its installed game, but `snapshot` coverage is not claimed yet.
 
 ## Minecraft ecosystem
 

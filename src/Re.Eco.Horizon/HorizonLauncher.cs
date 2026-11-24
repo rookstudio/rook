@@ -3,9 +3,9 @@ using System.Text.Json;
 
 namespace Re.Eco.Horizon;
 
-/// <summary>The read side of a Horizon launcher: instances, releases, accounts and installed mods.
-/// Only reads and the supervised play path use it; installation, preparation, authentication and
-/// content changes stay with Horizon's own launcher.</summary>
+/// <summary>The launcher side of Horizon: instances, releases, accounts, installed mods and the
+/// read-once session handoff a direct Play needs. Installation, preparation, sign-in and content
+/// changes stay with Horizon's own launcher.</summary>
 public interface IHorizonLauncher
 {
     /// <summary>The launcher executable this adapter uses.</summary>
@@ -25,6 +25,10 @@ public interface IHorizonLauncher
 
     /// <summary>Reads the browser-installed content of one instance.</summary>
     Task<IReadOnlyList<HorizonMod>> ModsAsync(string instanceId, CancellationToken ct);
+
+    /// <summary>Renews one signed-in account for a game launch and returns the read-once session
+    /// file Horizon writes for it. No token crosses this boundary.</summary>
+    Task<string> SessionFileAsync(string accountUuid, CancellationToken ct);
 }
 
 /// <summary>A launcher invocation could not be found or did not answer as its JSON contract says.</summary>
@@ -71,7 +75,8 @@ public sealed class HorizonInstanceAmbiguousException : InvalidOperationExceptio
 }
 
 /// <summary>Reads Horizon's own CLI, whose JSON shapes are the launcher's public terminal
-/// contract. The process is a read-only adapter: no mutating Horizon command is exposed here.</summary>
+/// contract. The only non-read invocation is the account session handoff used by direct Play;
+/// installation, preparation, sign-in and content commands are never exposed here.</summary>
 public sealed class HorizonLauncherClient : IHorizonLauncher
 {
     private const int MaxOutputBytes = 8 * 1024 * 1024;
@@ -187,6 +192,68 @@ public sealed class HorizonLauncherClient : IHorizonLauncher
             throw Broken("mods list", "an array");
 
         return root.EnumerateArray().Select(ParseMod).ToArray();
+    }
+
+    /// <inheritdoc />
+    public async Task<string> SessionFileAsync(string accountUuid, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(accountUuid))
+            throw new ArgumentException("A Horizon account UUID is required.", nameof(accountUuid));
+
+        // Renewal can wait on Microsoft's service and the keyring; keep it longer than a read.
+        var result = await _runner.RunAsync(
+            Executable,
+            ["account", "session", accountUuid.Trim(), "--json"],
+            TimeSpan.FromSeconds(90),
+            ct).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+            throw Failure($"account session {accountUuid}", result);
+        if (result.StandardOutput.Length > MaxOutputBytes)
+            throw new HorizonLauncherException(
+                "Horizon's `account session` answer was unbounded; refusing to parse it.");
+
+        try
+        {
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("session_file", out var file)
+                && file.GetString() is { Length: > 0 } path)
+            {
+                var full = Path.GetFullPath(path);
+                if (!File.Exists(full))
+                {
+                    throw new HorizonLauncherException(
+                        "Horizon prepared a session file but it is not readable at the path it "
+                        + "reported. Sign in again: horizon-launcher account sign-in");
+                }
+                return full;
+            }
+
+            if (root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("authentication", out var authentication))
+            {
+                var detail = authentication.ValueKind == JsonValueKind.Object
+                    && authentication.TryGetProperty("message", out var message)
+                    && message.GetString() is { Length: > 0 } said
+                        ? said
+                        : "the launcher could not renew this account";
+                throw new HorizonLauncherException(
+                    $"Horizon could not prepare the launch session: {detail}. "
+                    + "Sign in again: horizon-launcher account sign-in");
+            }
+        }
+        catch (JsonException exception)
+        {
+            throw new HorizonLauncherException(
+                "Horizon's `account session` did not return the JSON this adapter expects: "
+                + exception.Message,
+                exception);
+        }
+
+        throw new HorizonLauncherException(
+            "Horizon's `account session` returned neither a session file nor an authentication "
+            + "refusal; the launcher contract changed and this adapter must be updated.");
     }
 
     private async Task<string> VersionAsync(CancellationToken ct)

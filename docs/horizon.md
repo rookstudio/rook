@@ -1,4 +1,4 @@
-# Sunrise (formerly Horizon), as a second ecosystem
+# Sunrise (formerly Horizon), as a second module
 
 Sunrise is Minecraft: Java Edition 26.3 rewritten in Rust (formerly Horizon). It ships its own game archive, its own
 `.smod` content and mod system, and its own prepared resources. It has no JVM and its Java mod
@@ -6,16 +6,18 @@ compatibility comes from carrying data and assets into Sunrise content mods.
 
 `rl` owns the Sunrise installation: it downloads the published game archive, prepares its resources
 from Mojang's public files, manages local instances and starts `sunrise-client` directly. The
-Sunrise launcher is not installed and is not invoked.
+Sunrise launcher is not installed and is not invoked. The commands live in the independent
+`Re.Module.Sunrise` module and are mounted under `rl sunrise`; the launcher core does not reference
+Sunrise.
 
 ## What rl owns
 
 | Step | Behaviour |
 |---|---|
-| Install | `rl horizon install` downloads the public `sunrise-linux-x86_64.tar.gz` (or the platform's archive) from the published release, verifies its SHA-256 against `SHA256SUMS`, extracts it under the product data folder and marks the build installed. It discovers the newest game build from GitHub's public release Atom feed, avoiding the rate-limited API; an explicit `--build TAG` uses its public download URL directly. |
-| Prepare | `rl horizon prepare` reads the build's `research-lock.json`, downloads the matching Minecraft version JSON, client/server jars, libraries and asset objects from Mojang, then runs the `sunrise-prepare` tool shipped in the game archive. It downloads a Java runtime if no Java 25+ is available. |
-| Setup | `rl horizon setup` runs install and prepare back to back with live progress. It is the shortest first-run path; the separate commands remain available for retries and explicit builds. |
-| Instances | The default `sunrise` instance and named instances live in `rl`'s own state. `rl horizon create`, `select` and `remove` manage them; their game folders hold saves, options and local content. |
+| Install | `rl sunrise install` downloads the public `sunrise-linux-x86_64.tar.gz` (or the platform's archive) from the published release, verifies its SHA-256 against `SHA256SUMS`, extracts it under the product data folder and marks the build installed. It discovers the newest game build from GitHub's public release Atom feed, avoiding the rate-limited API; an explicit `--build TAG` uses its public download URL directly. |
+| Prepare | `rl sunrise prepare` reads the build's `research-lock.json`, downloads the matching Minecraft version JSON, client/server jars, libraries and asset objects from Mojang, then runs the `sunrise-prepare` tool shipped in the game archive. It downloads a Java runtime if no Java 25+ is available. |
+| Setup | `rl sunrise setup` runs install and prepare back to back with live progress. It is the shortest first-run path; the separate commands remain available for retries and explicit builds. |
+| Instances | The default `sunrise` instance and named instances live in `rl`'s own state. `rl sunrise create`, `select` and `remove` manage them; their game folders hold saves, options and local content. |
 | Session | A selected Microsoft account in `rl` supplies a read-once Minecraft session file. Without one, `--offline` starts the game with an offline player name and no Microsoft session. |
 | Play | The kernel starts `<data>/sunrise/versions/<tag>/sunrise-client --resources <prepared>`, with `SUNRISE_HOME` and either `SUNRISE_SESSION_FILE` or `SUNRISE_PLAYER_NAME`. There is no inner launch. |
 | Inspect | `present` reads local instance settings; `contain` describes the instance's game folder and seals user data; `mods` lists local `.smod` files. |
@@ -23,19 +25,19 @@ Sunrise launcher is not installed and is not invoked.
 ## Commands
 
 ```text
-rl horizon status
-rl horizon install [--build TAG]
-rl horizon prepare [--build TAG] [--java-home PATH]
-rl horizon setup [--build TAG] [--java-home PATH]
-rl horizon instances
-rl horizon create NAME
-rl horizon select INSTANCE
-rl horizon remove INSTANCE
-rl horizon show INSTANCE
-rl horizon play [INSTANCE] [--offline] [--username NAME] [--allow-launch]
-rl horizon versions [--available]
-rl horizon accounts
-rl horizon mods [INSTANCE]
+rl sunrise status
+rl sunrise install [--build TAG]
+rl sunrise prepare [--build TAG] [--java-home PATH]
+rl sunrise setup [--build TAG] [--java-home PATH]
+rl sunrise instances
+rl sunrise create NAME
+rl sunrise select INSTANCE
+rl sunrise remove INSTANCE
+rl sunrise show INSTANCE
+rl sunrise play [INSTANCE] [--offline] [--username NAME] [--allow-launch]
+rl sunrise versions [--available]
+rl sunrise accounts
+rl sunrise mods [INSTANCE]
 ```
 
 `status` shows the local installation root, selected build, whether that build is prepared, the
@@ -66,7 +68,7 @@ makes the next `prepare` download the missing files again.
   78 MB.
 - A Vulkan-capable Linux system for the game.
 - Online Play needs a Microsoft account that owns Minecraft: Java Edition, selected through
-  `rl account`. Offline Play needs no account and is single-player only.
+  `rl minecraft account`. Offline Play needs no account and is single-player only.
 - Ported modpack instances (`port`/`pack`) are not supported by the local installer yet; their mod
   projection is not implemented.
 - The installer verifies the archive's published SHA-256. Mojang files are verified against their

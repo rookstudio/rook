@@ -1,10 +1,9 @@
-extern alias cliapp;
 
 using System.Net;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Accounts.Minecraft;
-using CliApp = cliapp::Re.Cli.App;
+using CliApp = Re.Cli.App;
 
 namespace Re.Acceptance.Tests.Product;
 

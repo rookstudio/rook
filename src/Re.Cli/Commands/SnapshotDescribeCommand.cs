@@ -10,7 +10,7 @@ namespace Re.Cli.Commands;
 /// promise about whether a restore can put the bytes back.</summary>
 [Command("re.cli/snapshot.describe",
     Summary = "Show what a snapshot of a subject would cover",
-    Examples = new[] { "rl snapshot describe MyPack --kind eco:minecraft/instance" })]
+    Examples = new[] { "rl snapshot describe SUBJECT --kind KIND" })]
 public sealed class SnapshotDescribeCommand : ICommand<SnapshotDescribeInput, SnapshotDescribeOutput>
 {
     private readonly SnapshotWorkflow _workflow;

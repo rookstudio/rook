@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <PackageDescription>Surface-neutral product command contracts and presentation helpers shared by launcher modules.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
+    <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" />
+  </ItemGroup>
+</Project>

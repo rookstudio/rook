@@ -1,4 +1,3 @@
-extern alias cliapp;
 
 using System.Net;
 using System.Text;
@@ -15,7 +14,7 @@ using ReLib.Meta.Abstractions.Components;
 using ReLib.Meta.Abstractions.Sourcing;
 using Respect.CommandLine;
 using Spectre.Console;
-using ModProductPlugin = cliapp::Re.Cli.App.ModProductPlugin;
+using ModProductPlugin = Re.Cli.App.ModProductPlugin;
 
 namespace Re.Acceptance.Tests.Product;
 
@@ -29,7 +28,7 @@ public sealed class ModProductTests
         await using var fixture = await Fixture.StartAsync(loader: true);
         var writesBeforeSearch = fixture.Store.SetCount;
 
-        var result = await fixture.RunAsync("mod", "search", "performance", "--instance", "main");
+        var result = await fixture.RunAsync("minecraft", "mod", "search", "performance", "--instance", "main");
 
         result.Exit.Should().Be(0, result.Output);
         result.Output.Should().Contain("Sodium").And.Contain("modrinth:sodium");
@@ -45,7 +44,7 @@ public sealed class ModProductTests
     {
         await using var fixture = await Fixture.StartAsync(loader: false);
 
-        var result = await fixture.RunAsync("mod", "search", "maps", "--instance", "main");
+        var result = await fixture.RunAsync("minecraft", "mod", "search", "maps", "--instance", "main");
 
         result.Exit.Should().Be(1);
         result.Output.Should().Contain("mod.search.unsupported")
@@ -59,9 +58,9 @@ public sealed class ModProductTests
     {
         await using var fixture = await Fixture.StartAsync(loader: true);
 
-        var help = await fixture.RunAsync("mod", "--help");
+        var help = await fixture.RunAsync("minecraft", "mod", "--help");
         var json = await fixture.RunAsync(
-            "--json", "mod", "search", "performance", "--instance", "main");
+            "--json", "minecraft", "mod", "search", "performance", "--instance", "main");
 
         // The write surface materializes a mods generation, which needs a reconciliation workflow;
         // a build wired without one degrades to search only, never to a direct-FS install path.

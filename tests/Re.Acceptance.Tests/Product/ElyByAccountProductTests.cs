@@ -1,4 +1,3 @@
-extern alias cliapp;
 
 using FluentAssertions;
 using Re.Abi;
@@ -10,7 +9,7 @@ using ReLib.Auth.Abstractions;
 using ReLib.Auth.ElyBy;
 using Respect.CommandLine;
 using Spectre.Console;
-using CliApp = cliapp::Re.Cli.App;
+using CliApp = Re.Cli.App;
 
 namespace Re.Acceptance.Tests.Product;
 
@@ -57,7 +56,7 @@ public sealed class ElyByAccountProductTests
         });
         try
         {
-            var run = app.RunAsync(["--json", "account", "login", "elyby"]);
+            var run = app.RunAsync(["--json", "minecraft", "account", "login", "elyby"]);
             await WaitUntilAsync(() => callback is not null);
             callback!("ABCD-EFGH", "https://ely.by/link");
             await WaitUntilAsync(() => promptOutput.ToString().Contains("ABCD-EFGH"));
@@ -113,7 +112,7 @@ public sealed class ElyByAccountProductTests
         });
         try
         {
-            var exit = await app.RunAsync(["--json", "account", "login", "elyby"]);
+            var exit = await app.RunAsync(["--json", "minecraft", "account", "login", "elyby"]);
             exit.Should().Be(1);
         }
         finally
@@ -382,7 +381,7 @@ public sealed class ElyByAccountProductTests
             });
             try
             {
-                var exit = await App.RunAsync(["--json", "account", "refresh", accountId]);
+                var exit = await App.RunAsync(["--json", "minecraft", "account", "refresh", accountId]);
                 return new Run(exit, _output.ToString(), _error.ToString());
             }
             finally

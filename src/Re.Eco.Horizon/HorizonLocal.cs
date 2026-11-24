@@ -220,7 +220,7 @@ public sealed class HorizonState(HorizonLayout layout)
         {
             1 => matches[0],
             0 => throw new InvalidOperationException(
-                $"No Sunrise instance '{idOrName}'. Run: rl horizon instances"),
+                $"No Sunrise instance '{idOrName}'. Run: rl sunrise instances"),
             _ => throw new InvalidOperationException(
                 $"Sunrise instance name '{idOrName}' is ambiguous; use one of: "
                 + string.Join(", ", matches.Select(item => item.Id))),

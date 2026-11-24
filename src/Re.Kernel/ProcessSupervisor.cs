@@ -251,7 +251,7 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
         Path.IsPathRooted(executable) ? executable : realm.Inspect(executable);
 
     // The working directory is where the child starts, not a file the platform writes. An external
-    // ecosystem may own its game folder outside the realm (a Horizon game folder does); the step's fs
+    // ecosystem may own its game folder outside the realm; the step's fs
     // effect has already been checked against the capability, so the realm only has to resolve
     // targets it owns. A realm-relative target keeps the confined path.
     private string WorkingDirectory(ICapability capability, string workingArea) =>

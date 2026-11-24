@@ -2,7 +2,7 @@ using Re.Abi;
 using Re.Vocab.Core;
 using System.Text.Json.Serialization;
 
-namespace Re.Cli.Commands.Product;
+namespace Re.Product;
 
 /// <summary>A GUI-neutral product use-case group consumed by thin CLI commands.</summary>
 public interface IProductOperations

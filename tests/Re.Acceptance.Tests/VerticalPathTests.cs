@@ -138,24 +138,24 @@ public class VerticalPathTests
     {
         await using var rl = await Launcher.StartAsync();
         var loggedIn = await rl.RunAsync(
-            "account", "login", "offline", "--name", Identity);
+            "minecraft", "account", "login", "offline", "--name", Identity);
         loggedIn.Exit.Should().Be(0);
         var account = AccountId(loggedIn);
-        (await rl.RunAsync("account", "use", account)).Exit.Should().Be(0);
+        (await rl.RunAsync("minecraft", "account", "use", account)).Exit.Should().Be(0);
         var instance = "product-vanilla";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
         var installed = await rl.RunAsync(
-            "instance", "install", instance, "--allow-sources", "all");
+            "minecraft", "instance", "install", instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);
 
-        var declined = await rl.RunAsync("instance", "launch", instance);
+        var declined = await rl.RunAsync("minecraft", "instance", "launch", instance);
         declined.Exit.Should().Be(0);
         rl.Java.Ran.Should().BeFalse();
 
         var launched = await rl.RunAsync(
-            "instance", "launch", instance, "--allow-launch");
+            "minecraft", "instance", "launch", instance, "--allow-launch");
 
         launched.Exit.Should().Be(0);
         rl.Java.Ran.Should().BeTrue();
@@ -189,18 +189,18 @@ public class VerticalPathTests
         await rl.Accounts.SelectAsync(account.Id);
         const string instance = "online-vanilla";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
         var installed = await rl.RunAsync(
-            "instance", "install", instance, "--allow-sources", "all");
+            "minecraft", "instance", "install", instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);
 
-        var dryRun = await rl.RunAsync("instance", "launch", instance);
+        var dryRun = await rl.RunAsync("minecraft", "instance", "launch", instance);
         dryRun.Exit.Should().Be(0);
         rl.Java.Ran.Should().BeFalse();
 
         var launched = await rl.RunAsync(
-            "instance", "launch", instance, "--allow-launch");
+            "minecraft", "instance", "launch", instance, "--allow-launch");
 
         launched.Exit.Should().Be(0, launched.Output + launched.Error);
         rl.Java.Ran.Should().BeTrue();
@@ -217,14 +217,14 @@ public class VerticalPathTests
         await using var rl = await Launcher.StartAsync();
         var instance = "no-account";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
         var installed = await rl.RunAsync(
-            "instance", "install", instance, "--allow-sources", "all");
+            "minecraft", "instance", "install", instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);
 
         var launched = await rl.RunAsync(
-            "instance", "launch", instance, "--allow-launch");
+            "minecraft", "instance", "launch", instance, "--allow-launch");
 
         launched.Exit.Should().NotBe(0);
         rl.Java.Ran.Should().BeFalse();
@@ -236,22 +236,22 @@ public class VerticalPathTests
     {
         await using var rl = await Launcher.StartAsync();
         var global = AccountId(await rl.RunAsync(
-            "account", "login", "offline", "--name", "Global_User"));
+            "minecraft", "account", "login", "offline", "--name", "Global_User"));
         var instanceAccount = AccountId(await rl.RunAsync(
-            "account", "login", "offline", "--name", "Instance_User"));
+            "minecraft", "account", "login", "offline", "--name", "Instance_User"));
         var explicitAccount = AccountId(await rl.RunAsync(
-            "account", "login", "offline", "--name", "Explicit_User"));
-        (await rl.RunAsync("account", "use", global)).Exit.Should().Be(0);
+            "minecraft", "account", "login", "offline", "--name", "Explicit_User"));
+        (await rl.RunAsync("minecraft", "account", "use", global)).Exit.Should().Be(0);
         var instance = "account-precedence";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version,
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version,
             "--account", instanceAccount)).Exit.Should().Be(0);
         var installed = await rl.RunAsync(
-            "instance", "install", instance, "--allow-sources", "all");
+            "minecraft", "instance", "install", instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);
 
         var launched = await rl.RunAsync(
-            "instance", "launch", instance, "--account", explicitAccount, "--allow-launch");
+            "minecraft", "instance", "launch", instance, "--account", explicitAccount, "--allow-launch");
 
         launched.Exit.Should().Be(0);
         rl.Java.Arguments.Should().Contain(
@@ -266,18 +266,18 @@ public class VerticalPathTests
     {
         await using var rl = await Launcher.StartAsync();
         var selected = AccountId(await rl.RunAsync(
-            "account", "login", "offline", "--name", Identity));
-        (await rl.RunAsync("account", "use", selected)).Exit.Should().Be(0);
+            "minecraft", "account", "login", "offline", "--name", Identity));
+        (await rl.RunAsync("minecraft", "account", "use", selected)).Exit.Should().Be(0);
         var instance = "broken-explicit";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
         var installed = await rl.RunAsync(
-            "instance", "install", instance, "--allow-sources", "all");
+            "minecraft", "instance", "install", instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);
 
         var launched = await rl.RunAsync(
-            "instance", "launch", instance, "--account", "offline:missing", "--allow-launch");
+            "minecraft", "instance", "launch", instance, "--account", "offline:missing", "--allow-launch");
 
         launched.Exit.Should().NotBe(0);
         launched.Output.Should().Contain("explicit launch").And.Contain("does not exist");
@@ -289,21 +289,21 @@ public class VerticalPathTests
     {
         await using var rl = await Launcher.StartAsync();
         var instanceAccount = AccountId(await rl.RunAsync(
-            "account", "login", "offline", "--name", "Removed_User"));
+            "minecraft", "account", "login", "offline", "--name", "Removed_User"));
         var global = AccountId(await rl.RunAsync(
-            "account", "login", "offline", "--name", "Global_User"));
-        (await rl.RunAsync("account", "use", global)).Exit.Should().Be(0);
+            "minecraft", "account", "login", "offline", "--name", "Global_User"));
+        (await rl.RunAsync("minecraft", "account", "use", global)).Exit.Should().Be(0);
         var instance = "broken-instance-account";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version,
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version,
             "--account", instanceAccount)).Exit.Should().Be(0);
-        (await rl.RunAsync("account", "logout", instanceAccount)).Exit.Should().Be(0);
+        (await rl.RunAsync("minecraft", "account", "logout", instanceAccount)).Exit.Should().Be(0);
         var installed = await rl.RunAsync(
-            "instance", "install", instance, "--allow-sources", "all");
+            "minecraft", "instance", "install", instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);
 
         var launched = await rl.RunAsync(
-            "instance", "launch", instance, "--allow-launch");
+            "minecraft", "instance", "launch", instance, "--allow-launch");
 
         launched.Exit.Should().NotBe(0);
         launched.Output.Should().Contain("instance-selected").And.Contain("does not exist");

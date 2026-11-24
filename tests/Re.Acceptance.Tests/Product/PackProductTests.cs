@@ -28,7 +28,7 @@ public sealed class PackProductTests
         var pack = WritePack(rl, "inspect.mrpack",
             Declare("mods/sodium.jar", "https://cdn.modrinth.com/data/sodium.jar", body));
 
-        var inspected = await rl.RunAsync("pack", "inspect", pack);
+        var inspected = await rl.RunAsync("minecraft", "pack", "inspect", pack);
 
         inspected.Exit.Should().Be(0, inspected.Output + inspected.Error);
         inspected.Output.Should().Contain("mrpack")
@@ -42,7 +42,7 @@ public sealed class PackProductTests
         await using var rl = await Launcher.StartAsync(Vanilla.Transport());
         var instance = "packed";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
 
         var body = Encoding.UTF8.GetBytes("acceptance fixture: the bytes of sodium.jar");
@@ -51,7 +51,7 @@ public sealed class PackProductTests
         var pack = WritePack(rl, "import.mrpack", Declare("mods/sodium.jar", url, body));
 
         var imported = await rl.RunAsync(
-            "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
+            "minecraft", "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
 
         imported.Exit.Should().Be(0, imported.Output + imported.Error);
         System.IO.File.ReadAllBytes(rl.WorldPath(Area(instance, "mods/sodium.jar"))).Should().Equal(
@@ -67,15 +67,15 @@ public sealed class PackProductTests
         var secondPath = Path.Combine(dir, "exported-again.mrpack");
         try
         {
-            var exported = await rl.RunAsync("pack", "export", instance, exportPath);
+            var exported = await rl.RunAsync("minecraft", "pack", "export", instance, exportPath);
             exported.Exit.Should().Be(0, exported.Output + exported.Error);
-            var again = await rl.RunAsync("pack", "export", instance, secondPath);
+            var again = await rl.RunAsync("minecraft", "pack", "export", instance, secondPath);
             again.Exit.Should().Be(0, again.Output + again.Error);
             (await System.IO.File.ReadAllBytesAsync(exportPath)).Should()
                 .Equal(await System.IO.File.ReadAllBytesAsync(secondPath),
                     "an export is a function of the desired state, never of the moment");
 
-            var reinspected = await rl.RunAsync("pack", "inspect", exportPath);
+            var reinspected = await rl.RunAsync("minecraft", "pack", "inspect", exportPath);
 
             reinspected.Exit.Should().Be(0, reinspected.Output + reinspected.Error);
             reinspected.Output.Should().Contain("mrpack")
@@ -94,7 +94,7 @@ public sealed class PackProductTests
         await using var rl = await Launcher.StartAsync(Vanilla.Transport());
         var instance = "override-pack";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
 
         var body = Encoding.UTF8.GetBytes("acceptance fixture: sodium.jar");
@@ -109,7 +109,7 @@ public sealed class PackProductTests
         // the archive, so the import admits them through the local-archive source rather than a
         // fetch.
         var imported = await rl.RunAsync(
-            "pack", "import", pack, "--instance", instance,
+            "minecraft", "pack", "import", pack, "--instance", instance,
             "--allow-sources", "all", "--allow-user-data");
 
         imported.Exit.Should().Be(0, imported.Output + imported.Error);
@@ -127,7 +127,7 @@ public sealed class PackProductTests
         await using var rl = await Launcher.StartAsync(Vanilla.Transport());
         var instance = "override-repair";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
 
         var body = Encoding.UTF8.GetBytes("acceptance fixture: sodium.jar");
@@ -141,7 +141,7 @@ public sealed class PackProductTests
             ("overrides/mods/extra.jar", extra));
 
         var imported = await rl.RunAsync(
-            "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
+            "minecraft", "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
         imported.Exit.Should().Be(0, imported.Output + imported.Error);
 
         var overridePath = rl.WorldPath(Area(instance, "mods/extra.jar"));
@@ -154,7 +154,7 @@ public sealed class PackProductTests
         System.IO.File.Delete(overridePath);
 
         var repaired = await rl.RunAsync(
-            "instance", "repair", instance, "--allow-sources", "all");
+            "minecraft", "instance", "repair", instance, "--allow-sources", "all");
 
         repaired.Exit.Should().Be(0, repaired.Output + repaired.Error);
         System.IO.File.ReadAllBytes(overridePath).Should().Equal(extra,
@@ -167,7 +167,7 @@ public sealed class PackProductTests
         await using var rl = await Launcher.StartAsync(Vanilla.Transport());
         var instance = "override-unconsented";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
 
         var body = Encoding.UTF8.GetBytes("acceptance fixture: sodium.jar");
@@ -178,7 +178,7 @@ public sealed class PackProductTests
         // No --allow-user-data: a pack may not write into a person's own storage without a separate,
         // explicit consent, and the refusal is at plan time before any byte is placed.
         var imported = await rl.RunAsync(
-            "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
+            "minecraft", "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
 
         imported.Exit.Should().Be(1);
         imported.Output.Should().Contain("user-owned");
@@ -211,13 +211,13 @@ public sealed class PackProductTests
             transport, [Vanilla.Component()], curseForgeApiKey: "test-key");
         var instance = "cf-pack";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
 
         var pack = WriteCurseForgePack(rl, "cf.zip", (238222, 3456));
 
         var imported = await rl.RunAsync(
-            "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
+            "minecraft", "pack", "import", pack, "--instance", instance, "--allow-sources", "all");
 
         imported.Exit.Should().Be(0, imported.Output + imported.Error);
         System.IO.File.ReadAllBytes(rl.WorldPath(Area(instance, "mods/example.jar"))).Should()
@@ -233,7 +233,7 @@ public sealed class PackProductTests
 
         // No --allow-sources: inspecting a CurseForge pack reads the network, so it is gated exactly
         // as an install is. The refusal is at the surface, before a single API read.
-        var inspected = await rl.RunAsync("pack", "inspect", pack);
+        var inspected = await rl.RunAsync("minecraft", "pack", "inspect", pack);
 
         inspected.Exit.Should().Be(1);
         inspected.Output.Should().Contain("allow-sources");
@@ -245,7 +245,7 @@ public sealed class PackProductTests
         await using var rl = await Launcher.StartAsync(Vanilla.Transport());
         var instance = "prism-import";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
 
         // A Prism export carries no download manifest: its mods live as real jars under .minecraft/,
@@ -256,7 +256,7 @@ public sealed class PackProductTests
             (".minecraft/mods/example.jar", jar));
 
         var imported = await rl.RunAsync(
-            "pack", "import", prism, "--instance", instance, "--allow-sources", "all");
+            "minecraft", "pack", "import", prism, "--instance", instance, "--allow-sources", "all");
 
         imported.Exit.Should().Be(0, imported.Output + imported.Error);
         System.IO.File.ReadAllBytes(rl.WorldPath(Area(instance, "mods/example.jar"))).Should()

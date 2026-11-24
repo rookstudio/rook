@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Re.Product" />
   </ItemGroup>
   <ItemGroup>
     <!-- The one project allowed to see the whole assembly at once. Every other test project holds
@@ -16,9 +17,14 @@
          references the surface, the kernel and the ecosystem together, exactly as Re.Cli.App does,
          and nothing else is permitted to. -->
     <ProjectReference Include="..\..\src\Re.Cli\Re.Cli.csproj" />
-    <ProjectReference Include="..\..\src\Re.Cli.App\Re.Cli.App.csproj" Aliases="cliapp" />
+    <ProjectReference Include="..\..\src\Re.Cli.App\Re.Cli.App.csproj" />
+    <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\..\src\Re.Kernel\Re.Kernel.csproj" />
     <ProjectReference Include="..\..\src\Re.Eco.Minecraft\Re.Eco.Minecraft.csproj" />
+    <ProjectReference Include="..\..\src\Re.Eco.Horizon\Re.Eco.Horizon.csproj" />
+    <ProjectReference Include="..\..\src\Re.Modules\Re.Modules.csproj" />
+    <ProjectReference Include="..\..\modules\Re.Module.Minecraft\Re.Module.Minecraft.csproj" />
+    <ProjectReference Include="..\..\modules\Re.Module.Sunrise\Re.Module.Sunrise.csproj" />
     <ProjectReference Include="..\..\src\Re.Platform.Local\Re.Platform.Local.csproj" Aliases="platformlocal" />
     <ProjectReference Include="..\..\src\Re.Accounts.Minecraft\Re.Accounts.Minecraft.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Testing\Re.Testing.csproj" />

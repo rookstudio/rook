@@ -19,8 +19,6 @@ public sealed class ProductPathsTests
         paths.Store.Should().Be(Path.Combine(root, "data", "relauncher", "product.db"));
         paths.KernelWorkspace.Should().Be(
             Path.Combine(root, "data", "relauncher", "kernel"));
-        paths.MinecraftMetadataCache.Should().Be(
-            Path.Combine(root, "cache", "relauncher", "eco.minecraft", "meta"));
     }
 
     [Fact]

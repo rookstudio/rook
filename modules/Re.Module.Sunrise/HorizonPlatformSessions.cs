@@ -39,7 +39,7 @@ internal sealed class HorizonPlatformSessions(
             {
                 throw new InvalidOperationException(
                     "The selected Microsoft account's credential has expired. Refresh it with: "
-                    + "rl account refresh");
+                    + "rl minecraft account refresh");
             }
             try
             {
@@ -51,7 +51,7 @@ internal sealed class HorizonPlatformSessions(
             {
                 throw new InvalidOperationException(
                     "The selected Microsoft account could not be refreshed for Horizon: "
-                    + exception.Message + " Sign in again with: rl account add microsoft");
+                    + exception.Message + " Sign in again with: rl minecraft account add microsoft");
             }
         }
 
@@ -59,7 +59,7 @@ internal sealed class HorizonPlatformSessions(
         {
             throw new InvalidOperationException(
                 "The selected Microsoft account has no credential. Sign in again with: "
-                + "rl account add microsoft");
+                + "rl minecraft account add microsoft");
         }
 
         var reference = new SecretRef(account.CredentialHandle);

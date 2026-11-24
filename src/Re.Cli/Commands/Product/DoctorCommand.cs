@@ -160,19 +160,3 @@ public static class DoctorCommandRegistration
     public static void AddDoctorCommand(this IPluginBuilder builder) =>
         builder.AddCommand<DoctorCommand, DoctorInput, DoctorResult>();
 }
-
-/// <summary>Registers the complete discoverable product command surface.</summary>
-public static class ProductCommandRegistration
-{
-    /// <summary>Registers account, instance, version, Java, mod, pack and doctor commands.</summary>
-    public static void AddProductCommands(this IPluginBuilder builder)
-    {
-        builder.AddAccountCommands();
-        builder.AddInstanceCommands();
-        builder.AddVersionCommands();
-        builder.AddJavaCommands();
-        builder.AddModCommands();
-        builder.AddPackCommands();
-        builder.AddDoctorCommand();
-    }
-}

@@ -1,0 +1,333 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text.Json;
+using Re.Abi;
+using Re.Application.Doctor;
+using Re.Application.Operations;
+using Re.Modules;
+
+namespace Re.Cli.App.Modules;
+
+/// <summary>One module after registration, with the plugin identities it contributed.</summary>
+internal sealed record LoadedModule(
+    ILauncherModule Module,
+    IReadOnlyList<(PluginId Id, IPlugin Plugin)> Plugins);
+
+/// <summary>Everything a startup module scan produced. Errors are values, never a reason to keep the
+/// platform from starting: a broken game module leaves the core usable.</summary>
+internal sealed class LauncherModuleSet
+{
+    /// <summary>Modules in their declared dependency order.</summary>
+    public List<LoadedModule> Modules { get; } = [];
+
+    /// <summary>Every plugin contributed by a module, in load order.</summary>
+    public List<(PluginId Id, IPlugin Plugin)> Plugins { get; } = [];
+
+    /// <summary>Module-owned help groups.</summary>
+    public List<ModuleCommandGroup> Groups { get; } = [];
+
+    /// <summary>Module-owned doctor probes.</summary>
+    public List<IDoctorProbe> DoctorProbes { get; } = [];
+
+    /// <summary>Daemon operation kinds claimed by modules.</summary>
+    public Dictionary<string, Func<DaemonRequest, CancellationToken, Task<SubmitResolution>>> DaemonHandlers
+        { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Human-readable load failures, surfaced as startup diagnostics.</summary>
+    public List<string> Errors { get; } = [];
+}
+
+/// <summary>Loads trusted startup modules from a directory of manifests. The platform has no
+/// compile-time reference to a module assembly; a module owns its commands, ecosystem plugin and
+/// product services.</summary>
+internal static class LauncherModuleLoader
+{
+    private const string ManifestName = "module.json";
+
+    /// <summary>The platform assemblies a module must share with the host. Loading a second copy
+    /// would make <see cref="IPlugin"/> a different runtime type and silently break registration.</summary>
+    private static readonly HashSet<string> SharedAssemblies = new(StringComparer.Ordinal)
+    {
+        "Re.Abi",
+        "Re.Application",
+        "Re.Cli",
+        "Re.Cli.UiKit",
+        "Re.Contracts.Commands",
+        "Re.Contracts.Games",
+        "Re.Host",
+        "Re.Kernel",
+        "Re.Kernel.Contracts",
+        "Re.Modules",
+        "Re.Platform.Local",
+        "Re.Product",
+        "Re.Vocab.Core",
+        "Respect.CommandLine",
+        "Respect.CommandLine.Abstractions",
+        "Respect.CommandLine.Completion",
+        "Spectre.Console",
+    };
+
+    /// <summary>Loads every module under <paramref name="root"/>; a missing directory is the
+    /// supported platform-only composition.</summary>
+    public static LauncherModuleSet Load(string root, ModuleServices services)
+    {
+        var result = new LauncherModuleSet();
+        if (!Directory.Exists(root))
+            return result;
+
+        var manifests = new List<ModuleManifest>();
+        foreach (var directory in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
+        {
+            var manifestPath = Path.Combine(directory, ManifestName);
+            if (!File.Exists(manifestPath))
+                continue;
+
+            try
+            {
+                var manifest = JsonSerializer.Deserialize<ModuleManifest>(
+                    File.ReadAllText(manifestPath),
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (manifest is null
+                    || string.IsNullOrWhiteSpace(manifest.Id)
+                    || string.IsNullOrWhiteSpace(manifest.Assembly)
+                    || string.IsNullOrWhiteSpace(manifest.Entry))
+                {
+                    result.Errors.Add($"Module manifest '{manifestPath}' is incomplete.");
+                    continue;
+                }
+
+                manifests.Add(manifest with { Directory = directory });
+            }
+            catch (Exception exception) when (exception is IOException or JsonException)
+            {
+                result.Errors.Add($"Module manifest '{manifestPath}' could not be read: {exception.Message}");
+            }
+        }
+
+        if (manifests.Count == 0)
+            return result;
+
+        var ordered = Order(manifests, result.Errors);
+        var paths = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var manifest in ordered)
+        {
+            var path = ModuleAssemblyPath(manifest, result.Errors);
+            if (path is not null)
+                paths[manifest.Id] = path;
+        }
+
+        var context = new ModuleLoadContext([.. paths.Values]);
+
+        foreach (var manifest in ordered)
+        {
+            if (!paths.TryGetValue(manifest.Id, out var path))
+                continue;
+            try
+            {
+                if (!File.Exists(path))
+                {
+                    result.Errors.Add($"Module '{manifest.Id}' assembly '{path}' is missing.");
+                    continue;
+                }
+
+                var assembly = context.LoadFromAssemblyPath(path);
+                var contract = assembly.GetCustomAttribute<LauncherModuleContractAttribute>();
+                if (contract is null || contract.Version != ModuleContract.Version)
+                {
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' speaks contract "
+                        + $"{contract?.Version.ToString() ?? "none"}; this host speaks "
+                        + $"{ModuleContract.Version}.");
+                    continue;
+                }
+
+                if (assembly.GetType(manifest.Entry, throwOnError: false) is not { } entry
+                    || !typeof(ILauncherModule).IsAssignableFrom(entry)
+                    || Activator.CreateInstance(entry) is not ILauncherModule module)
+                {
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' entry '{manifest.Entry}' is not a constructible "
+                        + $"{nameof(ILauncherModule)}.");
+                    continue;
+                }
+
+                if (!string.Equals(manifest.Id, module.Id, StringComparison.Ordinal))
+                {
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' declares identity '{module.Id}'; the manifest and "
+                        + "the module must agree.");
+                    continue;
+                }
+
+                var builder = new ModuleBuilder(services);
+                module.Register(builder);
+                result.Modules.Add(new LoadedModule(module, builder.Plugins));
+                result.Plugins.AddRange(builder.Plugins);
+                result.Groups.AddRange(module.Groups);
+                result.DoctorProbes.AddRange(builder.DoctorProbes);
+                foreach (var (kind, handler) in builder.DaemonHandlers)
+                {
+                    if (!result.DaemonHandlers.TryAdd(kind, handler))
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' claims daemon kind '{kind}' twice; "
+                            + "the first claimant stays.");
+                }
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' failed to load: "
+                    + $"{exception.GetType().Name}: {exception.Message}");
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Resolves a manifest assembly inside its own module directory. A manifest is a
+    /// trusted startup input, but a path that escapes its directory is a packaging mistake worth
+    /// refusing before any code loads.</summary>
+    private static string? ModuleAssemblyPath(ModuleManifest manifest, List<string> errors)
+    {
+        var directory = Path.GetFullPath(manifest.Directory);
+        var path = Path.GetFullPath(Path.Combine(directory, manifest.Assembly));
+        var prefix = directory.EndsWith(Path.DirectorySeparatorChar)
+            ? directory
+            : directory + Path.DirectorySeparatorChar;
+        if (!path.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            errors.Add(
+                $"Module '{manifest.Id}' assembly '{manifest.Assembly}' escapes its module directory.");
+            return null;
+        }
+        return path;
+    }
+
+    /// <summary>Topologically sorts modules by their <c>after</c> declarations, preserving manifest
+    /// order among independent modules.</summary>
+    private static List<ModuleManifest> Order(
+        IReadOnlyList<ModuleManifest> manifests,
+        List<string> errors)
+    {
+        var byId = manifests.ToDictionary(manifest => manifest.Id, StringComparer.Ordinal);
+        var ordered = new List<ModuleManifest>(manifests.Count);
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+
+        void Visit(ModuleManifest manifest)
+        {
+            if (visited.Contains(manifest.Id))
+                return;
+            if (!visiting.Add(manifest.Id))
+            {
+                errors.Add($"Module dependency cycle reaches '{manifest.Id}'.");
+                return;
+            }
+
+            foreach (var dependency in manifest.After ?? [])
+            {
+                if (!byId.TryGetValue(dependency, out var before))
+                {
+                    errors.Add(
+                        $"Module '{manifest.Id}' requires '{dependency}', which is not installed.");
+                    continue;
+                }
+                Visit(before);
+            }
+
+            visiting.Remove(manifest.Id);
+            visited.Add(manifest.Id);
+            ordered.Add(manifest);
+        }
+
+        foreach (var manifest in manifests)
+            Visit(manifest);
+
+        return ordered;
+    }
+
+    private sealed record ModuleManifest(
+        string Id,
+        string Assembly,
+        string Entry,
+        IReadOnlyList<string>? After = null)
+    {
+        public string Directory { get; init; } = string.Empty;
+    }
+
+    private sealed class ModuleBuilder(ModuleServices services) : IModuleBuilder
+    {
+        public ModuleServices Services { get; } = services;
+
+        public List<(PluginId Id, IPlugin Plugin)> Plugins { get; } = [];
+
+        public List<IDoctorProbe> DoctorProbes { get; } = [];
+
+        public Dictionary<string, Func<DaemonRequest, CancellationToken, Task<SubmitResolution>>>
+            DaemonHandlers { get; } = new(StringComparer.Ordinal);
+
+        public void AddPlugin(PluginId id, IPlugin plugin)
+        {
+            ArgumentNullException.ThrowIfNull(plugin);
+            Plugins.Add((id, plugin));
+        }
+
+        public void AddDoctorProbe(IDoctorProbe probe)
+        {
+            ArgumentNullException.ThrowIfNull(probe);
+            DoctorProbes.Add(probe);
+        }
+
+        public void AddDaemonHandler(
+            string kind,
+            Func<DaemonRequest, CancellationToken, Task<SubmitResolution>> handler)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(kind);
+            ArgumentNullException.ThrowIfNull(handler);
+            if (!DaemonHandlers.TryAdd(kind, handler))
+                throw new InvalidOperationException(
+                    $"Daemon operation kind '{kind}' is already claimed in this module.");
+        }
+    }
+
+    /// <summary>One load context for every module: modules share their own dependencies (for example
+    /// an account bridge used by two games) while platform assemblies stay the host's single copy.</summary>
+    private sealed class ModuleLoadContext : AssemblyLoadContext
+    {
+        private readonly AssemblyDependencyResolver[] _resolvers;
+
+        public ModuleLoadContext(IReadOnlyList<string> modulePaths)
+            : base("rl.modules", isCollectible: false)
+        {
+            _resolvers = modulePaths
+                .Where(path => File.Exists(path))
+                .Select(path => new AssemblyDependencyResolver(Path.GetFullPath(path)))
+                .ToArray();
+        }
+
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            var name = assemblyName.Name;
+            if (name is null)
+                return null;
+
+            if (SharedAssemblies.Contains(name)
+                || name.StartsWith("System.", StringComparison.Ordinal)
+                || name.StartsWith("Microsoft.", StringComparison.Ordinal))
+            {
+                // Defer to the default context: this is what preserves type identity between the
+                // host's interfaces and a module's implementations.
+                return null;
+            }
+
+            foreach (var resolver in _resolvers)
+            {
+                var path = resolver.ResolveAssemblyToPath(assemblyName);
+                if (path is not null && File.Exists(path))
+                    return LoadFromAssemblyPath(path);
+            }
+
+            return null;
+        }
+    }
+}

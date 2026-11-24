@@ -3,7 +3,7 @@ using Re.Contracts.Commands;
 
 namespace Re.Cli.Commands.Product;
 
-/// <summary>Horizon use cases exposed to the separate <c>rl horizon</c> surface.</summary>
+/// <summary>Horizon use cases exposed to the separate <c>rl sunrise</c> surface.</summary>
 public interface IHorizonOperations : IProductOperations;
 
 /// <summary>A read-only listing of Horizon instances for Tab completion. The surface layer reads
@@ -32,8 +32,8 @@ public sealed class HorizonInstanceCompleter(IHorizonInstanceListing listing) : 
 }
 
 /// <summary>Shows the local installation, account and selected-instance status.</summary>
-[Command("re.product/horizon.status", Summary = "Show Sunrise installation status",
-    Examples = new[] { "rl horizon status" })]
+[Command("re.product/sunrise.status", Summary = "Show Sunrise installation status",
+    Examples = new[] { "rl sunrise status" })]
 public sealed class HorizonStatusCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonStatusInput>(service, "horizon.status");
 
@@ -41,8 +41,8 @@ public sealed class HorizonStatusCommand(IHorizonOperations service)
 public sealed record HorizonStatusInput();
 
 /// <summary>Lists the instances this launcher manages.</summary>
-[Command("re.product/horizon.instances", Summary = "List Sunrise instances",
-    Examples = new[] { "rl horizon instances" })]
+[Command("re.product/sunrise.instances", Summary = "List Sunrise instances",
+    Examples = new[] { "rl sunrise instances" })]
 public sealed class HorizonInstancesCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonInstancesInput>(service, "horizon.instances");
 
@@ -50,8 +50,8 @@ public sealed class HorizonInstancesCommand(IHorizonOperations service)
 public sealed record HorizonInstancesInput();
 
 /// <summary>Shows one Horizon instance.</summary>
-[Command("re.product/horizon.show", Summary = "Show a Sunrise instance",
-    Examples = new[] { "rl horizon show MyInstance" })]
+[Command("re.product/sunrise.show", Summary = "Show a Sunrise instance",
+    Examples = new[] { "rl sunrise show MyInstance" })]
 public sealed class HorizonShowCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonShowInput>(service, "horizon.show");
 
@@ -62,16 +62,16 @@ public sealed record HorizonShowInput(
     string Instance);
 
 /// <summary>Describes or starts the installed Horizon game binary directly.</summary>
-[Command("re.product/horizon.play", Summary = "Play a Sunrise instance",
+[Command("re.product/sunrise.play", Summary = "Play a Sunrise instance",
     Description =
         "Describe the installed game process by default; pass --allow-launch to start "
         + "sunrise-client directly. A selected Microsoft account in rl supplies the session; "
         + "--offline uses an offline profile without any account.",
     Examples = new[]
     {
-        "rl horizon play",
-        "rl horizon play MyInstance --allow-launch",
-        "rl horizon play --offline --username Steve --allow-launch",
+        "rl sunrise play",
+        "rl sunrise play MyInstance --allow-launch",
+        "rl sunrise play --offline --username Steve --allow-launch",
     })]
 public sealed class HorizonPlayCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonPlayInput>(service, "horizon.play");
@@ -94,14 +94,14 @@ public sealed record HorizonPlayInput(
     string? Username = null);
 
 /// <summary>Downloads and installs a Horizon build directly from its published archive.</summary>
-[Command("re.product/horizon.install", Summary = "Install a Sunrise build",
+[Command("re.product/sunrise.install", Summary = "Install a Sunrise build",
     Description =
         "Download the newest published Sunrise game build (or --build TAG), verify its SHA-256 "
         + "and install it without any separate launcher.",
     Examples = new[]
     {
-        "rl horizon install",
-        "rl horizon install --build dev-2026-11-24-f8aa80e",
+        "rl sunrise install",
+        "rl sunrise install --build dev-2026-11-24-f8aa80e",
     })]
 public sealed class HorizonInstallCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonInstallInput>(service, "horizon.install");
@@ -113,11 +113,11 @@ public sealed record HorizonInstallInput(
     string? Version = null);
 
 /// <summary>Prepares an installed build from Mojang's public files.</summary>
-[Command("re.product/horizon.prepare", Summary = "Prepare Sunrise resources",
+[Command("re.product/sunrise.prepare", Summary = "Prepare Sunrise resources",
     Description =
         "Download Minecraft 26.3 metadata, jars, libraries and assets from Mojang, then run the "
         + "archive's sunrise-prepare tool. No separate launcher and no owner account are needed.",
-    Examples = new[] { "rl horizon prepare", "rl horizon prepare --java-home /path/to/jdk-25" })]
+    Examples = new[] { "rl sunrise prepare", "rl sunrise prepare --java-home /path/to/jdk-25" })]
 public sealed class HorizonPrepareCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonPrepareInput>(service, "horizon.prepare");
 
@@ -131,14 +131,14 @@ public sealed record HorizonPrepareInput(
     string? JavaHome = null);
 
 /// <summary>Installs a build and prepares its resources in one step.</summary>
-[Command("re.product/horizon.setup", Summary = "Install and prepare Sunrise",
+[Command("re.product/sunrise.setup", Summary = "Install and prepare Sunrise",
     Description =
         "Download and verify the newest published Sunrise build (or --build TAG), then prepare "
         + "its resources from Mojang's public files. This is the shortest first-run path.",
     Examples = new[]
     {
-        "rl horizon setup",
-        "rl horizon setup --java-home /path/to/jdk-25",
+        "rl sunrise setup",
+        "rl sunrise setup --java-home /path/to/jdk-25",
     })]
 public sealed class HorizonSetupCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonSetupInput>(service, "horizon.setup");
@@ -153,8 +153,8 @@ public sealed record HorizonSetupInput(
     string? JavaHome = null);
 
 /// <summary>Creates a named Horizon game folder and selects it.</summary>
-[Command("re.product/horizon.create", Summary = "Create a Sunrise instance",
-    Examples = new[] { "rl horizon create Survival" })]
+[Command("re.product/sunrise.create", Summary = "Create a Sunrise instance",
+    Examples = new[] { "rl sunrise create Survival" })]
 public sealed class HorizonCreateCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonCreateInput>(service, "horizon.create");
 
@@ -164,8 +164,8 @@ public sealed record HorizonCreateInput(
     string Name);
 
 /// <summary>Selects the instance Play uses by default.</summary>
-[Command("re.product/horizon.select", Summary = "Select a Sunrise instance",
-    Examples = new[] { "rl horizon select Survival" })]
+[Command("re.product/sunrise.select", Summary = "Select a Sunrise instance",
+    Examples = new[] { "rl sunrise select Survival" })]
 public sealed class HorizonSelectCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonSelectInput>(service, "horizon.select");
 
@@ -176,8 +176,8 @@ public sealed record HorizonSelectInput(
     string Instance);
 
 /// <summary>Removes an instance record; its game folder stays.</summary>
-[Command("re.product/horizon.remove", Summary = "Remove a Sunrise instance",
-    Examples = new[] { "rl horizon remove Survival" })]
+[Command("re.product/sunrise.remove", Summary = "Remove a Sunrise instance",
+    Examples = new[] { "rl sunrise remove Survival" })]
 public sealed class HorizonRemoveCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonRemoveInput>(service, "horizon.remove");
 
@@ -188,8 +188,8 @@ public sealed record HorizonRemoveInput(
     string Instance);
 
 /// <summary>Lists installed Horizon builds, or every published build with <c>--available</c>.</summary>
-[Command("re.product/horizon.versions", Summary = "List Sunrise versions",
-    Examples = new[] { "rl horizon versions", "rl horizon versions --available" })]
+[Command("re.product/sunrise.versions", Summary = "List Sunrise versions",
+    Examples = new[] { "rl sunrise versions", "rl sunrise versions --available" })]
 public sealed class HorizonVersionsCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonVersionsInput>(service, "horizon.versions");
 
@@ -200,8 +200,8 @@ public sealed record HorizonVersionsInput(
     bool Available = false);
 
 /// <summary>Lists the selected Microsoft account and whether a session is available.</summary>
-[Command("re.product/horizon.accounts", Summary = "Show the Sunrise Play session",
-    Examples = new[] { "rl horizon accounts" })]
+[Command("re.product/sunrise.accounts", Summary = "Show the Sunrise Play session",
+    Examples = new[] { "rl sunrise accounts" })]
 public sealed class HorizonAccountsCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonAccountsInput>(service, "horizon.accounts");
 
@@ -209,8 +209,8 @@ public sealed class HorizonAccountsCommand(IHorizonOperations service)
 public sealed record HorizonAccountsInput();
 
 /// <summary>Lists local content installed in one instance.</summary>
-[Command("re.product/horizon.mods", Summary = "List Sunrise instance mods",
-    Examples = new[] { "rl horizon mods", "rl horizon mods MyInstance" })]
+[Command("re.product/sunrise.mods", Summary = "List Sunrise instance mods",
+    Examples = new[] { "rl sunrise mods", "rl sunrise mods MyInstance" })]
 public sealed class HorizonModsCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonModsInput>(service, "horizon.mods");
 

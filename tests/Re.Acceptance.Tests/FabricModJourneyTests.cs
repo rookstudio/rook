@@ -27,38 +27,38 @@ public sealed class FabricModJourneyTests
                 .Serve(Sodium.Url, Sodium.Jar),
             [Vanilla.Component(), Fabric.Component()]);
 
-        var loggedIn = await rl.RunAsync("account", "login", "offline", "--name", Identity);
-        (await rl.RunAsync("account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
+        var loggedIn = await rl.RunAsync("minecraft", "account", "login", "offline", "--name", Identity);
+        (await rl.RunAsync("minecraft", "account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
 
         var created = await rl.RunAsync(
-            "instance", "create", Instance,
+            "minecraft", "instance", "create", Instance,
             "--game-version", Vanilla.Version,
             "--loader", "fabric",
             "--loader-version", Fabric.LoaderVersion);
         created.Exit.Should().Be(0, created.Output + created.Error);
 
         var installed = await rl.RunAsync(
-            "instance", "install", Instance, "--allow-sources", "all");
+            "minecraft", "instance", "install", Instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);
         File.Exists(rl.WorldPath(Fabric.LoaderTarget(Root))).Should().BeTrue(
             "the pinned loader is an ordinary declared library, installed like any other");
 
         // A loader with nothing added names no mods at all: the flag is about a generation that
         // exists, never about a directory that merely might.
-        var plain = await rl.RunAsync("instance", "launch", Instance, "--allow-launch");
+        var plain = await rl.RunAsync("minecraft", "instance", "launch", Instance, "--allow-launch");
         plain.Exit.Should().Be(0, plain.Output + plain.Error);
         rl.Java.Arguments.Should().Contain(Fabric.MainClass);
         rl.Java.Arguments.Should().NotContain(argument =>
             argument.StartsWith("-Dfabric.addMods", StringComparison.Ordinal));
 
-        var added = await rl.RunAsync("mod", "add", Instance, "sodium");
+        var added = await rl.RunAsync("minecraft", "mod", "add", Instance, "sodium");
 
         added.Exit.Should().Be(0, added.Output + added.Error);
-        var listed = await rl.RunAsync("mod", "list", Instance);
+        var listed = await rl.RunAsync("minecraft", "mod", "list", Instance);
         listed.Exit.Should().Be(0, listed.Output + listed.Error);
         listed.Output.Should().Contain("modrinth:sodium").And.Contain("enabled");
 
-        var launched = await rl.RunAsync("instance", "launch", Instance, "--allow-launch");
+        var launched = await rl.RunAsync("minecraft", "instance", "launch", Instance, "--allow-launch");
 
         launched.Exit.Should().Be(0, launched.Output + launched.Error);
         rl.Java.Ran.Should().BeTrue();
@@ -88,11 +88,11 @@ public sealed class FabricModJourneyTests
         // why a generation is a whole directory rather than a folder that grows and shrinks. The
         // honest version of removal is a new generation that never contained it, and the launch has
         // to follow that generation rather than the one it used a moment ago.
-        var removed = await rl.RunAsync("mod", "remove", Instance, "sodium");
+        var removed = await rl.RunAsync("minecraft", "mod", "remove", Instance, "sodium");
         removed.Exit.Should().Be(0, removed.Output + removed.Error);
-        (await rl.RunAsync("mod", "list", Instance)).Output.Should().NotContain("modrinth:sodium");
+        (await rl.RunAsync("minecraft", "mod", "list", Instance)).Output.Should().NotContain("modrinth:sodium");
 
-        var afterRemoval = await rl.RunAsync("instance", "launch", Instance, "--allow-launch");
+        var afterRemoval = await rl.RunAsync("minecraft", "instance", "launch", Instance, "--allow-launch");
 
         afterRemoval.Exit.Should().Be(0, afterRemoval.Output + afterRemoval.Error);
         rl.Java.Arguments.Should().NotContain(candidate =>
@@ -113,19 +113,19 @@ public sealed class FabricModJourneyTests
                 .Serve(Sodium.NewerUrl, Sodium.NewerJar),
             [Vanilla.Component(), Fabric.Component()]);
 
-        var loggedIn = await rl.RunAsync("account", "login", "offline", "--name", Identity);
-        (await rl.RunAsync("account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
+        var loggedIn = await rl.RunAsync("minecraft", "account", "login", "offline", "--name", Identity);
+        (await rl.RunAsync("minecraft", "account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
         (await rl.RunAsync(
-            "instance", "create", Instance,
+            "minecraft", "instance", "create", Instance,
             "--game-version", Vanilla.Version,
             "--loader", "fabric",
             "--loader-version", Fabric.LoaderVersion)).Exit.Should().Be(0);
-        (await rl.RunAsync("instance", "install", Instance, "--allow-sources", "all"))
+        (await rl.RunAsync("minecraft", "instance", "install", Instance, "--allow-sources", "all"))
             .Exit.Should().Be(0);
-        (await rl.RunAsync("mod", "add", Instance, "sodium")).Exit.Should().Be(0);
+        (await rl.RunAsync("minecraft", "mod", "add", Instance, "sodium")).Exit.Should().Be(0);
 
         // The generation the add resolved holds exactly the version published at that moment.
-        var beforeLaunch = await rl.RunAsync("instance", "launch", Instance, "--allow-launch");
+        var beforeLaunch = await rl.RunAsync("minecraft", "instance", "launch", Instance, "--allow-launch");
         beforeLaunch.Exit.Should().Be(0, beforeLaunch.Output + beforeLaunch.Error);
         var beforeGeneration = ModGeneration(rl);
         Directory.GetFiles(beforeGeneration).Select(Path.GetFileName).Should().Equal(
@@ -135,10 +135,10 @@ public sealed class FabricModJourneyTests
         // resolved lock is a decision, never a background drift.
         rl.Transport.Replace(Sodium.VersionsUrl, Sodium.VersionsWithUpdate);
 
-        var updated = await rl.RunAsync("mod", "update", Instance, "--mod", "sodium");
+        var updated = await rl.RunAsync("minecraft", "mod", "update", Instance, "--mod", "sodium");
 
         updated.Exit.Should().Be(0, updated.Output + updated.Error);
-        var afterLaunch = await rl.RunAsync("instance", "launch", Instance, "--allow-launch");
+        var afterLaunch = await rl.RunAsync("minecraft", "instance", "launch", Instance, "--allow-launch");
         afterLaunch.Exit.Should().Be(0, afterLaunch.Output + afterLaunch.Error);
         var afterGeneration = ModGeneration(rl);
 
@@ -164,8 +164,8 @@ public sealed class FabricModJourneyTests
                 .Serve(Sodium.Url, Sodium.Jar),
             [Vanilla.Component(), Fabric.Component()]);
 
-        var loggedIn = await rl.RunAsync("account", "login", "offline", "--name", Identity);
-        (await rl.RunAsync("account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
+        var loggedIn = await rl.RunAsync("minecraft", "account", "login", "offline", "--name", Identity);
+        (await rl.RunAsync("minecraft", "account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
 
         var first = await AddSodiumInstanceAsync(rl, "cas-one");
         var second = await AddSodiumInstanceAsync(rl, "cas-two");
@@ -193,14 +193,14 @@ public sealed class FabricModJourneyTests
     private static async Task<string> AddSodiumInstanceAsync(Launcher rl, string instance)
     {
         (await rl.RunAsync(
-            "instance", "create", instance,
+            "minecraft", "instance", "create", instance,
             "--game-version", Vanilla.Version,
             "--loader", "fabric",
             "--loader-version", Fabric.LoaderVersion)).Exit.Should().Be(0);
-        (await rl.RunAsync("instance", "install", instance, "--allow-sources", "all"))
+        (await rl.RunAsync("minecraft", "instance", "install", instance, "--allow-sources", "all"))
             .Exit.Should().Be(0);
-        (await rl.RunAsync("mod", "add", instance, "sodium")).Exit.Should().Be(0);
-        var launched = await rl.RunAsync("instance", "launch", instance, "--allow-launch");
+        (await rl.RunAsync("minecraft", "mod", "add", instance, "sodium")).Exit.Should().Be(0);
+        var launched = await rl.RunAsync("minecraft", "instance", "launch", instance, "--allow-launch");
         launched.Exit.Should().Be(0, launched.Output + launched.Error);
         var generation = rl.Java.Arguments.Single(candidate =>
             candidate.StartsWith("-Dfabric.addMods=", StringComparison.Ordinal))

@@ -10,15 +10,15 @@ A fresh setup with an offline account is below. The account needs no credential 
 installation still needs access to the declared download sources:
 
 ```text
-rl account login offline --name Player
-rl account use Player
-rl instance create Main --game-version 1.20.1
-rl instance install main --allow-sources all
-rl instance launch main --allow-launch
+rl minecraft account login offline --name Player
+rl minecraft account use Player
+rl minecraft instance create Main --game-version 1.20.1
+rl minecraft instance install main --allow-sources all
+rl minecraft instance launch main --allow-launch
 ```
 
 Account commands accept a stored id or an unambiguous username. An offline id contains the profile
-UUID, not the lowercased username; use `account list` when an exact id is needed.
+UUID, not the lowercased username; use `rl minecraft account list` when an exact id is needed.
 
 An instance can instead be created with `--loader fabric|quilt|forge|neoforge|liteloader` and an
 explicit `--loader-version`. ReLib's metadata selects the launch tier: Fabric and Quilt use the
@@ -26,8 +26,8 @@ vanilla knot tier, LiteLoader and older Forge use LaunchWrapper, and modern Forg
 ModLauncher through ForgeWrapper. Mod generations reach all accepted loaders: knot loaders use an
 addMods property, while directory-scanning loaders receive a projection under the instance's `mods/`.
 
-Microsoft and Ely.by accounts use `account login microsoft|elyby`, `account refresh`, and the same
-instance flow. Production includes public device-code client ids; deployments can override them with
+Microsoft and Ely.by accounts use `rl minecraft account login microsoft|elyby`,
+`rl minecraft account refresh`, and the same instance flow. Production includes public device-code client ids; deployments can override them with
 `RELIB_MICROSOFT_CLIENT_ID` and `RELIB_ELYBY_CLIENT_ID`. Online login and refresh need network access
 and Linux Secret Service. The CurseForge API key is different: it is a secret and remains available
 only through `RELIB_CURSEFORGE_API_KEY`.
@@ -46,7 +46,7 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Platform | Self-contained Linux x86-64 release artifact | Windows, macOS, Linux ARM, or portable Secret Service substitutes |
 | Accounts | Durable offline, Microsoft and Ely.by accounts; selection, logout, explicit refresh, and credential refresh when an approved online launch needs it | Silent refresh merely on startup, plaintext credential fallback, or online login without network and Secret Service |
 | Instances | Durable named Vanilla, Fabric, Quilt, Forge, NeoForge and LiteLoader instances; configurable launch settings; multiple instances may use one game version | A claim that every historical or snapshot metadata shape and publisher endpoint works |
-| Sunrise (rl horizon) | A separate `eco:horizon/instance` ecosystem with its own installer: `rl horizon setup` (or `install` + `prepare`) downloads the public game archive and Mojang files, local instances are managed by `rl`, and `play` starts `sunrise-client` directly; `--offline` uses a local profile | A Sunrise plan or snapshot; ported modpack instances; modpack browsing |
+| Sunrise (`rl sunrise`) | A separate `eco:horizon/instance` ecosystem and `Re.Module.Sunrise` module: `rl sunrise setup` (or `install` + `prepare`) downloads the public game archive and Mojang files, local instances are managed by `rl`, and `play` starts `sunrise-client` directly; `--offline` uses a local profile | A Sunrise plan or snapshot; ported modpack instances; modpack browsing |
 | Installation | Plan, install, and repair with explicit source consent and protected user data | A repository browser or unconstrained network access |
 | Launch | Account-aware ReLib assembly handed to the supervised neutral process boundary; declared pre-launch and post-exit hooks | Sandboxed plugin execution or confinement of a person's shell hook to instance storage |
 | Java | `java list`, `java select`, `java install`, and `java doctor`; a hermetic clean-machine managed-runtime journey | A hermetic gate proving live-vendor provisioning or a real Minecraft JVM start |
@@ -58,7 +58,8 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Inspection | `present` describes settings through the presentable verb, `contain` shows writable roots and sealed subtrees through the storage-boundary port, and `kinds` lists the declarations behind opaque `--kind` values | A generic enumeration verb, or a settings writer for every ecosystem |
 | Store | Fail-closed, dry-run-first collection over plans, active/pending desired state and snapshots; best-effort sharing of equivalent bytes across digest algorithms | Incremental reachability tracking or guaranteed physical deduplication on every filesystem |
 
-Sunrise (formerly Horizon) is the second real ecosystem, not a rename of Minecraft. It is Rust-native, has no JVM and
+Sunrise (formerly Horizon) is the second real ecosystem, not a rename of Minecraft, and ships as
+the independent `Re.Module.Sunrise` module. It is Rust-native, has no JVM and
 owns `.smod` content. `rl` also owns its installation: it downloads the published game archive,
 prepares resources from Mojang's public files, manages local instances, projects the selected
 Microsoft session (or an offline profile), and starts the installed `sunrise-client` directly. The

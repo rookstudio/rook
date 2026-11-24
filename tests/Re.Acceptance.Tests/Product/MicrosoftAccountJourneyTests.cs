@@ -1,4 +1,3 @@
-extern alias cliapp;
 extern alias platformlocal;
 
 using System.Text;
@@ -19,7 +18,7 @@ using ReLib.Auth.Abstractions;
 using ReLib.Auth.Microsoft.DeviceCodeFlow;
 using Respect.CommandLine;
 using Spectre.Console;
-using CliApp = cliapp::Re.Cli.App;
+using CliApp = Re.Cli.App;
 using SqliteAppStore = platformlocal::Re.Platform.Local.SqliteAppStore;
 
 namespace Re.Acceptance.Tests.Product;
@@ -44,7 +43,7 @@ public sealed class MicrosoftAccountJourneyTests
 
         await using (var first = await fixture.StartAsync(loginProvider, refreshProvider))
         {
-            var challenge = first.RunAsync("--json", "account", "login", "microsoft");
+            var challenge = first.RunAsync("--json", "minecraft", "account", "login", "microsoft");
             await loginProvider.ChallengeReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
             loginProvider.Present("ABCD-EFGH", "https://microsoft.com/link");
             await loginProvider.ChallengePresented.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -76,7 +75,7 @@ public sealed class MicrosoftAccountJourneyTests
         refreshProvider.Calls.Should().Be(0, "restart must not refresh silently");
         second.Vault.Operations.Clear();
 
-        var refreshed = await second.RunAsync("--json", "account", "refresh", accountId);
+        var refreshed = await second.RunAsync("--json", "minecraft", "account", "refresh", accountId);
         refreshed.Exit.Should().Be(0, refreshed.Visible);
         AssertSecretFree(refreshed.Visible);
         refreshProvider.Calls.Should().Be(1);
@@ -89,10 +88,10 @@ public sealed class MicrosoftAccountJourneyTests
         second.Vault.Contains(rotated.CredentialHandle!).Should().BeTrue();
 
         var installed = await second.RunAsync(
-            "instance", "create", "Acceptance Journey", "--game-version", "1.20.1");
+            "minecraft", "instance", "create", "Acceptance Journey", "--game-version", "1.20.1");
         installed.Exit.Should().Be(0, installed.Visible);
         var launched = await second.RunAsync(
-            "instance", "launch", "acceptance-journey", "--allow-launch");
+            "minecraft", "instance", "launch", "acceptance-journey", "--allow-launch");
 
         launched.Exit.Should().Be(0, launched.Visible);
         second.Process.Starts.Should().Be(1);
@@ -114,7 +113,7 @@ public sealed class MicrosoftAccountJourneyTests
         await using var launcher = await fixture.StartAsync(provider, new RecordingRefreshProvider());
         using var cancellation = new CancellationTokenSource();
 
-        var login = launcher.RunAsync(cancellation.Token, "--json", "account", "login", "microsoft");
+        var login = launcher.RunAsync(cancellation.Token, "--json", "minecraft", "account", "login", "microsoft");
         await provider.ChallengeReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
         provider.Present("IJKL-MNOP", "https://microsoft.com/link");
         await provider.ChallengePresented.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -137,7 +136,7 @@ public sealed class MicrosoftAccountJourneyTests
         var refreshProvider = new RecordingRefreshProvider();
 
         await using var launcher = await fixture.StartAsync(loginProvider, refreshProvider);
-        var challenge = launcher.RunAsync("--json", "account", "login", "microsoft");
+        var challenge = launcher.RunAsync("--json", "minecraft", "account", "login", "microsoft");
         await loginProvider.ChallengeReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
         loginProvider.Present("WXYZ-1234", "https://microsoft.com/link");
         await loginProvider.ChallengePresented.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -149,12 +148,12 @@ public sealed class MicrosoftAccountJourneyTests
         await launcher.Accounts.SelectAsync(account.Id);
 
         var installed = await launcher.RunAsync(
-            "instance", "create", "Acceptance Journey", "--game-version", "1.20.1");
+            "minecraft", "instance", "create", "Acceptance Journey", "--game-version", "1.20.1");
         installed.Exit.Should().Be(0, installed.Visible);
 
         // No explicit `account refresh` — the launch itself must rotate the spent credential.
         var launched = await launcher.RunAsync(
-            "instance", "launch", "acceptance-journey", "--allow-launch");
+            "minecraft", "instance", "launch", "acceptance-journey", "--allow-launch");
 
         launched.Exit.Should().Be(0, launched.Visible);
         refreshProvider.Calls.Should().Be(1, "an expired credential is refreshed transparently at launch");

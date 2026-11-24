@@ -1,4 +1,3 @@
-extern alias cliapp;
 extern alias platformlocal;
 
 using FluentAssertions;
@@ -15,7 +14,7 @@ using Re.Testing;
 using ReLib.Engine.Abstractions.Java;
 using Respect.CommandLine;
 using Spectre.Console;
-using CliApp = cliapp::Re.Cli.App;
+using CliApp = Re.Cli.App;
 using Platform = platformlocal::Re.Platform.Local;
 
 namespace Re.Acceptance.Tests.Product;
@@ -33,10 +32,10 @@ public sealed class JavaProductCommandTests
         await PrepareLaunchAsync(launcher);
 
         var selected = await launcher.RunAsync(
-            "java", "select", Instance, launcher.Java.Path);
-        var doctor = await launcher.RunAsync("java", "doctor", "--instance", Instance);
+            "minecraft", "java", "select", Instance, launcher.Java.Path);
+        var doctor = await launcher.RunAsync("minecraft", "java", "doctor", "--instance", Instance);
         var launched = await launcher.RunAsync(
-            "instance", "launch", Instance, "--allow-launch");
+            "minecraft", "instance", "launch", Instance, "--allow-launch");
 
         selected.Exit.Should().Be(0, selected.Output + selected.Error);
         selected.Output.Should().ContainAll(
@@ -58,8 +57,8 @@ public sealed class JavaProductCommandTests
         await CreateInstanceAsync(launcher);
 
         var selected = await launcher.RunAsync(
-            "java", "select", Instance, "automatic");
-        var doctor = await launcher.RunAsync("java", "doctor", "--instance", Instance);
+            "minecraft", "java", "select", Instance, "automatic");
+        var doctor = await launcher.RunAsync("minecraft", "java", "doctor", "--instance", Instance);
 
         selected.Exit.Should().Be(0, selected.Output + selected.Error);
         selected.Output.Should().ContainAll("Mode", "Automatic", "Executable", Path.GetFileName(launcher.Java.Path));
@@ -79,8 +78,8 @@ public sealed class JavaProductCommandTests
         incompatible.WriteRelease(21);
 
         var selected = await launcher.RunAsync(
-            "java", "select", Instance, incompatible.Path);
-        var doctor = await launcher.RunAsync("java", "doctor", "--instance", Instance);
+            "minecraft", "java", "select", Instance, incompatible.Path);
+        var doctor = await launcher.RunAsync("minecraft", "java", "doctor", "--instance", Instance);
 
         selected.Exit.Should().Be(1);
         selected.Output.Should().Contain("Java runtime");
@@ -99,16 +98,16 @@ public sealed class JavaProductCommandTests
     {
         await using var launcher = await Launcher.StartAsync();
         await PrepareLaunchAsync(launcher);
-        (await launcher.RunAsync("java", "select", Instance, launcher.Java.Path))
+        (await launcher.RunAsync("minecraft", "java", "select", Instance, launcher.Java.Path))
             .Exit.Should().Be(0);
         if (corruptRelease)
             launcher.Java.CorruptRelease();
         else
             launcher.Java.DeleteExecutable();
 
-        var doctor = await launcher.RunAsync("java", "doctor", "--instance", Instance);
+        var doctor = await launcher.RunAsync("minecraft", "java", "doctor", "--instance", Instance);
         var launched = await launcher.RunAsync(
-            "instance", "launch", Instance, "--allow-launch");
+            "minecraft", "instance", "launch", Instance, "--allow-launch");
 
         doctor.Exit.Should().Be(1);
         launched.Exit.Should().Be(1);
@@ -130,12 +129,12 @@ public sealed class JavaProductCommandTests
             {
                 await first.CreateInstanceAsync();
                 var selected = await first.RunAsync(
-                    "java", "select", Instance, java.Path);
+                    "minecraft", "java", "select", Instance, java.Path);
                 selected.Exit.Should().Be(0, selected.Output + selected.Error);
             }
 
             await using var second = await DurableJavaHarness.StartAsync(database, java);
-            var doctor = await second.RunAsync("java", "doctor", "--instance", Instance);
+            var doctor = await second.RunAsync("minecraft", "java", "doctor", "--instance", Instance);
 
             doctor.Exit.Should().Be(0, doctor.Output + doctor.Error);
             doctor.Output.Should().ContainAll("Mode", "Explicit", "Executable", Path.GetFileName(java.Path));
@@ -152,24 +151,24 @@ public sealed class JavaProductCommandTests
     private static async Task CreateInstanceAsync(Launcher launcher)
     {
         var created = await launcher.RunAsync(
-            "instance", "create", DisplayName, "--game-version", Vanilla.Version);
+            "minecraft", "instance", "create", DisplayName, "--game-version", Vanilla.Version);
         created.Exit.Should().Be(0, created.Output + created.Error);
     }
 
     private static async Task PrepareLaunchAsync(Launcher launcher)
     {
         var login = await launcher.RunAsync(
-            "account", "login", "offline", "--name", Player);
+            "minecraft", "account", "login", "offline", "--name", Player);
         login.Exit.Should().Be(0, login.Output + login.Error);
         var account = login.Output
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .First(line => line.Contains("offline:", StringComparison.Ordinal))
             .Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Last();
-        (await launcher.RunAsync("account", "use", account)).Exit.Should().Be(0);
+        (await launcher.RunAsync("minecraft", "account", "use", account)).Exit.Should().Be(0);
         await CreateInstanceAsync(launcher);
         var installed = await launcher.RunAsync(
-            "instance", "install", Instance, "--allow-sources", "all");
+            "minecraft", "instance", "install", Instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);
     }
 
@@ -240,7 +239,7 @@ public sealed class JavaProductCommandTests
         public async Task CreateInstanceAsync()
         {
             var created = await RunAsync(
-                "instance", "create", DisplayName, "--game-version", Vanilla.Version);
+                "minecraft", "instance", "create", DisplayName, "--game-version", Vanilla.Version);
             if (created.Exit != 0)
                 throw new InvalidOperationException(created.Output + created.Error);
         }

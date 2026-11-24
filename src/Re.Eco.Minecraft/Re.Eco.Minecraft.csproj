@@ -13,6 +13,7 @@
     <InternalsVisibleTo Include="Re.Live.Tests" />
     <InternalsVisibleTo Include="Re.Acceptance.Tests" />
     <InternalsVisibleTo Include="rl" />
+    <InternalsVisibleTo Include="Re.Module.Minecraft" />
   </ItemGroup>
   <ItemGroup>
     <!-- Contracts and the vocabulary only, exactly like the samples: no Re.Kernel, no Re.Host, no

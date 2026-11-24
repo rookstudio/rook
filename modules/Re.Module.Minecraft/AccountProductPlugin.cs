@@ -36,7 +36,7 @@ internal sealed class AccountProductPlugin(
     private ISecretVault? _secrets;
     private IJobs? _jobs;
 
-    internal static readonly PluginId Id = new("re.product");
+    internal static readonly PluginId Id = Re.Modules.ModulePluginIds.Accounts;
 
     public void Configure(IPluginBuilder builder)
     {

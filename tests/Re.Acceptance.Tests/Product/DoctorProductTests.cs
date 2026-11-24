@@ -1,4 +1,3 @@
-extern alias cliapp;
 
 using System.Text.Json;
 using FluentAssertions;
@@ -11,7 +10,7 @@ using Re.Kernel.Contracts;
 using Re.Testing;
 using Respect.CommandLine;
 using Spectre.Console;
-using DoctorProductPlugin = cliapp::Re.Cli.App.DoctorProductPlugin;
+using DoctorProductPlugin = Re.Cli.App.DoctorProductPlugin;
 
 namespace Re.Acceptance.Tests.Product;
 
@@ -105,16 +104,15 @@ public sealed class DoctorProductTests
     }
 
     [Fact]
-    public async Task ProductionFactory_RegistersFiveReadOnlyProbesAndCreatesNothing()
+    public async Task ProductionFactory_RegistersFourPlatformProbesAndCreatesNothing()
     {
         var root = Path.Combine(Path.GetTempPath(), $"re-doctor-factory-{Guid.NewGuid():N}");
         var workspace = new KernelWorkspace(root);
         var storePath = Path.Combine(root, "product.db");
-        var cachePath = Path.Combine(root, "meta");
         try
         {
             await using var fixture = await Fixture.CreateAsync(
-                DoctorProductPlugin.CreateProduction(workspace, storePath, cachePath));
+                DoctorProductPlugin.CreateProduction(workspace, storePath));
 
             var run = await fixture.RunAsync("--json", "doctor");
 
@@ -126,11 +124,9 @@ public sealed class DoctorProductTests
 
             codes.Should().Contain(DoctorCodes.EffectJournalOk)
                 .And.Contain(DoctorCodes.ProductStateAbsent)
-                .And.Contain(DoctorCodes.MetadataCacheAbsent)
-                .And.HaveCount(5);
-            // Read-only inspection must not have materialized the store, the cache, or the workspace.
+                .And.HaveCount(4);
+            // Read-only inspection must not have materialized the store or the workspace.
             File.Exists(storePath).Should().BeFalse();
-            Directory.Exists(cachePath).Should().BeFalse();
             Directory.Exists(workspace.Store).Should().BeFalse();
         }
         finally
@@ -150,11 +146,13 @@ public sealed class DoctorProductTests
         var store = new InMemoryStore();
         try
         {
-            var inspection = new cliapp::Re.Cli.App.MinecraftInstanceInventoryInspection(store);
+            var inspection = new Re.Cli.App.MinecraftInstanceInventoryInspection(store);
             await using var fixture = await Fixture.CreateAsync(
                 DoctorProductPlugin.CreateProduction(
-                    workspace, storePath, cachePath,
+                    workspace, storePath,
                     [
+                        new MetadataCacheDoctorProbe(
+                            new Re.Cli.App.MinecraftMetadataCacheInspection(cachePath)),
                         new InstanceStorageDoctorProbe(inspection),
                         new JavaRuntimeDoctorProbe(inspection),
                         new ContentGenerationDoctorProbe(inspection),

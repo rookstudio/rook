@@ -63,19 +63,16 @@ internal sealed class DoctorProductPlugin : IPlugin
     internal static DoctorProductPlugin CreateProduction(
         KernelWorkspace workspace,
         string storePath,
-        string metadataCachePath,
         IReadOnlyList<IDoctorProbe>? ecosystemProbes = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentException.ThrowIfNullOrWhiteSpace(storePath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(metadataCachePath);
         var kernel = new KernelWorkspaceInspection(workspace);
         IDoctorProbe[] platform =
         [
             new EffectJournalDoctorProbe(kernel),
             new StorageCapacityDoctorProbe(kernel, kernel),
             new ProductStateDoctorProbe(new ProductStateInspection(storePath)),
-            new MetadataCacheDoctorProbe(new MetadataCacheInspection(metadataCachePath)),
             new SecretVaultDoctorProbe(new SecretVaultInspection()),
         ];
         return new DoctorProductPlugin(

@@ -24,11 +24,11 @@ public sealed class NeoForgeJourneyTests
                 .Serve(NeoForge.InstallerUrl, NeoForge.InstallerJar),
             [Vanilla.Component(), NeoForge.Component()]);
 
-        var loggedIn = await rl.RunAsync("account", "login", "offline", "--name", Identity);
-        (await rl.RunAsync("account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
+        var loggedIn = await rl.RunAsync("minecraft", "account", "login", "offline", "--name", Identity);
+        (await rl.RunAsync("minecraft", "account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
 
         var created = await rl.RunAsync(
-            "instance", "create", Instance,
+            "minecraft", "instance", "create", Instance,
             "--game-version", Vanilla.Version,
             "--loader", "neoforge",
             "--loader-version", NeoForge.LoaderVersion);
@@ -36,7 +36,7 @@ public sealed class NeoForgeJourneyTests
         created.Output.Should().Contain("NeoForge " + NeoForge.LoaderVersion);
 
         var installed = await rl.RunAsync(
-            "instance", "install", Instance, "--allow-sources", "all");
+            "minecraft", "instance", "install", Instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);
 
         // The installer toolchain is auxiliary — off the classpath but on disk, because ForgeWrapper
@@ -46,7 +46,7 @@ public sealed class NeoForgeJourneyTests
         File.Exists(rl.WorldPath(NeoForge.InstallerTarget(Root))).Should().BeTrue(
             "ForgeWrapper's installer toolchain is planned onto disk though it never joins -cp");
 
-        var launched = await rl.RunAsync("instance", "launch", Instance, "--allow-launch");
+        var launched = await rl.RunAsync("minecraft", "instance", "launch", Instance, "--allow-launch");
 
         launched.Exit.Should().Be(0, launched.Output + launched.Error);
         rl.Java.Ran.Should().BeTrue();

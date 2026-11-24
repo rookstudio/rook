@@ -1,4 +1,3 @@
-extern alias cliapp;
 
 using Re.Abi;
 using Re.Accounts.Minecraft;
@@ -77,7 +76,7 @@ internal sealed class Launcher : IAsyncDisposable
     public MinecraftAccountRepository Accounts { get; }
 
     /// <summary>The product plugin's scoped credential vault.</summary>
-    public ISecretVault AccountSecrets => Host.SecretsFor(cliapp::Re.Cli.App.AccountProductPlugin.Id);
+    public ISecretVault AccountSecrets => Host.SecretsFor(Re.Cli.App.AccountProductPlugin.Id);
 
     /// <summary>The transport, holding every address the run asked for.</summary>
     public CannedHttp Transport { get; }
@@ -158,8 +157,8 @@ internal sealed class Launcher : IAsyncDisposable
             javaLocator: javaLocator, curseForgeApiKey: curseForgeApiKey);
         Add(MinecraftPlugin.Id, minecraft, TrustLevel.Signed);
         Add(
-            cliapp::Re.Cli.App.VersionProductPlugin.Id,
-            new cliapp::Re.Cli.App.VersionProductPlugin(minecraft),
+            Re.Cli.App.VersionProductPlugin.Id,
+            new Re.Cli.App.VersionProductPlugin(minecraft),
             TrustLevel.Signed);
         var accounts = new MinecraftAccountRepository(store);
         var reconciliation = new ReconciliationWorkflow(host, workspace, new HttpFetcher(client));
@@ -169,37 +168,37 @@ internal sealed class Launcher : IAsyncDisposable
             var horizonEcosystem = new HorizonPlugin(horizon, horizonGames, horizonSessions);
             Add(HorizonPlugin.Id, horizonEcosystem, TrustLevel.Signed);
             Add(
-                cliapp::Re.Cli.App.HorizonProductPlugin.Id,
-                new cliapp::Re.Cli.App.HorizonProductPlugin(
+                Re.Cli.App.HorizonProductPlugin.Id,
+                new Re.Cli.App.HorizonProductPlugin(
                     horizonEcosystem.Launcher, launch, horizonSessions),
                 TrustLevel.Signed);
         }
         Add(
-            cliapp::Re.Cli.App.AccountProductPlugin.Id,
-            new cliapp::Re.Cli.App.AccountProductPlugin(
+            Re.Cli.App.AccountProductPlugin.Id,
+            new Re.Cli.App.AccountProductPlugin(
                 accounts, reconciliation, launch,
                 java: managedResolver is null
                     ? minecraft.JavaRuntimeFacade
                     : store => minecraft.JavaRuntimeFacade(store, managedResolver),
                 deleteStorage: (instance, ct) =>
-                    cliapp::Re.Cli.App.InstanceStorageDeletion.DeleteAsync(
+                    Re.Cli.App.InstanceStorageDeletion.DeleteAsync(
                         workspace, instance, ct)),
             TrustLevel.Signed);
         Add(
-            cliapp::Re.Cli.App.ModProductPlugin.Id,
-            new cliapp::Re.Cli.App.ModProductPlugin(minecraft, reconciliation),
+            Re.Cli.App.ModProductPlugin.Id,
+            new Re.Cli.App.ModProductPlugin(minecraft, reconciliation),
             TrustLevel.Signed);
         Add(
-            cliapp::Re.Cli.App.PackProductPlugin.Id,
-            new cliapp::Re.Cli.App.PackProductPlugin(minecraft, reconciliation),
+            Re.Cli.App.PackProductPlugin.Id,
+            new Re.Cli.App.PackProductPlugin(minecraft, reconciliation),
             TrustLevel.Signed);
         Add(
-            cliapp::Re.Cli.App.SnapshotProductPlugin.Id,
-            new cliapp::Re.Cli.App.SnapshotProductPlugin(minecraft, workspace),
+            Re.Cli.App.SnapshotProductPlugin.Id,
+            new Re.Cli.App.SnapshotProductPlugin(minecraft, workspace),
             TrustLevel.Signed);
         Add(
-            cliapp::Re.Cli.App.StoreProductPlugin.Id,
-            new cliapp::Re.Cli.App.StoreProductPlugin(minecraft, workspace),
+            Re.Cli.App.StoreProductPlugin.Id,
+            new Re.Cli.App.StoreProductPlugin(minecraft, workspace),
             TrustLevel.Signed);
 
         await host.BuildAsync();

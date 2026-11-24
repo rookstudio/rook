@@ -4,8 +4,8 @@ using Re.Contracts.Commands;
 namespace Re.Cli.Commands.Product;
 
 /// <summary>Searches compatible mods.</summary>
-[Command("re.product/mod.search", Summary = "Search compatible mods",
-    Examples = new[] { "rl mod search sodium --instance MyPack" })]
+[Command("re.product/minecraft.mod.search", Summary = "Search compatible mods",
+    Examples = new[] { "rl minecraft mod search sodium --instance MyPack" })]
 public sealed class ModSearchCommand(IModOperations service)
     : ProductCommand<IModOperations, ModSearchInput>(service, "mod.search");
 
@@ -20,8 +20,8 @@ public sealed record ModSearchInput(
     string? Instance = null);
 
 /// <summary>Adds a mod to an instance's desired state.</summary>
-[Command("re.product/mod.add", Summary = "Add a mod to an instance",
-    Examples = new[] { "rl mod add MyPack sodium", "rl mod add MyPack curseforge:238222", "rl mod add MyPack fabric-api --mod-version <version-id>" })]
+[Command("re.product/minecraft.mod.add", Summary = "Add a mod to an instance",
+    Examples = new[] { "rl minecraft mod add MyPack sodium", "rl minecraft mod add MyPack curseforge:238222", "rl minecraft mod add MyPack fabric-api --mod-version <version-id>" })]
 public sealed class ModAddCommand(IModOperations service)
     : ProductCommand<IModOperations, ModAddInput>(service, "mod.add");
 
@@ -41,8 +41,8 @@ public sealed record ModAddInput(
     bool Background = false);
 
 /// <summary>Lists mods in an instance.</summary>
-[Command("re.product/mod.list", Summary = "List instance mods",
-    Examples = new[] { "rl mod list MyPack" })]
+[Command("re.product/minecraft.mod.list", Summary = "List instance mods",
+    Examples = new[] { "rl minecraft mod list MyPack" })]
 public sealed class ModListCommand(IModOperations service)
     : ProductCommand<IModOperations, ModListInput>(service, "mod.list");
 
@@ -53,8 +53,8 @@ public sealed record ModListInput(
     string Instance);
 
 /// <summary>Enables a mod in desired state.</summary>
-[Command("re.product/mod.enable", Summary = "Enable an instance mod",
-    Examples = new[] { "rl mod enable MyPack sodium" })]
+[Command("re.product/minecraft.mod.enable", Summary = "Enable an instance mod",
+    Examples = new[] { "rl minecraft mod enable MyPack sodium" })]
 public sealed class ModEnableProductCommand(IModOperations service)
     : ProductCommand<IModOperations, ModEnableProductInput>(service, "mod.enable");
 
@@ -72,8 +72,8 @@ public sealed record ModEnableProductInput(
     bool Background = false);
 
 /// <summary>Disables a mod in desired state.</summary>
-[Command("re.product/mod.disable", Summary = "Disable an instance mod",
-    Examples = new[] { "rl mod disable MyPack sodium" })]
+[Command("re.product/minecraft.mod.disable", Summary = "Disable an instance mod",
+    Examples = new[] { "rl minecraft mod disable MyPack sodium" })]
 public sealed class ModDisableCommand(IModOperations service)
     : ProductCommand<IModOperations, ModDisableInput>(service, "mod.disable");
 
@@ -91,8 +91,8 @@ public sealed record ModDisableInput(
     bool Background = false);
 
 /// <summary>Removes a mod from desired state.</summary>
-[Command("re.product/mod.remove", Summary = "Remove an instance mod",
-    Examples = new[] { "rl mod remove MyPack sodium" })]
+[Command("re.product/minecraft.mod.remove", Summary = "Remove an instance mod",
+    Examples = new[] { "rl minecraft mod remove MyPack sodium" })]
 public sealed class ModRemoveCommand(IModOperations service)
     : ProductCommand<IModOperations, ModRemoveInput>(service, "mod.remove");
 
@@ -110,8 +110,8 @@ public sealed record ModRemoveInput(
     bool Background = false);
 
 /// <summary>Updates one mod or all mods in desired state.</summary>
-[Command("re.product/mod.update", Summary = "Update instance mods",
-    Examples = new[] { "rl mod update MyPack", "rl mod update MyPack --mod sodium" })]
+[Command("re.product/minecraft.mod.update", Summary = "Update instance mods",
+    Examples = new[] { "rl minecraft mod update MyPack", "rl minecraft mod update MyPack --mod sodium" })]
 public sealed class ModUpdateCommand(IModOperations service)
     : ProductCommand<IModOperations, ModUpdateInput>(service, "mod.update");
 

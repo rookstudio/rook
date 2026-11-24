@@ -9,7 +9,7 @@ namespace Re.Cli.Commands;
 /// boundary port, so a person can see what an install or repair may touch before running one.</summary>
 [Command("re.cli/contain",
     Summary = "Show a subject's writable roots and protected subtrees",
-    Examples = new[] { "rl contain MyPack --kind eco:minecraft/instance" })]
+    Examples = new[] { "rl contain SUBJECT --kind KIND" })]
 public sealed class ContainCommand : ICommand<ContainInput, ContainOutput>
 {
     private readonly ContainmentWorkflow _workflow;

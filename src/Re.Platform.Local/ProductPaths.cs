@@ -37,17 +37,6 @@ public sealed record ProductPaths
     /// <summary>Durable kernel workspace containing the journal and converged content.</summary>
     public string KernelWorkspace => Path.Combine(Data, "kernel");
 
-    /// <summary>Rebuildable Minecraft publisher metadata.</summary>
-    public string MinecraftMetadataCache => Path.Combine(Cache, "eco.minecraft", "meta");
-
-    /// <summary>Rebuildable account skin textures, cached by profile id for terminal previews.</summary>
-    public string AccountSkinCache => Path.Combine(Cache, "accounts", "skins");
-
-    /// <summary>Rebuildable instance icons, keyed by instance id for terminal previews. A pack
-    /// import writes the modpack's own icon here; an instance without one gets a procedural icon
-    /// synthesized on first read.</summary>
-    public string InstanceIconCache => Path.Combine(Cache, "instances", "icons");
-
     /// <summary>Ephemeral per-user runtime root holding the daemon socket and pid. Lives under
     /// <c>XDG_RUNTIME_DIR</c> when one exists (tmpfs, cleared on logout); otherwise falls back under
     /// durable data so a headless box without a runtime dir still has a stable location.</summary>

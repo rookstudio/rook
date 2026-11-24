@@ -1,0 +1,109 @@
+using Re.Abi;
+using Re.Application;
+using Re.Application.Doctor;
+using Re.Application.Operations;
+
+namespace Re.Modules;
+
+/// <summary>The current module contract version. A module that speaks another major version is
+/// refused before any of its types are constructed.</summary>
+public static class ModuleContract
+{
+    /// <summary>The only contract version this host understands.</summary>
+    public const int Version = 1;
+}
+
+/// <summary>Stamped on a module assembly so the loader can reject an incompatible contract before
+/// it enumerates or constructs any module type.</summary>
+[AttributeUsage(AttributeTargets.Assembly)]
+public sealed class LauncherModuleContractAttribute(int version) : Attribute
+{
+    /// <summary>The contract version the module was compiled against.</summary>
+    public int Version { get; } = version;
+}
+
+/// <summary>A command group whose help text and ordering are owned by the module, not by the CLI
+/// framework. A module declares a root such as <c>minecraft</c>; the surface only renders it.</summary>
+public sealed record ModuleCommandGroup(string Name, string Summary, int Rank = 0);
+
+/// <summary>Plugin identities shared across modules without making one module depend on another's
+/// assembly. Account credentials are the first such contract: Sunrise reads the selected Microsoft
+/// session even when the Minecraft product module is not installed.</summary>
+public static class ModulePluginIds
+{
+    /// <summary>The account surface and its scoped credential vault.</summary>
+    public static readonly PluginId Accounts = new("re.product");
+}
+
+/// <summary>Host-owned options a module needs but cannot reach through a plugin activation context.</summary>
+public sealed record ModuleOptions(
+    bool MachineReadable,
+    string? CurseForgeApiKey,
+    string? MicrosoftClientId,
+    string? ElyByClientId,
+    IProgress<Application.OperationProgress>? Progress);
+
+/// <summary>A trusted startup module. Modules are discovered before the plugin host is built; a
+/// module owns its commands, ecosystem plugins and product services. They are product extensions,
+/// not sandboxed third-party plugins.</summary>
+public interface ILauncherModule
+{
+    /// <summary>Stable module identity, used in diagnostics and dependency ordering.</summary>
+    string Id { get; }
+
+    /// <summary>Root groups this module contributes to help and routing order.</summary>
+    IReadOnlyList<ModuleCommandGroup> Groups { get; }
+
+    /// <summary>Adds plugins and platform extension handlers to the host composition.</summary>
+    void Register(IModuleBuilder builder);
+}
+
+/// <summary>The host-side seam a module uses to register its product code. Trust is assigned by the
+/// loader, never claimed by the module.</summary>
+public interface IModuleBuilder
+{
+    /// <summary>Services shared by the core and every loaded module.</summary>
+    ModuleServices Services { get; }
+
+    /// <summary>Registers one plugin under an explicit identity.</summary>
+    void AddPlugin(PluginId id, IPlugin plugin);
+
+    /// <summary>Adds one read-only health probe to the platform doctor.</summary>
+    void AddDoctorProbe(IDoctorProbe probe);
+
+    /// <summary>Claims one daemon operation kind and the closure that turns a submit into work.</summary>
+    void AddDaemonHandler(
+        string kind,
+        Func<DaemonRequest, CancellationToken, Task<SubmitResolution>> handler);
+}
+
+/// <summary>A small typed service registry. The core seeds it before modules load; a module may
+/// provide a service another module depends on.</summary>
+public sealed class ModuleServices
+{
+    private readonly Dictionary<Type, object> _services = new();
+
+    /// <summary>Publishes a service under its declared type.</summary>
+    public void Provide<T>(T value) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        _services[typeof(T)] = value;
+    }
+
+    /// <summary>Publishes a service under an explicit interface type.</summary>
+    public void Provide(Type serviceType, object value)
+    {
+        ArgumentNullException.ThrowIfNull(serviceType);
+        ArgumentNullException.ThrowIfNull(value);
+        _services[serviceType] = value;
+    }
+
+    /// <summary>Finds a service, or null when no module or the core provided it.</summary>
+    public T? Find<T>() where T : class =>
+        _services.TryGetValue(typeof(T), out var value) ? (T)value : null;
+
+    /// <summary>Requires a service, naming the contract in the failure.</summary>
+    public T Require<T>() where T : class =>
+        Find<T>() ?? throw new InvalidOperationException(
+            $"Module service '{typeof(T).FullName}' is not available in this composition.");
+}

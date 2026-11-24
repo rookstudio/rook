@@ -1,4 +1,3 @@
-extern alias cliapp;
 
 using FluentAssertions;
 using Re.Accounts.Minecraft;
@@ -12,7 +11,7 @@ using Re.Kernel;
 using Re.Kernel.Contracts;
 using Re.Testing;
 using Re.Vocab.Core;
-using CliApp = cliapp::Re.Cli.App;
+using CliApp = Re.Cli.App;
 
 namespace Re.Acceptance.Tests.Product;
 
@@ -103,16 +102,13 @@ public sealed class ProductionProductSurfaceTests
             var catalog = await app.Registry.GetCatalogAsync();
 
             catalog.Diagnostics.Should().BeEmpty();
-            foreach (var (rootName, subcommands) in ExpectedCommands)
-            {
-                catalog.TryGetRoot(rootName, out var root).Should().BeTrue();
-                root!.Children.Select(child => child.Name).Should().Equal(subcommands);
-            }
+            catalog.TryGetRoot("minecraft", out var root).Should().BeTrue();
+            root!.Children.Select(child => child.Name).Should().BeEquivalentTo(ExpectedCommands.Keys);
 
             host.CommandIds(CliApp.AccountProductPlugin.Id)
                 .Select(command => command.Value)
                 .Should().BeEquivalentTo(ExpectedCommands.SelectMany(group =>
-                    group.Value.Select(command => $"re.product/{group.Key}.{command}")));
+                    group.Value.Select(command => $"re.product/minecraft.{group.Key}.{command}")));
         }
         finally
         {

@@ -98,7 +98,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         var tag = (versionTag ?? string.Empty).Trim();
         if (tag.Length == 0)
             throw new HorizonGameException(
-                "No Sunrise version is selected. Install one with: rl horizon install");
+                "No Sunrise version is selected. Install one with: rl sunrise install");
 
         if (tag is "." or ".."
             || tag.IndexOf(Path.DirectorySeparatorChar) >= 0
@@ -125,7 +125,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         {
             throw new HorizonGameException(
                 $"Sunrise {baseTag} is installed but not prepared for {gameVersion}. Prepare it "
-                + $"first: rl horizon prepare --build {baseTag}");
+                + $"first: rl sunrise prepare --build {baseTag}");
         }
 
         var executable = Path.Combine(
@@ -134,7 +134,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         if (!File.Exists(executable))
         {
             throw new HorizonGameException(
-                $"Sunrise {tag} has no game binary. Reinstall it: rl horizon install --build {tag}");
+                $"Sunrise {tag} has no game binary. Reinstall it: rl sunrise install --build {tag}");
         }
 
         var home = string.IsNullOrWhiteSpace(instance.Home)
@@ -156,7 +156,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         if (!Directory.Exists(directory) || !File.Exists(Path.Combine(directory, ".installed")))
         {
             throw new HorizonGameException(
-                $"Sunrise {tag} is not installed. Install it first: rl horizon install");
+                $"Sunrise {tag} is not installed. Install it first: rl sunrise install");
         }
     }
 
@@ -207,7 +207,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         {
             throw new HorizonGameException(
                 $"Sunrise {tag} has no research-lock.json, so the prepared resources cannot be "
-                + $"resolved. Reinstall it: rl horizon install --build {tag}");
+                + $"resolved. Reinstall it: rl sunrise install --build {tag}");
         }
 
         try

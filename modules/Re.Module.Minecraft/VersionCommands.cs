@@ -4,12 +4,12 @@ using Re.Contracts.Commands;
 namespace Re.Cli.Commands.Product;
 
 /// <summary>Lists supported Minecraft and loader versions.</summary>
-[Command("re.product/version.list", Summary = "List Minecraft and loader versions",
+[Command("re.product/minecraft.version.list", Summary = "List Minecraft and loader versions",
     Examples = new[]
     {
-        "rl version list",
-        "rl version list --loader fabric",
-        "rl version list --loader fabric --minecraft 1.21.1",
+        "rl minecraft version list",
+        "rl minecraft version list --loader fabric",
+        "rl minecraft version list --loader fabric --minecraft 1.21.1",
     })]
 public sealed class VersionListCommand(IVersionOperations service)
     : ProductCommand<IVersionOperations, VersionListInput>(service, "version.list");
@@ -28,8 +28,8 @@ public sealed record VersionListInput(
     bool IncludeUnsupported = false);
 
 /// <summary>Shows one Minecraft or loader version.</summary>
-[Command("re.product/version.show", Summary = "Show a Minecraft or loader version",
-    Examples = new[] { "rl version show 1.20.1" })]
+[Command("re.product/minecraft.version.show", Summary = "Show a Minecraft or loader version",
+    Examples = new[] { "rl minecraft version show 1.20.1" })]
 public sealed class VersionShowCommand(IVersionOperations service)
     : ProductCommand<IVersionOperations, VersionShowInput>(service, "version.show");
 
@@ -41,8 +41,8 @@ public sealed record VersionShowInput(
     LoaderKind? Loader = null);
 
 /// <summary>Refreshes the governed version catalog.</summary>
-[Command("re.product/version.refresh", Summary = "Refresh the version catalog",
-    Examples = new[] { "rl version refresh --allow-sources all" })]
+[Command("re.product/minecraft.version.refresh", Summary = "Refresh the version catalog",
+    Examples = new[] { "rl minecraft version refresh --allow-sources all" })]
 public sealed class VersionRefreshCommand(IVersionOperations service)
     : ProductCommand<IVersionOperations, VersionRefreshInput>(service, "version.refresh");
 

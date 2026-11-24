@@ -19,12 +19,13 @@ public sealed class ProductCommandSurfaceTests
         var catalog = await fixture.App.Registry.GetCatalogAsync();
         var roots = catalog.Roots.Select(root => root.Name).ToList();
 
-        roots.Should().Contain(["account", "instance", "version", "java", "mod", "pack", "doctor"]);
+        roots.Should().Contain(["minecraft", "doctor"]);
         catalog.Diagnostics.Should().BeEmpty();
         fixture.Host.CommandIds(ProductPlugin.Id).Should().HaveCount(35);
 
         var help = await fixture.RunAsync("--help");
-        help.Written.ToLowerInvariant().Should().NotContain("kind")
+        help.Written.ToLowerInvariant().Should().Contain("minecraft")
+            .And.NotContain("kind")
             .And.NotContain("subject")
             .And.NotContain("capability");
     }
@@ -35,7 +36,7 @@ public sealed class ProductCommandSurfaceTests
         var fixture = await CreateAsync();
 
         var result = await fixture.RunAsync(
-            "instance", "create", "Survival", "--game-version", "1.20.1", "--loader", "fabric");
+            "minecraft", "instance", "create", "Survival", "--game-version", "1.20.1", "--loader", "fabric");
 
         result.Exit.Should().Be(0);
         fixture.Operations.LastOperation.Should().Be("instance.create");
@@ -50,7 +51,7 @@ public sealed class ProductCommandSurfaceTests
         var fixture = await CreateAsync();
 
         var result = await fixture.RunAsync(
-            "instance", "launch", "survival", "--account", "offline:alex", "--allow-launch");
+            "minecraft", "instance", "launch", "survival", "--account", "offline:alex", "--allow-launch");
 
         result.Exit.Should().Be(0);
         fixture.Operations.LastOperation.Should().Be("instance.launch");
@@ -63,7 +64,7 @@ public sealed class ProductCommandSurfaceTests
     {
         var fixture = await CreateAsync();
 
-        var result = await fixture.RunAsync("account", "refresh", "microsoft:profile");
+        var result = await fixture.RunAsync("minecraft", "account", "refresh", "microsoft:profile");
 
         result.Exit.Should().Be(0);
         fixture.Operations.LastOperation.Should().Be("account.refresh");
@@ -76,7 +77,7 @@ public sealed class ProductCommandSurfaceTests
     {
         var fixture = await CreateAsync();
 
-        var result = await fixture.RunAsync("java", "select", "demo", "/chosen/java");
+        var result = await fixture.RunAsync("minecraft", "java", "select", "demo", "/chosen/java");
 
         result.Exit.Should().Be(0);
         fixture.Operations.LastOperation.Should().Be("java.select");
@@ -89,7 +90,7 @@ public sealed class ProductCommandSurfaceTests
     {
         var fixture = await CreateAsync();
 
-        var result = await fixture.RunAsync("java", "doctor", "--instance", "demo");
+        var result = await fixture.RunAsync("minecraft", "java", "doctor", "--instance", "demo");
 
         result.Exit.Should().Be(0);
         fixture.Operations.LastOperation.Should().Be("java.doctor");
@@ -102,7 +103,7 @@ public sealed class ProductCommandSurfaceTests
     {
         var fixture = await CreateAsync();
 
-        var result = await fixture.RunAsync("java", "list");
+        var result = await fixture.RunAsync("minecraft", "java", "list");
 
         result.Exit.Should().Be(0);
         fixture.Operations.LastOperation.Should().Be("java.list");
@@ -114,7 +115,7 @@ public sealed class ProductCommandSurfaceTests
     {
         var fixture = await CreateAsync();
 
-        var result = await fixture.RunAsync("java", "install", "17", "--allow-sources", "all");
+        var result = await fixture.RunAsync("minecraft", "java", "install", "17", "--allow-sources", "all");
 
         result.Exit.Should().Be(0);
         fixture.Operations.LastOperation.Should().Be("java.install");
@@ -141,7 +142,7 @@ public sealed class ProductCommandSurfaceTests
         var fixture = await CreateAsync();
         fixture.Operations.Next = ProductCommandResult.Failure("managed runtime is unavailable");
 
-        var result = await fixture.RunAsync("java", "doctor");
+        var result = await fixture.RunAsync("minecraft", "java", "doctor");
 
         result.Exit.Should().Be(1);
         result.Written.Should().Contain("managed runtime is unavailable");
@@ -152,7 +153,7 @@ public sealed class ProductCommandSurfaceTests
     {
         var fixture = await CreateAsync();
 
-        var result = await fixture.RunAsync("--json", "account", "login", "offline", "--name", "Alex");
+        var result = await fixture.RunAsync("--json", "minecraft", "account", "login", "offline", "--name", "Alex");
 
         result.Exit.Should().Be(0);
         result.Written.ToLowerInvariant().Should().NotContain("accesstoken")
@@ -195,7 +196,13 @@ public sealed class ProductCommandSurfaceTests
             builder.Export<IModOperations>(_ => operations);
             builder.Export<IPackOperations>(_ => operations);
             builder.Export<IProductDoctor>(_ => operations);
-            builder.AddProductCommands();
+            builder.AddAccountCommands();
+            builder.AddInstanceCommands();
+            builder.AddVersionCommands();
+            builder.AddJavaCommands();
+            builder.AddModCommands();
+            builder.AddPackCommands();
+            builder.AddDoctorCommand();
         }
 
         public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;

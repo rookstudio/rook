@@ -19,9 +19,9 @@ public sealed class SecretContainmentTests
         const string instance = "secret-containment";
         await fixture.PrepareInstanceAsync(instance);
 
-        var plan = await fixture.RunAsync("--json", "instance", "plan", instance);
+        var plan = await fixture.RunAsync("--json", "minecraft", "instance", "plan", instance);
         var dryRunUses = fixture.Vault.Uses;
-        var dryRun = await fixture.RunAsync("--json", "instance", "launch", instance);
+        var dryRun = await fixture.RunAsync("--json", "minecraft", "instance", "launch", instance);
 
         dryRun.Exit.Should().Be(0, dryRun.Output + dryRun.Error);
         fixture.Vault.Uses.Should().Be(
@@ -29,7 +29,7 @@ public sealed class SecretContainmentTests
         fixture.Java.Ran.Should().BeFalse();
 
         var launched = await fixture.RunAsync(
-            "--json", "instance", "launch", instance, "--allow-launch");
+            "--json", "minecraft", "instance", "launch", instance, "--allow-launch");
 
         launched.Exit.Should().Be(0, launched.Output + launched.Error);
         fixture.Java.Ran.Should().BeTrue();
@@ -73,7 +73,7 @@ public sealed class SecretContainmentTests
         fixture.Vault.ThrowFromUse = true;
 
         var failed = await fixture.RunAsync(
-            "--json", "instance", "launch", instance, "--allow-launch");
+            "--json", "minecraft", "instance", "launch", instance, "--allow-launch");
 
         failed.Exit.Should().Be(1);
         failed.Output.Should().Contain("process.start-failed");
@@ -82,7 +82,7 @@ public sealed class SecretContainmentTests
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
         var canceled = await fixture.RunAsync(
-            ["--json", "instance", "launch", instance, "--allow-launch"],
+            ["--json", "minecraft", "instance", "launch", instance, "--allow-launch"],
             cancellation.Token);
 
         canceled.Exit.Should().NotBe(0);

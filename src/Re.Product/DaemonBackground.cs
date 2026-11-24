@@ -1,20 +1,18 @@
 using Re.Application;
 using Re.Application.Operations;
-using Re.Cli;
-using Re.Cli.Commands.Product;
 using Re.Vocab.Core;
 
-namespace Re.Cli.App;
+namespace Re.Product;
 
 /// <summary>The client half of a <c>--background</c> submit, shared by every command that can defer
 /// its long apply to the daemon. Each command records its pending desired state locally, then hands
 /// the reconcile and confirm to the daemon through these helpers: the work outlives the CLI, and any
 /// later <c>rl attach</c> re-joins the same live view.</summary>
-internal static class DaemonBackground
+public static class DaemonBackground
 {
     /// <summary>Reports why a background submit cannot proceed — no daemon wired into this build, or
     /// none running — or null when a daemon is running and ready to serve.</summary>
-    internal static async Task<ProductCommandResult?> UnavailableAsync(
+    public static async Task<ProductCommandResult?> UnavailableAsync(
         DaemonGateway? daemon, CancellationToken ct)
     {
         if (daemon is null)
@@ -30,7 +28,7 @@ internal static class DaemonBackground
     /// terminal until the operation is terminal. Under --json it prints the operation id after the ack
     /// and detaches; either way the operation keeps running in the daemon if the CLI exits or is
     /// interrupted, exactly as <c>rl attach</c> would leave it.</summary>
-    internal static async Task<ProductCommandResult> SubmitAsync(
+    public static async Task<ProductCommandResult> SubmitAsync(
         DaemonGateway daemon, bool machineReadable, DaemonRequest request, CancellationToken ct)
     {
         var render = machineReadable ? null : new ConsoleOperationProgress(Console.Error);

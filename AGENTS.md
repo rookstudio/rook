@@ -5,14 +5,22 @@
 Two repositories in `/home/hoshi/Projects/ReLauncherEx/`:
 - `launcher/` (this) — the app: `Re.Host` (the meeting broker), `Re.Kernel` (convergence
   layer: journal, plan, realms, capability broker), `Re.Cli.UiKit`, `Re.Cli`, `Re.Cli.App`
-  (the `rl` binary), four sample plugins under `samples/`.
+  (the `rl` binary), `Re.Modules` (startup module contract), `Re.Product` (shared product
+  contracts), four sample plugins under `samples/`, and shipping game modules under `modules/`.
 - `launcher-core/` — the SDK: `Re.Abi`, `Re.Kernel.Contracts`, `Re.Contracts.Commands`,
   `Re.Contracts.Games`, `Re.Vocab.Core`, `Re.Testing` (conformance stub-host).
 
 Samples: `Re.Sample.Mods` is an ordinary plugin, `Re.Sample.Managed` owns its bytes and is
 reconcilable, `Re.Sample.Foreign` claims no `reconcilable` (payload behind DRM),
 `Re.Sample.Backup` names no game and serves both of the others
-(`Re.Host.Tests/CrossEcosystemPayoffTests`). Three are registered by the composition root.
+(`Re.Host.Tests/CrossEcosystemPayoffTests`). They are test fixtures, not shipping modules.
+
+Game modules: `Re.Module.Minecraft` and `Re.Module.Sunrise` are separate assemblies discovered
+from `modules/` at startup. A module owns its command root (`minecraft`, `sunrise`), product
+plugins, doctor probes and daemon operation kinds. The core (`Re.Cli.App`, `Re.Cli`,
+`Re.Application`, `Re.Kernel`, `Re.Platform.Local`) must not reference a game project, game
+namespace or game command. Adding a game is a module plus manifest, never a core edit. Modules
+are trusted startup code; signature verification, sandboxing and hot unload are not implemented.
 
 Dependency rule: **SDK never references the app. App references SDK** — by project-ref at
 `../../../launcher-core/src/...` (relative to `src/<proj>/`) in development, by nupkg on

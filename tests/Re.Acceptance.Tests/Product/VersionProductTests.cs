@@ -1,4 +1,3 @@
-extern alias cliapp;
 
 using FluentAssertions;
 using Re.Abi;
@@ -12,7 +11,7 @@ using ReLib.Meta.Abstractions.Components;
 using ReLib.Meta.Abstractions.Sourcing;
 using Respect.CommandLine;
 using Spectre.Console;
-using VersionProductPlugin = cliapp::Re.Cli.App.VersionProductPlugin;
+using VersionProductPlugin = Re.Cli.App.VersionProductPlugin;
 
 namespace Re.Acceptance.Tests.Product;
 
@@ -24,9 +23,11 @@ public sealed class VersionProductTests
         await using var launcher = await Launcher.StartAsync();
 
         var root = await launcher.RunAsync("--help");
-        var version = await launcher.RunAsync("version", "--help");
+        var minecraft = await launcher.RunAsync("minecraft", "--help");
+        var version = await launcher.RunAsync("minecraft", "version", "--help");
 
-        root.Output.Should().Contain("version");
+        root.Output.Should().Contain("minecraft");
+        minecraft.Output.Should().Contain("version");
         version.Output.Should().Contain("list").And.Contain("show").And.Contain("refresh");
         launcher.Transport.Requested.Should().BeEmpty();
     }
@@ -36,7 +37,7 @@ public sealed class VersionProductTests
     {
         await using var fixture = await Fixture.StartAsync();
 
-        var result = await fixture.RunAsync("version", "refresh");
+        var result = await fixture.RunAsync("minecraft", "version", "refresh");
 
         result.Exit.Should().Be(1);
         result.Output.Should().Contain("--allow-sources");
@@ -49,7 +50,7 @@ public sealed class VersionProductTests
     {
         await using var fixture = await Fixture.StartAsync();
 
-        var result = await fixture.RunAsync("version", "refresh", "--allow-sources", "all");
+        var result = await fixture.RunAsync("minecraft", "version", "refresh", "--allow-sources", "all");
 
         result.Exit.Should().Be(0, result.Output);
         result.Output.Should().Contain("Versions").And.Contain("1");
@@ -62,10 +63,10 @@ public sealed class VersionProductTests
     {
         await using var fixture = await Fixture.StartAsync();
 
-        var refresh = await fixture.RunAsync("version", "refresh", "--allow-sources", "all");
-        var vanilla = await fixture.RunAsync("version", "list");
-        var fabric = await fixture.RunAsync("version", "list", "--loader", "fabric");
-        var show = await fixture.RunAsync("version", "show", "0.16.0", "--loader", "fabric");
+        var refresh = await fixture.RunAsync("minecraft", "version", "refresh", "--allow-sources", "all");
+        var vanilla = await fixture.RunAsync("minecraft", "version", "list");
+        var fabric = await fixture.RunAsync("minecraft", "version", "list", "--loader", "fabric");
+        var show = await fixture.RunAsync("minecraft", "version", "show", "0.16.0", "--loader", "fabric");
 
         refresh.Output.Should().Contain("governed catalog");
         vanilla.Output.Should().Contain("Minecraft versions").And.Contain("1.20.1");
@@ -80,8 +81,8 @@ public sealed class VersionProductTests
     {
         await using var fixture = await Fixture.StartAsync();
 
-        var vanilla = await fixture.RunAsync("version", "list");
-        var fabric = await fixture.RunAsync("version", "list", "--loader", "fabric");
+        var vanilla = await fixture.RunAsync("minecraft", "version", "list");
+        var fabric = await fixture.RunAsync("minecraft", "version", "list", "--loader", "fabric");
 
         vanilla.Exit.Should().Be(0, vanilla.Output);
         vanilla.Output.Should().Contain("Minecraft versions").And.Contain("1.20.1")
@@ -102,7 +103,7 @@ public sealed class VersionProductTests
         await using var fixture = await Fixture.StartAsync();
 
         var filtered = await fixture.RunAsync(
-            "version", "list", "--loader", "fabric", "--minecraft", "1.19.4");
+            "minecraft", "version", "list", "--loader", "fabric", "--minecraft", "1.19.4");
 
         filtered.Exit.Should().Be(0, filtered.Output);
         filtered.Output.Should().Contain("0.15.0")
@@ -115,7 +116,7 @@ public sealed class VersionProductTests
     {
         await using var fixture = await Fixture.StartAsync();
 
-        var fabric = await fixture.RunAsync("version", "list", "--loader", "fabric");
+        var fabric = await fixture.RunAsync("minecraft", "version", "list", "--loader", "fabric");
 
         fabric.Exit.Should().Be(0, fabric.Output);
         fixture.Source.IndexReads.Should().Be(1,
@@ -131,7 +132,7 @@ public sealed class VersionProductTests
         // source (e.g. Rift) stays genuinely unsupported.
         await using var fixture = await Fixture.StartAsync();
 
-        var shown = await fixture.RunAsync("version", "list", "--loader", "forge");
+        var shown = await fixture.RunAsync("minecraft", "version", "list", "--loader", "forge");
 
         shown.Exit.Should().Be(0, shown.Output);
         shown.Output.Should().Contain("Forge versions").And.Contain("47.3.0");
@@ -142,9 +143,9 @@ public sealed class VersionProductTests
     {
         await using var fixture = await Fixture.StartAsync();
 
-        var vanilla = await fixture.RunAsync("version", "show", "1.20.1");
+        var vanilla = await fixture.RunAsync("minecraft", "version", "show", "1.20.1");
         var fabric = await fixture.RunAsync(
-            "version", "show", "0.16.0", "--loader", "fabric");
+            "minecraft", "version", "show", "0.16.0", "--loader", "fabric");
 
         vanilla.Exit.Should().Be(0, vanilla.Output);
         vanilla.Output.Should().Contain("Profile").And.Contain("Vanilla")
@@ -163,7 +164,7 @@ public sealed class VersionProductTests
     {
         await using var fixture = await Fixture.StartAsync();
 
-        var result = await fixture.RunAsync("version", "list", "--loader", "unknown");
+        var result = await fixture.RunAsync("minecraft", "version", "list", "--loader", "unknown");
 
         // --loader is a closed enum now, so a bad value is a usage error caught at bind time (exit 2),
         // and the message names the accepted set instead of a bare "not known". A usage diagnostic is

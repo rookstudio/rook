@@ -1,7 +1,7 @@
 using System.Globalization;
 using Re.Application;
 
-namespace Re.Cli;
+namespace Re.Product;
 
 /// <summary>Draws a live one-line operation progress view — stage, percentage, bytes, speed and ETA —
 /// onto a text writer, redrawing in place as reports arrive. It is the CLI's progress adapter: it

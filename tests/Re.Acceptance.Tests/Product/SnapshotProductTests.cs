@@ -15,7 +15,7 @@ public sealed class SnapshotProductTests
     private static async Task<Launcher> InstanceWithDataAsync(string instance)
     {
         var rl = await Launcher.StartAsync();
-        (await rl.RunAsync("instance", "create", instance, "--game-version", Vanilla.Version))
+        (await rl.RunAsync("minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
         Seed(rl.WorldPath(Area(instance, "saves/world/level.dat")), "original-world");
         Seed(rl.WorldPath(Area(instance, "config/mod.cfg")), "original-config");
@@ -49,8 +49,8 @@ public sealed class SnapshotProductTests
     {
         await using var rl = await InstanceWithDataAsync("selected-default");
 
-        var created = await rl.RunAsync("snapshot", "create", "--label", "defaulted");
-        var listed = await rl.RunAsync("snapshot", "list");
+        var created = await rl.RunAsync("minecraft", "snapshot", "create", "--label", "defaulted");
+        var listed = await rl.RunAsync("minecraft", "snapshot", "list");
 
         created.Exit.Should().Be(0, created.Output + created.Error);
         created.Output.Should().Contain("selected-default");
@@ -63,8 +63,8 @@ public sealed class SnapshotProductTests
     {
         await using var rl = await InstanceWithDataAsync("backed");
 
-        var created = await rl.RunAsync("snapshot", "create", "backed", "--label", "first");
-        var listed = await rl.RunAsync("snapshot", "list", "backed");
+        var created = await rl.RunAsync("minecraft", "snapshot", "create", "backed", "--label", "first");
+        var listed = await rl.RunAsync("minecraft", "snapshot", "list", "backed");
 
         created.Exit.Should().Be(0, created.Output + created.Error);
         created.Output.Should().Contain("Files").And.Contain("2");
@@ -79,7 +79,7 @@ public sealed class SnapshotProductTests
         var id = await SnapshotIdAsync(rl, "guarded");
         File.WriteAllText(rl.WorldPath(Area("guarded", "saves/world/level.dat")), "changed");
 
-        var refused = await rl.RunAsync("snapshot", "restore", id, "guarded");
+        var refused = await rl.RunAsync("minecraft", "snapshot", "restore", id, "guarded");
 
         refused.Exit.Should().Be(1);
         refused.Output.Should().Contain("--yes");
@@ -97,7 +97,7 @@ public sealed class SnapshotProductTests
         File.Delete(rl.WorldPath(Area("rolled", "config/mod.cfg")));
         Seed(rl.WorldPath(Area("rolled", "saves/world/added.txt")), "added-after");
 
-        var restored = await rl.RunAsync("snapshot", "restore", id, "rolled", "--yes");
+        var restored = await rl.RunAsync("minecraft", "snapshot", "restore", id, "rolled", "--yes");
 
         restored.Exit.Should().Be(0, restored.Output + restored.Error);
         File.ReadAllText(rl.WorldPath(Area("rolled", "saves/world/level.dat")))
@@ -108,7 +108,7 @@ public sealed class SnapshotProductTests
             .Should().Be("added-after", "a file added since the snapshot is left in place");
 
         // The restore recorded a reversible safety snapshot of the pre-restore state.
-        var listed = await rl.RunAsync("snapshot", "list", "rolled");
+        var listed = await rl.RunAsync("minecraft", "snapshot", "list", "rolled");
         listed.Output.Should().Contain("automatic pre-restore");
     }
 
@@ -118,21 +118,21 @@ public sealed class SnapshotProductTests
         await using var rl = await InstanceWithDataAsync("pruned");
         var id = await SnapshotIdAsync(rl, "pruned");
 
-        var refused = await rl.RunAsync("snapshot", "delete", id, "pruned");
+        var refused = await rl.RunAsync("minecraft", "snapshot", "delete", id, "pruned");
         refused.Exit.Should().Be(1);
         refused.Output.Should().Contain("--yes");
-        (await rl.RunAsync("snapshot", "list", "pruned")).Output.Should().Contain(id);
+        (await rl.RunAsync("minecraft", "snapshot", "list", "pruned")).Output.Should().Contain(id);
 
-        var deleted = await rl.RunAsync("snapshot", "delete", id, "pruned", "--yes");
+        var deleted = await rl.RunAsync("minecraft", "snapshot", "delete", id, "pruned", "--yes");
         deleted.Exit.Should().Be(0, deleted.Output + deleted.Error);
-        (await rl.RunAsync("snapshot", "list", "pruned")).Output.Should().NotContain(id);
+        (await rl.RunAsync("minecraft", "snapshot", "list", "pruned")).Output.Should().NotContain(id);
     }
 
     private static async Task<string> SnapshotIdAsync(Launcher rl, string instance)
     {
-        var created = await rl.RunAsync("snapshot", "create", instance);
+        var created = await rl.RunAsync("minecraft", "snapshot", "create", instance);
         created.Exit.Should().Be(0, created.Output + created.Error);
-        var listed = await rl.RunAsync("snapshot", "list", instance);
+        var listed = await rl.RunAsync("minecraft", "snapshot", "list", instance);
         var match = System.Text.RegularExpressions.Regex.Match(
             listed.Output, @"\d{8}-\d{6}-[0-9a-f]{4}");
         match.Success.Should().BeTrue(listed.Output);

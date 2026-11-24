@@ -12,7 +12,7 @@ using Spectre.Console.Rendering;
 namespace Re.Cli.App;
 
 /// <summary>The <c>status</c> overview command: no input, and its result is the whole overview.</summary>
-[Command("re.product/status", Summary = "Show an at-a-glance overview of your setup")]
+[Command("re.product/minecraft.status", Summary = "Show an at-a-glance overview of your setup")]
 internal sealed class StatusCommand(IStatusSource source) : ICommand<StatusInput, StatusView>
 {
     /// <inheritdoc />

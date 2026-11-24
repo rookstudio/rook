@@ -4,15 +4,15 @@ using Re.Contracts.Commands;
 namespace Re.Cli.Commands.Product;
 
 /// <summary>Starts an account login flow and presents interactive challenges through <c>IPrompt</c>.</summary>
-[Command("re.product/account.login", Summary = "Sign in to a Minecraft account",
+[Command("re.product/minecraft.account.login", Summary = "Sign in to a Minecraft account",
     Description =
         "Sign in to an account. 'microsoft' and 'elyby' run a device-code flow in your browser; "
         + "'offline' just records a local --name.",
     Examples = new[]
     {
-        "rl account login microsoft",
-        "rl account login elyby",
-        "rl account login offline --name Steve",
+        "rl minecraft account login microsoft",
+        "rl minecraft account login elyby",
+        "rl minecraft account login offline --name Steve",
     })]
 public sealed class AccountLoginCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountLoginInput>(service, "account.login");
@@ -28,8 +28,8 @@ public sealed record AccountLoginInput(
     string? Name = null);
 
 /// <summary>Lists accounts without exposing credential handles or tokens.</summary>
-[Command("re.product/account.list", Summary = "List Minecraft accounts",
-    Examples = new[] { "rl account list" })]
+[Command("re.product/minecraft.account.list", Summary = "List Minecraft accounts",
+    Examples = new[] { "rl minecraft account list" })]
 public sealed class AccountListCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountListInput>(service, "account.list");
 
@@ -37,8 +37,8 @@ public sealed class AccountListCommand(IAccountOperations service)
 public sealed record AccountListInput();
 
 /// <summary>Shows one account without exposing credential handles or tokens.</summary>
-[Command("re.product/account.show", Summary = "Show a Minecraft account",
-    Examples = new[] { "rl account show Steve" })]
+[Command("re.product/minecraft.account.show", Summary = "Show a Minecraft account",
+    Examples = new[] { "rl minecraft account show Steve" })]
 public sealed class AccountShowCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountShowInput>(service, "account.show");
 
@@ -49,8 +49,8 @@ public sealed record AccountShowInput(
     string Account);
 
 /// <summary>Selects the account used by default.</summary>
-[Command("re.product/account.use", Summary = "Select the default Minecraft account",
-    Examples = new[] { "rl account use Steve" })]
+[Command("re.product/minecraft.account.use", Summary = "Select the default Minecraft account",
+    Examples = new[] { "rl minecraft account use Steve" })]
 public sealed class AccountUseCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountUseInput>(service, "account.use");
 
@@ -61,8 +61,8 @@ public sealed record AccountUseInput(
     string Account);
 
 /// <summary>Refreshes one Microsoft account without exposing provider credentials.</summary>
-[Command("re.product/account.refresh", Summary = "Refresh a Minecraft account",
-    Examples = new[] { "rl account refresh Steve" })]
+[Command("re.product/minecraft.account.refresh", Summary = "Refresh a Minecraft account",
+    Examples = new[] { "rl minecraft account refresh Steve" })]
 public sealed class AccountRefreshCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountRefreshInput>(service, "account.refresh");
 
@@ -73,8 +73,8 @@ public sealed record AccountRefreshInput(
     string Account);
 
 /// <summary>Deletes an account and its provider-owned credentials.</summary>
-[Command("re.product/account.logout", Summary = "Sign out of a Minecraft account",
-    Examples = new[] { "rl account logout Steve" })]
+[Command("re.product/minecraft.account.logout", Summary = "Sign out of a Minecraft account",
+    Examples = new[] { "rl minecraft account logout Steve" })]
 public sealed class AccountLogoutCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountLogoutInput>(service, "account.logout");
 

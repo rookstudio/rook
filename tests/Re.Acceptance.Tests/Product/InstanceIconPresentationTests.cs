@@ -1,4 +1,3 @@
-extern alias cliapp;
 
 using System.IO.Compression;
 using FluentAssertions;
@@ -9,7 +8,7 @@ using Re.Cli.Commands.Product;
 using Re.Host;
 using Re.Testing;
 using Re.Vocab.Core;
-using CliApp = cliapp::Re.Cli.App;
+using CliApp = Re.Cli.App;
 
 namespace Re.Acceptance.Tests.Product;
 

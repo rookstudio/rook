@@ -43,7 +43,7 @@ public sealed class HorizonInstanceNotFoundException : InvalidOperationException
 {
     /// <summary>Creates the missing-instance failure.</summary>
     public HorizonInstanceNotFoundException(string idOrName)
-        : base($"No Horizon instance '{idOrName}'. Run: rl horizon instances")
+        : base($"No Horizon instance '{idOrName}'. Run: rl sunrise instances")
     {
     }
 }

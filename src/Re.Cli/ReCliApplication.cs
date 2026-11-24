@@ -6,6 +6,10 @@ using RespectDescriptor = Respect.CommandLine.CommandDescriptor;
 
 namespace Re.Cli;
 
+/// <summary>A root command group described by the composition that owns it, not by the CLI. A game
+/// module can therefore add <c>minecraft</c> or <c>sunrise</c> without editing the surface.</summary>
+public sealed record ReCliGroup(string Name, string Summary, int Rank = 0);
+
 /// <summary>Builds a Respect.CommandLine application over a live <see cref="PluginHost"/>: the one
 /// place a plugin surface becomes a command line, used by both the app and the test fixture.</summary>
 public static class ReCliApplication
@@ -24,13 +28,21 @@ public static class ReCliApplication
     /// <param name="options">Application options, or null for the framework defaults; handlers go
     /// into the application's own registry, leaving <see cref="ApplicationOptions.Handlers"/> free
     /// for the caller.</param>
+    /// <param name="groups">Root help groups declared by the composition that owns the commands;
+    /// omitted groups fall back to a mechanical summary and first-seen order.</param>
     /// <exception cref="InvalidOperationException">A declared command id does not translate to a
     /// Respect command id, or the name cannot be written into a shell script — registration faults,
     /// raised here rather than on the run that trips over them.</exception>
-    public static CommandLineApplication Create(PluginHost host, ApplicationOptions? options = null)
+    public static CommandLineApplication Create(
+        PluginHost host,
+        ApplicationOptions? options = null,
+        IEnumerable<ReCliGroup>? groups = null)
     {
         ArgumentNullException.ThrowIfNull(host);
 
+        var declaredGroups = (groups ?? [])
+            .GroupBy(group => group.Name, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var app = new CommandLineApplication(new CommandRegistry(), options);
         var providers = new List<ICompletionProvider>();
         var routes = new List<RespectAdapter.CommandRoute>();
@@ -67,7 +79,7 @@ public static class ReCliApplication
 
         // Groups are synthesized once over all routes, not per plugin: contributions are
         // re-attributed to the provider's own SourceId, so per-plugin groups would shadow each other.
-        foreach (var group in Groups(routes, occupied, claimedIds))
+        foreach (var group in Groups(routes, occupied, claimedIds, declaredGroups))
         {
             app.Registry.Register(group);
         }
@@ -78,15 +90,14 @@ public static class ReCliApplication
     }
 
     /// <summary>Yields a handler-less group for every path a command mounts under that no command
-    /// of its own occupies — <c>plugin</c> for a declared <c>plugin list</c>. Without them the
-    /// catalog drops the children with an stderr diagnostic; a bare group answers
-    /// <c>MissingSubcommand</c> and exit 2. Root groups come back ranked by <see cref="RootRank"/>:
-    /// the catalog lists children in the order placed, so this is what puts the everyday product
-    /// groups above the low-level diagnostic ones in <c>rl --help</c>.</summary>
+    /// of its own occupies. Without them the catalog drops the children with a stderr diagnostic; a
+    /// bare group answers <c>MissingSubcommand</c> and exit 2. A group's summary and rank come from
+    /// the composition that owns its commands; the CLI only supplies a mechanical fallback.</summary>
     private static IEnumerable<CommandContribution> Groups(
         IReadOnlyList<RespectAdapter.CommandRoute> routes,
         HashSet<string> occupied,
-        IReadOnlySet<RespectCommandId> claimedIds)
+        IReadOnlySet<RespectCommandId> claimedIds,
+        IReadOnlyDictionary<string, ReCliGroup> declaredGroups)
     {
         var synthesized = new HashSet<string>(StringComparer.Ordinal);
         var reservedIds = new HashSet<RespectCommandId>(claimedIds);
@@ -105,6 +116,9 @@ public static class ReCliApplication
                 }
 
                 var name = path[^1];
+                var summary = depth == 1 && declaredGroups.TryGetValue(name, out var declared)
+                    ? declared.Summary
+                    : Fallback(name);
                 var id = route.Ancestor(depth);
                 // Namespace/path splits can flatten to the same id. A group must never borrow
                 // a real command's handler or displace that command from the catalog.
@@ -117,7 +131,7 @@ public static class ReCliApplication
                     {
                         Id = id,
                         Name = name,
-                        Summary = GroupSummary(name, depth),
+                        Summary = summary,
                     },
                     SourceId = GroupSourceId,
                     ParentPath = [.. path[..^1]],
@@ -126,73 +140,24 @@ public static class ReCliApplication
             }
         }
 
-        // Order by the root segment so the whole subtree of a product group sorts with it; a stable
-        // sort leaves same-root and unranked groups in first-seen order. Only the root level is shown
-        // in this order — deeper groups display under their own parent regardless.
-        return groups.OrderBy(group => RootRank(RootSegment(group)));
+        // Root rank is declared by the owner. Undeclared roots keep first-seen order after every
+        // ranked root, so a module cannot move platform groups by accident.
+        return groups
+            .Select((group, index) => (group, index))
+            .OrderBy(item => Rank(item.group, declaredGroups))
+            .ThenBy(item => item.index)
+            .Select(item => item.group);
     }
 
-    /// <summary>The everyday product groups, in journey order: what a person reaches for.</summary>
-    private static readonly string[] ProductOrder =
-        ["account", "instance", "version", "java", "mod", "pack", "snapshot", "store"];
-
-    /// <summary>The operation-management groups the daemon adds, kept below the everyday product
-    /// groups but above the low-level diagnostics.</summary>
-    private static readonly string[] OperationalOrder = ["daemon", "ops", "attach"];
-
-    /// <summary>The low-level diagnostic groups, kept below the product ones.</summary>
-    private static readonly string[] LowLevelOrder = ["plan", "plugin", "journal", "kernel"];
-
-    /// <summary>Sorts a root group: product groups first in journey order, then the daemon's
-    /// operation-management groups, then anything unrecognised, with the low-level diagnostics last.
-    /// </summary>
-    private static int RootRank(string root)
+    private static int Rank(
+        CommandContribution group,
+        IReadOnlyDictionary<string, ReCliGroup> declaredGroups)
     {
-        var product = Array.IndexOf(ProductOrder, root);
-        if (product >= 0)
-        {
-            return product;
-        }
-
-        var operational = Array.IndexOf(OperationalOrder, root);
-        if (operational >= 0)
-        {
-            return 50 + operational;
-        }
-
-        var lowLevel = Array.IndexOf(LowLevelOrder, root);
-        return lowLevel >= 0 ? 100 + lowLevel : 70;
+        var root = group.ParentPath.Length > 0 ? group.ParentPath[0] : group.Descriptor.Name;
+        return declaredGroups.TryGetValue(root, out var declared)
+            ? declared.Rank
+            : int.MaxValue;
     }
-
-    /// <summary>The first word of the path a group's id is reached by.</summary>
-    private static string RootSegment(CommandContribution group) =>
-        group.ParentPath.Length > 0 ? group.ParentPath[0] : group.Descriptor.Name;
-
-    /// <summary>A person-facing one-line summary for a synthesized command group. The product
-    /// groups a person meets first get a sentence about what they are for; the low-level groups say
-    /// so plainly, so the root help reads as a task list rather than a map of the internals. A
-    /// nested or unrecognised group keeps the mechanical fallback.</summary>
-    private static string GroupSummary(string name, int depth) => depth == 1
-        ? name switch
-        {
-            "account" => "Sign in and choose who you play as",
-            "instance" => "Create, install, repair, and launch your games",
-            "version" => "Browse the Minecraft and loader versions you can pick",
-            "java" => "Choose or install the Java an instance runs on",
-            "mod" => "Add and manage mods on an instance, from Modrinth or CurseForge",
-            "pack" => "Inspect, import, and export modpacks",
-            "snapshot" => "Back up and restore an instance's saves and config",
-            "store" => "Reclaim disk from the shared content store",
-            "daemon" => "Start, stop, and check the background operation daemon",
-            "horizon" => "Install, prepare and play the Sunrise game",
-            "ops" => "List the operations running in the daemon",
-            "plan" => "Low-level: inspect and apply a raw plan (diagnostic)",
-            "plugin" => "Low-level: list loaded plugins (diagnostic)",
-            "journal" => "Low-level: read the effect journal (diagnostic)",
-            "kernel" => "Low-level: kernel workspace tools (diagnostic)",
-            _ => Fallback(name),
-        }
-        : Fallback(name);
 
     private static string Fallback(string name) =>
         $"{char.ToUpperInvariant(name[0])}{name[1..]} subcommands";

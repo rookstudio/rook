@@ -35,7 +35,7 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         var versionDir = Path.Combine(layout.Versions, tag);
         if (!File.Exists(Path.Combine(versionDir, ".installed")))
             throw new HorizonGameException(
-                $"Sunrise {tag} is not installed. Run: rl horizon install");
+                $"Sunrise {tag} is not installed. Run: rl sunrise install");
 
         var (minecraft, javaMajor) = HorizonInstaller.ReadLock(versionDir);
         var cache = Path.Combine(layout.Cache, "minecraft", minecraft);
@@ -68,7 +68,7 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
             OperatingSystem.IsWindows() ? "sunrise-prepare.exe" : "sunrise-prepare");
         if (!File.Exists(prepare))
             throw new HorizonGameException(
-                $"Sunrise {tag} has no sunrise-prepare tool. Reinstall it: rl horizon install");
+                $"Sunrise {tag} has no sunrise-prepare tool. Reinstall it: rl sunrise install");
         progress?.Report(new("Preparing Sunrise resources", 0.86));
         var output = await RunPrepareAsync(
             prepare, versionDir, versionJsonPath, client, server, libraries, assets, java,

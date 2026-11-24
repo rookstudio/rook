@@ -59,7 +59,7 @@ internal sealed class HorizonLaunch(
         {
             throw new HorizonGameException(
                 $"Horizon instance '{resolved.Instance.Id}' has no game folder at "
-                + $"'{resolved.Game.Home}'. Create it with: rl horizon create Horizon");
+                + $"'{resolved.Game.Home}'. Create it with: rl sunrise create Horizon");
         }
 
         var platformSession = request.Offline || sessions is null
@@ -154,7 +154,7 @@ internal sealed class HorizonLaunch(
         if (string.IsNullOrEmpty(tag))
         {
             throw new HorizonGameException(
-                "No Horizon version is selected. Install one with: rl horizon install");
+                "No Horizon version is selected. Install one with: rl sunrise install");
         }
 
         if (!offline)
@@ -165,7 +165,7 @@ internal sealed class HorizonLaunch(
             {
                 throw new HorizonLauncherException(
                     "Horizon needs a Microsoft account that owns Minecraft: Java Edition. "
-                    + "Select one in rl (`rl account login microsoft`) or pass --offline.");
+                    + "Select one in rl (`rl minecraft account login microsoft`) or pass --offline.");
             }
         }
 

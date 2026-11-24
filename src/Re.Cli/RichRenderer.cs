@@ -91,8 +91,8 @@ internal static class RichRenderer
         return Ui.Frame(body, title);
     }
 
-    // An avatar is a Minecraft skin, head-cropped; every other role is drawn whole. When the source
-    // is missing or unreadable a deterministic placeholder is synthesized from the fallback seed, so
+    // An avatar is a provider-supplied portrait, head-cropped; every other role is drawn whole. When
+    // the source is missing or unreadable a deterministic placeholder is synthesized from the seed, so
     // a card stays illustrated offline; only a card with neither source nor seed degrades to text.
     // Avatars render small so a gallery of accounts stays compact beside its detail.
     private const int AvatarScale = 2;

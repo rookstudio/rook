@@ -11,7 +11,7 @@ public sealed class GenericSurfaceProductTests
     public async Task PresentContainAndKindsDescribeTheMinecraftInstance()
     {
         await using var rl = await Launcher.StartAsync();
-        (await rl.RunAsync("instance", "create", "surface", "--game-version", Vanilla.Version))
+        (await rl.RunAsync("minecraft", "instance", "create", "surface", "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
 
         var present = await rl.RunAsync(
@@ -41,15 +41,15 @@ public sealed class GenericSurfaceProductTests
     public async Task RenameKeepsTheIdAndTheDisplayNameStillReachesTheInstance()
     {
         await using var rl = await Launcher.StartAsync();
-        (await rl.RunAsync("instance", "create", "original", "--game-version", Vanilla.Version))
+        (await rl.RunAsync("minecraft", "instance", "create", "original", "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
         var saved = rl.WorldPath("eco.minecraft/instance/original/saves/world/level.dat");
         Directory.CreateDirectory(Path.GetDirectoryName(saved)!);
         File.WriteAllText(saved, "save-data");
 
-        var renamed = await rl.RunAsync("instance", "rename", "original", "Renamed Pack");
-        var shown = await rl.RunAsync("instance", "show", "Renamed Pack");
-        var deleted = await rl.RunAsync("instance", "delete", "Renamed Pack", "--yes");
+        var renamed = await rl.RunAsync("minecraft", "instance", "rename", "original", "Renamed Pack");
+        var shown = await rl.RunAsync("minecraft", "instance", "show", "Renamed Pack");
+        var deleted = await rl.RunAsync("minecraft", "instance", "delete", "Renamed Pack", "--yes");
 
         renamed.Exit.Should().Be(0, renamed.Output + renamed.Error);
         renamed.Output.Should().Contain("Renamed Pack").And.Contain("Selected");
@@ -65,7 +65,7 @@ public sealed class GenericSurfaceProductTests
     public async Task PresentJsonCarriesTheTypedSettings()
     {
         await using var rl = await Launcher.StartAsync();
-        (await rl.RunAsync("instance", "create", "json", "--game-version", Vanilla.Version))
+        (await rl.RunAsync("minecraft", "instance", "create", "json", "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
 
         var present = await rl.RunAsync(

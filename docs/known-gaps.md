@@ -196,16 +196,21 @@ not a shipping feature until production composition registers a backed operation
 
 ## Sunrise (formerly Horizon) ecosystem
 
-- **rl owns install and prepare; horizon-launcher is not part of the product.** `rl horizon install`
+- **rl owns install and prepare; horizon-launcher is not part of the product.** `rl sunrise install`
   downloads the public release archive directly, checks its published SHA-256 and extracts it under
-  `relauncher/sunrise/versions`. `rl horizon prepare` downloads the matching Minecraft version
+  `relauncher/sunrise/versions`. `rl sunrise prepare` downloads the matching Minecraft version
   JSON, client/server jars, libraries and asset objects from Mojang, then runs the archive's
   `sunrise-prepare` tool. No `horizon-launcher` executable, JSON contract or account store is read
   or invoked.
-- **The game is started directly.** `rl horizon play` resolves
+- **The game is started directly.** `rl sunrise play` resolves
   `versions/<tag>/sunrise-client`, passes the prepared `--resources` folder and starts it only with
   `--allow-launch` through the kernel process boundary. `SUNRISE_HOME` selects the instance folder;
   a Microsoft session or `SUNRISE_PLAYER_NAME` completes the environment. There is no inner launch.
+- **Online Play still shares the Minecraft account module.** Account login and the scoped
+  credential vault are registered by `Re.Module.Minecraft`; `Re.Module.Sunrise` reads the selected
+  Microsoft account through that shared identity. Offline Sunrise works without Minecraft, but
+  online Sunrise needs the Minecraft account module installed. Extracting a shared account module is
+  the next module-boundary slice.
 - **The session is projected by rl.** A selected Microsoft account's Minecraft Services token is
   read from the product vault, written with owner-only permissions, passed as
   `SUNRISE_SESSION_FILE`, and deleted after exit. `--offline` skips the account and session and uses
@@ -334,9 +339,11 @@ not a shipping feature until production composition registers a backed operation
 - **No sandboxed out-of-process step executor exists.** Child game processes cross the supervised
   `IProcessStarter` boundary; reconciliation steps and plugin code still execute in the host process.
   Launch supervision must not be presented as plugin isolation.
-- **No third-party plugin is dynamically loaded.** Production and sample plugins are compiled
-  references. There is no manifest verification, signature check, isolated assembly load context,
-  unload, or repository installation path.
+- **Game modules are startup-loaded, not sandboxed or hot-swapped.** `Re.Cli.App` discovers
+  `modules/<id>/module.json` at startup and loads the listed assemblies into one in-process load
+  context that shares the platform contracts. There is no signature verification, repository
+  installation, out-of-process isolation or hot unload; a module is trusted code with the launcher's
+  permissions. A failed module is reported and the rest of the platform still starts.
 - **Presentation and containment now have generic commands; enumeration still does not.**
   Reconciliation, launch and snapshot description have generic surfaces; `rl present` drives the
   `re.vocab/presentable@1` verb for any conforming kind, and `rl contain` drives the storage-boundary
@@ -385,8 +392,10 @@ not a shipping feature until production composition registers a backed operation
   block a valid descendant, or replace an accepted command's handler. Synthesized group ids avoid
   both real command ids and other group ids, including namespace/path splits that flatten to the
   same identifier (`Re.Cli.Tests/CatalogAdmissionTests`).
-- **Late plugin loading would miss synthesized parents.** The catalog is built from the current static
-  plugin set. Dynamic loading requires host-wide catalog rebuilding or synthesis.
+- **Modules load before the catalog and host are built.** `ReCliApplication` takes one snapshot of
+  the plugin set and synthesizes parents once. Installing, enabling or unloading a module while the
+  process runs is not supported; a restart is required. Module command roots are declared as data,
+  so the CLI no longer hardcodes product group names.
 - **A handler-only machine-mode failure may be silent on standard error.** It is present in the JSON
   `diagnostics` envelope, but redirecting JSON output can hide it from a person.
 
@@ -398,10 +407,12 @@ recovery, and typed closure under process death; it is not a power-loss durabili
 cited as one. Online credentials live in Linux Secret Service behind opaque references, not in the
 product database.
 
-The self-contained single-file Linux x86-64 `rl` executable has a gated publish path and a smoke test
-that cold-opens SQLite and verifies named-instance persistence across processes. Packable libraries
-remain separate: cross-repository Respect.CommandLine project references must become package
-references before publishing `Re.Cli` as a library.
+The release archive contains a self-contained single-file Linux x86-64 `rl` plus external
+`modules/<id>/` directories. The smoke test loads both shipping modules, cold-opens SQLite and
+verifies named-instance persistence across processes; removing a module removes its commands
+without changing the core binary. Packable libraries remain separate: cross-repository
+Respect.CommandLine project references must become package references before publishing `Re.Cli`
+as a library.
 
 ## CI reproducibility
 

@@ -22,7 +22,7 @@ public sealed class StoreProductTests
         await using var rl = await Launcher.StartAsync(Vanilla.Transport());
         var instance = "collected";
         (await rl.RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
 
         var body = Encoding.UTF8.GetBytes("acceptance fixture: the bytes of sodium.jar");
@@ -30,7 +30,7 @@ public sealed class StoreProductTests
         rl.Transport.Serve(url, body);
         var pack = WritePack(rl, "collect.mrpack", Declare("mods/sodium.jar", url, body));
         (await rl.RunAsync(
-            "pack", "import", pack, "--instance", instance, "--allow-sources", "all"))
+            "minecraft", "pack", "import", pack, "--instance", instance, "--allow-sources", "all"))
             .Exit.Should().Be(0);
 
         var modJar = rl.WorldPath(Area(instance, "mods/sodium.jar"));
@@ -47,21 +47,21 @@ public sealed class StoreProductTests
         var reachableBefore = store.Enumerate().Count();
 
         // A dry run first: it must name the one stray as collectable and delete nothing.
-        var dryRun = await rl.RunAsync("store", "collect");
+        var dryRun = await rl.RunAsync("minecraft", "store", "collect");
         dryRun.Exit.Should().Be(0, dryRun.Output + dryRun.Error);
         dryRun.Output.Should().Contain("Collectable").And.Contain("1");
         store.Has(stray).Should().BeTrue("a dry run reclaims nothing");
         store.Enumerate().Should().HaveCount(reachableBefore, "a dry run leaves every blob in place");
 
         // Now with consent: the stray goes, and every blob the instance's plan reaches stays.
-        var collected = await rl.RunAsync("store", "collect", "--yes");
+        var collected = await rl.RunAsync("minecraft", "store", "collect", "--yes");
         collected.Exit.Should().Be(0, collected.Output + collected.Error);
         store.Has(stray).Should().BeFalse("collect reclaims the blob nothing names");
         System.IO.File.ReadAllBytes(modJar).Should().Equal(
             body, "a reachable game file is never collected, so the instance stays launchable");
 
         // A second collection is a clean no-op: the store is now exactly its reachable set.
-        var again = await rl.RunAsync("store", "collect", "--yes");
+        var again = await rl.RunAsync("minecraft", "store", "collect", "--yes");
         again.Exit.Should().Be(0, again.Output + again.Error);
         again.Output.Should().Contain("nothing to collect");
     }

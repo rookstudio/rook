@@ -1,8 +1,14 @@
 <Solution>
+  <Folder Name="/Modules/">
+    <Project Path="modules/Re.Module.Minecraft/Re.Module.Minecraft.csproj" />
+    <Project Path="modules/Re.Module.Sunrise/Re.Module.Sunrise.csproj" />
+  </Folder>
   <Folder Name="/Launcher/">
     <Project Path="src/Re.Host/Re.Host.csproj" />
     <Project Path="src/Re.Kernel/Re.Kernel.csproj" />
     <Project Path="src/Re.Cli.UiKit/Re.Cli.UiKit.csproj" />
+    <Project Path="src/Re.Modules/Re.Modules.csproj" />
+    <Project Path="src/Re.Product/Re.Product.csproj" />
     <Project Path="src/Re.Cli/Re.Cli.csproj" />
     <Project Path="src/Re.Application/Re.Application.csproj" />
     <Project Path="src/Re.Platform.Local/Re.Platform.Local.csproj" />

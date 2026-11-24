@@ -1,4 +1,3 @@
-extern alias cliapp;
 extern alias platformlocal;
 
 using System.Text;
@@ -106,8 +105,8 @@ internal sealed class SecretContainmentFixture : IAsyncDisposable
         var reconciliation = new ReconciliationWorkflow(host, workspace, new HttpFetcher(client));
         var launch = new LaunchWorkflow(host, workspace, reconciliation);
         Add(
-            cliapp::Re.Cli.App.AccountProductPlugin.Id,
-            new cliapp::Re.Cli.App.AccountProductPlugin(
+            Re.Cli.App.AccountProductPlugin.Id,
+            new Re.Cli.App.AccountProductPlugin(
                 accounts,
                 reconciliation,
                 launch,
@@ -137,7 +136,7 @@ internal sealed class SecretContainmentFixture : IAsyncDisposable
 
     public async Task<MinecraftAccount> SeedAccountAsync(string access, string refresh)
     {
-        var accountVault = Host.SecretsFor(cliapp::Re.Cli.App.AccountProductPlugin.Id);
+        var accountVault = Host.SecretsFor(Re.Cli.App.AccountProductPlugin.Id);
         var credential = await accountVault.StoreAsync(MinecraftCredentialBundleCodec.Serialize(
             new MinecraftCredentialBundle
             {
@@ -161,10 +160,10 @@ internal sealed class SecretContainmentFixture : IAsyncDisposable
     public async Task PrepareInstanceAsync(string instance)
     {
         (await RunAsync(
-            "instance", "create", instance, "--game-version", Vanilla.Version))
+            "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
             .Exit.Should().Be(0);
         var installed = await RunAsync(
-            "instance", "install", instance, "--allow-sources", "all");
+            "minecraft", "instance", "install", instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);
     }
 

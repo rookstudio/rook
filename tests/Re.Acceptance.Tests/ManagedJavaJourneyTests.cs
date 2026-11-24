@@ -40,18 +40,18 @@ public sealed class ManagedJavaJourneyTests
                 [Vanilla.Component()],
                 runtime);
 
-            var loggedIn = await rl.RunAsync("account", "login", "offline", "--name", Identity);
-            (await rl.RunAsync("account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
+            var loggedIn = await rl.RunAsync("minecraft", "account", "login", "offline", "--name", Identity);
+            (await rl.RunAsync("minecraft", "account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
             (await rl.RunAsync(
-                "instance", "create", Instance, "--game-version", Vanilla.Version))
+                "minecraft", "instance", "create", Instance, "--game-version", Vanilla.Version))
                 .Exit.Should().Be(0);
-            (await rl.RunAsync("instance", "use", Instance)).Exit.Should().Be(0);
+            (await rl.RunAsync("minecraft", "instance", "use", Instance)).Exit.Should().Be(0);
 
             // The clean-machine act: no runtime is on disk, so the install has to fetch and project
             // one. It applies the whole instance plan - game and runtime together - and only a full
             // success promotes the pending generation to active.
             var installed = await rl.RunAsync(
-                "java", "install", "17", "--allow-sources", "all");
+                "minecraft", "java", "install", "17", "--allow-sources", "all");
 
             installed.Exit.Should().Be(0, installed.Output + installed.Error);
             installed.Output.Should().ContainAll("Managed", "17");
@@ -66,7 +66,7 @@ public sealed class ManagedJavaJourneyTests
             File.Exists(release).Should().BeTrue(
                 "the runtime manifest is projected beside the executable, not dropped");
 
-            var launched = await rl.RunAsync("instance", "launch", Instance, "--allow-launch");
+            var launched = await rl.RunAsync("minecraft", "instance", "launch", Instance, "--allow-launch");
 
             launched.Exit.Should().Be(0, launched.Output + launched.Error);
             File.Exists(marker).Should().BeTrue(

@@ -103,13 +103,13 @@ internal sealed class HorizonOperationsAdapter(
         fields.Add(new ResultField(
             "Next",
             tag is null
-                ? "Install and prepare: rl horizon install; rl horizon prepare"
+                ? "Install and prepare: rl sunrise install; rl sunrise prepare"
                 : !status.Prepared
-                    ? $"Prepare: rl horizon prepare --build {tag}"
+                    ? $"Prepare: rl sunrise prepare --build {tag}"
                     : platformSession
-                        ? "Play: rl horizon play --allow-launch"
-                        : "Play offline: rl horizon play --offline --username NAME "
-                            + "--allow-launch; or sign in: rl account login microsoft"));
+                        ? "Play: rl sunrise play --allow-launch"
+                        : "Play offline: rl sunrise play --offline --username NAME "
+                            + "--allow-launch; or sign in: rl minecraft account login microsoft"));
         return new RichProductResult(
             true, fields, ProductPresentation.Panel("Sunrise", fields));
     }
@@ -225,7 +225,7 @@ internal sealed class HorizonOperationsAdapter(
             new("Directory", result.Directory),
             new("Minecraft", result.Minecraft),
             new("Java", result.JavaMajor.ToString()),
-            new("Next", "rl horizon prepare --build " + result.Tag),
+            new("Next", "rl sunrise prepare --build " + result.Tag),
         };
         return new RichProductResult(true, fields, ProductPresentation.Panel("Sunrise installed", fields));
     }
@@ -241,7 +241,7 @@ internal sealed class HorizonOperationsAdapter(
             tag = (await launcher.VersionsAsync(includeAvailable: false, ct)).Selected;
         if (string.IsNullOrWhiteSpace(tag))
             return ProductCommandResult.Failure(
-                "No Sunrise build is installed. Run: rl horizon install");
+                "No Sunrise build is installed. Run: rl sunrise install");
         var sink = new HorizonProgress<HorizonPrepareProgress>(
             operationProgress, "sunrise.prepare", value => (value.Message, value.Fraction));
         HorizonPrepareResult result;
@@ -312,8 +312,8 @@ internal sealed class HorizonOperationsAdapter(
 
     private async Task<string> PlayHintAsync(CancellationToken ct) =>
         sessions is not null && await sessions.CanProvideAsync(ct)
-            ? "rl horizon play --allow-launch"
-            : "rl horizon play --offline --username NAME --allow-launch";
+            ? "rl sunrise play --allow-launch"
+            : "rl sunrise play --offline --username NAME --allow-launch";
 
     private async Task<ProductCommandResult> CreateAsync(
         HorizonCreateInput input,
@@ -405,7 +405,7 @@ internal sealed class HorizonOperationsAdapter(
         return ProductCommandResult.Success(
             "Account",
             "no Microsoft account is selected in rl; Play can use --offline or: "
-            + "rl account login microsoft");
+            + "rl minecraft account login microsoft");
     }
 
     private async Task<ProductCommandResult> ModsAsync(

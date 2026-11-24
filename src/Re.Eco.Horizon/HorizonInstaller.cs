@@ -41,7 +41,7 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
         {
             throw new HorizonGameException(
                 $"GitHub's Sunrise release feed failed with HTTP {(int)response.StatusCode}. "
-                + "Try again later, or pass an explicit build: rl horizon install --build TAG");
+                + "Try again later, or pass an explicit build: rl sunrise install --build TAG");
         }
 
         var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -89,7 +89,7 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
         if (releases.Count == 0)
             throw new HorizonGameException(
                 "Sunrise's release feed names no game build. Try again later, or pass an "
-                + "explicit build: rl horizon install --build TAG");
+                + "explicit build: rl sunrise install --build TAG");
         return releases;
     }
 
@@ -263,7 +263,7 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
             throw new HorizonGameException(
                 $"Sunrise {release.Tag} has no published SHA256SUMS (HTTP "
                 + $"{(int)response.StatusCode}). Check the tag with: "
-                + "rl horizon versions --available");
+                + "rl sunrise versions --available");
         }
         return await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
     }
@@ -283,7 +283,7 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
             throw new HorizonGameException(
                 $"Downloading {label} from {url} failed with HTTP "
                 + $"{(int)response.StatusCode}. Check the build tag with: "
-                + "rl horizon versions --available");
+                + "rl sunrise versions --available");
         }
         await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         await using var target = File.Create(path);

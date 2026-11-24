@@ -5,10 +5,10 @@ namespace Re.Cli.Commands.Product;
 
 /// <summary>Reclaims content-store blobs no installed instance, pack, mod set, managed runtime, or
 /// snapshot still names.</summary>
-[Command("re.product/store.collect", Summary = "Reclaim unreachable content-store blobs",
+[Command("re.product/minecraft.store.collect", Summary = "Reclaim unreachable content-store blobs",
     Description =
         "Delete content-store blobs no instance references. Runs as a dry run that only reports what it would reclaim until --yes confirms it; reachable blobs are never touched.",
-    Examples = new[] { "rl store collect", "rl store collect --yes" })]
+    Examples = new[] { "rl minecraft store collect", "rl minecraft store collect --yes" })]
 public sealed class StoreCollectCommand(IStoreOperations service)
     : ProductCommand<IStoreOperations, StoreCollectInput>(service, "store.collect");
 

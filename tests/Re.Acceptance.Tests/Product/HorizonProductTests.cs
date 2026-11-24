@@ -14,9 +14,9 @@ public sealed class HorizonProductTests
         await using var launcher = await StartAsync();
 
         var root = await launcher.RunAsync("--help");
-        var help = await launcher.RunAsync("horizon", "--help");
+        var help = await launcher.RunAsync("sunrise", "--help");
 
-        root.Output.Should().Contain("horizon");
+        root.Output.Should().Contain("sunrise");
         help.Output.Should().Contain("status")
             .And.Contain("instances")
             .And.Contain("play")
@@ -36,9 +36,9 @@ public sealed class HorizonProductTests
     {
         await using var launcher = await StartAsync();
 
-        var status = await launcher.RunAsync("horizon", "status");
-        var instances = await launcher.RunAsync("horizon", "instances");
-        var show = await launcher.RunAsync("horizon", "show", "demo");
+        var status = await launcher.RunAsync("sunrise", "status");
+        var instances = await launcher.RunAsync("sunrise", "instances");
+        var show = await launcher.RunAsync("sunrise", "show", "demo");
         var present = await launcher.RunAsync(
             "present", "demo", "--kind", HorizonPlugin.Kind);
         var contain = await launcher.RunAsync(
@@ -63,8 +63,8 @@ public sealed class HorizonProductTests
         var fake = new FakeHorizon();
         await using var launcher = await StartAsync(fake);
 
-        var preview = await launcher.RunAsync("horizon", "play", "demo");
-        var started = await launcher.RunAsync("horizon", "play", "demo", "--allow-launch");
+        var preview = await launcher.RunAsync("sunrise", "play", "demo");
+        var started = await launcher.RunAsync("sunrise", "play", "demo", "--allow-launch");
 
         preview.Exit.Should().Be(0, preview.Output);
         preview.Output.Should().Contain("preview").And.Contain("Consent");
@@ -86,7 +86,7 @@ public sealed class HorizonProductTests
         await using var launcher = await StartAsync(fake);
 
         var started = await launcher.RunAsync(
-            "horizon", "play", "demo", "--offline", "--username", "OfflineAlex",
+            "sunrise", "play", "demo", "--offline", "--username", "OfflineAlex",
             "--allow-launch");
 
         started.Exit.Should().Be(0, started.Output);
@@ -101,9 +101,9 @@ public sealed class HorizonProductTests
     {
         await using var launcher = await StartAsync();
 
-        var versions = await launcher.RunAsync("horizon", "versions");
-        var accounts = await launcher.RunAsync("horizon", "accounts");
-        var mods = await launcher.RunAsync("horizon", "mods", "demo");
+        var versions = await launcher.RunAsync("sunrise", "versions");
+        var accounts = await launcher.RunAsync("sunrise", "accounts");
+        var mods = await launcher.RunAsync("sunrise", "mods", "demo");
 
         versions.Exit.Should().Be(0, versions.Output);
         versions.Output.Should().Contain("v2026.11.01");

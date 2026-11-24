@@ -12,6 +12,10 @@
 # Changing the baseline is therefore a commit, reviewable on its own.
 set -euo pipefail
 
+# Node reuse leaves nproc-1 MSBuild workers resident for 15 minutes after every build. In a
+# gate loop that is unbounded: 30 builds ~ 350 workers ~ 30 GB, enough to OOM a 62 GB box.
+export MSBUILDDISABLENODEREUSE=1
+
 cd "$(dirname "$0")"
 
 # Deliberate, not incidental: raise it only together with the Skip that justifies it, and lower it
@@ -71,7 +75,9 @@ dotnet build --nologo || fail 'build'
 step 'test'
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-dotnet test --nologo --no-build 2>&1 | tee "$log" || fail 'tests'
+# One project at a time: the crash harness, Skia and the full acceptance suite together exceed
+# the memory available to a constrained CI box; serial execution keeps the gate deterministic.
+dotnet test --nologo --no-build -m:1 2>&1 | tee "$log" || fail 'tests'
 
 # One summary line per test assembly: "Failed: 0, Passed: 19, Skipped: 0, Total: 19".
 # `|| true` on purpose: a missing summary must reach the explicit check below with its own message,
@@ -90,21 +96,45 @@ step 'publish rl (self-contained single-file linux-x64)'
 publish_dir=artifacts/rl-publish
 archive=artifacts/rl-linux-x64.tar.gz
 rm -rf "$publish_dir" "$archive"
-mkdir -p "$publish_dir"
+mkdir -p "$publish_dir/modules"
 dotnet publish src/Re.Cli.App/Re.Cli.App.csproj \
   --configuration Release \
   -p:PublishProfile=linux-x64 \
   --output "$publish_dir" \
   --nologo || fail 'publish rl'
 [ -x "$publish_dir/rl" ] || fail 'published rl is missing or not executable'
-[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 1 ] || \
-  fail 'publish output must contain exactly one file'
-find "$publish_dir" -type f \( -name '*.pdb' -o -name '*.cs' \) -print -quit | \
-  grep -q . && fail 'publish output contains debug symbols or source files'
+[ "$(find "$publish_dir" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 2 ] || \
+  fail 'publish output must contain rl and modules/'
+find "$publish_dir" -type f -name '*.pdb' -print -quit | \
+  grep -q . && fail 'publish output contains debug symbols'
+find "$publish_dir" -type f -name '*.cs' -print -quit | \
+  grep -q . && fail 'publish output contains source files'
 strings -a "$publish_dir/rl" | grep -Eq 'Re\.Sample\.[[:alnum:]_.-]+\.pdb' && \
   fail 'sample plugin assembly was bundled into rl'
+for module_dir in modules/Re.Module.Minecraft modules/Re.Module.Sunrise; do
+  module_name=$(basename "$module_dir" | sed 's/^Re\.Module\.//' | tr '[:upper:]' '[:lower:]')
+  dotnet publish "$module_dir" \
+    --configuration Release \
+    -p:DebugType=None \
+    -p:DebugSymbols=false \
+    --output "$publish_dir/modules/$module_name" \
+    --nologo || fail "publish module $module_name"
+  [ -f "$publish_dir/modules/$module_name/module.json" ] || \
+    fail "published module $module_name is missing module.json"
+done
+find "$publish_dir/modules" -type f -name '*.pdb' -delete
+find "$publish_dir" -type f -name '*.pdb' -print -quit | \
+  grep -q . && fail 'published modules contain debug symbols'
+# A module publish can leave MSBuild copy/hardlink work settling for a moment after
+# the command returns. Archive the completed tree, and retry once if a stable tree was
+# not yet observable; a second failure is real and remains fatal.
 tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
-  -C "$publish_dir" -czf "$archive" rl || fail 'archive rl'
+  -C "$publish_dir" -czf "$archive" rl modules && archived=true || archived=false
+if [ "$archived" != true ]; then
+  sleep 1
+  tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
+    -C "$publish_dir" -czf "$archive" rl modules || fail 'archive rl and modules'
+fi
 
 step 'smoke published rl'
 smoke_root=$(mktemp -d)
@@ -113,8 +143,12 @@ mkdir -p "$smoke_root/home" "$smoke_root/data" "$smoke_root/config" \
 trap 'rm -f "$log"; rm -rf "$smoke_root"' EXIT
 tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
 [ -x "$smoke_root/artifact/rl" ] || fail 'archived rl lost its executable mode'
-[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 1 ] || \
-  fail 'the archive must contain exactly one file'
+[ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 2 ] || \
+  fail 'the archive must contain rl and modules/'
+[ -f "$smoke_root/artifact/modules/minecraft/module.json" ] || \
+  fail 'the archive is missing the Minecraft module manifest'
+[ -f "$smoke_root/artifact/modules/sunrise/module.json" ] || \
+  fail 'the archive is missing the Sunrise module manifest'
 smoke_env=(
     "HOME=$smoke_root/home"
     "XDG_DATA_HOME=$smoke_root/data"
@@ -132,17 +166,19 @@ help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --h
   fail 'archived rl help required a runtime service, network, or system .NET'
 [[ "$help" == *'USAGE'* && "$help" == *'COMMANDS'* ]] || \
   fail 'archived rl returned unexpected help output'
+[[ "$help" == *'minecraft'* && "$help" == *'sunrise'* ]] || \
+  fail 'archived rl did not load its game modules'
 version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
   fail 'archived rl did not start without an installed .NET runtime'
 [[ "$version" == "rl "* ]] || fail "archived rl returned an unexpected version: $version"
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color journal show >/dev/null || \
   fail 'archived rl could not cold-extract and open its native SQLite journal'
-env "${smoke_env[@]}" "$smoke_root/artifact/rl" instance create Smoke \
+env "${smoke_env[@]}" "$smoke_root/artifact/rl" minecraft instance create Smoke \
   --game-version 1.20.1 >/dev/null || \
-  fail 'archived rl could not create a durable named instance'
-env "${smoke_env[@]}" "$smoke_root/artifact/rl" instance list | grep -q 'smoke' || \
+  fail 'archived rl could not create a durable named instance through its module'
+env "${smoke_env[@]}" "$smoke_root/artifact/rl" minecraft instance list | grep -q 'smoke' || \
   fail 'archived rl did not persist the named instance across processes'
-timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color instance show smoke >/dev/null || \
+timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color minecraft instance show smoke >/dev/null || \
   fail 'archived rl could not cold-extract its native raster support'
 icon=$(find "$smoke_root/cache" -type f -name '*.png' -print -quit)
 [ -n "$icon" ] && [ "$(od -An -tx1 -N8 "$icon" | tr -d ' \n')" = '89504e470d0a1a0a' ] || \

@@ -1,4 +1,3 @@
-extern alias cliapp;
 extern alias platformlocal;
 
 using FluentAssertions;
@@ -12,7 +11,7 @@ using ReLib.Auth.Abstractions;
 using ReLib.Auth.Microsoft.DeviceCodeFlow;
 using Respect.CommandLine;
 using Spectre.Console;
-using CliApp = cliapp::Re.Cli.App;
+using CliApp = Re.Cli.App;
 using PlatformSecrets = platformlocal::Re.Platform.Local.Secrets;
 
 namespace Re.Acceptance.Tests.Product;
@@ -62,7 +61,7 @@ public sealed class MicrosoftAccountProductTests
         });
         try
         {
-            var run = app.RunAsync(["--json", "account", "login", "microsoft"]);
+            var run = app.RunAsync(["--json", "minecraft", "account", "login", "microsoft"]);
             await WaitUntilAsync(() => callback is not null);
             callback!("ABCD-EFGH", "https://microsoft.com/link");
             await WaitUntilAsync(() => promptOutput.ToString().Contains("ABCD-EFGH"));
@@ -287,7 +286,7 @@ public sealed class MicrosoftAccountProductTests
         });
         try
         {
-            var exit = await app.RunAsync(["--json", "account", "login", "microsoft"]);
+            var exit = await app.RunAsync(["--json", "minecraft", "account", "login", "microsoft"]);
             return new Run(exit, output.ToString(), error.ToString(), promptOutput.ToString());
         }
         finally
@@ -492,7 +491,7 @@ public sealed class MicrosoftAccountProductTests
             });
             try
             {
-                var exit = await App.RunAsync(["--json", "account", "refresh", accountId]);
+                var exit = await App.RunAsync(["--json", "minecraft", "account", "refresh", accountId]);
                 return new Run(exit, _output.ToString(), _error.ToString(), string.Empty);
             }
             finally

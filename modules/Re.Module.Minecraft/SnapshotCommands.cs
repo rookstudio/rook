@@ -4,8 +4,8 @@ using Re.Contracts.Commands;
 namespace Re.Cli.Commands.Product;
 
 /// <summary>Captures an instance's user-owned storage into a restorable snapshot.</summary>
-[Command("re.product/snapshot.create", Summary = "Snapshot an instance's saves and config",
-    Examples = new[] { "rl snapshot create MyPack --label pre-update" })]
+[Command("re.product/minecraft.snapshot.create", Summary = "Snapshot an instance's saves and config",
+    Examples = new[] { "rl minecraft snapshot create MyPack --label pre-update" })]
 public sealed class SnapshotCreateCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotCreateInput>(service, "snapshot.create");
 
@@ -19,8 +19,8 @@ public sealed record SnapshotCreateInput(
     string? Label = null);
 
 /// <summary>Lists an instance's snapshots, newest first.</summary>
-[Command("re.product/snapshot.list", Summary = "List an instance's snapshots",
-    Examples = new[] { "rl snapshot list MyPack" })]
+[Command("re.product/minecraft.snapshot.list", Summary = "List an instance's snapshots",
+    Examples = new[] { "rl minecraft snapshot list MyPack" })]
 public sealed class SnapshotListCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotListInput>(service, "snapshot.list");
 
@@ -32,10 +32,10 @@ public sealed record SnapshotListInput(
     string? Instance = null);
 
 /// <summary>Restores an instance's user-owned storage from a snapshot.</summary>
-[Command("re.product/snapshot.restore", Summary = "Restore an instance from a snapshot",
+[Command("re.product/minecraft.snapshot.restore", Summary = "Restore an instance from a snapshot",
     Description =
         "Restore an instance from a snapshot. This overwrites the instance's current saves and config and refuses to run without --yes.",
-    Examples = new[] { "rl snapshot restore <snapshot-id> MyPack --yes" })]
+    Examples = new[] { "rl minecraft snapshot restore <snapshot-id> MyPack --yes" })]
 public sealed class SnapshotRestoreCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotRestoreInput>(service, "snapshot.restore");
 
@@ -53,15 +53,15 @@ public sealed record SnapshotRestoreInput(
     bool Confirmed = false);
 
 /// <summary>Deletes one snapshot's manifest.</summary>
-[Command("re.product/snapshot.delete", Summary = "Delete a snapshot",
+[Command("re.product/minecraft.snapshot.delete", Summary = "Delete a snapshot",
     Description =
         "Permanently delete a snapshot. Refuses to run without --yes.",
-    Examples = new[] { "rl snapshot delete <snapshot-id> MyPack --yes" })]
+    Examples = new[] { "rl minecraft snapshot delete <snapshot-id> MyPack --yes" })]
 public sealed class SnapshotDeleteCommand(ISnapshotOperations service)
     : ProductCommand<ISnapshotOperations, SnapshotDeleteInput>(service, "snapshot.delete");
 
 /// <summary>Input for deleting a snapshot. Deleting a snapshot forgets a restore point, so it is
-/// gated by <c>--yes</c>; the captured bytes remain in the content store until 'rl store collect'
+/// gated by <c>--yes</c>; the captured bytes remain in the content store until 'rl minecraft store collect'
 /// reclaims those no snapshot or instance still names.</summary>
 public sealed record SnapshotDeleteInput(
     [property: Argument("snapshot", help: "The snapshot id to delete, as a listing shows it.")]

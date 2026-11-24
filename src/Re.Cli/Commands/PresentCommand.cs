@@ -9,7 +9,7 @@ namespace Re.Cli.Commands;
 /// the field names, types, labels, choices and which values a person may change.</summary>
 [Command("re.cli/present",
     Summary = "Show a subject's settings as data",
-    Examples = new[] { "rl present MyPack --kind eco:minecraft/instance" })]
+    Examples = new[] { "rl present SUBJECT --kind KIND" })]
 public sealed class PresentCommand : ICommand<PresentInput, PresentOutput>
 {
     private readonly PresentationWorkflow _workflow;

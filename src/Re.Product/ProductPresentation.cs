@@ -1,7 +1,6 @@
-using Re.Cli.Commands.Product;
 using Re.Vocab.Core;
 
-namespace Re.Cli.App;
+namespace Re.Product;
 
 /// <summary>Shared builders that lift a product command's structured data into the neutral
 /// presentation vocabulary — a titled table or a framed detail block — so each adapter names its
@@ -9,7 +8,7 @@ namespace Re.Cli.App;
 /// <see cref="ResultField"/> list an adapter already builds stays the machine-readable and
 /// plain-text truth (<c>--json</c> sees only it); these only add the richer view a drawing surface
 /// prefers.</summary>
-internal static class ProductPresentation
+public static class ProductPresentation
 {
     /// <summary>A value carrying the meaning a surface colours by; the shorthand every table row
     /// reads with.</summary>

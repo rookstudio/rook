@@ -198,7 +198,7 @@ internal sealed class SnapshotOperationsAdapter(
             return ProductCommandResult.Failure(
                 $"Deleting '{input.Snapshot}' forgets this restore point for instance "
                 + $"'{instance.Id}'; re-run with --yes. The captured bytes stay in the content "
-                + "store until 'rl store collect' reclaims them.");
+                + "store until 'rl minecraft store collect' reclaims them.");
 
         await registry.DeleteAsync(id, ct);
         return ProductCommandResult.Success("Deleted", snapshot.SnapshotId);
@@ -316,7 +316,7 @@ internal sealed class SnapshotOperationsAdapter(
 
         return await registry.SelectedAsync(ct)
             ?? throw new MinecraftInstanceNotFoundException(
-                "no instance selected; pass one or select it with 'rl instance use'");
+                "no instance selected; pass one or select it with 'rl minecraft instance use'");
     }
 
     private static string Human(long bytes)

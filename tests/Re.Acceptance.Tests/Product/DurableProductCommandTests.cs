@@ -1,4 +1,3 @@
-extern alias cliapp;
 extern alias platformlocal;
 
 using FluentAssertions;
@@ -15,7 +14,7 @@ using Re.Testing;
 using Re.Vocab.Core;
 using Respect.CommandLine;
 using Spectre.Console;
-using CliApp = cliapp::Re.Cli.App;
+using CliApp = Re.Cli.App;
 using Platform = platformlocal::Re.Platform.Local;
 
 namespace Re.Acceptance.Tests.Product;
@@ -32,18 +31,18 @@ public sealed class DurableProductCommandTests
             var database = Path.Combine(root, "product.db");
             await using (var first = await ProductHarness.StartAsync(database))
             {
-                (await first.RunAsync("account", "login", "offline", "--name", "Restart_Player"))
+                (await first.RunAsync("minecraft", "account", "login", "offline", "--name", "Restart_Player"))
                     .Exit.Should().Be(0);
                 var created = await first.RunAsync(
-                    "instance", "create", "Main Fabric", "--game-version", "1.20.1",
+                    "minecraft", "instance", "create", "Main Fabric", "--game-version", "1.20.1",
                     "--loader", "fabric", "--loader-version", "0.15.11");
                 created.Exit.Should().Be(0);
-                (await first.RunAsync("instance", "use", "main-fabric")).Exit.Should().Be(0);
+                (await first.RunAsync("minecraft", "instance", "use", "main-fabric")).Exit.Should().Be(0);
             }
 
             await using var second = await ProductHarness.StartAsync(database);
-            var accounts = await second.RunAsync("account", "list");
-            var instances = await second.RunAsync("instance", "show", "main-fabric");
+            var accounts = await second.RunAsync("minecraft", "account", "list");
+            var instances = await second.RunAsync("minecraft", "instance", "show", "main-fabric");
 
             accounts.Exit.Should().Be(0);
             accounts.Output.Should().Contain("Restart_Player");
@@ -69,7 +68,7 @@ public sealed class DurableProductCommandTests
             await using (var first = await ProductHarness.StartAsync(database))
             {
                 var account = await first.RunAsync(
-                    "account", "login", "offline", "--name", "Instance_Player");
+                    "minecraft", "account", "login", "offline", "--name", "Instance_Player");
                 account.Exit.Should().Be(0, account.Output + account.Error);
                 selectedAccount = account.Output
                     .Split('\n', StringSplitOptions.RemoveEmptyEntries)
@@ -78,13 +77,13 @@ public sealed class DurableProductCommandTests
                     .Last();
 
                 var created = await first.RunAsync(
-                    "instance", "create", "Durable Account", "--game-version", "1.20.1",
+                    "minecraft", "instance", "create", "Durable Account", "--game-version", "1.20.1",
                     "--account", selectedAccount);
                 created.Exit.Should().Be(0, created.Output + created.Error);
             }
 
             await using var second = await ProductHarness.StartAsync(database);
-            var launched = await second.RunAsync("instance", "launch", "durable-account");
+            var launched = await second.RunAsync("minecraft", "instance", "launch", "durable-account");
 
             launched.Exit.Should().Be(0, launched.Output + launched.Error);
             launched.Output.Should().Contain("Account:").And.Contain(selectedAccount);
@@ -106,11 +105,11 @@ public sealed class DurableProductCommandTests
             await using var harness = await ProductHarness.StartAsync(
                 Path.Combine(root, "product.db"));
             (await harness.RunAsync(
-                "instance", "create", "Keep Me", "--game-version", "1.20.1"))
+                "minecraft", "instance", "create", "Keep Me", "--game-version", "1.20.1"))
                 .Exit.Should().Be(0);
 
-            var refused = await harness.RunAsync("instance", "delete", "keep-me");
-            var shown = await harness.RunAsync("instance", "show", "keep-me");
+            var refused = await harness.RunAsync("minecraft", "instance", "delete", "keep-me");
+            var shown = await harness.RunAsync("minecraft", "instance", "show", "keep-me");
 
             refused.Exit.Should().Be(1);
             refused.Output.Should().Contain("--yes");

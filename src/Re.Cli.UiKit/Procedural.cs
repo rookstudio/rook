@@ -1,5 +1,4 @@
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 using Spectre.Console;
 using SpectreColor = Spectre.Console.Color;
 
@@ -43,21 +42,28 @@ public static class Procedural
     public static void WriteIcon(
         string path, string seed, (byte R, byte G, byte B) brand, int pixelsPerCell = 8)
     {
-        var figure = new Rgba32(brand.R, brand.G, brand.B, 255);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelsPerCell);
+        var figure = new SKColor(brand.R, brand.G, brand.B, 255);
         var ground = Scale(figure, 0.30);
         var pattern = Pattern(seed);
-        using var image = new Image<Rgba32>(Cells * pixelsPerCell, Cells * pixelsPerCell);
+        var size = checked(Cells * pixelsPerCell);
+        using var image = new SKBitmap(size, size, SKColorType.Rgba8888, SKAlphaType.Unpremul);
         for (var cy = 0; cy < Cells; cy++)
         for (var cx = 0; cx < Cells; cx++)
         {
             var color = pattern[cx, cy] ? figure : ground;
             for (var y = 0; y < pixelsPerCell; y++)
             for (var x = 0; x < pixelsPerCell; x++)
-                image[cx * pixelsPerCell + x, cy * pixelsPerCell + y] = color;
+                image.SetPixel(cx * pixelsPerCell + x, cy * pixelsPerCell + y, color);
         }
 
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        image.SaveAsPng(path);
+        var parent = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(parent))
+            Directory.CreateDirectory(parent);
+        using var raster = SKImage.FromBitmap(image);
+        using var encoded = raster.Encode(SKEncodedImageFormat.Png, 100);
+        using var output = File.Create(path);
+        encoded.SaveTo(output);
     }
 
     private static Canvas Tile(string seed, int scale, SpectreColor figure, SpectreColor ground)
@@ -133,9 +139,9 @@ public static class Procedural
         (byte)Math.Round(color.G * factor),
         (byte)Math.Round(color.B * factor));
 
-    private static Rgba32 Scale(Rgba32 color, double factor) => new(
-        (byte)Math.Round(color.R * factor),
-        (byte)Math.Round(color.G * factor),
-        (byte)Math.Round(color.B * factor),
+    private static SKColor Scale(SKColor color, double factor) => new(
+        (byte)Math.Round(color.Red * factor),
+        (byte)Math.Round(color.Green * factor),
+        (byte)Math.Round(color.Blue * factor),
         255);
 }

@@ -1,7 +1,6 @@
 using FluentAssertions;
 using Re.Cli.UiKit;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 using Spectre.Console;
 using Spectre.Console.Rendering;
 
@@ -56,12 +55,15 @@ public class UiTests
         var path = Path.Combine(Path.GetTempPath(), $"ui-skin-{Guid.NewGuid():N}.png");
         try
         {
-            using (var image = new Image<Rgba32>(64, 64))
+            using (var image = new SKBitmap(64, 64))
             {
                 for (var y = 0; y < 8; y++)
                 for (var x = 0; x < 8; x++)
-                    image[x + 8, y + 8] = new Rgba32(200, 30, 30, 255);
-                image.SaveAsPng(path);
+                    image.SetPixel(x + 8, y + 8, new SKColor(200, 30, 30, 255));
+                using var raster = SKImage.FromBitmap(image);
+                using var encoded = raster.Encode(SKEncodedImageFormat.Png, 100);
+                using var output = File.Create(path);
+                encoded.SaveTo(output);
             }
 
             var canvas = Skin.Head(path, scale: 2);
@@ -120,8 +122,9 @@ public class UiTests
             Procedural.WriteIcon(path, "inst:main", (241, 106, 46), pixelsPerCell: 4);
 
             File.Exists(path).Should().BeTrue();
-            using var image = Image.Load<Rgba32>(path);
-            image.Width.Should().Be(32); // 8 cells * 4 px
+            using var image = SKBitmap.Decode(path);
+            image.Should().NotBeNull();
+            image!.Width.Should().Be(32); // 8 cells * 4 px
             image.Height.Should().Be(32);
             // A surface reads the written bytes straight back as a canvas, the same path a real
             // modpack icon takes.
@@ -165,6 +168,10 @@ public class UiTests
         var prevAnsi = AnsiConsole.Console;
         var console = AnsiConsole.Create(new AnsiConsoleSettings
         {
+            // Canvas rendering carries its distinction in colours; ambient NO_COLOR/TERM must not
+            // make a tile comparison vacuous.
+            Ansi = AnsiSupport.Yes,
+            ColorSystem = ColorSystemSupport.TrueColor,
             Out = new AnsiConsoleOutput(writer),
         });
         console.Profile.Width = 200; // side-by-side panels need a wide buffer

@@ -5,6 +5,13 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Spectre.Console" />
-    <PackageReference Include="SixLabors.ImageSharp" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" GeneratePathProperty="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(PkgSkiaSharp_NativeAssets_Linux_NoDependencies)/LICENSE.txt"
+                      LogicalName="Re.Cli.UiKit.SkiaSharp.LICENSE.txt" />
+    <EmbeddedResource Include="$(PkgSkiaSharp_NativeAssets_Linux_NoDependencies)/THIRD-PARTY-NOTICES.txt"
+                      LogicalName="Re.Cli.UiKit.SkiaSharp.THIRD-PARTY-NOTICES.txt" />
   </ItemGroup>
 </Project>

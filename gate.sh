@@ -142,6 +142,11 @@ env "${smoke_env[@]}" "$smoke_root/artifact/rl" instance create Smoke \
   fail 'archived rl could not create a durable named instance'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" instance list | grep -q 'smoke' || \
   fail 'archived rl did not persist the named instance across processes'
+timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color instance show smoke >/dev/null || \
+  fail 'archived rl could not cold-extract its native raster support'
+icon=$(find "$smoke_root/cache" -type f -name '*.png' -print -quit)
+[ -n "$icon" ] && [ "$(od -An -tx1 -N8 "$icon" | tr -d ' \n')" = '89504e470d0a1a0a' ] || \
+  fail 'archived rl did not generate a PNG instance icon'
 
 printf '\n\033[32mGATE GREEN\033[0m — launcher: %s passed, %s skipped; rl published and smoked\n' \
   "$passed" "$skipped"

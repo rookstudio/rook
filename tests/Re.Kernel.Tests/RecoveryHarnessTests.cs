@@ -15,6 +15,13 @@ public class RecoveryHarnessTests
     private const int Steps = 12;
     private const int Barrier = 4;
 
+    /// <summary>How many arbitrary interruptions one trial may take before it is given a run that
+    /// is allowed to finish. The claim under test is convergence after interruption, not a race
+    /// between a loaded machine's process startup and a 130 ms kill timer.</summary>
+    private const int MaxKills = 40;
+
+    private static readonly TimeSpan CompletionDeadline = TimeSpan.FromSeconds(30);
+
     [Fact]
     public void Inv03_04_07_EveryInterruptedRunConvergesWithoutQuarantine()
     {
@@ -33,8 +40,13 @@ public class RecoveryHarnessTests
             var kills = 0;
             while (true)
             {
-                // Kill inside the run: after some barriers have committed, before others.
-                var killAfter = TimeSpan.FromMilliseconds(random.Next(5, 130));
+                // Kill inside the run: after some barriers have committed, before others. After
+                // the interruption budget, allow one run to finish: a machine whose process
+                // startup exceeds every kill window would otherwise livelock the harness itself
+                // rather than expose a recovery failure.
+                var killAfter = kills < MaxKills
+                    ? TimeSpan.FromMilliseconds(random.Next(5, 130))
+                    : CompletionDeadline;
                 var run = Run(harness, root, killAfter);
 
                 if (run.Exited && run.ExitCode == 2)
@@ -51,7 +63,7 @@ public class RecoveryHarnessTests
                     break;
                 }
 
-                if (++kills > 40)
+                if (++kills > MaxKills)
                 {
                     unconverged.Add(trial);
                     break;

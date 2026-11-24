@@ -31,6 +31,59 @@ public sealed class ModDesiredStatePlannerTests
     }
 
     [Fact]
+    public async Task AddHonoursAPinnedVersionAndStoresTheProviderFileId()
+    {
+        var provider = new FakeProvider(
+            Artifact("root", version: "1.0", fileId: "root-old", rank: 1),
+            Artifact("root", version: "2.0", fileId: "root-new", rank: 2));
+        var planner = new ModDesiredStatePlanner([provider]);
+
+        var pending = await planner.AddAsync(
+            new(), "modrinth", "root", Minecraft, Fabric, pinnedVersion: "1.0");
+
+        pending.Lock.Mods.Single(pin => pin.Artifact.ProjectId == "root")
+            .Artifact.FileId.Should().Be("root-old");
+        pending.State.Requested.Single().PinnedFileId.Should().Be("root-old");
+    }
+
+    [Fact]
+    public async Task APinnedRootSurvivesEnableDisableAndOnlyAnExplicitUpdateMovesIt()
+    {
+        var provider = new FakeProvider(
+            Artifact("root", version: "1.0", fileId: "root-old", rank: 1),
+            Artifact("root", version: "2.0", fileId: "root-new", rank: 2));
+        var planner = new ModDesiredStatePlanner([provider]);
+        var added = (await planner.AddAsync(
+            new(), "modrinth", "root", Minecraft, Fabric, pinnedVersion: "root-old")).State;
+
+        var disabled = (await planner.DisableAsync(
+            added, "modrinth", "root", Minecraft, Fabric)).State;
+        disabled.Requested.Single().PinnedFileId.Should().Be("root-old");
+
+        var enabled = await planner.EnableAsync(
+            disabled, "modrinth", "root", Minecraft, Fabric);
+        enabled.Lock.Mods.Single().Artifact.FileId.Should().Be("root-old");
+
+        var updated = await planner.UpdateAsync(
+            enabled.State, "modrinth", "root", Minecraft, Fabric);
+        updated.Lock.Mods.Single().Artifact.FileId.Should().Be("root-new");
+        updated.State.Requested.Single().PinnedFileId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnUnknownPinIsRefusedInsteadOfFallingBackToTheNewestVersion()
+    {
+        var planner = new ModDesiredStatePlanner(
+            [new FakeProvider(Artifact("root", version: "2.0", fileId: "root-new"))]);
+
+        var add = async () => await planner.AddAsync(
+            new(), "modrinth", "root", Minecraft, Fabric, pinnedVersion: "missing");
+
+        await add.Should().ThrowAsync<ModResolutionException>()
+            .WithMessage("*matches pinned version*missing*");
+    }
+
+    [Fact]
     public async Task UpdatingOnePinPreservesEveryUnrelatedPin()
     {
         var oldRoot = Artifact("root", version: "1", fileId: "root-1", rank: 1);

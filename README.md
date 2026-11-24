@@ -57,13 +57,13 @@ rl instance install INSTANCE --allow-sources all [--background]
 rl instance launch INSTANCE --allow-launch [--account ACCOUNT]
 rl instance repair INSTANCE --allow-sources all [--background]
 
-rl version list [--loader fabric] [--unsupported]
+rl version list [--loader fabric] [--minecraft VERSION] [--unsupported]
 rl version show VERSION [--loader fabric]
 rl version refresh --allow-sources all
 
 rl java list
 rl java select INSTANCE automatic|/absolute/path/to/java
-rl java install INSTANCE --allow-sources all
+rl java install MAJOR --allow-sources all
 rl java doctor [--instance INSTANCE]
 
 rl mod search|add|list|enable|disable|remove|update ...
@@ -72,6 +72,9 @@ rl pack import FILE --instance INSTANCE --allow-sources all
 rl pack export INSTANCE FILE [--format mrpack|prism|curseforge]
 rl snapshot create|list|restore|delete ...
 rl snapshot describe SUBJECT [--kind KIND]
+rl present SUBJECT [--kind KIND]
+rl contain SUBJECT [--kind KIND]
+rl kinds
 rl store collect [--yes]
 
 rl daemon start|stop|status
@@ -91,7 +94,9 @@ Product state is durable SQLite at `$XDG_DATA_HOME/relauncher/product.db`, defau
 `~/.local/share/relauncher/product.db`; configuration and cache use their corresponding XDG roots.
 Named instances have identities independent of game versions, so several instances can target the
 same Minecraft version. Accepted loaders are Fabric, Quilt, Forge, NeoForge and LiteLoader; every
-non-vanilla creation requires an explicit loader version. See the runnable starting path in
+non-vanilla creation requires an explicit loader version. `instance delete --yes` removes both the
+durable descriptor and the instance's realm subtree; shared content-store blobs remain until
+`store collect` reclaims those nothing else names. See the runnable starting path in
 [`docs/mvp.md`](docs/mvp.md).
 
 Installation is reconciliation over declared source consent. Launch command assembly remains owned
@@ -103,10 +108,21 @@ the middle of reconciliation.
 
 `version refresh` stores a governed catalog. Subsequent version listings read it without network
 access until another refresh; before the first refresh, listings fall back to the live source.
-Pack inspection, import and export support mrpack, Prism and CurseForge formats. CurseForge metadata
-resolution requires `RELIB_CURSEFORGE_API_KEY` and explicit source consent. Publisher-owned overrides
-can be restored by repair from the content store; user-owned files remain protected by consent and
-storage seals. The detailed limits live in [`docs/known-gaps.md`](docs/known-gaps.md).
+Loader listings read that catalog once for the whole command rather than once per Minecraft
+version, one row per loader release, with its declared compatibility (`all versions` for a
+game-version-independent loader). `--minecraft VERSION` narrows the list to releases compatible with
+one game version. Pack inspection, import and export support mrpack, Prism and CurseForge formats. CurseForge
+metadata resolution requires `RELIB_CURSEFORGE_API_KEY` and explicit source consent. Publisher-owned
+overrides can be restored by repair from the content store; user-owned files remain protected by
+consent and storage seals. `mod add --mod-version` pins one provider file or version number and keeps
+that pin through enable/disable until an explicit update. The detailed limits live in
+[`docs/known-gaps.md`](docs/known-gaps.md).
+
+`present` asks an ecosystem to describe its settings as data, `contain` shows the writable roots and
+sealed subtrees an operation may touch, and `kinds` lists every subject kind with its verb claims and
+whether its ecosystem describes storage. A kind that does not claim a verb is never offered on that
+verb's surface, and an ambiguous set always requires `--kind` rather than picking by registration
+order.
 
 The executable also retains the lower-level diagnostic and compatibility surface:
 

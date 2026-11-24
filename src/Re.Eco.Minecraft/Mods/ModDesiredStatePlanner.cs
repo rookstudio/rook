@@ -28,6 +28,7 @@ internal sealed class ModDesiredStatePlanner
         string projectId,
         string minecraftVersion,
         string loader,
+        string? pinnedVersion = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(current);
@@ -35,9 +36,29 @@ internal sealed class ModDesiredStatePlanner
         var requested = Roots(current);
         if (requested.ContainsKey(root))
             throw new ModResolutionException($"Mod '{root}' is already requested.");
-        requested.Add(root, new RequestedModRoot(root.Provider, root.ProjectId));
-        return await ResolveAsync(current, requested.Values, minecraftVersion, loader, ct)
+        var pin = string.IsNullOrWhiteSpace(pinnedVersion) ? null : pinnedVersion.Trim();
+        requested.Add(root, new RequestedModRoot(root.Provider, root.ProjectId, PinnedFileId: pin));
+        var pending = await ResolveAsync(current, requested.Values, minecraftVersion, loader, ct)
             .ConfigureAwait(false);
+        if (pin is null)
+            return pending;
+
+        // Persist the provider's canonical file id, not the spelling the person typed: the next
+        // enable/disable/repair resolves the same file even if they pinned by version number.
+        var fileId = pending.Lock.Mods
+            .Single(mod => Key(mod.Artifact) == root)
+            .Artifact.FileId;
+        return pending with
+        {
+            State = pending.State with
+            {
+                Requested = pending.State.Requested
+                    .Select(item => new ModKey(item.Provider, item.ProjectId) == root
+                        ? item with { PinnedFileId = fileId }
+                        : item)
+                    .ToArray(),
+            },
+        };
     }
 
     public Task<PendingModRevision> RemoveAsync(
@@ -85,8 +106,11 @@ internal sealed class ModDesiredStatePlanner
         ArgumentNullException.ThrowIfNull(current);
         var key = new ModKey(provider, projectId);
         var requested = Roots(current);
-        if (!requested.ContainsKey(key))
+        if (!requested.TryGetValue(key, out var existing))
             throw new ModResolutionException($"Mod '{key}' is not requested.");
+        // An explicit update means "bring this root to its newest compatible release"; keeping the
+        // old pin would silently make the command a no-op.
+        requested[key] = existing with { PinnedFileId = null };
         return ResolveAsync(current, requested.Values, minecraftVersion, loader, ct);
     }
 
@@ -103,6 +127,8 @@ internal sealed class ModDesiredStatePlanner
         var requested = Roots(current);
         if (requested.Count == 0)
             throw new ModResolutionException("No mods are requested; nothing to update.");
+        foreach (var key in requested.Keys.ToArray())
+            requested[key] = requested[key] with { PinnedFileId = null };
         return ResolveAsync(current, requested.Values, minecraftVersion, loader, ct);
     }
 
@@ -117,7 +143,8 @@ internal sealed class ModDesiredStatePlanner
             .Select(root => new RequestedModRoot(
                 Required(root.Provider, "provider name"),
                 Required(root.ProjectId, "project id"),
-                root.Enabled))
+                root.Enabled,
+                root.PinnedFileId))
             .OrderBy(root => new ModKey(root.Provider, root.ProjectId))
             .ToArray();
         if (roots.Select(root => new ModKey(root.Provider, root.ProjectId)).Distinct().Count()
@@ -125,11 +152,14 @@ internal sealed class ModDesiredStatePlanner
         {
             throw new ModResolutionException("Requested mod roots must be unique.");
         }
+        var rootPins = roots.ToDictionary(
+            root => new ModKey(root.Provider, root.ProjectId),
+            root => root.PinnedFileId);
         var resolved = new Dictionary<ModKey, ModArtifact>();
         foreach (var root in roots.Where(root => root.Enabled))
         {
             foreach (var artifact in await ResolveClosureAsync(
-                new(root.Provider, root.ProjectId), minecraftVersion, loader, ct).ConfigureAwait(false))
+                new(root.Provider, root.ProjectId), minecraftVersion, loader, rootPins, ct).ConfigureAwait(false))
             {
                 var key = Key(artifact);
                 if (resolved.TryGetValue(key, out var existing)
@@ -161,6 +191,7 @@ internal sealed class ModDesiredStatePlanner
         ModKey root,
         string minecraftVersion,
         string loader,
+        IReadOnlyDictionary<ModKey, string?> pins,
         CancellationToken ct)
     {
         var resolved = new Dictionary<ModKey, ModArtifact>();
@@ -177,7 +208,8 @@ internal sealed class ModDesiredStatePlanner
             }
 
             path.Push(key);
-            var artifact = await LatestAsync(key, minecraftVersion, loader, ct).ConfigureAwait(false);
+            var pin = pins.TryGetValue(key, out var requestedPin) ? requestedPin : null;
+            var artifact = await LatestAsync(key, minecraftVersion, loader, pin, ct).ConfigureAwait(false);
             foreach (var dependency in artifact.Dependencies
                 .Where(dependency => dependency.Relation == ModRelation.Required)
                 .OrderBy(dependency => dependency.Provider, StringComparer.Ordinal)
@@ -199,20 +231,42 @@ internal sealed class ModDesiredStatePlanner
         ModKey key,
         string minecraftVersion,
         string loader,
+        string? pinnedFileId,
         CancellationToken ct)
     {
         var versions = await Provider(key.Provider).GetVersionsAsync(key.ProjectId, ct)
             .ConfigureAwait(false);
-        var artifact = versions
+        var compatible = versions
             .Where(version => Key(version) == key
-                && version.Compatibility.Supports(minecraftVersion, loader))
-            .OrderByDescending(version => version.Rank)
-            .ThenByDescending(version => version.Version, StringComparer.Ordinal)
-            .ThenBy(version => version.FileId, StringComparer.Ordinal)
-            .FirstOrDefault();
-        if (artifact is null)
-            throw new ModResolutionException(
-                $"No version of '{key}' supports Minecraft '{minecraftVersion}' with '{loader}'.");
+                && version.Compatibility.Supports(minecraftVersion, loader));
+        ModArtifact? artifact;
+        if (pinnedFileId is null)
+        {
+            artifact = compatible
+                .OrderByDescending(version => version.Rank)
+                .ThenByDescending(version => version.Version, StringComparer.Ordinal)
+                .ThenBy(version => version.FileId, StringComparer.Ordinal)
+                .FirstOrDefault();
+            if (artifact is null)
+                throw new ModResolutionException(
+                    $"No version of '{key}' supports Minecraft '{minecraftVersion}' with '{loader}'.");
+        }
+        else
+        {
+            // A pin may be the provider's file id (the canonical stored form) or the version number a
+            // person copied from the project page; both resolve to the same compatible artifact.
+            artifact = compatible
+                .Where(version => string.Equals(
+                        version.FileId, pinnedFileId, StringComparison.Ordinal)
+                    || string.Equals(version.Version, pinnedFileId, StringComparison.Ordinal))
+                .OrderByDescending(version => version.Rank)
+                .ThenBy(version => version.FileId, StringComparer.Ordinal)
+                .FirstOrDefault();
+            if (artifact is null)
+                throw new ModResolutionException(
+                    $"No version of '{key}' matches pinned version '{pinnedFileId}' for Minecraft "
+                    + $"'{minecraftVersion}' with '{loader}'.");
+        }
         ValidateArtifact(artifact);
         return artifact;
     }

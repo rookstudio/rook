@@ -54,6 +54,7 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Health | Read-only `doctor` over kernel, product storage, cache, vault, capacity, instance storage, Java and content generations; `instance repair` through the ordinary desired plan | Automatic repair of a person's own data |
 | Operations | Supported `--background` submissions outlive the CLI; `daemon start/stop/status`, `ops list` and `attach` expose progress and recovered interruptions | Resuming reconciliation from its middle after a daemon crash, or a background flag on every command |
 | Snapshots | Create, list, consented restore and delete; a generic `snapshot describe` over the snapshotable verb; restore takes an automatic pre-restore snapshot and stays within user-data seals | Deleting files added since a snapshot, or a generic capture/restore path for a foreign ecosystem (the verb describes coverage only) |
+| Inspection | `present` describes settings through the presentable verb, `contain` shows writable roots and sealed subtrees through the storage-boundary port, and `kinds` lists the declarations behind opaque `--kind` values | A generic enumeration verb, or a settings writer for every ecosystem |
 | Store | Fail-closed, dry-run-first collection over plans, active/pending desired state and snapshots; best-effort sharing of equivalent bytes across digest algorithms | Incremental reachability tracking or guaranteed physical deduplication on every filesystem |
 
 The tests use pinned fixtures such as Minecraft 1.20.1 for deterministic proof. The CLI accepts a
@@ -107,9 +108,10 @@ tested, published revision pins, not moving branches.
 ## Remaining boundaries
 
 The remaining platform gaps include dynamic third-party plugin loading, a sandboxed out-of-process
-step executor, checkpoint resumption after a crash, and generic commands for the presentation,
-enumeration and containment verbs. Snapshot coverage is now described through the snapshotable verb
-for any conforming kind; capture and restore remain product commands over the Minecraft ecosystem.
-The live Minecraft/vendor journey remains outside the hermetic gate. A GUI is not part of this
-contract and must not be inferred from the phrase “pre-GUI.” The detailed inventory lives in
+step executor, checkpoint resumption after a crash, and a generic enumeration verb. Presentation and
+containment now have generic commands (`present`, `contain`) and `kinds` exposes the declarations
+behind them; snapshot coverage is described through the snapshotable verb for any conforming kind;
+capture and restore remain product commands over the Minecraft ecosystem. The live
+Minecraft/vendor journey remains outside the hermetic gate. A GUI is not part of this contract and
+must not be inferred from the phrase “pre-GUI.” The detailed inventory lives in
 [`known-gaps.md`](known-gaps.md).

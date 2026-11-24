@@ -40,6 +40,7 @@ public sealed class MinecraftPlugin : IPlugin
     private readonly IJavaRuntimeLocator? _javaLocator;
     private readonly MinecraftEngine _engine;
     private readonly MinecraftStorageBoundaryProvider _storageBoundaries = new();
+    private readonly MinecraftSettings _settings = new();
     private readonly BindableMinecraftInstanceResolver _instances = new();
     private readonly BindableManagedJavaState _managedJava = new();
     private readonly BindableMinecraftModState _mods = new();
@@ -109,8 +110,15 @@ public sealed class MinecraftPlugin : IPlugin
             new SubjectKindDeclaration(
                 Kind,
                 // Every aspect here is a promise this ecosystem keeps: an instance converges,
-                // starts, and describes the user-owned storage a snapshot would cover.
-                new[] { Aspects.Reconcilable, Aspects.Launchable, Aspects.Snapshotable },
+                // starts, describes its settings, and describes the user-owned storage a snapshot
+                // would cover.
+                new[]
+                {
+                    Aspects.Reconcilable,
+                    Aspects.Launchable,
+                    Aspects.Snapshotable,
+                    Aspects.Presentable,
+                },
                 DisplayName: "Minecraft instance"));
 
         // Every host this ecosystem will reach, declared before it reaches one. A person sees these
@@ -125,6 +133,7 @@ public sealed class MinecraftPlugin : IPlugin
         builder.Component<MinecraftPackDesiredState>();
         builder.Component<MinecraftSnapshot>();
         builder.Export<IStorageBoundaryProvider>(_ => _storageBoundaries);
+        builder.Export<IPresentable>(_ => _settings);
 
         builder.Export<IReconcilable>(_ => new MinecraftPlan(
             _engine, _instances, _managedJava, _mods, _packs));
@@ -138,6 +147,7 @@ public sealed class MinecraftPlugin : IPlugin
     {
         ct.ThrowIfCancellationRequested();
         _storageBoundaries.Bind(context.Store);
+        _settings.Bind(context.Store);
         _instances.Bind(context.Store);
         _managedJava.Bind(context.Store);
         _mods.Bind(context.Store);

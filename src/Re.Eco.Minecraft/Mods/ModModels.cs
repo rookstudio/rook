@@ -56,8 +56,14 @@ internal interface IModMetadataProvider : IModSearchProvider
         CancellationToken ct = default);
 }
 
-/// <summary>One user-requested mod root. Dependencies remain lock-owned, never implicit roots.</summary>
-internal sealed record RequestedModRoot(string Provider, string ProjectId, bool Enabled = true);
+/// <summary>One user-requested mod root. Dependencies remain lock-owned, never implicit roots.
+/// <paramref name="PinnedFileId"/> is the provider's exact version-file id when the person asked for
+/// one version rather than the newest; it survives enable/disable so a pinned install stays pinned.</summary>
+internal sealed record RequestedModRoot(
+    string Provider,
+    string ProjectId,
+    bool Enabled = true,
+    string? PinnedFileId = null);
 
 /// <summary>One exact immutable file pin in a resolved lock.</summary>
 internal sealed record ModPin(ModArtifact Artifact, bool Enabled = true);

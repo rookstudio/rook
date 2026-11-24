@@ -11,7 +11,7 @@ public sealed class SnapshotCreateCommand(ISnapshotOperations service)
 
 /// <summary>Input for creating a snapshot.</summary>
 public sealed record SnapshotCreateInput(
-    [property: Argument("instance", help:
+    [property: Argument("instance", required: false, help:
         "The instance to snapshot (name or id); defaults to the selected instance."),
         Completer(typeof(InstanceCompleter))]
     string? Instance = null,
@@ -26,7 +26,7 @@ public sealed class SnapshotListCommand(ISnapshotOperations service)
 
 /// <summary>Input for listing snapshots.</summary>
 public sealed record SnapshotListInput(
-    [property: Argument("instance", help:
+    [property: Argument("instance", required: false, help:
         "The instance whose snapshots to list (name or id); defaults to the selected instance."),
         Completer(typeof(InstanceCompleter))]
     string? Instance = null);
@@ -44,7 +44,7 @@ public sealed class SnapshotRestoreCommand(ISnapshotOperations service)
 public sealed record SnapshotRestoreInput(
     [property: Argument("snapshot", help: "The snapshot id to restore, as a listing shows it.")]
     string Snapshot,
-    [property: Argument("instance", help:
+    [property: Argument("instance", required: false, help:
         "The instance to restore into (name or id); defaults to the selected instance."),
         Completer(typeof(InstanceCompleter))]
     string? Instance = null,
@@ -66,7 +66,7 @@ public sealed class SnapshotDeleteCommand(ISnapshotOperations service)
 public sealed record SnapshotDeleteInput(
     [property: Argument("snapshot", help: "The snapshot id to delete, as a listing shows it.")]
     string Snapshot,
-    [property: Argument("instance", help:
+    [property: Argument("instance", required: false, help:
         "The instance the snapshot belongs to (name or id); defaults to the selected instance."),
         Completer(typeof(InstanceCompleter))]
     string? Instance = null,

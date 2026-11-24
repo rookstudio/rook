@@ -158,11 +158,15 @@ public class KindCompletionTests
 
     private static readonly KindEcosystem Both = new(
         new PluginId("eco.both"), "demo:both", "Both kind",
-        [Aspects.Reconcilable, Aspects.Launchable, Aspects.Snapshotable]);
+        [Aspects.Reconcilable, Aspects.Launchable, Aspects.Snapshotable, Aspects.Presentable]);
 
     private static readonly KindEcosystem SnapshotOnly = new(
         new PluginId("eco.snapshot-only"), "demo:snapshot-only", "Snapshot-only kind",
         [Aspects.Snapshotable]);
+
+    private static readonly KindEcosystem PresentOnly = new(
+        new PluginId("eco.present-only"), "demo:present-only", "Present-only kind",
+        [Aspects.Presentable]);
 
     private static Task<SurfaceFixture.CliHarness> HarnessAsync() =>
         SurfaceFixture.BuildCliAsync(
@@ -171,7 +175,8 @@ public class KindCompletionTests
             (PlanOnly.Id, PlanOnly, TrustLevel.Signed),
             (RunOnly.Id, RunOnly, TrustLevel.Signed),
             (Both.Id, Both, TrustLevel.Signed),
-            (SnapshotOnly.Id, SnapshotOnly, TrustLevel.Signed));
+            (SnapshotOnly.Id, SnapshotOnly, TrustLevel.Signed),
+            (PresentOnly.Id, PresentOnly, TrustLevel.Signed));
 
     [Fact]
     public async Task PlanKind_OffersReconcilableKindsAndNeverALaunchOnlyOne()
@@ -214,6 +219,33 @@ public class KindCompletionTests
     }
 
     [Fact]
+    public async Task PresentKind_OffersPresentableKindsOnly()
+    {
+        var harness = await HarnessAsync();
+
+        var captured = await harness.RunAsync(["completion", "complete", "rl-test present --kind "]);
+
+        captured.Exit.Should().Be(0);
+        captured.Written.Should().Contain("demo:present-only").And.Contain("demo:both");
+        captured.Written.Should().NotContain("demo:plan-only");
+        captured.Written.Should().NotContain("demo:snapshot-only");
+    }
+
+    [Fact]
+    public async Task ContainKind_OffersEveryRegisteredKindBecauseContainmentIsAService()
+    {
+        var harness = await HarnessAsync();
+
+        var captured = await harness.RunAsync(["completion", "complete", "rl-test contain --kind "]);
+
+        captured.Exit.Should().Be(0);
+        captured.Written.Should().Contain("demo:plan-only")
+            .And.Contain("demo:run-only")
+            .And.Contain("demo:snapshot-only")
+            .And.Contain("demo:present-only");
+    }
+
+    [Fact]
     public async Task Kind_FiltersByThePrefixWithinTheSurface()
     {
         var harness = await HarnessAsync();
@@ -237,18 +269,24 @@ public class KindCompletionTests
             (PlanOnly.Id, PlanOnly, TrustLevel.Signed),
             (RunOnly.Id, RunOnly, TrustLevel.Signed),
             (Both.Id, Both, TrustLevel.Signed),
-            (SnapshotOnly.Id, SnapshotOnly, TrustLevel.Signed));
+            (SnapshotOnly.Id, SnapshotOnly, TrustLevel.Signed),
+            (PresentOnly.Id, PresentOnly, TrustLevel.Signed));
 
         var listing = new HostKindListing(host);
         var reconcilable = new ReconcilableKindCompleter(listing);
         var launchable = new LaunchableKindCompleter(listing);
         var snapshotable = new SnapshotableKindCompleter(listing);
+        var presentable = new PresentableKindCompleter(listing);
+        var known = new KnownKindCompleter(listing);
         var empty = new Dictionary<string, object?>();
 
         var planned = await reconcilable.CompleteAsync(new CompletionRequest("", empty, null), default);
         var launched = await launchable.CompleteAsync(new CompletionRequest("", empty, null), default);
         var snapshotted = await snapshotable.CompleteAsync(
             new CompletionRequest("", empty, null), default);
+        var presented = await presentable.CompleteAsync(
+            new CompletionRequest("", empty, null), default);
+        var every = await known.CompleteAsync(new CompletionRequest("", empty, null), default);
 
         planned.Should().Contain(c => c.Value == "demo:plan-only" && c.Description == "Plan-only kind");
         planned.Should().Contain(c => c.Value == "demo:both" && c.Description == "Both kind");
@@ -263,5 +301,19 @@ public class KindCompletionTests
         snapshotted.Should().Contain(c => c.Value == "demo:both");
         snapshotted.Should().NotContain(c => c.Value == "demo:plan-only");
         snapshotted.Should().NotContain(c => c.Value == "demo:run-only");
+
+        presented.Should().Contain(c => c.Value == "demo:present-only"
+            && c.Description == "Present-only kind");
+        presented.Should().Contain(c => c.Value == "demo:both");
+        presented.Should().NotContain(c => c.Value == "demo:plan-only");
+
+        every.Select(c => c.Value).Should().BeEquivalentTo(
+        [
+            "demo:plan-only",
+            "demo:run-only",
+            "demo:both",
+            "demo:snapshot-only",
+            "demo:present-only",
+        ]);
     }
 }

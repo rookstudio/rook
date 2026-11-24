@@ -43,10 +43,17 @@ public sealed class ContributionTests
         // Claiming the aspect and exporting the implementation are two halves of one statement: a
         // kind that claimed a verb it cannot serve would be routed to and then fail.
         kind.Aspects.Should().Contain(
-            new[] { Aspects.Reconcilable, Aspects.Launchable, Aspects.Snapshotable });
+            new[]
+            {
+                Aspects.Reconcilable,
+                Aspects.Launchable,
+                Aspects.Snapshotable,
+                Aspects.Presentable,
+            });
         eco.Planner.Should().BeAssignableTo<IReconcilable>();
         eco.Launch.Should().BeAssignableTo<ILaunchable>();
         eco.Snapshots.Should().BeAssignableTo<ISnapshotable>();
+        eco.Settings.Should().BeAssignableTo<IPresentable>();
     }
 
     [Fact]

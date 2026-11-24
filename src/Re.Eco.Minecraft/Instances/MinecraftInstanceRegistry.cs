@@ -137,7 +137,22 @@ internal sealed class MinecraftInstanceRegistry
             return exact;
 
         var canonical = MinecraftInstanceRules.Canonicalize(id, nameof(id));
-        return await _store.GetAsync<MinecraftInstance>(Entity(canonical), ct);
+        if (await _store.GetAsync<MinecraftInstance>(Entity(canonical), ct) is { } slugged)
+            return slugged;
+
+        // A rename changes only the display name; the durable id and storage root stay put. Without
+        // this fallback the new name would resolve nowhere and the instance would become reachable
+        // only by an id the listing shows in a muted column.
+        var named = (await ListAsync(ct))
+            .Where(instance => string.Equals(
+                instance.DisplayName, id, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (named.Length > 1)
+        {
+            throw new MinecraftInstanceAmbiguousException(
+                id, named.Select(instance => instance.Id).ToArray());
+        }
+        return named.SingleOrDefault();
     }
 
     private Task<MinecraftInstanceSelection?> SelectionAsync(CancellationToken ct) =>

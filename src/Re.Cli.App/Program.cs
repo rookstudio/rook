@@ -141,7 +141,9 @@ Add(
     AccountProductPlugin.Id,
     new AccountProductPlugin(
         accounts, reconciliation, launch, microsoft, microsoftRefresh, elyBy, elyByRefresh,
-        minecraft.JavaRuntimeFacade, operationProgress, skins, icons, daemonGateway, machineReadable),
+        minecraft.JavaRuntimeFacade, operationProgress, skins, icons, daemonGateway, machineReadable,
+        deleteStorage: (instance, ct) =>
+            InstanceStorageDeletion.DeleteAsync(workspace, instance, ct)),
     TrustLevel.Signed);
 Add(
     DaemonProductPlugin.Id,

@@ -5,7 +5,12 @@ namespace Re.Cli.Commands.Product;
 
 /// <summary>Lists supported Minecraft and loader versions.</summary>
 [Command("re.product/version.list", Summary = "List Minecraft and loader versions",
-    Examples = new[] { "rl version list", "rl version list --loader fabric" })]
+    Examples = new[]
+    {
+        "rl version list",
+        "rl version list --loader fabric",
+        "rl version list --loader fabric --minecraft 1.21.1",
+    })]
 public sealed class VersionListCommand(IVersionOperations service)
     : ProductCommand<IVersionOperations, VersionListInput>(service, "version.list");
 
@@ -15,6 +20,9 @@ public sealed record VersionListInput(
         "Loader whose versions to list: fabric, quilt, forge, neoforge or liteloader. Omit for "
         + "Minecraft versions.")]
     LoaderKind? Loader = null,
+    [property: Option("--minecraft", help:
+        "Only loader releases compatible with this Minecraft version; ignored for a vanilla list.")]
+    string? Minecraft = null,
     [property: Flag("--unsupported", help:
         "Include versions this launcher does not support launching.")]
     bool IncludeUnsupported = false);

@@ -156,20 +156,30 @@ internal sealed class ModOperationsAdapter(
         if (roots.Count == 0)
             return ProductCommandResult.Success("Mods", "none");
 
+        var state = await registry.GetAsync(input.Instance, ct).ConfigureAwait(false);
+        var installed = InstalledArtifacts(state);
+        string Version(RequestedModRoot root) =>
+            installed.TryGetValue((root.Provider, root.ProjectId), out var artifact)
+                ? artifact.Version
+                : "not applied";
+
         var fields = roots.Select(root => new ResultField(
             $"{root.Provider}:{root.ProjectId}",
-            root.Enabled ? "enabled" : "disabled")).ToArray();
+            (root.Enabled ? "enabled" : "disabled") + $"; version {Version(root)}")).ToArray();
         // The Mod column carries the whole provider:project selector — the exact string a person
-        // pastes back into mod add/remove/enable — rather than splitting it across two columns.
+        // pastes back into mod add/remove/enable — rather than splitting it across two columns. The
+        // version column comes from the active generation (falling back to a pending one), so the
+        // listing names the file that actually launches, not only the requested root.
         var view = ProductPresentation.Table(
             "Installed mods",
-            [" ", "Mod", "State"],
+            [" ", "Mod", "Version", "State"],
             roots.Select(root => new[]
             {
                 root.Enabled
                     ? ProductPresentation.Cell("\u25cf", Emphasis.Positive)
                     : ProductPresentation.Cell("\u00b7", Emphasis.Muted),
                 ProductPresentation.Cell($"{root.Provider}:{root.ProjectId}", Emphasis.Accent),
+                ProductPresentation.Cell(Version(root), Emphasis.Muted),
                 root.Enabled
                     ? ProductPresentation.Cell("enabled", Emphasis.Positive)
                     : ProductPresentation.Cell("disabled", Emphasis.Muted),
@@ -177,12 +187,24 @@ internal sealed class ModOperationsAdapter(
         return new RichProductResult(true, fields, view);
     }
 
+    private static IReadOnlyDictionary<(string Provider, string ProjectId), ModArtifact>
+        InstalledArtifacts(MinecraftModDesiredState state)
+    {
+        var result = new Dictionary<(string, string), ModArtifact>();
+        foreach (var pin in state.Active?.Mods ?? [])
+            result[(pin.Artifact.Provider, pin.Artifact.ProjectId)] = pin.Artifact;
+        foreach (var pin in state.Pending?.Mods ?? [])
+            result.TryAdd((pin.Artifact.Provider, pin.Artifact.ProjectId), pin.Artifact);
+        return result;
+    }
+
     private Task<ProductCommandResult> AddAsync(ModAddInput input, CancellationToken ct)
     {
         var (provider, projectId) = Selector(input.Mod);
         return ApplyAsync(
             "add", input.Instance,
-            (registry, token) => registry.AddAsync(input.Instance, provider, projectId, token),
+            (registry, token) => registry.AddAsync(
+                input.Instance, provider, projectId, input.Version, token),
             input.Background,
             ct);
     }
@@ -193,7 +215,7 @@ internal sealed class ModOperationsAdapter(
         return ApplyAsync(
             "remove", input.Instance,
             (registry, token) => registry.RemoveAsync(input.Instance, provider, projectId, token),
-            background: false,
+            input.Background,
             ct);
     }
 
@@ -204,7 +226,7 @@ internal sealed class ModOperationsAdapter(
         return ApplyAsync(
             "enable", input.Instance,
             (registry, token) => registry.EnableAsync(input.Instance, provider, projectId, token),
-            background: false,
+            input.Background,
             ct);
     }
 
@@ -214,7 +236,7 @@ internal sealed class ModOperationsAdapter(
         return ApplyAsync(
             "disable", input.Instance,
             (registry, token) => registry.DisableAsync(input.Instance, provider, projectId, token),
-            background: false,
+            input.Background,
             ct);
     }
 

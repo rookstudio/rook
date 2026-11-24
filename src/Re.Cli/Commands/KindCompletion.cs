@@ -1,3 +1,4 @@
+using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Host;
 using Re.Vocab.Core;
@@ -14,6 +15,10 @@ public interface IKindListing
     /// completion candidate whose value is the opaque kind token and whose description is the kind's
     /// display name.</summary>
     Task<IReadOnlyList<CompletionCandidate>> ListAsync(AspectId aspect, CancellationToken ct);
+
+    /// <summary>Every registered subject kind, without filtering by a verb; used by surfaces whose
+    /// capability is a service rather than an aspect claim.</summary>
+    Task<IReadOnlyList<CompletionCandidate>> ListAllAsync(CancellationToken ct);
 }
 
 /// <summary>Lists subject kinds from the host's <see cref="VocabularyPoints.SubjectKinds"/> extension
@@ -26,14 +31,26 @@ public sealed class HostKindListing(PluginHost host) : IKindListing
     {
         IReadOnlyList<CompletionCandidate> kinds =
         [
-            .. host
-                .ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds)
-                .Contributions
+            .. Contributions()
                 .Where(item => item.Value.Aspects.Contains(aspect))
-                .Select(item => new CompletionCandidate(item.Value.Kind, item.Value.DisplayName)),
+                .Select(ToCandidate),
         ];
         return Task.FromResult(kinds);
     }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<CompletionCandidate>> ListAllAsync(CancellationToken ct)
+    {
+        IReadOnlyList<CompletionCandidate> kinds = [.. Contributions().Select(ToCandidate)];
+        return Task.FromResult(kinds);
+    }
+
+    private IEnumerable<Contribution<SubjectKindDeclaration>> Contributions() =>
+        host.ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds).Contributions;
+
+    private static CompletionCandidate ToCandidate(
+        Contribution<SubjectKindDeclaration> item) =>
+        new(item.Value.Kind, item.Value.DisplayName);
 }
 
 /// <summary>Shared prefix filter for the two aspect-specific kind completers: it reads the kinds that
@@ -72,3 +89,26 @@ public sealed class LaunchableKindCompleter(IKindListing listing)
 /// <see cref="Aspects.Snapshotable"/>, so a kind with no snapshot describer is never offered.</summary>
 public sealed class SnapshotableKindCompleter(IKindListing listing)
     : KindCompleter(listing, Aspects.Snapshotable);
+
+/// <summary>Completes <c>--kind</c> on <c>present</c> with only the kinds that claim
+/// <see cref="Aspects.Presentable"/>, so a kind with no settings describer is never offered.</summary>
+public sealed class PresentableKindCompleter(IKindListing listing)
+    : KindCompleter(listing, Aspects.Presentable);
+
+/// <summary>Completes <c>--kind</c> with every registered kind. Containment is a service capability,
+/// not an aspect claim, so the completer cannot narrow it from the declaration alone; the command
+/// still refuses a kind whose ecosystem exports no storage-boundary provider.</summary>
+public sealed class KnownKindCompleter(IKindListing listing) : ICompletionSource
+{
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<CompletionCandidate>> CompleteAsync(
+        CompletionRequest request, CancellationToken ct)
+    {
+        var all = await listing.ListAllAsync(ct).ConfigureAwait(false);
+        return
+        [
+            .. all.Where(candidate => candidate.Value.StartsWith(
+                request.Prefix, StringComparison.OrdinalIgnoreCase)),
+        ];
+    }
+}

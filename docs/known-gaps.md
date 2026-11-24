@@ -81,13 +81,18 @@ not a shipping feature until production composition registers a backed operation
   what a listing shows changes exactly when a person refreshes it, not on the source's own cache
   lifetime, and a listing needs no network after the first refresh. Versions and loaders are
   projected from the stored index by the same pure logic a live read uses, so a governed listing
-  equals what the source served at refresh time. Before the first refresh a listing falls back to a
-  live source read, so the launcher is usable out of the box; the durable governance begins at the
-  first `version refresh`.
+  equals what the source served at refresh time. A loader listing projects the catalog once and
+  emits one row per loader release with its declared Minecraft version, range, or `all versions`;
+  `--minecraft VERSION` narrows it by compatibility. Before the first refresh a listing falls back
+  to a live source read, so the launcher is usable out of the box; the durable governance begins at
+  the first `version refresh`.
 - **Mods resolve from Modrinth, and from CurseForge when a key is configured; search is Modrinth
   only.** Production registers `mod search`, `mod add`, `mod list`, `mod enable`, `mod disable`,
   `mod remove`, and `mod update` (one mod with `--mod PROVIDER:PROJECT`, or every requested root at
-  once with no target). Modrinth resolves pinned versions from its version metadata; CurseForge does
+  once with no target). `mod add --mod-version` pins one provider file id or version number; the
+  canonical file id is stored with the requested root, survives enable/disable, and is cleared only
+  by an explicit update, so `mod list` names the version that actually launches rather than only the
+  root selector. Modrinth resolves pinned versions from its version metadata; CurseForge does
   the same through a governed provider that ships only when `RELIB_CURSEFORGE_API_KEY` is set (its
   API refuses an unkeyed caller), so `mod add curseforge:238222` resolves a numeric project id, maps
   each file's published SHA-1/SHA-256, exact size and typed dependencies, and refuses a file whose
@@ -303,18 +308,26 @@ not a shipping feature until production composition registers a backed operation
 - **No third-party plugin is dynamically loaded.** Production and sample plugins are compiled
   references. There is no manifest verification, signature check, isolated assembly load context,
   unload, or repository installation path.
-- **Several vocabulary verbs lack generic commands.** Reconciliation, launch and snapshot
-  description have generic surfaces; presentation, enumeration, and containment declarations do
-  not. `rl snapshot describe` drives the `re.vocab/snapshotable@1` verb for any conforming kind:
-  Minecraft now claims it and exports a describer, so the command and any third-party backup
-  plugin receive the same plan — the four sealed user-data subtrees, a byte-exact restore promise,
-  and the named exclusions with their reasons. Capture, restore, list and delete remain product
-  commands: the verb deliberately describes coverage without prescribing storage, because a
-  foreign ecosystem's bytes may live behind a custodian or DRM. Restore is additive — it overwrites
-  the snapshot's files and recreates deleted ones, always taking an automatic pre-restore snapshot
-  first, but does not delete files added since the snapshot; it is confined to the instance's own
-  sealed subtrees and gated by `--yes`. A snapshot's blobs are reachable while its manifest names
-  them, so `store collect` (below) reclaims them only after the snapshot is deleted.
+- **Presentation and containment now have generic commands; enumeration still does not.**
+  Reconciliation, launch and snapshot description have generic surfaces; `rl present` drives the
+  `re.vocab/presentable@1` verb for any conforming kind, and `rl contain` drives the storage-boundary
+  port for any ecosystem that exports one. Minecraft claims both: an instance's settings are
+  described with the same fields `instance configure` writes, and its writable root and four sealed
+  user-data subtrees are visible without exposing a physical path. `rl kinds` lists every registered
+  kind, the verbs it claims, and whether its ecosystem describes storage; ambiguous verbs require an
+  explicit `--kind` rather than picking by registration order. Enumeration
+  (`re.vocab/enumerable@1`) still has no SDK verb contract, no ecosystem implementation and no
+  command; it is not claimed by Minecraft. `rl snapshot describe` drives the
+  `re.vocab/snapshotable@1` verb for any conforming kind: Minecraft claims it and exports a
+  describer, so the command and any third-party backup plugin receive the same plan — the four
+  sealed user-data subtrees, a byte-exact restore promise, and the named exclusions with their
+  reasons. Capture, restore, list and delete remain product commands: the verb deliberately
+  describes coverage without prescribing storage, because a foreign ecosystem's bytes may live
+  behind a custodian or DRM. Restore is additive — it overwrites the snapshot's files and recreates
+  deleted ones, always taking an automatic pre-restore snapshot first, but does not delete files
+  added since the snapshot; it is confined to the instance's own sealed subtrees and gated by
+  `--yes`. A snapshot's blobs are reachable while its manifest names them, so `store collect`
+  (below) reclaims them only after the snapshot is deleted.
 - **The store must share a volume with the world for efficient materialization.** The default
   workspace construction does so, but cross-volume worlds would silently fall back to copies. The
   storage-capacity doctor probe now reports the boundary where the mount table can be read, so the

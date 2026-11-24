@@ -42,10 +42,11 @@ internal sealed class MinecraftModRegistry
         string instanceId,
         string provider,
         string projectId,
+        string? pinnedVersion = null,
         CancellationToken ct = default) => ChangeAsync(
             instanceId,
             (state, instance, token) => _planner.AddAsync(
-                state, provider, projectId, instance.GameVersion, Loader(instance), token),
+                state, provider, projectId, instance.GameVersion, Loader(instance), pinnedVersion, token),
             ct);
 
     public Task<PendingModRevision> RemoveAsync(

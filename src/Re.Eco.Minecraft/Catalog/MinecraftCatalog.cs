@@ -71,25 +71,28 @@ internal sealed class MinecraftCatalog(IMetaSource source)
         index
             .Where(component => component.IsLoader)
             .Where(component => IsCompatible(component, minecraftVersion))
-            .Select(component => new MinecraftLoaderEntry(
-                Profile(component.Uid),
-                component.Uid,
-                component.Version,
-                component.Name,
-                component.ReleaseType,
-                component.ReleaseTime,
-                component.Recommended,
-                // Supported means the launcher installs and launches this loader through a ReLib
-                // tier — every loader we map to a known profile qualifies; an unmapped uid (e.g.
-                // Rift, with no metadata source) stays unsupported and hidden without
-                // --include-unsupported.
-                Supported: Profile(component.Uid) != MinecraftProfile.UnknownLoader))
+            .Select(ProjectLoader)
             .OrderBy(component => component.Profile)
             .ThenByDescending(component => component.Recommended)
             .ThenByDescending(component => ParseTimestamp(component.ReleaseTime))
             .ThenByDescending(component => component.Version, VersionStringComparer.Instance)
             .ThenBy(component => component.Uid, StringComparer.Ordinal)
             .ToArray();
+
+    /// <summary>Projects one loader component without a compatibility filter, so a catalog-wide
+    /// listing can decide compatibility once instead of re-walking the whole index per version.</summary>
+    public static MinecraftLoaderEntry ProjectLoader(CatalogComponent component) => new(
+        Profile(component.Uid),
+        component.Uid,
+        component.Version,
+        component.Name,
+        component.ReleaseType,
+        component.ReleaseTime,
+        component.Recommended,
+        // Supported means the launcher installs and launches this loader through a ReLib tier —
+        // every loader we map to a known profile qualifies; an unmapped uid (e.g. Rift, with no
+        // metadata source) stays unsupported and hidden without --include-unsupported.
+        Supported: Profile(component.Uid) != MinecraftProfile.UnknownLoader);
 
     private static MinecraftProfile Profile(string uid) => uid switch
     {
@@ -101,7 +104,7 @@ internal sealed class MinecraftCatalog(IMetaSource source)
         _ => MinecraftProfile.UnknownLoader,
     };
 
-    private static bool IsCompatible(CatalogComponent candidate, string minecraftVersion)
+    internal static bool IsCompatible(CatalogComponent candidate, string minecraftVersion)
     {
         if (candidate.McVersion is not null)
             return string.Equals(candidate.McVersion, minecraftVersion, StringComparison.Ordinal);

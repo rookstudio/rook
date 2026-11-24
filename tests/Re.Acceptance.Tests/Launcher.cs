@@ -163,7 +163,10 @@ internal sealed class Launcher : IAsyncDisposable
                 accounts, reconciliation, launch,
                 java: managedResolver is null
                     ? minecraft.JavaRuntimeFacade
-                    : store => minecraft.JavaRuntimeFacade(store, managedResolver)),
+                    : store => minecraft.JavaRuntimeFacade(store, managedResolver),
+                deleteStorage: (instance, ct) =>
+                    cliapp::Re.Cli.App.InstanceStorageDeletion.DeleteAsync(
+                        workspace, instance, ct)),
             TrustLevel.Signed);
         Add(
             cliapp::Re.Cli.App.ModProductPlugin.Id,

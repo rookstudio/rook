@@ -17,3 +17,9 @@ internal sealed class MinecraftInstanceNotFoundException(string id)
 
 internal sealed class MinecraftInstanceAlreadyExistsException(string id)
     : InvalidOperationException($"Minecraft instance '{id}' already exists.");
+
+internal sealed class MinecraftInstanceAmbiguousException(
+    string reference, IReadOnlyList<string> ids)
+    : InvalidOperationException(
+        $"Minecraft instance '{reference}' matches {ids.Count} instances; "
+        + "use the instance id instead: " + string.Join(", ", ids) + ".");

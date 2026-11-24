@@ -29,7 +29,8 @@ internal sealed class AccountProductPlugin(
     MinecraftSkinCache? skins = null,
     InstanceIconStore? icons = null,
     DaemonGateway? daemon = null,
-    bool machineReadable = false) : IPlugin
+    bool machineReadable = false,
+    Func<MinecraftInstance, CancellationToken, Task>? deleteStorage = null) : IPlugin
 {
     private IStore? _store;
     private ISecretVault? _secrets;
@@ -68,7 +69,8 @@ internal sealed class AccountProductPlugin(
                 daemon,
                 microsoftRefresh,
                 elyByRefresh,
-                machineReadable));
+                machineReadable,
+                deleteStorage));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(
                 _store ?? throw new InvalidOperationException(
@@ -355,7 +357,8 @@ internal sealed class InstanceOperationsAdapter(
     DaemonGateway? daemon = null,
     IMinecraftAccountProviderAdapter? microsoftRefresh = null,
     IMinecraftAccountProviderAdapter? elyByRefresh = null,
-    bool machineReadable = false)
+    bool machineReadable = false,
+    Func<MinecraftInstance, CancellationToken, Task>? deleteStorage = null)
     : IInstanceOperations
 {
     // A launch's own credential can be rotated on its way out the door; refreshing this early
@@ -380,7 +383,7 @@ internal sealed class InstanceOperationsAdapter(
                 ("instance.use", InstanceUseInput value) =>
                     Result(await instances.SelectAsync(value.Instance, ct), selected: true),
                 ("instance.rename", InstanceRenameInput value) =>
-                    Result(await instances.RenameAsync(value.Instance, value.Name, ct)),
+                    await RenameAsync(value, ct),
                 ("instance.configure", InstanceConfigureInput value) =>
                     await ConfigureAsync(value, ct),
                 ("instance.delete", InstanceDeleteInput value) =>
@@ -734,7 +737,32 @@ internal sealed class InstanceOperationsAdapter(
             return ProductCommandResult.Failure("Instance deletion requires --yes.");
         await instances.DeleteAsync(instance.Id, ct);
         icons?.Remove(instance.Id);
+        if (deleteStorage is not null)
+        {
+            try
+            {
+                await deleteStorage(instance, ct);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return new ProductCommandResult(false,
+                [
+                    new ResultField("Instance", instance.Id),
+                    new ResultField("Status", "removed from the launcher"),
+                    new ResultField("Error", $"Storage cleanup failed: {exception.Message}"),
+                ]);
+            }
+        }
         return ProductCommandResult.Success("Deleted", instance.Id);
+    }
+
+    private async Task<ProductCommandResult> RenameAsync(
+        InstanceRenameInput input,
+        CancellationToken ct)
+    {
+        var renamed = await instances.RenameAsync(input.Instance, input.Name, ct);
+        var selected = renamed.Id == (await instances.SelectedAsync(ct))?.Id;
+        return Result(renamed, selected);
     }
 
     private async Task<ProductCommandResult> ConfigureAsync(
@@ -1092,7 +1120,14 @@ internal sealed class AccountOperationsAdapter(
             case ("account.list", AccountListInput):
                 return await ListAsync(ct);
             case ("account.show", AccountShowInput show):
-                return await ShowAsync(show.Account, ct);
+                try
+                {
+                    return await ShowAsync(show.Account, ct);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    return ProductCommandResult.Failure(exception.Message);
+                }
         }
 
         var result = (operation, input) switch

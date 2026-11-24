@@ -492,6 +492,10 @@ internal sealed class Ecosystem : IAsyncDisposable
     public ISnapshotable Snapshots =>
         (ISnapshotable)Host.Services(MinecraftPlugin.Id).GetService(typeof(ISnapshotable))!;
 
+    /// <summary>The settings describer, resolved over the presentable verb.</summary>
+    public IPresentable Settings =>
+        (IPresentable)Host.Services(MinecraftPlugin.Id).GetService(typeof(IPresentable))!;
+
     /// <summary>Starts a host over one version of the fixture, serving its asset index.</summary>
     public static Task<Ecosystem> StartAsync(Fake version) =>
         StartAsync(new FakeSource(version.Component()), version.Transport());

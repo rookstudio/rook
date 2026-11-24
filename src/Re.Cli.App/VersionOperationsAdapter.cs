@@ -55,21 +55,18 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         VersionListInput input,
         CancellationToken ct)
     {
-        var versions = await catalog.ListVersionsAsync(ct).ConfigureAwait(false);
         if (input.Loader is null)
+        {
+            var versions = await catalog.ListVersionsAsync(ct).ConfigureAwait(false);
             return VersionList(versions, input.IncludeUnsupported);
+        }
 
         var loader = LoaderToken(input.Loader.Value);
 
-        var matches = new List<CompatibleLoader>();
-        foreach (var version in versions)
-        {
-            var candidates = await catalog.ListLoadersAsync(version.Version, ct)
-                .ConfigureAwait(false);
-            matches.AddRange(candidates
-                .Where(candidate => string.Equals(candidate.Loader, loader, StringComparison.Ordinal))
-                .Select(candidate => new CompatibleLoader(version.Version, candidate)));
-        }
+        var matches = (await catalog.ListLoaderVersionsAsync(
+                loader, input.Minecraft, ct).ConfigureAwait(false))
+            .Select(match => new CompatibleLoader(match.MinecraftCompatibility, match.Loader))
+            .ToList();
 
         if (matches.Count == 0)
             return ProductCommandResult.Failure(
@@ -83,7 +80,7 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
             : matches.Where(match => match.Entry.Supported).ToList();
         var fields = visible.Select(match => new ResultField(
             $"{DisplayLoader(match.Entry.Loader)} {match.Entry.Version}",
-            $"Minecraft {match.MinecraftVersion}; {Summary(match.Entry)}")).ToArray();
+            $"Minecraft {Compatibility(match.Compatibility)}; {Summary(match.Entry)}")).ToArray();
         // The table title already names the loader, so a per-row Loader column would only repeat it;
         // the columns carry what actually varies down the list.
         // A leading dot flags the recommended build, the version type is coloured (a release reads
@@ -97,7 +94,7 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
                 RecommendedCell(match.Entry.Recommended),
                 ProductPresentation.Cell(
                     match.Entry.Version, match.Entry.Recommended ? Emphasis.Accent : Emphasis.Neutral),
-                ProductPresentation.Cell(match.MinecraftVersion, Emphasis.Muted),
+                ProductPresentation.Cell(Compatibility(match.Compatibility), Emphasis.Muted),
                 TypeCell(match.Entry.ReleaseType),
                 SupportCell(match.Entry.Supported),
             }));
@@ -157,9 +154,9 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         VersionShowInput input,
         CancellationToken ct)
     {
-        var versions = await catalog.ListVersionsAsync(ct).ConfigureAwait(false);
         if (input.Loader is null)
         {
+            var versions = await catalog.ListVersionsAsync(ct).ConfigureAwait(false);
             var version = versions.FirstOrDefault(candidate =>
                 string.Equals(candidate.Version, input.Version, StringComparison.Ordinal));
             return version is null
@@ -170,29 +167,23 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
 
         var loader = LoaderToken(input.Loader.Value);
 
-        var matches = new List<CompatibleLoader>();
-        foreach (var version in versions)
-        {
-            var candidates = await catalog.ListLoadersAsync(version.Version, ct)
-                .ConfigureAwait(false);
-            matches.AddRange(candidates
-                .Where(candidate =>
-                    string.Equals(candidate.Loader, loader, StringComparison.Ordinal)
-                    && string.Equals(candidate.Version, input.Version, StringComparison.Ordinal))
-                .Select(candidate => new CompatibleLoader(version.Version, candidate)));
-        }
+        var matches = (await catalog.ListLoaderVersionsAsync(
+                loader, minecraftVersion: null, ct).ConfigureAwait(false))
+            .Where(match => string.Equals(
+                match.Loader.Version, input.Version, StringComparison.Ordinal))
+            .Select(match => new CompatibleLoader(match.MinecraftCompatibility, match.Loader))
+            .ToList();
 
         if (matches.Count == 0)
             return ProductCommandResult.Failure(
                 $"{DisplayLoader(loader)} version '{input.Version}' is not present in the catalog.");
 
         var entry = matches[0].Entry;
-        var compatible = matches.Select(match => match.MinecraftVersion).Distinct().ToArray();
         var fields = new[]
         {
             new ResultField("Loader", DisplayLoader(entry.Loader)),
             new ResultField("Version", entry.Version),
-            new ResultField("Minecraft", string.Join(", ", compatible)),
+            new ResultField("Minecraft", Compatibility(matches[0].Compatibility)),
             new ResultField("Name", entry.Name),
             new ResultField("Release type", entry.ReleaseType),
             new ResultField("Release time", entry.ReleaseTime),
@@ -269,6 +260,9 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
 
     private static string Support(bool supported) => supported ? "supported" : "unsupported";
 
+    private static string Compatibility(string value) =>
+        string.Equals(value, "all", StringComparison.Ordinal) ? "all versions" : value;
+
     private static string YesNo(bool value) => value ? "yes" : "no";
 
     private static string DisplayLoader(string loader) => loader switch
@@ -292,5 +286,5 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         _ => "fabric",
     };
 
-    private sealed record CompatibleLoader(string MinecraftVersion, MinecraftLoaderInfo Entry);
+    private sealed record CompatibleLoader(string Compatibility, MinecraftLoaderInfo Entry);
 }

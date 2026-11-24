@@ -14,6 +14,15 @@ internal interface IMinecraftVersionCatalog
         string minecraftVersion,
         CancellationToken ct = default);
 
+    /// <summary>Lists every loader release of one family, one row per release, from a single catalog
+    /// read. The compatibility label is the loader's declared Minecraft version, range, or
+    /// <c>all</c> when the loader is game-version independent; a catalog-wide listing must not
+    /// explode into one row per Minecraft version.</summary>
+    Task<IReadOnlyList<MinecraftLoaderReleaseInfo>> ListLoaderVersionsAsync(
+        string loader,
+        string? minecraftVersion = null,
+        CancellationToken ct = default);
+
     /// <summary>Reaches the metadata source for its current index, persists it as the governed
     /// catalog <c>version list</c> reads, and drops the on-disk index the engine's install and launch
     /// paths revalidate against, so a version published since the last fetch is picked up on the next
@@ -49,6 +58,12 @@ internal sealed record MinecraftLoaderInfo(
     string? ReleaseTime,
     bool Recommended,
     bool Supported);
+
+/// <summary>One loader release and the Minecraft compatibility it declares, from one catalog read.
+/// The compatibility is a display label, never an expanded list of every matching game version.</summary>
+internal sealed record MinecraftLoaderReleaseInfo(
+    string MinecraftCompatibility,
+    MinecraftLoaderInfo Loader);
 
 /// <summary>Safe facade over the catalog created from a plugin's exact metadata source, backed by an
 /// optional governed store. When a store is present and a refresh has run, reads replay the stored
@@ -89,15 +104,38 @@ internal sealed class MinecraftVersionCatalog(
         var entries = stored is not null
             ? MinecraftCatalog.ProjectLoaders(stored, minecraftVersion)
             : await catalog.ListLoadersAsync(minecraftVersion, ct).ConfigureAwait(false);
-        return entries.Select(entry => new MinecraftLoaderInfo(
-            LoaderName(entry.Profile),
-            entry.Uid,
-            entry.Version,
-            entry.Name,
-            entry.ReleaseType,
-            entry.ReleaseTime,
-            entry.Recommended,
-            entry.Supported)).ToArray();
+        return entries.Select(ToInfo).ToArray();
+    }
+
+    public async Task<IReadOnlyList<MinecraftLoaderReleaseInfo>> ListLoaderVersionsAsync(
+        string loader,
+        string? minecraftVersion = null,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(loader);
+        var index = await StoredIndexAsync(ct).ConfigureAwait(false)
+            ?? await catalog.ReadIndexAsync(ct).ConfigureAwait(false);
+        var target = loader.Trim().ToLowerInvariant();
+        return index
+            .Where(component => component.IsLoader)
+            .Where(component => minecraftVersion is null
+                || MinecraftCatalog.IsCompatible(component, minecraftVersion))
+            .Select(component => new
+            {
+                Component = component,
+                Entry = MinecraftCatalog.ProjectLoader(component),
+            })
+            .Where(item => string.Equals(
+                LoaderName(item.Entry.Profile), target, StringComparison.OrdinalIgnoreCase))
+            .Select(item => new MinecraftLoaderReleaseInfo(
+                item.Component.McVersion
+                    ?? item.Component.McVersionRange
+                    ?? "all",
+                ToInfo(item.Entry)))
+            .OrderByDescending(release => release.Loader.Recommended)
+            .ThenByDescending(release => release.Loader.Version, VersionStringComparer.Instance)
+            .ThenBy(release => release.Loader.Uid, StringComparer.Ordinal)
+            .ToArray();
     }
 
     public async Task<CatalogRefreshResult> RefreshAsync(CancellationToken ct = default)
@@ -148,6 +186,16 @@ internal sealed class MinecraftVersionCatalog(
         var snapshot = await governed.GetAsync(ct).ConfigureAwait(false);
         return snapshot?.Components;
     }
+
+    private static MinecraftLoaderInfo ToInfo(MinecraftLoaderEntry entry) => new(
+        LoaderName(entry.Profile),
+        entry.Uid,
+        entry.Version,
+        entry.Name,
+        entry.ReleaseType,
+        entry.ReleaseTime,
+        entry.Recommended,
+        entry.Supported);
 
     private static string LoaderName(MinecraftProfile profile) => profile switch
     {

@@ -9,6 +9,34 @@ namespace Re.Eco.Minecraft.Tests.Instances;
 public sealed class MinecraftInstanceResolutionTests
 {
     [Fact]
+    public async Task RenamingKeepsTheIdButTheNewDisplayNameResolves()
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        await registry.CreateAsync(new CreateMinecraftInstance("audit", "Audit", "1.20.1"));
+
+        var renamed = await registry.RenameAsync("audit", "Audit Renamed");
+        var resolved = await registry.GetAsync("Audit Renamed");
+
+        renamed.Id.Should().Be("audit");
+        resolved.Should().NotBeNull();
+        resolved!.Id.Should().Be("audit");
+        (await registry.GetAsync("audit"))!.DisplayName.Should().Be("Audit Renamed");
+    }
+
+    [Fact]
+    public async Task DuplicateDisplayNamesAreRefusedRatherThanPicked()
+    {
+        var registry = new MinecraftInstanceRegistry(new MemoryStore());
+        await registry.CreateAsync(new CreateMinecraftInstance("one", "Same Name", "1.20.1"));
+        await registry.CreateAsync(new CreateMinecraftInstance("two", "Same Name", "1.20.1"));
+
+        var resolve = () => registry.GetAsync("Same Name");
+
+        await resolve.Should().ThrowAsync<MinecraftInstanceAmbiguousException>()
+            .WithMessage("*one, two*");
+    }
+
+    [Fact]
     public async Task Boundaries_use_the_descriptor_root_and_protect_user_content()
     {
         var store = new MemoryStore();

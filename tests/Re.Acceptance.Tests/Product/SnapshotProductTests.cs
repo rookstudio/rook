@@ -45,6 +45,20 @@ public sealed class SnapshotProductTests
     }
 
     [Fact]
+    public async Task CreateAndListDefaultToTheSelectedInstanceWhenOmitted()
+    {
+        await using var rl = await InstanceWithDataAsync("selected-default");
+
+        var created = await rl.RunAsync("snapshot", "create", "--label", "defaulted");
+        var listed = await rl.RunAsync("snapshot", "list");
+
+        created.Exit.Should().Be(0, created.Output + created.Error);
+        created.Output.Should().Contain("selected-default");
+        listed.Exit.Should().Be(0, listed.Output + listed.Error);
+        listed.Output.Should().Contain("defaulted");
+    }
+
+    [Fact]
     public async Task CreateCapturesUserDataAndListShowsIt()
     {
         await using var rl = await InstanceWithDataAsync("backed");

@@ -90,8 +90,36 @@ public sealed class VersionProductTests
         fabric.Output.Should().Contain("Fabric versions")
             .And.Contain("0.16.0")
             .And.Contain("1.20.1")
-            .And.NotContain("0.15.0");
+            .And.Contain("0.15.0")
+            .And.Contain("1.19.4")
+            .And.Contain("all versions");
         fixture.Transport.Requested.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task LoaderListCanBeNarrowedToOneMinecraftVersion()
+    {
+        await using var fixture = await Fixture.StartAsync();
+
+        var filtered = await fixture.RunAsync(
+            "version", "list", "--loader", "fabric", "--minecraft", "1.19.4");
+
+        filtered.Exit.Should().Be(0, filtered.Output);
+        filtered.Output.Should().Contain("0.15.0")
+            .And.Contain("0.17.0")
+            .And.NotContain("0.16.0");
+    }
+
+    [Fact]
+    public async Task LoaderListingReadsTheCatalogOnceForAllMinecraftVersions()
+    {
+        await using var fixture = await Fixture.StartAsync();
+
+        var fabric = await fixture.RunAsync("version", "list", "--loader", "fabric");
+
+        fabric.Exit.Should().Be(0, fabric.Output);
+        fixture.Source.IndexReads.Should().Be(1,
+            "one loader listing projects every Minecraft version from a single catalog read");
     }
 
     [Fact]
@@ -184,6 +212,8 @@ public sealed class VersionProductTests
                 Reference(WellKnownUids.Fabric, "0.16.0", ComponentKind.Loader,
                     "release", "2024-07-01T00:00:00Z", recommended: true,
                     mcVersion: "1.20.1"),
+                Reference(WellKnownUids.Fabric, "0.17.0", ComponentKind.Loader,
+                    "release", "2024-08-01T00:00:00Z"),
                 Reference(WellKnownUids.Fabric, "0.15.0", ComponentKind.Loader,
                     mcVersion: "1.19.4"),
                 Reference(WellKnownUids.Forge, "47.3.0", ComponentKind.Loader,

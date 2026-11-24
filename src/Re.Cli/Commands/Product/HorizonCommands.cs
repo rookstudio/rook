@@ -65,7 +65,7 @@ public sealed record HorizonShowInput(
 [Command("re.product/horizon.play", Summary = "Play a Horizon instance",
     Description =
         "Describe the installed game process by default; pass --allow-launch to start "
-        + "horizon-client directly. A selected Microsoft account in rl supplies the session; "
+        + "sunrise-client directly. A selected Microsoft account in rl supplies the session; "
         + "--offline uses an offline profile without any account.",
     Examples = new[]
     {
@@ -112,7 +112,7 @@ public sealed record HorizonInstallInput(
 [Command("re.product/horizon.prepare", Summary = "Prepare Horizon resources",
     Description =
         "Download Minecraft 26.3 metadata, jars, libraries and assets from Mojang, then run the "
-        + "archive's horizon-prepare tool. No Horizon launcher and no owner account are needed.",
+        + "archive's sunrise-prepare tool. No Horizon launcher and no owner account are needed.",
     Examples = new[] { "rl horizon prepare", "rl horizon prepare --java-home /path/to/jdk-25" })]
 public sealed class HorizonPrepareCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonPrepareInput>(service, "horizon.prepare");

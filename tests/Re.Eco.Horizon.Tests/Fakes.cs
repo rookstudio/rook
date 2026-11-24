@@ -98,8 +98,8 @@ internal sealed class FakeGames : IHorizonGames
             versionTag,
             versionTag,
             $"/games/horizon/versions/{versionTag}",
-            $"/games/horizon/versions/{versionTag}/horizon-client",
-            $"/games/horizon/versions/{versionTag}/.local/horizon-client/26.3",
+            $"/games/horizon/versions/{versionTag}/sunrise-client",
+            $"/games/horizon/versions/{versionTag}/.local/sunrise-client/26.3",
             instance.Home,
             "26.3",
             "/games/horizon/sessions");
@@ -124,7 +124,7 @@ internal sealed class SessionCapturingStarter : IProcessStarter
     public Task<ProcessOutcome> StartAsync(ProcessSpec spec, CancellationToken ct)
     {
         Spec = spec;
-        SessionPath = spec.Environment["HORIZON_SESSION_FILE"];
+        SessionPath = spec.Environment["SUNRISE_SESSION_FILE"];
         SessionJson = File.ReadAllText(SessionPath!);
         if (!OperatingSystem.IsWindows())
             SessionMode = File.GetUnixFileMode(SessionPath!);

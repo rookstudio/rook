@@ -14,12 +14,12 @@ at `../launcher-core/`; it never references anything here.
 | `src/Re.Host` | internal | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry, and dispatcher. Invisible to plugins. |
 | `src/Re.Cli.UiKit` | packable | Composable Spectre primitives, bounded raster previews, renderers, fallback presentation, and theme tokens. |
 | `src/Re.Cli` | packable | Dynamic `Respect.CommandLine` surface over a live host, including product and diagnostic command declarations. |
-| `src/Re.Cli.App` | exe (`rl`) | Production composition root. Wires durable product state, jobs, credentials, Minecraft accounts and instances, the separate Horizon surface, workflows, and the shipping plugins; samples are not included. |
+| `src/Re.Cli.App` | exe (`rl`) | Production composition root. Wires durable product state, jobs, credentials, Minecraft accounts and instances, the separate Sunrise surface, workflows, and the shipping plugins; samples are not included. |
 | `src/Re.Application` | internal | Product workflows for reconciliation, supervised launch, background operations, progress models, and diagnostics. |
 | `src/Re.Platform.Local` | internal | XDG-aware SQLite state, local jobs, and Linux Secret Service credentials. |
 | `src/Re.Kernel` | internal | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection, and process supervision. |
 | `src/Re.Eco.Minecraft` | internal | Named instances, loader and mod generations, pack formats, Minecraft metadata and installation layout, and the adapter from ReLib launch assembly to the neutral process boundary. |
-| `src/Re.Eco.Horizon` | internal | A second real ecosystem: direct download/install, public-file preparation, local instances, offline profiles and direct `horizon-client` launch through the neutral process boundary. |
+| `src/Re.Eco.Horizon` | internal | A second real ecosystem: direct download/install, public-file preparation, local instances, offline profiles and direct `sunrise-client` launch through the neutral process boundary. |
 | `src/Re.Accounts.Minecraft` | internal | Offline, Microsoft and Ely.by accounts, durable selection, credential references, and refresh orchestration. |
 
 Build with `dotnet build`; warnings are errors. Test with `dotnet test`. The single authority on
@@ -138,11 +138,11 @@ whether its ecosystem describes storage. A kind that does not claim a verb is ne
 verb's surface, and an ambiguous set always requires `--kind` rather than picking by registration
 order.
 
-Horizon is the second real ecosystem behind those verbs. `rl` owns its installation: it downloads
+Sunrise (formerly Horizon) is the second real ecosystem behind those verbs. `rl` owns its installation: it downloads
 the published game archive, prepares resources from Mojang's public files, manages local instances
-and starts `horizon-client` through the consented, journalled process boundary. A selected Microsoft
+and starts `sunrise-client` through the consented, journalled process boundary. A selected Microsoft
 account in `rl` supplies a read-once session; `--offline` uses a local player name without one. The
-Horizon launcher is neither installed nor invoked. See [`docs/horizon.md`](docs/horizon.md) for the
+Sunrise launcher is neither installed nor invoked. See [`docs/horizon.md`](docs/horizon.md) for the
 data layout and requirements.
 
 The executable also retains the lower-level diagnostic and compatibility surface:

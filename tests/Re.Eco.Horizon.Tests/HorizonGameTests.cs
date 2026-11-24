@@ -15,7 +15,7 @@ public sealed class HorizonGameTests
             var home = Path.Combine(root, "home");
             var version = Path.Combine(root, "launcher", "versions", "v2026.11.01");
             var resources = Path.Combine(
-                version, ".local", "horizon-client", "26.3");
+                version, ".local", "sunrise-client", "26.3");
             Directory.CreateDirectory(resources);
             Directory.CreateDirectory(home);
             File.WriteAllText(Path.Combine(version, ".installed"), string.Empty);
@@ -23,8 +23,8 @@ public sealed class HorizonGameTests
                 Path.Combine(version, "research-lock.json"),
                 """{"minecraft":{"version":"26.3"}}""");
             File.WriteAllText(
-                Path.Combine(resources, "horizon-resources.json"), "{}");
-            var executable = Path.Combine(version, "horizon-client");
+                Path.Combine(resources, "sunrise-resources.json"), "{}");
+            var executable = Path.Combine(version, "sunrise-client");
             File.WriteAllText(executable, "#!/bin/sh\n");
 
             var instance = Instance(home);
@@ -58,7 +58,7 @@ public sealed class HorizonGameTests
             var baseVersion = Path.Combine(launcher, "versions", "v2026.11.01");
             var nativeVersion = Path.Combine(launcher, "versions", "nightly-fps");
             var resources = Path.Combine(
-                baseVersion, ".local", "horizon-client", "26.3");
+                baseVersion, ".local", "sunrise-client", "26.3");
             Directory.CreateDirectory(resources);
             foreach (var version in new[] { baseVersion, nativeVersion })
             {
@@ -69,11 +69,11 @@ public sealed class HorizonGameTests
                 Path.Combine(baseVersion, "research-lock.json"),
                 """{"minecraft":{"version":"26.3"}}""");
             File.WriteAllText(
-                Path.Combine(resources, "horizon-resources.json"), "{}");
+                Path.Combine(resources, "sunrise-resources.json"), "{}");
             File.WriteAllText(
                 Path.Combine(nativeVersion, "native-mods.json"),
                 """{"base":"v2026.11.01","target":"client"}""");
-            var executable = Path.Combine(nativeVersion, "horizon-client");
+            var executable = Path.Combine(nativeVersion, "sunrise-client");
             File.WriteAllText(executable, "#!/bin/sh\n");
 
             var game = new HorizonGameLocator(launcher, home)

@@ -24,7 +24,7 @@ public sealed record HorizonInstallProgress(string Message, double Fraction);
 public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
 {
     private const string ReleasesUrl =
-        "https://api.github.com/repos/arismoko/horizon/releases?per_page=100";
+        "https://api.github.com/repos/sunrise-org/sunrise/releases?per_page=100";
 
     /// <summary>Every published build with a download for this platform, newest first.</summary>
     public async Task<IReadOnlyList<HorizonRelease>> ReleasesAsync(CancellationToken ct)
@@ -97,12 +97,12 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
         else
         {
             // A direct tag is public and avoids trusting the API's ordering. The repository moved
-            // from horizon-rust/horizon to arismoko/horizon; the old path is a hard 404.
+            // from horizon-rust/horizon to sunrise-org/sunrise; the old path is a hard 404.
             var tag = requested.Trim();
             if (tag is "." or ".." || tag.IndexOf('/') >= 0 || tag.IndexOf('\\') >= 0)
                 throw new HorizonGameException($"'{tag}' is not a usable Horizon release tag.");
             var asset = GameAsset();
-            var baseUrl = "https://github.com/arismoko/horizon/releases/download/"
+            var baseUrl = "https://github.com/sunrise-org/sunrise/releases/download/"
                 + Uri.EscapeDataString(tag);
             release = new HorizonRelease(
                 tag, tag, true, asset, $"{baseUrl}/{asset}", 0,
@@ -133,12 +133,12 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
             Extract(archive, release.AssetName!, unpacked);
             var top = FindTop(unpacked);
             var client = Path.Combine(top, OperatingSystem.IsWindows()
-                ? "horizon-client.exe"
-                : "horizon-client");
+                ? "sunrise-client.exe"
+                : "sunrise-client");
             if (!File.Exists(client))
-                throw new HorizonGameException("Horizon's archive has no horizon-client binary.");
-            if (!File.Exists(Path.Combine(top, "horizon-prepare")))
-                throw new HorizonGameException("Horizon's archive has no horizon-prepare tool.");
+                throw new HorizonGameException("Sunrise's archive has no sunrise-client binary.");
+            if (!File.Exists(Path.Combine(top, "sunrise-prepare")))
+                throw new HorizonGameException("Sunrise's archive has no sunrise-prepare tool.");
             if (!File.Exists(Path.Combine(top, "research-lock.json")))
                 throw new HorizonGameException("Horizon's archive has no research-lock.json.");
 
@@ -155,7 +155,8 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
                 {
                     foreach (var name in new[]
                     {
-                        "horizon-client", "horizon-prepare", "horizon-ctl", "horizon-server",
+                        "sunrise-client", "sunrise-prepare", "sunrise-ctl", "sunrise-server",
+                        "sunrise-perf", "sunrise-port-pack",
                     })
                     {
                         var path = Path.Combine(target, name);
@@ -200,10 +201,10 @@ public sealed class HorizonInstaller(HorizonLayout layout, HttpClient http)
     public static string GameAsset()
     {
         if (OperatingSystem.IsWindows())
-            return Environment.Is64BitProcess ? "horizon-windows-x64.zip" : "horizon-windows-arm64.zip";
+            return Environment.Is64BitProcess ? "sunrise-windows-x64.zip" : "sunrise-windows-arm64.zip";
         if (OperatingSystem.IsMacOS())
-            return Environment.Is64BitProcess ? "horizon-macos-x64.zip" : "horizon-macos-arm64.zip";
-        return "horizon-linux-x86_64.tar.gz";
+            return Environment.Is64BitProcess ? "sunrise-macos-x64.zip" : "sunrise-macos-arm64.zip";
+        return "sunrise-linux-x86_64.tar.gz";
     }
 
     internal static (string Minecraft, int JavaMajor) ReadLock(string versionDir)

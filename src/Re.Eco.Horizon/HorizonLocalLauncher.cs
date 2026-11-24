@@ -89,7 +89,7 @@ public sealed class HorizonLocalLauncher(
             return [];
 
         var mods = new List<HorizonMod>();
-        foreach (var directory in new[] { "horizon-mods", "horizon-native-mods" })
+        foreach (var directory in new[] { "sunrise-mods", "sunrise-native-mods" })
         {
             var path = Path.Combine(instance.Home, directory);
             if (!Directory.Exists(path))
@@ -97,11 +97,8 @@ public sealed class HorizonLocalLauncher(
             foreach (var file in Directory.EnumerateFiles(path))
             {
                 var extension = Path.GetExtension(file);
-                if (!extension.Equals(".hmod", StringComparison.OrdinalIgnoreCase)
-                    && !extension.Equals(".hnmod", StringComparison.OrdinalIgnoreCase))
-                {
+                if (!extension.Equals(".smod", StringComparison.OrdinalIgnoreCase))
                     continue;
-                }
                 var name = Path.GetFileNameWithoutExtension(file);
                 mods.Add(new HorizonMod(
                     name, string.Empty, "local", name, Path.GetFileName(file), null,

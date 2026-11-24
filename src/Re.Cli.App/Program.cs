@@ -90,7 +90,7 @@ Add(MinecraftPlugin.Id, minecraft, TrustLevel.Signed);
 
 // Horizon is a second real ecosystem, not another Minecraft surface. rl owns its installation,
 // public-file preparation, instances and session projection; no horizon-launcher is needed.
-var horizonLayout = new HorizonLayout(Path.Combine(paths.Data, "horizon"));
+var horizonLayout = new HorizonLayout(Path.Combine(paths.Data, "sunrise"));
 var horizonState = new HorizonState(horizonLayout);
 using var horizonHttp = new HttpClient();
 var horizonInstaller = new HorizonInstaller(horizonLayout, horizonHttp);

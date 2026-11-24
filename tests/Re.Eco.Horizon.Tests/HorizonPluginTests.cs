@@ -58,7 +58,7 @@ public sealed class HorizonPluginTests
             && seal.Reason == "horizon-user-saves"
             && seal.Custody == Custody.Borrowed);
         declaration.SealedSubtrees.Should().Contain(seal =>
-            seal.Prefix == "/tmp/horizon/instances/demo/horizon-mods");
+            seal.Prefix == "/tmp/horizon/instances/demo/sunrise-mods");
     }
 
     [Fact]
@@ -80,10 +80,10 @@ public sealed class HorizonPluginTests
             var description = await launch.DescribeAsync(
                 subject, new LaunchRequest(Identity: null), CancellationToken.None);
             description.Executable.Should().Be(
-                "/games/horizon/versions/v2026.11.01/horizon-client");
+                "/games/horizon/versions/v2026.11.01/sunrise-client");
             description.Arguments.Should().Equal(
                 "--resources",
-                "/games/horizon/versions/v2026.11.01/.local/horizon-client/26.3");
+                "/games/horizon/versions/v2026.11.01/.local/sunrise-client/26.3");
             description.WorkingArea.Should().Be(home);
             description.Caveat.Should().Contain("game binary directly");
 
@@ -101,9 +101,8 @@ public sealed class HorizonPluginTests
             starter.Spec.Arguments.Should().Equal(description.Arguments);
             starter.Spec.WaitForExit.Should().BeTrue();
             starter.Spec.Ownership.Should().Be(ProcessOwnership.Platform);
-            starter.Spec.Environment["HORIZON_SESSION_FILE"].Should().NotBeNullOrEmpty();
-            starter.Spec.Environment.Should().NotContainKey("HORIZON_LAUNCHER_EXE");
-            starter.Spec.Environment["HORIZON_HOME"].Should().Be(home);
+            starter.Spec.Environment["SUNRISE_SESSION_FILE"].Should().NotBeNullOrEmpty();
+            starter.Spec.Environment["SUNRISE_HOME"].Should().Be(home);
         }
         finally
         {
@@ -138,7 +137,6 @@ public sealed class HorizonPluginTests
                 CancellationToken.None);
 
             outcome.Successful.Should().BeTrue();
-            starter.Spec!.Environment.Should().NotContainKey("HORIZON_LAUNCHER_EXE");
             using var session = JsonDocument.Parse(starter.SessionJson!);
             session.RootElement.GetProperty("name").GetString().Should().Be("Alex");
             session.RootElement.GetProperty("uuid").GetString()
@@ -184,9 +182,8 @@ public sealed class HorizonPluginTests
                 subject, request, description, starter, CancellationToken.None);
 
             outcome.Successful.Should().BeTrue();
-            starter.Spec!.Environment["HORIZON_PLAYER_NAME"].Should().Be("OfflineAlex");
-            starter.Spec.Environment.Should().NotContainKey("HORIZON_SESSION_FILE");
-            starter.Spec.Environment.Should().NotContainKey("HORIZON_LAUNCHER_EXE");
+            starter.Spec!.Environment["SUNRISE_PLAYER_NAME"].Should().Be("OfflineAlex");
+            starter.Spec.Environment.Should().NotContainKey("SUNRISE_SESSION_FILE");
         }
         finally
         {

@@ -194,22 +194,22 @@ not a shipping feature until production composition registers a backed operation
   provider rejects the refresh, the launch falls back to the plain refusal telling the user to sign
   in again — an unrefreshable or still-dead credential is never launched with.
 
-## Horizon ecosystem
+## Sunrise (formerly Horizon) ecosystem
 
 - **rl owns install and prepare; horizon-launcher is not part of the product.** `rl horizon install`
   downloads the public release archive directly, checks its published SHA-256 and extracts it under
-  `relauncher/horizon/versions`. `rl horizon prepare` downloads the matching Minecraft version
+  `relauncher/sunrise/versions`. `rl horizon prepare` downloads the matching Minecraft version
   JSON, client/server jars, libraries and asset objects from Mojang, then runs the archive's
-  `horizon-prepare` tool. No `horizon-launcher` executable, JSON contract or account store is read
+  `sunrise-prepare` tool. No `horizon-launcher` executable, JSON contract or account store is read
   or invoked.
 - **The game is started directly.** `rl horizon play` resolves
-  `versions/<tag>/horizon-client`, passes the prepared `--resources` folder and starts it only with
-  `--allow-launch` through the kernel process boundary. `HORIZON_HOME` selects the instance folder;
-  a Microsoft session or `HORIZON_PLAYER_NAME` completes the environment. There is no inner launch.
+  `versions/<tag>/sunrise-client`, passes the prepared `--resources` folder and starts it only with
+  `--allow-launch` through the kernel process boundary. `SUNRISE_HOME` selects the instance folder;
+  a Microsoft session or `SUNRISE_PLAYER_NAME` completes the environment. There is no inner launch.
 - **The session is projected by rl.** A selected Microsoft account's Minecraft Services token is
   read from the product vault, written with owner-only permissions, passed as
-  `HORIZON_SESSION_FILE`, and deleted after exit. `--offline` skips the account and session and uses
-  the requested local player name. Ely.by accounts do not apply to Horizon.
+  `SUNRISE_SESSION_FILE`, and deleted after exit. `--offline` skips the account and session and uses
+  the requested local player name. Ely.by accounts do not apply to Sunrise.
 - **Local instances are rl's own.** The default `horizon` instance and named instances are stored in
   `instances.json`; each has a game folder for saves, options and local content. `create`, `select`
   and `remove` manage them. `mods` lists local `.hmod`/`.hnmod` files only.
@@ -217,9 +217,9 @@ not a shipping feature until production composition registers a backed operation
   one from Adoptium) and caches Mojang metadata under `cache/minecraft`. The cache is rebuildable.
   The prepare step uses about 1.2 GB of downloads and needs network.
 - **Port/pack instances and modpack porting are not implemented.** `default` and `own` instances
-  start; a `port`/`pack` record is refused with a named limitation. Horizon's launcher remains a
+  start; a `port`/`pack` record is refused with a named limitation. Sunrise's launcher remains a
   different product; an existing installation is left untouched.
-- **No Horizon plan, snapshot or modpack browser is claimed.** `present`/`contain` describe the
+- **No Sunrise plan, snapshot or modpack browser is claimed.** `present`/`contain` describe the
   local instance, and `play` starts the installed game, but snapshot coverage and content
   installation are outside this surface.
 

@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Re.Eco.Horizon;
 
 /// <summary>The installed Horizon files one direct Play starts: the game binary, the prepared
-/// resources it reads, and the folder that is its HORIZON_HOME.</summary>
+/// resources it reads, and the folder that is its SUNRISE_HOME.</summary>
 public sealed record HorizonGameInstallation(
     string VersionTag,
     string BaseVersion,
@@ -55,12 +55,13 @@ public sealed class HorizonGameLocator : IHorizonGames
             : Path.GetFullPath(gameHome.Trim());
     }
 
-    /// <summary>The product's Horizon data folder: <c>XDG_DATA_HOME/relauncher/horizon</c>.</summary>
+    /// <summary>The product.s Sunrise data folder: <c>XDG_DATA_HOME/relauncher/sunrise</c>.</summary>
     public static string DefaultDataRoot()
     {
         var data = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
-            return Path.Combine(data, "relauncher", "horizon");
+            return Path.Combine(data, "relauncher",
+            "sunrise");
 
         var xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         return Path.Combine(
@@ -69,17 +70,18 @@ public sealed class HorizonGameLocator : IHorizonGames
             "horizon");
     }
 
-    /// <summary>The game's default home: <c>HORIZON_HOME</c>, else the product's
-    /// <c>relauncher/horizon/game</c> folder.</summary>
+    /// <summary>The game's default home: <c>SUNRISE_HOME</c>, else the product's
+    /// <c>relauncher/sunrise/game</c> folder.</summary>
     public static string DefaultGameHome()
     {
-        var configured = Environment.GetEnvironmentVariable("HORIZON_HOME");
+        var configured = Environment.GetEnvironmentVariable("SUNRISE_HOME");
         if (!string.IsNullOrWhiteSpace(configured))
             return Path.GetFullPath(configured.Trim());
 
         var data = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
-            return Path.Combine(data, "relauncher", "horizon", "game");
+            return Path.Combine(data, "relauncher",
+            "sunrise", "game");
 
         var xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         return Path.Combine(
@@ -118,8 +120,8 @@ public sealed class HorizonGameLocator : IHorizonGames
 
         var baseDirPath = Path.Combine(_dataRoot, "versions", baseTag);
         var gameVersion = GameVersion(baseDirPath, baseTag);
-        var resources = Path.Combine(baseDirPath, ".local", "horizon-client", gameVersion);
-        if (!File.Exists(Path.Combine(resources, "horizon-resources.json")))
+        var resources = Path.Combine(baseDirPath, ".local", "sunrise-client", gameVersion);
+        if (!File.Exists(Path.Combine(resources, "sunrise-resources.json")))
         {
             throw new HorizonGameException(
                 $"Horizon {baseTag} is installed but not prepared for {gameVersion}. Prepare it "
@@ -128,7 +130,7 @@ public sealed class HorizonGameLocator : IHorizonGames
 
         var executable = Path.Combine(
             versionDir,
-            OperatingSystem.IsWindows() ? "horizon-client.exe" : "horizon-client");
+            OperatingSystem.IsWindows() ? "sunrise-client.exe" : "sunrise-client");
         if (!File.Exists(executable))
         {
             throw new HorizonGameException(

@@ -136,7 +136,7 @@ public sealed class HorizonProductTests
             var data = Path.Combine(Home, "launcher");
             var version = Path.Combine(data, "versions", "v2026.11.01");
             var resources = Path.Combine(
-                version, ".local", "horizon-client", "26.3");
+                version, ".local", "sunrise-client", "26.3");
             Directory.CreateDirectory(resources);
             Directory.CreateDirectory(Path.Combine(Home, "sessions"));
             File.WriteAllText(Path.Combine(version, ".installed"), string.Empty);
@@ -144,17 +144,17 @@ public sealed class HorizonProductTests
                 Path.Combine(version, "research-lock.json"),
                 """{"minecraft":{"version":"26.3"}}""");
             File.WriteAllText(
-                Path.Combine(resources, "horizon-resources.json"),
+                Path.Combine(resources, "sunrise-resources.json"),
                 "{}");
 
             GameLog = Path.Combine(Home, "game.log");
-            var executable = Path.Combine(version, "horizon-client");
+            var executable = Path.Combine(version, "sunrise-client");
             File.WriteAllText(
                 executable,
                 "#!/bin/sh\n"
                 + $"printf '%s\\n' \"$*\" > '{GameLog}'\n"
-                + $"printf '%s\\n' \"$HORIZON_HOME\" >> '{GameLog}'\n"
-                + $"printf '%s\\n' \"$HORIZON_SESSION_FILE\" >> '{GameLog}'\n"
+                + $"printf '%s\\n' \"$SUNRISE_HOME\" >> '{GameLog}'\n"
+                + $"printf '%s\\n' \"$SUNRISE_SESSION_FILE\" >> '{GameLog}'\n"
                 + "exit 0\n");
             if (!OperatingSystem.IsWindows())
             {

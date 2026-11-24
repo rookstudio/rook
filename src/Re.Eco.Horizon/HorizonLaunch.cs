@@ -76,22 +76,22 @@ internal sealed class HorizonLaunch(
         {
             var environment = new Dictionary<string, string>(StringComparer.Ordinal)
             {
-                ["HORIZON_HOME"] = resolved.Game.Home,
+                ["SUNRISE_HOME"] = resolved.Game.Home,
             };
             if (request.Offline)
             {
-                environment["HORIZON_PLAYER_NAME"] = string.IsNullOrWhiteSpace(request.Identity)
+                environment["SUNRISE_PLAYER_NAME"] = string.IsNullOrWhiteSpace(request.Identity)
                     ? "Player"
                     : request.Identity.Trim();
             }
             else
             {
-                environment["HORIZON_SESSION_FILE"] = session!;
+                environment["SUNRISE_SESSION_FILE"] = session!;
             }
             if (Environment.GetEnvironmentVariable("PIPEWIRE_PROPS") is null)
             {
                 environment["PIPEWIRE_PROPS"] =
-                    "{ application.name = \"Horizon\" media.role = \"Game\" }";
+                    "{ application.name = \"Sunrise\" media.role = \"Game\" }";
             }
 
             var spec = new ProcessSpec(

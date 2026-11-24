@@ -30,8 +30,8 @@ internal sealed class HorizonStorage(IHorizonLauncher launcher) : IStorageBounda
                 Protected(root, "resourcepacks", "horizon-user-resourcepacks"),
                 Protected(root, "shaderpacks", "horizon-user-shaderpacks"),
                 Protected(root, "options.txt", "horizon-user-options"),
-                Protected(root, "horizon-mods", "horizon-user-mods"),
-                Protected(root, "horizon-native-mods", "horizon-user-native-mods"),
+                Protected(root, "sunrise-mods", "sunrise-user-mods"),
+                Protected(root, "sunrise-native-mods", "sunrise-user-native-mods"),
             ]);
     }
 

@@ -15,7 +15,7 @@ public sealed record HorizonPrepareResult(
     string ResourcesDirectory);
 
 /// <summary>Builds Horizon's resources from Mojang's public version JSON, jars, libraries and asset
-/// objects, then runs the `horizon-prepare` tool shipped in the game archive. Horizon's launcher is
+/// objects, then runs the `sunrise-prepare` tool shipped in the game archive. Horizon's launcher is
 /// not involved.</summary>
 public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
 {
@@ -63,20 +63,20 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         await DownloadAssetsAsync(versionJson, assets, progress, ct).ConfigureAwait(false);
 
         var java = await EnsureJavaAsync(javaMajor, javaHome, progress, ct).ConfigureAwait(false);
-        var prepare = Path.Combine(versionDir, "horizon-prepare");
+        var prepare = Path.Combine(versionDir, "sunrise-prepare");
         if (!File.Exists(prepare))
             throw new HorizonGameException(
-                $"Horizon {tag} has no horizon-prepare tool. Reinstall it: rl horizon install");
+                $"Horizon {tag} has no sunrise-prepare tool. Reinstall it: rl horizon install");
         progress?.Report(new("Preparing Horizon resources", 0.86));
         var output = await RunPrepareAsync(
             prepare, versionDir, versionJsonPath, client, server, libraries, assets, java,
             progress, ct).ConfigureAwait(false);
-        var manifest = Path.Combine(versionDir, ".local", "horizon-client", minecraft,
-            "horizon-resources.json");
+        var manifest = Path.Combine(versionDir, ".local", "sunrise-client", minecraft,
+            "sunrise-resources.json");
         if (!File.Exists(manifest))
         {
             throw new HorizonGameException(
-                "horizon-prepare completed but wrote no resource manifest; nothing is playable. "
+                "sunrise-prepare completed but wrote no resource manifest; nothing is playable. "
                 + "See its output above for the missing Minecraft file.");
         }
         progress?.Report(new("Resources ready", 1.0));
@@ -397,7 +397,7 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         }
 
         using var process = Process.Start(info)
-            ?? throw new HorizonGameException("horizon-prepare could not be started.");
+            ?? throw new HorizonGameException("sunrise-prepare could not be started.");
         var errors = new System.Text.StringBuilder();
         var stderr = Task.Run(async () =>
         {
@@ -442,10 +442,10 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         {
             var detail = errors.ToString().Trim();
             throw new HorizonGameException(
-                $"horizon-prepare failed with exit {process.ExitCode}"
+                $"sunrise-prepare failed with exit {process.ExitCode}"
                 + (detail.Length == 0 ? "." : $":\n{detail}"));
         }
-        return Path.Combine(versionDir, ".local", "horizon-client",
+        return Path.Combine(versionDir, ".local", "sunrise-client",
             HorizonInstaller.ReadLock(versionDir).Minecraft);
     }
 

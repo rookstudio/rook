@@ -97,8 +97,8 @@ internal sealed class HorizonOperationsAdapter(
                 ? "none"
                 : $"{selected.Name} ({selected.Id})"),
             new("Play session", platformSession
-                ? "Microsoft account selected"
-                : "offline only; no Microsoft account selected"),
+                ? "online account with a Mojang session selected"
+                : "offline only; no compatible online account selected"),
         };
         fields.Add(new ResultField(
             "Next",
@@ -109,7 +109,7 @@ internal sealed class HorizonOperationsAdapter(
                     : platformSession
                         ? "Play: rl sunrise play --allow-launch"
                         : "Play offline: rl sunrise play --offline --username NAME "
-                            + "--allow-launch; or sign in: rl minecraft account login microsoft"));
+                            + "--allow-launch; or sign in: rl account login microsoft"));
         return new RichProductResult(
             true, fields, ProductPresentation.Panel("Sunrise", fields));
     }
@@ -162,7 +162,7 @@ internal sealed class HorizonOperationsAdapter(
         {
             return ProductCommandResult.Failure(
                 "--username only applies to --offline Play; online Play uses the selected "
-                + "Microsoft account.");
+                + "online account.");
         }
         var instance = await HorizonResolver.ResolveAsync(launcher, input.Instance, ct);
         var result = await launch.LaunchAsync(
@@ -400,12 +400,12 @@ internal sealed class HorizonOperationsAdapter(
         {
             return ProductCommandResult.Success(
                 "Account",
-                "selected rl Microsoft account; ready for Play");
+                "selected online account with a Mojang session; ready for Play");
         }
         return ProductCommandResult.Success(
             "Account",
-            "no Microsoft account is selected in rl; Play can use --offline or: "
-            + "rl minecraft account login microsoft");
+            "no compatible online account is selected in rl; Play can use --offline or: "
+            + "rl account login microsoft");
     }
 
     private async Task<ProductCommandResult> ModsAsync(

@@ -70,8 +70,8 @@ internal sealed class HorizonLaunch(
             : platformSession is not null
                 ? WriteSession(platformSession)
                 : throw new HorizonLauncherException(
-                    "No Microsoft session is available for this Horizon Play. Select a Microsoft "
-                    + "account in rl, or pass --offline.");
+                    "No Mojang session is available for this Horizon Play. Select an online "
+                    + "account with a Minecraft Java session in rl, or pass --offline.");
         try
         {
             var environment = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -164,8 +164,8 @@ internal sealed class HorizonLaunch(
             if (!platformSession)
             {
                 throw new HorizonLauncherException(
-                    "Horizon needs a Microsoft account that owns Minecraft: Java Edition. "
-                    + "Select one in rl (`rl minecraft account login microsoft`) or pass --offline.");
+                    "Horizon needs an online account that owns Minecraft: Java Edition. "
+                    + "Select one with `rl account use NAME --for sunrise` or pass --offline.");
             }
         }
 

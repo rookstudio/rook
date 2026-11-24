@@ -4,12 +4,11 @@ namespace Re.Accounts;
 
 /// <summary>Persists non-secret account metadata and per-consumer selectors independently from
 /// credential values.</summary>
-public sealed class AccountRepository(IStore store) : IAccountDirectory
+public sealed class AccountRepository(
+    IStore store,
+    IAccountLegacyReader? legacy = null) : IAccountDirectory
 {
     private const string AccountKind = "account";
-    private const string LegacyAccountKind = "account:minecraft";
-    private static readonly EntityRef LegacySelection =
-        new("account:minecraft-selection", "default");
 
     /// <summary>Reads one account by launcher identifier, including records written by the former
     /// Minecraft-only account surface.</summary>
@@ -18,7 +17,7 @@ public sealed class AccountRepository(IStore store) : IAccountDirectory
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
         if (await store.GetAsync<Account>(Entity(accountId), ct) is { } current)
             return current;
-        return await store.GetAsync<Account>(LegacyEntity(accountId), ct);
+        return legacy is null ? null : await legacy.GetAsync(accountId, ct);
     }
 
     /// <summary>Resolves an account by id, then by a unique case-insensitive display name.</summary>
@@ -53,12 +52,16 @@ public sealed class AccountRepository(IStore store) : IAccountDirectory
     public async Task<IReadOnlyList<Account>> ListAsync(CancellationToken ct = default)
     {
         var accounts = new Dictionary<string, Account>(StringComparer.Ordinal);
-        await foreach (var (entity, account) in store.QueryAsync<Account>(ct))
+        await foreach (var (_, account) in store.QueryAsync<Account>(ct))
+            accounts[account.Id] = account;
+
+        if (legacy is not null)
         {
-            if (entity.Kind is not (AccountKind or LegacyAccountKind))
-                continue;
-            if (entity.Kind == AccountKind || !accounts.ContainsKey(account.Id))
-                accounts[account.Id] = account;
+            foreach (var account in await legacy.ListAsync(ct))
+            {
+                if (!accounts.ContainsKey(account.Id))
+                    accounts[account.Id] = account;
+            }
         }
 
         return [.. accounts.Values.OrderBy(account => account.Id, StringComparer.Ordinal)];
@@ -98,8 +101,7 @@ public sealed class AccountRepository(IStore store) : IAccountDirectory
                 return await GetAsync(fallback, ct);
         }
 
-        var legacy = await store.GetAsync<LegacySelectedAccount>(LegacySelection, ct);
-        return legacy?.AccountId is { } legacyId ? await GetAsync(legacyId, ct) : null;
+        return legacy is null ? null : await legacy.GetSelectedAsync(ct);
     }
 
     /// <summary>Returns the explicit binding for a consumer, without falling back.</summary>
@@ -129,22 +131,17 @@ public sealed class AccountRepository(IStore store) : IAccountDirectory
     public async Task<bool> DeleteAsync(string accountId, CancellationToken ct = default)
     {
         var deleted = await store.DeleteAsync<Account>(Entity(accountId), ct);
-        var legacyDeleted = await store.DeleteAsync<Account>(LegacyEntity(accountId), ct);
+        var legacyDeleted = legacy is not null && await legacy.DeleteAsync(accountId, ct);
         foreach (var binding in await ListBindingsAsync(ct))
         {
             if (string.Equals(binding.AccountId, accountId, StringComparison.Ordinal))
                 await store.DeleteAsync<AccountBinding>(BindingEntity(binding.ConsumerId), ct);
         }
 
-        var legacy = await store.GetAsync<LegacySelectedAccount>(LegacySelection, ct);
-        if (string.Equals(legacy?.AccountId, accountId, StringComparison.Ordinal))
-            await store.SetAsync(LegacySelection, new LegacySelectedAccount(null), ct);
         return deleted || legacyDeleted;
     }
 
     private static EntityRef Entity(string id) => new(AccountKind, id);
-
-    private static EntityRef LegacyEntity(string id) => new(LegacyAccountKind, id);
 
     private static EntityRef BindingEntity(string consumerId) =>
         new("account:binding", consumerId);

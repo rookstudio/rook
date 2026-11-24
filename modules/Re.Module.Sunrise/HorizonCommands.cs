@@ -65,8 +65,8 @@ public sealed record HorizonShowInput(
 [Command("re.product/sunrise.play", Summary = "Play a Sunrise instance",
     Description =
         "Describe the installed game process by default; pass --allow-launch to start "
-        + "sunrise-client directly. A selected Microsoft account in rl supplies the session; "
-        + "--offline uses an offline profile without any account.",
+        + "sunrise-client directly. A selected online account with a Mojang session supplies the "
+        + "session; --offline uses an offline profile without any account.",
     Examples = new[]
     {
         "rl sunrise play",
@@ -199,7 +199,7 @@ public sealed record HorizonVersionsInput(
         "Also list every published build from Horizon's release source.")]
     bool Available = false);
 
-/// <summary>Lists the selected Microsoft account and whether a session is available.</summary>
+/// <summary>Lists the selected online account and whether a Mojang session is available.</summary>
 [Command("re.product/sunrise.accounts", Summary = "Show the Sunrise Play session",
     Examples = new[] { "rl sunrise accounts" })]
 public sealed class HorizonAccountsCommand(IHorizonOperations service)

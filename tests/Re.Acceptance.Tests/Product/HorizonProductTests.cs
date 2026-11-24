@@ -108,7 +108,7 @@ public sealed class HorizonProductTests
         versions.Exit.Should().Be(0, versions.Output);
         versions.Output.Should().Contain("v2026.11.01");
         accounts.Exit.Should().Be(0, accounts.Output);
-        accounts.Output.Should().Contain("selected rl Microsoft account");
+        accounts.Output.Should().Contain("selected online account with a Mojang session");
         mods.Exit.Should().Be(0, mods.Output);
         mods.Output.Should().Contain("Zoom").And.Contain("horizon");
     }

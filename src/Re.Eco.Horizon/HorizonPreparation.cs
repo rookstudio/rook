@@ -316,7 +316,7 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         }
     }
 
-    private async Task<string> DownloadJavaAsync(
+    internal async Task<string> DownloadJavaAsync(
         int required,
         IProgress<HorizonPrepareProgress>? progress,
         CancellationToken ct)
@@ -344,8 +344,9 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         var temporary = Path.Combine(layout.Runtime, $".java-{Guid.NewGuid():n}");
         try
         {
+            // Adoptium's package checksum is SHA-256, unlike Mojang's SHA-1 artifact currency.
             await DownloadAsync(
-                url, archive, checksum, null, "Java runtime", 0.85, 0.94, ct)
+                url, archive, checksum, progress, "Java runtime", 0.85, 0.94, ct, "sha256")
                 .ConfigureAwait(false);
             Directory.CreateDirectory(temporary);
             if (extension == ".zip")
@@ -361,6 +362,8 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
                 System.Formats.Tar.TarFile.ExtractToDirectory(
                     gzip, temporary, overwriteFiles: true);
             }
+            if (Directory.Exists(target))
+                Directory.Delete(target, recursive: true);
             var top = Directory.EnumerateFileSystemEntries(temporary).ToArray();
             if (top.Length == 1 && Directory.Exists(top[0]))
                 Directory.Move(top[0], target);
@@ -470,15 +473,17 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
     private async Task DownloadAsync(
         string url,
         string path,
-        string expectedSha1,
+        string expectedHash,
         IProgress<HorizonPrepareProgress>? progress,
         string label,
         double start,
         double end,
-        CancellationToken ct)
+        CancellationToken ct,
+        string algorithm = "sha1")
     {
-        if (File.Exists(path) && await Sha1Async(path, ct).ConfigureAwait(false) is { } existing
-            && string.Equals(existing, expectedSha1, StringComparison.OrdinalIgnoreCase))
+        if (File.Exists(path)
+            && await HashAsync(path, algorithm, ct).ConfigureAwait(false) is { } existing
+            && string.Equals(existing, expectedHash, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -495,11 +500,11 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
             {
                 await source.CopyToAsync(target, ct).ConfigureAwait(false);
             }
-            var actual = await Sha1Async(temporary, ct).ConfigureAwait(false);
-            if (!string.Equals(actual, expectedSha1, StringComparison.OrdinalIgnoreCase))
+            var actual = await HashAsync(temporary, algorithm, ct).ConfigureAwait(false);
+            if (!string.Equals(actual, expectedHash, StringComparison.OrdinalIgnoreCase))
             {
                 throw new HorizonGameException(
-                    $"{label} from {url} failed its SHA-1 check; nothing was kept.");
+                    $"{label} from {url} failed its {Label(algorithm)} check; nothing was kept.");
             }
             File.Move(temporary, path, overwrite: true);
             progress?.Report(new($"{label} ready", Math.Min(end, start + 0.01)));
@@ -510,12 +515,28 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         }
     }
 
-    private static async Task<string> Sha1Async(string path, CancellationToken ct)
+    private static async Task<string> HashAsync(
+        string path,
+        string algorithm,
+        CancellationToken ct)
     {
         await using var stream = File.OpenRead(path);
-        var hash = await SHA1.HashDataAsync(stream, ct).ConfigureAwait(false);
+        var hash = algorithm switch
+        {
+            "sha1" => await SHA1.HashDataAsync(stream, ct).ConfigureAwait(false),
+            "sha256" => await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false),
+            _ => throw new ArgumentException(
+                $"unsupported artifact hash '{algorithm}'", nameof(algorithm)),
+        };
         return Convert.ToHexStringLower(hash);
     }
+
+    private static string Label(string algorithm) => algorithm switch
+    {
+        "sha1" => "SHA-1",
+        "sha256" => "SHA-256",
+        _ => algorithm.ToUpperInvariant(),
+    };
 
     private static string Sha1Text(string text)
     {

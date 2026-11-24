@@ -1,5 +1,5 @@
 using FluentAssertions;
-using Re.Accounts.Minecraft;
+using Re.Accounts;
 
 namespace Re.Acceptance.Tests;
 
@@ -138,10 +138,10 @@ public class VerticalPathTests
     {
         await using var rl = await Launcher.StartAsync();
         var loggedIn = await rl.RunAsync(
-            "minecraft", "account", "login", "offline", "--name", Identity);
+            "account", "login", "offline", "--name", Identity);
         loggedIn.Exit.Should().Be(0);
         var account = AccountId(loggedIn);
-        (await rl.RunAsync("minecraft", "account", "use", account)).Exit.Should().Be(0);
+        (await rl.RunAsync("account", "use", account)).Exit.Should().Be(0);
         var instance = "product-vanilla";
         (await rl.RunAsync(
             "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
@@ -171,15 +171,15 @@ public class VerticalPathTests
         const string refresh = "online-refresh-secret-sentinel";
         await using var rl = await Launcher.StartAsync();
         var credential = await rl.AccountSecrets.StoreAsync(
-            MinecraftCredentialBundleCodec.Serialize(new MinecraftCredentialBundle
+            AccountCredentialCodec.Serialize(new AccountCredential
             {
                 AccessToken = access,
                 RefreshToken = refresh,
             }));
-        var account = new MinecraftAccount
+        var account = new Account
         {
             Id = "microsoft:550e8400-e29b-41d4-a716-446655440000",
-            Provider = MinecraftAccountProviders.Microsoft,
+            Provider = AccountProviders.Microsoft,
             ProfileId = "550e8400-e29b-41d4-a716-446655440000",
             Username = "OnlinePlayer",
             ExpiryUtc = DateTimeOffset.UtcNow.AddHours(1),
@@ -236,12 +236,12 @@ public class VerticalPathTests
     {
         await using var rl = await Launcher.StartAsync();
         var global = AccountId(await rl.RunAsync(
-            "minecraft", "account", "login", "offline", "--name", "Global_User"));
+            "account", "login", "offline", "--name", "Global_User"));
         var instanceAccount = AccountId(await rl.RunAsync(
-            "minecraft", "account", "login", "offline", "--name", "Instance_User"));
+            "account", "login", "offline", "--name", "Instance_User"));
         var explicitAccount = AccountId(await rl.RunAsync(
-            "minecraft", "account", "login", "offline", "--name", "Explicit_User"));
-        (await rl.RunAsync("minecraft", "account", "use", global)).Exit.Should().Be(0);
+            "account", "login", "offline", "--name", "Explicit_User"));
+        (await rl.RunAsync("account", "use", global)).Exit.Should().Be(0);
         var instance = "account-precedence";
         (await rl.RunAsync(
             "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version,
@@ -266,8 +266,8 @@ public class VerticalPathTests
     {
         await using var rl = await Launcher.StartAsync();
         var selected = AccountId(await rl.RunAsync(
-            "minecraft", "account", "login", "offline", "--name", Identity));
-        (await rl.RunAsync("minecraft", "account", "use", selected)).Exit.Should().Be(0);
+            "account", "login", "offline", "--name", Identity));
+        (await rl.RunAsync("account", "use", selected)).Exit.Should().Be(0);
         var instance = "broken-explicit";
         (await rl.RunAsync(
             "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version))
@@ -289,15 +289,15 @@ public class VerticalPathTests
     {
         await using var rl = await Launcher.StartAsync();
         var instanceAccount = AccountId(await rl.RunAsync(
-            "minecraft", "account", "login", "offline", "--name", "Removed_User"));
+            "account", "login", "offline", "--name", "Removed_User"));
         var global = AccountId(await rl.RunAsync(
-            "minecraft", "account", "login", "offline", "--name", "Global_User"));
-        (await rl.RunAsync("minecraft", "account", "use", global)).Exit.Should().Be(0);
+            "account", "login", "offline", "--name", "Global_User"));
+        (await rl.RunAsync("account", "use", global)).Exit.Should().Be(0);
         var instance = "broken-instance-account";
         (await rl.RunAsync(
             "minecraft", "instance", "create", instance, "--game-version", Vanilla.Version,
             "--account", instanceAccount)).Exit.Should().Be(0);
-        (await rl.RunAsync("minecraft", "account", "logout", instanceAccount)).Exit.Should().Be(0);
+        (await rl.RunAsync("account", "logout", instanceAccount)).Exit.Should().Be(0);
         var installed = await rl.RunAsync(
             "minecraft", "instance", "install", instance, "--allow-sources", "all");
         installed.Exit.Should().Be(0, installed.Output + installed.Error);

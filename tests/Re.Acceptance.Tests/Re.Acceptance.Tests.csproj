@@ -29,7 +29,6 @@
     <ProjectReference Include="..\..\modules\Re.Module.Minecraft\Re.Module.Minecraft.csproj" />
     <ProjectReference Include="..\..\modules\Re.Module.Sunrise\Re.Module.Sunrise.csproj" />
     <ProjectReference Include="..\..\src\Re.Platform.Local\Re.Platform.Local.csproj" Aliases="platformlocal" />
-    <ProjectReference Include="..\..\src\Re.Accounts.Minecraft\Re.Accounts.Minecraft.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Testing\Re.Testing.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />

@@ -20,7 +20,6 @@
     <ProjectReference Include="..\..\src\Re.Kernel\Re.Kernel.csproj" />
     <ProjectReference Include="..\..\src\Re.Platform.Local\Re.Platform.Local.csproj" />
     <ProjectReference Include="..\..\src\Re.Eco.Minecraft\Re.Eco.Minecraft.csproj" />
-    <ProjectReference Include="..\..\src\Re.Accounts.Minecraft\Re.Accounts.Minecraft.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />

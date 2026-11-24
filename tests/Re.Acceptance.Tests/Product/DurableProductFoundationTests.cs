@@ -2,7 +2,7 @@ extern alias platformlocal;
 
 using System.Text;
 using FluentAssertions;
-using Re.Accounts.Minecraft;
+using Re.Accounts;
 using Re.Cli;
 using Re.Contracts.Games;
 using ProductPaths = platformlocal::Re.Platform.Local.ProductPaths;
@@ -25,8 +25,13 @@ public sealed class DurableProductFoundationTests
         // Process A creates durable product state through the same public services used by composition.
         var firstStore = new SqliteAppStore(paths.Store);
         var firstContext = new GameContextResolver(firstStore, paths.Config);
-        var firstAccounts = new MinecraftAccountRepository(firstStore);
-        var offline = OfflineMinecraftIdentity.Create("Restart_Player", "offline:restart-player");
+        var firstAccounts = new AccountRepository(firstStore);
+        var offline = new Account
+        {
+            Id = "offline:restart_player",
+            Provider = AccountProviders.Offline,
+            Username = "Restart_Player",
+        };
 
         await firstContext.SelectAsync(new GameId("minecraft"));
         await firstAccounts.SaveAsync(offline);
@@ -35,14 +40,12 @@ public sealed class DurableProductFoundationTests
         // Process B owns new service instances and does not share any process-local cache with A.
         var secondStore = new SqliteAppStore(paths.Store);
         var secondContext = new GameContextResolver(secondStore, paths.Config);
-        var secondAccounts = new MinecraftAccountRepository(secondStore);
+        var secondAccounts = new AccountRepository(secondStore);
 
         (await secondContext.ResolveAsync(null))?.Value.Should().Be("minecraft");
         var selected = await secondAccounts.GetSelectedAsync();
         selected.Should().BeEquivalentTo(offline);
-        selected!.ProfileId.Should().Be(
-            OfflineMinecraftIdentity.OfflineUuid("Restart_Player").ToString("D"));
-        selected.CredentialHandle.Should().BeNull("offline identities never own credentials");
+        selected!.CredentialHandle.Should().BeNull("offline identities never own credentials");
     }
 
     [Fact]
@@ -50,12 +53,12 @@ public sealed class DurableProductFoundationTests
     {
         using var fixture = new ProductFixture();
         var store = new SqliteAppStore(fixture.Paths.Store);
-        var accounts = new MinecraftAccountRepository(store);
+        var accounts = new AccountRepository(store);
 
-        await accounts.SaveAsync(new MinecraftAccount
+        await accounts.SaveAsync(new Account
         {
             Id = "microsoft:fixture",
-            Provider = MinecraftAccountProviders.Microsoft,
+            Provider = AccountProviders.Microsoft,
             ProfileId = "12345678-1234-1234-1234-123456789abc",
             Username = "FixturePlayer",
             ExpiryUtc = DateTimeOffset.Parse("2030-01-02T03:04:05Z"),

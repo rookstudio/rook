@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
-using Re.Accounts.Minecraft;
+using Re.Accounts;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
 using Re.Cli;
@@ -33,7 +33,7 @@ internal sealed class SecretContainmentFixture : IAsyncDisposable
 
     private SecretContainmentFixture(
         PluginHost host,
-        MinecraftAccountRepository accounts,
+        AccountRepository accounts,
         RecordingVault vault,
         KernelWorkspace workspace,
         ProductPaths paths,
@@ -55,7 +55,7 @@ internal sealed class SecretContainmentFixture : IAsyncDisposable
 
     public string Root => _root;
     public PluginHost Host { get; }
-    public MinecraftAccountRepository Accounts { get; }
+    public AccountRepository Accounts { get; }
     public RecordingVault Vault { get; }
     public CommandLineApplication App { get; private set; } = null!;
     public KernelWorkspace Workspace { get; }
@@ -101,13 +101,18 @@ internal sealed class SecretContainmentFixture : IAsyncDisposable
             Path.Combine(paths.Cache, "metadata"),
             javaLocator: javaLocator);
         Add(MinecraftPlugin.Id, minecraft, TrustLevel.Signed);
-        var accounts = new MinecraftAccountRepository(store);
+        var accounts = TestAccounts.Attach(
+            host,
+            store,
+            vault,
+            new TestAccountProvider("minecraft:java-session", "minecraft:elyby-session"));
         var reconciliation = new ReconciliationWorkflow(host, workspace, new HttpFetcher(client));
         var launch = new LaunchWorkflow(host, workspace, reconciliation);
         Add(
-            Re.Cli.App.AccountProductPlugin.Id,
-            new Re.Cli.App.AccountProductPlugin(
-                accounts,
+            Re.Cli.App.MinecraftProductPlugin.Id,
+            new Re.Cli.App.MinecraftProductPlugin(
+                accounts.Repository,
+                accounts.Service,
                 reconciliation,
                 launch,
                 java: minecraft.JavaRuntimeFacade),
@@ -116,7 +121,7 @@ internal sealed class SecretContainmentFixture : IAsyncDisposable
 
         var fixture = new SecretContainmentFixture(
             host,
-            accounts,
+            accounts.Repository,
             vault,
             workspace,
             paths,
@@ -134,19 +139,19 @@ internal sealed class SecretContainmentFixture : IAsyncDisposable
         return fixture;
     }
 
-    public async Task<MinecraftAccount> SeedAccountAsync(string access, string refresh)
+    public async Task<Account> SeedAccountAsync(string access, string refresh)
     {
-        var accountVault = Host.SecretsFor(Re.Cli.App.AccountProductPlugin.Id);
-        var credential = await accountVault.StoreAsync(MinecraftCredentialBundleCodec.Serialize(
-            new MinecraftCredentialBundle
+        var accountVault = Host.SecretsFor(Re.Module.Accounts.AccountProductPlugin.Id);
+        var credential = await accountVault.StoreAsync(AccountCredentialCodec.Serialize(
+            new AccountCredential
             {
                 AccessToken = access,
                 RefreshToken = refresh,
             }));
-        var account = new MinecraftAccount
+        var account = new Account
         {
             Id = "microsoft:550e8400-e29b-41d4-a716-446655440000",
-            Provider = MinecraftAccountProviders.Microsoft,
+            Provider = AccountProviders.Microsoft,
             ProfileId = "550e8400-e29b-41d4-a716-446655440000",
             Username = "ContainmentUser",
             ExpiryUtc = DateTimeOffset.UtcNow.AddHours(1),

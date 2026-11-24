@@ -57,13 +57,6 @@ public sealed record AccountBinding(string ConsumerId, string? AccountId)
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 }
 
-/// <summary>Legacy selector retained only for migration from the former Minecraft account surface.</summary>
-internal sealed record LegacySelectedAccount(string? AccountId)
-{
-    public const int CurrentSchemaVersion = 1;
-    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
-}
-
 /// <summary>Metadata-only result returned after credential maintenance.</summary>
 public sealed record AccountRefreshResult(
     Account Account,

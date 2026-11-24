@@ -24,8 +24,8 @@ public sealed class NeoForgeJourneyTests
                 .Serve(NeoForge.InstallerUrl, NeoForge.InstallerJar),
             [Vanilla.Component(), NeoForge.Component()]);
 
-        var loggedIn = await rl.RunAsync("minecraft", "account", "login", "offline", "--name", Identity);
-        (await rl.RunAsync("minecraft", "account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
+        var loggedIn = await rl.RunAsync("account", "login", "offline", "--name", Identity);
+        (await rl.RunAsync("account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
 
         var created = await rl.RunAsync(
             "minecraft", "instance", "create", Instance,

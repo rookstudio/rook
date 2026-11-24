@@ -2,7 +2,7 @@
 using System.IO.Compression;
 using FluentAssertions;
 using Re.Abi;
-using Re.Accounts.Minecraft;
+using Re.Accounts;
 using Re.Cli;
 using Re.Cli.Commands.Product;
 using Re.Host;
@@ -157,16 +157,20 @@ public sealed class InstanceIconPresentationTests
     private static async Task<IInstanceOperations> InstanceOperationsAsync(
         InMemoryStore store, CliApp.InstanceIconStore? icons)
     {
-        var host = new PluginHost(
-            store, new InMemoryEvents(), new NoJobs(), new InMemorySecretVault());
+        var vault = new InMemorySecretVault();
+        var host = new PluginHost(store, new InMemoryEvents(), new NoJobs(), vault);
+        var accounts = TestAccounts.Attach(host, store, vault);
         host.AddPlugin(
             PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
         host.AddPlugin(
-            CliApp.AccountProductPlugin.Id,
-            new CliApp.AccountProductPlugin(new MinecraftAccountRepository(store), icons: icons),
+            CliApp.MinecraftProductPlugin.Id,
+            new CliApp.MinecraftProductPlugin(
+                accounts.Repository,
+                accounts.Service,
+                icons: icons),
             TrustLevel.Signed);
         await host.BuildAsync();
-        return (IInstanceOperations)host.Services(CliApp.AccountProductPlugin.Id)
+        return (IInstanceOperations)host.Services(CliApp.MinecraftProductPlugin.Id)
             .GetService(typeof(IInstanceOperations))!;
     }
 

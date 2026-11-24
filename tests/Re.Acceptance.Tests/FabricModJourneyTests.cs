@@ -27,8 +27,8 @@ public sealed class FabricModJourneyTests
                 .Serve(Sodium.Url, Sodium.Jar),
             [Vanilla.Component(), Fabric.Component()]);
 
-        var loggedIn = await rl.RunAsync("minecraft", "account", "login", "offline", "--name", Identity);
-        (await rl.RunAsync("minecraft", "account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
+        var loggedIn = await rl.RunAsync("account", "login", "offline", "--name", Identity);
+        (await rl.RunAsync("account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
 
         var created = await rl.RunAsync(
             "minecraft", "instance", "create", Instance,
@@ -113,8 +113,8 @@ public sealed class FabricModJourneyTests
                 .Serve(Sodium.NewerUrl, Sodium.NewerJar),
             [Vanilla.Component(), Fabric.Component()]);
 
-        var loggedIn = await rl.RunAsync("minecraft", "account", "login", "offline", "--name", Identity);
-        (await rl.RunAsync("minecraft", "account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
+        var loggedIn = await rl.RunAsync("account", "login", "offline", "--name", Identity);
+        (await rl.RunAsync("account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
         (await rl.RunAsync(
             "minecraft", "instance", "create", Instance,
             "--game-version", Vanilla.Version,
@@ -164,8 +164,8 @@ public sealed class FabricModJourneyTests
                 .Serve(Sodium.Url, Sodium.Jar),
             [Vanilla.Component(), Fabric.Component()]);
 
-        var loggedIn = await rl.RunAsync("minecraft", "account", "login", "offline", "--name", Identity);
-        (await rl.RunAsync("minecraft", "account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
+        var loggedIn = await rl.RunAsync("account", "login", "offline", "--name", Identity);
+        (await rl.RunAsync("account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
 
         var first = await AddSodiumInstanceAsync(rl, "cas-one");
         var second = await AddSodiumInstanceAsync(rl, "cas-two");

@@ -1,8 +1,7 @@
 # Accounts and provider modules
 
 Status: **implemented** for the offline, Microsoft and Ely.by boundary. This document records the
-provider-neutral account model, the capability contract and the migration from the former
-Minecraft-owned account surface.
+provider-neutral account model, the capability contract and the module boundary.
 
 ## Goal
 
@@ -40,11 +39,9 @@ Account {
 }
 ```
 
-`Re.Accounts.AccountRepository` persists records under `account` and reads legacy
-`account:minecraft` records so existing state migrates in place. SQLite keys rows by
-assembly-qualified CLR type, so `Re.Module.Accounts` uses a small `IAccountLegacyReader` bridge
-backed by the former `Re.Accounts.Minecraft` repository; the generic record never depends on that
-assembly. The repository also stores explicit `AccountBinding(consumerId, accountId)` records.
+`Re.Accounts.AccountRepository` persists records under `account` and stores explicit
+`AccountBinding(consumerId, accountId)` records. There is no legacy account store or migration
+bridge; the account database is created only from the provider-neutral model.
 
 The account database never contains tokens. The vault keeps an `AccountCredential` JSON bundle
 (`accessToken`, optional `refreshToken`) behind the handle.
@@ -120,9 +117,8 @@ Provider modules -> Re.Accounts
 Re.Module.Accounts -> Re.Accounts
 ```
 
-No game module references a provider module. The account plugin keeps the historical
-`re.product` secret scope so credentials written by the former Minecraft-owned account surface
-remain readable after migration.
+No game module references a provider module. The account plugin owns its `re.accounts` secret
+scope.
 
 Minecraft consumes `IAccountDirectory` and `IAccountSessionBroker`; `Re.Module.Minecraft` no longer
 owns account commands or credential storage. Sunrise does the same through
@@ -145,8 +141,9 @@ rl account bindings
 ```
 
 Provider availability follows module installation. With only `modules/accounts`, offline works and
-`rl account login microsoft` reports `account.provider-unavailable`. The old
-`rl minecraft account ...` surface is not registered by production.
+`rl account login microsoft` reports `account.provider-unavailable`. Account commands are only
+global; Minecraft keeps `--account` as an instance/launch override checked against a session
+capability.
 
 ## Offline identity
 
@@ -172,19 +169,16 @@ The account core stores only the name. Each game derives its own local identity:
 - An Ely.by account is refused for online Sunrise, while it remains usable by Minecraft.
 - Selecting a Steam account for Minecraft reports a capability mismatch before launch.
 - Tokens are absent from product state, command lines, logs, journals and JSON output.
-- Existing account ids and opaque credential handles survive migration.
 
 ## Remaining boundaries
 
 - Provider modules are trusted startup code; there is no signature verification, sandbox or hot
   unload.
-- The account record still carries a legacy `profileId` convenience field in addition to
-  `profiles`; Minecraft uses it for launch identity.
+- The account record carries a primary `profileId` in addition to `profiles`; Minecraft uses it
+  for launch identity.
 - Microsoft currently advertises the Minecraft Java capability, not a generic Microsoft identity
   capability. A future non-Minecraft Microsoft-backed game needs another capability, not a new
   account type.
 - Account list/show rendering is plain; the former Minecraft skin preview was not moved into the
   provider-neutral surface.
 - Steam remains a future provider module.
-- The acceptance suite still contains a test-only bridge for instance tests written against the
-  former Minecraft-owned account plugin; production composition uses the modules above.

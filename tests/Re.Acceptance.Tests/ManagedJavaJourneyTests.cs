@@ -40,8 +40,8 @@ public sealed class ManagedJavaJourneyTests
                 [Vanilla.Component()],
                 runtime);
 
-            var loggedIn = await rl.RunAsync("minecraft", "account", "login", "offline", "--name", Identity);
-            (await rl.RunAsync("minecraft", "account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
+            var loggedIn = await rl.RunAsync("account", "login", "offline", "--name", Identity);
+            (await rl.RunAsync("account", "use", AccountId(loggedIn))).Exit.Should().Be(0);
             (await rl.RunAsync(
                 "minecraft", "instance", "create", Instance, "--game-version", Vanilla.Version))
                 .Exit.Should().Be(0);

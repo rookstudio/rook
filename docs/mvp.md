@@ -104,12 +104,11 @@ this document.
 
 The product proofs include:
 
-- [`VerticalPathTests`](../tests/Re.Acceptance.Tests/VerticalPathTests.cs): reconciliation and supervised launch.
+- [`VerticalPathTests`](../tests/Re.Acceptance.Tests/VerticalPathTests.cs): reconciliation, supervised launch, offline identity and the online credential projection.
 - [`ManagedJavaJourneyTests`](../tests/Re.Acceptance.Tests/ManagedJavaJourneyTests.cs): managed runtime admission, projection and launch with a canned resolver.
 - [`VersionProductTests`](../tests/Re.Acceptance.Tests/Product/VersionProductTests.cs): consented refresh and offline governed listings.
 - [`PackProductTests`](../tests/Re.Acceptance.Tests/Product/PackProductTests.cs): pack formats, override consent and repair from stored bytes.
 - [`AccountModuleTests`](../tests/Re.Acceptance.Tests/Product/AccountModuleTests.cs): global offline identity, missing optional providers and capability mismatch.
-- [`MicrosoftAccountJourneyTests`](../tests/Re.Acceptance.Tests/Product/MicrosoftAccountJourneyTests.cs): credential confinement and refresh on launch.
 - [`DaemonSocketTests`](../tests/Re.Application.Tests/DaemonSocketTests.cs) and [`DaemonRecoveryTests`](../tests/Re.Application.Tests/DaemonRecoveryTests.cs): attachment and typed recovery of interrupted operations.
 
 Hermetic launch journeys use stub processes. `./live.sh` is the separate, opt-in proof against live

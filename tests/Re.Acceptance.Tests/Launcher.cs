@@ -1,6 +1,6 @@
 
 using Re.Abi;
-using Re.Accounts.Minecraft;
+using Re.Accounts;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
 using Re.Cli;
@@ -43,7 +43,7 @@ internal sealed class Launcher : IAsyncDisposable
     private Launcher(
         CommandLineApplication app,
         PluginHost host,
-        MinecraftAccountRepository accounts,
+        TestAccounts accounts,
         CannedHttp transport,
         HttpClient client,
         KernelWorkspace workspace,
@@ -55,7 +55,7 @@ internal sealed class Launcher : IAsyncDisposable
     {
         App = app;
         Host = host;
-        Accounts = accounts;
+        AccountPlugins = accounts;
         Transport = transport;
         Workspace = workspace;
         Java = java;
@@ -73,10 +73,13 @@ internal sealed class Launcher : IAsyncDisposable
     public PluginHost Host { get; }
 
     /// <summary>The account repository over the launcher's product store.</summary>
-    public MinecraftAccountRepository Accounts { get; }
+    public AccountRepository Accounts => AccountPlugins.Repository;
 
-    /// <summary>The product plugin's scoped credential vault.</summary>
-    public ISecretVault AccountSecrets => Host.SecretsFor(Re.Cli.App.AccountProductPlugin.Id);
+    /// <summary>The account module's test composition, including provider-backed seeding.</summary>
+    public TestAccounts AccountPlugins { get; }
+
+    /// <summary>The account plugin's scoped credential vault.</summary>
+    public ISecretVault AccountSecrets => Host.SecretsFor(Re.Module.Accounts.AccountProductPlugin.Id);
 
     /// <summary>The transport, holding every address the run asked for.</summary>
     public CannedHttp Transport { get; }
@@ -160,7 +163,11 @@ internal sealed class Launcher : IAsyncDisposable
             Re.Cli.App.VersionProductPlugin.Id,
             new Re.Cli.App.VersionProductPlugin(minecraft),
             TrustLevel.Signed);
-        var accounts = new MinecraftAccountRepository(store);
+        var accounts = TestAccounts.Attach(
+            host,
+            store,
+            new InMemorySecretVault(),
+            new TestAccountProvider("minecraft:java-session", "minecraft:elyby-session"));
         var reconciliation = new ReconciliationWorkflow(host, workspace, new HttpFetcher(client));
         var launch = new LaunchWorkflow(host, workspace, reconciliation);
         if (horizon is not null)
@@ -174,9 +181,12 @@ internal sealed class Launcher : IAsyncDisposable
                 TrustLevel.Signed);
         }
         Add(
-            Re.Cli.App.AccountProductPlugin.Id,
-            new Re.Cli.App.AccountProductPlugin(
-                accounts, reconciliation, launch,
+            Re.Cli.App.MinecraftProductPlugin.Id,
+            new Re.Cli.App.MinecraftProductPlugin(
+                accounts.Repository,
+                accounts.Service,
+                reconciliation,
+                launch,
                 java: managedResolver is null
                     ? minecraft.JavaRuntimeFacade
                     : store => minecraft.JavaRuntimeFacade(store, managedResolver),

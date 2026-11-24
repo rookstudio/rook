@@ -18,7 +18,6 @@
     <Project Path="src/Re.Accounts/Re.Accounts.csproj" />
     <Project Path="src/Re.Accounts.Microsoft/Re.Accounts.Microsoft.csproj" />
     <Project Path="src/Re.Accounts.ElyBy/Re.Accounts.ElyBy.csproj" />
-    <Project Path="src/Re.Accounts.Minecraft/Re.Accounts.Minecraft.csproj" />
     <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
     <Project Path="samples/Re.Sample.Foreign/Re.Sample.Foreign.csproj" />
     <Project Path="samples/Re.Sample.Backup/Re.Sample.Backup.csproj" />
@@ -36,7 +35,6 @@
     <Project Path="tests/Re.Eco.Horizon.Tests/Re.Eco.Horizon.Tests.csproj" />
     <Project Path="tests/Re.Application.Tests/Re.Application.Tests.csproj" />
     <Project Path="tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj" />
-    <Project Path="tests/Re.Accounts.Minecraft.Tests/Re.Accounts.Minecraft.Tests.csproj" />
     <Project Path="tests/Re.Acceptance.Tests/Re.Acceptance.Tests.csproj" />
   </Folder>
 </Solution>

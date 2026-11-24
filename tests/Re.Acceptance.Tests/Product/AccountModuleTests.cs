@@ -1,11 +1,8 @@
-extern alias platformlocal;
-
 using FluentAssertions;
 using Re.Abi;
 using Re.Accounts;
 using Re.Accounts.ElyBy;
 using Re.Accounts.Microsoft;
-using Re.Accounts.Minecraft;
 using Re.Cli;
 using Re.Host;
 using Re.Module.Accounts;
@@ -99,44 +96,6 @@ public sealed class AccountModuleTests
     }
 
     [Fact]
-    public async Task LegacyMinecraftAccountRecordIsReadByTheGenericDirectory()
-    {
-        var root = Path.Combine(
-            Path.GetTempPath(), "re-account-migration", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        try
-        {
-            var store = new platformlocal::Re.Platform.Local.SqliteAppStore(
-                Path.Combine(root, "product.db"));
-            var legacy = new MinecraftAccount
-            {
-                Id = "offline:550e8400-e29b-41d4-a716-446655440000",
-                Provider = MinecraftAccountProviders.Offline,
-                Username = "Legacy_Player",
-                ProfileId = "550e8400-e29b-41d4-a716-446655440000",
-            };
-            await store.SetAsync(
-                new EntityRef("account:minecraft", legacy.Id),
-                legacy);
-            await store.SetAsync(
-                new EntityRef("account:binding", "default"),
-                new AccountBinding("default", legacy.Id));
-            await using var harness = await AccountHarness.StartAsync(store);
-
-            var selected = await harness.Accounts.GetSelectedAsync("minecraft");
-
-            selected.Should().NotBeNull();
-            selected!.Id.Should().Be(legacy.Id);
-            selected.Username.Should().Be("Legacy_Player");
-            selected.Provider.Should().Be(AccountProviders.Offline);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
     public void ShippingProvidersAdvertiseDifferentMinecraftSessionFlavors()
     {
         using var http = new HttpClient();
@@ -188,9 +147,7 @@ public sealed class AccountModuleTests
             registry.Register(new OfflineAccountProvider());
             foreach (var provider in providers)
                 registry.Register(provider);
-            var accounts = new AccountRepository(
-                store,
-                new LegacyMinecraftAccountReader(store));
+            var accounts = new AccountRepository(store);
             ISecretVault? vault = null;
             var service = new AccountService(
                 accounts,

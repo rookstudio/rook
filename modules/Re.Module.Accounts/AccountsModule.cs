@@ -35,7 +35,7 @@ public sealed class AccountsModule : ILauncherModule
         }
         providers.Register(new OfflineAccountProvider());
 
-        var accounts = new AccountRepository(store, new LegacyMinecraftAccountReader(store));
+        var accounts = new AccountRepository(store);
         ISecretVault? vault = null;
         var service = new AccountService(
             accounts,

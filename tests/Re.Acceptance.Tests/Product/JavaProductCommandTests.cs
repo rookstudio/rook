@@ -1,8 +1,8 @@
 extern alias platformlocal;
 
 using FluentAssertions;
-using Re.Accounts.Minecraft;
 using Re.Abi;
+using Re.Accounts;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
 using Re.Cli;
@@ -158,14 +158,14 @@ public sealed class JavaProductCommandTests
     private static async Task PrepareLaunchAsync(Launcher launcher)
     {
         var login = await launcher.RunAsync(
-            "minecraft", "account", "login", "offline", "--name", Player);
+            "account", "login", "offline", "--name", Player);
         login.Exit.Should().Be(0, login.Output + login.Error);
         var account = login.Output
             .Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .First(line => line.Contains("offline:", StringComparison.Ordinal))
             .Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Last();
-        (await launcher.RunAsync("minecraft", "account", "use", account)).Exit.Should().Be(0);
+        (await launcher.RunAsync("account", "use", account, "--for", "minecraft")).Exit.Should().Be(0);
         await CreateInstanceAsync(launcher);
         var installed = await launcher.RunAsync(
             "minecraft", "instance", "install", Instance, "--allow-sources", "all");
@@ -208,18 +208,21 @@ public sealed class JavaProductCommandTests
                 new FixedSource(Vanilla.Component()),
                 Path.Combine(Path.GetDirectoryName(database)!, "metadata"),
                 javaLocator: locator);
-            var accounts = new MinecraftAccountRepository(store);
+            var vault = new InMemorySecretVault();
             var host = new PluginHost(
-                store, new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+                store, new InMemoryEvents(), new InMemoryJobs(), vault);
             host.AddPlugin(
                 PlatformVocabularyPlugin.PluginId,
                 new PlatformVocabularyPlugin(),
                 TrustLevel.Trusted);
             host.AddPlugin(MinecraftPlugin.Id, minecraft, TrustLevel.Signed);
+            var accounts = TestAccounts.Attach(host, store, vault);
             host.AddPlugin(
-                CliApp.AccountProductPlugin.Id,
-                new CliApp.AccountProductPlugin(
-                    accounts, java: minecraft.JavaRuntimeFacade),
+                CliApp.MinecraftProductPlugin.Id,
+                new CliApp.MinecraftProductPlugin(
+                    accounts.Repository,
+                    accounts.Service,
+                    java: minecraft.JavaRuntimeFacade),
                 TrustLevel.Signed);
             await host.BuildAsync();
 

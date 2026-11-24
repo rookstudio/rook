@@ -1,8 +1,8 @@
 extern alias platformlocal;
 
 using FluentAssertions;
-using Re.Accounts.Minecraft;
 using Re.Abi;
+using Re.Accounts;
 using Re.Application.Launching;
 using Re.Cli;
 using Re.Eco.Minecraft;
@@ -31,7 +31,7 @@ public sealed class DurableProductCommandTests
             var database = Path.Combine(root, "product.db");
             await using (var first = await ProductHarness.StartAsync(database))
             {
-                (await first.RunAsync("minecraft", "account", "login", "offline", "--name", "Restart_Player"))
+                (await first.RunAsync("account", "login", "offline", "--name", "Restart_Player"))
                     .Exit.Should().Be(0);
                 var created = await first.RunAsync(
                     "minecraft", "instance", "create", "Main Fabric", "--game-version", "1.20.1",
@@ -41,7 +41,7 @@ public sealed class DurableProductCommandTests
             }
 
             await using var second = await ProductHarness.StartAsync(database);
-            var accounts = await second.RunAsync("minecraft", "account", "list");
+            var accounts = await second.RunAsync("account", "list");
             var instances = await second.RunAsync("minecraft", "instance", "show", "main-fabric");
 
             accounts.Exit.Should().Be(0);
@@ -68,7 +68,7 @@ public sealed class DurableProductCommandTests
             await using (var first = await ProductHarness.StartAsync(database))
             {
                 var account = await first.RunAsync(
-                    "minecraft", "account", "login", "offline", "--name", "Instance_Player");
+                    "account", "login", "offline", "--name", "Instance_Player");
                 account.Exit.Should().Be(0, account.Output + account.Error);
                 selectedAccount = account.Output
                     .Split('\n', StringSplitOptions.RemoveEmptyEntries)
@@ -145,9 +145,9 @@ public sealed class DurableProductCommandTests
         public static async Task<ProductHarness> StartAsync(string database)
         {
             var store = new Platform.SqliteAppStore(database);
-            var accounts = new MinecraftAccountRepository(store);
+            var vault = new InMemorySecretVault();
             var host = new PluginHost(
-                store, new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+                store, new InMemoryEvents(), new InMemoryJobs(), vault);
             host.AddPlugin(
                 PlatformVocabularyPlugin.PluginId,
                 new PlatformVocabularyPlugin(),
@@ -156,12 +156,16 @@ public sealed class DurableProductCommandTests
                 LaunchProbePlugin.Id,
                 new LaunchProbePlugin(),
                 TrustLevel.Signed);
+            var accounts = TestAccounts.Attach(host, store, vault);
             var workspace = new KernelWorkspace(Path.Combine(
                 Path.GetDirectoryName(database)!, "kernel"));
             var launch = new LaunchWorkflow(host, workspace);
             host.AddPlugin(
-                CliApp.AccountProductPlugin.Id,
-                new CliApp.AccountProductPlugin(accounts, launch: launch),
+                CliApp.MinecraftProductPlugin.Id,
+                new CliApp.MinecraftProductPlugin(
+                    accounts.Repository,
+                    accounts.Service,
+                    launch: launch),
                 TrustLevel.Signed);
             await host.BuildAsync();
 

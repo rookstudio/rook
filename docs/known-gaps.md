@@ -209,8 +209,8 @@ not a shipping feature until production composition registers a backed operation
 - **Online Play uses the shared account modules, not Minecraft.** `Re.Module.Accounts` owns login,
   selection and the scoped vault; `Re.Module.Accounts.Microsoft` supplies
   `minecraft:java-session`. Offline Sunrise works with no provider installed, and online Sunrise
-  needs the Microsoft provider rather than either game module. Account code, capability and
-  migration details live in [`accounts.md`](accounts.md).
+  needs the Microsoft provider rather than either game module. Account code, capabilities and
+  module boundaries live in [`accounts.md`](accounts.md).
 - **The session is projected by rl.** A selected account's Minecraft Services token is read from
   the product vault, written with owner-only permissions, passed as `SUNRISE_SESSION_FILE`, and
   deleted after exit. `--offline` skips the account and session and uses the requested local player
@@ -348,9 +348,9 @@ not a shipping feature until production composition registers a backed operation
 - **Account provider modules are optional but trusted startup code.** The account core and offline
   identity live in `Re.Module.Accounts`; Microsoft and Ely.by live in separate modules. There is no
   provider signature check, install-from-repository flow or hot unload, and a provider module sees
-  the account capability and credential interfaces. The account record retains a legacy
-  `profileId` alongside the generic `profiles` map, and the former Minecraft skin preview is no
-  longer part of the global account surface.
+  the account capability and credential interfaces. The account record has a primary `profileId`
+  alongside the generic `profiles` map, and the former Minecraft skin preview is not part of the
+  global account surface.
 - **Presentation and containment now have generic commands; enumeration still does not.**
   Reconciliation, launch and snapshot description have generic surfaces; `rl present` drives the
   `re.vocab/presentable@1` verb for any conforming kind, and `rl contain` drives the storage-boundary

@@ -1,7 +1,7 @@
 
 using FluentAssertions;
-using Re.Accounts.Minecraft;
 using Re.Abi;
+using Re.Accounts;
 using Re.Application.Launching;
 using Re.Cli;
 using Re.Cli.Commands.Product;
@@ -20,7 +20,6 @@ public sealed class ProductionProductSurfaceTests
     private static readonly IReadOnlyDictionary<string, string[]> ExpectedCommands =
         new Dictionary<string, string[]>
         {
-            ["account"] = ["login", "list", "show", "use", "refresh", "logout"],
             ["instance"] =
             [
                 "create", "list", "show", "use", "rename", "delete", "plan", "install",
@@ -34,29 +33,30 @@ public sealed class ProductionProductSurfaceTests
     {
         var store = new InMemoryStore();
         var jobs = new RecordingJobs();
-        var accounts = new MinecraftAccountRepository(store);
-        var account = await new OfflineAccountOperations(accounts)
-            .LoginAsync("offline", "Stable_Player");
-        var accountId = account.Fields.Single(field => field.Label == "Account").Value!;
         var host = new PluginHost(store, new InMemoryEvents(), jobs, new InMemorySecretVault());
         host.AddPlugin(
             PlatformVocabularyPlugin.PluginId,
             new PlatformVocabularyPlugin(),
             TrustLevel.Trusted);
         host.AddPlugin(LaunchProbePlugin.Id, new LaunchProbePlugin(), TrustLevel.Signed);
+        var accounts = TestAccounts.Attach(host, store, new InMemorySecretVault());
         var launch = new LaunchWorkflow(
             host,
             new KernelWorkspace(Path.Combine(
                 Path.GetTempPath(), $"re-product-operations-{Guid.NewGuid():N}")));
         host.AddPlugin(
-            CliApp.AccountProductPlugin.Id,
-            new CliApp.AccountProductPlugin(accounts, launch: launch),
+            CliApp.MinecraftProductPlugin.Id,
+            new CliApp.MinecraftProductPlugin(
+                accounts.Repository,
+                accounts.Service,
+                launch: launch),
             TrustLevel.Signed);
 
         try
         {
             await host.BuildAsync();
-            var operations = (IInstanceOperations)host.Services(CliApp.AccountProductPlugin.Id)
+            var accountId = (await accounts.LoginOfflineAsync("Stable_Player")).Id;
+            var operations = (IInstanceOperations)host.Services(CliApp.MinecraftProductPlugin.Id)
                 .GetService(typeof(IInstanceOperations))!;
             await operations.ExecuteAsync(
                 "instance.create",
@@ -85,14 +85,16 @@ public sealed class ProductionProductSurfaceTests
     public async Task ShippingProductPluginRegistersItsProductionCommandSurface()
     {
         var store = new InMemoryStore();
-        var accounts = new MinecraftAccountRepository(store);
         var minecraft = new MinecraftPlugin();
         var host = new PluginHost(
             store, new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+        var accounts = TestAccounts.Attach(host, store, new InMemorySecretVault());
         host.AddPlugin(
-            CliApp.AccountProductPlugin.Id,
-            new CliApp.AccountProductPlugin(
-                accounts, java: minecraft.JavaRuntimeFacade),
+            CliApp.MinecraftProductPlugin.Id,
+            new CliApp.MinecraftProductPlugin(
+                accounts.Repository,
+                accounts.Service,
+                java: minecraft.JavaRuntimeFacade),
             TrustLevel.Signed);
 
         try
@@ -105,7 +107,7 @@ public sealed class ProductionProductSurfaceTests
             catalog.TryGetRoot("minecraft", out var root).Should().BeTrue();
             root!.Children.Select(child => child.Name).Should().BeEquivalentTo(ExpectedCommands.Keys);
 
-            host.CommandIds(CliApp.AccountProductPlugin.Id)
+            host.CommandIds(CliApp.MinecraftProductPlugin.Id)
                 .Select(command => command.Value)
                 .Should().BeEquivalentTo(ExpectedCommands.SelectMany(group =>
                     group.Value.Select(command => $"re.product/minecraft.{group.Key}.{command}")));
@@ -121,20 +123,20 @@ public sealed class ProductionProductSurfaceTests
     {
         var store = new InMemoryStore();
         var jobs = new RecordingJobs();
-        var accounts = new MinecraftAccountRepository(store);
         var host = new PluginHost(
             store, new InMemoryEvents(), jobs, new InMemorySecretVault());
         host.AddPlugin(
             PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
+        var accounts = TestAccounts.Attach(host, store, new InMemorySecretVault());
         host.AddPlugin(
-            CliApp.AccountProductPlugin.Id,
-            new CliApp.AccountProductPlugin(accounts),
+            CliApp.MinecraftProductPlugin.Id,
+            new CliApp.MinecraftProductPlugin(accounts.Repository, accounts.Service),
             TrustLevel.Signed);
 
         try
         {
             await host.BuildAsync();
-            var operations = (IInstanceOperations)host.Services(CliApp.AccountProductPlugin.Id)
+            var operations = (IInstanceOperations)host.Services(CliApp.MinecraftProductPlugin.Id)
                 .GetService(typeof(IInstanceOperations))!;
             var context = new ExecutionContextStub(jobs);
             await operations.ExecuteAsync(
@@ -174,20 +176,20 @@ public sealed class ProductionProductSurfaceTests
     {
         var store = new InMemoryStore();
         var jobs = new RecordingJobs();
-        var accounts = new MinecraftAccountRepository(store);
         var host = new PluginHost(
             store, new InMemoryEvents(), jobs, new InMemorySecretVault());
         host.AddPlugin(
             PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
+        var accounts = TestAccounts.Attach(host, store, new InMemorySecretVault());
         host.AddPlugin(
-            CliApp.AccountProductPlugin.Id,
-            new CliApp.AccountProductPlugin(accounts),
+            CliApp.MinecraftProductPlugin.Id,
+            new CliApp.MinecraftProductPlugin(accounts.Repository, accounts.Service),
             TrustLevel.Signed);
 
         try
         {
             await host.BuildAsync();
-            var operations = (IInstanceOperations)host.Services(CliApp.AccountProductPlugin.Id)
+            var operations = (IInstanceOperations)host.Services(CliApp.MinecraftProductPlugin.Id)
                 .GetService(typeof(IInstanceOperations))!;
             var context = new ExecutionContextStub(jobs);
             await operations.ExecuteAsync(
@@ -231,20 +233,20 @@ public sealed class ProductionProductSurfaceTests
     {
         var store = new InMemoryStore();
         var jobs = new RecordingJobs();
-        var accounts = new MinecraftAccountRepository(store);
         var host = new PluginHost(
             store, new InMemoryEvents(), jobs, new InMemorySecretVault());
         host.AddPlugin(
             PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
+        var accounts = TestAccounts.Attach(host, store, new InMemorySecretVault());
         host.AddPlugin(
-            CliApp.AccountProductPlugin.Id,
-            new CliApp.AccountProductPlugin(accounts),
+            CliApp.MinecraftProductPlugin.Id,
+            new CliApp.MinecraftProductPlugin(accounts.Repository, accounts.Service),
             TrustLevel.Signed);
 
         try
         {
             await host.BuildAsync();
-            var operations = (IInstanceOperations)host.Services(CliApp.AccountProductPlugin.Id)
+            var operations = (IInstanceOperations)host.Services(CliApp.MinecraftProductPlugin.Id)
                 .GetService(typeof(IInstanceOperations))!;
             var context = new ExecutionContextStub(jobs);
             await operations.ExecuteAsync(

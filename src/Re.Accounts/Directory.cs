@@ -31,23 +31,6 @@ public interface IAccountDirectory
     Task<IReadOnlyList<AccountBinding>> ListBindingsAsync(CancellationToken ct = default);
 }
 
-/// <summary>Optional bridge for rows written by the former Minecraft-owned account repository.
-/// Its CLR type name is part of the SQLite key, so only that old assembly can read its own rows.</summary>
-public interface IAccountLegacyReader
-{
-    /// <summary>Reads one legacy account by id.</summary>
-    Task<Account?> GetAsync(string accountId, CancellationToken ct = default);
-
-    /// <summary>Lists legacy accounts.</summary>
-    Task<IReadOnlyList<Account>> ListAsync(CancellationToken ct = default);
-
-    /// <summary>Reads the former default selection.</summary>
-    Task<Account?> GetSelectedAsync(CancellationToken ct = default);
-
-    /// <summary>Deletes one legacy account and clears its former selection.</summary>
-    Task<bool> DeleteAsync(string accountId, CancellationToken ct = default);
-}
-
 /// <summary>Receives credentials for one account using a capability the provider advertised.</summary>
 public sealed record AccountSession(
     Account Account,

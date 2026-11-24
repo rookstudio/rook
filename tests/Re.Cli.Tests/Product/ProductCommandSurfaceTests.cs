@@ -3,6 +3,7 @@ using Re.Abi;
 using Re.Application.Doctor;
 using Re.Cli.Commands.Product;
 using Re.Host;
+using Re.Module.Accounts;
 using Re.Testing;
 using Respect.CommandLine;
 using Spectre.Console;
@@ -19,9 +20,9 @@ public sealed class ProductCommandSurfaceTests
         var catalog = await fixture.App.Registry.GetCatalogAsync();
         var roots = catalog.Roots.Select(root => root.Name).ToList();
 
-        roots.Should().Contain(["minecraft", "doctor"]);
+        roots.Should().Contain(["account", "minecraft", "doctor"]);
         catalog.Diagnostics.Should().BeEmpty();
-        fixture.Host.CommandIds(ProductPlugin.Id).Should().HaveCount(35);
+        fixture.Host.CommandIds(ProductPlugin.Id).Should().HaveCount(36);
 
         var help = await fixture.RunAsync("--help");
         help.Written.ToLowerInvariant().Should().Contain("minecraft")
@@ -64,7 +65,7 @@ public sealed class ProductCommandSurfaceTests
     {
         var fixture = await CreateAsync();
 
-        var result = await fixture.RunAsync("minecraft", "account", "refresh", "microsoft:profile");
+        var result = await fixture.RunAsync("account", "refresh", "microsoft:profile");
 
         result.Exit.Should().Be(0);
         fixture.Operations.LastOperation.Should().Be("account.refresh");
@@ -153,7 +154,7 @@ public sealed class ProductCommandSurfaceTests
     {
         var fixture = await CreateAsync();
 
-        var result = await fixture.RunAsync("--json", "minecraft", "account", "login", "offline", "--name", "Alex");
+        var result = await fixture.RunAsync("--json", "account", "login", "offline", "--name", "Alex");
 
         result.Exit.Should().Be(0);
         result.Written.ToLowerInvariant().Should().NotContain("accesstoken")

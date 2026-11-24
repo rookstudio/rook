@@ -13,9 +13,7 @@ internal sealed class AccountProductPlugin(
     AccountProviderRegistry providers,
     Action<ISecretVault> activateVault) : IPlugin
 {
-    // Keep the historical secret scope so accounts written by the former Minecraft-owned surface
-    // keep their credential handles readable across this refactor.
-    internal static readonly PluginId Id = new("re.product");
+    internal static readonly PluginId Id = new("re.accounts");
 
     /// <inheritdoc />
     public void Configure(IPluginBuilder builder)

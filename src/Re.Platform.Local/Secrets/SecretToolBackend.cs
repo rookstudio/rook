@@ -137,10 +137,13 @@ internal sealed class SecretToolBackend : ISecretServiceBackend
             RedirectStandardInput = redirectInput,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            StandardInputEncoding = Encoding.UTF8,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        // A lookup passes no input, so its standard input is not redirected; setting the input
+        // encoding in that case makes Process.Start throw instead of reaching secret-tool.
+        if (redirectInput)
+            startInfo.StandardInputEncoding = Encoding.UTF8;
         foreach (var argument in arguments)
             startInfo.ArgumentList.Add(argument);
         return startInfo;

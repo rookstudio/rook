@@ -41,8 +41,10 @@ Account {
 ```
 
 `Re.Accounts.AccountRepository` persists records under `account` and reads legacy
-`account:minecraft` records so existing state migrates in place. It also stores explicit
-`AccountBinding(consumerId, accountId)` records.
+`account:minecraft` records so existing state migrates in place. SQLite keys rows by
+assembly-qualified CLR type, so `Re.Module.Accounts` uses a small `IAccountLegacyReader` bridge
+backed by the former `Re.Accounts.Minecraft` repository; the generic record never depends on that
+assembly. The repository also stores explicit `AccountBinding(consumerId, accountId)` records.
 
 The account database never contains tokens. The vault keeps an `AccountCredential` JSON bundle
 (`accessToken`, optional `refreshToken`) behind the handle.
@@ -81,7 +83,9 @@ being passed through as a Mojang session.
 
 `IAccountSessionBroker.AcquireAsync(account, capabilities)` selects the first capability the
 provider advertises, refreshes an expiring credential, and returns an `AccountSession` with the
-opaque reference and a read-only view of the account vault. A game converts the access token to its
+opaque reference and a read-only view of the account vault. `Supports(account, capability)` answers
+the same question without refreshing or reading a credential, so a game status can say whether an
+online session is available before Play is attempted. A game converts the access token to its
 own launch boundary; the token never enters product metadata, command arguments, logs or JSON.
 
 ### Selection

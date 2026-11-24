@@ -205,6 +205,16 @@ public sealed class AccountService(
         AcquireAsync(account, [capability], ct);
 
     /// <inheritdoc />
+    public bool Supports(Account account, string capability)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        ArgumentException.ThrowIfNullOrWhiteSpace(capability);
+        return providers.Find(account.Provider)?.Capabilities.Contains(
+            capability,
+            StringComparer.Ordinal) == true;
+    }
+
+    /// <inheritdoc />
     public Task<string> ReadAccessTokenAsync(
         AccountSession session,
         CancellationToken ct = default)

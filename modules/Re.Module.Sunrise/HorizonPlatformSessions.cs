@@ -15,7 +15,8 @@ internal sealed class HorizonPlatformSessions(
     public async Task<bool> CanProvideAsync(CancellationToken ct)
     {
         var account = await accounts.GetSelectedAsync("sunrise", ct).ConfigureAwait(false);
-        return account is { IsOffline: false };
+        return account is { IsOffline: false }
+            && sessions.Supports(account, Capability);
     }
 
     public async Task<HorizonSession?> GetAsync(CancellationToken ct)

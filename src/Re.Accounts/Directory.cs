@@ -80,6 +80,10 @@ public interface IAccountSessionBroker
         CancellationToken ct = default) =>
         AcquireAsync(account, [capability], ct);
 
+    /// <summary>Whether the account's installed provider advertises a capability, without
+    /// refreshing or revealing a credential.</summary>
+    bool Supports(Account account, string capability);
+
     /// <summary>Reads the access token through the account's vault reference.</summary>
     Task<string> ReadAccessTokenAsync(AccountSession session, CancellationToken ct = default);
 }

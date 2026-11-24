@@ -172,6 +172,11 @@ internal sealed class LegacyAccountSessions(
             vault());
     }
 
+    public bool Supports(Account account, string capability) => account.IsOffline
+        ? capability == "offline"
+        : string.Equals(account.Provider, MinecraftAccountProviders.Microsoft, StringComparison.Ordinal)
+            || string.Equals(account.Provider, MinecraftAccountProviders.ElyBy, StringComparison.Ordinal);
+
     public Task<string> ReadAccessTokenAsync(
         AccountSession session,
         CancellationToken ct = default) =>

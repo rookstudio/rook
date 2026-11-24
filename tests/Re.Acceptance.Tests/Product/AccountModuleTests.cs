@@ -84,6 +84,8 @@ public sealed class AccountModuleTests
                 new AccountDraft("elyby-1", "ElyUser", "elyby-1"),
                 new AccountCredential { AccessToken = "elyby-token" }));
 
+        harness.Service.Supports(account, "minecraft:java-session").Should().BeFalse();
+        harness.Service.Supports(account, "minecraft:elyby-session").Should().BeTrue();
         var sunriseRequest = () => harness.Service.AcquireAsync(
             account,
             "minecraft:java-session");

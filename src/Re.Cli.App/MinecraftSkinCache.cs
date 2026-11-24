@@ -41,9 +41,24 @@ internal sealed class MinecraftSkinCache(HttpClient http, string cacheDirectory)
                 return null;
             Directory.CreateDirectory(cacheDirectory);
             var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
-            await File.WriteAllBytesAsync(temporary, bytes, ct).ConfigureAwait(false);
-            File.Move(temporary, path, overwrite: true);
-            return path;
+            try
+            {
+                await File.WriteAllBytesAsync(temporary, bytes, budget.Token).ConfigureAwait(false);
+                budget.Token.ThrowIfCancellationRequested();
+                File.Move(temporary, path, overwrite: true);
+                return path;
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(temporary);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Best-effort cache cleanup must not hide the caller's cancellation.
+                }
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -75,17 +90,39 @@ internal sealed class MinecraftSkinCache(HttpClient http, string cacheDirectory)
 
     private async Task<byte[]?> FetchSkinAsync(string profileUrl, CancellationToken ct)
     {
-        using var profile = await http.GetAsync(profileUrl, ct).ConfigureAwait(false);
-        if (!profile.IsSuccessStatusCode)
+        var profile = await FetchBoundedAsync(profileUrl, 64 * 1024, ct).ConfigureAwait(false);
+        if (profile is null)
             return null;
-        await using var stream = await profile.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: ct)
-            .ConfigureAwait(false);
+        using var document = JsonDocument.Parse(profile);
 
         var skinUrl = TextureUrl(document.RootElement);
         if (skinUrl is null)
             return null;
-        return await http.GetByteArrayAsync(skinUrl, ct).ConfigureAwait(false);
+        return await FetchBoundedAsync(skinUrl, 4 * 1024 * 1024, ct).ConfigureAwait(false);
+    }
+
+    private async Task<byte[]?> FetchBoundedAsync(string url, int maxBytes, CancellationToken ct)
+    {
+        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > maxBytes)
+            return null;
+
+        await using var source = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var contents = new MemoryStream();
+        var buffer = new byte[Math.Min(81920, maxBytes + 1)];
+        while (true)
+        {
+            // Read at most one byte past the bound, even without a trustworthy Content-Length.
+            var remaining = maxBytes - (int)contents.Length;
+            var read = await source.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, remaining + 1)), ct)
+                .ConfigureAwait(false);
+            if (read == 0)
+                return contents.ToArray();
+            if (read > remaining)
+                return null;
+            contents.Write(buffer, 0, read);
+        }
     }
 
     // The profile carries a base64 "textures" property whose decoded JSON points at the skin PNG.

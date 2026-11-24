@@ -24,7 +24,7 @@ public sealed class ElyByAccountProvider(HttpClient http, string clientId) : IAc
     public string DisplayName => "Ely.by";
 
     /// <inheritdoc />
-    public IReadOnlyCollection<string> Capabilities => ["minecraft:java-session"];
+    public IReadOnlyCollection<string> Capabilities => ["minecraft:elyby-session"];
 
     /// <inheritdoc />
     public async Task<AccountLoginResult> LoginAsync(

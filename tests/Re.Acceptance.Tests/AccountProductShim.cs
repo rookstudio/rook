@@ -139,7 +139,7 @@ internal sealed class LegacyAccountSessions(
 {
     public async Task<AccountSession> AcquireAsync(
         Account account,
-        string capability,
+        IReadOnlyCollection<string> capabilities,
         CancellationToken ct = default)
     {
         var stored = await accounts.GetAsync(account.Id, ct)
@@ -165,7 +165,7 @@ internal sealed class LegacyAccountSessions(
 
         return new AccountSession(
             account with { CredentialHandle = handle },
-            capability,
+            capabilities.First(),
             stored.Provider,
             new SecretRef(handle),
             stored.ExpiryUtc,

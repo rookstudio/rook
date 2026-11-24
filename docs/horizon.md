@@ -18,7 +18,7 @@ Sunrise.
 | Prepare | `rl sunrise prepare` reads the build's `research-lock.json`, downloads the matching Minecraft version JSON, client/server jars, libraries and asset objects from Mojang, then runs the `sunrise-prepare` tool shipped in the game archive. It downloads a Java runtime if no Java 25+ is available. |
 | Setup | `rl sunrise setup` runs install and prepare back to back with live progress. It is the shortest first-run path; the separate commands remain available for retries and explicit builds. |
 | Instances | The default `sunrise` instance and named instances live in `rl`'s own state. `rl sunrise create`, `select` and `remove` manage them; their game folders hold saves, options and local content. |
-| Session | A selected Microsoft account in `rl` supplies a read-once Minecraft session file. Without one, `--offline` starts the game with an offline player name and no Microsoft session. |
+| Session | A selected online account with the `minecraft:java-session` capability supplies a read-once Minecraft session file. Without one, `--offline` starts the game with an offline player name and no session. |
 | Play | The kernel starts `<data>/sunrise/versions/<tag>/sunrise-client --resources <prepared>`, with `SUNRISE_HOME` and either `SUNRISE_SESSION_FILE` or `SUNRISE_PLAYER_NAME`. There is no inner launch. |
 | Inspect | `present` reads local instance settings; `contain` describes the instance's game folder and seals user data; `mods` lists local `.smod` files. |
 
@@ -67,8 +67,10 @@ makes the next `prepare` download the missing files again.
 - Network access for install/prepare; preparation downloads roughly 1.2 GB and the archive is about
   78 MB.
 - A Vulkan-capable Linux system for the game.
-- Online Play needs a Microsoft account that owns Minecraft: Java Edition, selected through
-  `rl minecraft account`. Offline Play needs no account and is single-player only.
+- Online Play needs an online account with `minecraft:java-session` that owns Minecraft: Java
+  Edition, selected through `rl account use NAME --for sunrise`. Microsoft currently supplies that
+  capability; Ely.by's session flavor is Minecraft-only. Offline Play needs no account and is
+  single-player only.
 - Ported modpack instances (`port`/`pack`) are not supported by the local installer yet; their mod
   projection is not implemented.
 - The installer verifies the archive's published SHA-256. Mojang files are verified against their

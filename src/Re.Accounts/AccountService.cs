@@ -158,18 +158,20 @@ public sealed class AccountService(
     /// <inheritdoc />
     public async Task<AccountSession> AcquireAsync(
         Account account,
-        string capability,
+        IReadOnlyCollection<string> capabilities,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(account);
-        ArgumentException.ThrowIfNullOrWhiteSpace(capability);
+        ArgumentNullException.ThrowIfNull(capabilities);
         var provider = providers.Require(account.Provider);
-        if (!provider.Capabilities.Contains(capability, StringComparer.Ordinal))
+        var capability = capabilities.FirstOrDefault(requested =>
+            provider.Capabilities.Contains(requested, StringComparer.Ordinal));
+        if (capability is null)
         {
             throw new AccountProviderException(
                 "capability-unavailable",
-                $"Account '{account.Username}' ({provider.DisplayName}) cannot provide "
-                + $"'{capability}'.");
+                $"Account '{account.Username}' ({provider.DisplayName}) cannot provide any of: "
+                + string.Join(", ", capabilities) + ".");
         }
 
         if (account.ExpiryUtc is { } expiry
@@ -194,6 +196,13 @@ public sealed class AccountService(
             account.ExpiryUtc,
             vault());
     }
+
+    /// <summary>Convenience overload for a single capability.</summary>
+    public Task<AccountSession> AcquireAsync(
+        Account account,
+        string capability,
+        CancellationToken ct = default) =>
+        AcquireAsync(account, [capability], ct);
 
     /// <inheritdoc />
     public Task<string> ReadAccessTokenAsync(

@@ -10,15 +10,17 @@ A fresh setup with an offline account is below. The account needs no credential 
 installation still needs access to the declared download sources:
 
 ```text
-rl minecraft account login offline --name Player
-rl minecraft account use Player
+rl account login offline --name Player
+rl account use Player --for minecraft
 rl minecraft instance create Main --game-version 1.20.1
 rl minecraft instance install main --allow-sources all
 rl minecraft instance launch main --allow-launch
 ```
 
-Account commands accept a stored id or an unambiguous username. An offline id contains the profile
-UUID, not the lowercased username; use `rl minecraft account list` when an exact id is needed.
+Account commands accept a stored id or an unambiguous display name. An offline id is derived from
+the lowercased display name, but an existing account is reused by name; use `rl account list` when
+an exact id is needed. `--for` binds the selected account to one game consumer; the launcher-wide
+default remains the fallback.
 
 An instance can instead be created with `--loader fabric|quilt|forge|neoforge|liteloader` and an
 explicit `--loader-version`. ReLib's metadata selects the launch tier: Fabric and Quilt use the
@@ -26,11 +28,14 @@ vanilla knot tier, LiteLoader and older Forge use LaunchWrapper, and modern Forg
 ModLauncher through ForgeWrapper. Mod generations reach all accepted loaders: knot loaders use an
 addMods property, while directory-scanning loaders receive a projection under the instance's `mods/`.
 
-Microsoft and Ely.by accounts use `rl minecraft account login microsoft|elyby`,
-`rl minecraft account refresh`, and the same instance flow. Production includes public device-code client ids; deployments can override them with
-`RELIB_MICROSOFT_CLIENT_ID` and `RELIB_ELYBY_CLIENT_ID`. Online login and refresh need network access
-and Linux Secret Service. The CurseForge API key is different: it is a secret and remains available
-only through `RELIB_CURSEFORGE_API_KEY`.
+Microsoft and Ely.by accounts use `rl account login microsoft|elyby`, `rl account refresh`, and the
+same instance flow. They are optional provider modules; Microsoft advertises
+`minecraft:java-session`, Ely.by advertises `minecraft:elyby-session`, and Minecraft accepts both
+while Sunrise accepts only the Mojang flavor. Production includes public
+device-code client ids; deployments can override them with `RELIB_MICROSOFT_CLIENT_ID` and
+`RELIB_ELYBY_CLIENT_ID`. Online login and refresh need network access and Linux Secret Service. The
+CurseForge API key is different: it is a secret and remains available only through
+`RELIB_CURSEFORGE_API_KEY`.
 
 The instance id is derived from its name and is independent of the Minecraft version. Product state,
 selection, accounts, and instance descriptors persist in the XDG-aware SQLite product store. Online
@@ -44,7 +49,7 @@ and command assembly; the kernel owns the final supervised process boundary and 
 |---|---|---|
 | Surface | `rl` product commands on a terminal, plus retained lower-level diagnostics | A desktop GUI or GUI parity |
 | Platform | Self-contained Linux x86-64 release artifact | Windows, macOS, Linux ARM, or portable Secret Service substitutes |
-| Accounts | Durable offline, Microsoft and Ely.by accounts; selection, logout, explicit refresh, and credential refresh when an approved online launch needs it | Silent refresh merely on startup, plaintext credential fallback, or online login without network and Secret Service |
+| Accounts | Provider-neutral account store and session broker; always-available offline identity; optional Microsoft and Ely.by provider modules; per-consumer bindings, logout, explicit refresh, and credential refresh when an approved online launch needs it | Silent refresh merely on startup, plaintext credential fallback, online login without network and Secret Service, or a provider-specific account type leaking into a game |
 | Instances | Durable named Vanilla, Fabric, Quilt, Forge, NeoForge and LiteLoader instances; configurable launch settings; multiple instances may use one game version | A claim that every historical or snapshot metadata shape and publisher endpoint works |
 | Sunrise (`rl sunrise`) | A separate `eco:horizon/instance` ecosystem and `Re.Module.Sunrise` module: `rl sunrise setup` (or `install` + `prepare`) downloads the public game archive and Mojang files, local instances are managed by `rl`, and `play` starts `sunrise-client` directly; `--offline` uses a local profile | A Sunrise plan or snapshot; ported modpack instances; modpack browsing |
 | Installation | Plan, install, and repair with explicit source consent and protected user data | A repository browser or unconstrained network access |
@@ -62,7 +67,8 @@ Sunrise (formerly Horizon) is the second real ecosystem, not a rename of Minecra
 the independent `Re.Module.Sunrise` module. It is Rust-native, has no JVM and
 owns `.smod` content. `rl` also owns its installation: it downloads the published game archive,
 prepares resources from Mojang's public files, manages local instances, projects the selected
-Microsoft session (or an offline profile), and starts the installed `sunrise-client` directly. The
+account's `minecraft:java-session` (or an offline profile), and starts the installed
+`sunrise-client` directly. The
 Sunrise launcher is neither installed nor invoked. See [`horizon.md`](horizon.md).
 
 The tests use pinned fixtures such as Minecraft 1.20.1 for deterministic proof. The CLI accepts a
@@ -102,6 +108,7 @@ The product proofs include:
 - [`ManagedJavaJourneyTests`](../tests/Re.Acceptance.Tests/ManagedJavaJourneyTests.cs): managed runtime admission, projection and launch with a canned resolver.
 - [`VersionProductTests`](../tests/Re.Acceptance.Tests/Product/VersionProductTests.cs): consented refresh and offline governed listings.
 - [`PackProductTests`](../tests/Re.Acceptance.Tests/Product/PackProductTests.cs): pack formats, override consent and repair from stored bytes.
+- [`AccountModuleTests`](../tests/Re.Acceptance.Tests/Product/AccountModuleTests.cs): global offline identity, missing optional providers and capability mismatch.
 - [`MicrosoftAccountJourneyTests`](../tests/Re.Acceptance.Tests/Product/MicrosoftAccountJourneyTests.cs): credential confinement and refresh on launch.
 - [`DaemonSocketTests`](../tests/Re.Application.Tests/DaemonSocketTests.cs) and [`DaemonRecoveryTests`](../tests/Re.Application.Tests/DaemonRecoveryTests.cs): attachment and typed recovery of interrupted operations.
 

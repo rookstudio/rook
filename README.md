@@ -23,8 +23,13 @@ at `../launcher-core/`; it never references anything here.
 | `src/Re.Kernel` | internal | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection, and process supervision. |
 | `src/Re.Eco.Minecraft` | internal | Minecraft ecosystem logic: plans, metadata, layout and launch assembly; no CLI or host references. |
 | `src/Re.Eco.Horizon` | internal | Sunrise ecosystem logic: direct download/install, preparation, local instances and direct launch; no CLI or host references. |
-| `src/Re.Accounts.Minecraft` | internal | Offline, Microsoft and Ely.by account providers consumed by the game modules. |
-| `modules/Re.Module.Minecraft` | module | Minecraft commands and product plugins: accounts, instances, Java, mods, packs, snapshots, status, doctor probes and daemon submits. |
+| `src/Re.Accounts` | internal | Provider-neutral account records, capabilities, credential bundles, selectors and session broker. |
+| `src/Re.Accounts.Microsoft` | internal | Microsoft/Xbox provider that advertises the Minecraft Java session capability. |
+| `src/Re.Accounts.ElyBy` | internal | Ely.by provider that advertises the `minecraft:elyby-session` flavor. |
+| `modules/Re.Module.Accounts` | module | Offline identity, durable account storage, per-consumer selection and the global `rl account` surface. |
+| `modules/Re.Module.Accounts.Microsoft` | module | Optional Microsoft sign-in and refresh provider. |
+| `modules/Re.Module.Accounts.ElyBy` | module | Optional Ely.by sign-in and refresh provider. |
+| `modules/Re.Module.Minecraft` | module | Minecraft commands and product plugins: instances, Java, mods, packs, snapshots, status, doctor probes and daemon submits. |
 | `modules/Re.Module.Sunrise` | module | Sunrise commands and product plugins: install, prepare, local instances and Play. |
 
 Build with `dotnet build`; warnings are errors. Test with `dotnet test`. The single authority on
@@ -40,11 +45,11 @@ Release artifact:
 ```
 
 The distributable is `artifacts/rl-linux-x64.tar.gz`. It contains a self-contained, single-file
-Linux x86-64 `rl` executable plus `modules/`, one directory per installed game module. The core does
+Linux x86-64 `rl` executable plus `modules/`, one directory per installed module. The core does
 not reference or bundle a game; removing a module removes its commands and ecosystems. It does not
-require a system .NET runtime. The publish smoke loads both modules, cold-starts embedded native
-SQLite and raster support, verifies that a named Minecraft instance survives across processes, and
-generates its PNG icon.
+require a system .NET runtime. The publish smoke loads the account and game modules, creates an
+offline account, cold-starts embedded native SQLite and raster support, verifies that a named
+Minecraft instance survives across processes, and generates its PNG icon.
 
 ## Product surface
 
@@ -52,9 +57,10 @@ The shipping product path centers on accounts and named instances, with a govern
 managed Java, mods, packs, snapshots and observable background operations:
 
 ```text
-rl minecraft account login offline --name NAME
-rl minecraft account login microsoft|elyby
-rl minecraft account list|show|use|refresh|logout ...
+rl account login offline --name NAME
+rl account login microsoft|elyby
+rl account list|show|use|refresh|logout|bindings ...
+rl account use NAME --for minecraft|sunrise
 
 rl minecraft instance create NAME --game-version VERSION
 rl minecraft instance create NAME --game-version VERSION --loader fabric --loader-version VERSION
@@ -104,12 +110,18 @@ rl attach OPERATION
 rl doctor
 ```
 
-Microsoft and Ely.by login and refresh need network access and an available Linux Secret Service.
-Production ships public device-code client ids; `RELIB_MICROSOFT_CLIENT_ID` and
+Accounts are global; games declare the capability they need. Offline accounts are always
+available. Microsoft and Ely.by are optional provider modules: Microsoft advertises
+`minecraft:java-session`, Ely.by advertises `minecraft:elyby-session`, and Minecraft requests both
+flavors while Sunrise requests only the Mojang flavor. A game consumes whichever compatible
+provider supplied the session without owning sign-in. Provider login and refresh need network access and an available Linux
+Secret Service. Production ships public device-code client ids; `RELIB_MICROSOFT_CLIENT_ID` and
 `RELIB_ELYBY_CLIENT_ID` optionally override them for a deployment's own registered clients. Tokens
 are stored in Secret Service behind opaque references, never in the product database. An
-unavailable or locked vault fails explicitly, without a plaintext fallback. Offline accounts need no
-secret. An approved online launch refreshes an expired or nearly expired credential when necessary.
+unavailable or locked vault fails explicitly, without a plaintext fallback. Offline accounts need
+no secret. An approved online launch refreshes an expired or nearly expired credential when
+necessary. `rl account use NAME --for GAME` binds a selected account per consumer; the launcher-wide
+default is the fallback.
 
 Product state is durable SQLite at `$XDG_DATA_HOME/relauncher/product.db`, defaulting to
 `~/.local/share/relauncher/product.db`; configuration and cache use their corresponding XDG roots.
@@ -153,18 +165,22 @@ manifest names its assembly and entry point; the module owns its command root, e
 product adapters, doctor probes and daemon operation kinds. This is why the surface reads
 `rl minecraft ...` and `rl sunrise ...` rather than sharing a global `rl instance` namespace.
 
-Removing `modules/minecraft` removes every Minecraft command and ecosystem while leaving the core
-and Sunrise usable. Adding a game means adding a module assembly and manifest, not editing
-`Re.Cli.App`, `Re.Cli`, `Re.Application` or the kernel. Module loading is startup-only and in-process;
-there is no hot unload, signature verification or sandbox yet. The exact limits live in
+Accounts are the same kind of module, but their root is global: `modules/accounts` owns durable
+identity and `rl account`, while `modules/accounts.microsoft` and `modules/accounts.elyby` are
+optional providers. A game asks the shared broker for a capability, never for a provider type.
+Removing a provider removes its sign-in path; offline accounts and unrelated games keep working.
+Adding a game or provider means adding a module assembly and manifest, not editing `Re.Cli.App`,
+`Re.Cli`, `Re.Application` or the kernel. Module loading is startup-only and in-process; there is no
+hot unload, signature verification or sandbox yet. The exact limits live in
 [`docs/known-gaps.md`](docs/known-gaps.md).
 
 Sunrise (formerly Horizon) is the second module. `rl` owns its installation: it downloads the
 published game archive, prepares resources from Mojang's public files, manages local instances and
-starts `sunrise-client` through the consented, journalled process boundary. A selected Microsoft
-account in `rl` supplies a read-once session; `--offline` uses a local player name without one. The
-Sunrise launcher is neither installed nor invoked. See [`docs/horizon.md`](docs/horizon.md) for the
-data layout and requirements.
+starts `sunrise-client` through the consented, journalled process boundary. A selected online
+account in `rl` supplies a read-once session through the shared `minecraft:java-session`
+capability; `--offline` uses a local player name without one. The Sunrise launcher is neither
+installed nor invoked. See [`docs/horizon.md`](docs/horizon.md) for the data layout and
+requirements.
 
 The executable also retains the lower-level diagnostic and compatibility surface:
 

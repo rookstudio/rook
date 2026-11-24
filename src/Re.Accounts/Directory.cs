@@ -47,12 +47,21 @@ public sealed record AccountSession(
 /// <summary>Acquires and refreshes capability sessions without exposing provider types to a game.</summary>
 public interface IAccountSessionBroker
 {
-    /// <summary>Returns a live session for <paramref name="account"/> and
-    /// <paramref name="capability"/>, refreshing an expiring credential first.</summary>
+    /// <summary>Returns a live session for <paramref name="account"/> and the first
+    /// <paramref name="capabilities"/> its provider admits, refreshing an expiring credential
+    /// first. A game that accepts several session formats asks once instead of inspecting a
+    /// provider id.</summary>
+    Task<AccountSession> AcquireAsync(
+        Account account,
+        IReadOnlyCollection<string> capabilities,
+        CancellationToken ct = default);
+
+    /// <summary>Convenience overload for a single capability.</summary>
     Task<AccountSession> AcquireAsync(
         Account account,
         string capability,
-        CancellationToken ct = default);
+        CancellationToken ct = default) =>
+        AcquireAsync(account, [capability], ct);
 
     /// <summary>Reads the access token through the account's vault reference.</summary>
     Task<string> ReadAccessTokenAsync(AccountSession session, CancellationToken ct = default);

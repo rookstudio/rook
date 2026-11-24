@@ -19,8 +19,17 @@ Game modules: `Re.Module.Minecraft` and `Re.Module.Sunrise` are separate assembl
 from `modules/` at startup. A module owns its command root (`minecraft`, `sunrise`), product
 plugins, doctor probes and daemon operation kinds. The core (`Re.Cli.App`, `Re.Cli`,
 `Re.Application`, `Re.Kernel`, `Re.Platform.Local`) must not reference a game project, game
-namespace or game command. Adding a game is a module plus manifest, never a core edit. Modules
-are trusted startup code; signature verification, sandboxing and hot unload are not implemented.
+namespace or game command. Adding a game is a module plus manifest, never a core edit.
+
+Account modules are separate from games: `Re.Module.Accounts` owns the global `account` root,
+offline identity, durable store and per-consumer bindings; `Re.Module.Accounts.Microsoft` and
+`Re.Module.Accounts.ElyBy` are optional providers. Games consume `Re.Accounts.IAccountDirectory`
+and `IAccountSessionBroker`; they must not reference a provider module or a provider-specific
+account type. The account contract is `src/Re.Accounts`, not a game module. See
+[`docs/accounts.md`](docs/accounts.md).
+
+Modules are trusted startup code; signature verification, sandboxing and hot unload are not
+implemented.
 
 Dependency rule: **SDK never references the app. App references SDK** — by project-ref at
 `../../../launcher-core/src/...` (relative to `src/<proj>/`) in development, by nupkg on

@@ -206,16 +206,16 @@ not a shipping feature until production composition registers a backed operation
   `versions/<tag>/sunrise-client`, passes the prepared `--resources` folder and starts it only with
   `--allow-launch` through the kernel process boundary. `SUNRISE_HOME` selects the instance folder;
   a Microsoft session or `SUNRISE_PLAYER_NAME` completes the environment. There is no inner launch.
-- **Online Play still shares the Minecraft account module.** Account login and the scoped
-  credential vault are registered by `Re.Module.Minecraft`; `Re.Module.Sunrise` reads the selected
-  Microsoft account through that shared identity. Offline Sunrise works without Minecraft, but
-  online Sunrise needs the Minecraft account module installed. Extracting a shared account module is
-  the next module-boundary slice; the planned provider/capability design and migration order live in
-  [`accounts.md`](accounts.md).
-- **The session is projected by rl.** A selected Microsoft account's Minecraft Services token is
-  read from the product vault, written with owner-only permissions, passed as
-  `SUNRISE_SESSION_FILE`, and deleted after exit. `--offline` skips the account and session and uses
-  the requested local player name. Ely.by accounts do not apply to Sunrise.
+- **Online Play uses the shared account modules, not Minecraft.** `Re.Module.Accounts` owns login,
+  selection and the scoped vault; `Re.Module.Accounts.Microsoft` supplies
+  `minecraft:java-session`. Offline Sunrise works with no provider installed, and online Sunrise
+  needs the Microsoft provider rather than either game module. Account code, capability and
+  migration details live in [`accounts.md`](accounts.md).
+- **The session is projected by rl.** A selected account's Minecraft Services token is read from
+  the product vault, written with owner-only permissions, passed as `SUNRISE_SESSION_FILE`, and
+  deleted after exit. `--offline` skips the account and session and uses the requested local player
+  name. Ely.by advertises `minecraft:elyby-session`, not the Mojang session flavor, so it is
+  correctly refused for online Sunrise while remaining usable by Minecraft.
 - **Local instances are rl's own.** The default `sunrise` instance and named instances are stored in
   `instances.json`; each has a game folder for saves, options and local content. `create`, `select`
   and `remove` manage them. `mods` lists local `.smod` files only.
@@ -345,6 +345,12 @@ not a shipping feature until production composition registers a backed operation
   context that shares the platform contracts. There is no signature verification, repository
   installation, out-of-process isolation or hot unload; a module is trusted code with the launcher's
   permissions. A failed module is reported and the rest of the platform still starts.
+- **Account provider modules are optional but trusted startup code.** The account core and offline
+  identity live in `Re.Module.Accounts`; Microsoft and Ely.by live in separate modules. There is no
+  provider signature check, install-from-repository flow or hot unload, and a provider module sees
+  the account capability and credential interfaces. The account record retains a legacy
+  `profileId` alongside the generic `profiles` map, and the former Minecraft skin preview is no
+  longer part of the global account surface.
 - **Presentation and containment now have generic commands; enumeration still does not.**
   Reconciliation, launch and snapshot description have generic surfaces; `rl present` drives the
   `re.vocab/presentable@1` verb for any conforming kind, and `rl contain` drives the storage-boundary
@@ -409,9 +415,9 @@ cited as one. Online credentials live in Linux Secret Service behind opaque refe
 product database.
 
 The release archive contains a self-contained single-file Linux x86-64 `rl` plus external
-`modules/<id>/` directories. The smoke test loads both shipping modules, cold-opens SQLite and
-verifies named-instance persistence across processes; removing a module removes its commands
-without changing the core binary. Packable libraries remain separate: cross-repository
+`modules/<id>/` directories. The smoke test loads the account and game modules, creates an offline
+account, cold-opens SQLite and verifies named-instance persistence across processes; removing a
+module removes its commands without changing the core binary. Packable libraries remain separate: cross-repository
 Respect.CommandLine project references must become package references before publishing `Re.Cli`
 as a library.
 

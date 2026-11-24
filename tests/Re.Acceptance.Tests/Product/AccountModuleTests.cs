@@ -68,6 +68,29 @@ public sealed class AccountModuleTests
         session.Capability.Should().Be("steam:ticket");
     }
 
+    [Fact]
+    public async Task ElyByFlavorIsNotAcceptedAsTheMojangSessionSunriseRequests()
+    {
+        await using var harness = await AccountHarness.StartAsync(
+            new FakeProvider("elyby", "Ely.by", "minecraft:elyby-session"));
+        var account = await harness.Service.AddAsync(
+            "elyby",
+            new AccountLoginResult(
+                new AccountDraft("elyby-1", "ElyUser", "elyby-1"),
+                new AccountCredential { AccessToken = "elyby-token" }));
+
+        var sunriseRequest = () => harness.Service.AcquireAsync(
+            account,
+            "minecraft:java-session");
+        await sunriseRequest.Should().ThrowAsync<AccountProviderException>()
+            .Where(exception => exception.Code == "capability-unavailable");
+
+        var minecraftRequest = await harness.Service.AcquireAsync(
+            account,
+            ["minecraft:java-session", "minecraft:elyby-session"]);
+        minecraftRequest.Capability.Should().Be("minecraft:elyby-session");
+    }
+
     private sealed class AccountHarness : IAsyncDisposable
     {
         private readonly StringWriter _output;

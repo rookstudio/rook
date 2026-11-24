@@ -414,7 +414,7 @@ internal sealed class InstanceOperationsAdapter(
             {
                 session = await accountSessions.AcquireAsync(
                     account,
-                    "minecraft:java-session",
+                    ["minecraft:java-session", "minecraft:elyby-session"],
                     ct);
             }
             catch (AccountProviderException exception)

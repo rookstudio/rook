@@ -157,7 +157,12 @@ public class KindCompletionTests
         new(new PluginId("eco.run-only"), "demo:run-only", "Run-only kind", [Aspects.Launchable]);
 
     private static readonly KindEcosystem Both = new(
-        new PluginId("eco.both"), "demo:both", "Both kind", [Aspects.Reconcilable, Aspects.Launchable]);
+        new PluginId("eco.both"), "demo:both", "Both kind",
+        [Aspects.Reconcilable, Aspects.Launchable, Aspects.Snapshotable]);
+
+    private static readonly KindEcosystem SnapshotOnly = new(
+        new PluginId("eco.snapshot-only"), "demo:snapshot-only", "Snapshot-only kind",
+        [Aspects.Snapshotable]);
 
     private static Task<SurfaceFixture.CliHarness> HarnessAsync() =>
         SurfaceFixture.BuildCliAsync(
@@ -165,7 +170,8 @@ public class KindCompletionTests
             (PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted),
             (PlanOnly.Id, PlanOnly, TrustLevel.Signed),
             (RunOnly.Id, RunOnly, TrustLevel.Signed),
-            (Both.Id, Both, TrustLevel.Signed));
+            (Both.Id, Both, TrustLevel.Signed),
+            (SnapshotOnly.Id, SnapshotOnly, TrustLevel.Signed));
 
     [Fact]
     public async Task PlanKind_OffersReconcilableKindsAndNeverALaunchOnlyOne()
@@ -230,15 +236,19 @@ public class KindCompletionTests
             (PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted),
             (PlanOnly.Id, PlanOnly, TrustLevel.Signed),
             (RunOnly.Id, RunOnly, TrustLevel.Signed),
-            (Both.Id, Both, TrustLevel.Signed));
+            (Both.Id, Both, TrustLevel.Signed),
+            (SnapshotOnly.Id, SnapshotOnly, TrustLevel.Signed));
 
         var listing = new HostKindListing(host);
         var reconcilable = new ReconcilableKindCompleter(listing);
         var launchable = new LaunchableKindCompleter(listing);
+        var snapshotable = new SnapshotableKindCompleter(listing);
         var empty = new Dictionary<string, object?>();
 
         var planned = await reconcilable.CompleteAsync(new CompletionRequest("", empty, null), default);
         var launched = await launchable.CompleteAsync(new CompletionRequest("", empty, null), default);
+        var snapshotted = await snapshotable.CompleteAsync(
+            new CompletionRequest("", empty, null), default);
 
         planned.Should().Contain(c => c.Value == "demo:plan-only" && c.Description == "Plan-only kind");
         planned.Should().Contain(c => c.Value == "demo:both" && c.Description == "Both kind");
@@ -247,5 +257,11 @@ public class KindCompletionTests
         launched.Should().Contain(c => c.Value == "demo:run-only" && c.Description == "Run-only kind");
         launched.Should().Contain(c => c.Value == "demo:both" && c.Description == "Both kind");
         launched.Should().NotContain(c => c.Value == "demo:plan-only");
+
+        snapshotted.Should().Contain(c => c.Value == "demo:snapshot-only"
+            && c.Description == "Snapshot-only kind");
+        snapshotted.Should().Contain(c => c.Value == "demo:both");
+        snapshotted.Should().NotContain(c => c.Value == "demo:plan-only");
+        snapshotted.Should().NotContain(c => c.Value == "demo:run-only");
     }
 }

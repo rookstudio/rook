@@ -67,3 +67,8 @@ public sealed class ReconcilableKindCompleter(IKindListing listing)
 /// started.</summary>
 public sealed class LaunchableKindCompleter(IKindListing listing)
     : KindCompleter(listing, Aspects.Launchable);
+
+/// <summary>Completes <c>--kind</c> on <c>snapshot describe</c> with only the kinds that claim
+/// <see cref="Aspects.Snapshotable"/>, so a kind with no snapshot describer is never offered.</summary>
+public sealed class SnapshotableKindCompleter(IKindListing listing)
+    : KindCompleter(listing, Aspects.Snapshotable);

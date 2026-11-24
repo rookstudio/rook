@@ -29,6 +29,22 @@ public sealed class SnapshotProductTests
     }
 
     [Fact]
+    public async Task DescribeReportsTheSealedCoverageThroughTheGenericVerb()
+    {
+        await using var rl = await InstanceWithDataAsync("described");
+
+        var described = await rl.RunAsync(
+            "snapshot", "describe", "described", "--kind", "eco:minecraft/instance");
+
+        described.Exit.Should().Be(0, described.Output + described.Error);
+        described.Output.Should()
+            .Contain("eco.minecraft/instance/described/saves")
+            .And.Contain("eco.minecraft/instance/described/config")
+            .And.Contain("mods — publisher-managed content")
+            .And.Contain("yes (byte-exact)");
+    }
+
+    [Fact]
     public async Task CreateCapturesUserDataAndListShowsIt()
     {
         await using var rl = await InstanceWithDataAsync("backed");

@@ -1,6 +1,7 @@
 using Re.Abi;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
+using Re.Application.Snapshotting;
 using Re.Cli.Commands;
 using Re.Host;
 using Re.Kernel;
@@ -55,6 +56,7 @@ public sealed class ReCliPlugin : IPlugin
         builder.Export<ReconciliationWorkflow>(_ =>
             new ReconciliationWorkflow(_host, _workspace, _fetcher));
         builder.Export<LaunchWorkflow>(_ => new LaunchWorkflow(_host, _workspace));
+        builder.Export<SnapshotWorkflow>(_ => new SnapshotWorkflow(_host));
 
         // Backs the --kind completers on the kernel plan/launch surfaces: it reads the host's live
         // subject-kind registry, so Tab offers only the kinds a verb can route to, never a network.
@@ -76,6 +78,7 @@ public sealed class ReCliPlugin : IPlugin
         builder.AddCommand<PlanShowCommand, PlanShowInput, PlanShowOutput>();
         builder.AddCommand<PlanApplyCommand, PlanApplyInput, PlanApplyOutput>();
         builder.AddCommand<LaunchCommand, LaunchInput, LaunchOutput>();
+        builder.AddCommand<SnapshotDescribeCommand, SnapshotDescribeInput, SnapshotDescribeOutput>();
         builder.AddCommand<JournalShowCommand, JournalShowInput, JournalShowOutput>();
         builder.AddCommand<KernelRecoverCommand, KernelRecoverInput, KernelRecoverOutput>();
     }

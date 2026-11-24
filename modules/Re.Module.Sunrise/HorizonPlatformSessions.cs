@@ -1,73 +1,46 @@
-using Re.Abi;
-using Re.Accounts.Minecraft;
+using Re.Accounts;
 using Re.Eco.Horizon;
 
 namespace Re.Cli.App;
 
-/// <summary>Projects the selected Microsoft account from <c>rl</c> into the session shape Horizon's
-/// game accepts. This lets direct Play run without any Horizon launcher; Ely.by and offline
-/// accounts use <c>--offline</c> instead.</summary>
+/// <summary>Projects a selected online account into the session shape Horizon accepts. The account
+/// module owns authentication and refresh; this adapter only requests the Minecraft Java capability
+/// and reads the resulting token.</summary>
 internal sealed class HorizonPlatformSessions(
-    MinecraftAccountRepository accounts,
-    Func<ISecretVault> secrets,
-    IMinecraftAccountProviderAdapter? refresh) : IHorizonSessionSource
+    IAccountDirectory accounts,
+    IAccountSessionBroker sessions) : IHorizonSessionSource
 {
+    private const string Capability = "minecraft:java-session";
+
     public async Task<bool> CanProvideAsync(CancellationToken ct)
     {
-        var account = await accounts.GetSelectedAsync(ct).ConfigureAwait(false);
-        return account is
-        {
-            Provider: MinecraftAccountProviders.Microsoft,
-            CredentialHandle: not null,
-        };
+        var account = await accounts.GetSelectedAsync("sunrise", ct).ConfigureAwait(false);
+        return account is { IsOffline: false };
     }
 
     public async Task<HorizonSession?> GetAsync(CancellationToken ct)
     {
-        var account = await accounts.GetSelectedAsync(ct).ConfigureAwait(false);
-        if (account is null
-            || !string.Equals(
-                account.Provider, MinecraftAccountProviders.Microsoft, StringComparison.Ordinal)
-            || string.IsNullOrWhiteSpace(account.CredentialHandle))
-        {
+        var account = await accounts.GetSelectedAsync("sunrise", ct).ConfigureAwait(false);
+        if (account is null || account.IsOffline)
             return null;
-        }
 
-        if (account.ExpiryUtc is { } expiry && expiry <= DateTimeOffset.UtcNow.AddMinutes(2))
+        try
         {
-            if (refresh is null)
-            {
-                throw new InvalidOperationException(
-                    "The selected Microsoft account's credential has expired. Refresh it with: "
-                    + "rl minecraft account refresh");
-            }
-            try
-            {
-                var service = new MinecraftAccountService(accounts, secrets());
-                account = (await service.RefreshAsync(account.Id, refresh, ct)
-                    .ConfigureAwait(false)).Account;
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                throw new InvalidOperationException(
-                    "The selected Microsoft account could not be refreshed for Horizon: "
-                    + exception.Message + " Sign in again with: rl minecraft account add microsoft");
-            }
+            var session = await sessions.AcquireAsync(account, Capability, ct)
+                .ConfigureAwait(false);
+            var accessToken = await sessions.ReadAccessTokenAsync(session, ct)
+                .ConfigureAwait(false);
+            return new HorizonSession(
+                account.Username,
+                account.ProfileId ?? account.Username,
+                accessToken);
         }
-
-        if (string.IsNullOrWhiteSpace(account.CredentialHandle))
+        catch (AccountProviderException exception)
         {
             throw new InvalidOperationException(
-                "The selected Microsoft account has no credential. Sign in again with: "
-                + "rl minecraft account add microsoft");
+                "The selected account cannot be used for online Sunrise: " + exception.Message
+                + " Refresh it with: rl account refresh "
+                + account.Username);
         }
-
-        var reference = new SecretRef(account.CredentialHandle);
-        var accessToken = await secrets().UseAsync(
-            reference,
-            serialized => Task.FromResult(
-                MinecraftCredentialBundleCodec.Deserialize(serialized).AccessToken),
-            ct).ConfigureAwait(false);
-        return new HorizonSession(account.Username, account.ProfileId, accessToken);
     }
 }

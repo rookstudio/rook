@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Accounts;
 using Re.Accounts.Minecraft;
 using Re.Application;
 using Re.Application.Execution;
@@ -16,46 +17,31 @@ using Re.Vocab.Core;
 
 namespace Re.Cli.App;
 
-internal sealed class AccountProductPlugin(
-    MinecraftAccountRepository accounts,
+internal sealed class MinecraftProductPlugin(
+    IAccountDirectory accounts,
+    IAccountSessionBroker accountSessions,
     ReconciliationWorkflow? reconciliation = null,
     LaunchWorkflow? launch = null,
-    MicrosoftAccountLoginProvider? microsoft = null,
-    IMinecraftAccountProviderAdapter? microsoftRefresh = null,
-    ElyByAccountLoginProvider? elyby = null,
-    IMinecraftAccountProviderAdapter? elyByRefresh = null,
     Func<IStore, MinecraftJavaRuntimeFacade>? java = null,
     IProgress<OperationProgress>? progress = null,
-    MinecraftSkinCache? skins = null,
     InstanceIconStore? icons = null,
     DaemonGateway? daemon = null,
     bool machineReadable = false,
     Func<MinecraftInstance, CancellationToken, Task>? deleteStorage = null) : IPlugin
 {
     private IStore? _store;
-    private ISecretVault? _secrets;
     private IJobs? _jobs;
 
-    internal static readonly PluginId Id = Re.Modules.ModulePluginIds.Accounts;
+    internal static readonly PluginId Id = new("re.product.minecraft");
 
     public void Configure(IPluginBuilder builder)
     {
-        builder.Export<IAccountOperations>(_ => new AccountOperationsAdapter(
-            accounts,
-            _secrets ?? throw new InvalidOperationException(
-                "The product account credential store is not active."),
-            microsoft,
-            microsoftRefresh,
-            elyby,
-            elyByRefresh,
-            skins));
         builder.Export<IInstanceOperations>(_ =>
             new InstanceOperationsAdapter(
                 new MinecraftInstanceRegistry(_store ?? throw new InvalidOperationException(
                     "The product instance registry is not active.")),
                 accounts,
-                _secrets ?? throw new InvalidOperationException(
-                    "The product account credential store is not active."),
+                accountSessions,
                 reconciliation,
                 reconciliation is null || _jobs is null
                     ? null
@@ -67,16 +53,12 @@ internal sealed class AccountProductPlugin(
                         new OperationOrchestrator(_jobs, progress: progress), launch),
                 icons,
                 daemon,
-                microsoftRefresh,
-                elyByRefresh,
                 machineReadable,
                 deleteStorage));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(
                 _store ?? throw new InvalidOperationException(
                     "The product instance registry is not active."))));
-        builder.Export<Re.Cli.Commands.Product.IAccountListing>(_ =>
-            new MinecraftAccountListing(accounts));
         builder.Export<IJavaOperations>(_ => new JavaOperationsAdapter(
             java?.Invoke(_store ?? throw new InvalidOperationException(
                 "The product instance registry is not active."))
@@ -97,14 +79,12 @@ internal sealed class AccountProductPlugin(
             builder.AddAvailableJavaCommands();
         else
             builder.AddJavaCommands();
-        builder.AddAccountCommands();
         builder.AddInstanceCommands();
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct)
     {
         _store = context.Store;
-        _secrets = context.Secrets;
         _jobs = context.Jobs;
         return Task.CompletedTask;
     }
@@ -348,22 +328,17 @@ internal sealed class JavaOperationsAdapter(
 
 internal sealed class InstanceOperationsAdapter(
     MinecraftInstanceRegistry instances,
-    MinecraftAccountRepository accounts,
-    ISecretVault accountSecrets,
+    IAccountDirectory accounts,
+    IAccountSessionBroker accountSessions,
     ReconciliationWorkflow? reconciliation = null,
     ReconciliationOperationWorkflow? reconciliationOperations = null,
     LaunchOperationWorkflow? launchOperations = null,
     InstanceIconStore? icons = null,
     DaemonGateway? daemon = null,
-    IMinecraftAccountProviderAdapter? microsoftRefresh = null,
-    IMinecraftAccountProviderAdapter? elyByRefresh = null,
     bool machineReadable = false,
     Func<MinecraftInstance, CancellationToken, Task>? deleteStorage = null)
     : IInstanceOperations
 {
-    // A launch's own credential can be rotated on its way out the door; refreshing this early
-    // absorbs a token that expires during the handshake, not only one already dead.
-    private static readonly TimeSpan ExpirySkew = TimeSpan.FromMinutes(2);
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
         object input,
@@ -414,13 +389,16 @@ internal sealed class InstanceOperationsAdapter(
 
     // Offline launches carry the bare username; each online provider encodes a launch identity the
     // Minecraft launcher decodes back into its access-token context.
-    private static string OnlineLaunchIdentity(MinecraftAccount account) => account.Provider switch
+    private static string OnlineLaunchIdentity(Account account) => account.Provider switch
     {
         _ when account.IsOffline => account.Username,
-        MinecraftAccountProviders.ElyBy =>
-            MinecraftLaunch.ElyByIdentity(account.Username, account.ProfileId),
-        _ => MinecraftLaunch.MicrosoftIdentity(account.Username, account.ProfileId),
+        AccountProviders.ElyBy =>
+            MinecraftLaunch.ElyByIdentity(account.Username, ProfileId(account)),
+        _ => MinecraftLaunch.MicrosoftIdentity(account.Username, ProfileId(account)),
     };
+
+    private static string ProfileId(Account account) =>
+        account.ProfileId ?? account.Username;
 
     private async Task<ProductCommandResult> LaunchAsync(
         InstanceLaunchInput input,
@@ -429,15 +407,22 @@ internal sealed class InstanceOperationsAdapter(
         var instance = await instances.GetAsync(input.Instance, ct)
             ?? throw new MinecraftInstanceNotFoundException(input.Instance);
         var account = await LaunchAccountAsync(input.Account, instance.SelectedAccountId, ct);
-        // An online launch mints a scoped, short-lived credential from the account's stored bundle.
-        // Rotate an expired-or-expiring bundle transparently first — the same refresh `account
-        // refresh` performs — so a returning player launches without a manual step. Only an
-        // unrefreshable or still-dead credential is refused, exactly as before.
-        ProductCommandResult? credentialFailure = null;
+        AccountSession? session = null;
         if (!account.IsOffline && input.AllowLaunch)
-            (account, credentialFailure) = await EnsureLaunchCredentialAsync(account, ct);
-        if (credentialFailure is not null)
-            return credentialFailure;
+        {
+            try
+            {
+                session = await accountSessions.AcquireAsync(
+                    account,
+                    "minecraft:java-session",
+                    ct);
+            }
+            catch (AccountProviderException exception)
+            {
+                return ProductCommandResult.Failure(exception.Message);
+            }
+        }
+
         var request = new ApplicationLaunchRequest(
             new LaunchTarget(instance.Id, MinecraftPlugin.Kind),
             OnlineLaunchIdentity(account),
@@ -453,18 +438,19 @@ internal sealed class InstanceOperationsAdapter(
         }
         else
         {
-            // EnsureLaunchCredentialAsync guarantees a present, non-expired handle on this path.
-            var credential = new SecretRef(account.CredentialHandle!);
-            var projection = MinecraftAccessTokenProjection.Create(accountSecrets, credential);
+            var credential = session!.Credential;
+            var projection = AccountCredentialCodec.ProjectAccessToken(
+                session.Vault,
+                credential);
             operationResult = await launchOperations!.LaunchAsync(
                 operationId,
                 request,
                 new LaunchSecretMaterial(
-                    AccountProductPlugin.Id,
+                    MinecraftProductPlugin.Id,
                     projection,
                     credential,
                     MinecraftLaunch.AccessToken,
-                    account.ExpiryUtc),
+                    session.ExpiryUtc),
                 ct);
         }
         // A failed or recovery-required launch still carries its domain result; render it so the
@@ -504,51 +490,7 @@ internal sealed class InstanceOperationsAdapter(
         return new ProductCommandResult(result.Succeeded && operationResult.IsSuccess, fields);
     }
 
-    // Rotates an online account's stored credential when it is spent or about to be, so a launch
-    // uses a live token rather than being refused. On success the refreshed account is returned;
-    // any inability to refresh (no provider adapter, an offline account, a locked or unavailable
-    // vault, a provider error) falls through to the plain refusal below — the pre-refresh behaviour.
-    private async Task<(MinecraftAccount Account, ProductCommandResult? Failure)>
-        EnsureLaunchCredentialAsync(MinecraftAccount account, CancellationToken ct)
-    {
-        var expiring = account.ExpiryUtc is { } expiry
-            && expiry <= DateTimeOffset.UtcNow.Add(ExpirySkew);
-        var adapter = account.Provider switch
-        {
-            MinecraftAccountProviders.Microsoft => microsoftRefresh,
-            MinecraftAccountProviders.ElyBy => elyByRefresh,
-            _ => null,
-        };
-        if (expiring
-            && adapter is not null
-            && !string.IsNullOrWhiteSpace(account.CredentialHandle))
-        {
-            try
-            {
-                var service = new MinecraftAccountService(accounts, accountSecrets);
-                var refreshed = await service.RefreshAsync(account.Id, adapter, ct);
-                account = refreshed.Account;
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                // Leave the stale account in place; the checks below refuse it clearly.
-            }
-        }
-
-        if (account.ExpiryUtc is { } stillExpired && stillExpired <= DateTimeOffset.UtcNow)
-            return (account, ProductCommandResult.Failure(
-                "The selected online account credential has expired. Sign in again before launching."));
-        if (string.IsNullOrWhiteSpace(account.CredentialHandle))
-            return (account, ProductCommandResult.Failure(
-                "The selected online account has no launch credential. Sign in again before launching."));
-        return (account, null);
-    }
-
-    private async Task<MinecraftAccount> LaunchAccountAsync(
+    private async Task<Account> LaunchAccountAsync(
         string? explicitAccount,
         string? instanceAccount,
         CancellationToken ct)
@@ -557,25 +499,25 @@ internal sealed class InstanceOperationsAdapter(
             return await RequiredAccountAsync(explicitAccount, "explicit launch", ct);
         if (instanceAccount is not null)
             return await RequiredAccountAsync(instanceAccount, "instance-selected", ct);
-        return await accounts.GetSelectedAsync(ct)
+        return await accounts.GetSelectedAsync("minecraft", ct)
             ?? throw new InvalidOperationException(
-                "No Minecraft account is selected. Use --account ACCOUNT, set an instance account, "
-                + "or run account use ACCOUNT.");
+                "No Minecraft account is selected. Use --account ACCOUNT, set an instance "
+                + "account, or run account use ACCOUNT --for minecraft.");
     }
 
-    private async Task<MinecraftAccount?> OptionalAccountAsync(
+    private async Task<Account?> OptionalAccountAsync(
         string? accountId,
         CancellationToken ct) => accountId is null
             ? null
             : await RequiredAccountAsync(accountId, "instance", ct);
 
-    private async Task<MinecraftAccount> RequiredAccountAsync(
+    private async Task<Account> RequiredAccountAsync(
         string accountId,
         string selection,
         CancellationToken ct) =>
         await accounts.ResolveAsync(accountId, ct)
         ?? throw new InvalidOperationException(
-            $"The {selection} Minecraft account '{accountId}' does not exist.");
+            $"The {selection} account '{accountId}' does not exist.");
 
     private async Task<ProductCommandResult> CreateAsync(
         InstanceCreateInput input,
@@ -1394,7 +1336,7 @@ internal sealed class AccountOperationsAdapter(
                 "The stored account credential is missing. Sign in again.");
         }
 
-        AccountRefreshResult refreshed;
+        Re.Accounts.Minecraft.AccountRefreshResult refreshed;
         try
         {
             refreshed = await _accounts.RefreshAsync(account.Id, adapter, ct);

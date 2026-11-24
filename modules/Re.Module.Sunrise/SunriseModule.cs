@@ -1,6 +1,5 @@
 using System.Net.Http;
-using Re.Abi;
-using Re.Accounts.Minecraft;
+using Re.Accounts;
 using Re.Application.Launching;
 using Re.Cli.App;
 using Re.Eco.Horizon;
@@ -30,39 +29,19 @@ public sealed class SunriseModule : ILauncherModule
     {
         ArgumentNullException.ThrowIfNull(builder);
         var services = builder.Services;
-        var store = services.Require<IStore>();
         var paths = services.Require<ProductPaths>();
         var http = services.Require<HttpClient>();
         var launch = services.Require<LaunchWorkflow>();
         var options = services.Require<ModuleOptions>();
-        var secretsFor = services.Require<Func<PluginId, ISecretVault>>();
+        var accounts = services.Require<IAccountDirectory>();
+        var accountSessions = services.Require<IAccountSessionBroker>();
 
         var layout = new HorizonLayout(Path.Combine(paths.Data, "sunrise"));
         var state = new HorizonState(layout);
         var installer = new HorizonInstaller(layout, http);
         var preparation = new HorizonPreparation(layout, http);
         var launcher = new HorizonLocalLauncher(layout, state, installer);
-        var accounts = new MinecraftAccountRepository(store);
-        var refresh = new MicrosoftAccountRefreshProvider(
-            http,
-            string.IsNullOrWhiteSpace(options.MicrosoftClientId)
-                ? "6da3e803-e7d0-4b38-bc0b-e452d542fe46"
-                : options.MicrosoftClientId);
-        ISecretVault AccountVault()
-        {
-            try
-            {
-                return secretsFor(ModulePluginIds.Accounts);
-            }
-            catch (InvalidOperationException)
-            {
-                throw new InvalidOperationException(
-                    "Online Sunrise requires the Minecraft account module, which is not "
-                    + "installed. Install modules/minecraft or use sunrise play --offline.");
-            }
-        }
-
-        var sessions = new HorizonPlatformSessions(accounts, AccountVault, refresh);
+        var sessions = new HorizonPlatformSessions(accounts, accountSessions);
 
         builder.AddPlugin(
             HorizonPlugin.Id,

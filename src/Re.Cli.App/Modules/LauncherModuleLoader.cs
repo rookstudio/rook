@@ -49,6 +49,7 @@ internal static class LauncherModuleLoader
     private static readonly HashSet<string> SharedAssemblies = new(StringComparer.Ordinal)
     {
         "Re.Abi",
+        "Re.Accounts",
         "Re.Application",
         "Re.Cli",
         "Re.Cli.UiKit",

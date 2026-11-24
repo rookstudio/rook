@@ -26,15 +26,6 @@ public sealed class LauncherModuleContractAttribute(int version) : Attribute
 /// framework. A module declares a root such as <c>minecraft</c>; the surface only renders it.</summary>
 public sealed record ModuleCommandGroup(string Name, string Summary, int Rank = 0);
 
-/// <summary>Plugin identities shared across modules without making one module depend on another's
-/// assembly. Account credentials are the first such contract: Sunrise reads the selected Microsoft
-/// session even when the Minecraft product module is not installed.</summary>
-public static class ModulePluginIds
-{
-    /// <summary>The account surface and its scoped credential vault.</summary>
-    public static readonly PluginId Accounts = new("re.product");
-}
-
 /// <summary>Host-owned options a module needs but cannot reach through a plugin activation context.</summary>
 public sealed record ModuleOptions(
     bool MachineReadable,

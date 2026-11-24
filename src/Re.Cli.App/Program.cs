@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Accounts;
 using Re.Application.Doctor;
 using Re.Application.Execution;
 using Re.Application.Launching;
@@ -57,6 +58,7 @@ var daemonGateway = new DaemonGateway(
     new ProcessDaemonLauncher(Environment.ProcessPath ?? "rl"));
 
 var moduleServices = new ModuleServices();
+moduleServices.Provide(new AccountProviderRegistry());
 moduleServices.Provide(paths);
 moduleServices.Provide(workspace);
 moduleServices.Provide<IStore>(host.Store);

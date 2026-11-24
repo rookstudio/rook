@@ -1,0 +1,237 @@
+using Re.Abi;
+
+namespace Re.Accounts;
+
+/// <summary>Owns account metadata, credential rotation and capability sessions. Provider modules
+/// supply authentication; this service never depends on a provider implementation.</summary>
+public sealed class AccountService(
+    AccountRepository accounts,
+    AccountProviderRegistry providers,
+    Func<ISecretVault> vault)
+    : IAccountSessionBroker
+{
+    private static readonly TimeSpan ExpirySkew = TimeSpan.FromMinutes(2);
+
+    /// <summary>Stores a provider login result and publishes its non-secret account metadata.</summary>
+    public async Task<Account> AddAsync(
+        string providerId,
+        AccountLoginResult result,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerId);
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentException.ThrowIfNullOrWhiteSpace(result.Draft.DisplayName);
+
+        var existing = await FindByNameAsync(providerId, result.Draft.DisplayName, ct);
+        var providerAccountId = string.IsNullOrWhiteSpace(result.Draft.ProviderAccountId)
+            ? result.Draft.DisplayName
+            : result.Draft.ProviderAccountId;
+        var accountId = existing?.Id ?? $"{providerId}:{providerAccountId.ToLowerInvariant()}";
+
+        SecretRef? freshCredential = null;
+        if (result.Credential is { } credential)
+        {
+            freshCredential = await vault().StoreAsync(
+                AccountCredentialCodec.Serialize(credential),
+                ct);
+        }
+
+        var account = new Account
+        {
+            Id = accountId,
+            Provider = providerId,
+            Username = result.Draft.DisplayName,
+            ProfileId = result.Draft.ProfileId,
+            Profiles = result.Draft.Profiles,
+            ExpiryUtc = result.Draft.ExpiryUtc,
+            CredentialHandle = freshCredential?.Value,
+        };
+
+        try
+        {
+            await accounts.SaveAsync(account, ct);
+        }
+        catch
+        {
+            if (freshCredential is { } fresh)
+                await TryDeleteAsync(fresh);
+            throw;
+        }
+
+        if (existing?.CredentialHandle is { } oldHandle)
+        {
+            try
+            {
+                await vault().DeleteAsync(new SecretRef(oldHandle), ct);
+            }
+            catch
+            {
+                // The published credential is already active; old-secret cleanup is recoverable.
+            }
+        }
+
+        return account;
+    }
+
+    /// <summary>Refreshes and safely rotates one account credential.</summary>
+    public async Task<AccountRefreshResult> RefreshAsync(
+        string accountId,
+        CancellationToken ct = default)
+    {
+        var account = await accounts.GetAsync(accountId, ct)
+            ?? throw new AccountProviderException(
+                "not-found", $"Account '{accountId}' does not exist.");
+        return await RefreshAsync(account, ct);
+    }
+
+    /// <summary>Refreshes and safely rotates one account credential.</summary>
+    public async Task<AccountRefreshResult> RefreshAsync(
+        Account account,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        var provider = providers.Require(account.Provider);
+        if (account.CredentialHandle is not { } handle)
+            throw new AccountProviderException(
+                "refresh-unavailable", "The account has no refreshable credentials.");
+
+        var oldReference = new SecretRef(handle);
+        return await vault().UseAsync(oldReference, async serialized =>
+        {
+            var current = AccountCredentialCodec.Deserialize(serialized);
+            var refreshed = await provider.RefreshAsync(account, current, ct);
+            if (refreshed.Credential is not { } credential)
+                throw new AccountProviderException(
+                    "refresh-unavailable",
+                    $"{provider.DisplayName} did not return a refreshed credential.");
+
+            var newReference = await vault().StoreAsync(
+                AccountCredentialCodec.Serialize(credential), ct);
+            var updated = account with
+            {
+                Username = refreshed.Draft.DisplayName,
+                ProfileId = refreshed.Draft.ProfileId,
+                Profiles = refreshed.Draft.Profiles,
+                ExpiryUtc = refreshed.Draft.ExpiryUtc,
+                CredentialHandle = newReference.Value,
+            };
+
+            try
+            {
+                await accounts.SaveAsync(updated, ct);
+            }
+            catch
+            {
+                await TryDeleteAsync(newReference);
+                throw;
+            }
+
+            var cleanupPending = false;
+            try
+            {
+                await vault().DeleteAsync(oldReference, ct);
+            }
+            catch
+            {
+                cleanupPending = true;
+            }
+
+            return new AccountRefreshResult(updated, CredentialsRotated: true)
+            {
+                OldCredentialCleanupPending = cleanupPending,
+            };
+        }, ct);
+    }
+
+    /// <summary>Deletes credentials before removing their account metadata.</summary>
+    public async Task LogoutAsync(string accountId, CancellationToken ct = default)
+    {
+        var account = await accounts.GetAsync(accountId, ct);
+        if (account is null)
+            return;
+
+        if (account.CredentialHandle is { } handle)
+            await vault().DeleteAsync(new SecretRef(handle), ct);
+        await accounts.DeleteAsync(accountId, ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<AccountSession> AcquireAsync(
+        Account account,
+        string capability,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        ArgumentException.ThrowIfNullOrWhiteSpace(capability);
+        var provider = providers.Require(account.Provider);
+        if (!provider.Capabilities.Contains(capability, StringComparer.Ordinal))
+        {
+            throw new AccountProviderException(
+                "capability-unavailable",
+                $"Account '{account.Username}' ({provider.DisplayName}) cannot provide "
+                + $"'{capability}'.");
+        }
+
+        if (account.ExpiryUtc is { } expiry
+            && expiry <= DateTimeOffset.UtcNow.Add(ExpirySkew)
+            && account.CredentialHandle is not null)
+        {
+            account = (await RefreshAsync(account, ct)).Account;
+        }
+
+        if (account.CredentialHandle is not { } handle)
+        {
+            throw new AccountProviderException(
+                "credential-missing",
+                $"Account '{account.Username}' has no credential. Sign in again.");
+        }
+
+        return new AccountSession(
+            account,
+            capability,
+            account.Provider,
+            new SecretRef(handle),
+            account.ExpiryUtc,
+            vault());
+    }
+
+    /// <inheritdoc />
+    public Task<string> ReadAccessTokenAsync(
+        AccountSession session,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        if (!session.HasCredential)
+            throw new AccountProviderException(
+                "credential-missing", "This session has no stored credential.");
+        return vault().UseAsync(
+            session.Credential,
+            serialized => Task.FromResult(AccountCredentialCodec.Deserialize(serialized).AccessToken),
+            ct);
+    }
+
+    private async Task<Account?> FindByNameAsync(
+        string providerId,
+        string displayName,
+        CancellationToken ct)
+    {
+        var matches = (await accounts.ListAsync(ct))
+            .Where(account => string.Equals(account.Provider, providerId, StringComparison.Ordinal)
+                && string.Equals(
+                    account.Username, displayName, StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        return matches.Length == 0 ? null : matches[0];
+    }
+
+    private async Task TryDeleteAsync(SecretRef reference)
+    {
+        try
+        {
+            await vault().DeleteAsync(reference, CancellationToken.None);
+        }
+        catch
+        {
+            // Best-effort cleanup of a credential that never became visible.
+        }
+    }
+}

@@ -111,7 +111,12 @@ find "$publish_dir" -type f -name '*.cs' -print -quit | \
   grep -q . && fail 'publish output contains source files'
 strings -a "$publish_dir/rl" | grep -Eq 'Re\.Sample\.[[:alnum:]_.-]+\.pdb' && \
   fail 'sample plugin assembly was bundled into rl'
-for module_dir in modules/Re.Module.Minecraft modules/Re.Module.Sunrise; do
+for module_dir in \
+  modules/Re.Module.Accounts \
+  modules/Re.Module.Accounts.Microsoft \
+  modules/Re.Module.Accounts.ElyBy \
+  modules/Re.Module.Minecraft \
+  modules/Re.Module.Sunrise; do
   module_name=$(basename "$module_dir" | sed 's/^Re\.Module\.//' | tr '[:upper:]' '[:lower:]')
   dotnet publish "$module_dir" \
     --configuration Release \
@@ -147,6 +152,12 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
 [ -x "$smoke_root/artifact/rl" ] || fail 'archived rl lost its executable mode'
 [ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 2 ] || \
   fail 'the archive must contain rl and modules/'
+[ -f "$smoke_root/artifact/modules/accounts/module.json" ] || \
+  fail 'the archive is missing the accounts module manifest'
+[ -f "$smoke_root/artifact/modules/accounts.microsoft/module.json" ] || \
+  fail 'the archive is missing the Microsoft provider manifest'
+[ -f "$smoke_root/artifact/modules/accounts.elyby/module.json" ] || \
+  fail 'the archive is missing the Ely.by provider manifest'
 [ -f "$smoke_root/artifact/modules/minecraft/module.json" ] || \
   fail 'the archive is missing the Minecraft module manifest'
 [ -f "$smoke_root/artifact/modules/sunrise/module.json" ] || \
@@ -168,13 +179,17 @@ help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --h
   fail 'archived rl help required a runtime service, network, or system .NET'
 [[ "$help" == *'USAGE'* && "$help" == *'COMMANDS'* ]] || \
   fail 'archived rl returned unexpected help output'
-[[ "$help" == *'minecraft'* && "$help" == *'sunrise'* ]] || \
-  fail 'archived rl did not load its game modules'
+[[ "$help" == *'account'* && "$help" == *'minecraft'* && "$help" == *'sunrise'* ]] || \
+  fail 'archived rl did not load its account and game modules'
 version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
   fail 'archived rl did not start without an installed .NET runtime'
 [[ "$version" == "rl "* ]] || fail "archived rl returned an unexpected version: $version"
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color journal show >/dev/null || \
   fail 'archived rl could not cold-extract and open its native SQLite journal'
+env "${smoke_env[@]}" "$smoke_root/artifact/rl" account login offline --name SmokeUser \
+  >/dev/null || fail 'archived rl could not create an offline account through its account module'
+env "${smoke_env[@]}" "$smoke_root/artifact/rl" account list | grep -q 'SmokeUser' || \
+  fail 'archived rl did not persist the offline account'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" minecraft instance create Smoke \
   --game-version 1.20.1 >/dev/null || \
   fail 'archived rl could not create a durable named instance through its module'

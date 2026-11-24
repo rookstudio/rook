@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/Modules/">
+    <Project Path="modules/Re.Module.Accounts/Re.Module.Accounts.csproj" />
+    <Project Path="modules/Re.Module.Accounts.ElyBy/Re.Module.Accounts.ElyBy.csproj" />
+    <Project Path="modules/Re.Module.Accounts.Microsoft/Re.Module.Accounts.Microsoft.csproj" />
     <Project Path="modules/Re.Module.Minecraft/Re.Module.Minecraft.csproj" />
     <Project Path="modules/Re.Module.Sunrise/Re.Module.Sunrise.csproj" />
   </Folder>
@@ -12,6 +15,9 @@
     <Project Path="src/Re.Cli/Re.Cli.csproj" />
     <Project Path="src/Re.Application/Re.Application.csproj" />
     <Project Path="src/Re.Platform.Local/Re.Platform.Local.csproj" />
+    <Project Path="src/Re.Accounts/Re.Accounts.csproj" />
+    <Project Path="src/Re.Accounts.Microsoft/Re.Accounts.Microsoft.csproj" />
+    <Project Path="src/Re.Accounts.ElyBy/Re.Accounts.ElyBy.csproj" />
     <Project Path="src/Re.Accounts.Minecraft/Re.Accounts.Minecraft.csproj" />
     <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
     <Project Path="samples/Re.Sample.Foreign/Re.Sample.Foreign.csproj" />

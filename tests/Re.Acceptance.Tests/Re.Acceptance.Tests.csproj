@@ -23,6 +23,9 @@
     <ProjectReference Include="..\..\src\Re.Eco.Minecraft\Re.Eco.Minecraft.csproj" />
     <ProjectReference Include="..\..\src\Re.Eco.Horizon\Re.Eco.Horizon.csproj" />
     <ProjectReference Include="..\..\src\Re.Modules\Re.Modules.csproj" />
+    <ProjectReference Include="..\..\modules\Re.Module.Accounts\Re.Module.Accounts.csproj" />
+    <ProjectReference Include="..\..\modules\Re.Module.Accounts.Microsoft\Re.Module.Accounts.Microsoft.csproj" />
+    <ProjectReference Include="..\..\modules\Re.Module.Accounts.ElyBy\Re.Module.Accounts.ElyBy.csproj" />
     <ProjectReference Include="..\..\modules\Re.Module.Minecraft\Re.Module.Minecraft.csproj" />
     <ProjectReference Include="..\..\modules\Re.Module.Sunrise\Re.Module.Sunrise.csproj" />
     <ProjectReference Include="..\..\src\Re.Platform.Local\Re.Platform.Local.csproj" Aliases="platformlocal" />

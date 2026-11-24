@@ -1,7 +1,7 @@
 using System.Net.Http;
 using System.Runtime.CompilerServices;
 using Re.Abi;
-using Re.Accounts.Minecraft;
+using Re.Accounts;
 using Re.Application;
 using Re.Application.Doctor;
 using Re.Application.Execution;
@@ -23,9 +23,9 @@ using ReLib.Meta.Abstractions;
 
 namespace Re.Module.Minecraft;
 
-/// <summary>Minecraft's product module: its ecosystem plugin, instances, accounts, Java, mods,
-/// packs, snapshots, content-store maintenance, doctor probes and daemon submit handling. None of
-/// this is compiled into the launcher core; the module is discovered from the modules directory.</summary>
+/// <summary>Minecraft's product module: its ecosystem plugin, instances, Java, mods, packs,
+/// snapshots, content-store maintenance, doctor probes and daemon submit handling. Accounts are
+/// consumed through the shared broker and are owned by the account modules, not by this game.</summary>
 public sealed class MinecraftModule : ILauncherModule
 {
     /// <inheritdoc />
@@ -34,7 +34,7 @@ public sealed class MinecraftModule : ILauncherModule
     /// <inheritdoc />
     public IReadOnlyList<ModuleCommandGroup> Groups =>
     [
-        new("minecraft", "Manage Minecraft accounts, instances, mods and runtimes", 20),
+        new("minecraft", "Manage Minecraft instances, mods and runtimes", 20),
     ];
 
     /// <inheritdoc />
@@ -52,17 +52,14 @@ public sealed class MinecraftModule : ILauncherModule
         var http = services.Require<HttpClient>();
         var options = services.Require<ModuleOptions>();
 
-        var accounts = new MinecraftAccountRepository(store);
-        var clients = CreateAccountClients(http, options);
+        var accounts = services.Require<IAccountDirectory>();
+        var accountSessions = services.Require<IAccountSessionBroker>();
         var metadataCache = Path.Combine(paths.Cache, "eco.minecraft", "meta");
         var minecraft = new MinecraftPlugin(
             http,
             metadata: null,
             metadataCache: metadataCache,
             curseForgeApiKey: options.CurseForgeApiKey);
-        var skins = options.MachineReadable
-            ? null
-            : new MinecraftSkinCache(http, Path.Combine(paths.Cache, "accounts", "skins"));
         var icons = options.MachineReadable
             ? null
             : new InstanceIconStore(Path.Combine(paths.Cache, "instances", "icons"));
@@ -71,18 +68,14 @@ public sealed class MinecraftModule : ILauncherModule
         builder.AddPlugin(VersionProductPlugin.Id, new VersionProductPlugin(minecraft));
         builder.AddPlugin(StatusProductPlugin.Id, new StatusProductPlugin(accounts, paths.Data));
         builder.AddPlugin(
-            AccountProductPlugin.Id,
-            new AccountProductPlugin(
+            MinecraftProductPlugin.Id,
+            new MinecraftProductPlugin(
                 accounts,
+                accountSessions,
                 reconciliation,
                 launch,
-                clients.Microsoft,
-                clients.MicrosoftRefresh,
-                clients.ElyBy,
-                clients.ElyByRefresh,
                 java: storeArg => minecraft.JavaRuntimeFacade(storeArg),
                 progress: options.Progress,
-                skins: skins,
                 icons: icons,
                 daemon: daemon,
                 machineReadable: options.MachineReadable,
@@ -119,21 +112,6 @@ public sealed class MinecraftModule : ILauncherModule
         builder.AddDaemonHandler("mod", submit);
         builder.AddDaemonHandler("pack", submit);
         builder.AddDaemonHandler("java", submit);
-    }
-
-    private static AccountClients CreateAccountClients(HttpClient http, ModuleOptions options)
-    {
-        var microsoftClientId = string.IsNullOrWhiteSpace(options.MicrosoftClientId)
-            ? "6da3e803-e7d0-4b38-bc0b-e452d542fe46"
-            : options.MicrosoftClientId;
-        var elyByClientId = string.IsNullOrWhiteSpace(options.ElyByClientId)
-            ? "relauncher2"
-            : options.ElyByClientId;
-        return new AccountClients(
-            new MicrosoftAccountLoginProvider(http, microsoftClientId),
-            new MicrosoftAccountRefreshProvider(http, microsoftClientId),
-            new ElyByAccountLoginProvider(http, elyByClientId),
-            new ElyByAccountRefreshProvider(http, elyByClientId));
     }
 
     private static async Task<SubmitResolution> SubmitAsync(
@@ -223,9 +201,4 @@ public sealed class MinecraftModule : ILauncherModule
             : new ReconciliationSourceConsent(false, prefixes);
     }
 
-    private sealed record AccountClients(
-        MicrosoftAccountLoginProvider Microsoft,
-        IMinecraftAccountProviderAdapter MicrosoftRefresh,
-        ElyByAccountLoginProvider ElyBy,
-        IMinecraftAccountProviderAdapter ElyByRefresh);
 }

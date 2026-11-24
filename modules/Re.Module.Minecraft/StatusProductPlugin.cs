@@ -4,7 +4,7 @@ using Re.Cli.UiKit;
 using Re.Contracts.Commands;
 using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Mods;
-using Re.Accounts.Minecraft;
+using Re.Accounts;
 using ReLib.Meta.Abstractions;
 using Spectre.Console;
 using Spectre.Console.Rendering;
@@ -34,7 +34,7 @@ internal static class StatusCommandRegistration
 /// logo beside two panels that answer "what am I set up to do right now" — the launcher and library
 /// on top, the selected instance a launch would run below. Every field is read from local durable
 /// state; nothing here reaches the network.</summary>
-internal sealed class StatusProductPlugin(MinecraftAccountRepository accounts, string dataDir) : IPlugin
+internal sealed class StatusProductPlugin(IAccountDirectory accounts, string dataDir) : IPlugin
 {
     internal static readonly PluginId Id = new("re.product.status");
     private IStore? _store;
@@ -88,14 +88,14 @@ public sealed record StatusView(
 /// <summary>Reads the overview from the account repository, the instance registry, and — for the
 /// selected instance's mod count — its durable mod desired-state. No network.</summary>
 internal sealed class MinecraftStatusSource(
-    MinecraftAccountRepository accounts,
+    IAccountDirectory accounts,
     MinecraftInstanceRegistry instances,
     IStore store,
     string dataDir) : IStatusSource
 {
     public async Task<StatusView> GatherAsync(CancellationToken ct)
     {
-        var selectedAccount = await accounts.GetSelectedAsync(ct).ConfigureAwait(false);
+        var selectedAccount = await accounts.GetSelectedAsync("minecraft", ct).ConfigureAwait(false);
         var allAccounts = await accounts.ListAsync(ct).ConfigureAwait(false);
         var selectedInstance = await instances.SelectedAsync(ct).ConfigureAwait(false);
         var allInstances = await instances.ListAsync(ct).ConfigureAwait(false);

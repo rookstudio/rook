@@ -1,0 +1,243 @@
+using Re.Abi;
+using Re.Accounts;
+using Re.Application;
+using Re.Platform.Local.Secrets;
+using Re.Product;
+using Re.Vocab.Core;
+
+namespace Re.Module.Accounts;
+
+/// <summary>Thin CLI adapter over the provider-neutral account service. Provider-specific behavior
+/// stays behind <see cref="IAccountProvider"/>; this code only names generic outcomes.</summary>
+internal sealed class AccountOperationsAdapter(
+    AccountRepository accounts,
+    AccountService service,
+    AccountProviderRegistry providers) : IAccountOperations
+{
+    public async Task<ProductCommandResult> ExecuteAsync(
+        string operation,
+        object input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        try
+        {
+            return (operation, input) switch
+            {
+                ("account.login", AccountLoginInput value) => await LoginAsync(value, context, ct),
+                ("account.list", AccountListInput) => await ListAsync(ct),
+                ("account.show", AccountShowInput value) => await ShowAsync(value.Account, ct),
+                ("account.use", AccountUseInput value) => await UseAsync(value, ct),
+                ("account.refresh", AccountRefreshInput value) =>
+                    await RefreshAsync(value.Account, ct),
+                ("account.logout", AccountLogoutInput value) =>
+                    await LogoutAsync(value.Account, ct),
+                ("account.bindings", AccountBindingsInput) => await BindingsAsync(ct),
+                _ => Failure("account.unavailable", $"Account operation '{operation}' is unavailable."),
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (AccountProviderException exception)
+        {
+            return Failure($"account.{exception.Code}", exception.Message);
+        }
+        catch (SecretVaultUnavailableException)
+        {
+            return Failure(
+                "account.credential-store-unavailable",
+                "The operating-system credential store is unavailable.");
+        }
+        catch (SecretVaultLockedException)
+        {
+            return Failure(
+                "account.credential-store-locked",
+                "The operating-system credential store is locked.");
+        }
+        catch (Exception exception)
+        {
+            return Failure("account.failed", exception.Message);
+        }
+    }
+
+    private async Task<ProductCommandResult> LoginAsync(
+        AccountLoginInput input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        var provider = FindProvider(input.Provider);
+        if (provider is null)
+        {
+            return Failure(
+                "account.provider-unavailable",
+                $"Account provider '{input.Provider}' is not installed.");
+        }
+
+        if (input.Name is not null
+            && !string.Equals(provider.Id, AccountProviders.Offline, StringComparison.Ordinal))
+        {
+            return Failure("account.invalid-name", "--name is only valid for offline accounts.");
+        }
+
+        var login = await provider.LoginAsync(
+            new AccountLoginRequest(
+                (code, uri, token) => context.Prompt.ShowAsync(
+                    $"{provider.DisplayName} sign-in",
+                    [
+                        $"Open: {uri}",
+                        $"Enter code: {code}",
+                        $"Waiting for {provider.DisplayName} sign-in to complete...",
+                    ],
+                    token),
+                input.Name),
+            ct);
+        var account = await service.AddAsync(provider.Id, login, ct);
+
+        var selected = await accounts.GetSelectedAsync("default", ct) is null;
+        if (selected)
+            await accounts.SelectAsync(account.Id, "default", ct);
+
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Account", account.Id),
+                new ResultField("Provider", account.Provider),
+                new ResultField("Profile", account.ProfileId ?? "unknown"),
+                new ResultField("Username", account.Username),
+                new ResultField("Expiry", account.ExpiryUtc?.ToString("O") ?? "unknown"),
+                new ResultField("Selected", selected ? "yes" : "no"),
+            ]);
+    }
+
+    private async Task<ProductCommandResult> ListAsync(CancellationToken ct)
+    {
+        var found = await accounts.ListAsync(ct);
+        if (found.Count == 0)
+            return ProductCommandResult.Success("Accounts", "none");
+
+        var selected = (await accounts.GetSelectedAsync("default", ct))?.Id;
+        return new ProductCommandResult(
+            true,
+            found.Select(account => new ResultField(
+                account.Id,
+                $"{account.Username} — {account.Provider}"
+                + (account.Id == selected ? " (selected)" : string.Empty))).ToArray());
+    }
+
+    private async Task<ProductCommandResult> ShowAsync(string reference, CancellationToken ct)
+    {
+        var account = await accounts.ResolveAsync(reference, ct);
+        if (account is null)
+            return Missing(reference);
+
+        var selected = (await accounts.GetSelectedAsync("default", ct))?.Id == account.Id;
+        return AccountResult(account, selected);
+    }
+
+    private async Task<ProductCommandResult> UseAsync(
+        AccountUseInput input,
+        CancellationToken ct)
+    {
+        var account = await accounts.ResolveAsync(input.Account, ct);
+        if (account is null)
+            return Missing(input.Account);
+
+        var consumer = string.IsNullOrWhiteSpace(input.For) ? "default" : input.For;
+        await accounts.SelectAsync(account.Id, consumer, ct);
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Selected account", account.Id),
+                new ResultField("Consumer", consumer),
+            ]);
+    }
+
+    private async Task<ProductCommandResult> RefreshAsync(
+        string reference,
+        CancellationToken ct)
+    {
+        var account = await accounts.ResolveAsync(reference, ct);
+        if (account is null)
+            return Missing(reference);
+        if (account.IsOffline)
+        {
+            return Failure(
+                "account.refresh-unavailable",
+                "An offline account has no credential to refresh.");
+        }
+        if (providers.Find(account.Provider) is null)
+        {
+            return Failure(
+                $"account.{account.Provider}.provider-unavailable",
+                $"Account provider '{account.Provider}' is not installed.");
+        }
+
+        var refreshed = await service.RefreshAsync(account, ct);
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Account", refreshed.Account.Id),
+                new ResultField("Provider", refreshed.Account.Provider),
+                new ResultField("Profile", refreshed.Account.ProfileId ?? "unknown"),
+                new ResultField("Username", refreshed.Account.Username),
+                new ResultField("Expiry", refreshed.Account.ExpiryUtc?.ToString("O") ?? "unknown"),
+                new ResultField(
+                    "Credential cleanup",
+                    refreshed.OldCredentialCleanupPending ? "pending" : "complete"),
+            ]);
+    }
+
+    private async Task<ProductCommandResult> LogoutAsync(
+        string reference,
+        CancellationToken ct)
+    {
+        var account = await accounts.ResolveAsync(reference, ct);
+        if (account is null)
+            return Missing(reference);
+
+        await service.LogoutAsync(account.Id, ct);
+        return new ProductCommandResult(
+            true,
+            [new ResultField("Logged out", account.Id)]);
+    }
+
+    private async Task<ProductCommandResult> BindingsAsync(CancellationToken ct)
+    {
+        var bindings = await accounts.ListBindingsAsync(ct);
+        if (bindings.Count == 0)
+            return ProductCommandResult.Success("Bindings", "none");
+
+        return new ProductCommandResult(
+            true,
+            bindings.Select(binding => new ResultField(
+                binding.ConsumerId,
+                binding.AccountId ?? "none")).ToArray());
+    }
+
+    private IAccountProvider? FindProvider(string id) =>
+        providers.List().FirstOrDefault(provider => string.Equals(
+            provider.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    private static ProductCommandResult AccountResult(Account account, bool selected) =>
+        new(
+            true,
+            [
+                new ResultField("Account", account.Id),
+                new ResultField("Provider", account.Provider),
+                new ResultField("Profile", account.ProfileId ?? "unknown"),
+                new ResultField("Username", account.Username),
+                new ResultField("Selected", selected ? "yes" : "no"),
+            ]);
+
+    private static ProductCommandResult Missing(string reference) =>
+        Failure("account.not-found", $"Account '{reference}' does not exist.");
+
+    private static ProductCommandResult Failure(string code, string message) =>
+        new(false,
+        [
+            new ResultField("Error code", code),
+            new ResultField("Error", message),
+        ]);
+}

@@ -488,6 +488,10 @@ internal sealed class Ecosystem : IAsyncDisposable
     public ILaunchable Launch =>
         (ILaunchable)Host.Services(MinecraftPlugin.Id).GetService(typeof(ILaunchable))!;
 
+    /// <summary>The snapshot describer, resolved the same way a third-party backup plugin would.</summary>
+    public ISnapshotable Snapshots =>
+        (ISnapshotable)Host.Services(MinecraftPlugin.Id).GetService(typeof(ISnapshotable))!;
+
     /// <summary>Starts a host over one version of the fixture, serving its asset index.</summary>
     public static Task<Ecosystem> StartAsync(Fake version) =>
         StartAsync(new FakeSource(version.Component()), version.Transport());

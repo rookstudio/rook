@@ -108,10 +108,9 @@ public sealed class MinecraftPlugin : IPlugin
             VocabularyPoints.SubjectKinds,
             new SubjectKindDeclaration(
                 Kind,
-                // One aspect, and it is this slice: an instance is something the platform can
-                // converge. Launchable arrives with process supervision, Snapshotable with a backup
-                // that knows which directories are a person's own rather than the publisher's.
-                new[] { Aspects.Reconcilable, Aspects.Launchable },
+                // Every aspect here is a promise this ecosystem keeps: an instance converges,
+                // starts, and describes the user-owned storage a snapshot would cover.
+                new[] { Aspects.Reconcilable, Aspects.Launchable, Aspects.Snapshotable },
                 DisplayName: "Minecraft instance"));
 
         // Every host this ecosystem will reach, declared before it reaches one. A person sees these
@@ -131,6 +130,7 @@ public sealed class MinecraftPlugin : IPlugin
             _engine, _instances, _managedJava, _mods, _packs));
         builder.Export<ILaunchable>(_ => new MinecraftLaunch(
             _engine, _instances, _managedJava, _mods, _javaTarget));
+        builder.Export<ISnapshotable>(_ => new MinecraftSnapshots(_storageBoundaries));
     }
 
     /// <inheritdoc />

@@ -7,9 +7,8 @@ using Re.Vocab.Core;
 namespace Re.Eco.Horizon;
 
 /// <summary>Starts Horizon's game binary directly under the platform's process boundary. A selected
-/// Microsoft account in <c>rl</c> supplies a read-once session itself; otherwise Horizon's launcher
-/// is asked only for the session handoff it owns. Neither path starts an inner
-/// <c>horizon-launcher play</c>.</summary>
+/// Microsoft account in <c>rl</c> supplies a read-once session; <c>--offline</c> starts a local
+/// profile instead. No horizon-launcher process is involved.</summary>
 internal sealed class HorizonLaunch(
     IHorizonLauncher launcher,
     IHorizonGames? games = null,
@@ -22,7 +21,7 @@ internal sealed class HorizonLaunch(
         LaunchRequest request,
         CancellationToken ct)
     {
-        var resolved = await ResolveAsync(subject, ct).ConfigureAwait(false);
+        var resolved = await ResolveAsync(subject, request.Offline, ct).ConfigureAwait(false);
         return new LaunchDescription(
             Executable: resolved.Game.Executable,
             Arguments: ["--resources", resolved.Game.ResourcesDirectory],
@@ -30,7 +29,9 @@ internal sealed class HorizonLaunch(
             Areas: new Dictionary<string, string>(StringComparer.Ordinal),
             Secrets: new Dictionary<string, SecretRef>(StringComparer.Ordinal),
             Ownership: ProcessOwnership.Platform,
-            Caveat: HorizonPlugin.LaunchCaveat);
+            Caveat: request.Offline
+                ? HorizonPlugin.OfflineLaunchCaveat
+                : HorizonPlugin.LaunchCaveat);
     }
 
     public async Task<ProcessOutcome> StartAsync(
@@ -44,7 +45,7 @@ internal sealed class HorizonLaunch(
 
         // The approved description is the exact process a person consented to. Re-resolve only to
         // prove the subject and its installed files still exist; never rebuild the executable.
-        var resolved = await ResolveAsync(subject, ct).ConfigureAwait(false);
+        var resolved = await ResolveAsync(subject, request.Offline, ct).ConfigureAwait(false);
         var expected = new[] { "--resources", resolved.Game.ResourcesDirectory };
         if (!string.Equals(approved.Executable, resolved.Game.Executable, StringComparison.Ordinal)
             || !approved.Arguments.SequenceEqual(expected, StringComparer.Ordinal))
@@ -58,31 +59,35 @@ internal sealed class HorizonLaunch(
         {
             throw new HorizonGameException(
                 $"Horizon instance '{resolved.Instance.Id}' has no game folder at "
-                + $"'{resolved.Game.Home}'. Start it once in Horizon's launcher to create it.");
+                + $"'{resolved.Game.Home}'. Create it with: rl horizon create Horizon");
         }
 
-        var platformSession = sessions is null
+        var platformSession = request.Offline || sessions is null
             ? null
             : await sessions.GetAsync(ct).ConfigureAwait(false);
-        var session = platformSession is not null
-            ? WriteSession(platformSession)
-            : resolved.HorizonAccountUuid is { } accountUuid
-                ? await launcher.SessionFileAsync(accountUuid, ct).ConfigureAwait(false)
+        var session = request.Offline
+            ? null
+            : platformSession is not null
+                ? WriteSession(platformSession)
                 : throw new HorizonLauncherException(
-                    "No Microsoft session is available for this Horizon Play. Sign in with a "
-                    + "Microsoft account that owns Minecraft: Java Edition in rl, or with "
-                    + "horizon-launcher account sign-in.");
+                    "No Microsoft session is available for this Horizon Play. Select a Microsoft "
+                    + "account in rl, or pass --offline.");
         try
         {
             var environment = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["HORIZON_HOME"] = resolved.Game.Home,
-                ["HORIZON_SESSION_FILE"] = session,
             };
-            // A platform-minted session does not depend on the launcher for renewal. A launcher-
-            // minted one does, so the game may ask the same launcher to renew it while it runs.
-            if (platformSession is null)
-                environment["HORIZON_LAUNCHER_EXE"] = launcher.Executable;
+            if (request.Offline)
+            {
+                environment["HORIZON_PLAYER_NAME"] = string.IsNullOrWhiteSpace(request.Identity)
+                    ? "Player"
+                    : request.Identity.Trim();
+            }
+            else
+            {
+                environment["HORIZON_SESSION_FILE"] = session!;
+            }
             if (Environment.GetEnvironmentVariable("PIPEWIRE_PROPS") is null)
             {
                 environment["PIPEWIRE_PROPS"] =
@@ -105,17 +110,21 @@ internal sealed class HorizonLaunch(
         finally
         {
             // A session file is read-once. Whether the game consumed it or never started, it must
-            // not outlive this launch.
-            TryDelete(session);
+            // not outlive this launch. Offline has none.
+            if (session is not null)
+                TryDelete(session);
         }
     }
 
-    private async Task<ResolvedHorizon> ResolveAsync(EntityRef subject, CancellationToken ct)
+    private async Task<ResolvedHorizon> ResolveAsync(
+        EntityRef subject,
+        bool offline,
+        CancellationToken ct)
     {
         if (!string.Equals(subject.Kind, HorizonPlugin.Kind, StringComparison.Ordinal))
             throw new ArgumentException("The subject is not a Horizon instance.", nameof(subject));
 
-        var instance = await HorizonLauncherClient.ResolveAsync(launcher, subject.Id, ct)
+        var instance = await HorizonResolver.ResolveAsync(launcher, subject.Id, ct)
             .ConfigureAwait(false);
         if (instance.Java is not null)
         {
@@ -127,8 +136,7 @@ internal sealed class HorizonLaunch(
         {
             throw new HorizonGameException(
                 $"'{instance.Name}' is a ported modpack ({instance.Kind}); its mod projection is "
-                + "owned by Horizon's launcher and direct Play currently supports 'default' and "
-                + "'own' Horizon instances.");
+                + "not implemented by the local installer yet. Create an 'own' instance instead.");
         }
         if (string.IsNullOrWhiteSpace(instance.Home))
         {
@@ -146,32 +154,22 @@ internal sealed class HorizonLaunch(
         if (string.IsNullOrEmpty(tag))
         {
             throw new HorizonGameException(
-                "No Horizon version is selected. Install one with: horizon-launcher install latest");
+                "No Horizon version is selected. Install one with: rl horizon install");
         }
 
-        var platformSession = sessions is not null
-            && await sessions.CanProvideAsync(ct).ConfigureAwait(false);
-        string? horizonAccount = null;
-        if (!platformSession)
+        if (!offline)
         {
-            var accounts = await launcher.AccountsAsync(ct).ConfigureAwait(false);
-            if (!accounts.Owner)
+            var platformSession = sessions is not null
+                && await sessions.CanProvideAsync(ct).ConfigureAwait(false);
+            if (!platformSession)
             {
                 throw new HorizonLauncherException(
-                    "Horizon needs a Microsoft account that owns Minecraft: Java Edition. Sign in "
-                    + "with rl (`rl account add microsoft`) or Horizon (`horizon-launcher account "
-                    + "sign-in`).");
+                    "Horizon needs a Microsoft account that owns Minecraft: Java Edition. "
+                    + "Select one in rl (`rl account add microsoft`) or pass --offline.");
             }
-            horizonAccount = (accounts.Accounts.FirstOrDefault(item => item.Selected)
-                ?? throw new HorizonLauncherException(
-                    "Horizon has no selected Microsoft account. Choose one: horizon-launcher "
-                    + "account select <name>")).Uuid;
         }
 
-        return new ResolvedHorizon(
-            instance,
-            _games.Locate(instance, tag),
-            horizonAccount);
+        return new ResolvedHorizon(instance, _games.Locate(instance, tag));
     }
 
     private static string WriteSession(HorizonSession session)
@@ -234,6 +232,5 @@ internal sealed class HorizonLaunch(
 
     private sealed record ResolvedHorizon(
         HorizonInstance Instance,
-        HorizonGameInstallation Game,
-        string? HorizonAccountUuid);
+        HorizonGameInstallation Game);
 }

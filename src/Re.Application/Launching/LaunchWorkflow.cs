@@ -49,7 +49,7 @@ public sealed class LaunchWorkflow
     {
         ArgumentNullException.ThrowIfNull(input);
         var route = Resolve(input.Target);
-        var request = new LaunchRequest(input.Identity, input.Executable);
+        var request = new LaunchRequest(input.Identity, input.Executable, input.Offline);
         LaunchDescription description;
         try
         {

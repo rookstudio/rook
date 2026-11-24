@@ -15,7 +15,7 @@ internal sealed class HorizonStorage(IHorizonLauncher launcher) : IStorageBounda
         if (!string.Equals(subject.Kind, HorizonPlugin.Kind, StringComparison.Ordinal))
             throw new ArgumentException("The subject is not a Horizon instance.", nameof(subject));
 
-        var instance = await HorizonLauncherClient.ResolveAsync(launcher, subject.Id, ct)
+        var instance = await HorizonResolver.ResolveAsync(launcher, subject.Id, ct)
             .ConfigureAwait(false);
         var root = instance.Home;
         if (string.IsNullOrWhiteSpace(root))

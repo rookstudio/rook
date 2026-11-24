@@ -4,9 +4,8 @@ using Re.Vocab.Core;
 namespace Re.Eco.Horizon;
 
 /// <summary>Horizon as a second real ecosystem. It owns one kind of subject and contributes only
-/// the verbs it can honestly serve: describe settings and start the game binary itself. Horizon's
-/// launcher remains the owner of installation, preparation and the Microsoft credential store; the
-/// kernel starts <c>horizon-client</c>, not an inner <c>horizon-launcher play</c>.</summary>
+/// the verbs it can honestly serve: describe local settings and start the installed game binary
+/// itself. Installation, preparation, local instances and the session projection are all rl's.</summary>
 public sealed class HorizonPlugin : IPlugin
 {
     /// <summary>This ecosystem's identity.</summary>
@@ -15,27 +14,27 @@ public sealed class HorizonPlugin : IPlugin
     /// <summary>This ecosystem's opaque subject kind.</summary>
     public const string Kind = "eco:horizon/instance";
 
-    /// <summary>What the platform cannot promise about a Horizon Play: Horizon owns install,
-    /// preparation and the Microsoft session, but the kernel starts the game binary itself.</summary>
+    /// <summary>What the platform cannot promise about a Horizon Play: the kernel starts the game
+    /// binary itself, and the session comes from the selected rl account.</summary>
     public const string LaunchCaveat =
-        "rl starts Horizon's game binary directly. A selected Microsoft account in rl supplies a "
-        + "read-once session; otherwise Horizon's launcher is used only to mint one. Neither path "
-        + "starts the game. Install, prepare and updates remain Horizon's. Play needs an account "
-        + "that owns Minecraft: Java Edition.";
+        "rl starts Horizon's game binary directly. The selected Microsoft account in rl supplies "
+        + "a read-once session; no horizon-launcher process is involved. Play needs an account "
+        + "that owns Minecraft: Java Edition, or --offline for a local profile.";
+
+    /// <summary>What offline Play means: a local profile, no Microsoft session and no online
+    /// services; the game itself still starts directly.</summary>
+    public const string OfflineLaunchCaveat =
+        "Offline Play starts Horizon's game binary with a local player name, without a Microsoft "
+        + "session. Single-player works; online servers and account-bound features do not. Press "
+        + "Play again without --offline to use the selected Microsoft account.";
 
     private readonly IHorizonLauncher _launcher;
     private readonly HorizonSettings _settings;
     private readonly HorizonStorage _storage;
     private readonly HorizonLaunch _launch;
 
-    /// <summary>Creates the ecosystem over the launcher found on this machine.</summary>
-    public HorizonPlugin()
-        : this(new HorizonLauncherClient(), new HorizonGameLocator(), null)
-    {
-    }
-
-    /// <summary>Creates the ecosystem over a supplied launcher reader, game layout and optional
-    /// platform session source; tests use this without a Horizon install.</summary>
+    /// <summary>Creates the ecosystem over a local state, game layout and optional platform
+    /// session source; tests use this seam without a Horizon install.</summary>
     public HorizonPlugin(
         IHorizonLauncher launcher,
         IHorizonGames? games = null,

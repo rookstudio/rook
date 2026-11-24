@@ -30,53 +30,47 @@ public sealed class HorizonGameException : HorizonLauncherException
     }
 }
 
-/// <summary>Reads Horizon's installed-version layout. The launcher owns installation and
-/// preparation; this type only proves the files they leave behind are the ones the game needs.
-/// A native build keeps its resources in its base version's folder, so the layout follows
-/// <c>native-mods.json</c> exactly as Horizon's own Play does.</summary>
+/// <summary>Reads rl's installed-version layout. Installation and preparation leave the files this
+/// type validates; a native build keeps its resources in its base version's folder, so the layout
+/// follows <c>native-mods.json</c> exactly as Horizon's own Play does.</summary>
 public sealed class HorizonGameLocator : IHorizonGames
 {
     private readonly string _dataRoot;
     private readonly string _sessionHome;
 
-    /// <summary>Creates a locator over the launcher data folder Horizon uses on this machine.</summary>
+    /// <summary>Creates a locator over the product's default Horizon data folder.</summary>
     public HorizonGameLocator()
         : this(null, null)
     {
     }
 
-    /// <summary>Creates a locator over explicit roots; tests use this, production passes null so
-    /// <c>HORIZON_LAUNCHER_HOME</c> and the platform data folder are honoured.</summary>
-    public HorizonGameLocator(string? launcherDataRoot, string? gameHome = null)
+    /// <summary>Creates a locator over explicit roots; production passes rl's layout.</summary>
+    public HorizonGameLocator(string? dataRoot, string? gameHome = null)
     {
-        _dataRoot = string.IsNullOrWhiteSpace(launcherDataRoot)
+        _dataRoot = string.IsNullOrWhiteSpace(dataRoot)
             ? DefaultDataRoot()
-            : Path.GetFullPath(launcherDataRoot.Trim());
+            : Path.GetFullPath(dataRoot.Trim());
         _sessionHome = string.IsNullOrWhiteSpace(gameHome)
             ? DefaultGameHome()
             : Path.GetFullPath(gameHome.Trim());
     }
 
-    /// <summary>The launcher data folder: <c>HORIZON_LAUNCHER_HOME</c>, else the platform's
-    /// <c>horizon-launcher</c> data folder.</summary>
+    /// <summary>The product's Horizon data folder: <c>XDG_DATA_HOME/relauncher/horizon</c>.</summary>
     public static string DefaultDataRoot()
     {
-        var configured = Environment.GetEnvironmentVariable("HORIZON_LAUNCHER_HOME");
-        if (!string.IsNullOrWhiteSpace(configured))
-            return Path.GetFullPath(configured.Trim());
-
         var data = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
-            return Path.Combine(data, "horizon-launcher");
+            return Path.Combine(data, "relauncher", "horizon");
 
         var xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         return Path.Combine(
             string.IsNullOrWhiteSpace(xdg) ? Path.Combine(Home(), ".local", "share") : xdg,
-            "horizon-launcher");
+            "relauncher",
+            "horizon");
     }
 
-    /// <summary>The game's default home: <c>HORIZON_HOME</c>, else the platform's
-    /// <c>horizon</c> data folder.</summary>
+    /// <summary>The game's default home: <c>HORIZON_HOME</c>, else the product's
+    /// <c>relauncher/horizon/game</c> folder.</summary>
     public static string DefaultGameHome()
     {
         var configured = Environment.GetEnvironmentVariable("HORIZON_HOME");
@@ -85,12 +79,14 @@ public sealed class HorizonGameLocator : IHorizonGames
 
         var data = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
-            return Path.Combine(data, "horizon");
+            return Path.Combine(data, "relauncher", "horizon", "game");
 
         var xdg = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
         return Path.Combine(
             string.IsNullOrWhiteSpace(xdg) ? Path.Combine(Home(), ".local", "share") : xdg,
-            "horizon");
+            "relauncher",
+            "horizon",
+            "game");
     }
 
     /// <inheritdoc />
@@ -100,7 +96,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         var tag = (versionTag ?? string.Empty).Trim();
         if (tag.Length == 0)
             throw new HorizonGameException(
-                "No Horizon version is selected. Install one with: horizon-launcher install latest");
+                "No Horizon version is selected. Install one with: rl horizon install");
 
         if (tag is "." or ".."
             || tag.IndexOf(Path.DirectorySeparatorChar) >= 0
@@ -127,7 +123,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         {
             throw new HorizonGameException(
                 $"Horizon {baseTag} is installed but not prepared for {gameVersion}. Prepare it "
-                + $"first: horizon-launcher prepare --version {baseTag}");
+                + $"first: rl horizon prepare --version {baseTag}");
         }
 
         var executable = Path.Combine(
@@ -136,7 +132,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         if (!File.Exists(executable))
         {
             throw new HorizonGameException(
-                $"Horizon {tag} has no game binary. Reinstall it: horizon-launcher install {tag}");
+                $"Horizon {tag} has no game binary. Reinstall it: rl horizon install --version {tag}");
         }
 
         var home = string.IsNullOrWhiteSpace(instance.Home)
@@ -158,7 +154,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         if (!Directory.Exists(directory) || !File.Exists(Path.Combine(directory, ".installed")))
         {
             throw new HorizonGameException(
-                $"Horizon {tag} is not installed. Install it first: horizon-launcher install latest");
+                $"Horizon {tag} is not installed. Install it first: rl horizon install");
         }
     }
 
@@ -209,7 +205,7 @@ public sealed class HorizonGameLocator : IHorizonGames
         {
             throw new HorizonGameException(
                 $"Horizon {tag} has no research-lock.json, so the prepared resources cannot be "
-                + $"resolved. Reinstall it: horizon-launcher install {tag}");
+                + $"resolved. Reinstall it: rl horizon install --version {tag}");
         }
 
         try

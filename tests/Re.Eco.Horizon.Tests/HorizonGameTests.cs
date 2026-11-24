@@ -109,7 +109,7 @@ public sealed class HorizonGameTests
                 .Locate(Instance(home), "v2026.11.01");
 
             locate.Should().Throw<HorizonGameException>()
-                .WithMessage("*not prepared*horizon-launcher prepare --version v2026.11.01*");
+                .WithMessage("*not prepared*rl horizon prepare --version v2026.11.01*");
         }
         finally
         {

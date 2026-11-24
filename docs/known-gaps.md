@@ -196,36 +196,32 @@ not a shipping feature until production composition registers a backed operation
 
 ## Horizon ecosystem
 
-- **The adapter reads Horizon's public terminal JSON; it starts the game directly.** Production
-  registers `Re.Eco.Horizon` and the separate `rl horizon` command group. `status`, `instances`,
-  `show`, `versions`, `accounts` and `mods` are read-only views of `horizon-launcher ... --json`;
-  `play` resolves the installed `versions/<tag>/horizon-client`, passes `--resources`, and starts it
-  only with `--allow-launch` through the ordinary kernel process boundary. There is no inner
-  `horizon-launcher play`. Horizon's launcher remains the owner of install, prepare, Microsoft
-  sign-in, modpacks, native-mod compilation and updates.
-- **A selected Microsoft account removes the launcher from Play entirely.** `rl` reads the selected
-  Microsoft account's Minecraft Services token from its own vault, writes the session JSON with
-  owner-only permissions, passes its path as `HORIZON_SESSION_FILE`, and deletes the file after the
-  process exits. `HORIZON_LAUNCHER_EXE` is deliberately not set on this path, so the game has no
-  launcher to call. Ely.by and offline accounts do not apply.
-- **The Horizon account store remains a fallback for authentication.** When no Microsoft account is
-  selected in `rl`, `account session <uuid> --json` renews the account signed in to Horizon and
-  writes a private, read-once file. `rl` passes that path to the game and still does not start an
-  inner `horizon-launcher play`. Sign-in stays `horizon-launcher account sign-in`, because that flow
-  needs the launcher's browser/device-code state and its keychain.
-- **Direct Play covers installed `default` and `own` builds.** The adapter validates `.installed`,
-  `research-lock.json`, `horizon-resources.json`, the native-mod base record and the game binary
-  before it offers a process. An unprepared version is refused with the exact `prepare` command.
-  `port` and `pack` instances are refused because their carried mods are projected by Horizon's
-  launcher; starting the game without that projection would silently run the wrong content.
-- **The launch caveat is real.** The kernel supervises the game process it starts, not every helper
-  the game may spawn. Horizon's authentication and prepared Minecraft 26.3 installation are outside
-  the platform's process ownership. A missing launcher, malformed JSON or missing installed file is
-  a named failure, not an empty instance list; an absolute external working directory is accepted
-  for an external ecosystem, while realm-relative targets keep the confined resolution.
-- **No Horizon plan or snapshot is claimed.** Horizon's launcher installs and prepares; a platform
-  plan would have to duplicate those rules. `present`/`contain` describe the instance, and `play`
-  launches its installed game, but `snapshot` coverage is not claimed yet.
+- **rl owns install and prepare; horizon-launcher is not part of the product.** `rl horizon install`
+  downloads the public release archive directly, checks its published SHA-256 and extracts it under
+  `relauncher/horizon/versions`. `rl horizon prepare` downloads the matching Minecraft version
+  JSON, client/server jars, libraries and asset objects from Mojang, then runs the archive's
+  `horizon-prepare` tool. No `horizon-launcher` executable, JSON contract or account store is read
+  or invoked.
+- **The game is started directly.** `rl horizon play` resolves
+  `versions/<tag>/horizon-client`, passes the prepared `--resources` folder and starts it only with
+  `--allow-launch` through the kernel process boundary. `HORIZON_HOME` selects the instance folder;
+  a Microsoft session or `HORIZON_PLAYER_NAME` completes the environment. There is no inner launch.
+- **The session is projected by rl.** A selected Microsoft account's Minecraft Services token is
+  read from the product vault, written with owner-only permissions, passed as
+  `HORIZON_SESSION_FILE`, and deleted after exit. `--offline` skips the account and session and uses
+  the requested local player name. Ely.by accounts do not apply to Horizon.
+- **Local instances are rl's own.** The default `horizon` instance and named instances are stored in
+  `instances.json`; each has a game folder for saves, options and local content. `create`, `select`
+  and `remove` manage them. `mods` lists local `.hmod`/`.hnmod` files only.
+- **Preparation needs Java 25+ and public Mojang files.** `rl` finds a Java 25+ home (or downloads
+  one from Adoptium) and caches Mojang metadata under `cache/minecraft`. The cache is rebuildable.
+  The prepare step uses about 1.2 GB of downloads and needs network.
+- **Port/pack instances and modpack porting are not implemented.** `default` and `own` instances
+  start; a `port`/`pack` record is refused with a named limitation. Horizon's launcher remains a
+  different product; an existing installation is left untouched.
+- **No Horizon plan, snapshot or modpack browser is claimed.** `present`/`contain` describe the
+  local instance, and `play` starts the installed game, but snapshot coverage and content
+  installation are outside this surface.
 
 ## Minecraft ecosystem
 

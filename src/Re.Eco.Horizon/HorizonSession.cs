@@ -8,9 +8,8 @@ public sealed record HorizonSession(
     string AccessToken,
     string? Xuid = null);
 
-/// <summary>A platform-owned Microsoft session source. When it can provide a session, direct Play
-/// does not need Horizon's launcher for authentication; when it cannot, the adapter falls back to
-/// Horizon's own account store.</summary>
+/// <summary>A platform-owned Microsoft session source. Direct Play uses it when the selected
+/// account can supply a session; otherwise it can run an offline profile.</summary>
 public interface IHorizonSessionSource
 {
     /// <summary>Whether the selected platform account can produce a Microsoft session.</summary>

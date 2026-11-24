@@ -71,7 +71,10 @@ public sealed class HorizonPluginTests
         {
             var launcher = new FakeLauncher();
             launcher.Instances[1] = launcher.Instances[1] with { Home = home };
-            var launch = new HorizonLaunch(launcher, new FakeGames());
+            var launch = new HorizonLaunch(
+                launcher,
+                new FakeGames(),
+                new FakeSessions(new HorizonSession("Alex", "uuid-alex", "token")));
             var subject = new EntityRef(HorizonPlugin.Kind, "demo");
 
             var description = await launch.DescribeAsync(
@@ -98,8 +101,8 @@ public sealed class HorizonPluginTests
             starter.Spec.Arguments.Should().Equal(description.Arguments);
             starter.Spec.WaitForExit.Should().BeTrue();
             starter.Spec.Ownership.Should().Be(ProcessOwnership.Platform);
-            starter.Spec.Environment.Should().ContainKey("HORIZON_SESSION_FILE")
-                .WhoseValue.Should().Be("/tmp/horizon/sessions/uuid-alex-session");
+            starter.Spec.Environment["HORIZON_SESSION_FILE"].Should().NotBeNullOrEmpty();
+            starter.Spec.Environment.Should().NotContainKey("HORIZON_LAUNCHER_EXE");
             starter.Spec.Environment["HORIZON_HOME"].Should().Be(home);
         }
         finally
@@ -159,6 +162,39 @@ public sealed class HorizonPluginTests
     }
 
     [Fact]
+    public async Task StartsAnOfflineProfileWithoutAnyAccountSession()
+    {
+        var home = Path.Combine(
+            Path.GetTempPath(), $"re-horizon-offline-{Guid.NewGuid():n}");
+        Directory.CreateDirectory(home);
+        try
+        {
+            var launcher = new FakeLauncher();
+            launcher.Instances[1] = launcher.Instances[1] with { Home = home };
+            launcher.Accounts = launcher.Accounts with { Owner = false };
+            var launch = new HorizonLaunch(launcher, new FakeGames(), new FakeSessions(null));
+            var subject = new EntityRef(HorizonPlugin.Kind, "demo");
+            var request = new LaunchRequest(Identity: "OfflineAlex", Offline: true);
+
+            var description = await launch.DescribeAsync(subject, request, CancellationToken.None);
+            description.Caveat.Should().Contain("Offline");
+
+            var starter = new RecordingStarter();
+            var outcome = await launch.StartAsync(
+                subject, request, description, starter, CancellationToken.None);
+
+            outcome.Successful.Should().BeTrue();
+            starter.Spec!.Environment["HORIZON_PLAYER_NAME"].Should().Be("OfflineAlex");
+            starter.Spec.Environment.Should().NotContainKey("HORIZON_SESSION_FILE");
+            starter.Spec.Environment.Should().NotContainKey("HORIZON_LAUNCHER_EXE");
+        }
+        finally
+        {
+            Directory.Delete(home, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ResolvesAnIdAndRefusesAnAmbiguousName()
     {
         var launcher = new FakeLauncher();
@@ -167,11 +203,11 @@ public sealed class HorizonPluginTests
             "demo-two", "Demo", "own", "/tmp/horizon/instances/demo-two",
             null, null, false, null, null, null, 0, null));
 
-        var resolved = await HorizonLauncherClient.ResolveAsync(
+        var resolved = await HorizonResolver.ResolveAsync(
             launcher, "demo-one", CancellationToken.None);
         resolved.Id.Should().Be("demo-one");
 
-        var ambiguous = () => HorizonLauncherClient.ResolveAsync(
+        var ambiguous = () => HorizonResolver.ResolveAsync(
             launcher, "Demo", CancellationToken.None);
         await ambiguous.Should().ThrowAsync<HorizonInstanceAmbiguousException>()
             .WithMessage("*demo*");

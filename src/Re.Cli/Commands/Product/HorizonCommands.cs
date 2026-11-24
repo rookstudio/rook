@@ -7,7 +7,7 @@ namespace Re.Cli.Commands.Product;
 public interface IHorizonOperations : IProductOperations;
 
 /// <summary>A read-only listing of Horizon instances for Tab completion. The surface layer reads
-/// the launcher; the completer stays a thin filter.</summary>
+/// the local instance state; the completer stays a thin filter.</summary>
 public interface IHorizonInstanceListing
 {
     /// <summary>Every Horizon instance as an id and a human description.</summary>
@@ -31,8 +31,8 @@ public sealed class HorizonInstanceCompleter(IHorizonInstanceListing listing) : 
     }
 }
 
-/// <summary>Shows the launcher, account and selected-instance status a Horizon player starts from.</summary>
-[Command("re.product/horizon.status", Summary = "Show Horizon launcher status",
+/// <summary>Shows the local installation, account and selected-instance status.</summary>
+[Command("re.product/horizon.status", Summary = "Show Horizon installation status",
     Examples = new[] { "rl horizon status" })]
 public sealed class HorizonStatusCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonStatusInput>(service, "horizon.status");
@@ -40,7 +40,7 @@ public sealed class HorizonStatusCommand(IHorizonOperations service)
 /// <summary>Input for Horizon status.</summary>
 public sealed record HorizonStatusInput();
 
-/// <summary>Lists the instances Horizon itself manages.</summary>
+/// <summary>Lists the instances this launcher manages.</summary>
 [Command("re.product/horizon.instances", Summary = "List Horizon instances",
     Examples = new[] { "rl horizon instances" })]
 public sealed class HorizonInstancesCommand(IHorizonOperations service)
@@ -65,9 +65,14 @@ public sealed record HorizonShowInput(
 [Command("re.product/horizon.play", Summary = "Play a Horizon instance",
     Description =
         "Describe the installed game process by default; pass --allow-launch to start "
-        + "horizon-client directly. Authentication comes from the selected Microsoft account in "
-        + "rl, or from Horizon's session helper; Horizon's launcher does not start the game.",
-    Examples = new[] { "rl horizon play", "rl horizon play MyInstance --allow-launch" })]
+        + "horizon-client directly. A selected Microsoft account in rl supplies the session; "
+        + "--offline uses an offline profile without any account.",
+    Examples = new[]
+    {
+        "rl horizon play",
+        "rl horizon play MyInstance --allow-launch",
+        "rl horizon play --offline --username Steve --allow-launch",
+    })]
 public sealed class HorizonPlayCommand(IHorizonOperations service)
     : ProductCommand<IHorizonOperations, HorizonPlayInput>(service, "horizon.play");
 
@@ -80,7 +85,81 @@ public sealed record HorizonPlayInput(
     [property: Flag("--allow-launch", help:
         "Actually start the installed Horizon game; without it the command describes the process "
         + "it would start.")]
-    bool AllowLaunch = false);
+    bool AllowLaunch = false,
+    [property: Flag("--offline", help:
+        "Start without a Microsoft session, using an offline profile.")]
+    bool Offline = false,
+    [property: Option("--username", help:
+        "The offline player name; defaults to the selected offline account or Player.")]
+    string? Username = null);
+
+/// <summary>Downloads and installs a Horizon build directly from its published archive.</summary>
+[Command("re.product/horizon.install", Summary = "Install a Horizon build",
+    Description =
+        "Download the newest published Horizon build (or --build TAG), verify its SHA-256 and "
+        + "install it without horizon-launcher.",
+    Examples = new[] { "rl horizon install", "rl horizon install --build v2026.10.13" })]
+public sealed class HorizonInstallCommand(IHorizonOperations service)
+    : ProductCommand<IHorizonOperations, HorizonInstallInput>(service, "horizon.install");
+
+/// <summary>Input for installing a Horizon build.</summary>
+public sealed record HorizonInstallInput(
+    [property: Option("--build", help:
+        "The release tag to install; absent installs the newest nightly.")]
+    string? Version = null);
+
+/// <summary>Prepares an installed build from Mojang's public files.</summary>
+[Command("re.product/horizon.prepare", Summary = "Prepare Horizon resources",
+    Description =
+        "Download Minecraft 26.3 metadata, jars, libraries and assets from Mojang, then run the "
+        + "archive's horizon-prepare tool. No Horizon launcher and no owner account are needed.",
+    Examples = new[] { "rl horizon prepare", "rl horizon prepare --java-home /path/to/jdk-25" })]
+public sealed class HorizonPrepareCommand(IHorizonOperations service)
+    : ProductCommand<IHorizonOperations, HorizonPrepareInput>(service, "horizon.prepare");
+
+/// <summary>Input for preparing a Horizon build.</summary>
+public sealed record HorizonPrepareInput(
+    [property: Option("--build", help:
+        "The installed build to prepare; absent uses the selected one.")]
+    string? Version = null,
+    [property: Option("--java-home", help:
+        "A Java 25+ home for the exporter; absent finds one or downloads a JDK.")]
+    string? JavaHome = null);
+
+/// <summary>Creates a named Horizon game folder and selects it.</summary>
+[Command("re.product/horizon.create", Summary = "Create a Horizon instance",
+    Examples = new[] { "rl horizon create Survival" })]
+public sealed class HorizonCreateCommand(IHorizonOperations service)
+    : ProductCommand<IHorizonOperations, HorizonCreateInput>(service, "horizon.create");
+
+/// <summary>Input for creating a Horizon instance.</summary>
+public sealed record HorizonCreateInput(
+    [property: Argument("name", help: "The new instance's display name.")]
+    string Name);
+
+/// <summary>Selects the instance Play uses by default.</summary>
+[Command("re.product/horizon.select", Summary = "Select a Horizon instance",
+    Examples = new[] { "rl horizon select Survival" })]
+public sealed class HorizonSelectCommand(IHorizonOperations service)
+    : ProductCommand<IHorizonOperations, HorizonSelectInput>(service, "horizon.select");
+
+/// <summary>Input for selecting a Horizon instance.</summary>
+public sealed record HorizonSelectInput(
+    [property: Argument("instance", help: "The instance id or name (Tab-completes)."),
+        Completer(typeof(HorizonInstanceCompleter))]
+    string Instance);
+
+/// <summary>Removes an instance record; its game folder stays.</summary>
+[Command("re.product/horizon.remove", Summary = "Remove a Horizon instance",
+    Examples = new[] { "rl horizon remove Survival" })]
+public sealed class HorizonRemoveCommand(IHorizonOperations service)
+    : ProductCommand<IHorizonOperations, HorizonRemoveInput>(service, "horizon.remove");
+
+/// <summary>Input for removing a Horizon instance.</summary>
+public sealed record HorizonRemoveInput(
+    [property: Argument("instance", help: "The instance id or name (Tab-completes)."),
+        Completer(typeof(HorizonInstanceCompleter))]
+    string Instance);
 
 /// <summary>Lists installed Horizon builds, or every published build with <c>--available</c>.</summary>
 [Command("re.product/horizon.versions", Summary = "List Horizon versions",
@@ -91,11 +170,10 @@ public sealed class HorizonVersionsCommand(IHorizonOperations service)
 /// <summary>Input for Horizon version listing.</summary>
 public sealed record HorizonVersionsInput(
     [property: Flag("--available", help:
-        "Ask the launcher for every published build, not only the installed ones. This reaches "
-        + "Horizon's release source.")]
+        "Also list every published build from Horizon's release source.")]
     bool Available = false);
 
-/// <summary>Lists the Microsoft accounts Horizon has signed in, without reading tokens.</summary>
+/// <summary>Lists the selected Microsoft account and whether a session is available.</summary>
 [Command("re.product/horizon.accounts", Summary = "List Horizon accounts",
     Examples = new[] { "rl horizon accounts" })]
 public sealed class HorizonAccountsCommand(IHorizonOperations service)
@@ -104,7 +182,7 @@ public sealed class HorizonAccountsCommand(IHorizonOperations service)
 /// <summary>Input for Horizon account listing.</summary>
 public sealed record HorizonAccountsInput();
 
-/// <summary>Lists the content Horizon's browser installed in one instance.</summary>
+/// <summary>Lists local content installed in one instance.</summary>
 [Command("re.product/horizon.mods", Summary = "List Horizon instance mods",
     Examples = new[] { "rl horizon mods", "rl horizon mods MyInstance" })]
 public sealed class HorizonModsCommand(IHorizonOperations service)
@@ -113,20 +191,25 @@ public sealed class HorizonModsCommand(IHorizonOperations service)
 /// <summary>Input for the Horizon mod listing.</summary>
 public sealed record HorizonModsInput(
     [property: Argument("instance", required: false, help:
-        "The Horizon instance id or name; defaults to the launcher's selected instance."),
+        "The Horizon instance id or name; defaults to the selected instance."),
         Completer(typeof(HorizonInstanceCompleter))]
     string? Instance = null);
 
 /// <summary>Adds the separate Horizon product commands to a plugin.</summary>
 public static class HorizonCommandRegistration
 {
-    /// <summary>Registers every read-only command and the consented Play path.</summary>
+    /// <summary>Registers the local installation, instance and consented Play paths.</summary>
     public static void AddHorizonCommands(this IPluginBuilder builder)
     {
         builder.AddCommand<HorizonStatusCommand, HorizonStatusInput, ProductCommandResult>();
         builder.AddCommand<HorizonInstancesCommand, HorizonInstancesInput, ProductCommandResult>();
         builder.AddCommand<HorizonShowCommand, HorizonShowInput, ProductCommandResult>();
         builder.AddCommand<HorizonPlayCommand, HorizonPlayInput, ProductCommandResult>();
+        builder.AddCommand<HorizonInstallCommand, HorizonInstallInput, ProductCommandResult>();
+        builder.AddCommand<HorizonPrepareCommand, HorizonPrepareInput, ProductCommandResult>();
+        builder.AddCommand<HorizonCreateCommand, HorizonCreateInput, ProductCommandResult>();
+        builder.AddCommand<HorizonSelectCommand, HorizonSelectInput, ProductCommandResult>();
+        builder.AddCommand<HorizonRemoveCommand, HorizonRemoveInput, ProductCommandResult>();
         builder.AddCommand<HorizonVersionsCommand, HorizonVersionsInput, ProductCommandResult>();
         builder.AddCommand<HorizonAccountsCommand, HorizonAccountsInput, ProductCommandResult>();
         builder.AddCommand<HorizonModsCommand, HorizonModsInput, ProductCommandResult>();

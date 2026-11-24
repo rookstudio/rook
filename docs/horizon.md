@@ -1,105 +1,76 @@
 # Horizon, as a second ecosystem
 
-Horizon is Minecraft: Java Edition 26.3 rewritten in Rust. It ships its own launcher, its own
-`.hmod` content and mod system, its own prepared resources and its own Microsoft sign-in. It has no
-JVM and its Java mod compatibility comes from carrying data and assets into Horizon content mods.
+Horizon is Minecraft: Java Edition 26.3 rewritten in Rust. It ships its own game archive, its own
+`.hmod` content and mod system, and its own prepared resources. It has no JVM and its Java mod
+compatibility comes from carrying data and assets into Horizon content mods.
 
-That makes it the first real second ecosystem for this platform, and it is integrated separately
-from Minecraft rather than hidden behind the Minecraft commands.
+`rl` owns the Horizon installation: it downloads the published game archive, prepares its resources
+from Mojang's public files, manages local instances and starts `horizon-client` directly. The
+Horizon launcher is not installed and is not invoked.
 
-## What is integrated
+## What rl owns
 
-The `Re.Eco.Horizon` plugin declares the subject kind `eco:horizon/instance` and contributes only
-the verbs it can keep:
-
-| Verb | Behaviour |
+| Step | Behaviour |
 |---|---|
-| `present` | Reads a Horizon instance's name, kind, folder, pinned build, group, icon, play time and Java settings when the instance is a Minecraft: Java Edition one. Every field is read-only. |
-| `contain` | Describes the instance's game folder as the owned root and seals `saves`, `screenshots`, `resourcepacks`, `shaderpacks`, `options.txt`, `horizon-mods` and `horizon-native-mods`. |
-| `launch` | Starts the installed `<versions>/<tag>/horizon-client` binary directly, with `--resources`, through the kernel's journalled process boundary after the ordinary launch consent. It is not an inner `horizon-launcher play`. |
+| Install | `rl horizon install` downloads the public `horizon-linux-x86_64.tar.gz` (or the platform's archive) from the published release, verifies its SHA-256 against `SHA256SUMS`, extracts it under the product data folder and marks the build installed. It does not need GitHub's rate-limited API. |
+| Prepare | `rl horizon prepare` reads the build's `research-lock.json`, downloads the matching Minecraft version JSON, client/server jars, libraries and asset objects from Mojang, then runs the `horizon-prepare` tool shipped in the game archive. It downloads a Java runtime if no Java 25+ is available. |
+| Instances | The default `horizon` instance and named instances live in `rl`'s own state. `rl horizon create`, `select` and `remove` manage them; their game folders hold saves, options and local content. |
+| Session | A selected Microsoft account in `rl` supplies a read-once Minecraft session file. Without one, `--offline` starts the game with an offline player name and no Microsoft session. |
+| Play | The kernel starts `<data>/horizon/versions/<tag>/horizon-client --resources <prepared>`, with `HORIZON_HOME` and either `HORIZON_SESSION_FILE` or `HORIZON_PLAYER_NAME`. There is no inner launch. |
+| Inspect | `present` reads local instance settings; `contain` describes the instance's game folder and seals user data; `mods` lists local `.hmod`/`.hnmod` files. |
 
-There is deliberately no `plan` for Horizon. Horizon's launcher owns installation, preparation and
-updates; re-deriving those effects inside this platform would duplicate another launcher's contract
-and risk two sources of truth. `snapshot` coverage is likewise not claimed yet.
-
-## The `rl horizon` surface
+## Commands
 
 ```text
 rl horizon status
+rl horizon install [--build TAG]
+rl horizon prepare [--build TAG] [--java-home PATH]
 rl horizon instances
+rl horizon create NAME
+rl horizon select INSTANCE
+rl horizon remove INSTANCE
 rl horizon show INSTANCE
-rl horizon play [INSTANCE] [--allow-launch]
+rl horizon play [INSTANCE] [--offline] [--username NAME] [--allow-launch]
 rl horizon versions [--available]
 rl horizon accounts
 rl horizon mods [INSTANCE]
 ```
 
-`status` reports the launcher path and version, the selected instance and build, the signed-in
-account, whether that account owns Minecraft: Java Edition, and the next step when it does not.
-`instances`, `show`, `versions`, `accounts` and `mods` are read-only. `play` describes the game
-process by default; `--allow-launch` is the explicit consent that starts it.
+`status` shows the local installation root, installed/selected build, selected instance and which
+session path Play will use. `install` and `prepare` are the only networked setup steps. `play`
+describes the process by default; `--allow-launch` is the explicit consent that starts it.
 
-The commands read Horizon's own public terminal JSON (`horizon-launcher ... --json`). No account
-token crosses the adapter: `accounts` shows names, UUIDs, selection and the launcher's own
-authentication state only. Reads set `HORIZON_LAUNCHER_NO_SELF_UPDATE=1`, so asking for status
-cannot replace the launcher binary underneath the command.
+## Data layout
 
-## How direct Play gets its files
-
-The play path resolves the installed layout Horizon leaves behind:
-
-- `HORIZON_LAUNCHER_HOME/versions/<tag>/horizon-client` is the process the kernel starts.
-- `.installed` proves the version is complete; `research-lock.json` names the prepared Minecraft
-  version; `.local/horizon-client/<minecraft>/horizon-resources.json` proves preparation ran.
-- A native build's `native-mods.json` names its base version, whose prepared resources it reads
-  while running its own binary.
-- A selected **Microsoft** account in `rl` supplies the game session itself: `rl` writes the
-  session JSON with owner-only permissions, passes its path as `HORIZON_SESSION_FILE`, and deletes
-  it after the process exits. No Horizon launcher is invoked for Play in this case.
-- Otherwise, if a Horizon launcher account is signed in and owns Java Edition, `rl` asks only for
-  `account session <uuid> --json` and passes the read-once file it returns. The launcher does not
-  start the game. Ely.by and offline accounts do not apply to Horizon.
-
-The process is started with the instance's game folder as its working directory and with
-`--resources <prepared folder>`. The kernel owns that process and its exit; there is no second
-launcher in the path.
-
-## Requirements and discovery
-
-- Install the Horizon launcher from <https://playhorizon.dev/>.
-- Put `horizon-launcher` on `PATH`, or set `HORIZON_LAUNCHER_BIN` to its executable.
-- Install and prepare a build first: `horizon-launcher install latest` and
-  `horizon-launcher prepare`.
-- Horizon itself needs a Minecraft: Java Edition 26.3 installation that has been started once, and
-  a Microsoft account that owns Java Edition. Select that account in `rl` (recommended) or sign in
-  through `horizon-launcher account sign-in`. The adapter does not download or prepare Minecraft
-  for Horizon.
-
-## What stays with Horizon
-
-Installation, preparation, Microsoft sign-in, mod browsing, native-mod compilation, modpacks,
-server hosting and screenshots all remain `horizon-launcher` commands. That is not a temporary
-hole: Horizon's launcher already owns those effects, and a second implementation here would not be
-a platform improvement. `rl horizon` makes Horizon instances visible to the platform's generic
-inspection and launch surfaces and gives a stable, scriptable status path around them.
-
-The direct Play currently covers `default` and `own` Horizon instances. A `port` or `pack` instance
-needs Horizon's launcher to project its carried mods and profile, so `rl` refuses it rather than
-starting a game without its content.
-
-The honest launch caveat is shown on every `play`: the kernel supervises the game process itself,
-not every helper it may spawn. When the session comes from the selected `rl` account, no Horizon
-launcher process is part of Play at all. When it comes from Horizon's account store, the launcher is
-only a credential renewal helper and still never starts the game.
-
-## Generic examples
-
-```bash
-rl kinds
-rl present demo --kind eco:horizon/instance
-rl contain demo --kind eco:horizon/instance
-rl launch demo --kind eco:horizon/instance --allow-launch
+```text
+$XDG_DATA_HOME/relauncher/horizon/
+  versions/<tag>/             installed game archive
+  versions/selected           selected build tag
+  game/                       default instance's game folder
+  instances/<id>/             named instance game folders
+  cache/minecraft/<version>/  Mojang version JSON, jars, libraries and assets
+  runtime/java-<major>/       managed preparation JDK, when downloaded
+  instances.json              local instance list
 ```
 
-With both ecosystems installed, a bare `present`, `contain` or `launch` that could match both
-requires `--kind`; the platform never picks by registration order.
+Installed builds and game folders are durable. The Minecraft cache is rebuildable; deleting it
+makes the next `prepare` download the missing files again.
+
+## Requirements and limits
+
+- Network access for install/prepare; preparation downloads roughly 1.2 GB and the archive is about
+  78 MB.
+- A Vulkan-capable Linux system for the game.
+- Online Play needs a Microsoft account that owns Minecraft: Java Edition, selected through
+  `rl account`. Offline Play needs no account and is single-player only.
+- Ported modpack instances (`port`/`pack`) are not supported by the local installer yet; their mod
+  projection is not implemented.
+- The installer verifies the archive's published SHA-256. Mojang files are verified against their
+  SHA-1 hashes from the version JSON and asset index.
+- `rl` does not claim Horizon snapshots, modpack porting or a graphical launcher.
+
+## What is not claimed
+
+Horizon's own launcher remains a different product. `rl` does not read its account store, its
+instances or its JSON contract. A person who already has a Horizon launcher installation can keep
+using it; `rl` uses its own `relauncher/horizon` tree.

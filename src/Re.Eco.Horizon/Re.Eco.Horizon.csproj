@@ -6,9 +6,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Horizon's launcher is the owned implementation of install, prepare, authentication and
-         content. This ecosystem only needs the neutral contracts and the vocabulary; it must not
-         learn about the app surface or the kernel internals. -->
+    <!-- rl owns Horizon installation, preparation, local instances and session projection. This
+         ecosystem only needs the neutral contracts and the vocabulary; it must not learn about
+         the app surface or the kernel internals. -->
     <InternalsVisibleTo Include="Re.Eco.Horizon.Tests" />
     <InternalsVisibleTo Include="rl" />
   </ItemGroup>

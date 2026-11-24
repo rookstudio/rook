@@ -11,7 +11,8 @@ public sealed record ApplicationLaunchRequest(
     LaunchTarget Target,
     string? Identity = null,
     string? Executable = null,
-    bool AllowLaunch = false);
+    bool AllowLaunch = false,
+    bool Offline = false);
 
 /// <summary>A GUI-neutral result for one supervised launch.</summary>
 public sealed record ApplicationLaunchResult(

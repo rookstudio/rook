@@ -20,6 +20,11 @@ public sealed class HorizonProductTests
         help.Output.Should().Contain("status")
             .And.Contain("instances")
             .And.Contain("play")
+            .And.Contain("install")
+            .And.Contain("prepare")
+            .And.Contain("create")
+            .And.Contain("select")
+            .And.Contain("remove")
             .And.Contain("versions")
             .And.Contain("accounts")
             .And.Contain("mods");
@@ -39,7 +44,7 @@ public sealed class HorizonProductTests
             "contain", "demo", "--kind", HorizonPlugin.Kind);
 
         status.Exit.Should().Be(0, status.Output);
-        status.Output.Should().Contain("Launcher version").And.Contain("horizon-launcher test");
+        status.Output.Should().Contain("Build source").And.Contain("horizon-launcher test");
         instances.Exit.Should().Be(0, instances.Output);
         instances.Output.Should().Contain("Demo").And.Contain("demo");
         show.Exit.Should().Be(0, show.Output);
@@ -73,6 +78,23 @@ public sealed class HorizonProductTests
     }
 
     [Fact]
+    public async Task PlayStartsAnOfflineProfileWithoutASession()
+    {
+        var fake = new FakeHorizon();
+        await using var launcher = await StartAsync(fake);
+
+        var started = await launcher.RunAsync(
+            "horizon", "play", "demo", "--offline", "--username", "OfflineAlex",
+            "--allow-launch");
+
+        started.Exit.Should().Be(0, started.Output);
+        started.Output.Should().Contain("Started").And.Contain("yes");
+        started.Output.Should().Contain("Offline");
+        var log = await File.ReadAllTextAsync(fake.GameLog);
+        log.Should().NotContain("sessions/");
+    }
+
+    [Fact]
     public async Task ReadsVersionsAccountsAndModsFromTheLauncher()
     {
         await using var launcher = await StartAsync();
@@ -84,7 +106,7 @@ public sealed class HorizonProductTests
         versions.Exit.Should().Be(0, versions.Output);
         versions.Output.Should().Contain("v2026.11.01");
         accounts.Exit.Should().Be(0, accounts.Output);
-        accounts.Output.Should().Contain("Alex");
+        accounts.Output.Should().Contain("selected rl Microsoft account");
         mods.Exit.Should().Be(0, mods.Output);
         mods.Output.Should().Contain("Zoom").And.Contain("horizon");
     }
@@ -93,10 +115,11 @@ public sealed class HorizonProductTests
     {
         fake ??= new FakeHorizon();
         return Launcher.StartAsync(
-            Vanilla.Transport(), [Vanilla.Component()], horizon: fake, horizonGames: fake.Games);
+            Vanilla.Transport(), [Vanilla.Component()],
+            horizon: fake, horizonGames: fake.Games, horizonSessions: fake);
     }
 
-    private sealed class FakeHorizon : IHorizonLauncher
+    private sealed class FakeHorizon : IHorizonLauncher, IHorizonSessionSource
     {
         public string Executable => "/bin/true";
 
@@ -168,12 +191,11 @@ public sealed class HorizonProductTests
         public Task<IReadOnlyList<HorizonMod>> ModsAsync(string instanceId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<HorizonMod>>(Mods);
 
-        public Task<string> SessionFileAsync(string accountUuid, CancellationToken ct)
-        {
-            var file = Path.Combine(Home, "sessions", $"{accountUuid}.session");
-            File.WriteAllText(file, "{}");
-            return Task.FromResult(file);
-        }
+        public Task<bool> CanProvideAsync(CancellationToken ct) => Task.FromResult(true);
+
+        public Task<HorizonSession?> GetAsync(CancellationToken ct) =>
+            Task.FromResult<HorizonSession?>(
+                new HorizonSession("Alex", "uuid-alex", "acceptance-token"));
 
         private IReadOnlyList<HorizonInstance> Instances { get; }
 

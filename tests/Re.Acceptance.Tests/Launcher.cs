@@ -108,7 +108,8 @@ internal sealed class Launcher : IAsyncDisposable
         Re.Eco.Minecraft.Java.IManagedJavaResolver? managedResolver = null,
         string? curseForgeApiKey = null,
         IHorizonLauncher? horizon = null,
-        IHorizonGames? horizonGames = null)
+        IHorizonGames? horizonGames = null,
+        IHorizonSessionSource? horizonSessions = null)
     {
         var root = Path.Combine(
             Path.GetTempPath(), "re-acceptance", Guid.NewGuid().ToString("n"));
@@ -117,7 +118,7 @@ internal sealed class Launcher : IAsyncDisposable
         var javaLocator = new FixedJavaLocator(java.Path, 17);
         return await StartAsync(
             transport, components, new InMemoryStore(), javaLocator, java, root, managedResolver,
-            curseForgeApiKey, horizon, horizonGames);
+            curseForgeApiKey, horizon, horizonGames, horizonSessions);
     }
 
     private static async Task<Launcher> StartAsync(
@@ -130,7 +131,8 @@ internal sealed class Launcher : IAsyncDisposable
         Re.Eco.Minecraft.Java.IManagedJavaResolver? managedResolver = null,
         string? curseForgeApiKey = null,
         IHorizonLauncher? horizon = null,
-        IHorizonGames? horizonGames = null)
+        IHorizonGames? horizonGames = null,
+        IHorizonSessionSource? horizonSessions = null)
     {
         var workspace = new KernelWorkspace(Path.Combine(root, "kernel"));
         var metadataCache = Path.Combine(root, "metadata");
@@ -164,11 +166,12 @@ internal sealed class Launcher : IAsyncDisposable
         var launch = new LaunchWorkflow(host, workspace, reconciliation);
         if (horizon is not null)
         {
-            var horizonEcosystem = new HorizonPlugin(horizon, horizonGames);
+            var horizonEcosystem = new HorizonPlugin(horizon, horizonGames, horizonSessions);
             Add(HorizonPlugin.Id, horizonEcosystem, TrustLevel.Signed);
             Add(
                 cliapp::Re.Cli.App.HorizonProductPlugin.Id,
-                new cliapp::Re.Cli.App.HorizonProductPlugin(horizonEcosystem.Launcher, launch),
+                new cliapp::Re.Cli.App.HorizonProductPlugin(
+                    horizonEcosystem.Launcher, launch, horizonSessions),
                 TrustLevel.Signed);
         }
         Add(

@@ -5,8 +5,8 @@ using Re.Eco.Horizon;
 namespace Re.Cli.App;
 
 /// <summary>Projects the selected Microsoft account from <c>rl</c> into the session shape Horizon's
-/// game accepts. This is the path that lets direct Play run without asking Horizon's launcher for
-/// an account; Ely.by and offline accounts do not apply and leave the Horizon fallback in place.</summary>
+/// game accepts. This lets direct Play run without any Horizon launcher; Ely.by and offline
+/// accounts use <c>--offline</c> instead.</summary>
 internal sealed class HorizonPlatformSessions(
     MinecraftAccountRepository accounts,
     Func<ISecretVault> secrets,

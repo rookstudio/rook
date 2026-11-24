@@ -19,7 +19,7 @@ at `../launcher-core/`; it never references anything here.
 | `src/Re.Platform.Local` | internal | XDG-aware SQLite state, local jobs, and Linux Secret Service credentials. |
 | `src/Re.Kernel` | internal | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection, and process supervision. |
 | `src/Re.Eco.Minecraft` | internal | Named instances, loader and mod generations, pack formats, Minecraft metadata and installation layout, and the adapter from ReLib launch assembly to the neutral process boundary. |
-| `src/Re.Eco.Horizon` | internal | A second real ecosystem: reads Horizon's launcher state, describes its instances and starts the installed game binary directly through the neutral process boundary. |
+| `src/Re.Eco.Horizon` | internal | A second real ecosystem: direct download/install, public-file preparation, local instances, offline profiles and direct `horizon-client` launch through the neutral process boundary. |
 | `src/Re.Accounts.Minecraft` | internal | Offline, Microsoft and Ely.by accounts, durable selection, credential references, and refresh orchestration. |
 
 Build with `dotnet build`; warnings are errors. Test with `dotnet test`. The single authority on
@@ -79,9 +79,14 @@ rl kinds
 rl store collect [--yes]
 
 rl horizon status
+rl horizon install [--build TAG]
+rl horizon prepare [--build TAG] [--java-home PATH]
 rl horizon instances
+rl horizon create NAME
+rl horizon select INSTANCE
+rl horizon remove INSTANCE
 rl horizon show INSTANCE
-rl horizon play [INSTANCE] [--allow-launch]
+rl horizon play [INSTANCE] [--offline] [--username NAME] [--allow-launch]
 rl horizon versions [--available]
 rl horizon accounts
 rl horizon mods [INSTANCE]
@@ -133,12 +138,12 @@ whether its ecosystem describes storage. A kind that does not claim a verb is ne
 verb's surface, and an ambiguous set always requires `--kind` rather than picking by registration
 order.
 
-Horizon is the second real ecosystem behind those verbs. `rl horizon` reads Horizon's own launcher
-state (instances, builds, accounts, browser mods) and starts the installed `horizon-client` binary
-through the same consented, journalled process boundary. A selected Microsoft account in `rl`
-supplies its own read-once session; otherwise Horizon's launcher is used only to mint one. Neither
-path starts the game. Horizon remains the owner of install, preparation and content. See
-[`docs/horizon.md`](docs/horizon.md) for the exact split and requirements.
+Horizon is the second real ecosystem behind those verbs. `rl` owns its installation: it downloads
+the published game archive, prepares resources from Mojang's public files, manages local instances
+and starts `horizon-client` through the consented, journalled process boundary. A selected Microsoft
+account in `rl` supplies a read-once session; `--offline` uses a local player name without one. The
+Horizon launcher is neither installed nor invoked. See [`docs/horizon.md`](docs/horizon.md) for the
+data layout and requirements.
 
 The executable also retains the lower-level diagnostic and compatibility surface:
 

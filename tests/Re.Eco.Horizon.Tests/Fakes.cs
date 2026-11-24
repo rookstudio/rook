@@ -89,9 +89,6 @@ internal sealed class FakeLauncher : IHorizonLauncher
 
     public Task<IReadOnlyList<HorizonMod>> ModsAsync(string instanceId, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<HorizonMod>>(Mods);
-
-    public Task<string> SessionFileAsync(string accountUuid, CancellationToken ct) =>
-        Task.FromResult($"/tmp/horizon/sessions/{accountUuid}-session");
 }
 
 internal sealed class FakeGames : IHorizonGames

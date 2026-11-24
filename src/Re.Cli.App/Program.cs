@@ -7,6 +7,7 @@ using Re.Application.Launching;
 using Re.Application.Reconciliation;
 using Re.Cli;
 using Re.Cli.App;
+using Re.Eco.Horizon;
 using Re.Eco.Minecraft;
 using Re.Eco.Minecraft.Instances;
 using Re.Host;
@@ -86,6 +87,17 @@ var minecraft = new MinecraftPlugin(
     // configured a key — the same deployment-configured shape Microsoft login uses.
     curseForgeApiKey: Environment.GetEnvironmentVariable("RELIB_CURSEFORGE_API_KEY"));
 Add(MinecraftPlugin.Id, minecraft, TrustLevel.Signed);
+
+// Horizon is a second real ecosystem, not another Minecraft surface. It keeps its own launcher
+// contract: this composition reads that launcher's state and routes Play through the neutral
+// process boundary, while Horizon remains the owner of installation, preparation and accounts.
+var horizon = new HorizonPlugin(new HorizonLauncherClient());
+Add(HorizonPlugin.Id, horizon, TrustLevel.Signed);
+Add(
+    HorizonProductPlugin.Id,
+    new HorizonProductPlugin(horizon.Launcher, launch),
+    TrustLevel.Signed);
+
 Add(
     VersionProductPlugin.Id,
     new VersionProductPlugin(minecraft),

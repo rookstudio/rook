@@ -1,0 +1,106 @@
+namespace Re.Eco.Horizon;
+
+/// <summary>One Horizon launcher instance, as the launcher itself reports it.</summary>
+/// <param name="Id">Stable instance id.</param>
+/// <param name="Name">Display name.</param>
+/// <param name="Kind">The launcher's kind: <c>default</c>, <c>own</c>, <c>port</c> or <c>pack</c>.</param>
+/// <param name="Home">The instance's game folder.</param>
+/// <param name="Icon">A texture name, a colour, or null.</param>
+/// <param name="Group">Sidebar group, or null.</param>
+/// <param name="Selected">Whether Play starts this instance by default.</param>
+/// <param name="Version">A pinned Horizon tag, or null when it follows latest.</param>
+/// <param name="VersionLabel">The human label of <paramref name="Version"/>.</param>
+/// <param name="Java">Set when the instance runs Minecraft: Java Edition instead of Horizon.</param>
+/// <param name="PlayedSeconds">Seconds the launcher recorded in this instance.</param>
+/// <param name="LastPlayedMilliseconds">Unix milliseconds of the last run, or null.</param>
+public sealed record HorizonInstance(
+    string Id,
+    string Name,
+    string Kind,
+    string Home,
+    string? Icon,
+    string? Group,
+    bool Selected,
+    string? Version,
+    string? VersionLabel,
+    HorizonJava? Java,
+    long PlayedSeconds,
+    long? LastPlayedMilliseconds)
+{
+    /// <summary>The version label a person should read; a pinless instance follows latest.</summary>
+    public string HorizonVersion => VersionLabel ?? Version ?? "latest";
+}
+
+/// <summary>The Java half of a Horizon launcher instance, when it is a Minecraft: Java Edition
+/// instance rather than a Horizon instance.</summary>
+public sealed record HorizonJava(
+    string Minecraft,
+    string? Home,
+    uint? MemoryMiB,
+    string JvmArguments,
+    string? Window,
+    string? LoaderKind,
+    string? LoaderVersion)
+{
+    /// <summary>The loader as one human token, or null when the instance is vanilla.</summary>
+    public string? Loader => LoaderKind is null
+        ? null
+        : string.IsNullOrWhiteSpace(LoaderVersion) ? LoaderKind : $"{LoaderKind} {LoaderVersion}";
+}
+
+/// <summary>One Horizon release the launcher knows about.</summary>
+/// <param name="Tag">Release tag.</param>
+/// <param name="Name">Release name, when the available list supplied one.</param>
+/// <param name="Date">Publication date, when the available list supplied one.</param>
+/// <param name="Installed">Whether the release is installed.</param>
+/// <param name="AvailableHere">Whether a build exists for this platform.</param>
+/// <param name="Prerelease">Whether the release is a pre-release.</param>
+public sealed record HorizonVersion(
+    string Tag,
+    string? Name,
+    string? Date,
+    bool Installed,
+    bool AvailableHere,
+    bool Prerelease);
+
+/// <summary>The installed or available releases, plus the version the selected instance resolves.</summary>
+public sealed record HorizonVersions(
+    IReadOnlyList<HorizonVersion> Entries,
+    string? Selected);
+
+/// <summary>One Microsoft account the Horizon launcher has signed in.</summary>
+public sealed record HorizonAccount(
+    string Name,
+    string Uuid,
+    bool Selected,
+    string AuthenticationState,
+    string? AuthenticationMessage);
+
+/// <summary>Horizon's account state; tokens never cross this boundary.</summary>
+public sealed record HorizonAccounts(
+    IReadOnlyList<HorizonAccount> Accounts,
+    bool SignInConfigured,
+    bool Owner);
+
+/// <summary>One entry the Horizon mod browser installed in an instance.</summary>
+public sealed record HorizonMod(
+    string Title,
+    string Version,
+    string Source,
+    string Slug,
+    string File,
+    string? Checksum,
+    string? Kind);
+
+/// <summary>Everything the read-only status command needs, gathered from one launcher.</summary>
+public sealed record HorizonStatus(
+    string LauncherPath,
+    string LauncherVersion,
+    IReadOnlyList<HorizonInstance> Instances,
+    HorizonVersions Versions,
+    HorizonAccounts Accounts)
+{
+    /// <summary>The selected instance, or null when the launcher reports none.</summary>
+    public HorizonInstance? SelectedInstance =>
+        Instances.FirstOrDefault(instance => instance.Selected);
+}

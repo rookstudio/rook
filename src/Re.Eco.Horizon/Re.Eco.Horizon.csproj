@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Re.Eco.Horizon</AssemblyName>
+    <RootNamespace>Re.Eco.Horizon</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Horizon's launcher is the owned implementation of install, prepare, authentication and
+         content. This ecosystem only needs the neutral contracts and the vocabulary; it must not
+         learn about the app surface or the kernel internals. -->
+    <InternalsVisibleTo Include="Re.Eco.Horizon.Tests" />
+    <InternalsVisibleTo Include="rl" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+  </ItemGroup>
+</Project>

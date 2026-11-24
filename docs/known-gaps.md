@@ -194,6 +194,29 @@ not a shipping feature until production composition registers a backed operation
   provider rejects the refresh, the launch falls back to the plain refusal telling the user to sign
   in again — an unrefreshable or still-dead credential is never launched with.
 
+## Horizon ecosystem
+
+- **The adapter reads Horizon's public terminal JSON; it does not own Horizon's effects.** Production
+  registers `Re.Eco.Horizon` and the separate `rl horizon` command group. `status`, `instances`,
+  `show`, `versions`, `accounts` and `mods` are read-only views of `horizon-launcher ... --json`;
+  `play` describes `horizon-launcher play --instance <id>` and starts it only with `--allow-launch`
+  through the ordinary kernel process boundary. Horizon's launcher remains the owner of install,
+  prepare, Microsoft sign-in, modpacks, native-mod compilation and updates. The split is deliberate:
+  reimplementing those effects would create a second source of truth for a launcher that already
+  publishes them.
+- **Accounts cross the boundary as metadata only.** The adapter reads names, UUIDs, selection and
+  the launcher's authentication state; it never reads or stores a token. Sign-in stays
+  `horizon-launcher account sign-in`, because that flow needs the launcher's browser/device-code
+  state and its keychain.
+- **The launch caveat is real.** The kernel supervises the `horizon-launcher` process, not every
+  child it starts. Horizon's game process, authentication and prepared Minecraft 26.3 installation
+  are outside the platform's process ownership. A missing launcher or malformed JSON is a named
+  failure, not an empty instance list; an absolute external working directory is accepted for an
+  external ecosystem, while realm-relative targets keep the confined resolution.
+- **No Horizon plan or snapshot is claimed.** Horizon's launcher installs and prepares; a platform
+  plan would have to duplicate those rules. `present`/`contain` describe the instance, and `play`
+  launches it, but `snapshot` coverage is not claimed yet.
+
 ## Minecraft ecosystem
 
 - **Vanilla, Fabric, Quilt, Forge, NeoForge and LiteLoader instance loaders are accepted.** Each

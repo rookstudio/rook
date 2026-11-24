@@ -236,7 +236,7 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
         return new ResolvedProcess(
             ResolveExecutable(spec.Executable),
             spec.Arguments.Select(Replace).ToList(),
-            realm.Locate(capability, spec.WorkingArea),
+            WorkingDirectory(capability, spec.WorkingArea),
             spec.Environment.ToDictionary(p => p.Key, p => Replace(p.Value), StringComparer.Ordinal),
             spec.WaitForExit,
             censor);
@@ -249,6 +249,15 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
     // clean absolute path nor a confined world address never reaches Process.Start.
     private string ResolveExecutable(string executable) =>
         Path.IsPathRooted(executable) ? executable : realm.Inspect(executable);
+
+    // The working directory is where the child starts, not a file the platform writes. An external
+    // ecosystem may own its game folder outside the realm (Horizon's launcher does); the step's fs
+    // effect has already been checked against the capability, so the realm only has to resolve
+    // targets it owns. A realm-relative target keeps the confined path.
+    private string WorkingDirectory(ICapability capability, string workingArea) =>
+        Path.IsPathRooted(workingArea)
+            ? workingArea
+            : realm.Locate(capability, workingArea);
 }
 
 internal sealed record ResolvedProcess(

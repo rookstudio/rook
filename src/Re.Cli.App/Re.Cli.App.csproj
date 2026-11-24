@@ -9,6 +9,7 @@
     <ItemGroup>
         <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" />
         <ProjectReference Include="..\Re.Eco.Minecraft\Re.Eco.Minecraft.csproj" />
+        <ProjectReference Include="..\Re.Eco.Horizon\Re.Eco.Horizon.csproj" />
         <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
         <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
         <ProjectReference Include="..\Re.Accounts.Minecraft\Re.Accounts.Minecraft.csproj" />

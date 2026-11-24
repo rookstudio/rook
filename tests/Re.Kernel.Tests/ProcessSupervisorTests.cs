@@ -212,6 +212,56 @@ public sealed class ProcessSupervisorTests
     }
 
     [Fact]
+    public async Task AnExternalWorkingDirectoryIsPassedThroughOnlyWhenTheStepAuthorizesIt()
+    {
+        // Horizon's launcher owns a game folder outside the kernel realm. The working directory is
+        // where the child starts, not a realm write; the step still has to declare it as an fs read
+        // and the broker still has to grant it before Process.Start.
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-external-{Guid.NewGuid():N}");
+        var external = Path.Combine(root, "horizon-home");
+        Directory.CreateDirectory(external);
+        try
+        {
+            var realm = Realm(root);
+            var step = new StepEnvelope(
+                new StepId("process:subject:external"),
+                new[]
+                {
+                    new Effect("proc", "/bin/sh", Write: true),
+                    new Effect("fs", external, Write: false),
+                },
+                Reversibility.Irreversible,
+                Interruptible: false,
+                new Payload("test/process@1", default));
+            var spec = new ProcessSpec(
+                Executable: "/bin/sh",
+                Arguments: ["-c", "pwd"],
+                WorkingArea: external,
+                Areas: new Dictionary<string, string>(),
+                Environment: new Dictionary<string, string>(),
+                Secrets: new Dictionary<string, SecretRef>(),
+                WaitForExit: true,
+                Censor: new Dictionary<string, string>(),
+                Ownership: ProcessOwnership.Platform);
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal, Broker(proc: ["/bin/sh"], fs: [external]), new Secrets(), realm);
+
+            var outcome = await supervisor.Bind(new OperationId("run:external"), step)
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Started.Should().BeTrue();
+            outcome.Successful.Should().BeTrue();
+            outcome.StandardOutput!.Trim().Should().Be(external);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task AnAreaResolvingToAPathWithTheListSeparatorIsRefusedBeforeSpawn()
     {
         // A colon in a materialized area path is the classpath separator on Unix: a launch that

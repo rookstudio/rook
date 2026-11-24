@@ -210,7 +210,8 @@ not a shipping feature until production composition registers a backed operation
   credential vault are registered by `Re.Module.Minecraft`; `Re.Module.Sunrise` reads the selected
   Microsoft account through that shared identity. Offline Sunrise works without Minecraft, but
   online Sunrise needs the Minecraft account module installed. Extracting a shared account module is
-  the next module-boundary slice.
+  the next module-boundary slice; the planned provider/capability design and migration order live in
+  [`accounts.md`](accounts.md).
 - **The session is projected by rl.** A selected Microsoft account's Minecraft Services token is
   read from the product vault, written with owner-only permissions, passed as
   `SUNRISE_SESSION_FILE`, and deleted after exit. `--offline` skips the account and session and uses

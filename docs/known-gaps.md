@@ -5,6 +5,19 @@ not a shipping feature until production composition registers a backed operation
 
 ## Product experience
 
+- **Terminal image previews are bounded, optional decoration.** PNG, JPEG, WebP and the other
+  formats supported by SkiaSharp render from their first frame. Files over 4 MiB or dimensions
+  over 4096 pixels per side are refused before allocating a pixel buffer; malformed or unsupported
+  images fall back to the existing procedural tile or text. The decoder is SkiaSharp with its
+  Linux no-dependencies native bundle, not ImageSharp: the latter's vulnerability fixes require a
+  license-key-gated release build. The single-file publish smoke cold-loads the bundled native
+  raster support and verifies a generated PNG. The native bundle's license and third-party notices
+  are embedded in `Re.Cli.UiKit`, so they remain inside the executable rather than loose sidecars.
+  Skin lookups also bound network bodies: 64 KiB for the profile document and 4 MiB for a texture,
+  enforced while streaming even when Content-Length is absent or understated. Failed cache writes
+  clean up their temporary files, and caller cancellation remains observable rather than becoming
+  an unavailable preview.
+
 - **Instance launch settings are configurable and reach the JVM.** `instance configure` sets an
   instance's memory (`--min-memory`/`--max-memory`, in MiB), window (`--width`/`--height`, and
   `--fullscreen`/`--windowed`) and auto-join server (`--server`/`--port`). Every value is optional
@@ -163,10 +176,11 @@ not a shipping feature until production composition registers a backed operation
   yet have; recovery reconciles the interrupted effects, it does not re-run the remaining work.
 - **No desktop GUI is promised.** The current product is a terminal application. The phrase
   “pre-GUI” names trajectory, not a committed second surface or schedule.
-- **Microsoft authentication is deployment-configured.** Login and explicit refresh require
-  `RELIB_MICROSOFT_CLIENT_ID`, network access, and Linux Secret Service. If the client id is absent,
-  the command reports that Microsoft authentication is not configured. An unavailable or locked
-  credential store is a named failure; there is deliberately no plaintext fallback.
+- **Online authentication ships public client ids but still needs provider access and a vault.**
+  Production includes Microsoft and Ely.by device-code client ids, with optional overrides through
+  `RELIB_MICROSOFT_CLIENT_ID` and `RELIB_ELYBY_CLIENT_ID` for a deployment's own registered clients.
+  These identifiers are not credentials. Login and refresh require network access and Linux Secret
+  Service; an unavailable or locked credential store is a named failure, never a plaintext fallback.
 - **Launch refreshes a spent credential transparently.** An online launch rotates an expired — or
   about-to-expire, within a two-minute skew — Microsoft or Ely.by bundle before minting the launch
   secret, the same rotation `account refresh` performs, so a returning player launches without a
@@ -222,8 +236,10 @@ not a shipping feature until production composition registers a backed operation
   through to the mismatch verdict. The sibling artifact-tree projection (mods/runtime) carries the
   same acceleration: a commit and a full inspection record the tree's canonical nested digest (root
   mode, then every entry as {path, directory flag, mode, and for a file its sha256}), and the next
-  check hashes only the visible tree rather than re-expanding every source archive. One minor gap
-  remains: an orphaned record (its target gone) is never collected.
+  check hashes only the visible tree rather than re-expanding every source archive. The ledger is
+  swept during kernel recovery: every record whose target is gone is collected, under either
+  projection resolver, so the accelerator's footprint tracks live projections instead of growing
+  with generations (`Re.Kernel.Tests/ProjectionOrphanTests`).
 - **Native extraction covers both native representations.** The projection extracts the LWJGL-2 era
   form (a parent library with a per-OS `natives` classifier map) and the modern LWJGL-3 form
   (standalone libraries whose coordinate carries a `:natives-<platform>` classifier and no `natives`
@@ -319,8 +335,12 @@ not a shipping feature until production composition registers a backed operation
   `plan`/`launch` surfaces — is not an enum: it completes through two aspect-specific completers
   (`ReconcilableKindCompleter` for `plan`, `LaunchableKindCompleter` for `launch`) over the live
   `SubjectKinds` registry, so a verb is only ever offered the kinds it can route to.
-- **A synthesized group can survive after its only child is rejected.** It then produces a no-handler
-  execution failure rather than a parse error.
+- **Only admitted commands reserve handlers and synthesized groups.** The surface reuses Respect's
+  descriptor validator and first-valid-id rule before claiming a handler or ancestor path. Invalid
+  declarations still reach the catalog's attributed diagnostics, but cannot leave empty groups,
+  block a valid descendant, or replace an accepted command's handler. Synthesized group ids avoid
+  both real command ids and other group ids, including namespace/path splits that flatten to the
+  same identifier (`Re.Cli.Tests/CatalogAdmissionTests`).
 - **Late plugin loading would miss synthesized parents.** The catalog is built from the current static
   plugin set. Dynamic loading requires host-wide catalog rebuilding or synthesis.
 - **A handler-only machine-mode failure may be silent on standard error.** It is present in the JSON

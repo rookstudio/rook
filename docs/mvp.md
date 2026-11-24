@@ -1,27 +1,36 @@
 # The pre-GUI product contract
 
-This document defines the current honest product trajectory: a durable terminal launcher for named
-Minecraft instances. It distinguishes the current registered surface from the prior full-gate
-baseline and does not promise a desktop GUI or unregistered command declarations.
+This document defines the current product trajectory: a durable terminal launcher for named
+Minecraft instances. It records registered CLI behavior and its test boundaries, not a promise of a
+desktop GUI or unregistered command declarations.
 
 ## The path
 
-A fresh offline path is:
+A fresh setup with an offline account is below. The account needs no credential service, but
+installation still needs access to the declared download sources:
 
 ```text
 rl account login offline --name Player
-rl account use offline:player
+rl account use Player
 rl instance create Main --game-version 1.20.1
 rl instance install main --allow-sources all
 rl instance launch main --allow-launch
 ```
 
-An instance can instead be created with a loader by supplying `--loader` (`fabric`, `quilt`,
-`forge` or `neoforge`) and an explicit `--loader-version`. Fabric and Quilt are knot loaders
-installed and launched through the vanilla tier; Forge and NeoForge install and launch through the
-ModLauncher tier driven by ForgeWrapper. Mod management is Fabric and Quilt: both knot loaders resolve, install, and load a generation, the ModLauncher loaders do not yet. Microsoft accounts use `account login microsoft`, `account refresh`, and the
-same instance flow when `RELIB_MICROSOFT_CLIENT_ID`, network access, and Linux Secret Service are
-available.
+Account commands accept a stored id or an unambiguous username. An offline id contains the profile
+UUID, not the lowercased username; use `account list` when an exact id is needed.
+
+An instance can instead be created with `--loader fabric|quilt|forge|neoforge|liteloader` and an
+explicit `--loader-version`. ReLib's metadata selects the launch tier: Fabric and Quilt use the
+vanilla knot tier, LiteLoader and older Forge use LaunchWrapper, and modern Forge and NeoForge use
+ModLauncher through ForgeWrapper. Mod generations reach all accepted loaders: knot loaders use an
+addMods property, while directory-scanning loaders receive a projection under the instance's `mods/`.
+
+Microsoft and Ely.by accounts use `account login microsoft|elyby`, `account refresh`, and the same
+instance flow. Production includes public device-code client ids; deployments can override them with
+`RELIB_MICROSOFT_CLIENT_ID` and `RELIB_ELYBY_CLIENT_ID`. Online login and refresh need network access
+and Linux Secret Service. The CurseForge API key is different: it is a secret and remains available
+only through `RELIB_CURSEFORGE_API_KEY`.
 
 The instance id is derived from its name and is independent of the Minecraft version. Product state,
 selection, accounts, and instance descriptors persist in the XDG-aware SQLite product store. Online
@@ -35,21 +44,22 @@ and command assembly; the kernel owns the final supervised process boundary and 
 |---|---|---|
 | Surface | `rl` product commands on a terminal, plus retained lower-level diagnostics | A desktop GUI or GUI parity |
 | Platform | Self-contained Linux x86-64 release artifact | Windows, macOS, Linux ARM, or portable Secret Service substitutes |
-| Accounts | Durable offline accounts; Microsoft device-code login, explicit refresh, selection, and logout when configured | Automatic background refresh, plaintext credential fallback, or Microsoft login without a client id and Secret Service |
-| Instances | Durable named Vanilla, Fabric, Quilt, Forge and NeoForge instances; multiple instances may use one game version | LiteLoader, or a claim that every historical/snapshot metadata shape installs |
+| Accounts | Durable offline, Microsoft and Ely.by accounts; selection, logout, explicit refresh, and credential refresh when an approved online launch needs it | Silent refresh merely on startup, plaintext credential fallback, or online login without network and Secret Service |
+| Instances | Durable named Vanilla, Fabric, Quilt, Forge, NeoForge and LiteLoader instances; configurable launch settings; multiple instances may use one game version | A claim that every historical or snapshot metadata shape and publisher endpoint works |
 | Installation | Plan, install, and repair with explicit source consent and protected user data | A repository browser or unconstrained network access |
-| Launch | Account-aware ReLib assembly handed to the supervised neutral process boundary | Unsandboxed claims presented as isolation; arbitrary plugin step isolation remains absent |
-| Java | `java list`, `java select`, `java install`, and `java doctor` acquire and inspect an exact runtime for an instance | A proven clean-machine provisioning journey; discovery is still strict |
-| Versions | Read-only `version list` and `version show`, plus a consented `version refresh` that reaches the source and invalidates the engine's index cache | A governed catalog the CLI owns as durable product state |
-| Content | Minecraft client, libraries, assets, natives, and Fabric planning; `mod` management and `mod search` from Modrinth and, when a key is configured, CurseForge; mrpack inspection, import (including consented overrides staged from the archive), and deterministic export including staged overrides | Re-planning staged overrides so a repair restores one, CurseForge or Prism packs, and mods for the ModLauncher loaders (Forge and NeoForge) |
-| Health | Read-only `doctor` over journal, capacity (including the cross-volume store boundary), product-state, metadata-cache, vault-availability, and three ecosystem probes (instance storage, Java runtime with managed-install state, mod and pack content generation), plus `instance repair` through the ordinary desired plan | Repairing a person's own data; re-attaching a live view to an in-flight operation after a restart |
-| Snapshots | `snapshot create`, `snapshot list`, and a `--yes`-gated `snapshot restore` capture and restore an instance's user-owned saves, config, screenshots and resource packs into deduplicated content-addressed blobs; a restore takes an automatic pre-restore snapshot and stays confined to the sealed subtrees | Deleting files added since a snapshot, and a generic `snapshotable` aspect for other ecosystems |
-| Store | `store collect` reclaims content-store blobs no installed instance's plan, durable pack/mod/managed-Java desired state, or snapshot still names; a dry run until `--yes`, and fail-closed when the reachable set cannot be derived | Incremental reachability tracking rather than a full recompute per run, and a cross-algorithm equivalence index |
+| Launch | Account-aware ReLib assembly handed to the supervised neutral process boundary; declared pre-launch and post-exit hooks | Sandboxed plugin execution or confinement of a person's shell hook to instance storage |
+| Java | `java list`, `java select`, `java install`, and `java doctor`; a hermetic clean-machine managed-runtime journey | A hermetic gate proving live-vendor provisioning or a real Minecraft JVM start |
+| Versions | `version refresh` stores a governed catalog under source consent; subsequent list/show calls use it offline until the next refresh | A network-free initial catalog before any refresh has stored one |
+| Content | Mod management for accepted loaders; Modrinth and configured CurseForge providers; mrpack, Prism and CurseForge import/export; publisher-owned overrides restored by repair from the content store | Digest-free artifact admission, arbitrary cross-provider CurseForge export, or repair overwriting user-owned overrides |
+| Health | Read-only `doctor` over kernel, product storage, cache, vault, capacity, instance storage, Java and content generations; `instance repair` through the ordinary desired plan | Automatic repair of a person's own data |
+| Operations | Supported `--background` submissions outlive the CLI; `daemon start/stop/status`, `ops list` and `attach` expose progress and recovered interruptions | Resuming reconciliation from its middle after a daemon crash, or a background flag on every command |
+| Snapshots | Create, list, consented restore and delete; restore takes an automatic pre-restore snapshot and stays within user-data seals | Deleting files added since a snapshot, or a generic `snapshotable` aspect for other ecosystems |
+| Store | Fail-closed, dry-run-first collection over plans, active/pending desired state and snapshots; best-effort sharing of equivalent bytes across digest algorithms | Incremental reachability tracking or guaranteed physical deduplication on every filesystem |
 
 The tests use pinned fixtures such as Minecraft 1.20.1 for deterministic proof. The CLI accepts a
-version requested for an instance, but this document does not generalize fixture coverage into a
-promise that every Mojang or third-party metadata variant works. Published artifacts without a
-digest and legacy asset layouts remain explicit gaps.
+version requested for an instance, but this does not generalize fixture coverage into a promise that
+every Mojang or third-party metadata variant works. Unavailable publisher artifacts and artifacts
+without a verifiable digest remain explicit failures.
 
 ## Durability and secrets
 
@@ -58,37 +68,46 @@ The default product database is `~/.local/share/relauncher/product.db`, or
 `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`. The SQLite store uses WAL with full synchronous writes. It is
 separate from the kernel effect journal.
 
-Microsoft access and refresh tokens are handled through Linux Secret Service. An unavailable or
-locked service is a named failure, not permission to place credentials in SQLite or logs. Launch
-resolves an online credential only through a launch-scoped secret projection at the supervised
-boundary.
+Microsoft and Ely.by credentials are handled through Linux Secret Service. An unavailable or locked
+service is a named failure, not permission to place credentials in SQLite or logs. An approved online
+launch refreshes an expired or nearly expired credential before resolving its launch-scoped secret
+projection; an unrefreshable credential is never handed to the game.
+
+A background operation is recorded in the daemon's durable in-flight ledger before it starts. After
+a daemon restart, kernel recovery settles interrupted effects and the operation is surfaced as
+`recoveryrequired` through `ops list` and `attach`. This is typed recovery, not checkpoint resumption
+of the remaining work. Detaching from an operation while the daemon is alive does not cancel it.
 
 ## Evidence and release status
 
-`./gate.sh` is the single authority on green. The prior green baseline — the last completed full gate
-before the current in-flight source changes — ran the launcher-core gate (17 passed), then the
-launcher gate (533 passed), with 0 skipped, enforced English-only tracked content, published the
-self-contained executable, and passed the cold-start SQLite plus cross-process named-instance smoke.
-It does not certify the current concurrently changing tree; no post-wiring full gate is claimed here.
-The aggregate is useful; a per-assembly breakdown is intentionally omitted because concurrent slices
-change it more often than the contract.
+`./gate.sh` is the single authority on green. It runs the SDK gate, builds and tests every hermetic
+application suite, enforces the zero-skip baseline in both directions, and checks English-only tracked
+content. It then publishes the self-contained executable and smoke-tests cold native SQLite and
+raster loading, named-instance persistence across processes, and PNG icon generation without a
+system .NET runtime. Test totals come from the current runner output rather than a stale number in
+this document.
 
-Remote CI is not reproducible yet. `.github/workflows/ci.yml` already pins Respect.CommandLine at
-`0a45aeacd62b82af1cec381510bc1ce85d1f3e7e`, but launcher-core still uses the literal
-`REPLACE_WITH_CORE_COMMIT` and ReLib still uses `REPLACE_WITH_RELIB_COMMIT`. Shipping CI requires
-replacing both placeholders with the exact tested, published commit SHAs. This is a revision
-availability blocker, not evidence that the last local full gate failed.
+The product proofs include:
 
-## Next honest gaps
+- [`VerticalPathTests`](../tests/Re.Acceptance.Tests/VerticalPathTests.cs): reconciliation and supervised launch.
+- [`ManagedJavaJourneyTests`](../tests/Re.Acceptance.Tests/ManagedJavaJourneyTests.cs): managed runtime admission, projection and launch with a canned resolver.
+- [`VersionProductTests`](../tests/Re.Acceptance.Tests/Product/VersionProductTests.cs): consented refresh and offline governed listings.
+- [`PackProductTests`](../tests/Re.Acceptance.Tests/Product/PackProductTests.cs): pack formats, override consent and repair from stored bytes.
+- [`MicrosoftAccountJourneyTests`](../tests/Re.Acceptance.Tests/Product/MicrosoftAccountJourneyTests.cs): credential confinement and refresh on launch.
+- [`DaemonSocketTests`](../tests/Re.Application.Tests/DaemonSocketTests.cs) and [`DaemonRecoveryTests`](../tests/Re.Application.Tests/DaemonRecoveryTests.cs): attachment and typed recovery of interrupted operations.
 
-The next product gaps are a governed version catalog the CLI owns as durable product state — today
-`version refresh` reaches the source under consent and invalidates the engine's index cache, but a
-list still reads the source live — and re-planning staged pack
-overrides so a repair can restore one deleted from a live instance. Long operations now stream a live progress view — the
-reconciler reports each settled step through the operation orchestrator and the CLI draws stage,
-percent, bytes, speed and ETA — but a view cannot yet re-attach to an operation already in flight
-after a
-restart.
-Third-party plugin loading and the sandboxed out-of-process step executor are separate platform
-gaps. A GUI is not part of this contract and must not be inferred from the phrase “pre-GUI.” The
-detailed inventory lives in [`known-gaps.md`](known-gaps.md).
+Hermetic launch journeys use stub processes. `./live.sh` is the separate, opt-in proof against live
+publisher endpoints and real JVMs; its requirements and results are not implied by a green gate.
+
+Remote CI is not reproducible yet. `.github/workflows/ci.yml` pins Respect.CommandLine at
+`0a45aeacd62b82af1cec381510bc1ce85d1f3e7e`, but launcher-core still uses
+`REPLACE_WITH_CORE_COMMIT` and ReLib uses `REPLACE_WITH_RELIB_COMMIT`. Shipping CI requires the exact
+tested, published revision pins, not moving branches.
+
+## Remaining boundaries
+
+The remaining platform gaps include dynamic third-party plugin loading, a sandboxed out-of-process
+step executor, checkpoint resumption after a crash, and a generic snapshot vocabulary implementation.
+The live Minecraft/vendor journey remains outside the hermetic gate. A GUI is not part of this
+contract and must not be inferred from the phrase “pre-GUI.” The detailed inventory lives in
+[`known-gaps.md`](known-gaps.md).

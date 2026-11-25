@@ -48,3 +48,9 @@ widgets do not change when the backend is swapped.
 - `lib/src/ui/activity_page.dart` — live operation progress and retained logs.
 - `lib/src/ui/settings_page.dart` — profile, protocol and backend facts.
 - `lib/src/ui/components.dart` — shared cards, marks and operation widgets.
+
+## License note
+
+`prism_ui` is GPL-3.0 while this repository is MIT. A distributed binary that
+includes both is a combined work under GPL-3.0 until the dependency is
+relicensed or replaced.

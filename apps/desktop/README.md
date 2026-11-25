@@ -25,9 +25,9 @@ slice with:
 cargo run --manifest-path ../../daemon/Cargo.toml
 ```
 
-If nothing is listening, it falls back to `FakeLauncherGateway`. Force either
-side with `--dart-define=RL_BACKEND=fake` or `--dart-define=RL_BACKEND=grpc`.
-The top bar and Settings report which backend is actually driving the screen.
+If nothing is listening, it falls back to `FakeLauncherGateway`. Force the fake
+with `--dart-define=RL_BACKEND=fake`; otherwise the app tries gRPC first. The top
+bar and Settings report which backend is actually driving the screen.
 
 ## Verify
 

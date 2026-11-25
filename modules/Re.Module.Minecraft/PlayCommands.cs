@@ -11,8 +11,10 @@ namespace Re.Cli.Commands.Product;
     Description =
         "A guided first run. It uses the selected account, or creates a local offline account when "
         + "none is selected; it uses the selected instance, or creates one named Main (or the given "
-        + "NAME) with the catalog's recommended release when --game-version is omitted. It then "
-        + "installs what is missing and launches the game when --allow-launch or --yes consents. "
+        + "NAME). On a terminal, creating an instance asks for the Minecraft version and mod loader "
+        + "(and the loader version when one is chosen); flags answer the same questions without a "
+        + "prompt, and --yes takes the catalog's recommended release and vanilla. It then installs "
+        + "what is missing and launches the game when --allow-launch or --yes consents. "
         + "Download consent is never assumed: without --allow-sources or --yes the declared hosts "
         + "and planned bytes are shown and confirmed interactively, and a non-interactive run fails "
         + "with the exact command to re-run.",
@@ -21,23 +23,25 @@ namespace Re.Cli.Commands.Product;
         "rl minecraft play",
         "rl minecraft play --yes",
         "rl minecraft play Survival --game-version 1.20.1 --offline-name Steve --yes",
+        "rl minecraft play Fabric120 --game-version 1.20.1 --loader fabric --loader-version VERSION --yes",
     })]
 public sealed class PlayCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, PlayInput>(service, "instance.play");
 
 /// <summary>Input for the guided play command. An omitted NAME keeps the selected instance or
-/// creates Main; an omitted game version asks the catalog for the recommended release.</summary>
+/// creates Main; on a terminal an omitted game version and loader are chosen interactively.</summary>
 public sealed record PlayInput(
     [property: Argument("name", required: false, help:
         "Instance name to use or create. Defaults to the selected instance, or Main.")]
     string? Name = null,
     [property: Option("--game-version", help:
-        "Minecraft version for an instance that has to be created. Defaults to the catalog's "
-        + "recommended release when metadata is reachable.")]
+        "Minecraft version for an instance that has to be created. On a terminal the version is "
+        + "chosen interactively; without a prompt it defaults to the catalog's recommended release "
+        + "when metadata is reachable.")]
     string? GameVersion = null,
     [property: Option("--loader", help:
-        "Mod loader for a created instance: fabric, quilt, forge, neoforge or liteloader. Omit for "
-        + "vanilla.")]
+        "Mod loader for a created instance: fabric, quilt, forge, neoforge or liteloader. Omit to "
+        + "choose interactively on a terminal, or for vanilla without a prompt.")]
     LoaderKind? Loader = null,
     [property: Option("--loader-version", help:
         "Loader version for a created instance; required whenever --loader is given.")]

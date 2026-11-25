@@ -57,8 +57,9 @@ For Minecraft the shortest path is:
 rl minecraft play
 ```
 
-It asks for the missing pieces (offline player name, instance name, version), shows the hosts and
-size before downloading, and asks before starting the game. Non-interactive scripts use explicit
+It asks for the missing pieces (offline player name, Minecraft version and loader), shows the
+hosts and size before downloading, and asks before starting the game. Flags answer the same
+questions without a prompt; `--yes` takes the recommended release and vanilla. Non-interactive scripts use explicit
 consent:
 
 ```bash

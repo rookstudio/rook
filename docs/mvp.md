@@ -13,8 +13,10 @@ rl status
 ```
 
 For Minecraft the shortest path is one guided command. It creates a local offline identity when
-none is selected, creates Main when no instance exists (using the catalog's recommended release),
-shows the declared hosts and size before downloading, and asks before starting the game:
+none is selected, creates Main when no instance exists, asks for the Minecraft version and mod
+loader on a terminal, shows the declared hosts and size before downloading, and asks before
+starting the game. Non-interactive runs take the catalog's recommended release and vanilla unless
+flags say otherwise:
 
 ```text
 rl minecraft play

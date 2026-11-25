@@ -612,7 +612,7 @@ internal sealed class InstanceOperationsAdapter(
         if (account is null)
             return new ProductCommandResult(false, fields);
 
-        var instance = await ResolvePlayInstanceAsync(input, account, fields, ct)
+        var instance = await ResolvePlayInstanceAsync(input, account, context, fields, ct)
             .ConfigureAwait(false);
         if (instance is null)
             return new ProductCommandResult(false, fields);
@@ -774,6 +774,7 @@ internal sealed class InstanceOperationsAdapter(
     private async Task<MinecraftInstance?> ResolvePlayInstanceAsync(
         PlayInput input,
         Account account,
+        IExecutionContext context,
         List<ResultField> fields,
         CancellationToken ct)
     {
@@ -799,43 +800,53 @@ internal sealed class InstanceOperationsAdapter(
             }
         }
 
-        if (!TryLoader(
-                input.Loader?.ToString(),
-                input.LoaderVersion,
-                out var loader,
-                out var loaderFailure))
+        // A new instance is the only place version and loader are chosen; an existing instance keeps
+        // its immutable version. --yes promises no prompts, so it takes the recommended release and
+        // vanilla unless flags already decided.
+        var prompt = Interactive && !input.Yes;
+        string? version = input.GameVersion;
+        if (version is null)
         {
-            fields.Add(new ResultField("Error", loaderFailure!));
-            fields.Add(new ResultField(
-                "Next",
-                $"rl minecraft play {input.Name ?? "Main"} --game-version VERSION "
-                + $"--loader {input.Loader?.ToString().ToLowerInvariant() ?? "fabric"} "
-                + "--loader-version VERSION"));
-            return null;
-        }
-
-        string version;
-        if (input.GameVersion is { } given)
-        {
-            version = given;
-        }
-        else
-        {
-            var recommended = await RecommendedVersionAsync(ct).ConfigureAwait(false);
-            if (recommended is null)
+            if (prompt)
             {
-                fields.Add(new ResultField(
-                    "Error",
-                    "No game version was given and the version catalog could not be read. "
-                    + "Pass --game-version and re-run."));
-                fields.Add(new ResultField(
-                    "Next",
-                    $"rl minecraft play {input.Name ?? "Main"} --game-version VERSION --yes"));
-                return null;
+                version = await MinecraftPlayChooser.ChooseVersionAsync(
+                    context.Prompt, versionCatalog, ct).ConfigureAwait(false);
+                if (version is null)
+                {
+                    fields.Add(new ResultField(
+                        "Error",
+                        "No supported Minecraft version was chosen. Run 'rl minecraft version list' "
+                        + "and pass --game-version."));
+                    fields.Add(new ResultField(
+                        "Next",
+                        $"rl minecraft play {input.Name ?? "Main"} "
+                        + "--game-version VERSION --yes"));
+                    return null;
+                }
             }
-            version = recommended;
+            else
+            {
+                version = await RecommendedVersionAsync(ct).ConfigureAwait(false);
+                if (version is null)
+                {
+                    fields.Add(new ResultField(
+                        "Error",
+                        "No game version was given and the version catalog could not be read. "
+                        + "Pass --game-version and re-run."));
+                    fields.Add(new ResultField(
+                        "Next",
+                        $"rl minecraft play {input.Name ?? "Main"} --game-version VERSION --yes"));
+                    return null;
+                }
+            }
             fields.Add(new ResultField("Resolved version", version));
         }
+
+        var choice = await ResolvePlayLoaderAsync(
+            input, version, prompt, context, fields, ct).ConfigureAwait(false);
+        if (!choice.Valid)
+            return null;
+        var loader = choice.Loader;
 
         var displayName = input.Name ?? "Main";
         var created = await instances.CreateAsync(
@@ -850,6 +861,92 @@ internal sealed class InstanceOperationsAdapter(
             await instances.SelectAsync(created.Id, ct).ConfigureAwait(false);
         return created;
     }
+
+    private sealed record PlayLoaderChoice(MinecraftLoader? Loader, bool Valid);
+
+    /// <summary>Resolves the loader for a new instance. An explicit --loader wins; without one an
+    /// interactive terminal asks, and a non-interactive run keeps vanilla. A loader without a
+    /// version asks for one when the terminal allows it.</summary>
+    private async Task<PlayLoaderChoice> ResolvePlayLoaderAsync(
+        PlayInput input,
+        string version,
+        bool prompt,
+        IExecutionContext context,
+        List<ResultField> fields,
+        CancellationToken ct)
+    {
+        if (input.Loader is null && input.LoaderVersion is not null)
+        {
+            fields.Add(new ResultField("Error",
+                "--loader-version requires a --loader (fabric, quilt, forge, neoforge or liteloader)."));
+            fields.Add(new ResultField("Next", PlayLoaderNext(input, version, "fabric")));
+            return new(null, false);
+        }
+
+        LoaderKind? chosen = input.Loader;
+        if (chosen is null)
+        {
+            if (!prompt)
+            {
+                fields.Add(new ResultField("Loader", "vanilla"));
+                return new(null, true);
+            }
+            chosen = await MinecraftPlayChooser.ChooseLoaderAsync(context.Prompt, ct)
+                .ConfigureAwait(false);
+            if (chosen is null)
+            {
+                fields.Add(new ResultField("Loader", "vanilla"));
+                return new(null, true);
+            }
+        }
+
+        var loaderVersion = input.LoaderVersion;
+        if (string.IsNullOrWhiteSpace(loaderVersion))
+        {
+            if (!prompt)
+            {
+                fields.Add(new ResultField("Error",
+                    $"{chosen.Value.ToString().ToLowerInvariant()} requires --loader-version."));
+                fields.Add(new ResultField(
+                    "Next",
+                    PlayLoaderNext(input, version, chosen.Value.ToString().ToLowerInvariant())));
+                return new(null, false);
+            }
+
+            loaderVersion = await MinecraftPlayChooser.ChooseLoaderVersionAsync(
+                context.Prompt, versionCatalog, chosen.Value, version, ct).ConfigureAwait(false);
+            if (loaderVersion is null)
+            {
+                fields.Add(new ResultField(
+                    "Error",
+                    $"No {chosen.Value.ToString().ToLowerInvariant()} version was chosen for "
+                    + $"Minecraft {version}. Run 'rl minecraft version list --loader "
+                    + $"{chosen.Value.ToString().ToLowerInvariant()} --minecraft {version}' "
+                    + "and pass --loader-version."));
+                fields.Add(new ResultField(
+                    "Next",
+                    PlayLoaderNext(input, version, chosen.Value.ToString().ToLowerInvariant())));
+                return new(null, false);
+            }
+        }
+
+        if (!TryLoader(chosen.Value.ToString(), loaderVersion, out var loader, out var failure))
+        {
+            fields.Add(new ResultField("Error", failure!));
+            fields.Add(new ResultField(
+                "Next", PlayLoaderNext(input, version, chosen.Value.ToString().ToLowerInvariant())));
+            return new(null, false);
+        }
+
+        fields.Add(new ResultField(
+            "Loader",
+            loader is null ? "vanilla" : $"{LoaderName(loader.Uid)} {loader.Version}"));
+        return new(loader, true);
+    }
+
+    private static string PlayLoaderNext(PlayInput input, string version, string loader) =>
+        $"rl minecraft play {input.Name ?? "Main"} --game-version {version} "
+        + $"--loader {loader} --loader-version VERSION --yes";
 
     private async Task<string?> RecommendedVersionAsync(CancellationToken ct)
     {

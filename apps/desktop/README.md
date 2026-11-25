@@ -13,6 +13,15 @@ large soft cards and a sidebar-first desktop layout. The UI is built on
 
 ## Run
 
+From the repository root, one command builds/starts both pieces and opens the
+release window:
+
+```bash
+scripts/desktop.sh
+```
+
+For development:
+
 ```bash
 git submodule update --init --recursive
 flutter pub get
@@ -31,9 +40,11 @@ with `--dart-define=RL_BACKEND=fake`; otherwise the app tries gRPC first. The to
 bar and Settings report which backend is actually driving the screen.
 
 On a fresh profile the Home screen asks for an offline player name, then for an
-instance name and Minecraft version. Creating the instance records desired state
-only; the normal install review still shows every host and byte count before any
-download starts.
+instance name, Minecraft version and optional mod loader. Choosing Fabric, Quilt,
+Forge, NeoForge or LiteLoader fetches the core's compatible loader catalog and
+uses the recommended build when the version field is left blank. Creating the
+instance records desired state only; the normal install review still shows every
+host and byte count before any download starts.
 
 ## Verify
 
@@ -66,6 +77,8 @@ fallback when no daemon is listening. The gRPC stubs are generated with
 4. Open Library, review the install plan, approve the exact hosts, install.
 5. Return Home and press Play; the operation dock and Activity show live progress
    until the game exits or is cancelled.
+6. Use the gear on any instance to set it as the default or delete it. Deletion
+   needs a second confirming tap and removes the instance's files.
 
 ## Layout
 

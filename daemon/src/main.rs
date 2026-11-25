@@ -36,10 +36,12 @@ pub mod pb {
 use pb::launcher_service_server::{LauncherService, LauncherServiceServer};
 use pb::{
     Account, CancelOperationRequest, CancelOperationResponse, CreateInstanceRequest,
-    CreateOfflineAccountRequest, Event, Game, GetInstanceRequest, GetOverviewRequest, HelloRequest,
-    HelloResponse, InstallPlan, Instance, Loader, LogLine, OperationFinished, PlanInstallRequest,
-    Progress, RespondPromptRequest, RespondPromptResponse, Source, Stage, StartInstallRequest,
-    StartLaunchRequest, StartOperationResponse, Step, WatchEventsRequest,
+    CreateOfflineAccountRequest, DeleteInstanceRequest, DeleteInstanceResponse, Event, Game,
+    GetInstanceRequest, GetOverviewRequest, HelloRequest, HelloResponse, InstallPlan, Instance,
+    ListLoaderVersionsRequest, Loader, LoaderVersion, LoaderVersionList, LogLine,
+    OperationFinished, PlanInstallRequest, Progress, RespondPromptRequest, RespondPromptResponse,
+    SelectInstanceRequest, Source, Stage, StartInstallRequest, StartLaunchRequest,
+    StartOperationResponse, Step, WatchEventsRequest,
 };
 
 const PROTOCOL_VERSION: i32 = 1;
@@ -184,6 +186,82 @@ impl LauncherService for RelaunchDaemon {
             ))
         })?;
         Ok(Response::new(instance.into_proto()))
+    }
+
+    async fn list_loader_versions(
+        &self,
+        request: Request<ListLoaderVersionsRequest>,
+    ) -> Result<Response<LoaderVersionList>, Status> {
+        let request = request.into_inner();
+        if request.loader.trim().is_empty() {
+            return Err(Status::invalid_argument("a loader name is required"));
+        }
+        if request.minecraft.trim().is_empty() {
+            return Err(Status::invalid_argument("a Minecraft version is required"));
+        }
+        let payload = self
+            .core
+            .run_json(&[
+                "minecraft",
+                "version",
+                "list",
+                "--loader",
+                &request.loader,
+                "--minecraft",
+                &request.minecraft,
+            ])
+            .await?;
+        let list: LoaderVersionListPayload = serde_json::from_value(payload).map_err(|error| {
+            Status::internal(format!(
+                "the core returned a loader catalog this daemon cannot read: {error}"
+            ))
+        })?;
+        Ok(Response::new(list.into_proto()))
+    }
+
+    async fn select_instance(
+        &self,
+        request: Request<SelectInstanceRequest>,
+    ) -> Result<Response<Instance>, Status> {
+        let instance_id = request.into_inner().instance_id;
+        if instance_id.trim().is_empty() {
+            return Err(Status::invalid_argument("an instance id is required"));
+        }
+        let payload = self
+            .core
+            .run_json(&["minecraft", "instance", "use", &instance_id])
+            .await?;
+        let instance: InstancePayload = serde_json::from_value(payload).map_err(|error| {
+            Status::internal(format!(
+                "the core returned an instance this daemon cannot read: {error}"
+            ))
+        })?;
+        Ok(Response::new(instance.into_proto()))
+    }
+
+    async fn delete_instance(
+        &self,
+        request: Request<DeleteInstanceRequest>,
+    ) -> Result<Response<DeleteInstanceResponse>, Status> {
+        let request = request.into_inner();
+        if !request.confirmed {
+            return Err(Status::permission_denied(
+                "deleting an instance needs explicit confirmation",
+            ));
+        }
+        if request.instance_id.trim().is_empty() {
+            return Err(Status::invalid_argument("an instance id is required"));
+        }
+        self.core
+            .run_ok(&[
+                "minecraft",
+                "instance",
+                "delete",
+                &request.instance_id,
+                "--yes",
+            ])
+            .await?;
+        Ok(Response::new(DeleteInstanceResponse { deleted: true }))
     }
 
     async fn plan_install(
@@ -616,6 +694,19 @@ impl Core {
     }
 
     async fn run_json(&self, args: &[&str]) -> Result<Value, Status> {
+        let envelope = self.run_envelope(args).await?;
+        envelope
+            .data
+            .payload
+            .ok_or_else(|| Status::internal("the launcher core returned no payload"))
+    }
+
+    async fn run_ok(&self, args: &[&str]) -> Result<(), Status> {
+        self.run_envelope(args).await?;
+        Ok(())
+    }
+
+    async fn run_envelope(&self, args: &[&str]) -> Result<Envelope, Status> {
         let mut command = Command::new(&self.rl);
         command
             .arg("--json")
@@ -661,10 +752,7 @@ impl Core {
                     .unwrap_or_else(|| "the launcher core refused the request".into()),
             ));
         }
-        envelope
-            .data
-            .payload
-            .ok_or_else(|| Status::internal("the launcher core returned no payload"))
+        Ok(envelope)
     }
 
     async fn ensure_daemon(&self) -> Result<(), Status> {
@@ -1189,6 +1277,70 @@ impl LoaderPayload {
             uid: self.uid,
             name: self.name,
             version: self.version,
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct LoaderVersionListPayload {
+    #[serde(default)]
+    loader: String,
+    #[serde(default)]
+    minecraft: String,
+    #[serde(default)]
+    versions: Vec<LoaderVersionPayload>,
+}
+
+impl LoaderVersionListPayload {
+    fn into_proto(self) -> LoaderVersionList {
+        LoaderVersionList {
+            loader: self.loader,
+            minecraft: self.minecraft,
+            versions: self
+                .versions
+                .into_iter()
+                .map(LoaderVersionPayload::into_proto)
+                .collect(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct LoaderVersionPayload {
+    #[serde(default)]
+    loader: String,
+    #[serde(default)]
+    uid: String,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    release_type: String,
+    #[serde(default)]
+    release_time: String,
+    #[serde(default)]
+    minecraft_compatibility: String,
+    #[serde(default)]
+    recommended: bool,
+    #[serde(default)]
+    supported: bool,
+}
+
+impl LoaderVersionPayload {
+    fn into_proto(self) -> LoaderVersion {
+        LoaderVersion {
+            loader: self.loader,
+            uid: self.uid,
+            version: self.version,
+            name: self.name.unwrap_or_default(),
+            release_type: self.release_type,
+            release_time: self.release_time,
+            minecraft_compatibility: self.minecraft_compatibility,
+            recommended: self.recommended,
+            supported: self.supported,
         }
     }
 }

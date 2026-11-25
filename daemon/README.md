@@ -46,6 +46,9 @@ Implemented RPCs:
 - `GetInstance`
 - `CreateOfflineAccount`
 - `CreateInstance`
+- `ListLoaderVersions`
+- `SelectInstance`
+- `DeleteInstance`
 - `PlanInstall`
 - `StartInstall`
 - `StartLaunch`
@@ -53,7 +56,8 @@ Implemented RPCs:
 - `WatchEvents`
 - `RespondPrompt`
 
-`GetOverview` runs `rl --json overview`; `PlanInstall` runs the core's real
+`GetOverview` runs `rl --json overview`; `ListLoaderVersions` runs the core's
+loader catalog for one Minecraft version; `PlanInstall` runs the core's real
 instance plan. `StartInstall` and `StartLaunch` submit to the core daemon and
 translate its progress frames into gRPC events. A cancelled or failed operation
 triggers the core's idempotent `kernel recover`, so cleanup from one attempt does

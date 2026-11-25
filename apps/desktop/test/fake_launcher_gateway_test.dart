@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
+import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 
 void main() {
@@ -38,6 +39,8 @@ void main() {
   });
 
   _onboardingTests();
+  _loaderTests();
+  _managementTests();
 
   test('cancel terminates an install without promoting it', () async {
     final gateway = FakeLauncherGateway(
@@ -97,6 +100,65 @@ void _onboardingTests() {
     expect(game.instances.single.name, 'Test World');
     expect(game.instances.single.installed, isFalse);
 
+    await gateway.dispose();
+  });
+}
+
+void _loaderTests() {
+  test('loader catalog and modded instance creation', () async {
+    final gateway = FakeLauncherGateway(seeded: false);
+    final catalog = await gateway.listLoaderVersions(
+      loader: 'fabric',
+      minecraft: '1.21.1',
+    );
+    final recommended = catalog.versions.firstWhere(
+      (version) => version.recommended,
+    );
+
+    expect(catalog.loader, 'fabric');
+    expect(catalog.minecraft, '1.21.1');
+    expect(recommended.version, '0.20.1');
+    expect(recommended.supported, isTrue);
+
+    final account = await gateway.createOfflineAccount('Alex');
+    final instance = await gateway.createInstance(
+      name: 'Fabric Lab',
+      gameVersion: '1.21.1',
+      loader: 'fabric',
+      loaderVersion: recommended.version,
+      accountId: account.id,
+    );
+    expect(instance.loader.name, 'Fabric');
+    expect(instance.loader.version, '0.20.1');
+    await gateway.dispose();
+  });
+}
+
+void _managementTests() {
+  test('instances can be selected and deleted', () async {
+    final gateway = FakeLauncherGateway();
+    final selected = await gateway.selectInstance('fabric-lab');
+    expect(selected.selected, isTrue);
+    var overview = await gateway.getOverview();
+    expect(
+      overview.games
+          .firstWhere((game) => game.id == 'eco:minecraft')
+          .selectedInstanceId,
+      'fabric-lab',
+    );
+
+    await expectLater(
+      gateway.deleteInstance('fabric-lab', confirmed: false),
+      throwsA(isA<LauncherException>()),
+    );
+    expect(await gateway.deleteInstance('fabric-lab', confirmed: true), isTrue);
+    overview = await gateway.getOverview();
+    expect(
+      overview.games
+          .expand((game) => game.instances)
+          .any((instance) => instance.id == 'fabric-lab'),
+      isFalse,
+    );
     await gateway.dispose();
   });
 }

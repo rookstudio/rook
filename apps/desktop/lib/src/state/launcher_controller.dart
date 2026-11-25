@@ -84,6 +84,11 @@ class LauncherController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void reportError(String message) {
+    error = message;
+    notifyListeners();
+  }
+
   void dismissOperation() {
     operationStatus = null;
     progress = null;
@@ -156,6 +161,54 @@ class LauncherController extends ChangeNotifier {
       }
     }
     return accounts.isEmpty ? null : accounts.first.id;
+  }
+
+  Future<LoaderVersionList?> loadLoaderVersions({
+    required String loader,
+    required String minecraft,
+  }) async {
+    try {
+      error = null;
+      notifyListeners();
+      return await _gateway.listLoaderVersions(
+        loader: loader,
+        minecraft: minecraft,
+      );
+    } catch (exception) {
+      error = _message(exception);
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<bool> selectInstance(Instance instance) async {
+    try {
+      error = null;
+      notifyListeners();
+      await _gateway.selectInstance(instance.id);
+      overview = await _gateway.getOverview();
+      notifyListeners();
+      return true;
+    } catch (exception) {
+      error = _message(exception);
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> deleteInstance(Instance instance) async {
+    try {
+      error = null;
+      notifyListeners();
+      await _gateway.deleteInstance(instance.id, confirmed: true);
+      overview = await _gateway.getOverview();
+      notifyListeners();
+      return true;
+    } catch (exception) {
+      error = _message(exception);
+      notifyListeners();
+      return false;
+    }
   }
 
   Future<InstallPlan?> planInstall(Instance instance) async {

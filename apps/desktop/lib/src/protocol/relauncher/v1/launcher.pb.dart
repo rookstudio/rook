@@ -437,6 +437,498 @@ class CreateInstanceRequest extends $pb.GeneratedMessage {
   void clearAccountId() => $_clearField(5);
 }
 
+class ListLoaderVersionsRequest extends $pb.GeneratedMessage {
+  factory ListLoaderVersionsRequest({
+    $core.String? loader,
+    $core.String? minecraft,
+  }) {
+    final result = ListLoaderVersionsRequest._();
+    if (loader != null) result.loader = loader;
+    if (minecraft != null) result.minecraft = minecraft;
+    return result;
+  }
+
+  ListLoaderVersionsRequest._();
+
+  factory ListLoaderVersionsRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ListLoaderVersionsRequest()..mergeFromBuffer(data, registry);
+  factory ListLoaderVersionsRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ListLoaderVersionsRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ListLoaderVersionsRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: ListLoaderVersionsRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'loader')
+    ..aOS(2, _omitFieldNames ? '' : 'minecraft')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListLoaderVersionsRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ListLoaderVersionsRequest copyWith(
+          void Function(ListLoaderVersionsRequest) updates) =>
+      super.copyWith((message) => updates(message as ListLoaderVersionsRequest))
+          as ListLoaderVersionsRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use ListLoaderVersionsRequest() / ListLoaderVersionsRequest.new instead')
+  static ListLoaderVersionsRequest create() => ListLoaderVersionsRequest._();
+  static $pb.GeneratedMessage $_createMessage() =>
+      ListLoaderVersionsRequest._();
+  @$core.override
+  ListLoaderVersionsRequest createEmptyInstance() =>
+      ListLoaderVersionsRequest._();
+  @$core.pragma('dart2js:noInline')
+  static ListLoaderVersionsRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ListLoaderVersionsRequest>(
+          ListLoaderVersionsRequest.$_createMessage);
+  static ListLoaderVersionsRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get loader => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set loader($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasLoader() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLoader() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get minecraft => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set minecraft($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasMinecraft() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMinecraft() => $_clearField(2);
+}
+
+class LoaderVersionList extends $pb.GeneratedMessage {
+  factory LoaderVersionList({
+    $core.String? loader,
+    $core.String? minecraft,
+    $core.Iterable<LoaderVersion>? versions,
+  }) {
+    final result = LoaderVersionList._();
+    if (loader != null) result.loader = loader;
+    if (minecraft != null) result.minecraft = minecraft;
+    if (versions != null) result.versions.addAll(versions);
+    return result;
+  }
+
+  LoaderVersionList._();
+
+  factory LoaderVersionList.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      LoaderVersionList()..mergeFromBuffer(data, registry);
+  factory LoaderVersionList.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      LoaderVersionList()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'LoaderVersionList',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: LoaderVersionList.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'loader')
+    ..aOS(2, _omitFieldNames ? '' : 'minecraft')
+    ..pPM<LoaderVersion>(3, _omitFieldNames ? '' : 'versions',
+        subBuilder: LoaderVersion.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LoaderVersionList clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LoaderVersionList copyWith(void Function(LoaderVersionList) updates) =>
+      super.copyWith((message) => updates(message as LoaderVersionList))
+          as LoaderVersionList;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use LoaderVersionList() / LoaderVersionList.new instead')
+  static LoaderVersionList create() => LoaderVersionList._();
+  static $pb.GeneratedMessage $_createMessage() => LoaderVersionList._();
+  @$core.override
+  LoaderVersionList createEmptyInstance() => LoaderVersionList._();
+  @$core.pragma('dart2js:noInline')
+  static LoaderVersionList getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<LoaderVersionList>(
+          LoaderVersionList.$_createMessage);
+  static LoaderVersionList? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get loader => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set loader($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasLoader() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLoader() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get minecraft => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set minecraft($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasMinecraft() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMinecraft() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $pb.PbList<LoaderVersion> get versions => $_getList(2);
+}
+
+class LoaderVersion extends $pb.GeneratedMessage {
+  factory LoaderVersion({
+    $core.String? loader,
+    $core.String? uid,
+    $core.String? version,
+    $core.String? name,
+    $core.String? releaseType,
+    $core.String? releaseTime,
+    $core.String? minecraftCompatibility,
+    $core.bool? recommended,
+    $core.bool? supported,
+  }) {
+    final result = LoaderVersion._();
+    if (loader != null) result.loader = loader;
+    if (uid != null) result.uid = uid;
+    if (version != null) result.version = version;
+    if (name != null) result.name = name;
+    if (releaseType != null) result.releaseType = releaseType;
+    if (releaseTime != null) result.releaseTime = releaseTime;
+    if (minecraftCompatibility != null)
+      result.minecraftCompatibility = minecraftCompatibility;
+    if (recommended != null) result.recommended = recommended;
+    if (supported != null) result.supported = supported;
+    return result;
+  }
+
+  LoaderVersion._();
+
+  factory LoaderVersion.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      LoaderVersion()..mergeFromBuffer(data, registry);
+  factory LoaderVersion.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      LoaderVersion()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'LoaderVersion',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: LoaderVersion.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'loader')
+    ..aOS(2, _omitFieldNames ? '' : 'uid')
+    ..aOS(3, _omitFieldNames ? '' : 'version')
+    ..aOS(4, _omitFieldNames ? '' : 'name')
+    ..aOS(5, _omitFieldNames ? '' : 'releaseType')
+    ..aOS(6, _omitFieldNames ? '' : 'releaseTime')
+    ..aOS(7, _omitFieldNames ? '' : 'minecraftCompatibility')
+    ..aOB(8, _omitFieldNames ? '' : 'recommended')
+    ..aOB(9, _omitFieldNames ? '' : 'supported')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LoaderVersion clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LoaderVersion copyWith(void Function(LoaderVersion) updates) =>
+      super.copyWith((message) => updates(message as LoaderVersion))
+          as LoaderVersion;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use LoaderVersion() / LoaderVersion.new instead')
+  static LoaderVersion create() => LoaderVersion._();
+  static $pb.GeneratedMessage $_createMessage() => LoaderVersion._();
+  @$core.override
+  LoaderVersion createEmptyInstance() => LoaderVersion._();
+  @$core.pragma('dart2js:noInline')
+  static LoaderVersion getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<LoaderVersion>(
+          LoaderVersion.$_createMessage);
+  static LoaderVersion? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get loader => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set loader($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasLoader() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLoader() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get uid => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set uid($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasUid() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearUid() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get version => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set version($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasVersion() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearVersion() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get name => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set name($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasName() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearName() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get releaseType => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set releaseType($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasReleaseType() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearReleaseType() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get releaseTime => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set releaseTime($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasReleaseTime() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearReleaseTime() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.String get minecraftCompatibility => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set minecraftCompatibility($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasMinecraftCompatibility() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearMinecraftCompatibility() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.bool get recommended => $_getBF(7);
+  @$pb.TagNumber(8)
+  set recommended($core.bool value) => $_setBool(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasRecommended() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearRecommended() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.bool get supported => $_getBF(8);
+  @$pb.TagNumber(9)
+  set supported($core.bool value) => $_setBool(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasSupported() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearSupported() => $_clearField(9);
+}
+
+class SelectInstanceRequest extends $pb.GeneratedMessage {
+  factory SelectInstanceRequest({
+    $core.String? instanceId,
+  }) {
+    final result = SelectInstanceRequest._();
+    if (instanceId != null) result.instanceId = instanceId;
+    return result;
+  }
+
+  SelectInstanceRequest._();
+
+  factory SelectInstanceRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SelectInstanceRequest()..mergeFromBuffer(data, registry);
+  factory SelectInstanceRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      SelectInstanceRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'SelectInstanceRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: SelectInstanceRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'instanceId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SelectInstanceRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  SelectInstanceRequest copyWith(
+          void Function(SelectInstanceRequest) updates) =>
+      super.copyWith((message) => updates(message as SelectInstanceRequest))
+          as SelectInstanceRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use SelectInstanceRequest() / SelectInstanceRequest.new instead')
+  static SelectInstanceRequest create() => SelectInstanceRequest._();
+  static $pb.GeneratedMessage $_createMessage() => SelectInstanceRequest._();
+  @$core.override
+  SelectInstanceRequest createEmptyInstance() => SelectInstanceRequest._();
+  @$core.pragma('dart2js:noInline')
+  static SelectInstanceRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<SelectInstanceRequest>(
+          SelectInstanceRequest.$_createMessage);
+  static SelectInstanceRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get instanceId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set instanceId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasInstanceId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearInstanceId() => $_clearField(1);
+}
+
+class DeleteInstanceRequest extends $pb.GeneratedMessage {
+  factory DeleteInstanceRequest({
+    $core.String? instanceId,
+    $core.bool? confirmed,
+  }) {
+    final result = DeleteInstanceRequest._();
+    if (instanceId != null) result.instanceId = instanceId;
+    if (confirmed != null) result.confirmed = confirmed;
+    return result;
+  }
+
+  DeleteInstanceRequest._();
+
+  factory DeleteInstanceRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      DeleteInstanceRequest()..mergeFromBuffer(data, registry);
+  factory DeleteInstanceRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      DeleteInstanceRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DeleteInstanceRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: DeleteInstanceRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'instanceId')
+    ..aOB(2, _omitFieldNames ? '' : 'confirmed')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeleteInstanceRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeleteInstanceRequest copyWith(
+          void Function(DeleteInstanceRequest) updates) =>
+      super.copyWith((message) => updates(message as DeleteInstanceRequest))
+          as DeleteInstanceRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use DeleteInstanceRequest() / DeleteInstanceRequest.new instead')
+  static DeleteInstanceRequest create() => DeleteInstanceRequest._();
+  static $pb.GeneratedMessage $_createMessage() => DeleteInstanceRequest._();
+  @$core.override
+  DeleteInstanceRequest createEmptyInstance() => DeleteInstanceRequest._();
+  @$core.pragma('dart2js:noInline')
+  static DeleteInstanceRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DeleteInstanceRequest>(
+          DeleteInstanceRequest.$_createMessage);
+  static DeleteInstanceRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get instanceId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set instanceId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasInstanceId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearInstanceId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get confirmed => $_getBF(1);
+  @$pb.TagNumber(2)
+  set confirmed($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasConfirmed() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearConfirmed() => $_clearField(2);
+}
+
+class DeleteInstanceResponse extends $pb.GeneratedMessage {
+  factory DeleteInstanceResponse({
+    $core.bool? deleted,
+  }) {
+    final result = DeleteInstanceResponse._();
+    if (deleted != null) result.deleted = deleted;
+    return result;
+  }
+
+  DeleteInstanceResponse._();
+
+  factory DeleteInstanceResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      DeleteInstanceResponse()..mergeFromBuffer(data, registry);
+  factory DeleteInstanceResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      DeleteInstanceResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DeleteInstanceResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: DeleteInstanceResponse.$_createMessage)
+    ..aOB(1, _omitFieldNames ? '' : 'deleted')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeleteInstanceResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeleteInstanceResponse copyWith(
+          void Function(DeleteInstanceResponse) updates) =>
+      super.copyWith((message) => updates(message as DeleteInstanceResponse))
+          as DeleteInstanceResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use DeleteInstanceResponse() / DeleteInstanceResponse.new instead')
+  static DeleteInstanceResponse create() => DeleteInstanceResponse._();
+  static $pb.GeneratedMessage $_createMessage() => DeleteInstanceResponse._();
+  @$core.override
+  DeleteInstanceResponse createEmptyInstance() => DeleteInstanceResponse._();
+  @$core.pragma('dart2js:noInline')
+  static DeleteInstanceResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<DeleteInstanceResponse>(
+          DeleteInstanceResponse.$_createMessage);
+  static DeleteInstanceResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get deleted => $_getBF(0);
+  @$pb.TagNumber(1)
+  set deleted($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasDeleted() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearDeleted() => $_clearField(1);
+}
+
 class PlanInstallRequest extends $pb.GeneratedMessage {
   factory PlanInstallRequest({
     $core.String? instanceId,

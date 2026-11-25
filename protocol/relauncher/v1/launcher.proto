@@ -32,6 +32,17 @@ service LauncherService {
   // consent gates.
   rpc CreateInstance(CreateInstanceRequest) returns (Instance);
 
+  // Read the loader builds compatible with one Minecraft version. A surface
+  // uses the recommended entry when it creates a modded instance.
+  rpc ListLoaderVersions(ListLoaderVersionsRequest) returns (LoaderVersionList);
+
+  // Select the default instance for the next launch.
+  rpc SelectInstance(SelectInstanceRequest) returns (Instance);
+
+  // Delete one instance and its files. The caller must pass confirmed=true
+  // after showing the irreversible action.
+  rpc DeleteInstance(DeleteInstanceRequest) returns (DeleteInstanceResponse);
+
   // Resolve the exact download/consent plan before any effect starts.
   rpc PlanInstall(PlanInstallRequest) returns (InstallPlan);
 
@@ -83,6 +94,42 @@ message CreateInstanceRequest {
   string loader_version = 4;
   // Optional account id to bind to the instance; empty uses the selected one.
   string account_id = 5;
+}
+
+message ListLoaderVersionsRequest {
+  string loader = 1;
+  string minecraft = 2;
+}
+
+message LoaderVersionList {
+  string loader = 1;
+  string minecraft = 2;
+  repeated LoaderVersion versions = 3;
+}
+
+message LoaderVersion {
+  string loader = 1;
+  string uid = 2;
+  string version = 3;
+  string name = 4;
+  string release_type = 5;
+  string release_time = 6;
+  string minecraft_compatibility = 7;
+  bool recommended = 8;
+  bool supported = 9;
+}
+
+message SelectInstanceRequest {
+  string instance_id = 1;
+}
+
+message DeleteInstanceRequest {
+  string instance_id = 1;
+  bool confirmed = 2;
+}
+
+message DeleteInstanceResponse {
+  bool deleted = 1;
 }
 
 message PlanInstallRequest {

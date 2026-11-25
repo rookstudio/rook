@@ -92,6 +92,46 @@ class GrpcLauncherGateway implements LauncherGateway {
   }
 
   @override
+  Future<proto.LoaderVersionList> listLoaderVersions({
+    required String loader,
+    required String minecraft,
+  }) {
+    return _call(
+      () => _client.listLoaderVersions(
+        proto.ListLoaderVersionsRequest(loader: loader, minecraft: minecraft),
+        options: _unaryOptions,
+      ),
+    );
+  }
+
+  @override
+  Future<proto.Instance> selectInstance(String instanceId) {
+    return _call(
+      () => _client.selectInstance(
+        proto.SelectInstanceRequest(instanceId: instanceId),
+        options: _unaryOptions,
+      ),
+    );
+  }
+
+  @override
+  Future<bool> deleteInstance(
+    String instanceId, {
+    required bool confirmed,
+  }) async {
+    final response = await _call(
+      () => _client.deleteInstance(
+        proto.DeleteInstanceRequest(
+          instanceId: instanceId,
+          confirmed: confirmed,
+        ),
+        options: _unaryOptions,
+      ),
+    );
+    return response.deleted;
+  }
+
+  @override
   Future<proto.InstallPlan> planInstall(String instanceId) {
     return _call(
       () => _client.planInstall(
@@ -184,7 +224,7 @@ class GrpcLauncherGateway implements LauncherGateway {
   }
 
   @override
-  Future<void> dispose() => _channel.shutdown();
+  Future<void> dispose() => _channel.terminate();
 
   CallOptions get _unaryOptions => CallOptions(timeout: _unaryTimeout);
 

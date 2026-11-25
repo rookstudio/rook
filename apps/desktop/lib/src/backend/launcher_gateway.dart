@@ -42,6 +42,15 @@ abstract interface class LauncherGateway {
     String accountId = '',
   });
 
+  Future<LoaderVersionList> listLoaderVersions({
+    required String loader,
+    required String minecraft,
+  });
+
+  Future<Instance> selectInstance(String instanceId);
+
+  Future<bool> deleteInstance(String instanceId, {required bool confirmed});
+
   Future<InstallPlan> planInstall(String instanceId);
 
   Future<String> startInstall({

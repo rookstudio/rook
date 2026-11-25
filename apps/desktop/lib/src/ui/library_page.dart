@@ -12,11 +12,13 @@ class LibraryPage extends StatelessWidget {
     required this.controller,
     required this.onInstall,
     required this.onPlay,
+    required this.onManage,
   });
 
   final LauncherController controller;
   final ValueChanged<Instance> onInstall;
   final ValueChanged<Instance> onPlay;
+  final ValueChanged<Instance> onManage;
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +83,7 @@ class LibraryPage extends StatelessWidget {
                     compact: compact,
                     onInstall: onInstall,
                     onPlay: onPlay,
+                    onManage: onManage,
                   ),
                 ],
             ],
@@ -98,6 +101,7 @@ class _GameSection extends StatelessWidget {
     required this.compact,
     required this.onInstall,
     required this.onPlay,
+    required this.onManage,
   });
 
   final Game game;
@@ -105,6 +109,7 @@ class _GameSection extends StatelessWidget {
   final bool compact;
   final ValueChanged<Instance> onInstall;
   final ValueChanged<Instance> onPlay;
+  final ValueChanged<Instance> onManage;
 
   @override
   Widget build(BuildContext context) {
@@ -198,6 +203,7 @@ class _GameSection extends StatelessWidget {
               busy: controller.operationRunning,
               onPlay: () => onPlay(instance),
               onInstall: () => onInstall(instance),
+              onManage: () => onManage(instance),
             ),
           ],
       ],

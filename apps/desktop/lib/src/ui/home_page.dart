@@ -14,12 +14,14 @@ class HomePage extends StatelessWidget {
     required this.controller,
     required this.onInstall,
     required this.onPlay,
+    required this.onManage,
     required this.onOpenLibrary,
   });
 
   final LauncherController controller;
   final ValueChanged<Instance> onInstall;
   final ValueChanged<Instance> onPlay;
+  final ValueChanged<Instance> onManage;
   final VoidCallback onOpenLibrary;
 
   @override
@@ -199,6 +201,7 @@ class HomePage extends StatelessWidget {
                     busy: controller.operationRunning,
                     onPlay: () => onPlay(instance),
                     onInstall: () => onInstall(instance),
+                    onManage: () => onManage(instance),
                   ),
                 ],
             ],

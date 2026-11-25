@@ -45,6 +45,52 @@ void main() {
     expect(find.textContaining('Preparing Fabric Lab'), findsOneWidget);
   });
 
+  testWidgets('instance management asks before deleting', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final gateway = FakeLauncherGateway();
+    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final manage = find.byTooltip('Manage instance').last;
+    await tester.ensureVisible(manage);
+    await tester.tap(manage);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete instance'), findsOneWidget);
+
+    await tester.tap(find.text('Delete instance'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Tap again to delete Fabric Lab'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('setup can create a Fabric instance with the recommended build', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final gateway = FakeLauncherGateway(seeded: false);
+    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fabric'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create instance'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Fabric 0.20.1'), findsWidgets);
+  });
+
   testWidgets('empty backend guides account then instance setup', (
     tester,
   ) async {

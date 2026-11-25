@@ -129,7 +129,18 @@ class FakeLauncherGateway implements LauncherGateway {
       accountId: accountId,
       loader: loader.isEmpty
           ? null
-          : Loader(uid: loader, name: loader, version: loaderVersion),
+          : Loader(
+              uid: loader,
+              name: switch (loader) {
+                'fabric' => 'Fabric',
+                'quilt' => 'Quilt',
+                'forge' => 'Forge',
+                'neoforge' => 'NeoForge',
+                'liteloader' => 'LiteLoader',
+                _ => loader,
+              },
+              version: loaderVersion,
+            ),
     );
     game.instances.add(instance);
     game.selectedInstanceId = id;
@@ -137,6 +148,104 @@ class FakeLauncherGateway implements LauncherGateway {
     game.summary = 'Instance is not installed';
     game.next = 'Install $trimmed';
     return instance;
+  }
+
+  @override
+  Future<LoaderVersionList> listLoaderVersions({
+    required String loader,
+    required String minecraft,
+  }) async {
+    final versions = switch (loader) {
+      'fabric' => [
+        LoaderVersion(
+          loader: 'fabric',
+          uid: 'net.fabricmc.fabric-loader',
+          version: '0.20.1',
+          releaseType: 'release',
+          releaseTime: '2026-10-19T19:02:12+00:00',
+          minecraftCompatibility: 'all',
+          recommended: true,
+          supported: true,
+        ),
+        LoaderVersion(
+          loader: 'fabric',
+          uid: 'net.fabricmc.fabric-loader',
+          version: '0.19.5',
+          releaseType: 'release',
+          releaseTime: '2026-08-28T11:01:04+00:00',
+          minecraftCompatibility: 'all',
+          supported: true,
+        ),
+      ],
+      _ => [
+        LoaderVersion(
+          loader: loader,
+          uid: loader,
+          version: '1.0.0',
+          releaseType: 'release',
+          recommended: true,
+          supported: true,
+        ),
+      ],
+    };
+    return LoaderVersionList(
+      loader: loader,
+      minecraft: minecraft,
+      versions: versions,
+    );
+  }
+
+  @override
+  Future<Instance> selectInstance(String instanceId) async {
+    final instance = _findInstance(instanceId);
+    if (instance == null) {
+      throw LauncherException(
+        'INSTANCE_NOT_FOUND',
+        'No instance "$instanceId".',
+      );
+    }
+    for (final game in _overview.games) {
+      for (final candidate in game.instances) {
+        candidate.selected = candidate.id == instanceId;
+      }
+      if (game.instances.any((candidate) => candidate.id == instanceId)) {
+        game.selectedInstanceId = instanceId;
+      }
+    }
+    return instance;
+  }
+
+  @override
+  Future<bool> deleteInstance(
+    String instanceId, {
+    required bool confirmed,
+  }) async {
+    if (!confirmed) {
+      throw const LauncherException(
+        'DELETE_NOT_CONFIRMED',
+        'Deleting an instance needs explicit confirmation.',
+      );
+    }
+    for (final game in _overview.games) {
+      final index = game.instances.indexWhere(
+        (instance) => instance.id == instanceId,
+      );
+      if (index < 0) continue;
+      final removed = game.instances.removeAt(index);
+      if (game.selectedInstanceId == removed.id) {
+        game.selectedInstanceId = game.instances.isEmpty
+            ? ''
+            : game.instances.first.id;
+        if (game.instances.isNotEmpty) game.instances.first.selected = true;
+      }
+      if (game.instances.isEmpty) {
+        game.ready = false;
+        game.summary = 'No instances';
+        game.next = 'Create an instance';
+      }
+      return true;
+    }
+    throw LauncherException('INSTANCE_NOT_FOUND', 'No instance "$instanceId".');
   }
 
   @override

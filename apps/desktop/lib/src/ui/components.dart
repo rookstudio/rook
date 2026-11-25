@@ -516,6 +516,7 @@ class InstanceRow extends StatelessWidget {
     required this.instance,
     required this.onPlay,
     required this.onInstall,
+    this.onManage,
     this.compact = false,
     this.busy = false,
   });
@@ -523,6 +524,7 @@ class InstanceRow extends StatelessWidget {
   final Instance instance;
   final VoidCallback onPlay;
   final VoidCallback onInstall;
+  final VoidCallback? onManage;
   final bool compact;
   final bool busy;
 
@@ -586,6 +588,12 @@ class InstanceRow extends StatelessWidget {
                     GameMark(gameId: instance.gameId, size: 40),
                     const SizedBox(width: 12),
                     Expanded(child: details),
+                    if (onManage != null)
+                      IconButton(
+                        onPressed: busy ? null : onManage,
+                        icon: GlyphIcon(LauncherGlyphs.settings, size: 18),
+                        tooltip: 'Manage instance',
+                      ),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -597,7 +605,14 @@ class InstanceRow extends StatelessWidget {
                 GameMark(gameId: instance.gameId, size: 42),
                 const SizedBox(width: 13),
                 Expanded(child: details),
-                const SizedBox(width: 16),
+                const SizedBox(width: 12),
+                if (onManage != null)
+                  IconButton(
+                    onPressed: busy ? null : onManage,
+                    icon: GlyphIcon(LauncherGlyphs.settings, size: 18),
+                    tooltip: 'Manage instance',
+                  ),
+                const SizedBox(width: 6),
                 action,
               ],
             ),
@@ -1077,6 +1092,8 @@ class _SetupCardState extends State<SetupCard> {
   final _player = TextEditingController(text: 'Player');
   final _instance = TextEditingController(text: 'Minecraft');
   final _version = TextEditingController(text: '1.21.1');
+  final _loaderVersion = TextEditingController();
+  var _loader = '';
   var _submitting = false;
 
   bool get _needsAccount =>
@@ -1087,6 +1104,7 @@ class _SetupCardState extends State<SetupCard> {
     _player.dispose();
     _instance.dispose();
     _version.dispose();
+    _loaderVersion.dispose();
     super.dispose();
   }
 
@@ -1094,18 +1112,51 @@ class _SetupCardState extends State<SetupCard> {
     if (_submitting) return;
     _submitting = true;
     try {
-      await (_needsAccount
-          ? widget.controller.createOfflineAccount(_player.text)
-          : widget.controller.createInstance(
-              name: _instance.text,
-              version: _version.text,
-            ));
+      if (_needsAccount) {
+        await widget.controller.createOfflineAccount(_player.text);
+        return;
+      }
+      var loaderVersion = _loaderVersion.text.trim();
+      if (_loader.isNotEmpty && loaderVersion.isEmpty) {
+        final list = await widget.controller.loadLoaderVersions(
+          loader: _loader,
+          minecraft: _version.text.trim(),
+        );
+        if (list == null) return;
+        final supported = list.versions.where((version) => version.supported);
+        final chosen =
+            supported.where((version) => version.recommended).firstOrNull ??
+            supported.firstOrNull;
+        if (chosen == null) {
+          widget.controller.reportError(
+            'No ${_loaderLabel(_loader)} build is published for '
+            'Minecraft ${_version.text.trim()}.',
+          );
+          return;
+        }
+        loaderVersion = chosen.version;
+      }
+      await widget.controller.createInstance(
+        name: _instance.text,
+        version: _version.text,
+        loader: _loader,
+        loaderVersion: loaderVersion,
+      );
     } finally {
       _submitting = false;
     }
     // A successful create refreshes the overview; the card then either switches
     // from account to instance mode or gives way to the normal install flow.
   }
+
+  static String _loaderLabel(String loader) => switch (loader) {
+    'fabric' => 'Fabric',
+    'quilt' => 'Quilt',
+    'forge' => 'Forge',
+    'neoforge' => 'NeoForge',
+    'liteloader' => 'LiteLoader',
+    _ => 'Vanilla',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1182,6 +1233,49 @@ class _SetupCardState extends State<SetupCard> {
                 hintText: 'Minecraft version, for example 1.21.1',
               ),
             ),
+            const SizedBox(height: 14),
+            Text(
+              'Mod loader',
+              style: AppTextStyle.caption1
+                  .of(context, emphasized: true)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (value, label) in const [
+                  ('', 'Vanilla'),
+                  ('fabric', 'Fabric'),
+                  ('quilt', 'Quilt'),
+                  ('forge', 'Forge'),
+                  ('neoforge', 'NeoForge'),
+                  ('liteloader', 'LiteLoader'),
+                ])
+                  _LoaderChoice(
+                    label: label,
+                    selected: _loader == value,
+                    onTap: () => setState(() {
+                      _loader = value;
+                      _loaderVersion.clear();
+                    }),
+                  ),
+              ],
+            ),
+            if (_loader.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: _loaderVersion,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                decoration: InputDecoration(
+                  hintText:
+                      '${_loaderLabel(_loader)} version '
+                      '(blank picks the recommended build)',
+                ),
+              ),
+            ],
           ],
           const SizedBox(height: 18),
           Row(
@@ -1193,7 +1287,7 @@ class _SetupCardState extends State<SetupCard> {
               const SizedBox(width: 12),
               if (!account)
                 Text(
-                  'Vanilla · install next',
+                  '${_loaderLabel(_loader)} · install next',
                   style: AppTextStyle.caption1
                       .of(context)
                       .copyWith(color: scheme.onSurfaceVariant),
@@ -1201,6 +1295,50 @@ class _SetupCardState extends State<SetupCard> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LoaderChoice extends StatelessWidget {
+  const _LoaderChoice({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: ShapeDecoration(
+          color: selected
+              ? scheme.primary.withValues(alpha: 0.16)
+              : scheme.surfaceContainerHigh,
+          shape: AppShape.full.copyWith(
+            side: BorderSide(
+              color: selected
+                  ? scheme.primary.withValues(alpha: 0.55)
+                  : scheme.outlineVariant.withValues(alpha: 0.55),
+            ),
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTextStyle.caption1
+              .of(context, emphasized: selected)
+              .copyWith(
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+        ),
       ),
     );
   }

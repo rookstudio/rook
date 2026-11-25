@@ -51,6 +51,16 @@ require a system .NET runtime. The publish smoke loads the account and game modu
 offline account, cold-starts embedded native SQLite and raster support, verifies that a named
 Minecraft instance survives across processes, and generates its PNG icon.
 
+The desktop shell and its daemon start together with one command:
+
+```bash
+scripts/desktop.sh
+```
+
+It builds the release daemon and Flutter bundle on first use, starts `relaunchd` on loopback, opens
+the window and stops the daemon it started when the window closes. If a daemon is already listening,
+the script attaches to it instead.
+
 Install the archive for the current user and start with the guided path:
 
 ```bash

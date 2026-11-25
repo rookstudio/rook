@@ -52,6 +52,18 @@ class _LauncherShellState extends State<LauncherShell> {
     await controller.launch(instance);
   }
 
+  Future<void> _manage(Instance instance) async {
+    if (controller.operationRunning) return;
+    final action = await showInstanceManage(context, instance);
+    if (!mounted || action == null) return;
+    switch (action) {
+      case InstanceAction.select:
+        await controller.selectInstance(instance);
+      case InstanceAction.delete:
+        await controller.deleteInstance(instance);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -68,12 +80,14 @@ class _LauncherShellState extends State<LauncherShell> {
                   controller: controller,
                   onInstall: _install,
                   onPlay: _play,
+                  onManage: _manage,
                   onOpenLibrary: () => _select(LauncherSection.library),
                 ),
                 LauncherSection.library => LibraryPage(
                   controller: controller,
                   onInstall: _install,
                   onPlay: _play,
+                  onManage: _manage,
                 ),
                 LauncherSection.activity => ActivityPage(
                   controller: controller,

@@ -86,6 +86,32 @@ class LauncherServiceClient extends $grpc.Client {
     return $createUnaryCall(_$createInstance, request, options: options);
   }
 
+  /// Read the loader builds compatible with one Minecraft version. A surface
+  /// uses the recommended entry when it creates a modded instance.
+  $grpc.ResponseFuture<$0.LoaderVersionList> listLoaderVersions(
+    $0.ListLoaderVersionsRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$listLoaderVersions, request, options: options);
+  }
+
+  /// Select the default instance for the next launch.
+  $grpc.ResponseFuture<$0.Instance> selectInstance(
+    $0.SelectInstanceRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$selectInstance, request, options: options);
+  }
+
+  /// Delete one instance and its files. The caller must pass confirmed=true
+  /// after showing the irreversible action.
+  $grpc.ResponseFuture<$0.DeleteInstanceResponse> deleteInstance(
+    $0.DeleteInstanceRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$deleteInstance, request, options: options);
+  }
+
   /// Resolve the exact download/consent plan before any effect starts.
   $grpc.ResponseFuture<$0.InstallPlan> planInstall(
     $0.PlanInstallRequest request, {
@@ -165,6 +191,21 @@ class LauncherServiceClient extends $grpc.Client {
           '/relauncher.v1.LauncherService/CreateInstance',
           ($0.CreateInstanceRequest value) => value.writeToBuffer(),
           $0.Instance.fromBuffer);
+  static final _$listLoaderVersions =
+      $grpc.ClientMethod<$0.ListLoaderVersionsRequest, $0.LoaderVersionList>(
+          '/relauncher.v1.LauncherService/ListLoaderVersions',
+          ($0.ListLoaderVersionsRequest value) => value.writeToBuffer(),
+          $0.LoaderVersionList.fromBuffer);
+  static final _$selectInstance =
+      $grpc.ClientMethod<$0.SelectInstanceRequest, $0.Instance>(
+          '/relauncher.v1.LauncherService/SelectInstance',
+          ($0.SelectInstanceRequest value) => value.writeToBuffer(),
+          $0.Instance.fromBuffer);
+  static final _$deleteInstance =
+      $grpc.ClientMethod<$0.DeleteInstanceRequest, $0.DeleteInstanceResponse>(
+          '/relauncher.v1.LauncherService/DeleteInstance',
+          ($0.DeleteInstanceRequest value) => value.writeToBuffer(),
+          $0.DeleteInstanceResponse.fromBuffer);
   static final _$planInstall =
       $grpc.ClientMethod<$0.PlanInstallRequest, $0.InstallPlan>(
           '/relauncher.v1.LauncherService/PlanInstall',
@@ -241,6 +282,32 @@ abstract class LauncherServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.CreateInstanceRequest.fromBuffer(value),
         ($0.Instance value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.ListLoaderVersionsRequest, $0.LoaderVersionList>(
+            'ListLoaderVersions',
+            listLoaderVersions_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.ListLoaderVersionsRequest.fromBuffer(value),
+            ($0.LoaderVersionList value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.SelectInstanceRequest, $0.Instance>(
+        'SelectInstance',
+        selectInstance_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.SelectInstanceRequest.fromBuffer(value),
+        ($0.Instance value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.DeleteInstanceRequest,
+            $0.DeleteInstanceResponse>(
+        'DeleteInstance',
+        deleteInstance_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.DeleteInstanceRequest.fromBuffer(value),
+        ($0.DeleteInstanceResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.PlanInstallRequest, $0.InstallPlan>(
         'PlanInstall',
         planInstall_Pre,
@@ -334,6 +401,32 @@ abstract class LauncherServiceBase extends $grpc.Service {
 
   $async.Future<$0.Instance> createInstance(
       $grpc.ServiceCall call, $0.CreateInstanceRequest request);
+
+  $async.Future<$0.LoaderVersionList> listLoaderVersions_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.ListLoaderVersionsRequest> $request) async {
+    return listLoaderVersions($call, await $request);
+  }
+
+  $async.Future<$0.LoaderVersionList> listLoaderVersions(
+      $grpc.ServiceCall call, $0.ListLoaderVersionsRequest request);
+
+  $async.Future<$0.Instance> selectInstance_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.SelectInstanceRequest> $request) async {
+    return selectInstance($call, await $request);
+  }
+
+  $async.Future<$0.Instance> selectInstance(
+      $grpc.ServiceCall call, $0.SelectInstanceRequest request);
+
+  $async.Future<$0.DeleteInstanceResponse> deleteInstance_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.DeleteInstanceRequest> $request) async {
+    return deleteInstance($call, await $request);
+  }
+
+  $async.Future<$0.DeleteInstanceResponse> deleteInstance(
+      $grpc.ServiceCall call, $0.DeleteInstanceRequest request);
 
   $async.Future<$0.InstallPlan> planInstall_Pre($grpc.ServiceCall $call,
       $async.Future<$0.PlanInstallRequest> $request) async {

@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 
@@ -259,7 +261,7 @@ class _LaunchReview extends StatelessWidget {
   }
 }
 
-enum InstanceAction { select, delete }
+enum InstanceAction { select, mods, delete }
 
 /// A small management sheet: choosing an instance is a normal action, while
 /// deletion needs a second tap after the consequence is visible.
@@ -345,6 +347,13 @@ class _InstanceManageState extends State<_InstanceManage> {
               child: const Text('Set as default'),
             ),
           if (!instance.selected) const SizedBox(height: 10),
+          if (instance.loader.name.isNotEmpty) ...[
+            OutlinedButton(
+              onPressed: () => Navigator.of(context).pop(InstanceAction.mods),
+              child: const Text('Manage mods'),
+            ),
+            const SizedBox(height: 10),
+          ],
           OutlinedButton(
             onPressed: () {
               if (!_confirmDelete) {
@@ -410,6 +419,303 @@ class _ManageFact extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: AppTextStyle.footnote.of(context, emphasized: true),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Search Modrinth through the core and add a compatible mod. Installed roots
+/// can be enabled, disabled or removed; every mutation is a daemon operation.
+Future<void> showMods(
+  BuildContext context,
+  LauncherController controller,
+  Instance instance,
+) {
+  return showSheet<void>(
+    context: context,
+    props: SheetProps(backgroundColor: context.colorScheme.surface),
+    builder: (context) =>
+        _ModsSheet(controller: controller, instance: instance),
+  );
+}
+
+class _ModsSheet extends StatefulWidget {
+  const _ModsSheet({required this.controller, required this.instance});
+
+  final LauncherController controller;
+  final Instance instance;
+
+  @override
+  State<_ModsSheet> createState() => _ModsSheetState();
+}
+
+class _ModsSheetState extends State<_ModsSheet> {
+  final _query = TextEditingController();
+  ModList? _installed;
+  ModSearchResult? _results;
+  var _loading = true;
+  var _searching = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // The controller notifies its listeners; mounting this sheet must not mark
+    // an ancestor dirty during the build phase.
+    Future<void>.microtask(_load);
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final installed = await widget.controller.loadMods(widget.instance);
+    if (!mounted) return;
+    setState(() {
+      _installed = installed;
+      _loading = false;
+    });
+  }
+
+  Future<void> _search() async {
+    final query = _query.text.trim();
+    if (query.isEmpty || _searching) return;
+    setState(() => _searching = true);
+    final results = await widget.controller.searchMods(widget.instance, query);
+    if (!mounted) return;
+    setState(() {
+      _results = results;
+      _searching = false;
+    });
+  }
+
+  Future<void> _add(ModHit hit) async {
+    Navigator.of(context).pop();
+    await widget.controller.addMod(widget.instance, hit);
+  }
+
+  Future<void> _remove(Mod mod) async {
+    Navigator.of(context).pop();
+    await widget.controller.removeMod(widget.instance, mod);
+  }
+
+  Future<void> _toggle(Mod mod) async {
+    Navigator.of(context).pop();
+    await widget.controller.setModEnabled(widget.instance, mod, !mod.enabled);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final installed = _installed?.mods ?? const <Mod>[];
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(26, 28, 26, 26),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              GameMark(gameId: widget.instance.gameId, size: 48),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Mods · ${widget.instance.name}',
+                      style: AppTextStyle.title2.of(context, emphasized: true),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      instanceMeta(widget.instance),
+                      style: AppTextStyle.footnote
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _query,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _search(),
+                  decoration: const InputDecoration(
+                    hintText: 'Search Modrinth, for example sodium',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton(
+                onPressed: _searching ? null : _search,
+                child: Text(_searching ? 'Searching' : 'Search'),
+              ),
+            ],
+          ),
+          if (_results != null) ...[
+            const SizedBox(height: 18),
+            MonoLabel('SEARCH RESULTS'),
+            const SizedBox(height: 8),
+            if (_results!.mods.isEmpty)
+              Text(
+                'No compatible mods found.',
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
+              )
+            else
+              for (final hit in _results!.mods)
+                _ModHitRow(
+                  hit: hit,
+                  busy: widget.controller.operationRunning,
+                  onAdd: () => _add(hit),
+                ),
+          ],
+          const SizedBox(height: 22),
+          MonoLabel('INSTALLED MODS'),
+          const SizedBox(height: 8),
+          if (_loading)
+            const LinearProgressIndicator(minHeight: 3)
+          else if (installed.isEmpty)
+            Text(
+              'No mods yet. Search above to add the first one.',
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            )
+          else
+            for (final mod in installed)
+              _InstalledModRow(
+                mod: mod,
+                busy: widget.controller.operationRunning,
+                onToggle: () => _toggle(mod),
+                onRemove: () => _remove(mod),
+              ),
+          const SizedBox(height: 16),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModHitRow extends StatelessWidget {
+  const _ModHitRow({
+    required this.hit,
+    required this.busy,
+    required this.onAdd,
+  });
+
+  final ModHit hit;
+  final bool busy;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 16,
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  hit.title,
+                  style: AppTextStyle.footnote.of(context, emphasized: true),
+                ),
+                if (hit.summary.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    hit.summary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+                const SizedBox(height: 3),
+                MonoLabel('${hit.provider}:${hit.projectId}', size: 9.5),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(onPressed: busy ? null : onAdd, child: const Text('Add')),
+        ],
+      ),
+    );
+  }
+}
+
+class _InstalledModRow extends StatelessWidget {
+  const _InstalledModRow({
+    required this.mod,
+    required this.busy,
+    required this.onToggle,
+    required this.onRemove,
+  });
+
+  final Mod mod;
+  final bool busy;
+  final VoidCallback onToggle;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 16,
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+      child: Row(
+        children: [
+          StatusDot(
+            color: mod.enabled ? scheme.primary : scheme.outline,
+            size: 6,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${mod.provider}:${mod.projectId}',
+                  style: AppTextStyle.footnote.of(context, emphasized: true),
+                ),
+                Text(
+                  mod.version.isEmpty ? 'not applied' : mod.version,
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: busy ? null : onToggle,
+            child: Text(mod.enabled ? 'Disable' : 'Enable'),
+          ),
+          IconButton(
+            onPressed: busy ? null : onRemove,
+            icon: GlyphIcon(LauncherGlyphs.trash, size: 17),
+            tooltip: 'Remove mod',
           ),
         ],
       ),

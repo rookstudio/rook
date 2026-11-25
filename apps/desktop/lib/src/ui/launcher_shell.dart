@@ -59,6 +59,8 @@ class _LauncherShellState extends State<LauncherShell> {
     switch (action) {
       case InstanceAction.select:
         await controller.selectInstance(instance);
+      case InstanceAction.mods:
+        await showMods(context, controller, instance);
       case InstanceAction.delete:
         await controller.deleteInstance(instance);
     }

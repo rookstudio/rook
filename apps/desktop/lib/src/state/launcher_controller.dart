@@ -211,6 +211,67 @@ class LauncherController extends ChangeNotifier {
     }
   }
 
+  Future<ModList?> loadMods(Instance instance) async {
+    try {
+      error = null;
+      notifyListeners();
+      return await _gateway.listMods(instance.id);
+    } catch (exception) {
+      error = _message(exception);
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<ModSearchResult?> searchMods(Instance instance, String query) async {
+    try {
+      error = null;
+      notifyListeners();
+      return await _gateway.searchMods(instanceId: instance.id, query: query);
+    } catch (exception) {
+      error = _message(exception);
+      notifyListeners();
+      return null;
+    }
+  }
+
+  Future<void> addMod(Instance instance, ModHit hit) async {
+    await _start(
+      () => _gateway.addMod(
+        instanceId: instance.id,
+        provider: hit.provider,
+        projectId: hit.projectId,
+      ),
+      instanceId: instance.id,
+      kind: 'mod-add',
+    );
+  }
+
+  Future<void> removeMod(Instance instance, Mod mod) async {
+    await _start(
+      () => _gateway.removeMod(
+        instanceId: instance.id,
+        provider: mod.provider,
+        projectId: mod.projectId,
+      ),
+      instanceId: instance.id,
+      kind: 'mod-remove',
+    );
+  }
+
+  Future<void> setModEnabled(Instance instance, Mod mod, bool enabled) async {
+    await _start(
+      () => _gateway.setModEnabled(
+        instanceId: instance.id,
+        provider: mod.provider,
+        projectId: mod.projectId,
+        enabled: enabled,
+      ),
+      instanceId: instance.id,
+      kind: enabled ? 'mod-enable' : 'mod-disable',
+    );
+  }
+
   Future<InstallPlan?> planInstall(Instance instance) async {
     try {
       error = null;

@@ -155,6 +155,35 @@ public sealed record LauncherPlayView(
     public string? Next { get; init; }
 }
 
+/// <summary>One compatible mod a search returned. Discovery metadata only: the add operation
+/// resolves and proves the exact artifact again.</summary>
+public sealed record LauncherModHit(
+    string Provider,
+    string ProjectId,
+    string Title,
+    string? Summary);
+
+/// <summary>Mods matching one query for one instance.</summary>
+public sealed record LauncherModSearchResult(
+    string InstanceId,
+    string Query,
+    IReadOnlyList<LauncherModHit> Mods);
+
+/// <summary>One requested mod root and the version materialized for it, if any.</summary>
+public sealed record LauncherModView(
+    string Provider,
+    string ProjectId,
+    bool Enabled,
+    string? Version);
+
+/// <summary>The requested mod roots of one instance.</summary>
+public sealed record LauncherModList(
+    string InstanceId,
+    IReadOnlyList<LauncherModView> Mods);
+
+/// <summary>A background operation a surface can watch by id.</summary>
+public sealed record LauncherOperationView(string OperationId, string Status);
+
 /// <summary>One outside source an install or launch would reach.</summary>
 public sealed record LauncherSourceView(string Kind, string Prefix, string Purpose);
 

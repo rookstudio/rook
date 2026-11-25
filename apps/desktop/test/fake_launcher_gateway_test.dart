@@ -41,6 +41,7 @@ void main() {
   _onboardingTests();
   _loaderTests();
   _managementTests();
+  _modTests();
 
   test('cancel terminates an install without promoting it', () async {
     final gateway = FakeLauncherGateway(
@@ -159,6 +160,46 @@ void _managementTests() {
           .any((instance) => instance.id == 'fabric-lab'),
       isFalse,
     );
+    await gateway.dispose();
+  });
+}
+
+void _modTests() {
+  test('mods can be searched, added, toggled and removed', () async {
+    final gateway = FakeLauncherGateway();
+    final results = await gateway.searchMods(
+      instanceId: 'fabric-lab',
+      query: 'sodium',
+    );
+    expect(results.mods.any((hit) => hit.projectId == 'sodium'), isTrue);
+
+    final addOperation = await gateway.addMod(
+      instanceId: 'fabric-lab',
+      provider: 'modrinth',
+      projectId: 'sodium',
+    );
+    expect(addOperation, contains('mod-add'));
+    var mods = await gateway.listMods('fabric-lab');
+    final sodium = mods.mods.single;
+    expect(sodium.enabled, isTrue);
+    expect(sodium.version, isNotEmpty);
+
+    await gateway.setModEnabled(
+      instanceId: 'fabric-lab',
+      provider: sodium.provider,
+      projectId: sodium.projectId,
+      enabled: false,
+    );
+    mods = await gateway.listMods('fabric-lab');
+    expect(mods.mods.single.enabled, isFalse);
+
+    await gateway.removeMod(
+      instanceId: 'fabric-lab',
+      provider: sodium.provider,
+      projectId: sodium.projectId,
+    );
+    mods = await gateway.listMods('fabric-lab');
+    expect(mods.mods, isEmpty);
     await gateway.dispose();
   });
 }

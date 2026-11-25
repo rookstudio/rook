@@ -70,12 +70,17 @@ Instance? selectedInstance(Game? game) {
 String operationLabel(String? kind) => switch (kind) {
   'install' => 'Installing',
   'launch' => 'Launching',
+  'mod-add' => 'Adding mod',
+  'mod-remove' => 'Removing mod',
+  'mod-enable' => 'Enabling mod',
+  'mod-disable' => 'Disabling mod',
   _ => 'Working',
 };
 
 String operationNoun(String? kind) => switch (kind) {
   'install' => 'Install',
   'launch' => 'Launch',
+  'mod-add' || 'mod-remove' || 'mod-enable' || 'mod-disable' => 'Mod update',
   _ => 'Operation',
 };
 

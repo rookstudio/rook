@@ -77,8 +77,10 @@ fallback when no daemon is listening. The gRPC stubs are generated with
 4. Open Library, review the install plan, approve the exact hosts, install.
 5. Return Home and press Play; the operation dock and Activity show live progress
    until the game exits or is cancelled.
-6. Use the gear on any instance to set it as the default or delete it. Deletion
-   needs a second confirming tap and removes the instance's files.
+6. Use the gear on any instance to set it as the default, manage its mods or
+   delete it. Deletion needs a second confirming tap and removes the instance's
+   files. The mods sheet searches Modrinth through the core and records every
+   add/remove/enable/disable as a watched daemon operation.
 
 ## Layout
 
@@ -87,6 +89,7 @@ fallback when no daemon is listening. The gRPC stubs are generated with
 - `lib/src/ui/library_page.dart` — ecosystem/instance management.
 - `lib/src/ui/activity_page.dart` — live operation progress and retained logs.
 - `lib/src/ui/settings_page.dart` — profile, protocol and backend facts.
+- `lib/src/ui/overlays.dart` — install/launch review, instance management and mod sheets.
 - `lib/src/ui/components.dart` — shared cards, marks and operation widgets.
 
 ## License note

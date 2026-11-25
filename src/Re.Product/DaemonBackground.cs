@@ -55,11 +55,13 @@ public static class DaemonBackground
 
         if (operationId is null)
             return ProductCommandResult.Failure("The daemon did not acknowledge the submit.");
+        var status = last?.Status.ToString() ?? "submitted";
         return new ProductCommandResult(
             last is null || last.Status is OperationStatus.Succeeded,
             [
                 new ResultField("Operation", operationId),
-                new ResultField("Status", last?.Status.ToString() ?? "submitted"),
-            ]);
+                new ResultField("Status", status),
+            ],
+            new LauncherOperationView(operationId, status));
     }
 }

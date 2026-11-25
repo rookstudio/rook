@@ -49,6 +49,11 @@ Implemented RPCs:
 - `ListLoaderVersions`
 - `SelectInstance`
 - `DeleteInstance`
+- `ListMods`
+- `SearchMods`
+- `AddMod`
+- `RemoveMod`
+- `SetModEnabled`
 - `PlanInstall`
 - `StartInstall`
 - `StartLaunch`
@@ -57,8 +62,10 @@ Implemented RPCs:
 - `RespondPrompt`
 
 `GetOverview` runs `rl --json overview`; `ListLoaderVersions` runs the core's
-loader catalog for one Minecraft version; `PlanInstall` runs the core's real
-instance plan. `StartInstall` and `StartLaunch` submit to the core daemon and
+loader catalog for one Minecraft version; `ListMods` and `SearchMods` read the
+core's desired state and Modrinth discovery; `PlanInstall` runs the core's real
+instance plan. Mod changes are prepared by the core CLI and attached to the
+core daemon operation they submit. `StartInstall` and `StartLaunch` submit to the core daemon and
 translate its progress frames into gRPC events. A cancelled or failed operation
 triggers the core's idempotent `kernel recover`, so cleanup from one attempt does
 not block the next.

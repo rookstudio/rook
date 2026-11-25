@@ -51,6 +51,33 @@ abstract interface class LauncherGateway {
 
   Future<bool> deleteInstance(String instanceId, {required bool confirmed});
 
+  Future<ModList> listMods(String instanceId);
+
+  Future<ModSearchResult> searchMods({
+    required String instanceId,
+    required String query,
+  });
+
+  Future<String> addMod({
+    required String instanceId,
+    required String provider,
+    required String projectId,
+    String version = '',
+  });
+
+  Future<String> removeMod({
+    required String instanceId,
+    required String provider,
+    required String projectId,
+  });
+
+  Future<String> setModEnabled({
+    required String instanceId,
+    required String provider,
+    required String projectId,
+    required bool enabled,
+  });
+
   Future<InstallPlan> planInstall(String instanceId);
 
   Future<String> startInstall({

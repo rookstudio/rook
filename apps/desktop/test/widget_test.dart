@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/app.dart';
 import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
 
@@ -67,6 +68,32 @@ void main() {
       find.textContaining('Tap again to delete Fabric Lab'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('mods sheet searches and adds a compatible mod', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final gateway = FakeLauncherGateway();
+    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    final manage = find.byTooltip('Manage instance').last;
+    await tester.ensureVisible(manage);
+    await tester.tap(manage);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Manage mods'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mods · Fabric Lab'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'sodium');
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sodium'), findsOneWidget);
+    await tester.tap(find.text('Add').first);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('setup can create a Fabric instance with the recommended build', (

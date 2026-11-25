@@ -132,6 +132,90 @@ class GrpcLauncherGateway implements LauncherGateway {
   }
 
   @override
+  Future<proto.ModList> listMods(String instanceId) {
+    return _call(
+      () => _client.listMods(
+        proto.ListModsRequest(instanceId: instanceId),
+        options: _unaryOptions,
+      ),
+    );
+  }
+
+  @override
+  Future<proto.ModSearchResult> searchMods({
+    required String instanceId,
+    required String query,
+  }) {
+    return _call(
+      () => _client.searchMods(
+        proto.SearchModsRequest(instanceId: instanceId, query: query),
+        options: _unaryOptions,
+      ),
+    );
+  }
+
+  @override
+  Future<String> addMod({
+    required String instanceId,
+    required String provider,
+    required String projectId,
+    String version = '',
+  }) async {
+    final response = await _call(
+      () => _client.addMod(
+        proto.AddModRequest(
+          instanceId: instanceId,
+          provider: provider,
+          projectId: projectId,
+          version: version,
+        ),
+        options: _unaryOptions,
+      ),
+    );
+    return response.operationId;
+  }
+
+  @override
+  Future<String> removeMod({
+    required String instanceId,
+    required String provider,
+    required String projectId,
+  }) async {
+    final response = await _call(
+      () => _client.removeMod(
+        proto.RemoveModRequest(
+          instanceId: instanceId,
+          provider: provider,
+          projectId: projectId,
+        ),
+        options: _unaryOptions,
+      ),
+    );
+    return response.operationId;
+  }
+
+  @override
+  Future<String> setModEnabled({
+    required String instanceId,
+    required String provider,
+    required String projectId,
+    required bool enabled,
+  }) async {
+    final response = await _call(
+      () => _client.setModEnabled(
+        proto.SetModEnabledRequest(
+          instanceId: instanceId,
+          provider: provider,
+          projectId: projectId,
+          enabled: enabled,
+        ),
+        options: _unaryOptions,
+      ),
+    );
+    return response.operationId;
+  }
+
+  @override
   Future<proto.InstallPlan> planInstall(String instanceId) {
     return _call(
       () => _client.planInstall(

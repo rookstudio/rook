@@ -43,6 +43,19 @@ service LauncherService {
   // after showing the irreversible action.
   rpc DeleteInstance(DeleteInstanceRequest) returns (DeleteInstanceResponse);
 
+  // Read the requested mod roots of one instance and the versions materialized
+  // for them.
+  rpc ListMods(ListModsRequest) returns (ModList);
+
+  // Search mod providers compatible with one instance. Results are discovery
+  // metadata only; AddMod resolves and proves the exact artifact again.
+  rpc SearchMods(SearchModsRequest) returns (ModSearchResult);
+
+  // Apply a mod desired-state change through the core operation daemon.
+  rpc AddMod(AddModRequest) returns (StartOperationResponse);
+  rpc RemoveMod(RemoveModRequest) returns (StartOperationResponse);
+  rpc SetModEnabled(SetModEnabledRequest) returns (StartOperationResponse);
+
   // Resolve the exact download/consent plan before any effect starts.
   rpc PlanInstall(PlanInstallRequest) returns (InstallPlan);
 
@@ -130,6 +143,60 @@ message DeleteInstanceRequest {
 
 message DeleteInstanceResponse {
   bool deleted = 1;
+}
+
+message ListModsRequest {
+  string instance_id = 1;
+}
+
+message ModList {
+  string instance_id = 1;
+  repeated Mod mods = 2;
+}
+
+message Mod {
+  string provider = 1;
+  string project_id = 2;
+  bool enabled = 3;
+  string version = 4;
+}
+
+message SearchModsRequest {
+  string instance_id = 1;
+  string query = 2;
+}
+
+message ModSearchResult {
+  string instance_id = 1;
+  string query = 2;
+  repeated ModHit mods = 3;
+}
+
+message ModHit {
+  string provider = 1;
+  string project_id = 2;
+  string title = 3;
+  string summary = 4;
+}
+
+message AddModRequest {
+  string instance_id = 1;
+  string provider = 2;
+  string project_id = 3;
+  string version = 4;
+}
+
+message RemoveModRequest {
+  string instance_id = 1;
+  string provider = 2;
+  string project_id = 3;
+}
+
+message SetModEnabledRequest {
+  string instance_id = 1;
+  string provider = 2;
+  string project_id = 3;
+  bool enabled = 4;
 }
 
 message PlanInstallRequest {

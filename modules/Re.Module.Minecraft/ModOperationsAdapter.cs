@@ -7,6 +7,7 @@ using Re.Cli.Commands.Product;
 using Re.Eco.Minecraft;
 using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Mods;
+using Re.Product;
 using Re.Vocab.Core;
 
 namespace Re.Cli.App;
@@ -128,8 +129,14 @@ internal sealed class ModOperationsAdapter(
     {
         var instance = await InstanceIdAsync(input.Instance, ct);
         var hits = await search.SearchAsync(instance, input.Query, ct).ConfigureAwait(false);
+        var payload = new LauncherModSearchResult(
+            instance,
+            input.Query,
+            hits.Select(hit => new LauncherModHit(
+                hit.Provider, hit.ProjectId, hit.Title, hit.Summary)).ToArray());
         if (hits.Count == 0)
-            return ProductCommandResult.Success("Mods", "none");
+            return new ProductCommandResult(
+                true, [new ResultField("Mods", "none")], payload);
 
         var fields = hits.Select(hit => new ResultField(
             hit.Title,
@@ -146,22 +153,26 @@ internal sealed class ModOperationsAdapter(
                 ProductPresentation.Cell(
                     string.IsNullOrWhiteSpace(hit.Summary) ? null : hit.Summary),
             }));
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(true, fields, view, payload);
     }
 
     private async Task<ProductCommandResult> ListAsync(ModListInput input, CancellationToken ct)
     {
         var registry = Registry();
         var roots = await registry.ListAsync(input.Instance, ct).ConfigureAwait(false);
-        if (roots.Count == 0)
-            return ProductCommandResult.Success("Mods", "none");
-
         var state = await registry.GetAsync(input.Instance, ct).ConfigureAwait(false);
         var installed = InstalledArtifacts(state);
-        string Version(RequestedModRoot root) =>
+        string? Version(RequestedModRoot root) =>
             installed.TryGetValue((root.Provider, root.ProjectId), out var artifact)
                 ? artifact.Version
-                : "not applied";
+                : null;
+        var payload = new LauncherModList(
+            input.Instance,
+            roots.Select(root => new LauncherModView(
+                root.Provider, root.ProjectId, root.Enabled, Version(root))).ToArray());
+        if (roots.Count == 0)
+            return new ProductCommandResult(
+                true, [new ResultField("Mods", "none")], payload);
 
         var fields = roots.Select(root => new ResultField(
             $"{root.Provider}:{root.ProjectId}",
@@ -179,12 +190,12 @@ internal sealed class ModOperationsAdapter(
                     ? ProductPresentation.Cell("\u25cf", Emphasis.Positive)
                     : ProductPresentation.Cell("\u00b7", Emphasis.Muted),
                 ProductPresentation.Cell($"{root.Provider}:{root.ProjectId}", Emphasis.Accent),
-                ProductPresentation.Cell(Version(root), Emphasis.Muted),
+                ProductPresentation.Cell(Version(root) ?? "not applied", Emphasis.Muted),
                 root.Enabled
                     ? ProductPresentation.Cell("enabled", Emphasis.Positive)
                     : ProductPresentation.Cell("disabled", Emphasis.Muted),
             }));
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(true, fields, view, payload);
     }
 
     private static IReadOnlyDictionary<(string Provider, string ProjectId), ModArtifact>

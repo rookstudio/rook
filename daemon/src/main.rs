@@ -35,13 +35,14 @@ pub mod pb {
 
 use pb::launcher_service_server::{LauncherService, LauncherServiceServer};
 use pb::{
-    Account, CancelOperationRequest, CancelOperationResponse, CreateInstanceRequest,
+    Account, AddModRequest, CancelOperationRequest, CancelOperationResponse, CreateInstanceRequest,
     CreateOfflineAccountRequest, DeleteInstanceRequest, DeleteInstanceResponse, Event, Game,
     GetInstanceRequest, GetOverviewRequest, HelloRequest, HelloResponse, InstallPlan, Instance,
-    ListLoaderVersionsRequest, Loader, LoaderVersion, LoaderVersionList, LogLine,
-    OperationFinished, PlanInstallRequest, Progress, RespondPromptRequest, RespondPromptResponse,
-    SelectInstanceRequest, Source, Stage, StartInstallRequest, StartLaunchRequest,
-    StartOperationResponse, Step, WatchEventsRequest,
+    ListLoaderVersionsRequest, ListModsRequest, Loader, LoaderVersion, LoaderVersionList, LogLine,
+    Mod, ModHit, ModList, ModSearchResult, OperationFinished, PlanInstallRequest, Progress,
+    RemoveModRequest, RespondPromptRequest, RespondPromptResponse, SearchModsRequest,
+    SelectInstanceRequest, SetModEnabledRequest, Source, Stage, StartInstallRequest,
+    StartLaunchRequest, StartOperationResponse, Step, WatchEventsRequest,
 };
 
 const PROTOCOL_VERSION: i32 = 1;
@@ -262,6 +263,126 @@ impl LauncherService for RelaunchDaemon {
             ])
             .await?;
         Ok(Response::new(DeleteInstanceResponse { deleted: true }))
+    }
+
+    async fn list_mods(
+        &self,
+        request: Request<ListModsRequest>,
+    ) -> Result<Response<ModList>, Status> {
+        let instance_id = request.into_inner().instance_id;
+        if instance_id.trim().is_empty() {
+            return Err(Status::invalid_argument("an instance id is required"));
+        }
+        let payload = self
+            .core
+            .run_json(&["minecraft", "mod", "list", &instance_id])
+            .await?;
+        let list: ModListPayload = serde_json::from_value(payload).map_err(|error| {
+            Status::internal(format!(
+                "the core returned a mod list this daemon cannot read: {error}"
+            ))
+        })?;
+        Ok(Response::new(list.into_proto()))
+    }
+
+    async fn search_mods(
+        &self,
+        request: Request<SearchModsRequest>,
+    ) -> Result<Response<ModSearchResult>, Status> {
+        let request = request.into_inner();
+        if request.instance_id.trim().is_empty() {
+            return Err(Status::invalid_argument("an instance id is required"));
+        }
+        if request.query.trim().is_empty() {
+            return Err(Status::invalid_argument("a search query is required"));
+        }
+        let payload = self
+            .core
+            .run_json(&[
+                "minecraft",
+                "mod",
+                "search",
+                &request.query,
+                "--instance",
+                &request.instance_id,
+            ])
+            .await?;
+        let result: ModSearchResultPayload = serde_json::from_value(payload).map_err(|error| {
+            Status::internal(format!(
+                "the core returned mod search results this daemon cannot read: {error}"
+            ))
+        })?;
+        Ok(Response::new(result.into_proto()))
+    }
+
+    async fn add_mod(
+        &self,
+        request: Request<AddModRequest>,
+    ) -> Result<Response<StartOperationResponse>, Status> {
+        let request = request.into_inner();
+        require_mod_selector(&request.instance_id, &request.provider, &request.project_id)?;
+        let selector = format!("{}:{}", request.provider, request.project_id);
+        let mut args = vec!["minecraft", "mod", "add", &request.instance_id, &selector];
+        if !request.version.is_empty() {
+            args.push("--mod-version");
+            args.push(&request.version);
+        }
+        args.push("--background");
+        let id = self
+            .start_mod_operation("mod-add", &request.instance_id, &args)
+            .await?;
+        Ok(Response::new(StartOperationResponse { operation_id: id }))
+    }
+
+    async fn remove_mod(
+        &self,
+        request: Request<RemoveModRequest>,
+    ) -> Result<Response<StartOperationResponse>, Status> {
+        let request = request.into_inner();
+        require_mod_selector(&request.instance_id, &request.provider, &request.project_id)?;
+        let selector = format!("{}:{}", request.provider, request.project_id);
+        let args = [
+            "minecraft",
+            "mod",
+            "remove",
+            &request.instance_id,
+            &selector,
+            "--background",
+        ];
+        let id = self
+            .start_mod_operation("mod-remove", &request.instance_id, &args)
+            .await?;
+        Ok(Response::new(StartOperationResponse { operation_id: id }))
+    }
+
+    async fn set_mod_enabled(
+        &self,
+        request: Request<SetModEnabledRequest>,
+    ) -> Result<Response<StartOperationResponse>, Status> {
+        let request = request.into_inner();
+        require_mod_selector(&request.instance_id, &request.provider, &request.project_id)?;
+        let selector = format!("{}:{}", request.provider, request.project_id);
+        let action = if request.enabled { "enable" } else { "disable" };
+        let args = [
+            "minecraft",
+            "mod",
+            action,
+            &request.instance_id,
+            &selector,
+            "--background",
+        ];
+        let id = self
+            .start_mod_operation(
+                if request.enabled {
+                    "mod-enable"
+                } else {
+                    "mod-disable"
+                },
+                &request.instance_id,
+                &args,
+            )
+            .await?;
+        Ok(Response::new(StartOperationResponse { operation_id: id }))
     }
 
     async fn plan_install(
@@ -485,6 +606,39 @@ impl RelaunchDaemon {
             daemon.stream_operation(operation, reader).await;
         });
         Ok(id)
+    }
+
+    async fn start_mod_operation(
+        &self,
+        kind: &str,
+        instance_id: &str,
+        args: &[&str],
+    ) -> Result<String, Status> {
+        self.core.ensure_daemon().await?;
+        let payload = self.core.run_json(args).await?;
+        let submitted: OperationRefPayload = serde_json::from_value(payload).map_err(|error| {
+            Status::internal(format!(
+                "the core returned a mod operation this daemon cannot read: {error}"
+            ))
+        })?;
+        let operation_id = submitted.operation_id;
+        if operation_id.trim().is_empty() {
+            return Err(Status::internal(
+                "the core returned an empty mod operation id",
+            ));
+        }
+        let overview = self.core.overview().await?;
+        let instance = find_instance(&overview, instance_id)
+            .cloned()
+            .ok_or_else(|| Status::not_found("instance not found"))?;
+        let reader = self.core.attach(&operation_id).await?;
+        let operation = Operation::new(operation_id.clone(), instance.name, kind.to_string());
+        self.register_operation(&operation);
+        let daemon = self.clone();
+        tokio::spawn(async move {
+            daemon.stream_operation(operation, reader).await;
+        });
+        Ok(operation_id)
     }
 
     async fn stream_operation(
@@ -798,6 +952,28 @@ impl Core {
         )))
     }
 
+    async fn attach(&self, operation_id: &str) -> Result<BufReader<OwnedReadHalf>, Status> {
+        self.ensure_daemon().await?;
+        let stream = UnixStream::connect(&self.socket).await.map_err(|error| {
+            Status::unavailable(format!("cannot connect to the launcher daemon: {error}"))
+        })?;
+        let (read, mut write) = stream.into_split();
+        let request = AttachRequest {
+            op: "attach",
+            id: operation_id,
+        };
+        let mut line = serde_json::to_vec(&request)
+            .map_err(|error| Status::internal(format!("cannot encode an attach: {error}")))?;
+        line.push(b'\n');
+        write.write_all(&line).await.map_err(|error| {
+            Status::unavailable(format!("cannot attach to the launcher operation: {error}"))
+        })?;
+        write.flush().await.map_err(|error| {
+            Status::unavailable(format!("cannot attach to the launcher operation: {error}"))
+        })?;
+        Ok(BufReader::new(read))
+    }
+
     async fn submit(
         &self,
         kind: &str,
@@ -880,6 +1056,18 @@ async fn read_frame(reader: &mut BufReader<OwnedReadHalf>) -> Result<CoreFrame, 
             "the launcher daemon sent an unreadable frame: {error}"
         ))
     })
+}
+
+fn require_mod_selector(instance_id: &str, provider: &str, project_id: &str) -> Result<(), Status> {
+    if instance_id.trim().is_empty() {
+        return Err(Status::invalid_argument("an instance id is required"));
+    }
+    if provider.trim().is_empty() || project_id.trim().is_empty() {
+        return Err(Status::invalid_argument(
+            "a mod needs a provider and project id",
+        ));
+    }
+    Ok(())
 }
 
 fn find_instance<'a>(overview: &'a pb::Overview, id: &str) -> Option<&'a Instance> {
@@ -1020,6 +1208,12 @@ struct SubmitRequest<'a> {
     target: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     allow_sources: Option<String>,
+}
+
+#[derive(Serialize)]
+struct AttachRequest<'a> {
+    op: &'a str,
+    id: &'a str,
 }
 
 #[derive(Serialize)]
@@ -1277,6 +1471,104 @@ impl LoaderPayload {
             uid: self.uid,
             name: self.name,
             version: self.version,
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct OperationRefPayload {
+    #[serde(default)]
+    operation_id: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ModListPayload {
+    #[serde(default)]
+    instance_id: String,
+    #[serde(default)]
+    mods: Vec<ModPayload>,
+}
+
+impl ModListPayload {
+    fn into_proto(self) -> ModList {
+        ModList {
+            instance_id: self.instance_id,
+            mods: self.mods.into_iter().map(ModPayload::into_proto).collect(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ModPayload {
+    #[serde(default)]
+    provider: String,
+    #[serde(default)]
+    project_id: String,
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    version: Option<String>,
+}
+
+impl ModPayload {
+    fn into_proto(self) -> Mod {
+        Mod {
+            provider: self.provider,
+            project_id: self.project_id,
+            enabled: self.enabled,
+            version: self.version.unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ModSearchResultPayload {
+    #[serde(default)]
+    instance_id: String,
+    #[serde(default)]
+    query: String,
+    #[serde(default)]
+    mods: Vec<ModHitPayload>,
+}
+
+impl ModSearchResultPayload {
+    fn into_proto(self) -> ModSearchResult {
+        ModSearchResult {
+            instance_id: self.instance_id,
+            query: self.query,
+            mods: self
+                .mods
+                .into_iter()
+                .map(ModHitPayload::into_proto)
+                .collect(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct ModHitPayload {
+    #[serde(default)]
+    provider: String,
+    #[serde(default)]
+    project_id: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    summary: Option<String>,
+}
+
+impl ModHitPayload {
+    fn into_proto(self) -> ModHit {
+        ModHit {
+            provider: self.provider,
+            project_id: self.project_id,
+            title: self.title,
+            summary: self.summary.unwrap_or_default(),
         }
     }
 }

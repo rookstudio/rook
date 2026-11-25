@@ -20,6 +20,7 @@ class FakeLauncherGateway implements LauncherGateway {
   final StreamController<LauncherEvent> _events =
       StreamController<LauncherEvent>.broadcast();
   final Map<String, InstallPlan> _plans = {};
+  final Map<String, List<Mod>> _mods = {};
 
   final Overview _overview;
   Timer? _timer;
@@ -246,6 +247,165 @@ class FakeLauncherGateway implements LauncherGateway {
       return true;
     }
     throw LauncherException('INSTANCE_NOT_FOUND', 'No instance "$instanceId".');
+  }
+
+  @override
+  Future<ModList> listMods(String instanceId) async {
+    if (_findInstance(instanceId) == null) {
+      throw LauncherException(
+        'INSTANCE_NOT_FOUND',
+        'No instance "$instanceId".',
+      );
+    }
+    return ModList(
+      instanceId: instanceId,
+      mods: List<Mod>.from(_mods[instanceId] ?? const <Mod>[]),
+    );
+  }
+
+  @override
+  Future<ModSearchResult> searchMods({
+    required String instanceId,
+    required String query,
+  }) async {
+    if (query.trim().isEmpty) {
+      throw const LauncherException('QUERY_REQUIRED', 'Enter a mod name.');
+    }
+    return ModSearchResult(
+      instanceId: instanceId,
+      query: query,
+      mods: [
+        ModHit(
+          provider: 'modrinth',
+          projectId: 'sodium',
+          title: 'Sodium',
+          summary: 'A high-performance rendering engine replacement.',
+        ),
+        ModHit(
+          provider: 'modrinth',
+          projectId: 'fabric-api',
+          title: 'Fabric API',
+          summary: 'Essential hooks for Fabric mods.',
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<String> addMod({
+    required String instanceId,
+    required String provider,
+    required String projectId,
+    String version = '',
+  }) async {
+    if (_findInstance(instanceId) == null) {
+      throw LauncherException(
+        'INSTANCE_NOT_FOUND',
+        'No instance "$instanceId".',
+      );
+    }
+    final mods = _mods.putIfAbsent(instanceId, () => []);
+    final existing = mods
+        .where((mod) => mod.provider == provider && mod.projectId == projectId)
+        .firstOrNull;
+    if (existing == null) {
+      mods.add(
+        Mod(
+          provider: provider,
+          projectId: projectId,
+          enabled: true,
+          version: version.isEmpty ? '1.0.0' : version,
+        ),
+      );
+    } else {
+      existing.enabled = true;
+    }
+    return _startModOperation(instanceId, 'mod-add');
+  }
+
+  @override
+  Future<String> removeMod({
+    required String instanceId,
+    required String provider,
+    required String projectId,
+  }) async {
+    final mods = _mods[instanceId];
+    final index = mods?.indexWhere(
+      (mod) => mod.provider == provider && mod.projectId == projectId,
+    );
+    if (mods == null || index == null || index < 0) {
+      throw const LauncherException(
+        'MOD_NOT_FOUND',
+        'That mod is not installed.',
+      );
+    }
+    mods.removeAt(index);
+    return _startModOperation(instanceId, 'mod-remove');
+  }
+
+  @override
+  Future<String> setModEnabled({
+    required String instanceId,
+    required String provider,
+    required String projectId,
+    required bool enabled,
+  }) async {
+    final mod = _mods[instanceId]
+        ?.where((mod) => mod.provider == provider && mod.projectId == projectId)
+        .firstOrNull;
+    if (mod == null) {
+      throw const LauncherException(
+        'MOD_NOT_FOUND',
+        'That mod is not installed.',
+      );
+    }
+    mod.enabled = enabled;
+    return _startModOperation(
+      instanceId,
+      enabled ? 'mod-enable' : 'mod-disable',
+    );
+  }
+
+  String _startModOperation(String instanceId, String kind) {
+    _timer?.cancel();
+    final operationId =
+        '$kind:$instanceId:${DateTime.now().microsecondsSinceEpoch}';
+    _operationId = operationId;
+    _sequence = 0;
+    _timer = Timer(const Duration(milliseconds: 180), () {
+      _emit(
+        Event(
+          operationId: operationId,
+          sequence: Int64(_nextSequence),
+          occurredAtMs: Int64(_now),
+          log: LogLine(level: 'info', message: 'Updating mods on $instanceId'),
+        ),
+      );
+      _emit(
+        Event(
+          operationId: operationId,
+          sequence: Int64(_nextSequence),
+          occurredAtMs: Int64(_now),
+          progress: Progress(
+            stageKey: 'mods',
+            stage: 'Mods applied',
+            fraction: 1,
+            completedFiles: Int64(1),
+            totalFiles: Int64(1),
+          ),
+        ),
+      );
+      _emit(
+        Event(
+          operationId: operationId,
+          sequence: Int64(_nextSequence),
+          occurredAtMs: Int64(_now),
+          finished: OperationFinished(status: 'succeeded'),
+        ),
+      );
+      _operationId = null;
+    });
+    return operationId;
   }
 
   @override

@@ -172,6 +172,33 @@ abstract final class LauncherGlyphs {
     ),
   ]);
 
+  static const trash = Glyph([
+    GlyphPolyline([
+      GlyphVertex(4.0, 6.5),
+      GlyphVertex(20.0, 6.5),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(9.0, 6.5),
+      GlyphVertex(9.6, 3.8),
+      GlyphVertex(14.4, 3.8),
+      GlyphVertex(15.0, 6.5),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(6.2, 6.5),
+      GlyphVertex(7.2, 20.0),
+      GlyphVertex(16.8, 20.0),
+      GlyphVertex(17.8, 6.5),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(10.2, 10.0),
+      GlyphVertex(10.2, 16.5),
+    ], role: GlyphRole.line),
+    GlyphPolyline([
+      GlyphVertex(13.8, 10.0),
+      GlyphVertex(13.8, 16.5),
+    ], role: GlyphRole.line),
+  ]);
+
   static const info = Glyph([
     GlyphCircle(12, 12, 8.4, role: GlyphRole.line),
     GlyphCircle(12, 7.6, 1.0, role: GlyphRole.line, solid: true),

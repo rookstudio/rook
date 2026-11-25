@@ -10,7 +10,6 @@
 // ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
 // ignore_for_file: non_constant_identifier_names, prefer_relative_imports
 
-import 'dart:async' as $async;
 import 'dart:core' as $core;
 
 import 'package:fixnum/fixnum.dart' as $fixnum;
@@ -2346,80 +2345,6 @@ class OperationFinished extends $pb.GeneratedMessage {
   $core.bool hasExitCode() => $_has(2);
   @$pb.TagNumber(3)
   void clearExitCode() => $_clearField(3);
-}
-
-/// The wire contract between any launcher surface and relaunchd.
-///
-/// Rules:
-///  - field numbers are permanent; reserve them instead of reusing one;
-///  - every operation is addressed by operation_id beyond its initial response;
-///  - every event carries a monotonic sequence per operation so a reconnecting
-///    client can replay or discard without guessing;
-///  - a plan is approved by plan_id, never by re-creating it and hoping the
-///    world did not move;
-///  - secrets never appear in these messages.
-class LauncherServiceApi {
-  final $pb.RpcClient _client;
-
-  LauncherServiceApi(this._client);
-
-  /// Handshake before any other call. A surface refuses to drive a daemon whose
-  /// protocol or data schema it does not understand.
-  $async.Future<HelloResponse> hello(
-          $pb.ClientContext? ctx, HelloRequest request) =>
-      _client.invoke<HelloResponse>(
-          ctx, 'LauncherService', 'Hello', request, HelloResponse());
-
-  /// Read-only home-screen snapshot. This is the first state call a surface makes.
-  $async.Future<Overview> getOverview(
-          $pb.ClientContext? ctx, GetOverviewRequest request) =>
-      _client.invoke<Overview>(
-          ctx, 'LauncherService', 'GetOverview', request, Overview());
-
-  /// Read one instance, including the durable facts a detail pane edits.
-  $async.Future<Instance> getInstance(
-          $pb.ClientContext? ctx, GetInstanceRequest request) =>
-      _client.invoke<Instance>(
-          ctx, 'LauncherService', 'GetInstance', request, Instance());
-
-  /// Resolve the exact download/consent plan before any effect starts.
-  $async.Future<InstallPlan> planInstall(
-          $pb.ClientContext? ctx, PlanInstallRequest request) =>
-      _client.invoke<InstallPlan>(
-          ctx, 'LauncherService', 'PlanInstall', request, InstallPlan());
-
-  /// Start an install against a plan the person approved. The server rejects a
-  /// stale plan rather than applying a different one.
-  $async.Future<StartOperationResponse> startInstall(
-          $pb.ClientContext? ctx, StartInstallRequest request) =>
-      _client.invoke<StartOperationResponse>(ctx, 'LauncherService',
-          'StartInstall', request, StartOperationResponse());
-
-  /// Start the selected/installed instance. Launch is irreversible and needs
-  /// explicit approval.
-  $async.Future<StartOperationResponse> startLaunch(
-          $pb.ClientContext? ctx, StartLaunchRequest request) =>
-      _client.invoke<StartOperationResponse>(ctx, 'LauncherService',
-          'StartLaunch', request, StartOperationResponse());
-
-  /// Ask for cancellation. The operation reaches its own terminal state after
-  /// cleanup; this response only acknowledges the request.
-  $async.Future<CancelOperationResponse> cancelOperation(
-          $pb.ClientContext? ctx, CancelOperationRequest request) =>
-      _client.invoke<CancelOperationResponse>(ctx, 'LauncherService',
-          'CancelOperation', request, CancelOperationResponse());
-
-  /// Replay history from after_sequence and stream the live remainder.
-  $async.Future<Event> watchEvents(
-          $pb.ClientContext? ctx, WatchEventsRequest request) =>
-      _client.invoke<Event>(
-          ctx, 'LauncherService', 'WatchEvents', request, Event());
-
-  /// Answer a prompt emitted by the server. Prompt responses are idempotent.
-  $async.Future<RespondPromptResponse> respondPrompt(
-          $pb.ClientContext? ctx, RespondPromptRequest request) =>
-      _client.invoke<RespondPromptResponse>(ctx, 'LauncherService',
-          'RespondPrompt', request, RespondPromptResponse());
 }
 
 const $core.bool _omitFieldNames =

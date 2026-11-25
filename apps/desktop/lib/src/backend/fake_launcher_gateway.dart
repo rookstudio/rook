@@ -29,6 +29,12 @@ class FakeLauncherGateway implements LauncherGateway {
   int get _now => DateTime.now().millisecondsSinceEpoch;
 
   @override
+  String get backendLabel => 'FAKE BACKEND';
+
+  @override
+  bool get isFake => true;
+
+  @override
   Future<HelloResponse> hello() async {
     return HelloResponse(
       protocolVersion: launcherProtocolVersion,

@@ -1,8 +1,9 @@
 # GUI contract
 
-This document is the seam a future GUI builds on. It does not promise that a GUI ships in this
-release; it fixes the machine surface so a graphical client does not have to parse terminal text or
-reimplement product rules.
+This document is the seam a GUI builds on. An early Flutter shell lives in `apps/desktop` and a
+transport-only Rust daemon lives in `daemon`; neither is a stable shipped GUI yet. The contract fixes
+the machine surface so a graphical client does not have to parse terminal text or reimplement product
+rules.
 
 ## Read the same commands as the terminal
 
@@ -116,5 +117,5 @@ library exists, `rl --json` is the stable fallback seam.
 
 - Typed payloads for mods, packs, snapshots, Java and doctor results.
 - A reusable `Re.Host`-level GUI host library (today the composition is an executable).
-- A GUI framework/project, window layout, theming or packaging.
-- Windows/macOS support.
+- A stable GUI host with real operations; the Flutter shell and Rust daemon are transport slices.
+- Windows/macOS packaging and support.

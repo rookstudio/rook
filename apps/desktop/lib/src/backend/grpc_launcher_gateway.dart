@@ -1,0 +1,185 @@
+import 'dart:async';
+
+import 'package:grpc/grpc.dart';
+import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
+import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pbgrpc.dart'
+    as proto;
+
+/// The real transport for the v1 contract. It speaks loopback gRPC to
+/// `relaunchd`; widgets still only see [LauncherGateway].
+class GrpcLauncherGateway implements LauncherGateway {
+  GrpcLauncherGateway({
+    String host = '127.0.0.1',
+    int port = 47654,
+    ClientChannel? channel,
+  }) : _channel =
+           channel ??
+           ClientChannel(
+             host,
+             port: port,
+             options: const ChannelOptions(
+               credentials: ChannelCredentials.insecure(),
+               idleTimeout: Duration(minutes: 5),
+             ),
+           ) {
+    _client = proto.LauncherServiceClient(_channel);
+  }
+
+  final ClientChannel _channel;
+  late final proto.LauncherServiceClient _client;
+
+  static const _unaryTimeout = Duration(seconds: 10);
+
+  @override
+  String get backendLabel => 'GRPC DAEMON';
+
+  @override
+  bool get isFake => false;
+
+  @override
+  Future<proto.HelloResponse> hello() {
+    return _call(
+      () => _client.hello(
+        proto.HelloRequest(
+          protocolVersion: launcherProtocolVersion,
+          appVersion: 'relauncher-desktop/0.1.0',
+        ),
+        options: _unaryOptions,
+      ),
+    );
+  }
+
+  @override
+  Future<proto.Overview> getOverview() {
+    return _call(
+      () => _client.getOverview(
+        proto.GetOverviewRequest(),
+        options: _unaryOptions,
+      ),
+    );
+  }
+
+  @override
+  Future<proto.InstallPlan> planInstall(String instanceId) {
+    return _call(
+      () => _client.planInstall(
+        proto.PlanInstallRequest(instanceId: instanceId),
+        options: _unaryOptions,
+      ),
+    );
+  }
+
+  @override
+  Future<String> startInstall({
+    required proto.InstallPlan plan,
+    required Set<String> allowSources,
+    required bool allowAllSources,
+  }) async {
+    final response = await _call(
+      () => _client.startInstall(
+        proto.StartInstallRequest(
+          planId: plan.planId,
+          instanceId: plan.instanceId,
+          allowSources: allowSources.toList()..sort(),
+          allowAllSources: allowAllSources,
+        ),
+        options: _unaryOptions,
+      ),
+    );
+    return response.operationId;
+  }
+
+  @override
+  Future<String> startLaunch({
+    required String instanceId,
+    required bool allowLaunch,
+  }) async {
+    final response = await _call(
+      () => _client.startLaunch(
+        proto.StartLaunchRequest(
+          instanceId: instanceId,
+          allowLaunch: allowLaunch,
+        ),
+        options: _unaryOptions,
+      ),
+    );
+    return response.operationId;
+  }
+
+  @override
+  Future<bool> cancelOperation(String operationId) async {
+    final response = await _call(
+      () => _client.cancelOperation(
+        proto.CancelOperationRequest(operationId: operationId),
+        options: _unaryOptions,
+      ),
+    );
+    return response.accepted;
+  }
+
+  @override
+  Future<bool> respondPrompt({
+    required String promptId,
+    required bool confirmed,
+    String value = '',
+    int selectedIndex = -1,
+  }) async {
+    final response = await _call(
+      () => _client.respondPrompt(
+        proto.RespondPromptRequest(
+          promptId: promptId,
+          confirmed: confirmed,
+          value: value,
+          selectedIndex: selectedIndex,
+        ),
+        options: _unaryOptions,
+      ),
+    );
+    return response.accepted;
+  }
+
+  @override
+  Stream<proto.Event> watchEvents() async* {
+    try {
+      await for (final event in _client.watchEvents(
+        proto.WatchEventsRequest(),
+      )) {
+        yield event;
+      }
+    } catch (error) {
+      throw _translate(error);
+    }
+  }
+
+  @override
+  Future<void> dispose() => _channel.shutdown();
+
+  CallOptions get _unaryOptions => CallOptions(timeout: _unaryTimeout);
+
+  Future<T> _call<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } catch (error) {
+      throw _translate(error);
+    }
+  }
+
+  static LauncherException _translate(Object error) {
+    if (error is GrpcError) {
+      final message = error.message?.trim();
+      return LauncherException(
+        'GRPC_${error.code}',
+        message == null || message.isEmpty
+            ? 'The local daemon rejected the request (${error.code}).'
+            : message,
+      );
+    }
+    if (error is TimeoutException) {
+      return const LauncherException(
+        'GRPC_TIMEOUT',
+        'The local daemon did not answer in time.',
+      );
+    }
+    return LauncherException('GRPC_TRANSPORT', error.toString());
+  }
+}

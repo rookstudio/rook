@@ -18,6 +18,17 @@ flutter pub get
 flutter run -d linux
 ```
 
+The app tries loopback gRPC at `127.0.0.1:47654` first. Start the transport
+slice with:
+
+```bash
+cargo run --manifest-path ../../daemon/Cargo.toml
+```
+
+If nothing is listening, it falls back to `FakeLauncherGateway`. Force either
+side with `--dart-define=RL_BACKEND=fake` or `--dart-define=RL_BACKEND=grpc`.
+The top bar and Settings report which backend is actually driving the screen.
+
 ## Verify
 
 ```bash
@@ -36,9 +47,10 @@ dart pub global activate protoc_plugin
 ./tool/generate_protocol.sh
 ```
 
-The screen talks to `LauncherGateway`; `FakeLauncherGateway` is the current
-implementation. The future gRPC client implements the same interface, so the
-widgets do not change when the backend is swapped.
+The screen talks to `LauncherGateway`. `GrpcLauncherGateway` is the real
+transport; `FakeLauncherGateway` remains the deterministic test double and the
+fallback when no daemon is listening. The gRPC stubs are generated with
+`--dart_out=grpc:` by `tool/generate_protocol.sh`.
 
 ## Layout
 

@@ -212,8 +212,9 @@ rl completion bash|zsh|fish|powershell
 The module-owned product commands are the intended pre-GUI trajectory. The legacy subject-oriented
 commands remain useful for diagnostics and compatibility; they are not the named-instance UX.
 An early Flutter desktop shell lives in [`apps/desktop`](apps/desktop). It renders the typed overview,
-install consent, progress, cancellation and launch flow against an in-process fake backend today; the
-gRPC transport and Rust daemon are the next slice. The machine contract remains documented in
+install consent, progress, cancellation and launch flow, and talks to the Rust transport slice in
+[`daemon`](daemon) over loopback gRPC when it is running. Both the daemon and its operations are still
+in-memory simulations; the `.NET` product host remains the source of truth. The machine contract remains documented in
 [`docs/gui-contract.md`](docs/gui-contract.md): every product command keeps its flat `--json` fields
 and carries an optional versioned typed `payload`. The read-only `doctor` surface and operation progress are wired
 into production, alongside the content and runtime operations above.

@@ -41,6 +41,9 @@ class LauncherController extends ChangeNotifier {
 
   bool get operationRunning => activeOperationId != null;
   bool get hasOperation => operationRunning || operationStatus != null;
+  String get backendLabel => _gateway.backendLabel;
+  bool get backendIsFake => _gateway.isFake;
+  String? daemonVersion;
   String? get activeInstanceName {
     final id = activeInstanceId;
     if (id == null) return null;
@@ -66,6 +69,7 @@ class LauncherController extends ChangeNotifier {
               'this app speaks $launcherProtocolVersion.',
         );
       }
+      daemonVersion = hello.daemonVersion;
       overview = await _gateway.getOverview();
     } catch (exception) {
       error = _message(exception);

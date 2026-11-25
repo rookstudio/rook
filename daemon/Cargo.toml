@@ -1,0 +1,17 @@
+[package]
+name = "relaunchd"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Local gRPC daemon for ReLauncher desktop surfaces"
+
+[dependencies]
+futures-util = "0.3"
+prost = "0.14"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tonic = "0.14"
+tonic-prost = "0.14"
+
+[build-dependencies]
+tonic-prost-build = "0.14"

@@ -13,5 +13,5 @@ command -v protoc-gen-dart >/dev/null || {
 mkdir -p "$root/apps/desktop/lib/src/protocol"
 protoc \
   -I "$root/protocol" \
-  --dart_out="$root/apps/desktop/lib/src/protocol" \
+  --dart_out=grpc:"$root/apps/desktop/lib/src/protocol" \
   "$root/protocol/relauncher/v1/launcher.proto"

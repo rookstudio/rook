@@ -272,15 +272,19 @@ class _TopBar extends StatelessWidget {
           const Spacer(),
           if (!compact) ...[
             StatusPill(
-              label: 'FAKE BACKEND',
-              color: scheme.tertiary,
+              label: controller.backendLabel,
+              color: controller.backendIsFake
+                  ? scheme.tertiary
+                  : scheme.primary,
               icon: LauncherGlyphs.info,
             ),
             const SizedBox(width: 12),
           ] else ...[
             StatusPill(
-              label: 'FAKE',
-              color: scheme.tertiary,
+              label: controller.backendIsFake ? 'FAKE' : 'GRPC',
+              color: controller.backendIsFake
+                  ? scheme.tertiary
+                  : scheme.primary,
               icon: LauncherGlyphs.info,
             ),
             const SizedBox(width: 8),

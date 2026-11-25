@@ -41,3 +41,6 @@ core
 
 # Session-local agent state
 .claude/
+
+# Rust build output
+target/

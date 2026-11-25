@@ -21,6 +21,13 @@ class LauncherException implements Exception {
 const int launcherProtocolVersion = 1;
 
 abstract interface class LauncherGateway {
+  /// What the top bar and Settings call this transport.
+  String get backendLabel;
+
+  /// True only for the in-process fake. A real daemon must never be labelled
+  /// as fake.
+  bool get isFake;
+
   Future<HelloResponse> hello();
 
   Future<Overview> getOverview();

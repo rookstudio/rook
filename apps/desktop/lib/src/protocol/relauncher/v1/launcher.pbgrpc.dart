@@ -1,0 +1,328 @@
+// This is a generated file - do not edit.
+//
+// Generated from relauncher/v1/launcher.proto.
+
+// @dart = 3.3
+
+// ignore_for_file: annotate_overrides, camel_case_types, comment_references
+// ignore_for_file: constant_identifier_names
+// ignore_for_file: curly_braces_in_flow_control_structures
+// ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
+// ignore_for_file: non_constant_identifier_names, prefer_relative_imports
+
+import 'dart:async' as $async;
+import 'dart:core' as $core;
+
+import 'package:grpc/service_api.dart' as $grpc;
+import 'package:protobuf/protobuf.dart' as $pb;
+
+import 'launcher.pb.dart' as $0;
+
+export 'launcher.pb.dart';
+
+/// The wire contract between any launcher surface and relaunchd.
+///
+/// Rules:
+///  - field numbers are permanent; reserve them instead of reusing one;
+///  - every operation is addressed by operation_id beyond its initial response;
+///  - every event carries a monotonic sequence per operation so a reconnecting
+///    client can replay or discard without guessing;
+///  - a plan is approved by plan_id, never by re-creating it and hoping the
+///    world did not move;
+///  - secrets never appear in these messages.
+@$pb.GrpcServiceName('relauncher.v1.LauncherService')
+class LauncherServiceClient extends $grpc.Client {
+  /// The hostname for this service.
+  static const $core.String defaultHost = '';
+
+  /// OAuth scopes needed for the client.
+  static const $core.List<$core.String> oauthScopes = [
+    '',
+  ];
+
+  LauncherServiceClient(super.channel, {super.options, super.interceptors});
+
+  /// Handshake before any other call. A surface refuses to drive a daemon whose
+  /// protocol or data schema it does not understand.
+  $grpc.ResponseFuture<$0.HelloResponse> hello(
+    $0.HelloRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$hello, request, options: options);
+  }
+
+  /// Read-only home-screen snapshot. This is the first state call a surface makes.
+  $grpc.ResponseFuture<$0.Overview> getOverview(
+    $0.GetOverviewRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$getOverview, request, options: options);
+  }
+
+  /// Read one instance, including the durable facts a detail pane edits.
+  $grpc.ResponseFuture<$0.Instance> getInstance(
+    $0.GetInstanceRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$getInstance, request, options: options);
+  }
+
+  /// Resolve the exact download/consent plan before any effect starts.
+  $grpc.ResponseFuture<$0.InstallPlan> planInstall(
+    $0.PlanInstallRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$planInstall, request, options: options);
+  }
+
+  /// Start an install against a plan the person approved. The server rejects a
+  /// stale plan rather than applying a different one.
+  $grpc.ResponseFuture<$0.StartOperationResponse> startInstall(
+    $0.StartInstallRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$startInstall, request, options: options);
+  }
+
+  /// Start the selected/installed instance. Launch is irreversible and needs
+  /// explicit approval.
+  $grpc.ResponseFuture<$0.StartOperationResponse> startLaunch(
+    $0.StartLaunchRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$startLaunch, request, options: options);
+  }
+
+  /// Ask for cancellation. The operation reaches its own terminal state after
+  /// cleanup; this response only acknowledges the request.
+  $grpc.ResponseFuture<$0.CancelOperationResponse> cancelOperation(
+    $0.CancelOperationRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$cancelOperation, request, options: options);
+  }
+
+  /// Replay history from after_sequence and stream the live remainder.
+  $grpc.ResponseStream<$0.Event> watchEvents(
+    $0.WatchEventsRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createStreamingCall(
+        _$watchEvents, $async.Stream.fromIterable([request]),
+        options: options);
+  }
+
+  /// Answer a prompt emitted by the server. Prompt responses are idempotent.
+  $grpc.ResponseFuture<$0.RespondPromptResponse> respondPrompt(
+    $0.RespondPromptRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$respondPrompt, request, options: options);
+  }
+
+  // method descriptors
+
+  static final _$hello = $grpc.ClientMethod<$0.HelloRequest, $0.HelloResponse>(
+      '/relauncher.v1.LauncherService/Hello',
+      ($0.HelloRequest value) => value.writeToBuffer(),
+      $0.HelloResponse.fromBuffer);
+  static final _$getOverview =
+      $grpc.ClientMethod<$0.GetOverviewRequest, $0.Overview>(
+          '/relauncher.v1.LauncherService/GetOverview',
+          ($0.GetOverviewRequest value) => value.writeToBuffer(),
+          $0.Overview.fromBuffer);
+  static final _$getInstance =
+      $grpc.ClientMethod<$0.GetInstanceRequest, $0.Instance>(
+          '/relauncher.v1.LauncherService/GetInstance',
+          ($0.GetInstanceRequest value) => value.writeToBuffer(),
+          $0.Instance.fromBuffer);
+  static final _$planInstall =
+      $grpc.ClientMethod<$0.PlanInstallRequest, $0.InstallPlan>(
+          '/relauncher.v1.LauncherService/PlanInstall',
+          ($0.PlanInstallRequest value) => value.writeToBuffer(),
+          $0.InstallPlan.fromBuffer);
+  static final _$startInstall =
+      $grpc.ClientMethod<$0.StartInstallRequest, $0.StartOperationResponse>(
+          '/relauncher.v1.LauncherService/StartInstall',
+          ($0.StartInstallRequest value) => value.writeToBuffer(),
+          $0.StartOperationResponse.fromBuffer);
+  static final _$startLaunch =
+      $grpc.ClientMethod<$0.StartLaunchRequest, $0.StartOperationResponse>(
+          '/relauncher.v1.LauncherService/StartLaunch',
+          ($0.StartLaunchRequest value) => value.writeToBuffer(),
+          $0.StartOperationResponse.fromBuffer);
+  static final _$cancelOperation =
+      $grpc.ClientMethod<$0.CancelOperationRequest, $0.CancelOperationResponse>(
+          '/relauncher.v1.LauncherService/CancelOperation',
+          ($0.CancelOperationRequest value) => value.writeToBuffer(),
+          $0.CancelOperationResponse.fromBuffer);
+  static final _$watchEvents =
+      $grpc.ClientMethod<$0.WatchEventsRequest, $0.Event>(
+          '/relauncher.v1.LauncherService/WatchEvents',
+          ($0.WatchEventsRequest value) => value.writeToBuffer(),
+          $0.Event.fromBuffer);
+  static final _$respondPrompt =
+      $grpc.ClientMethod<$0.RespondPromptRequest, $0.RespondPromptResponse>(
+          '/relauncher.v1.LauncherService/RespondPrompt',
+          ($0.RespondPromptRequest value) => value.writeToBuffer(),
+          $0.RespondPromptResponse.fromBuffer);
+}
+
+@$pb.GrpcServiceName('relauncher.v1.LauncherService')
+abstract class LauncherServiceBase extends $grpc.Service {
+  $core.String get $name => 'relauncher.v1.LauncherService';
+
+  LauncherServiceBase() {
+    $addMethod($grpc.ServiceMethod<$0.HelloRequest, $0.HelloResponse>(
+        'Hello',
+        hello_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) => $0.HelloRequest.fromBuffer(value),
+        ($0.HelloResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.GetOverviewRequest, $0.Overview>(
+        'GetOverview',
+        getOverview_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.GetOverviewRequest.fromBuffer(value),
+        ($0.Overview value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.GetInstanceRequest, $0.Instance>(
+        'GetInstance',
+        getInstance_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.GetInstanceRequest.fromBuffer(value),
+        ($0.Instance value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.PlanInstallRequest, $0.InstallPlan>(
+        'PlanInstall',
+        planInstall_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.PlanInstallRequest.fromBuffer(value),
+        ($0.InstallPlan value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.StartInstallRequest, $0.StartOperationResponse>(
+            'StartInstall',
+            startInstall_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.StartInstallRequest.fromBuffer(value),
+            ($0.StartOperationResponse value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.StartLaunchRequest, $0.StartOperationResponse>(
+            'StartLaunch',
+            startLaunch_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.StartLaunchRequest.fromBuffer(value),
+            ($0.StartOperationResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.CancelOperationRequest,
+            $0.CancelOperationResponse>(
+        'CancelOperation',
+        cancelOperation_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.CancelOperationRequest.fromBuffer(value),
+        ($0.CancelOperationResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.WatchEventsRequest, $0.Event>(
+        'WatchEvents',
+        watchEvents_Pre,
+        false,
+        true,
+        ($core.List<$core.int> value) =>
+            $0.WatchEventsRequest.fromBuffer(value),
+        ($0.Event value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.RespondPromptRequest, $0.RespondPromptResponse>(
+            'RespondPrompt',
+            respondPrompt_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.RespondPromptRequest.fromBuffer(value),
+            ($0.RespondPromptResponse value) => value.writeToBuffer()));
+  }
+
+  $async.Future<$0.HelloResponse> hello_Pre(
+      $grpc.ServiceCall $call, $async.Future<$0.HelloRequest> $request) async {
+    return hello($call, await $request);
+  }
+
+  $async.Future<$0.HelloResponse> hello(
+      $grpc.ServiceCall call, $0.HelloRequest request);
+
+  $async.Future<$0.Overview> getOverview_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.GetOverviewRequest> $request) async {
+    return getOverview($call, await $request);
+  }
+
+  $async.Future<$0.Overview> getOverview(
+      $grpc.ServiceCall call, $0.GetOverviewRequest request);
+
+  $async.Future<$0.Instance> getInstance_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.GetInstanceRequest> $request) async {
+    return getInstance($call, await $request);
+  }
+
+  $async.Future<$0.Instance> getInstance(
+      $grpc.ServiceCall call, $0.GetInstanceRequest request);
+
+  $async.Future<$0.InstallPlan> planInstall_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.PlanInstallRequest> $request) async {
+    return planInstall($call, await $request);
+  }
+
+  $async.Future<$0.InstallPlan> planInstall(
+      $grpc.ServiceCall call, $0.PlanInstallRequest request);
+
+  $async.Future<$0.StartOperationResponse> startInstall_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.StartInstallRequest> $request) async {
+    return startInstall($call, await $request);
+  }
+
+  $async.Future<$0.StartOperationResponse> startInstall(
+      $grpc.ServiceCall call, $0.StartInstallRequest request);
+
+  $async.Future<$0.StartOperationResponse> startLaunch_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.StartLaunchRequest> $request) async {
+    return startLaunch($call, await $request);
+  }
+
+  $async.Future<$0.StartOperationResponse> startLaunch(
+      $grpc.ServiceCall call, $0.StartLaunchRequest request);
+
+  $async.Future<$0.CancelOperationResponse> cancelOperation_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.CancelOperationRequest> $request) async {
+    return cancelOperation($call, await $request);
+  }
+
+  $async.Future<$0.CancelOperationResponse> cancelOperation(
+      $grpc.ServiceCall call, $0.CancelOperationRequest request);
+
+  $async.Stream<$0.Event> watchEvents_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.WatchEventsRequest> $request) async* {
+    yield* watchEvents($call, await $request);
+  }
+
+  $async.Stream<$0.Event> watchEvents(
+      $grpc.ServiceCall call, $0.WatchEventsRequest request);
+
+  $async.Future<$0.RespondPromptResponse> respondPrompt_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.RespondPromptRequest> $request) async {
+    return respondPrompt($call, await $request);
+  }
+
+  $async.Future<$0.RespondPromptResponse> respondPrompt(
+      $grpc.ServiceCall call, $0.RespondPromptRequest request);
+}

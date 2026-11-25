@@ -1,0 +1,225 @@
+syntax = "proto3";
+
+package relauncher.v1;
+
+// The wire contract between any launcher surface and relaunchd.
+//
+// Rules:
+//  - field numbers are permanent; reserve them instead of reusing one;
+//  - every operation is addressed by operation_id beyond its initial response;
+//  - every event carries a monotonic sequence per operation so a reconnecting
+//    client can replay or discard without guessing;
+//  - a plan is approved by plan_id, never by re-creating it and hoping the
+//    world did not move;
+//  - secrets never appear in these messages.
+service LauncherService {
+  // Handshake before any other call. A surface refuses to drive a daemon whose
+  // protocol or data schema it does not understand.
+  rpc Hello(HelloRequest) returns (HelloResponse);
+
+  // Read-only home-screen snapshot. This is the first state call a surface makes.
+  rpc GetOverview(GetOverviewRequest) returns (Overview);
+
+  // Read one instance, including the durable facts a detail pane edits.
+  rpc GetInstance(GetInstanceRequest) returns (Instance);
+
+  // Resolve the exact download/consent plan before any effect starts.
+  rpc PlanInstall(PlanInstallRequest) returns (InstallPlan);
+
+  // Start an install against a plan the person approved. The server rejects a
+  // stale plan rather than applying a different one.
+  rpc StartInstall(StartInstallRequest) returns (StartOperationResponse);
+
+  // Start the selected/installed instance. Launch is irreversible and needs
+  // explicit approval.
+  rpc StartLaunch(StartLaunchRequest) returns (StartOperationResponse);
+
+  // Ask for cancellation. The operation reaches its own terminal state after
+  // cleanup; this response only acknowledges the request.
+  rpc CancelOperation(CancelOperationRequest) returns (CancelOperationResponse);
+
+  // Replay history from after_sequence and stream the live remainder.
+  rpc WatchEvents(WatchEventsRequest) returns (stream Event);
+
+  // Answer a prompt emitted by the server. Prompt responses are idempotent.
+  rpc RespondPrompt(RespondPromptRequest) returns (RespondPromptResponse);
+}
+
+message HelloRequest {
+  int32 protocol_version = 1;
+  string app_version = 2;
+}
+
+message HelloResponse {
+  int32 protocol_version = 1;
+  string daemon_version = 2;
+  int32 schema_version = 3;
+}
+
+message GetOverviewRequest {}
+
+message GetInstanceRequest {
+  string instance_id = 1;
+}
+
+message PlanInstallRequest {
+  string instance_id = 1;
+}
+
+message StartInstallRequest {
+  string plan_id = 1;
+  string instance_id = 2;
+  // Exact prefixes the person approved. Empty means none; use allow_all_sources
+  // only when the surface explicitly showed and approved every declared host.
+  repeated string allow_sources = 3;
+  bool allow_all_sources = 4;
+}
+
+message StartLaunchRequest {
+  string instance_id = 1;
+  bool allow_launch = 2;
+}
+
+message CancelOperationRequest {
+  string operation_id = 1;
+}
+
+message CancelOperationResponse {
+  bool accepted = 1;
+}
+
+message WatchEventsRequest {
+  string operation_id = 1;
+  int64 after_sequence = 2;
+}
+
+message RespondPromptRequest {
+  string prompt_id = 1;
+  bool confirmed = 2;
+  string value = 3;
+  int32 selected_index = 4;
+}
+
+message RespondPromptResponse {
+  bool accepted = 1;
+}
+
+message Overview {
+  int32 schema_version = 1;
+  repeated Account accounts = 2;
+  string selected_account_id = 3;
+  repeated Game games = 4;
+}
+
+message Account {
+  string id = 1;
+  string provider = 2;
+  string username = 3;
+  bool offline = 4;
+  bool selected = 5;
+}
+
+message Game {
+  string id = 1;
+  string name = 2;
+  bool ready = 3;
+  string summary = 4;
+  string next = 5;
+  repeated Step steps = 6;
+  string selected_account_id = 7;
+  string selected_instance_id = 8;
+  repeated Instance instances = 9;
+}
+
+message Step {
+  string label = 1;
+  bool done = 2;
+  string command = 3;
+}
+
+message Instance {
+  string id = 1;
+  string name = 2;
+  string game_id = 3;
+  string game_version = 4;
+  Loader loader = 5;
+  bool selected = 6;
+  bool installed = 7;
+  bool pending_install = 8;
+  string account_id = 9;
+}
+
+message Loader {
+  string uid = 1;
+  string name = 2;
+  string version = 3;
+}
+
+message InstallPlan {
+  string plan_id = 1;
+  string instance_id = 2;
+  int64 network_bytes = 3;
+  repeated Source sources = 4;
+  repeated Stage stages = 5;
+}
+
+message Source {
+  string kind = 1;
+  string prefix = 2;
+  string purpose = 3;
+}
+
+message Stage {
+  int32 stage = 1;
+  int32 steps = 2;
+  int64 payload_bytes = 3;
+  bool irreversible = 4;
+  string consent = 5;
+  repeated string refusal_codes = 6;
+}
+
+message StartOperationResponse {
+  string operation_id = 1;
+}
+
+message Event {
+  string operation_id = 1;
+  int64 sequence = 2;
+  int64 occurred_at_ms = 3;
+  oneof kind {
+    Progress progress = 10;
+    LogLine log = 11;
+    PromptRequest prompt = 12;
+    OperationFinished finished = 13;
+  }
+}
+
+message Progress {
+  string stage_key = 1;
+  string stage = 2;
+  double fraction = 3;
+  int64 completed_files = 4;
+  int64 total_files = 5;
+  int64 completed_bytes = 6;
+  int64 total_bytes = 7;
+  string current_item = 8;
+}
+
+message LogLine {
+  string level = 1;
+  string message = 2;
+}
+
+message PromptRequest {
+  string prompt_id = 1;
+  string kind = 2;
+  string question = 3;
+  repeated string options = 4;
+  string default_value = 5;
+}
+
+message OperationFinished {
+  string status = 1;
+  string error = 2;
+  int64 exit_code = 3;
+}

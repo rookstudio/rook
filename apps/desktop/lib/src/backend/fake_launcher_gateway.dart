@@ -1,0 +1,436 @@
+import 'dart:async';
+
+import 'package:fixnum/fixnum.dart';
+import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
+import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+
+/// An in-process fake of the v1 contract. It exercises the same plan -> consent
+/// -> operation -> event flow as the real daemon, but never touches the network,
+/// disk or a game process.
+class FakeLauncherGateway implements LauncherGateway {
+  FakeLauncherGateway({
+    this.installStep = const Duration(milliseconds: 240),
+    this.launchStep = const Duration(milliseconds: 650),
+  }) : _overview = _seedOverview();
+
+  final Duration installStep;
+  final Duration launchStep;
+
+  final StreamController<LauncherEvent> _events =
+      StreamController<LauncherEvent>.broadcast();
+  final Map<String, InstallPlan> _plans = {};
+
+  final Overview _overview;
+  Timer? _timer;
+  String? _operationId;
+  int _sequence = 0;
+
+  int get _nextSequence => ++_sequence;
+  int get _now => DateTime.now().millisecondsSinceEpoch;
+
+  @override
+  Future<HelloResponse> hello() async {
+    return HelloResponse(
+      protocolVersion: launcherProtocolVersion,
+      daemonVersion: 'fake-0.1.0',
+      schemaVersion: 1,
+    );
+  }
+
+  @override
+  Future<Overview> getOverview() async {
+    await Future<void>.delayed(const Duration(milliseconds: 220));
+    return Overview.fromBuffer(_overview.writeToBuffer());
+  }
+
+  @override
+  Future<InstallPlan> planInstall(String instanceId) async {
+    await Future<void>.delayed(const Duration(milliseconds: 180));
+    final instance = _findInstance(instanceId);
+    if (instance == null) {
+      throw LauncherException('INSTANCE_NOT_FOUND', 'No instance "$instanceId".');
+    }
+    final plan = InstallPlan(
+      planId: 'plan-${instance.id}-${DateTime.now().microsecondsSinceEpoch}',
+      instanceId: instance.id,
+      networkBytes: Int64(
+        instance.gameVersion == '1.20.1' ? 428000000 : 608155425,
+      ),
+      sources: [
+        Source(
+          kind: 'net',
+          prefix: 'https://piston-meta.mojang.com/',
+          purpose: 'Minecraft version manifest',
+        ),
+        Source(
+          kind: 'net',
+          prefix: 'https://piston-data.mojang.com/',
+          purpose: 'Client and asset index',
+        ),
+        Source(
+          kind: 'net',
+          prefix: 'https://libraries.minecraft.net/',
+          purpose: 'Libraries and natives',
+        ),
+        Source(
+          kind: 'net',
+          prefix: 'https://resources.download.minecraft.net/',
+          purpose: 'Assets',
+        ),
+        if (instance.loader.name.isNotEmpty)
+          Source(
+            kind: 'net',
+            prefix: 'https://maven.fabricmc.net/',
+            purpose: '${instance.loader.name} loader',
+          ),
+      ],
+      stages: [
+        Stage(
+          stage: 1,
+          steps: 7,
+          payloadBytes: Int64(120000000),
+          consent: 'download',
+        ),
+        Stage(
+          stage: 2,
+          steps: 3,
+          payloadBytes: Int64(240000000),
+          consent: 'verify',
+        ),
+        Stage(
+          stage: 3,
+          steps: 2,
+          payloadBytes: Int64(0),
+          consent: 'materialize',
+        ),
+      ],
+    );
+    _plans[plan.planId] = plan;
+    return plan;
+  }
+
+  @override
+  Future<String> startInstall({
+    required InstallPlan plan,
+    required Set<String> allowSources,
+    required bool allowAllSources,
+  }) async {
+    if (!_plans.containsKey(plan.planId)) {
+      throw const LauncherException('PLAN_STALE', 'This plan is no longer valid.');
+    }
+    if (!allowAllSources && allowSources.isEmpty) {
+      throw const LauncherException(
+        'CONSENT_REQUIRED',
+        'No download source was approved.',
+      );
+    }
+    if (_findInstance(plan.instanceId) == null) {
+      throw LauncherException(
+        'INSTANCE_NOT_FOUND',
+        'No instance "${plan.instanceId}".',
+      );
+    }
+    return _startOperation(plan.instanceId, 'install');
+  }
+
+  @override
+  Future<String> startLaunch({
+    required String instanceId,
+    required bool allowLaunch,
+  }) async {
+    final instance = _findInstance(instanceId);
+    if (instance == null) {
+      throw LauncherException('INSTANCE_NOT_FOUND', 'No instance "$instanceId".');
+    }
+    if (!allowLaunch) {
+      throw const LauncherException(
+        'LAUNCH_CONSENT_REQUIRED',
+        'Starting the game needs explicit approval.',
+      );
+    }
+    if (!instance.installed) {
+      throw const LauncherException(
+        'NOT_INSTALLED',
+        'Install this instance before launching it.',
+      );
+    }
+    return _startOperation(instanceId, 'launch');
+  }
+
+  @override
+  Future<bool> cancelOperation(String operationId) async {
+    if (_operationId != operationId) return false;
+    _timer?.cancel();
+    _timer = null;
+    _emit(
+      Event(
+        operationId: operationId,
+        sequence: Int64(_nextSequence),
+        occurredAtMs: Int64(_now),
+        finished: OperationFinished(
+          status: 'cancelled',
+          error: 'Cancelled by the person.',
+        ),
+      ),
+    );
+    _operationId = null;
+    return true;
+  }
+
+  @override
+  Future<bool> respondPrompt({
+    required String promptId,
+    required bool confirmed,
+    String value = '',
+    int selectedIndex = -1,
+  }) async {
+    return promptId.isNotEmpty;
+  }
+
+  @override
+  Stream<LauncherEvent> watchEvents() => _events.stream;
+
+  @override
+  Future<void> dispose() async {
+    _timer?.cancel();
+    await _events.close();
+  }
+
+  String _startOperation(String instanceId, String kind) {
+    _timer?.cancel();
+    final operationId =
+        '$kind:$instanceId:${DateTime.now().microsecondsSinceEpoch}';
+    _operationId = operationId;
+    _sequence = 0;
+
+    _emit(
+      Event(
+        operationId: operationId,
+        sequence: Int64(_nextSequence),
+        occurredAtMs: Int64(_now),
+        log: LogLine(
+          level: 'info',
+          message: kind == 'install'
+              ? 'Preparing ${_findInstance(instanceId)!.name}'
+              : 'Starting ${_findInstance(instanceId)!.name}',
+        ),
+      ),
+    );
+
+    if (kind == 'launch') {
+      _runLaunch(operationId, instanceId);
+    } else {
+      _runInstall(operationId, instanceId);
+    }
+    return operationId;
+  }
+
+  void _runInstall(String operationId, String instanceId) {
+    var tick = 0;
+    const totalTicks = 28;
+    _timer = Timer.periodic(installStep, (timer) {
+      tick++;
+      final fraction = (tick / totalTicks).clamp(0.0, 1.0);
+      final plan = _plans.values
+          .where((candidate) => candidate.instanceId == instanceId)
+          .lastOrNull;
+      final totalBytes = plan?.networkBytes.toInt() ?? 0;
+      final stage = fraction < 0.62
+          ? 'Downloading game files'
+          : fraction < 0.86
+              ? 'Verifying content'
+              : fraction < 0.97
+                  ? 'Materializing instance'
+                  : 'Sealing install';
+      _emit(
+        Event(
+          operationId: operationId,
+          sequence: Int64(_nextSequence),
+          occurredAtMs: Int64(_now),
+          progress: Progress(
+            stageKey: fraction < 0.62
+                ? 'download'
+                : fraction < 0.86
+                    ? 'verify'
+                    : 'materialize',
+            stage: stage,
+            fraction: fraction,
+            completedFiles: Int64((4200 * fraction).round()),
+            totalFiles: Int64(4200),
+            completedBytes: Int64((totalBytes * fraction).round()),
+            totalBytes: Int64(totalBytes),
+            currentItem: fraction < 0.62
+                ? 'assets/objects/${tick.toString().padLeft(2, '0')}'
+                : null,
+          ),
+        ),
+      );
+      if (fraction >= 1.0) {
+        timer.cancel();
+        _timer = null;
+        _markInstalled(instanceId);
+        _emit(
+          Event(
+            operationId: operationId,
+            sequence: Int64(_nextSequence),
+            occurredAtMs: Int64(_now),
+            finished: OperationFinished(status: 'succeeded'),
+          ),
+        );
+        _operationId = null;
+      }
+    });
+  }
+
+  void _runLaunch(String operationId, String instanceId) {
+    var tick = 0;
+    _timer = Timer.periodic(launchStep, (timer) {
+      tick++;
+      if (tick <= 3) {
+        final messages = [
+          'Resolving Java runtime',
+          'Assembling classpath',
+          'Waiting for the game process',
+        ];
+        _emit(
+          Event(
+            operationId: operationId,
+            sequence: Int64(_nextSequence),
+            occurredAtMs: Int64(_now),
+            log: LogLine(level: 'info', message: messages[tick - 1]),
+          ),
+        );
+        return;
+      }
+      timer.cancel();
+      _timer = null;
+      _emit(
+        Event(
+          operationId: operationId,
+          sequence: Int64(_nextSequence),
+          occurredAtMs: Int64(_now),
+          log: LogLine(
+            level: 'info',
+            message: 'Game exited cleanly (exit code 0).',
+          ),
+        ),
+      );
+      _emit(
+        Event(
+          operationId: operationId,
+          sequence: Int64(_nextSequence),
+          occurredAtMs: Int64(_now),
+          finished: OperationFinished(
+            status: 'succeeded',
+            exitCode: Int64(0),
+          ),
+        ),
+      );
+      _operationId = null;
+    });
+  }
+
+  void _emit(Event event) {
+    if (!_events.isClosed) _events.add(event);
+  }
+
+  Instance? _findInstance(String id) {
+    for (final game in _overview.games) {
+      for (final instance in game.instances) {
+        if (instance.id == id) return instance;
+      }
+    }
+    return null;
+  }
+
+  void _markInstalled(String id) {
+    for (final game in _overview.games) {
+      for (final instance in game.instances) {
+        if (instance.id != id) continue;
+        instance.installed = true;
+        instance.pendingInstall = false;
+        if (game.selectedInstanceId == id || game.selectedInstanceId.isEmpty) {
+          game.selectedInstanceId = id;
+          game.ready = true;
+          game.summary = 'Ready to launch ${instance.name}';
+          game.next = 'Launch ${instance.name}';
+        }
+      }
+    }
+  }
+
+  static Overview _seedOverview() {
+    final survival = Instance(
+      id: 'survival',
+      name: 'Survival',
+      gameId: 'eco:minecraft',
+      gameVersion: '1.21.1',
+      selected: true,
+      installed: true,
+      accountId: 'offline:steve',
+    );
+    final fabricLab = Instance(
+      id: 'fabric-lab',
+      name: 'Fabric Lab',
+      gameId: 'eco:minecraft',
+      gameVersion: '1.20.1',
+      selected: false,
+      installed: false,
+      accountId: 'offline:steve',
+      loader: Loader(
+        uid: 'net.fabricmc.fabric-loader',
+        name: 'Fabric',
+        version: '0.16.10',
+      ),
+    );
+    return Overview(
+      schemaVersion: 1,
+      selectedAccountId: 'offline:steve',
+      accounts: [
+        Account(
+          id: 'offline:steve',
+          provider: 'offline',
+          username: 'Steve',
+          offline: true,
+          selected: true,
+        ),
+      ],
+      games: [
+        Game(
+          id: 'eco:minecraft',
+          name: 'Minecraft',
+          ready: true,
+          summary: 'Ready to play Survival',
+          next: 'Launch Survival',
+          selectedAccountId: 'offline:steve',
+          selectedInstanceId: 'survival',
+          steps: [
+            Step(label: 'Account', done: true),
+            Step(label: 'Instance', done: true),
+            Step(label: 'Installed', done: true),
+            Step(label: 'Ready to play', done: true),
+          ],
+          instances: [survival, fabricLab],
+        ),
+        Game(
+          id: 'eco:sunrise',
+          name: 'Sunrise',
+          ready: false,
+          summary: 'No build installed',
+          next: 'Install a build',
+          steps: [
+            Step(
+              label: 'Build installed',
+              done: false,
+              command: 'Download the game',
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+extension<T> on Iterable<T> {
+  T? get lastOrNull => isEmpty ? null : last;
+}

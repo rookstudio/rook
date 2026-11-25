@@ -1,0 +1,2428 @@
+// This is a generated file - do not edit.
+//
+// Generated from relauncher/v1/launcher.proto.
+
+// @dart = 3.3
+
+// ignore_for_file: annotate_overrides, camel_case_types, comment_references
+// ignore_for_file: constant_identifier_names
+// ignore_for_file: curly_braces_in_flow_control_structures
+// ignore_for_file: deprecated_member_use_from_same_package, library_prefixes
+// ignore_for_file: non_constant_identifier_names, prefer_relative_imports
+
+import 'dart:async' as $async;
+import 'dart:core' as $core;
+
+import 'package:fixnum/fixnum.dart' as $fixnum;
+import 'package:protobuf/protobuf.dart' as $pb;
+
+export 'package:protobuf/protobuf.dart' show GeneratedMessageGenericExtensions;
+
+class HelloRequest extends $pb.GeneratedMessage {
+  factory HelloRequest({
+    $core.int? protocolVersion,
+    $core.String? appVersion,
+  }) {
+    final result = HelloRequest._();
+    if (protocolVersion != null) result.protocolVersion = protocolVersion;
+    if (appVersion != null) result.appVersion = appVersion;
+    return result;
+  }
+
+  HelloRequest._();
+
+  factory HelloRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      HelloRequest()..mergeFromBuffer(data, registry);
+  factory HelloRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      HelloRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'HelloRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: HelloRequest.$_createMessage)
+    ..aI(1, _omitFieldNames ? '' : 'protocolVersion')
+    ..aOS(2, _omitFieldNames ? '' : 'appVersion')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  HelloRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  HelloRequest copyWith(void Function(HelloRequest) updates) =>
+      super.copyWith((message) => updates(message as HelloRequest))
+          as HelloRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use HelloRequest() / HelloRequest.new instead')
+  static HelloRequest create() => HelloRequest._();
+  static $pb.GeneratedMessage $_createMessage() => HelloRequest._();
+  @$core.override
+  HelloRequest createEmptyInstance() => HelloRequest._();
+  @$core.pragma('dart2js:noInline')
+  static HelloRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<HelloRequest>(
+          HelloRequest.$_createMessage);
+  static HelloRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get protocolVersion => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set protocolVersion($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasProtocolVersion() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearProtocolVersion() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get appVersion => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set appVersion($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAppVersion() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAppVersion() => $_clearField(2);
+}
+
+class HelloResponse extends $pb.GeneratedMessage {
+  factory HelloResponse({
+    $core.int? protocolVersion,
+    $core.String? daemonVersion,
+    $core.int? schemaVersion,
+  }) {
+    final result = HelloResponse._();
+    if (protocolVersion != null) result.protocolVersion = protocolVersion;
+    if (daemonVersion != null) result.daemonVersion = daemonVersion;
+    if (schemaVersion != null) result.schemaVersion = schemaVersion;
+    return result;
+  }
+
+  HelloResponse._();
+
+  factory HelloResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      HelloResponse()..mergeFromBuffer(data, registry);
+  factory HelloResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      HelloResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'HelloResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: HelloResponse.$_createMessage)
+    ..aI(1, _omitFieldNames ? '' : 'protocolVersion')
+    ..aOS(2, _omitFieldNames ? '' : 'daemonVersion')
+    ..aI(3, _omitFieldNames ? '' : 'schemaVersion')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  HelloResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  HelloResponse copyWith(void Function(HelloResponse) updates) =>
+      super.copyWith((message) => updates(message as HelloResponse))
+          as HelloResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use HelloResponse() / HelloResponse.new instead')
+  static HelloResponse create() => HelloResponse._();
+  static $pb.GeneratedMessage $_createMessage() => HelloResponse._();
+  @$core.override
+  HelloResponse createEmptyInstance() => HelloResponse._();
+  @$core.pragma('dart2js:noInline')
+  static HelloResponse getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<HelloResponse>(
+          HelloResponse.$_createMessage);
+  static HelloResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get protocolVersion => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set protocolVersion($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasProtocolVersion() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearProtocolVersion() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get daemonVersion => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set daemonVersion($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasDaemonVersion() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearDaemonVersion() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.int get schemaVersion => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set schemaVersion($core.int value) => $_setSignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSchemaVersion() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSchemaVersion() => $_clearField(3);
+}
+
+class GetOverviewRequest extends $pb.GeneratedMessage {
+  factory GetOverviewRequest() => GetOverviewRequest._();
+
+  GetOverviewRequest._();
+
+  factory GetOverviewRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GetOverviewRequest()..mergeFromBuffer(data, registry);
+  factory GetOverviewRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GetOverviewRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetOverviewRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: GetOverviewRequest.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GetOverviewRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GetOverviewRequest copyWith(void Function(GetOverviewRequest) updates) =>
+      super.copyWith((message) => updates(message as GetOverviewRequest))
+          as GetOverviewRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use GetOverviewRequest() / GetOverviewRequest.new instead')
+  static GetOverviewRequest create() => GetOverviewRequest._();
+  static $pb.GeneratedMessage $_createMessage() => GetOverviewRequest._();
+  @$core.override
+  GetOverviewRequest createEmptyInstance() => GetOverviewRequest._();
+  @$core.pragma('dart2js:noInline')
+  static GetOverviewRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetOverviewRequest>(
+          GetOverviewRequest.$_createMessage);
+  static GetOverviewRequest? _defaultInstance;
+}
+
+class GetInstanceRequest extends $pb.GeneratedMessage {
+  factory GetInstanceRequest({
+    $core.String? instanceId,
+  }) {
+    final result = GetInstanceRequest._();
+    if (instanceId != null) result.instanceId = instanceId;
+    return result;
+  }
+
+  GetInstanceRequest._();
+
+  factory GetInstanceRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GetInstanceRequest()..mergeFromBuffer(data, registry);
+  factory GetInstanceRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GetInstanceRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GetInstanceRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: GetInstanceRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'instanceId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GetInstanceRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GetInstanceRequest copyWith(void Function(GetInstanceRequest) updates) =>
+      super.copyWith((message) => updates(message as GetInstanceRequest))
+          as GetInstanceRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use GetInstanceRequest() / GetInstanceRequest.new instead')
+  static GetInstanceRequest create() => GetInstanceRequest._();
+  static $pb.GeneratedMessage $_createMessage() => GetInstanceRequest._();
+  @$core.override
+  GetInstanceRequest createEmptyInstance() => GetInstanceRequest._();
+  @$core.pragma('dart2js:noInline')
+  static GetInstanceRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GetInstanceRequest>(
+          GetInstanceRequest.$_createMessage);
+  static GetInstanceRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get instanceId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set instanceId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasInstanceId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearInstanceId() => $_clearField(1);
+}
+
+class PlanInstallRequest extends $pb.GeneratedMessage {
+  factory PlanInstallRequest({
+    $core.String? instanceId,
+  }) {
+    final result = PlanInstallRequest._();
+    if (instanceId != null) result.instanceId = instanceId;
+    return result;
+  }
+
+  PlanInstallRequest._();
+
+  factory PlanInstallRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      PlanInstallRequest()..mergeFromBuffer(data, registry);
+  factory PlanInstallRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      PlanInstallRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'PlanInstallRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: PlanInstallRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'instanceId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PlanInstallRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PlanInstallRequest copyWith(void Function(PlanInstallRequest) updates) =>
+      super.copyWith((message) => updates(message as PlanInstallRequest))
+          as PlanInstallRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use PlanInstallRequest() / PlanInstallRequest.new instead')
+  static PlanInstallRequest create() => PlanInstallRequest._();
+  static $pb.GeneratedMessage $_createMessage() => PlanInstallRequest._();
+  @$core.override
+  PlanInstallRequest createEmptyInstance() => PlanInstallRequest._();
+  @$core.pragma('dart2js:noInline')
+  static PlanInstallRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<PlanInstallRequest>(
+          PlanInstallRequest.$_createMessage);
+  static PlanInstallRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get instanceId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set instanceId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasInstanceId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearInstanceId() => $_clearField(1);
+}
+
+class StartInstallRequest extends $pb.GeneratedMessage {
+  factory StartInstallRequest({
+    $core.String? planId,
+    $core.String? instanceId,
+    $core.Iterable<$core.String>? allowSources,
+    $core.bool? allowAllSources,
+  }) {
+    final result = StartInstallRequest._();
+    if (planId != null) result.planId = planId;
+    if (instanceId != null) result.instanceId = instanceId;
+    if (allowSources != null) result.allowSources.addAll(allowSources);
+    if (allowAllSources != null) result.allowAllSources = allowAllSources;
+    return result;
+  }
+
+  StartInstallRequest._();
+
+  factory StartInstallRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      StartInstallRequest()..mergeFromBuffer(data, registry);
+  factory StartInstallRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      StartInstallRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'StartInstallRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: StartInstallRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'planId')
+    ..aOS(2, _omitFieldNames ? '' : 'instanceId')
+    ..pPS(3, _omitFieldNames ? '' : 'allowSources')
+    ..aOB(4, _omitFieldNames ? '' : 'allowAllSources')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  StartInstallRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  StartInstallRequest copyWith(void Function(StartInstallRequest) updates) =>
+      super.copyWith((message) => updates(message as StartInstallRequest))
+          as StartInstallRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core
+      .Deprecated('Use StartInstallRequest() / StartInstallRequest.new instead')
+  static StartInstallRequest create() => StartInstallRequest._();
+  static $pb.GeneratedMessage $_createMessage() => StartInstallRequest._();
+  @$core.override
+  StartInstallRequest createEmptyInstance() => StartInstallRequest._();
+  @$core.pragma('dart2js:noInline')
+  static StartInstallRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<StartInstallRequest>(
+          StartInstallRequest.$_createMessage);
+  static StartInstallRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get planId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set planId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPlanId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPlanId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get instanceId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set instanceId($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasInstanceId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearInstanceId() => $_clearField(2);
+
+  /// Exact prefixes the person approved. Empty means none; use allow_all_sources
+  /// only when the surface explicitly showed and approved every declared host.
+  @$pb.TagNumber(3)
+  $pb.PbList<$core.String> get allowSources => $_getList(2);
+
+  @$pb.TagNumber(4)
+  $core.bool get allowAllSources => $_getBF(3);
+  @$pb.TagNumber(4)
+  set allowAllSources($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasAllowAllSources() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearAllowAllSources() => $_clearField(4);
+}
+
+class StartLaunchRequest extends $pb.GeneratedMessage {
+  factory StartLaunchRequest({
+    $core.String? instanceId,
+    $core.bool? allowLaunch,
+  }) {
+    final result = StartLaunchRequest._();
+    if (instanceId != null) result.instanceId = instanceId;
+    if (allowLaunch != null) result.allowLaunch = allowLaunch;
+    return result;
+  }
+
+  StartLaunchRequest._();
+
+  factory StartLaunchRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      StartLaunchRequest()..mergeFromBuffer(data, registry);
+  factory StartLaunchRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      StartLaunchRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'StartLaunchRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: StartLaunchRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'instanceId')
+    ..aOB(2, _omitFieldNames ? '' : 'allowLaunch')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  StartLaunchRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  StartLaunchRequest copyWith(void Function(StartLaunchRequest) updates) =>
+      super.copyWith((message) => updates(message as StartLaunchRequest))
+          as StartLaunchRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use StartLaunchRequest() / StartLaunchRequest.new instead')
+  static StartLaunchRequest create() => StartLaunchRequest._();
+  static $pb.GeneratedMessage $_createMessage() => StartLaunchRequest._();
+  @$core.override
+  StartLaunchRequest createEmptyInstance() => StartLaunchRequest._();
+  @$core.pragma('dart2js:noInline')
+  static StartLaunchRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<StartLaunchRequest>(
+          StartLaunchRequest.$_createMessage);
+  static StartLaunchRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get instanceId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set instanceId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasInstanceId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearInstanceId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get allowLaunch => $_getBF(1);
+  @$pb.TagNumber(2)
+  set allowLaunch($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAllowLaunch() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAllowLaunch() => $_clearField(2);
+}
+
+class CancelOperationRequest extends $pb.GeneratedMessage {
+  factory CancelOperationRequest({
+    $core.String? operationId,
+  }) {
+    final result = CancelOperationRequest._();
+    if (operationId != null) result.operationId = operationId;
+    return result;
+  }
+
+  CancelOperationRequest._();
+
+  factory CancelOperationRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CancelOperationRequest()..mergeFromBuffer(data, registry);
+  factory CancelOperationRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CancelOperationRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CancelOperationRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: CancelOperationRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'operationId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CancelOperationRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CancelOperationRequest copyWith(
+          void Function(CancelOperationRequest) updates) =>
+      super.copyWith((message) => updates(message as CancelOperationRequest))
+          as CancelOperationRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use CancelOperationRequest() / CancelOperationRequest.new instead')
+  static CancelOperationRequest create() => CancelOperationRequest._();
+  static $pb.GeneratedMessage $_createMessage() => CancelOperationRequest._();
+  @$core.override
+  CancelOperationRequest createEmptyInstance() => CancelOperationRequest._();
+  @$core.pragma('dart2js:noInline')
+  static CancelOperationRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CancelOperationRequest>(
+          CancelOperationRequest.$_createMessage);
+  static CancelOperationRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get operationId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set operationId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasOperationId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearOperationId() => $_clearField(1);
+}
+
+class CancelOperationResponse extends $pb.GeneratedMessage {
+  factory CancelOperationResponse({
+    $core.bool? accepted,
+  }) {
+    final result = CancelOperationResponse._();
+    if (accepted != null) result.accepted = accepted;
+    return result;
+  }
+
+  CancelOperationResponse._();
+
+  factory CancelOperationResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CancelOperationResponse()..mergeFromBuffer(data, registry);
+  factory CancelOperationResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CancelOperationResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CancelOperationResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: CancelOperationResponse.$_createMessage)
+    ..aOB(1, _omitFieldNames ? '' : 'accepted')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CancelOperationResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CancelOperationResponse copyWith(
+          void Function(CancelOperationResponse) updates) =>
+      super.copyWith((message) => updates(message as CancelOperationResponse))
+          as CancelOperationResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use CancelOperationResponse() / CancelOperationResponse.new instead')
+  static CancelOperationResponse create() => CancelOperationResponse._();
+  static $pb.GeneratedMessage $_createMessage() => CancelOperationResponse._();
+  @$core.override
+  CancelOperationResponse createEmptyInstance() => CancelOperationResponse._();
+  @$core.pragma('dart2js:noInline')
+  static CancelOperationResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CancelOperationResponse>(
+          CancelOperationResponse.$_createMessage);
+  static CancelOperationResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get accepted => $_getBF(0);
+  @$pb.TagNumber(1)
+  set accepted($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasAccepted() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearAccepted() => $_clearField(1);
+}
+
+class WatchEventsRequest extends $pb.GeneratedMessage {
+  factory WatchEventsRequest({
+    $core.String? operationId,
+    $fixnum.Int64? afterSequence,
+  }) {
+    final result = WatchEventsRequest._();
+    if (operationId != null) result.operationId = operationId;
+    if (afterSequence != null) result.afterSequence = afterSequence;
+    return result;
+  }
+
+  WatchEventsRequest._();
+
+  factory WatchEventsRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      WatchEventsRequest()..mergeFromBuffer(data, registry);
+  factory WatchEventsRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      WatchEventsRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'WatchEventsRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: WatchEventsRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'operationId')
+    ..aInt64(2, _omitFieldNames ? '' : 'afterSequence')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  WatchEventsRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  WatchEventsRequest copyWith(void Function(WatchEventsRequest) updates) =>
+      super.copyWith((message) => updates(message as WatchEventsRequest))
+          as WatchEventsRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use WatchEventsRequest() / WatchEventsRequest.new instead')
+  static WatchEventsRequest create() => WatchEventsRequest._();
+  static $pb.GeneratedMessage $_createMessage() => WatchEventsRequest._();
+  @$core.override
+  WatchEventsRequest createEmptyInstance() => WatchEventsRequest._();
+  @$core.pragma('dart2js:noInline')
+  static WatchEventsRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<WatchEventsRequest>(
+          WatchEventsRequest.$_createMessage);
+  static WatchEventsRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get operationId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set operationId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasOperationId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearOperationId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get afterSequence => $_getI64(1);
+  @$pb.TagNumber(2)
+  set afterSequence($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasAfterSequence() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearAfterSequence() => $_clearField(2);
+}
+
+class RespondPromptRequest extends $pb.GeneratedMessage {
+  factory RespondPromptRequest({
+    $core.String? promptId,
+    $core.bool? confirmed,
+    $core.String? value,
+    $core.int? selectedIndex,
+  }) {
+    final result = RespondPromptRequest._();
+    if (promptId != null) result.promptId = promptId;
+    if (confirmed != null) result.confirmed = confirmed;
+    if (value != null) result.value = value;
+    if (selectedIndex != null) result.selectedIndex = selectedIndex;
+    return result;
+  }
+
+  RespondPromptRequest._();
+
+  factory RespondPromptRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RespondPromptRequest()..mergeFromBuffer(data, registry);
+  factory RespondPromptRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RespondPromptRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RespondPromptRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: RespondPromptRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'promptId')
+    ..aOB(2, _omitFieldNames ? '' : 'confirmed')
+    ..aOS(3, _omitFieldNames ? '' : 'value')
+    ..aI(4, _omitFieldNames ? '' : 'selectedIndex')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RespondPromptRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RespondPromptRequest copyWith(void Function(RespondPromptRequest) updates) =>
+      super.copyWith((message) => updates(message as RespondPromptRequest))
+          as RespondPromptRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use RespondPromptRequest() / RespondPromptRequest.new instead')
+  static RespondPromptRequest create() => RespondPromptRequest._();
+  static $pb.GeneratedMessage $_createMessage() => RespondPromptRequest._();
+  @$core.override
+  RespondPromptRequest createEmptyInstance() => RespondPromptRequest._();
+  @$core.pragma('dart2js:noInline')
+  static RespondPromptRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RespondPromptRequest>(
+          RespondPromptRequest.$_createMessage);
+  static RespondPromptRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get promptId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set promptId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPromptId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPromptId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get confirmed => $_getBF(1);
+  @$pb.TagNumber(2)
+  set confirmed($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasConfirmed() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearConfirmed() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get value => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set value($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasValue() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearValue() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.int get selectedIndex => $_getIZ(3);
+  @$pb.TagNumber(4)
+  set selectedIndex($core.int value) => $_setSignedInt32(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasSelectedIndex() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearSelectedIndex() => $_clearField(4);
+}
+
+class RespondPromptResponse extends $pb.GeneratedMessage {
+  factory RespondPromptResponse({
+    $core.bool? accepted,
+  }) {
+    final result = RespondPromptResponse._();
+    if (accepted != null) result.accepted = accepted;
+    return result;
+  }
+
+  RespondPromptResponse._();
+
+  factory RespondPromptResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RespondPromptResponse()..mergeFromBuffer(data, registry);
+  factory RespondPromptResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RespondPromptResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RespondPromptResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: RespondPromptResponse.$_createMessage)
+    ..aOB(1, _omitFieldNames ? '' : 'accepted')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RespondPromptResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RespondPromptResponse copyWith(
+          void Function(RespondPromptResponse) updates) =>
+      super.copyWith((message) => updates(message as RespondPromptResponse))
+          as RespondPromptResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use RespondPromptResponse() / RespondPromptResponse.new instead')
+  static RespondPromptResponse create() => RespondPromptResponse._();
+  static $pb.GeneratedMessage $_createMessage() => RespondPromptResponse._();
+  @$core.override
+  RespondPromptResponse createEmptyInstance() => RespondPromptResponse._();
+  @$core.pragma('dart2js:noInline')
+  static RespondPromptResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<RespondPromptResponse>(
+          RespondPromptResponse.$_createMessage);
+  static RespondPromptResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get accepted => $_getBF(0);
+  @$pb.TagNumber(1)
+  set accepted($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasAccepted() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearAccepted() => $_clearField(1);
+}
+
+class Overview extends $pb.GeneratedMessage {
+  factory Overview({
+    $core.int? schemaVersion,
+    $core.Iterable<Account>? accounts,
+    $core.String? selectedAccountId,
+    $core.Iterable<Game>? games,
+  }) {
+    final result = Overview._();
+    if (schemaVersion != null) result.schemaVersion = schemaVersion;
+    if (accounts != null) result.accounts.addAll(accounts);
+    if (selectedAccountId != null) result.selectedAccountId = selectedAccountId;
+    if (games != null) result.games.addAll(games);
+    return result;
+  }
+
+  Overview._();
+
+  factory Overview.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Overview()..mergeFromBuffer(data, registry);
+  factory Overview.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Overview()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Overview',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Overview.$_createMessage)
+    ..aI(1, _omitFieldNames ? '' : 'schemaVersion')
+    ..pPM<Account>(2, _omitFieldNames ? '' : 'accounts',
+        subBuilder: Account.$_createMessage)
+    ..aOS(3, _omitFieldNames ? '' : 'selectedAccountId')
+    ..pPM<Game>(4, _omitFieldNames ? '' : 'games',
+        subBuilder: Game.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Overview clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Overview copyWith(void Function(Overview) updates) =>
+      super.copyWith((message) => updates(message as Overview)) as Overview;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Overview() / Overview.new instead')
+  static Overview create() => Overview._();
+  static $pb.GeneratedMessage $_createMessage() => Overview._();
+  @$core.override
+  Overview createEmptyInstance() => Overview._();
+  @$core.pragma('dart2js:noInline')
+  static Overview getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Overview>(Overview.$_createMessage);
+  static Overview? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get schemaVersion => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set schemaVersion($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSchemaVersion() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSchemaVersion() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<Account> get accounts => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $core.String get selectedAccountId => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set selectedAccountId($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSelectedAccountId() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSelectedAccountId() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $pb.PbList<Game> get games => $_getList(3);
+}
+
+class Account extends $pb.GeneratedMessage {
+  factory Account({
+    $core.String? id,
+    $core.String? provider,
+    $core.String? username,
+    $core.bool? offline,
+    $core.bool? selected,
+  }) {
+    final result = Account._();
+    if (id != null) result.id = id;
+    if (provider != null) result.provider = provider;
+    if (username != null) result.username = username;
+    if (offline != null) result.offline = offline;
+    if (selected != null) result.selected = selected;
+    return result;
+  }
+
+  Account._();
+
+  factory Account.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Account()..mergeFromBuffer(data, registry);
+  factory Account.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Account()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Account',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Account.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'provider')
+    ..aOS(3, _omitFieldNames ? '' : 'username')
+    ..aOB(4, _omitFieldNames ? '' : 'offline')
+    ..aOB(5, _omitFieldNames ? '' : 'selected')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Account clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Account copyWith(void Function(Account) updates) =>
+      super.copyWith((message) => updates(message as Account)) as Account;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Account() / Account.new instead')
+  static Account create() => Account._();
+  static $pb.GeneratedMessage $_createMessage() => Account._();
+  @$core.override
+  Account createEmptyInstance() => Account._();
+  @$core.pragma('dart2js:noInline')
+  static Account getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Account>(Account.$_createMessage);
+  static Account? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get provider => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set provider($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasProvider() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearProvider() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get username => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set username($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasUsername() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearUsername() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.bool get offline => $_getBF(3);
+  @$pb.TagNumber(4)
+  set offline($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasOffline() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearOffline() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.bool get selected => $_getBF(4);
+  @$pb.TagNumber(5)
+  set selected($core.bool value) => $_setBool(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasSelected() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearSelected() => $_clearField(5);
+}
+
+class Game extends $pb.GeneratedMessage {
+  factory Game({
+    $core.String? id,
+    $core.String? name,
+    $core.bool? ready,
+    $core.String? summary,
+    $core.String? next,
+    $core.Iterable<Step>? steps,
+    $core.String? selectedAccountId,
+    $core.String? selectedInstanceId,
+    $core.Iterable<Instance>? instances,
+  }) {
+    final result = Game._();
+    if (id != null) result.id = id;
+    if (name != null) result.name = name;
+    if (ready != null) result.ready = ready;
+    if (summary != null) result.summary = summary;
+    if (next != null) result.next = next;
+    if (steps != null) result.steps.addAll(steps);
+    if (selectedAccountId != null) result.selectedAccountId = selectedAccountId;
+    if (selectedInstanceId != null)
+      result.selectedInstanceId = selectedInstanceId;
+    if (instances != null) result.instances.addAll(instances);
+    return result;
+  }
+
+  Game._();
+
+  factory Game.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Game()..mergeFromBuffer(data, registry);
+  factory Game.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Game()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Game',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Game.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'name')
+    ..aOB(3, _omitFieldNames ? '' : 'ready')
+    ..aOS(4, _omitFieldNames ? '' : 'summary')
+    ..aOS(5, _omitFieldNames ? '' : 'next')
+    ..pPM<Step>(6, _omitFieldNames ? '' : 'steps',
+        subBuilder: Step.$_createMessage)
+    ..aOS(7, _omitFieldNames ? '' : 'selectedAccountId')
+    ..aOS(8, _omitFieldNames ? '' : 'selectedInstanceId')
+    ..pPM<Instance>(9, _omitFieldNames ? '' : 'instances',
+        subBuilder: Instance.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Game clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Game copyWith(void Function(Game) updates) =>
+      super.copyWith((message) => updates(message as Game)) as Game;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Game() / Game.new instead')
+  static Game create() => Game._();
+  static $pb.GeneratedMessage $_createMessage() => Game._();
+  @$core.override
+  Game createEmptyInstance() => Game._();
+  @$core.pragma('dart2js:noInline')
+  static Game getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Game>(Game.$_createMessage);
+  static Game? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get name => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set name($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasName() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearName() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.bool get ready => $_getBF(2);
+  @$pb.TagNumber(3)
+  set ready($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasReady() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearReady() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get summary => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set summary($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasSummary() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearSummary() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get next => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set next($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasNext() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearNext() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $pb.PbList<Step> get steps => $_getList(5);
+
+  @$pb.TagNumber(7)
+  $core.String get selectedAccountId => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set selectedAccountId($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasSelectedAccountId() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearSelectedAccountId() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.String get selectedInstanceId => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set selectedInstanceId($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasSelectedInstanceId() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearSelectedInstanceId() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $pb.PbList<Instance> get instances => $_getList(8);
+}
+
+class Step extends $pb.GeneratedMessage {
+  factory Step({
+    $core.String? label,
+    $core.bool? done,
+    $core.String? command,
+  }) {
+    final result = Step._();
+    if (label != null) result.label = label;
+    if (done != null) result.done = done;
+    if (command != null) result.command = command;
+    return result;
+  }
+
+  Step._();
+
+  factory Step.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Step()..mergeFromBuffer(data, registry);
+  factory Step.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Step()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Step',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Step.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'label')
+    ..aOB(2, _omitFieldNames ? '' : 'done')
+    ..aOS(3, _omitFieldNames ? '' : 'command')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Step clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Step copyWith(void Function(Step) updates) =>
+      super.copyWith((message) => updates(message as Step)) as Step;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Step() / Step.new instead')
+  static Step create() => Step._();
+  static $pb.GeneratedMessage $_createMessage() => Step._();
+  @$core.override
+  Step createEmptyInstance() => Step._();
+  @$core.pragma('dart2js:noInline')
+  static Step getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Step>(Step.$_createMessage);
+  static Step? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get label => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set label($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasLabel() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLabel() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.bool get done => $_getBF(1);
+  @$pb.TagNumber(2)
+  set done($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasDone() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearDone() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get command => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set command($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasCommand() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearCommand() => $_clearField(3);
+}
+
+class Instance extends $pb.GeneratedMessage {
+  factory Instance({
+    $core.String? id,
+    $core.String? name,
+    $core.String? gameId,
+    $core.String? gameVersion,
+    Loader? loader,
+    $core.bool? selected,
+    $core.bool? installed,
+    $core.bool? pendingInstall,
+    $core.String? accountId,
+  }) {
+    final result = Instance._();
+    if (id != null) result.id = id;
+    if (name != null) result.name = name;
+    if (gameId != null) result.gameId = gameId;
+    if (gameVersion != null) result.gameVersion = gameVersion;
+    if (loader != null) result.loader = loader;
+    if (selected != null) result.selected = selected;
+    if (installed != null) result.installed = installed;
+    if (pendingInstall != null) result.pendingInstall = pendingInstall;
+    if (accountId != null) result.accountId = accountId;
+    return result;
+  }
+
+  Instance._();
+
+  factory Instance.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Instance()..mergeFromBuffer(data, registry);
+  factory Instance.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Instance()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Instance',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Instance.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'name')
+    ..aOS(3, _omitFieldNames ? '' : 'gameId')
+    ..aOS(4, _omitFieldNames ? '' : 'gameVersion')
+    ..aOM<Loader>(5, _omitFieldNames ? '' : 'loader',
+        subBuilder: Loader.$_createMessage)
+    ..aOB(6, _omitFieldNames ? '' : 'selected')
+    ..aOB(7, _omitFieldNames ? '' : 'installed')
+    ..aOB(8, _omitFieldNames ? '' : 'pendingInstall')
+    ..aOS(9, _omitFieldNames ? '' : 'accountId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Instance clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Instance copyWith(void Function(Instance) updates) =>
+      super.copyWith((message) => updates(message as Instance)) as Instance;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Instance() / Instance.new instead')
+  static Instance create() => Instance._();
+  static $pb.GeneratedMessage $_createMessage() => Instance._();
+  @$core.override
+  Instance createEmptyInstance() => Instance._();
+  @$core.pragma('dart2js:noInline')
+  static Instance getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Instance>(Instance.$_createMessage);
+  static Instance? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get name => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set name($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasName() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearName() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get gameId => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set gameId($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasGameId() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearGameId() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get gameVersion => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set gameVersion($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasGameVersion() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearGameVersion() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  Loader get loader => $_getN(4);
+  @$pb.TagNumber(5)
+  set loader(Loader value) => $_setField(5, value);
+  @$pb.TagNumber(5)
+  $core.bool hasLoader() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearLoader() => $_clearField(5);
+  @$pb.TagNumber(5)
+  Loader ensureLoader() => $_ensure(4);
+
+  @$pb.TagNumber(6)
+  $core.bool get selected => $_getBF(5);
+  @$pb.TagNumber(6)
+  set selected($core.bool value) => $_setBool(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasSelected() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearSelected() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.bool get installed => $_getBF(6);
+  @$pb.TagNumber(7)
+  set installed($core.bool value) => $_setBool(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasInstalled() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearInstalled() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.bool get pendingInstall => $_getBF(7);
+  @$pb.TagNumber(8)
+  set pendingInstall($core.bool value) => $_setBool(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasPendingInstall() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearPendingInstall() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $core.String get accountId => $_getSZ(8);
+  @$pb.TagNumber(9)
+  set accountId($core.String value) => $_setString(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasAccountId() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearAccountId() => $_clearField(9);
+}
+
+class Loader extends $pb.GeneratedMessage {
+  factory Loader({
+    $core.String? uid,
+    $core.String? name,
+    $core.String? version,
+  }) {
+    final result = Loader._();
+    if (uid != null) result.uid = uid;
+    if (name != null) result.name = name;
+    if (version != null) result.version = version;
+    return result;
+  }
+
+  Loader._();
+
+  factory Loader.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Loader()..mergeFromBuffer(data, registry);
+  factory Loader.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Loader()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Loader',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Loader.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'uid')
+    ..aOS(2, _omitFieldNames ? '' : 'name')
+    ..aOS(3, _omitFieldNames ? '' : 'version')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Loader clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Loader copyWith(void Function(Loader) updates) =>
+      super.copyWith((message) => updates(message as Loader)) as Loader;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Loader() / Loader.new instead')
+  static Loader create() => Loader._();
+  static $pb.GeneratedMessage $_createMessage() => Loader._();
+  @$core.override
+  Loader createEmptyInstance() => Loader._();
+  @$core.pragma('dart2js:noInline')
+  static Loader getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Loader>(Loader.$_createMessage);
+  static Loader? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get uid => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set uid($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasUid() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearUid() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get name => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set name($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasName() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearName() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get version => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set version($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasVersion() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearVersion() => $_clearField(3);
+}
+
+class InstallPlan extends $pb.GeneratedMessage {
+  factory InstallPlan({
+    $core.String? planId,
+    $core.String? instanceId,
+    $fixnum.Int64? networkBytes,
+    $core.Iterable<Source>? sources,
+    $core.Iterable<Stage>? stages,
+  }) {
+    final result = InstallPlan._();
+    if (planId != null) result.planId = planId;
+    if (instanceId != null) result.instanceId = instanceId;
+    if (networkBytes != null) result.networkBytes = networkBytes;
+    if (sources != null) result.sources.addAll(sources);
+    if (stages != null) result.stages.addAll(stages);
+    return result;
+  }
+
+  InstallPlan._();
+
+  factory InstallPlan.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      InstallPlan()..mergeFromBuffer(data, registry);
+  factory InstallPlan.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      InstallPlan()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'InstallPlan',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: InstallPlan.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'planId')
+    ..aOS(2, _omitFieldNames ? '' : 'instanceId')
+    ..aInt64(3, _omitFieldNames ? '' : 'networkBytes')
+    ..pPM<Source>(4, _omitFieldNames ? '' : 'sources',
+        subBuilder: Source.$_createMessage)
+    ..pPM<Stage>(5, _omitFieldNames ? '' : 'stages',
+        subBuilder: Stage.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  InstallPlan clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  InstallPlan copyWith(void Function(InstallPlan) updates) =>
+      super.copyWith((message) => updates(message as InstallPlan))
+          as InstallPlan;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use InstallPlan() / InstallPlan.new instead')
+  static InstallPlan create() => InstallPlan._();
+  static $pb.GeneratedMessage $_createMessage() => InstallPlan._();
+  @$core.override
+  InstallPlan createEmptyInstance() => InstallPlan._();
+  @$core.pragma('dart2js:noInline')
+  static InstallPlan getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<InstallPlan>(
+          InstallPlan.$_createMessage);
+  static InstallPlan? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get planId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set planId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPlanId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPlanId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get instanceId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set instanceId($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasInstanceId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearInstanceId() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get networkBytes => $_getI64(2);
+  @$pb.TagNumber(3)
+  set networkBytes($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasNetworkBytes() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearNetworkBytes() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $pb.PbList<Source> get sources => $_getList(3);
+
+  @$pb.TagNumber(5)
+  $pb.PbList<Stage> get stages => $_getList(4);
+}
+
+class Source extends $pb.GeneratedMessage {
+  factory Source({
+    $core.String? kind,
+    $core.String? prefix,
+    $core.String? purpose,
+  }) {
+    final result = Source._();
+    if (kind != null) result.kind = kind;
+    if (prefix != null) result.prefix = prefix;
+    if (purpose != null) result.purpose = purpose;
+    return result;
+  }
+
+  Source._();
+
+  factory Source.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Source()..mergeFromBuffer(data, registry);
+  factory Source.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Source()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Source',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Source.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'kind')
+    ..aOS(2, _omitFieldNames ? '' : 'prefix')
+    ..aOS(3, _omitFieldNames ? '' : 'purpose')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Source clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Source copyWith(void Function(Source) updates) =>
+      super.copyWith((message) => updates(message as Source)) as Source;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Source() / Source.new instead')
+  static Source create() => Source._();
+  static $pb.GeneratedMessage $_createMessage() => Source._();
+  @$core.override
+  Source createEmptyInstance() => Source._();
+  @$core.pragma('dart2js:noInline')
+  static Source getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Source>(Source.$_createMessage);
+  static Source? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get kind => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set kind($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasKind() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearKind() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get prefix => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set prefix($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasPrefix() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPrefix() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get purpose => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set purpose($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasPurpose() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearPurpose() => $_clearField(3);
+}
+
+class Stage extends $pb.GeneratedMessage {
+  factory Stage({
+    $core.int? stage,
+    $core.int? steps,
+    $fixnum.Int64? payloadBytes,
+    $core.bool? irreversible,
+    $core.String? consent,
+    $core.Iterable<$core.String>? refusalCodes,
+  }) {
+    final result = Stage._();
+    if (stage != null) result.stage = stage;
+    if (steps != null) result.steps = steps;
+    if (payloadBytes != null) result.payloadBytes = payloadBytes;
+    if (irreversible != null) result.irreversible = irreversible;
+    if (consent != null) result.consent = consent;
+    if (refusalCodes != null) result.refusalCodes.addAll(refusalCodes);
+    return result;
+  }
+
+  Stage._();
+
+  factory Stage.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Stage()..mergeFromBuffer(data, registry);
+  factory Stage.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Stage()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Stage',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Stage.$_createMessage)
+    ..aI(1, _omitFieldNames ? '' : 'stage')
+    ..aI(2, _omitFieldNames ? '' : 'steps')
+    ..aInt64(3, _omitFieldNames ? '' : 'payloadBytes')
+    ..aOB(4, _omitFieldNames ? '' : 'irreversible')
+    ..aOS(5, _omitFieldNames ? '' : 'consent')
+    ..pPS(6, _omitFieldNames ? '' : 'refusalCodes')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Stage clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Stage copyWith(void Function(Stage) updates) =>
+      super.copyWith((message) => updates(message as Stage)) as Stage;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Stage() / Stage.new instead')
+  static Stage create() => Stage._();
+  static $pb.GeneratedMessage $_createMessage() => Stage._();
+  @$core.override
+  Stage createEmptyInstance() => Stage._();
+  @$core.pragma('dart2js:noInline')
+  static Stage getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Stage>(Stage.$_createMessage);
+  static Stage? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get stage => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set stage($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasStage() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStage() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get steps => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set steps($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSteps() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSteps() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get payloadBytes => $_getI64(2);
+  @$pb.TagNumber(3)
+  set payloadBytes($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasPayloadBytes() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearPayloadBytes() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.bool get irreversible => $_getBF(3);
+  @$pb.TagNumber(4)
+  set irreversible($core.bool value) => $_setBool(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasIrreversible() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearIrreversible() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get consent => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set consent($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasConsent() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearConsent() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $pb.PbList<$core.String> get refusalCodes => $_getList(5);
+}
+
+class StartOperationResponse extends $pb.GeneratedMessage {
+  factory StartOperationResponse({
+    $core.String? operationId,
+  }) {
+    final result = StartOperationResponse._();
+    if (operationId != null) result.operationId = operationId;
+    return result;
+  }
+
+  StartOperationResponse._();
+
+  factory StartOperationResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      StartOperationResponse()..mergeFromBuffer(data, registry);
+  factory StartOperationResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      StartOperationResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'StartOperationResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: StartOperationResponse.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'operationId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  StartOperationResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  StartOperationResponse copyWith(
+          void Function(StartOperationResponse) updates) =>
+      super.copyWith((message) => updates(message as StartOperationResponse))
+          as StartOperationResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use StartOperationResponse() / StartOperationResponse.new instead')
+  static StartOperationResponse create() => StartOperationResponse._();
+  static $pb.GeneratedMessage $_createMessage() => StartOperationResponse._();
+  @$core.override
+  StartOperationResponse createEmptyInstance() => StartOperationResponse._();
+  @$core.pragma('dart2js:noInline')
+  static StartOperationResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<StartOperationResponse>(
+          StartOperationResponse.$_createMessage);
+  static StartOperationResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get operationId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set operationId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasOperationId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearOperationId() => $_clearField(1);
+}
+
+enum Event_Kind { progress, log, prompt, finished, notSet }
+
+class Event extends $pb.GeneratedMessage {
+  factory Event({
+    $core.String? operationId,
+    $fixnum.Int64? sequence,
+    $fixnum.Int64? occurredAtMs,
+    Progress? progress,
+    LogLine? log,
+    PromptRequest? prompt,
+    OperationFinished? finished,
+  }) {
+    final result = Event._();
+    if (operationId != null) result.operationId = operationId;
+    if (sequence != null) result.sequence = sequence;
+    if (occurredAtMs != null) result.occurredAtMs = occurredAtMs;
+    if (progress != null) result.progress = progress;
+    if (log != null) result.log = log;
+    if (prompt != null) result.prompt = prompt;
+    if (finished != null) result.finished = finished;
+    return result;
+  }
+
+  Event._();
+
+  factory Event.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Event()..mergeFromBuffer(data, registry);
+  factory Event.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Event()..mergeFromJson(json, registry);
+
+  static const $core.Map<$core.int, Event_Kind> _Event_KindByTag = {
+    10: Event_Kind.progress,
+    11: Event_Kind.log,
+    12: Event_Kind.prompt,
+    13: Event_Kind.finished,
+    0: Event_Kind.notSet
+  };
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Event',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Event.$_createMessage)
+    ..oo(0, [10, 11, 12, 13])
+    ..aOS(1, _omitFieldNames ? '' : 'operationId')
+    ..aInt64(2, _omitFieldNames ? '' : 'sequence')
+    ..aInt64(3, _omitFieldNames ? '' : 'occurredAtMs')
+    ..aOM<Progress>(10, _omitFieldNames ? '' : 'progress',
+        subBuilder: Progress.$_createMessage)
+    ..aOM<LogLine>(11, _omitFieldNames ? '' : 'log',
+        subBuilder: LogLine.$_createMessage)
+    ..aOM<PromptRequest>(12, _omitFieldNames ? '' : 'prompt',
+        subBuilder: PromptRequest.$_createMessage)
+    ..aOM<OperationFinished>(13, _omitFieldNames ? '' : 'finished',
+        subBuilder: OperationFinished.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Event clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Event copyWith(void Function(Event) updates) =>
+      super.copyWith((message) => updates(message as Event)) as Event;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Event() / Event.new instead')
+  static Event create() => Event._();
+  static $pb.GeneratedMessage $_createMessage() => Event._();
+  @$core.override
+  Event createEmptyInstance() => Event._();
+  @$core.pragma('dart2js:noInline')
+  static Event getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Event>(Event.$_createMessage);
+  static Event? _defaultInstance;
+
+  @$pb.TagNumber(10)
+  @$pb.TagNumber(11)
+  @$pb.TagNumber(12)
+  @$pb.TagNumber(13)
+  Event_Kind whichKind() => _Event_KindByTag[$_whichOneof(0)]!;
+  @$pb.TagNumber(10)
+  @$pb.TagNumber(11)
+  @$pb.TagNumber(12)
+  @$pb.TagNumber(13)
+  void clearKind() => $_clearField($_whichOneof(0));
+
+  @$pb.TagNumber(1)
+  $core.String get operationId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set operationId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasOperationId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearOperationId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $fixnum.Int64 get sequence => $_getI64(1);
+  @$pb.TagNumber(2)
+  set sequence($fixnum.Int64 value) => $_setInt64(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSequence() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSequence() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get occurredAtMs => $_getI64(2);
+  @$pb.TagNumber(3)
+  set occurredAtMs($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasOccurredAtMs() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearOccurredAtMs() => $_clearField(3);
+
+  @$pb.TagNumber(10)
+  Progress get progress => $_getN(3);
+  @$pb.TagNumber(10)
+  set progress(Progress value) => $_setField(10, value);
+  @$pb.TagNumber(10)
+  $core.bool hasProgress() => $_has(3);
+  @$pb.TagNumber(10)
+  void clearProgress() => $_clearField(10);
+  @$pb.TagNumber(10)
+  Progress ensureProgress() => $_ensure(3);
+
+  @$pb.TagNumber(11)
+  LogLine get log => $_getN(4);
+  @$pb.TagNumber(11)
+  set log(LogLine value) => $_setField(11, value);
+  @$pb.TagNumber(11)
+  $core.bool hasLog() => $_has(4);
+  @$pb.TagNumber(11)
+  void clearLog() => $_clearField(11);
+  @$pb.TagNumber(11)
+  LogLine ensureLog() => $_ensure(4);
+
+  @$pb.TagNumber(12)
+  PromptRequest get prompt => $_getN(5);
+  @$pb.TagNumber(12)
+  set prompt(PromptRequest value) => $_setField(12, value);
+  @$pb.TagNumber(12)
+  $core.bool hasPrompt() => $_has(5);
+  @$pb.TagNumber(12)
+  void clearPrompt() => $_clearField(12);
+  @$pb.TagNumber(12)
+  PromptRequest ensurePrompt() => $_ensure(5);
+
+  @$pb.TagNumber(13)
+  OperationFinished get finished => $_getN(6);
+  @$pb.TagNumber(13)
+  set finished(OperationFinished value) => $_setField(13, value);
+  @$pb.TagNumber(13)
+  $core.bool hasFinished() => $_has(6);
+  @$pb.TagNumber(13)
+  void clearFinished() => $_clearField(13);
+  @$pb.TagNumber(13)
+  OperationFinished ensureFinished() => $_ensure(6);
+}
+
+class Progress extends $pb.GeneratedMessage {
+  factory Progress({
+    $core.String? stageKey,
+    $core.String? stage,
+    $core.double? fraction,
+    $fixnum.Int64? completedFiles,
+    $fixnum.Int64? totalFiles,
+    $fixnum.Int64? completedBytes,
+    $fixnum.Int64? totalBytes,
+    $core.String? currentItem,
+  }) {
+    final result = Progress._();
+    if (stageKey != null) result.stageKey = stageKey;
+    if (stage != null) result.stage = stage;
+    if (fraction != null) result.fraction = fraction;
+    if (completedFiles != null) result.completedFiles = completedFiles;
+    if (totalFiles != null) result.totalFiles = totalFiles;
+    if (completedBytes != null) result.completedBytes = completedBytes;
+    if (totalBytes != null) result.totalBytes = totalBytes;
+    if (currentItem != null) result.currentItem = currentItem;
+    return result;
+  }
+
+  Progress._();
+
+  factory Progress.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Progress()..mergeFromBuffer(data, registry);
+  factory Progress.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Progress()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Progress',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Progress.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'stageKey')
+    ..aOS(2, _omitFieldNames ? '' : 'stage')
+    ..aD(3, _omitFieldNames ? '' : 'fraction')
+    ..aInt64(4, _omitFieldNames ? '' : 'completedFiles')
+    ..aInt64(5, _omitFieldNames ? '' : 'totalFiles')
+    ..aInt64(6, _omitFieldNames ? '' : 'completedBytes')
+    ..aInt64(7, _omitFieldNames ? '' : 'totalBytes')
+    ..aOS(8, _omitFieldNames ? '' : 'currentItem')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Progress clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Progress copyWith(void Function(Progress) updates) =>
+      super.copyWith((message) => updates(message as Progress)) as Progress;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Progress() / Progress.new instead')
+  static Progress create() => Progress._();
+  static $pb.GeneratedMessage $_createMessage() => Progress._();
+  @$core.override
+  Progress createEmptyInstance() => Progress._();
+  @$core.pragma('dart2js:noInline')
+  static Progress getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Progress>(Progress.$_createMessage);
+  static Progress? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get stageKey => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set stageKey($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasStageKey() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStageKey() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get stage => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set stage($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasStage() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearStage() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.double get fraction => $_getN(2);
+  @$pb.TagNumber(3)
+  set fraction($core.double value) => $_setDouble(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasFraction() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearFraction() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $fixnum.Int64 get completedFiles => $_getI64(3);
+  @$pb.TagNumber(4)
+  set completedFiles($fixnum.Int64 value) => $_setInt64(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasCompletedFiles() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearCompletedFiles() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $fixnum.Int64 get totalFiles => $_getI64(4);
+  @$pb.TagNumber(5)
+  set totalFiles($fixnum.Int64 value) => $_setInt64(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasTotalFiles() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearTotalFiles() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $fixnum.Int64 get completedBytes => $_getI64(5);
+  @$pb.TagNumber(6)
+  set completedBytes($fixnum.Int64 value) => $_setInt64(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasCompletedBytes() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearCompletedBytes() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $fixnum.Int64 get totalBytes => $_getI64(6);
+  @$pb.TagNumber(7)
+  set totalBytes($fixnum.Int64 value) => $_setInt64(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasTotalBytes() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearTotalBytes() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.String get currentItem => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set currentItem($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasCurrentItem() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearCurrentItem() => $_clearField(8);
+}
+
+class LogLine extends $pb.GeneratedMessage {
+  factory LogLine({
+    $core.String? level,
+    $core.String? message,
+  }) {
+    final result = LogLine._();
+    if (level != null) result.level = level;
+    if (message != null) result.message = message;
+    return result;
+  }
+
+  LogLine._();
+
+  factory LogLine.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      LogLine()..mergeFromBuffer(data, registry);
+  factory LogLine.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      LogLine()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'LogLine',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: LogLine.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'level')
+    ..aOS(2, _omitFieldNames ? '' : 'message')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LogLine clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LogLine copyWith(void Function(LogLine) updates) =>
+      super.copyWith((message) => updates(message as LogLine)) as LogLine;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use LogLine() / LogLine.new instead')
+  static LogLine create() => LogLine._();
+  static $pb.GeneratedMessage $_createMessage() => LogLine._();
+  @$core.override
+  LogLine createEmptyInstance() => LogLine._();
+  @$core.pragma('dart2js:noInline')
+  static LogLine getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<LogLine>(LogLine.$_createMessage);
+  static LogLine? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get level => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set level($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasLevel() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLevel() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get message => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set message($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasMessage() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMessage() => $_clearField(2);
+}
+
+class PromptRequest extends $pb.GeneratedMessage {
+  factory PromptRequest({
+    $core.String? promptId,
+    $core.String? kind,
+    $core.String? question,
+    $core.Iterable<$core.String>? options,
+    $core.String? defaultValue,
+  }) {
+    final result = PromptRequest._();
+    if (promptId != null) result.promptId = promptId;
+    if (kind != null) result.kind = kind;
+    if (question != null) result.question = question;
+    if (options != null) result.options.addAll(options);
+    if (defaultValue != null) result.defaultValue = defaultValue;
+    return result;
+  }
+
+  PromptRequest._();
+
+  factory PromptRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      PromptRequest()..mergeFromBuffer(data, registry);
+  factory PromptRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      PromptRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'PromptRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: PromptRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'promptId')
+    ..aOS(2, _omitFieldNames ? '' : 'kind')
+    ..aOS(3, _omitFieldNames ? '' : 'question')
+    ..pPS(4, _omitFieldNames ? '' : 'options')
+    ..aOS(5, _omitFieldNames ? '' : 'defaultValue')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PromptRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PromptRequest copyWith(void Function(PromptRequest) updates) =>
+      super.copyWith((message) => updates(message as PromptRequest))
+          as PromptRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use PromptRequest() / PromptRequest.new instead')
+  static PromptRequest create() => PromptRequest._();
+  static $pb.GeneratedMessage $_createMessage() => PromptRequest._();
+  @$core.override
+  PromptRequest createEmptyInstance() => PromptRequest._();
+  @$core.pragma('dart2js:noInline')
+  static PromptRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<PromptRequest>(
+          PromptRequest.$_createMessage);
+  static PromptRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get promptId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set promptId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPromptId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPromptId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get kind => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set kind($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasKind() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearKind() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get question => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set question($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasQuestion() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearQuestion() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $pb.PbList<$core.String> get options => $_getList(3);
+
+  @$pb.TagNumber(5)
+  $core.String get defaultValue => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set defaultValue($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasDefaultValue() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearDefaultValue() => $_clearField(5);
+}
+
+class OperationFinished extends $pb.GeneratedMessage {
+  factory OperationFinished({
+    $core.String? status,
+    $core.String? error,
+    $fixnum.Int64? exitCode,
+  }) {
+    final result = OperationFinished._();
+    if (status != null) result.status = status;
+    if (error != null) result.error = error;
+    if (exitCode != null) result.exitCode = exitCode;
+    return result;
+  }
+
+  OperationFinished._();
+
+  factory OperationFinished.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      OperationFinished()..mergeFromBuffer(data, registry);
+  factory OperationFinished.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      OperationFinished()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'OperationFinished',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: OperationFinished.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'status')
+    ..aOS(2, _omitFieldNames ? '' : 'error')
+    ..aInt64(3, _omitFieldNames ? '' : 'exitCode')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  OperationFinished clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  OperationFinished copyWith(void Function(OperationFinished) updates) =>
+      super.copyWith((message) => updates(message as OperationFinished))
+          as OperationFinished;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use OperationFinished() / OperationFinished.new instead')
+  static OperationFinished create() => OperationFinished._();
+  static $pb.GeneratedMessage $_createMessage() => OperationFinished._();
+  @$core.override
+  OperationFinished createEmptyInstance() => OperationFinished._();
+  @$core.pragma('dart2js:noInline')
+  static OperationFinished getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<OperationFinished>(
+          OperationFinished.$_createMessage);
+  static OperationFinished? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get status => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set status($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasStatus() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearStatus() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get error => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set error($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasError() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearError() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $fixnum.Int64 get exitCode => $_getI64(2);
+  @$pb.TagNumber(3)
+  set exitCode($fixnum.Int64 value) => $_setInt64(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasExitCode() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearExitCode() => $_clearField(3);
+}
+
+/// The wire contract between any launcher surface and relaunchd.
+///
+/// Rules:
+///  - field numbers are permanent; reserve them instead of reusing one;
+///  - every operation is addressed by operation_id beyond its initial response;
+///  - every event carries a monotonic sequence per operation so a reconnecting
+///    client can replay or discard without guessing;
+///  - a plan is approved by plan_id, never by re-creating it and hoping the
+///    world did not move;
+///  - secrets never appear in these messages.
+class LauncherServiceApi {
+  final $pb.RpcClient _client;
+
+  LauncherServiceApi(this._client);
+
+  /// Handshake before any other call. A surface refuses to drive a daemon whose
+  /// protocol or data schema it does not understand.
+  $async.Future<HelloResponse> hello(
+          $pb.ClientContext? ctx, HelloRequest request) =>
+      _client.invoke<HelloResponse>(
+          ctx, 'LauncherService', 'Hello', request, HelloResponse());
+
+  /// Read-only home-screen snapshot. This is the first state call a surface makes.
+  $async.Future<Overview> getOverview(
+          $pb.ClientContext? ctx, GetOverviewRequest request) =>
+      _client.invoke<Overview>(
+          ctx, 'LauncherService', 'GetOverview', request, Overview());
+
+  /// Read one instance, including the durable facts a detail pane edits.
+  $async.Future<Instance> getInstance(
+          $pb.ClientContext? ctx, GetInstanceRequest request) =>
+      _client.invoke<Instance>(
+          ctx, 'LauncherService', 'GetInstance', request, Instance());
+
+  /// Resolve the exact download/consent plan before any effect starts.
+  $async.Future<InstallPlan> planInstall(
+          $pb.ClientContext? ctx, PlanInstallRequest request) =>
+      _client.invoke<InstallPlan>(
+          ctx, 'LauncherService', 'PlanInstall', request, InstallPlan());
+
+  /// Start an install against a plan the person approved. The server rejects a
+  /// stale plan rather than applying a different one.
+  $async.Future<StartOperationResponse> startInstall(
+          $pb.ClientContext? ctx, StartInstallRequest request) =>
+      _client.invoke<StartOperationResponse>(ctx, 'LauncherService',
+          'StartInstall', request, StartOperationResponse());
+
+  /// Start the selected/installed instance. Launch is irreversible and needs
+  /// explicit approval.
+  $async.Future<StartOperationResponse> startLaunch(
+          $pb.ClientContext? ctx, StartLaunchRequest request) =>
+      _client.invoke<StartOperationResponse>(ctx, 'LauncherService',
+          'StartLaunch', request, StartOperationResponse());
+
+  /// Ask for cancellation. The operation reaches its own terminal state after
+  /// cleanup; this response only acknowledges the request.
+  $async.Future<CancelOperationResponse> cancelOperation(
+          $pb.ClientContext? ctx, CancelOperationRequest request) =>
+      _client.invoke<CancelOperationResponse>(ctx, 'LauncherService',
+          'CancelOperation', request, CancelOperationResponse());
+
+  /// Replay history from after_sequence and stream the live remainder.
+  $async.Future<Event> watchEvents(
+          $pb.ClientContext? ctx, WatchEventsRequest request) =>
+      _client.invoke<Event>(
+          ctx, 'LauncherService', 'WatchEvents', request, Event());
+
+  /// Answer a prompt emitted by the server. Prompt responses are idempotent.
+  $async.Future<RespondPromptResponse> respondPrompt(
+          $pb.ClientContext? ctx, RespondPromptRequest request) =>
+      _client.invoke<RespondPromptResponse>(ctx, 'LauncherService',
+          'RespondPrompt', request, RespondPromptResponse());
+}
+
+const $core.bool _omitFieldNames =
+    $core.bool.fromEnvironment('protobuf.omit_field_names');
+const $core.bool _omitMessageNames =
+    $core.bool.fromEnvironment('protobuf.omit_message_names');

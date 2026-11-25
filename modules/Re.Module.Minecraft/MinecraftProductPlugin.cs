@@ -8,6 +8,7 @@ using Re.Application.Reconciliation;
 using Re.Cli;
 using Re.Cli.Commands.Product;
 using Re.Eco.Minecraft;
+using Re.Eco.Minecraft.Catalog;
 using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Java;
 using Re.Host;
@@ -26,7 +27,9 @@ internal sealed class MinecraftProductPlugin(
     InstanceIconStore? icons = null,
     DaemonGateway? daemon = null,
     bool machineReadable = false,
-    Func<MinecraftInstance, CancellationToken, Task>? deleteStorage = null) : IPlugin
+    Func<MinecraftInstance, CancellationToken, Task>? deleteStorage = null,
+    IOfflineAccounts? offlineAccounts = null,
+    Func<IMinecraftVersionCatalog>? versionCatalog = null) : IPlugin
 {
     private IStore? _store;
     private IJobs? _jobs;
@@ -53,7 +56,10 @@ internal sealed class MinecraftProductPlugin(
                 icons,
                 daemon,
                 machineReadable,
-                deleteStorage));
+                deleteStorage,
+                offlineAccounts,
+                versionCatalog,
+                _store));
         builder.Export<Re.Cli.Commands.Product.IInstanceListing>(_ =>
             new MinecraftInstanceListing(new MinecraftInstanceRegistry(
                 _store ?? throw new InvalidOperationException(
@@ -78,6 +84,7 @@ internal sealed class MinecraftProductPlugin(
             builder.AddAvailableJavaCommands();
         else
             builder.AddJavaCommands();
+        builder.AddPlayCommand();
         builder.AddInstanceCommands();
     }
 
@@ -335,7 +342,10 @@ internal sealed class InstanceOperationsAdapter(
     InstanceIconStore? icons = null,
     DaemonGateway? daemon = null,
     bool machineReadable = false,
-    Func<MinecraftInstance, CancellationToken, Task>? deleteStorage = null)
+    Func<MinecraftInstance, CancellationToken, Task>? deleteStorage = null,
+    IOfflineAccounts? offlineAccounts = null,
+    Func<IMinecraftVersionCatalog>? versionCatalog = null,
+    IStore? store = null)
     : IInstanceOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
@@ -348,6 +358,8 @@ internal sealed class InstanceOperationsAdapter(
         {
             return (operation, input) switch
             {
+                ("instance.play", PlayInput value) =>
+                    await PlayAsync(value, context, ct),
                 ("instance.create", InstanceCreateInput value) =>
                     await CreateAsync(value, ct),
                 ("instance.list", InstanceListInput) =>
@@ -380,11 +392,25 @@ internal sealed class InstanceOperationsAdapter(
                     $"Instance operation '{operation}' is not available in this build."),
             };
         }
+        catch (MinecraftInstanceNotFoundException ex)
+        {
+            return new ProductCommandResult(false,
+            [
+                new ResultField("Error", ex.Message),
+                new ResultField("Next", "rl minecraft play"),
+                new ResultField("See also", "rl minecraft instance list"),
+            ]);
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return ProductCommandResult.Failure(ex.Message);
         }
     }
+
+    /// <summary>A prompt may be asked only on a terminal, and never under <c>--json</c>. The stdin
+    /// check keeps a redirected run scriptable; a missing prompt surface falls back to the
+    /// non-interactive failure path instead of blocking.</summary>
+    private bool Interactive => !machineReadable && !Console.IsInputRedirected;
 
     // Offline launches carry the bare username; each online provider encodes a launch identity the
     // Minecraft launcher decodes back into its access-token context.
@@ -405,7 +431,21 @@ internal sealed class InstanceOperationsAdapter(
     {
         var instance = await instances.GetAsync(input.Instance, ct)
             ?? throw new MinecraftInstanceNotFoundException(input.Instance);
-        var account = await LaunchAccountAsync(input.Account, instance.SelectedAccountId, ct);
+        Account? account = null;
+        if (input.Account is null && instance.SelectedAccountId is null)
+        {
+            account = await accounts.GetSelectedAsync("minecraft", ct);
+            if (account is null)
+            {
+                return new ProductCommandResult(false,
+                [
+                    new ResultField("Error", "No Minecraft account is selected."),
+                    new ResultField("Next", "rl account login offline --name Player"),
+                    new ResultField("Or", "rl minecraft play"),
+                ]);
+            }
+        }
+        account ??= await LaunchAccountAsync(input.Account, instance.SelectedAccountId, ct);
         AccountSession? session = null;
         if (!account.IsOffline && input.AllowLaunch)
         {
@@ -473,7 +513,9 @@ internal sealed class InstanceOperationsAdapter(
             fields.Add(new ResultField("Refused", result.Refusal));
         else if (!result.Approved)
             fields.Add(new ResultField(
-                "Next", "re-run with --allow-launch to consent to the irreversible process"));
+                "Next",
+                $"rl minecraft instance launch {instance.Id} --allow-launch "
+                + $"--account {account.Id}"));
         if (result.ExitCode is not null)
             fields.Add(new ResultField("Exit code", result.ExitCode.Value.ToString()));
         if (result.Error is not null)
@@ -500,8 +542,9 @@ internal sealed class InstanceOperationsAdapter(
             return await RequiredAccountAsync(instanceAccount, "instance-selected", ct);
         return await accounts.GetSelectedAsync("minecraft", ct)
             ?? throw new InvalidOperationException(
-                "No Minecraft account is selected. Use --account ACCOUNT, set an instance "
-                + "account, or run account use ACCOUNT --for minecraft.");
+                "No Minecraft account is selected. Run 'rl account login offline --name Player' "
+                + "and select it, or pass --account NAME. 'rl minecraft play' creates a local "
+                + "account and an instance for you.");
     }
 
     private async Task<Account?> OptionalAccountAsync(
@@ -522,7 +565,11 @@ internal sealed class InstanceOperationsAdapter(
         InstanceCreateInput input,
         CancellationToken ct)
     {
-        if (!TryLoader(input, out var loader, out var failure))
+        if (!TryLoader(
+                input.Loader?.ToString(),
+                input.LoaderVersion,
+                out var loader,
+                out var failure))
             return ProductCommandResult.Failure(failure!);
 
         var selectedAccount = await OptionalAccountAsync(input.Account, ct);
@@ -543,6 +590,399 @@ internal sealed class InstanceOperationsAdapter(
 
         return Result(instance, instance.Id == alreadySelected.Id);
     }
+
+    /// <summary>The guided first run: resolve or create an offline account, resolve or create the
+    /// instance, install what is missing under explicit consent, then launch under explicit
+    /// consent. Every intermediate refusal names the exact command that continues.</summary>
+    private async Task<ProductCommandResult> PlayAsync(
+        PlayInput input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        if (reconciliationOperations is null || launchOperations is null)
+        {
+            return ProductCommandResult.Failure(
+                "Play needs the install and launch workflows, which this build did not wire. "
+                + "Use the explicit 'rl minecraft instance' commands instead.");
+        }
+
+        var fields = new List<ResultField>();
+        var account = await ResolvePlayAccountAsync(input, context, fields, ct)
+            .ConfigureAwait(false);
+        if (account is null)
+            return new ProductCommandResult(false, fields);
+
+        var instance = await ResolvePlayInstanceAsync(input, account, fields, ct)
+            .ConfigureAwait(false);
+        if (instance is null)
+            return new ProductCommandResult(false, fields);
+
+        fields.Add(new ResultField("Instance", instance.Id));
+        fields.Add(new ResultField("Minecraft", instance.GameVersion));
+
+        var needsInstall = instance.Install.ActiveSeal is null
+            || instance.Install.PendingSeal is not null;
+        if (needsInstall)
+        {
+            var sources = await ResolvePlaySourceConsentAsync(input, instance, context, fields, ct)
+                .ConfigureAwait(false);
+            if (sources is null)
+                return new ProductCommandResult(false, fields);
+
+            var install = await ApplyAsync(instance.Id, sources, repair: false, ct)
+                .ConfigureAwait(false);
+            fields.Add(new ResultField("Install", install.Succeeded ? "installed" : "failed"));
+            if (!install.Succeeded)
+            {
+                fields.AddRange(install.Fields);
+                return new ProductCommandResult(false, fields);
+            }
+        }
+        else
+        {
+            fields.Add(new ResultField("Install", "already installed"));
+        }
+
+        var launchConsent = input.AllowLaunch || input.Yes;
+        if (!launchConsent)
+        {
+            var asked = await AskYesAsync(
+                context, $"Launch {instance.DisplayName} now?", ct).ConfigureAwait(false);
+            if (asked is null)
+            {
+                fields.Add(new ResultField(
+                    "Error", "Starting the game needs consent; this run cannot ask."));
+                fields.Add(new ResultField(
+                    "Next", PlayCommandFor(instance, "--allow-launch")));
+                return new ProductCommandResult(false, fields);
+            }
+            launchConsent = asked == true;
+        }
+
+        if (!launchConsent)
+        {
+            fields.Add(new ResultField("Launch", "not started"));
+            fields.Add(new ResultField("Next", PlayCommandFor(instance, "--allow-launch")));
+            return new ProductCommandResult(true, fields);
+        }
+
+        var launch = await LaunchAsync(
+            new InstanceLaunchInput(instance.Id, account.Id, AllowLaunch: true), ct)
+            .ConfigureAwait(false);
+        fields.Add(new ResultField("Launch", launch.Succeeded ? "started" : "failed"));
+        if (!launch.Succeeded)
+        {
+            fields.AddRange(launch.Fields);
+            return new ProductCommandResult(false, fields);
+        }
+
+        // The launch result repeats the instance and account the guided result already named; the
+        // rest of its detail (operation, process, exit code) is what a person needs after a start.
+        fields.AddRange(launch.Fields.Where(field =>
+            field.Label is not ("Account" or "Instance")));
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("Minecraft ready", fields));
+    }
+
+    /// <summary>Resolves the account the guided run uses. An explicit --account must already exist;
+    /// the selected account is reused; otherwise a local offline identity is created with the
+    /// requested or default name. No online account is ever created here.</summary>
+    private async Task<Account?> ResolvePlayAccountAsync(
+        PlayInput input,
+        IExecutionContext context,
+        List<ResultField> fields,
+        CancellationToken ct)
+    {
+        if (input.Account is { } reference)
+        {
+            var resolved = await accounts.ResolveAsync(reference, ct).ConfigureAwait(false);
+            if (resolved is null)
+            {
+                fields.Add(new ResultField(
+                    "Error", $"Account '{reference}' does not exist."));
+                fields.Add(new ResultField("Next", MinecraftSetup.AccountCommand));
+                return null;
+            }
+            AddAccountFields(fields, resolved);
+            return resolved;
+        }
+
+        if (await accounts.GetSelectedAsync("minecraft", ct).ConfigureAwait(false)
+            is { } selected)
+        {
+            AddAccountFields(fields, selected);
+            return selected;
+        }
+
+        if (offlineAccounts is null)
+        {
+            fields.Add(new ResultField(
+                "Error", "Local account creation is not available in this build."));
+            fields.Add(new ResultField("Next", MinecraftSetup.AccountCommand));
+            return null;
+        }
+
+        var requested = input.OfflineName;
+        if (requested is null)
+        {
+            var fallback = DefaultOfflineName(offlineAccounts);
+            var answer = await TryAskAsync(
+                context, "Offline player name", fallback, ct).ConfigureAwait(false);
+            requested = string.IsNullOrWhiteSpace(answer) ? fallback : answer.Trim();
+        }
+        if (!offlineAccounts.IsValidName(requested))
+        {
+            fields.Add(new ResultField(
+                "Error",
+                $"Offline name '{requested}' is invalid. Use 3-16 ASCII letters, digits or "
+                + "underscores."));
+            fields.Add(new ResultField(
+                "Next", "rl minecraft play --offline-name Player"));
+            return null;
+        }
+
+        try
+        {
+            var created = await offlineAccounts.EnsureAsync(requested, "minecraft", ct)
+                .ConfigureAwait(false);
+            AddAccountFields(fields, created);
+            return created;
+        }
+        catch (AccountProviderException exception)
+        {
+            fields.Add(new ResultField("Error", exception.Message));
+            fields.Add(new ResultField(
+                "Next", "rl minecraft play --offline-name Player"));
+            return null;
+        }
+    }
+
+    private static void AddAccountFields(List<ResultField> fields, Account account)
+    {
+        fields.Add(new ResultField("Account", account.Id));
+        fields.Add(new ResultField("Username", account.Username));
+        fields.Add(new ResultField("Provider", account.Provider));
+    }
+
+    private static string DefaultOfflineName(IOfflineAccounts offline) =>
+        offline.IsValidName(Environment.UserName) ? Environment.UserName : "Player";
+
+    /// <summary>Resolves the instance the guided run installs and launches: a named instance, the
+    /// selected one, the first existing one without a selection, or a newly created Main. A new
+    /// instance takes an explicit --game-version or the catalog's recommended release; resolution
+    /// failure names --game-version rather than inventing a version.</summary>
+    private async Task<MinecraftInstance?> ResolvePlayInstanceAsync(
+        PlayInput input,
+        Account account,
+        List<ResultField> fields,
+        CancellationToken ct)
+    {
+        if (input.Name is { } name)
+        {
+            if (await instances.GetAsync(name, ct).ConfigureAwait(false) is { } existing)
+            {
+                await instances.SelectAsync(existing.Id, ct).ConfigureAwait(false);
+                return existing;
+            }
+        }
+        else if (await instances.SelectedAsync(ct).ConfigureAwait(false) is { } selected)
+        {
+            return selected;
+        }
+        else
+        {
+            var all = await instances.ListAsync(ct).ConfigureAwait(false);
+            if (all.Count > 0)
+            {
+                await instances.SelectAsync(all[0].Id, ct).ConfigureAwait(false);
+                return all[0];
+            }
+        }
+
+        if (!TryLoader(
+                input.Loader?.ToString(),
+                input.LoaderVersion,
+                out var loader,
+                out var loaderFailure))
+        {
+            fields.Add(new ResultField("Error", loaderFailure!));
+            fields.Add(new ResultField(
+                "Next",
+                $"rl minecraft play {input.Name ?? "Main"} --game-version VERSION "
+                + $"--loader {input.Loader?.ToString().ToLowerInvariant() ?? "fabric"} "
+                + "--loader-version VERSION"));
+            return null;
+        }
+
+        string version;
+        if (input.GameVersion is { } given)
+        {
+            version = given;
+        }
+        else
+        {
+            var recommended = await RecommendedVersionAsync(ct).ConfigureAwait(false);
+            if (recommended is null)
+            {
+                fields.Add(new ResultField(
+                    "Error",
+                    "No game version was given and the version catalog could not be read. "
+                    + "Pass --game-version and re-run."));
+                fields.Add(new ResultField(
+                    "Next",
+                    $"rl minecraft play {input.Name ?? "Main"} --game-version VERSION --yes"));
+                return null;
+            }
+            version = recommended;
+            fields.Add(new ResultField("Resolved version", version));
+        }
+
+        var displayName = input.Name ?? "Main";
+        var created = await instances.CreateAsync(
+            new CreateMinecraftInstance(
+                MinecraftInstanceRules.Canonicalize(displayName, nameof(displayName)),
+                displayName,
+                version,
+                loader,
+                account.Id),
+            ct).ConfigureAwait(false);
+        if (await instances.SelectedAsync(ct).ConfigureAwait(false) is null)
+            await instances.SelectAsync(created.Id, ct).ConfigureAwait(false);
+        return created;
+    }
+
+    private async Task<string?> RecommendedVersionAsync(CancellationToken ct)
+    {
+        if (versionCatalog is null)
+            return null;
+
+        IReadOnlyList<MinecraftVersionInfo> versions;
+        try
+        {
+            versions = await versionCatalog().ListVersionsAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return null;
+        }
+
+        // The catalog marks its recommendation; a source that carries none falls back to the newest
+        // supported release, and only then to the newest supported entry. The version is never
+        // invented locally.
+        var recommended = versions.FirstOrDefault(version => version.Recommended && version.Supported)
+            ?? versions.FirstOrDefault(version =>
+                version.Supported
+                && string.Equals(version.ReleaseType, "release", StringComparison.OrdinalIgnoreCase))
+            ?? versions.FirstOrDefault(version => version.Supported);
+        return recommended?.Version;
+    }
+
+    /// <summary>Decides download consent. An explicit source list and <c>--yes</c> are consent;
+    /// otherwise the declared hosts and planned bytes are shown on a terminal and confirmed. A
+    /// non-interactive run fails with the exact rerun command instead of granting reach.</summary>
+    private async Task<string?> ResolvePlaySourceConsentAsync(
+        PlayInput input,
+        MinecraftInstance instance,
+        IExecutionContext context,
+        List<ResultField> fields,
+        CancellationToken ct)
+    {
+        if (input.AllowSources is not null)
+            return input.AllowSources;
+        if (input.Yes)
+            return "all";
+        if (!Interactive)
+        {
+            fields.Add(new ResultField(
+                "Error", "Downloads need consent; pass --allow-sources or --yes."));
+            fields.Add(new ResultField(
+                "Next", PlayCommandFor(instance, "--allow-sources all --allow-launch")));
+            return null;
+        }
+
+        if (reconciliation is null)
+        {
+            fields.Add(new ResultField(
+                "Error", "Install is not available in this build."));
+            return null;
+        }
+
+        ReconciliationPlan plan;
+        try
+        {
+            plan = await reconciliation.PlanAsync(
+                new ReconciliationTarget(instance.Id, MinecraftPlugin.Kind), ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            fields.Add(new ResultField(
+                "Error", $"The install plan could not be read: {exception.Message}"));
+            fields.Add(new ResultField(
+                "Next", PlayCommandFor(instance, "--allow-sources all --allow-launch")));
+            return null;
+        }
+
+        var hosts = (plan.ReachedSources ?? plan.Sources)
+            .Select(source => source.Prefix)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var origin = hosts.Length == 0 ? "no outside hosts" : string.Join(", ", hosts);
+        var size = plan.NetworkBytes > 0
+            ? $" ({plan.NetworkBytes} bytes)"
+            : string.Empty;
+        var confirmed = await AskYesAsync(
+            context,
+            $"Install {instance.DisplayName} from {origin}{size}?",
+            ct).ConfigureAwait(false);
+        if (confirmed == true)
+            return "all";
+
+        fields.Add(new ResultField("Error", "Downloads were not approved."));
+        fields.Add(new ResultField(
+            "Next", PlayCommandFor(instance, "--allow-sources all --allow-launch")));
+        return null;
+    }
+
+    private async Task<bool?> AskYesAsync(
+        IExecutionContext context,
+        string question,
+        CancellationToken ct)
+    {
+        if (!Interactive)
+            return null;
+        try
+        {
+            return await context.Prompt.ConfirmAsync(question, false, ct).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // No usable prompt surface is the same as no terminal: fall back to the explicit
+            // non-interactive failure instead of blocking or pretending consent.
+            return null;
+        }
+    }
+
+    private async Task<string?> TryAskAsync(
+        IExecutionContext context,
+        string label,
+        string? defaultValue,
+        CancellationToken ct)
+    {
+        if (!Interactive)
+            return null;
+        try
+        {
+            return await context.Prompt.AskAsync(label, defaultValue, ct).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static string PlayCommandFor(MinecraftInstance instance, string flags) =>
+        $"rl minecraft play {instance.Id} {flags}";
 
     private async Task<ProductCommandResult> ListAsync(CancellationToken ct)
     {
@@ -816,7 +1256,9 @@ internal sealed class InstanceOperationsAdapter(
             new("Stages", plan.Stages.Count.ToString()),
             new("Payload", $"{plan.Stages.Sum(stage => stage.PayloadBytes)} bytes"),
         };
-        foreach (var source in plan.Sources)
+        if (plan.NetworkBytes > 0)
+            fields.Add(new ResultField("Download", $"{plan.NetworkBytes} bytes"));
+        foreach (var source in plan.ReachedSources ?? plan.Sources)
             fields.Add(new ResultField($"Reach ({source.Kind})", source.Prefix));
         foreach (var stage in plan.Stages)
             fields.Add(new ResultField(
@@ -861,8 +1303,15 @@ internal sealed class InstanceOperationsAdapter(
             new("Skipped", result.Skipped.ToString()),
         };
         if (result.UnconsentedSources.Count > 0)
+        {
             fields.Add(new ResultField(
                 "Not consented", string.Join(", ", result.UnconsentedSources)));
+            fields.Add(new ResultField(
+                "Next",
+                repair
+                    ? $"rl minecraft instance repair {result.Subject.Id} --allow-sources all"
+                    : $"rl minecraft instance install {result.Subject.Id} --allow-sources all"));
+        }
         if (result.DeclinedStages.Count > 0)
             fields.Add(new ResultField(
                 "Not approved", string.Join(", ", result.DeclinedStages)));
@@ -871,7 +1320,10 @@ internal sealed class InstanceOperationsAdapter(
                 "Failed",
                 string.Join("; ", result.Failed.Select(failure =>
                     $"{failure.Step.Value}: {failure.Code}"))));
-        return new ProductCommandResult(result.Succeeded && operationResult.IsSuccess, fields);
+        var succeeded = result.Succeeded && operationResult.IsSuccess;
+        if (succeeded && store is not null)
+            await MinecraftInstallSeal.StampAsync(store, result.Subject.Id, ct).ConfigureAwait(false);
+        return new ProductCommandResult(succeeded, fields);
     }
 
     private async Task<ProductCommandResult> BackgroundAsync(
@@ -1003,32 +1455,33 @@ internal sealed class InstanceOperationsAdapter(
     };
 
     private static bool TryLoader(
-        InstanceCreateInput input,
+        string? loaderKind,
+        string? loaderVersion,
         out MinecraftLoader? loader,
         out string? failure)
     {
         loader = null;
         failure = null;
-        if (input.Loader is not { } kind)
+        if (loaderKind is null)
         {
-            if (input.LoaderVersion is null)
+            if (loaderVersion is null)
                 return true;
             failure = "--loader-version requires a --loader "
                 + "(fabric, quilt, forge, neoforge or liteloader).";
             return false;
         }
-        if (string.IsNullOrWhiteSpace(input.LoaderVersion))
+        if (string.IsNullOrWhiteSpace(loaderVersion))
         {
-            failure = $"{kind.ToString().ToLowerInvariant()} requires --loader-version.";
+            failure = $"{loaderKind.ToLowerInvariant()} requires --loader-version.";
             return false;
         }
-        loader = kind switch
+        loader = loaderKind switch
         {
-            LoaderKind.Quilt => MinecraftLoader.Quilt(input.LoaderVersion),
-            LoaderKind.Forge => MinecraftLoader.Forge(input.LoaderVersion),
-            LoaderKind.NeoForge => MinecraftLoader.NeoForge(input.LoaderVersion),
-            LoaderKind.LiteLoader => MinecraftLoader.LiteLoader(input.LoaderVersion),
-            _ => MinecraftLoader.Fabric(input.LoaderVersion),
+            nameof(LoaderKind.Quilt) => MinecraftLoader.Quilt(loaderVersion),
+            nameof(LoaderKind.Forge) => MinecraftLoader.Forge(loaderVersion),
+            nameof(LoaderKind.NeoForge) => MinecraftLoader.NeoForge(loaderVersion),
+            nameof(LoaderKind.LiteLoader) => MinecraftLoader.LiteLoader(loaderVersion),
+            _ => MinecraftLoader.Fabric(loaderVersion),
         };
         return true;
     }

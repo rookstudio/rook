@@ -22,13 +22,28 @@ public sealed class ProductCommandSurfaceTests
 
         roots.Should().Contain(["account", "minecraft", "doctor"]);
         catalog.Diagnostics.Should().BeEmpty();
-        fixture.Host.CommandIds(ProductPlugin.Id).Should().HaveCount(36);
+        fixture.Host.CommandIds(ProductPlugin.Id).Should().HaveCount(37);
 
         var help = await fixture.RunAsync("--help");
         help.Written.ToLowerInvariant().Should().Contain("minecraft")
             .And.NotContain("kind")
             .And.NotContain("subject")
             .And.NotContain("capability");
+    }
+
+    [Fact]
+    public async Task Play_DispatchesGuidedInputToInstanceOperations()
+    {
+        var fixture = await CreateAsync();
+
+        var result = await fixture.RunAsync(
+            "minecraft", "play", "Main", "--game-version", "1.20.1",
+            "--offline-name", "Alex", "--yes");
+
+        result.Exit.Should().Be(0);
+        fixture.Operations.LastOperation.Should().Be("instance.play");
+        fixture.Operations.LastInput.Should().BeEquivalentTo(
+            new PlayInput("Main", "1.20.1", null, null, "Alex", null, null, false, true));
     }
 
     [Fact]
@@ -198,6 +213,7 @@ public sealed class ProductCommandSurfaceTests
             builder.Export<IPackOperations>(_ => operations);
             builder.Export<IProductDoctor>(_ => operations);
             builder.AddAccountCommands();
+            builder.AddPlayCommand();
             builder.AddInstanceCommands();
             builder.AddVersionCommands();
             builder.AddJavaCommands();

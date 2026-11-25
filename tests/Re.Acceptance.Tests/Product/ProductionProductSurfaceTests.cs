@@ -20,6 +20,7 @@ public sealed class ProductionProductSurfaceTests
     private static readonly IReadOnlyDictionary<string, string[]> ExpectedCommands =
         new Dictionary<string, string[]>
         {
+            ["play"] = [],
             ["instance"] =
             [
                 "create", "list", "show", "use", "rename", "delete", "plan", "install",
@@ -109,8 +110,10 @@ public sealed class ProductionProductSurfaceTests
 
             host.CommandIds(CliApp.MinecraftProductPlugin.Id)
                 .Select(command => command.Value)
-                .Should().BeEquivalentTo(ExpectedCommands.SelectMany(group =>
-                    group.Value.Select(command => $"re.product/minecraft.{group.Key}.{command}")));
+                .Should().BeEquivalentTo(ExpectedCommands
+                    .SelectMany(group => group.Value.Select(command =>
+                        $"re.product/minecraft.{group.Key}.{command}"))
+                    .Append("re.product/minecraft.play"));
         }
         finally
         {

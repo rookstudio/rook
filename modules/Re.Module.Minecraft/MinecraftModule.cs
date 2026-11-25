@@ -34,7 +34,7 @@ public sealed class MinecraftModule : ILauncherModule
     /// <inheritdoc />
     public IReadOnlyList<ModuleCommandGroup> Groups =>
     [
-        new("minecraft", "Manage Minecraft instances, mods and runtimes", 20),
+        new("minecraft", "Set up, install and play Minecraft; manage instances, mods and runtimes", 20),
     ];
 
     /// <inheritdoc />
@@ -54,12 +54,13 @@ public sealed class MinecraftModule : ILauncherModule
 
         var accounts = services.Require<IAccountDirectory>();
         var accountSessions = services.Require<IAccountSessionBroker>();
+        var offlineAccounts = services.Find<IOfflineAccounts>();
         var metadataCache = Path.Combine(paths.Cache, "eco.minecraft", "meta");
         var minecraft = new MinecraftPlugin(
             http,
             metadata: null,
             metadataCache: metadataCache,
-            curseForgeApiKey: options.CurseForgeApiKey);
+            curseForgeApiKey: options.Setting("RELIB_CURSEFORGE_API_KEY"));
         var icons = options.MachineReadable
             ? null
             : new InstanceIconStore(Path.Combine(paths.Cache, "instances", "icons"));
@@ -67,6 +68,8 @@ public sealed class MinecraftModule : ILauncherModule
         builder.AddPlugin(MinecraftPlugin.Id, minecraft);
         builder.AddPlugin(VersionProductPlugin.Id, new VersionProductPlugin(minecraft));
         builder.AddPlugin(StatusProductPlugin.Id, new StatusProductPlugin(accounts, paths.Data));
+        var instanceRegistry = new MinecraftInstanceRegistry(store);
+        builder.AddReadiness(new MinecraftReadiness(accounts, instanceRegistry));
         builder.AddPlugin(
             MinecraftProductPlugin.Id,
             new MinecraftProductPlugin(
@@ -80,7 +83,9 @@ public sealed class MinecraftModule : ILauncherModule
                 daemon: daemon,
                 machineReadable: options.MachineReadable,
                 deleteStorage: (instance, ct) =>
-                    InstanceStorageDeletion.DeleteAsync(workspace, instance, ct)));
+                    InstanceStorageDeletion.DeleteAsync(workspace, instance, ct),
+                offlineAccounts: offlineAccounts,
+                versionCatalog: minecraft.CreateVersionCatalog));
         builder.AddPlugin(
             ModProductPlugin.Id,
             new ModProductPlugin(
@@ -188,6 +193,12 @@ public sealed class MinecraftModule : ILauncherModule
             var summary = result.Diagnostics.Count == 0
                 ? null
                 : string.Join("; ", result.Diagnostics.Select(d => $"{d.Code}: {d.Message}"));
+            if ((install || repair) && result.IsSuccess && result.Value is { Succeeded: true })
+            {
+                await MinecraftInstallSeal
+                    .StampAsync(store, subject.Id, runToken)
+                    .ConfigureAwait(false);
+            }
             return new OperationTerminal(result.Status, summary);
         }));
     }

@@ -21,7 +21,7 @@ internal sealed class OfflineAccountProvider : IAccountProvider
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        if (!ValidName(request.Name))
+        if (!IsValidName(request.Name))
         {
             throw new AccountProviderException(
                 "invalid-name",
@@ -41,7 +41,9 @@ internal sealed class OfflineAccountProvider : IAccountProvider
             new AccountProviderException(
                 "refresh-unavailable", "An offline account has no credential to refresh."));
 
-    private static bool ValidName(string? name) =>
+    /// <summary>The single offline-name rule, shared with the neutral provisioner so validation
+    /// cannot drift from what the provider accepts.</summary>
+    internal static bool IsValidName(string? name) =>
         name is { Length: >= 3 and <= 16 }
         && name.All(character => character is >= 'A' and <= 'Z'
             or >= 'a' and <= 'z'

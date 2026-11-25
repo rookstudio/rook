@@ -192,7 +192,14 @@ internal sealed class Launcher : IAsyncDisposable
                     : store => minecraft.JavaRuntimeFacade(store, managedResolver),
                 deleteStorage: (instance, ct) =>
                     Re.Cli.App.InstanceStorageDeletion.DeleteAsync(
-                        workspace, instance, ct)),
+                        workspace, instance, ct),
+                offlineAccounts: accounts.OfflineAccounts,
+                versionCatalog: minecraft.CreateVersionCatalog),
+            TrustLevel.Signed);
+        Add(
+            Re.Cli.App.StatusProductPlugin.Id,
+            new Re.Cli.App.StatusProductPlugin(
+                accounts.Repository, Path.Combine(root, "data")),
             TrustLevel.Signed);
         Add(
             Re.Cli.App.ModProductPlugin.Id,

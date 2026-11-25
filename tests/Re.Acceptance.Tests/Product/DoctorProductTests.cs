@@ -104,7 +104,7 @@ public sealed class DoctorProductTests
     }
 
     [Fact]
-    public async Task ProductionFactory_RegistersFourPlatformProbesAndCreatesNothing()
+    public async Task ProductionFactory_RegistersFivePlatformProbesAndCreatesNothing()
     {
         var root = Path.Combine(Path.GetTempPath(), $"re-doctor-factory-{Guid.NewGuid():N}");
         var workspace = new KernelWorkspace(root);
@@ -124,7 +124,8 @@ public sealed class DoctorProductTests
 
             codes.Should().Contain(DoctorCodes.EffectJournalOk)
                 .And.Contain(DoctorCodes.ProductStateAbsent)
-                .And.HaveCount(4);
+                .And.Contain(DoctorCodes.ModuleLoadOk)
+                .And.HaveCount(5);
             // Read-only inspection must not have materialized the store or the workspace.
             File.Exists(storePath).Should().BeFalse();
             Directory.Exists(workspace.Store).Should().BeFalse();
@@ -137,7 +138,7 @@ public sealed class DoctorProductTests
     }
 
     [Fact]
-    public async Task ProductionFactoryWithEcosystemProbes_CoversAllEightAreasAndStaysHealthy()
+    public async Task ProductionFactoryWithEcosystemProbes_CoversAllNineAreasAndStaysHealthy()
     {
         var root = Path.Combine(Path.GetTempPath(), $"re-doctor-eco-{Guid.NewGuid():N}");
         var workspace = new KernelWorkspace(root);
@@ -168,7 +169,7 @@ public sealed class DoctorProductTests
                 .Select(item => item.GetProperty("area").GetString())
                 .Distinct()
                 .ToArray();
-            areas.Should().HaveCount(8);
+            areas.Should().HaveCount(9);
             data.GetProperty("diagnostics").EnumerateArray()
                 .Select(item => item.GetProperty("code").GetString())
                 .Should().Contain(DoctorCodes.InstanceStorageOk)

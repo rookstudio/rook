@@ -20,11 +20,15 @@ internal sealed class TestAccounts
         Repository = repository;
         Providers = providers;
         Service = service;
+        OfflineAccounts = new OfflineAccountProvisioner(repository, service, providers);
     }
 
     public AccountRepository Repository { get; }
     public AccountProviderRegistry Providers { get; }
     public AccountService Service { get; }
+
+    /// <summary>The neutral offline provisioner a game module consumes.</summary>
+    public IOfflineAccounts OfflineAccounts { get; }
 
     public static TestAccounts Attach(
         PluginHost host,

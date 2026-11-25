@@ -12,7 +12,12 @@ using Spectre.Console.Rendering;
 namespace Re.Cli.App;
 
 /// <summary>The <c>status</c> overview command: no input, and its result is the whole overview.</summary>
-[Command("re.product/minecraft.status", Summary = "Show an at-a-glance overview of your setup")]
+[Command("re.product/minecraft.status", Summary = "Show an at-a-glance overview of your setup",
+    Description =
+        "Reads only local durable state: the selected account, the selected instance, how many "
+        + "instances exist and whether the selected one is installed. It also names the next "
+        + "command that moves the setup forward. Nothing here reaches the network.",
+    Examples = new[] { "rl minecraft status" })]
 internal sealed class StatusCommand(IStatusSource source) : ICommand<StatusInput, StatusView>
 {
     /// <inheritdoc />
@@ -76,14 +81,17 @@ public sealed record StatusInstance(
     int Mods);
 
 /// <summary>The overview as data, so the same facts serialize under <c>--json</c> and render as a
-/// panel otherwise. A null means "none yet".</summary>
+/// panel otherwise. A null means "none yet"; <see cref="Installed"/> is true only when the selected
+/// instance carries an active install seal, and <see cref="Next"/> is always a runnable command.</summary>
 public sealed record StatusView(
     string Version,
     string DataDir,
     string? Account,
     StatusInstance? Instance,
     int InstanceCount,
-    int AccountCount);
+    int AccountCount,
+    bool Installed,
+    string Next);
 
 /// <summary>Reads the overview from the account repository, the instance registry, and — for the
 /// selected instance's mod count — its durable mod desired-state. No network.</summary>
@@ -95,22 +103,23 @@ internal sealed class MinecraftStatusSource(
 {
     public async Task<StatusView> GatherAsync(CancellationToken ct)
     {
-        var selectedAccount = await accounts.GetSelectedAsync("minecraft", ct).ConfigureAwait(false);
+        var setup = await MinecraftSetupReader.ReadAsync(accounts, instances, ct)
+            .ConfigureAwait(false);
         var allAccounts = await accounts.ListAsync(ct).ConfigureAwait(false);
-        var selectedInstance = await instances.SelectedAsync(ct).ConfigureAwait(false);
-        var allInstances = await instances.ListAsync(ct).ConfigureAwait(false);
 
         return new StatusView(
             Version(),
             dataDir,
-            selectedAccount is null
+            setup.Account is null
                 ? null
-                : $"{selectedAccount.Username} ({selectedAccount.Provider})",
-            selectedInstance is null
+                : $"{setup.Account.Username} ({setup.Account.Provider})",
+            setup.Selected is null
                 ? null
-                : await InstanceAsync(selectedInstance, ct).ConfigureAwait(false),
-            allInstances.Count,
-            allAccounts.Count);
+                : await InstanceAsync(setup.Selected, ct).ConfigureAwait(false),
+            setup.Instances.Count,
+            allAccounts.Count,
+            setup.Installed,
+            setup.NextCommand);
     }
 
     private async Task<StatusInstance> InstanceAsync(MinecraftInstance instance, CancellationToken ct)
@@ -202,8 +211,7 @@ internal static class StatusRenderer
         var launcher = new List<Fact>
         {
             new("#e57373", Rocket, "Launcher", view.Version, false),
-            new("#ba68c8", Person, "Account", view.Account ?? "none — account login",
-                view.Account is null),
+            new("#ba68c8", Person, "Account", view.Account ?? "none", view.Account is null),
             new("#ffd54f", Cubes, "Instances", view.InstanceCount.ToString(), false),
             new("#ffd54f", Users, "Accounts", view.AccountCount.ToString(), false),
             new("#90a4ae", Folder, "Data", view.DataDir, false),
@@ -219,12 +227,14 @@ internal static class StatusRenderer
             selected.Add(new("#ffb74d", Coffee, "Java", instance.Java, false));
             selected.Add(new("#4dd0e1", Puzzle, "Mods",
                 instance.Mods == 0 ? "none" : instance.Mods.ToString(), instance.Mods == 0));
+            selected.Add(new("#81c784", Wrench, "Installed",
+                view.Installed ? "yes" : "no", !view.Installed));
             selectedTitle = $"{Cube}  {instance.Name}";
         }
         else
         {
-            selected.Add(new("#4fc3f7", Cube, "Instance",
-                "none — instance create NAME …", true));
+            selected.Add(new("#4fc3f7", Cube, "Instance", "none", true));
+            selected.Add(new("#81c784", Wrench, "Installed", "no", true));
             selectedTitle = $"{Cube}  Instance";
         }
 
@@ -252,6 +262,9 @@ internal static class StatusRenderer
             if (i > 0) stacked.Add(new Text(string.Empty));
             stacked.Add(panels[i]);
         }
+        stacked.Add(new Text(string.Empty));
+        stacked.Add(new Markup(
+            $"[dim]Next[/]  [bold #81c784]{Markup.Escape(view.Next)}[/]"));
         var right = new Rows(stacked.ToArray());
 
         var logo = new Rows(Logo.Select(line => (IRenderable)new Markup(line)).ToArray());
@@ -278,8 +291,8 @@ internal static class StatusRenderer
     private static Grid Facts(IReadOnlyList<Fact> facts, int labelCol)
     {
         var grid = new Grid();
-        grid.AddColumn(new GridColumn().Width(labelCol).PadRight(2));
-        grid.AddColumn(new GridColumn().NoWrap());
+        grid.AddColumn(new GridColumn().Width(labelCol).PadRight(2).NoWrap());
+        grid.AddColumn(new GridColumn());
         foreach (var f in facts)
         {
             var value = f.Dimmed ? Dim(f.Value) : Markup.Escape(f.Value);

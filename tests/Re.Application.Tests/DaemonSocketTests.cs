@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using FluentAssertions;
 using Re.Application;
 using Re.Application.Operations;
@@ -83,6 +84,141 @@ public sealed class DaemonSocketTests
         await rig.DisposeAsync();
     }
 
+    [Fact]
+    public async Task A_second_daemon_refuses_a_live_socket_and_leaves_it_serving()
+    {
+        var socket = TempSocketPath();
+        using var cts = new CancellationTokenSource();
+        var serving = Task.Run(() => new DaemonServer(new OperationSessionHost(), Resolve)
+            .RunAsync(socket, cts.Token));
+        try
+        {
+            await WaitListeningAsync(socket);
+
+            var second = new DaemonServer(new OperationSessionHost(), Resolve);
+            Func<Task> start = () => second.RunAsync(socket, CancellationToken.None);
+            (await start.Should().ThrowAsync<DaemonAlreadyRunningException>())
+                .Which.SocketPath.Should().Be(socket);
+
+            // The refusal must not have deleted the live daemon's socket.
+            (await DaemonClient.IsListeningAsync(socket, CancellationToken.None)).Should().BeTrue();
+            var frames = new List<DaemonFrame>();
+            await foreach (var frame in DaemonClient.SendAsync(
+                socket, new DaemonRequest(DaemonProtocol.Status), CancellationToken.None))
+            {
+                frames.Add(frame);
+            }
+            frames.Should().ContainSingle().Which.Type.Should().Be(DaemonFrame.Ack);
+        }
+        finally
+        {
+            cts.Cancel();
+            await serving;
+            if (File.Exists(socket))
+                File.Delete(socket);
+        }
+    }
+
+    [Fact]
+    public async Task A_stale_socket_path_is_replaced_by_a_new_daemon()
+    {
+        var socket = TempSocketPath();
+        // A crashed daemon leaves its socket path behind with no listener. (.NET unlinks a socket it
+        // disposes, so the leftover is written as a plain file: the server's stale-path handling —
+        // probe, see no listener, remove, bind — is the same code path either way.)
+        await File.WriteAllTextAsync(socket, string.Empty);
+        (await DaemonClient.IsListeningAsync(socket, CancellationToken.None)).Should().BeFalse();
+
+        using var cts = new CancellationTokenSource();
+        var serving = Task.Run(() => new DaemonServer(new OperationSessionHost(), Resolve)
+            .RunAsync(socket, cts.Token));
+        try
+        {
+            await WaitListeningAsync(socket);
+            (await DaemonClient.IsListeningAsync(socket, CancellationToken.None)).Should().BeTrue();
+        }
+        finally
+        {
+            cts.Cancel();
+            await serving;
+            if (File.Exists(socket))
+                File.Delete(socket);
+        }
+    }
+
+    [Fact]
+    public async Task A_second_daemon_refuses_a_pid_record_that_still_identifies_a_live_process()
+    {
+        var socket = TempSocketPath();
+        var pidPath = TempPidPath();
+        using var sleeper = Process.Start(new ProcessStartInfo("/bin/sleep")
+        {
+            UseShellExecute = false,
+            ArgumentList = { "30" },
+        })!;
+        try
+        {
+            // A live daemon's record: its socket path is gone (removed), but the process identity in
+            // the pid file still matches, so a second start must refuse rather than take over.
+            var started =
+                new DateTimeOffset(sleeper.StartTime.ToUniversalTime()).ToUnixTimeMilliseconds();
+            await File.WriteAllTextAsync(
+                pidPath,
+                $"{{\"pid\":{sleeper.Id},\"startedAtUnixMs\":{started},\"uid\":null}}");
+
+            var second = new DaemonServer(new OperationSessionHost(), Resolve);
+            Func<Task> start = () => second.RunAsync(socket, CancellationToken.None, pidPath);
+            var refusal = await start.Should().ThrowAsync<DaemonAlreadyRunningException>();
+
+            refusal.Which.Message.Should().Contain(sleeper.Id.ToString());
+            sleeper.HasExited.Should().BeFalse();
+            File.Exists(pidPath).Should().BeTrue();
+        }
+        finally
+        {
+            if (!sleeper.HasExited)
+                sleeper.Kill();
+            await sleeper.WaitForExitAsync();
+            if (File.Exists(pidPath))
+                File.Delete(pidPath);
+            if (File.Exists(socket))
+                File.Delete(socket);
+        }
+    }
+
+    private static string TempSocketPath() =>
+        Path.Combine(Path.GetTempPath(), $"re-daemon-{Guid.NewGuid():N}.sock");
+
+    private static string TempPidPath() =>
+        Path.Combine(Path.GetTempPath(), $"re-daemon-{Guid.NewGuid():N}.pid");
+
+    private static async Task WaitListeningAsync(string socket)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+        while (!await DaemonClient.IsListeningAsync(socket, CancellationToken.None))
+        {
+            if (DateTimeOffset.UtcNow > deadline)
+                throw new TimeoutException("daemon socket never came up");
+            await Task.Delay(10);
+        }
+    }
+
+    private static Task<SubmitResolution> Resolve(DaemonRequest request, CancellationToken ct)
+    {
+        if (request.Kind != "echo")
+            return Task.FromResult(SubmitResolution.Refuse($"unknown kind '{request.Kind}'"));
+        return Task.FromResult(SubmitResolution.Accept(
+            new SubmitSpec("echo", "Echo", async (progress, token) =>
+            {
+                progress.Report(new OperationProgress(
+                    "echo", OperationStatus.Running, "prepare", "prepare", 0.5, 0, 0, 0, 0));
+                progress.Report(new OperationProgress(
+                    "echo", OperationStatus.Running, "finish", "finish", 0.9, 0, 0, 0, 0));
+                await Task.Yield();
+                return new OperationTerminal(OperationStatus.Succeeded);
+            })));
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private readonly CancellationTokenSource _cts = new();
@@ -101,13 +237,7 @@ public sealed class DaemonSocketTests
             var socket = Path.Combine(Path.GetTempPath(), $"re-daemon-{Guid.NewGuid():N}.sock");
             var host = new OperationSessionHost();
             var rig = new Rig(socket, new DaemonServer(host, Resolve));
-            var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
-            while (!await DaemonClient.IsListeningAsync(socket, CancellationToken.None))
-            {
-                if (DateTimeOffset.UtcNow > deadline)
-                    throw new TimeoutException("daemon socket never came up");
-                await Task.Delay(10);
-            }
+            await WaitListeningAsync(socket);
             return rig;
         }
 
@@ -131,22 +261,6 @@ public sealed class DaemonSocketTests
                 // Expected when the serve loop is torn down by the rig rather than a stop frame.
             }
             _cts.Dispose();
-        }
-
-        private static Task<SubmitResolution> Resolve(DaemonRequest request, CancellationToken ct)
-        {
-            if (request.Kind != "echo")
-                return Task.FromResult(SubmitResolution.Refuse($"unknown kind '{request.Kind}'"));
-            return Task.FromResult(SubmitResolution.Accept(
-                new SubmitSpec("echo", "Echo", async (progress, token) =>
-                {
-                    progress.Report(new OperationProgress(
-                        "echo", OperationStatus.Running, "prepare", "prepare", 0.5, 0, 0, 0, 0));
-                    progress.Report(new OperationProgress(
-                        "echo", OperationStatus.Running, "finish", "finish", 0.9, 0, 0, 0, 0));
-                    await Task.Yield();
-                    return new OperationTerminal(OperationStatus.Succeeded);
-                })));
         }
     }
 }

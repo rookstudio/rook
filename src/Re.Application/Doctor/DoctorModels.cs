@@ -59,6 +59,10 @@ public static class DoctorCodes
     public const string ContentGenerationOk = "content-generation-ok";
     /// <summary>An instance's desired content generation has not been applied yet.</summary>
     public const string ContentGenerationPending = "content-generation-pending";
+    /// <summary>Every installed ecosystem module loaded cleanly.</summary>
+    public const string ModuleLoadOk = "platform.module-load-ok";
+    /// <summary>At least one ecosystem module failed to load or was refused.</summary>
+    public const string ModuleLoadFailed = "platform.module-load-failed";
 }
 
 /// <summary>Stable machine-readable remediation codes emitted by built-in doctor probes.</summary>
@@ -109,6 +113,8 @@ public enum DoctorArea
     SecretVault,
     /// <summary>Capacity and same-volume materialization assumptions.</summary>
     StorageCapacity,
+    /// <summary>Installed ecosystem modules: load failures and composition diagnostics.</summary>
+    Ecosystem,
 }
 
 /// <summary>Severity of a typed doctor finding.</summary>

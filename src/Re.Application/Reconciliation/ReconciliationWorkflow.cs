@@ -58,13 +58,28 @@ public sealed class ReconciliationWorkflow
                 .ToArray()))
             .ToArray();
 
+        // Only report sources the plan actually reaches, and the exact bytes it declares. A consent
+        // prompt that lists every possible loader/mod host and "0 bytes" for a vanilla install is
+        // both noisy and misleading; an untouched declaration is not reach.
+        var netEffects = planned
+            .SelectMany(item => item.Step.Effects)
+            .Where(effect => effect.Kind == fetcher.Kind && !effect.Write)
+            .ToArray();
+        var reached = route.Sources
+            .Where(source => source.Kind == fetcher.Kind
+                && netEffects.Any(effect => effect.Target.StartsWith(
+                    source.Prefix, StringComparison.Ordinal)))
+            .Select(source => new ReconciliationSource(source.Kind, source.Prefix, source.Purpose))
+            .ToArray();
         return new ReconciliationPlan(
             route.Source,
             route.Subject,
             stages,
             session.Features.Reflink,
             route.Sources.Select(source => new ReconciliationSource(
-                source.Kind, source.Prefix, source.Purpose)).ToArray());
+                source.Kind, source.Prefix, source.Purpose)).ToArray(),
+            netEffects.Sum(effect => effect.ExactBytes ?? 0),
+            reached);
     }
 
     /// <summary>Installs the selected subject from its desired state.</summary>
@@ -203,6 +218,43 @@ public sealed class ReconciliationWorkflow
 
         var planned = await route.Planner.PlanAsync(route.Subject, ct);
         var expected = planned.ToDictionary(item => item.Step.Id, item => item.Expected);
+
+        // A refusal should name only the declared hosts this plan actually reaches. Listing every
+        // loader or mod host an ecosystem could ever use makes a vanilla install's refusal look far
+        // scarier than it is, and an untouched declaration is not reach.
+        var reachedTargets = planned
+            .SelectMany(item => item.Step.Effects)
+            .Where(effect => effect.Kind == fetcher.Kind && !effect.Write)
+            .Select(effect => effect.Target)
+            .ToArray();
+        var withheld = unconsented
+            .Where(prefix => reachedTargets.Any(target =>
+                target.StartsWith(prefix, StringComparison.Ordinal)))
+            .ToArray();
+        // A fresh install with no source consent is refused before the orchestrator streams a
+        // per-file plan that cannot land. A plan that reaches no outside host and writes no payload
+        // is local-only work (for example a repair that only fixes links), so it still proceeds.
+        if (!request.Sources.AllDeclared
+            && request.Sources.Prefixes.Count == 0
+            && withheld.Length > 0
+            && planned.Any(item =>
+                item.Step.Body.Bytes.Length > 0
+                || item.Step.Effects.Any(effect =>
+                    effect.Kind == fetcher.Kind && !effect.Write)))
+        {
+            return Result(
+                route,
+                OperationStatus.Failed,
+                "reconciliation.source-consent-required",
+                OutcomeKind.Refused,
+                applied: 0,
+                skipped: 0,
+                failed: [new ReconciliationFailure(
+                    new StepId("source-consent"), "capability.ungranted")],
+                declined: [],
+                new RecoveryReport([]),
+                withheld);
+        }
         var storage = await DescribeStorageAsync(route, ct);
         await using var session = OpenSession(
             storage, consented, fetcher, StoreGrantsOf(planned));
@@ -272,7 +324,7 @@ public sealed class ReconciliationWorkflow
                 item.Step, item.Reason.Code)).ToArray(),
             declined,
             recovered,
-            unconsented);
+            withheld);
     }
 
     private static ReconciliationApplyResult Result(

@@ -8,6 +8,7 @@ using Re.Application.Reconciliation;
 using Re.Cli;
 using Re.Cli.App;
 using Re.Cli.App.Modules;
+using Re.Cli.Commands;
 using Re.Host;
 using Re.Kernel;
 using Re.Modules;
@@ -55,7 +56,9 @@ Add(
 var daemonGateway = new DaemonGateway(
     paths.DaemonSocket,
     paths.DaemonPid,
-    new ProcessDaemonLauncher(Environment.ProcessPath ?? "rl"));
+    new ProcessDaemonLauncher(
+        Environment.ProcessPath ?? "rl",
+        Path.Combine(paths.RuntimeRoot, "daemon.log")));
 
 var moduleServices = new ModuleServices();
 moduleServices.Provide(new AccountProviderRegistry());
@@ -71,12 +74,7 @@ moduleServices.Provide(daemonGateway);
 moduleServices.Provide(http);
 moduleServices.Provide<Func<PluginId, ISecretVault>>(host.SecretsFor);
 moduleServices.Provide(
-    new ModuleOptions(
-        machineReadable,
-        Environment.GetEnvironmentVariable("RELIB_CURSEFORGE_API_KEY"),
-        Environment.GetEnvironmentVariable("RELIB_MICROSOFT_CLIENT_ID"),
-        Environment.GetEnvironmentVariable("RELIB_ELYBY_CLIENT_ID"),
-        operationProgress));
+    new ModuleOptions(machineReadable, operationProgress, ModuleConfiguration()));
 
 var moduleRoot = Environment.GetEnvironmentVariable("RL_MODULES") is { Length: > 0 } configured
     ? Path.GetFullPath(configured)
@@ -87,12 +85,20 @@ foreach (var error in modules.Errors)
 foreach (var (id, plugin) in modules.Plugins)
     Add(id, plugin, TrustLevel.Signed);
 
+// The platform-wide first-run surface: it reads every readiness report the modules contributed,
+// so its table can tell a newcomer what to run next without the core naming a game.
+Add(
+    PlatformStatusPlugin.Id,
+    new PlatformStatusPlugin(modules.Readiness),
+    TrustLevel.Signed);
+
 Add(
     DoctorProductPlugin.Id,
     DoctorProductPlugin.CreateProduction(
         workspace,
         paths.Store,
-        modules.DoctorProbes),
+        modules.DoctorProbes,
+        modules.Errors),
     TrustLevel.Signed);
 Add(
     DaemonProductPlugin.Id,
@@ -112,9 +118,33 @@ var groups = modules.Groups
     .ToArray();
 var app = ReCliApplication.Create(
     host,
-    new ApplicationOptions { Name = "rl", Help = HelpOptions.Compact },
+    new ApplicationOptions
+    {
+        Name = "rl",
+        Summary = PlatformStatusCommand.ApplicationSummary,
+        Description = PlatformStatusCommand.ApplicationDescription,
+        Help = HelpOptions.Compact,
+    },
     groups);
 return await app.RunAsync(args);
+
+// A module reads its own deployment key from this bag; the composition root does not enumerate
+// ecosystem names. Only launcher-owned prefixes are exposed, so unrelated shell secrets stay out.
+static IReadOnlyDictionary<string, string> ModuleConfiguration()
+{
+    var values = new Dictionary<string, string>(StringComparer.Ordinal);
+    foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+    {
+        if (entry.Key is not string key || entry.Value is not string value)
+            continue;
+        if (key.StartsWith("RELIB_", StringComparison.Ordinal)
+            || key.StartsWith("RL_", StringComparison.Ordinal))
+        {
+            values[key] = value;
+        }
+    }
+    return values;
+}
 
 // The daemon's operation kinds belong to modules. The core only owns the socket, journal and
 // recovery; a submit with no claiming module is refused rather than guessed.
@@ -136,7 +166,6 @@ async Task<int> RunDaemonAsync()
         File.SetUnixFileMode(
             paths.RuntimeRoot,
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    await File.WriteAllTextAsync(paths.DaemonPid, Environment.ProcessId.ToString());
 
     using var daemonCts = new CancellationTokenSource();
     Console.CancelKeyPress += (_, eventArgs) =>
@@ -149,6 +178,19 @@ async Task<int> RunDaemonAsync()
         context.Cancel = true;
         daemonCts.Cancel();
     });
+
+    try
+    {
+        // Refuse before recovery touches the shared journal: a second `daemon run` must not echo the
+        // live daemon's work and then discover the socket is taken.
+        await DaemonServer.EnsureStartableAsync(
+            paths.DaemonSocket, paths.DaemonPid, daemonCts.Token);
+    }
+    catch (DaemonAlreadyRunningException ex)
+    {
+        Console.Error.WriteLine(ex.Message);
+        return 1;
+    }
 
     var ledger = new StoreOperationLedger(host.Store);
     var sessionHost = new OperationSessionHost(ledger: ledger);
@@ -172,22 +214,17 @@ async Task<int> RunDaemonAsync()
     var server = new DaemonServer(sessionHost, ResolveSubmit);
     try
     {
-        await server.RunAsync(paths.DaemonSocket, daemonCts.Token);
+        await server.RunAsync(paths.DaemonSocket, daemonCts.Token, paths.DaemonPid);
     }
     catch (OperationCanceledException)
     {
         // A stop request or signal tore down the accept loop; that is the graceful shutdown.
     }
-    finally
+    catch (DaemonAlreadyRunningException ex)
     {
-        try
-        {
-            File.Delete(paths.DaemonPid);
-        }
-        catch (IOException)
-        {
-            // The pid file may already be gone; nothing depends on its removal succeeding.
-        }
+        // A live daemon owns the socket and its pid file; this process never touched either.
+        Console.Error.WriteLine(ex.Message);
+        return 1;
     }
     return 0;
 }

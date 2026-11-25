@@ -25,9 +25,10 @@ public sealed class ElyByAccountsModule : ILauncherModule
         var registry = services.Require<AccountProviderRegistry>();
         var http = services.Require<HttpClient>();
         var options = services.Require<ModuleOptions>();
-        var clientId = string.IsNullOrWhiteSpace(options.ElyByClientId)
+        var configuredClientId = options.Setting("RELIB_ELYBY_CLIENT_ID");
+        var clientId = string.IsNullOrWhiteSpace(configuredClientId)
             ? "relauncher2"
-            : options.ElyByClientId;
+            : configuredClientId;
         registry.Register(new ElyByAccountProvider(http, clientId));
     }
 }

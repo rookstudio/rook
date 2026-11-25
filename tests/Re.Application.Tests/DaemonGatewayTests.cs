@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using FluentAssertions;
 using Re.Application;
 using Re.Application.Operations;
@@ -55,6 +56,49 @@ public sealed class DaemonGatewayTests
         attached[^1].Progress!.Status.Should().Be(OperationStatus.Succeeded);
     }
 
+    [Fact]
+    public async Task Attach_first_frame_returns_while_the_operation_is_still_running()
+    {
+        await using var rig = new Rig();
+        await rig.Gateway.StartAsync(CancellationToken.None);
+        rig.Host.Submit("slow", "Slow", SlowRun);
+
+        // A machine-mode attach must be one bounded answer. Tailing the live operation instead would
+        // never return here, so the wait would time out and fail the test.
+        var frame = await rig.Gateway.AttachFirstAsync("slow", CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        frame.Should().NotBeNull();
+        frame!.Type.Should().Be(DaemonFrame.ProgressKind);
+        frame.Progress!.Status.Should().Be(OperationStatus.Running);
+        frame.Progress.Stage.Should().Be("waiting");
+    }
+
+    [Fact]
+    public async Task Stop_refuses_a_pid_file_that_does_not_match_its_process()
+    {
+        await using var rig = new Rig();
+        // The right pid with a start time that cannot belong to it: the shape a reused pid leaves.
+        await File.WriteAllTextAsync(
+            rig.PidPath,
+            $"{{\"pid\":{Environment.ProcessId},\"startedAtUnixMs\":1,\"uid\":null}}");
+
+        (await rig.Gateway.StopAsync(CancellationToken.None)).Should().Be(DaemonLifecycle.StalePid);
+
+        // Nothing was signalled: the process named by the stale record (this test) is still here.
+        Process.GetProcessById(Environment.ProcessId).HasExited.Should().BeFalse();
+        (await rig.Gateway.StatusAsync(CancellationToken.None)).PidAlive.Should().BeFalse();
+    }
+
+    private static async Task<OperationTerminal> SlowRun(
+        IProgress<OperationProgress> progress, CancellationToken ct)
+    {
+        progress.Report(new OperationProgress(
+            "slow", OperationStatus.Running, "waiting", "waiting", 0.1, 0, 0, 0, 0));
+        await Task.Delay(Timeout.Infinite, ct);
+        return new OperationTerminal(OperationStatus.Succeeded);
+    }
+
     private static async Task<IReadOnlyList<DaemonFrame>> Frames(IAsyncEnumerable<DaemonFrame> stream)
     {
         var frames = new List<DaemonFrame>();
@@ -71,23 +115,29 @@ public sealed class DaemonGatewayTests
 
         public Rig()
         {
-            var pid = Path.Combine(Path.GetTempPath(), $"re-gateway-{Guid.NewGuid():N}.pid");
+            PidPath = Path.Combine(Path.GetTempPath(), $"re-gateway-{Guid.NewGuid():N}.pid");
+            Host = new OperationSessionHost();
             Gateway = new DaemonGateway(
                 _socket,
-                pid,
-                new FakeLauncher(() => new DaemonServer(new OperationSessionHost(), Resolve)
+                PidPath,
+                new FakeLauncher(() => new DaemonServer(Host, Resolve)
                     .RunAsync(_socket, _cts.Token)),
                 startTimeout: TimeSpan.FromSeconds(5));
         }
 
         public DaemonGateway Gateway { get; }
+        public OperationSessionHost Host { get; }
+        public string PidPath { get; }
 
         public async ValueTask DisposeAsync()
         {
             _cts.Cancel();
+            Host.Cancel("slow");
             _cts.Dispose();
             if (File.Exists(_socket))
                 File.Delete(_socket);
+            if (File.Exists(PidPath))
+                File.Delete(PidPath);
             await Task.CompletedTask;
         }
 
@@ -103,6 +153,9 @@ public sealed class DaemonGatewayTests
 
         private static Task<SubmitResolution> Resolve(DaemonRequest request, CancellationToken ct)
         {
+            if (request.Kind == "slow")
+                return Task.FromResult(SubmitResolution.Accept(
+                    new SubmitSpec("slow", "Slow", SlowRun)));
             if (request.Kind != "echo")
                 return Task.FromResult(SubmitResolution.Refuse($"unknown kind '{request.Kind}'"));
             return Task.FromResult(SubmitResolution.Accept(

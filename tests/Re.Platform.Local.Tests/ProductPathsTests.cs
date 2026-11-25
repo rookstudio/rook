@@ -38,6 +38,25 @@ public sealed class ProductPathsTests
         paths.Cache.Should().Be(Path.Combine(root, ".cache", "relauncher"));
     }
 
+    [Fact]
+    public void EmptyOrRelativeXdgVariablesFallBackToHome()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        using var environment = new EnvironmentScope(
+            ("HOME", root),
+            ("XDG_DATA_HOME", ""),
+            ("XDG_CONFIG_HOME", "relative/config"),
+            ("XDG_CACHE_HOME", " "),
+            ("XDG_RUNTIME_DIR", "relative/runtime"));
+
+        var paths = ProductPaths.FromEnvironment();
+
+        paths.Data.Should().Be(Path.Combine(root, ".local", "share", "relauncher"));
+        paths.Config.Should().Be(Path.Combine(root, ".config", "relauncher"));
+        paths.Cache.Should().Be(Path.Combine(root, ".cache", "relauncher"));
+        paths.RuntimeRoot.Should().Be(Path.Combine(paths.Data, "run"));
+    }
+
     private sealed class EnvironmentScope : IDisposable
     {
         private readonly IReadOnlyList<(string Name, string? Value)> _previous;

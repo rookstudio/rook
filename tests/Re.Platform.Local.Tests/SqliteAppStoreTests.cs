@@ -23,6 +23,33 @@ public sealed class SqliteAppStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task AssemblyQualifiedRowsSurviveUpgrade()
+    {
+        var entity = new EntityRef("test.profile", "upgraded");
+        var path = Path.Combine(_root, "product.db");
+        var store = new SqliteAppStore(path);
+        await store.SetAsync(entity, new Profile("kept", 7));
+
+        using (var connection = new SqliteConnection($"Data Source={path}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "UPDATE components SET type = $type WHERE kind = $kind AND id = $id;"
+                + "PRAGMA user_version=1;";
+            command.Parameters.AddWithValue("$type", typeof(Profile).AssemblyQualifiedName!);
+            command.Parameters.AddWithValue("$kind", entity.Kind);
+            command.Parameters.AddWithValue("$id", entity.Id);
+            command.ExecuteNonQuery();
+        }
+
+        var upgraded = new SqliteAppStore(path);
+
+        (await upgraded.GetAsync<Profile>(entity)).Should().Be(new Profile("kept", 7));
+        ReadVersion(path).Should().Be(2);
+    }
+
+    [Fact]
     public async Task MistypedReadReturnsNullAndReplacementChangesType()
     {
         var entity = new EntityRef("test.profile", "first");

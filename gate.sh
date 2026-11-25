@@ -111,12 +111,10 @@ find "$publish_dir" -type f -name '*.cs' -print -quit | \
   grep -q . && fail 'publish output contains source files'
 strings -a "$publish_dir/rl" | grep -Eq 'Re\.Sample\.[[:alnum:]_.-]+\.pdb' && \
   fail 'sample plugin assembly was bundled into rl'
-for module_dir in \
-  modules/Re.Module.Accounts \
-  modules/Re.Module.Accounts.Microsoft \
-  modules/Re.Module.Accounts.ElyBy \
-  modules/Re.Module.Minecraft \
-  modules/Re.Module.Sunrise; do
+# Every module is discovered from its manifest: adding a game must not require editing the gate.
+for module_dir in modules/*/; do
+  module_dir=${module_dir%/}
+  [ -f "$module_dir/module.json" ] || continue
   module_name=$(basename "$module_dir" | sed 's/^Re\.Module\.//' | tr '[:upper:]' '[:lower:]')
   dotnet publish "$module_dir" \
     --configuration Release \
@@ -195,6 +193,10 @@ env "${smoke_env[@]}" "$smoke_root/artifact/rl" minecraft instance create Smoke 
   fail 'archived rl could not create a durable named instance through its module'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" minecraft instance list | grep -q 'smoke' || \
   fail 'archived rl did not persist the named instance across processes'
+# Status renders through the loaded module's Spectre assembly, so a split copy of
+# Spectre.Console.Ansi would fail here as a MissingMethodException rather than in production.
+timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color minecraft status >/dev/null || \
+  fail 'archived rl could not render the Minecraft status overview'
 timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color minecraft instance show smoke >/dev/null || \
   fail 'archived rl could not cold-extract its native raster support'
 icon=$(find "$smoke_root/cache" -type f -name '*.png' -print -quit)

@@ -29,8 +29,9 @@ internal sealed class DaemonProductPlugin(DaemonGateway daemon, bool machineRead
 }
 
 /// <summary>Turns daemon lifecycle and attach commands into round trips over the
-/// <see cref="DaemonGateway"/>. Under <c>--json</c> a live attach does not tail; it reports the
-/// last snapshot it saw so the machine-readable path stays a single result rather than a stream.</summary>
+/// <see cref="DaemonGateway"/>. Under <c>--json</c> a live attach does not tail: it returns the
+/// first replayed snapshot (or an error/terminal status) and detaches, so the machine-readable path
+/// is a single bounded result rather than a stream.</summary>
 internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machineReadable)
     : IDaemonOperations
 {
@@ -63,16 +64,31 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         {
             DaemonLifecycle.AlreadyRunning => "already running",
             DaemonLifecycle.Started => "started",
-            _ => "did not come up in time",
+            DaemonLifecycle.StartTimedOut => "did not come up in time",
+            _ => lifecycle.ToString(),
         };
-        return new ProductCommandResult(
-            lifecycle is not DaemonLifecycle.StartTimedOut,
-            [new ResultField("Daemon", message), new ResultField("Socket", daemon.SocketPath)]);
+        var fields = new List<ResultField>
+        {
+            new("Daemon", message),
+            new("Socket", daemon.SocketPath),
+        };
+        if (lifecycle is DaemonLifecycle.Started or DaemonLifecycle.AlreadyRunning
+            && (await daemon.StatusAsync(ct)).Pid is { } pid)
+        {
+            fields.Add(new ResultField("Pid", pid.ToString()));
+        }
+        return new ProductCommandResult(lifecycle is not DaemonLifecycle.StartTimedOut, fields);
     }
 
     private async Task<ProductCommandResult> StopAsync(CancellationToken ct)
     {
         var lifecycle = await daemon.StopAsync(ct);
+        if (lifecycle is DaemonLifecycle.StalePid)
+        {
+            return ProductCommandResult.Failure(
+                "The daemon pid file is stale: it does not identify this launcher's process, so "
+                + "nothing was signalled.");
+        }
         var message = lifecycle switch
         {
             DaemonLifecycle.NotRunning => "not running",
@@ -168,7 +184,28 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
             return ProductCommandResult.Failure(
                 "The daemon is not running. Start it with `rl daemon start`.");
 
-        var render = machineReadable ? null : new ConsoleOperationProgress(Console.Error);
+        if (machineReadable)
+        {
+            var frame = await daemon.AttachFirstAsync(operationId, ct);
+            if (frame is null)
+                return ProductCommandResult.Failure(
+                    $"No operation '{operationId}' is hosted. See `rl ops list`.");
+            if (frame.Type == DaemonFrame.Error)
+                return ProductCommandResult.Failure(frame.Message ?? "the daemon reported an error");
+            if (frame.Progress is not { } snapshot)
+                return ProductCommandResult.Failure(
+                    $"The daemon sent an unexpected reply while attaching to '{operationId}'.");
+            var fields = new List<ResultField>
+            {
+                new("Operation", operationId),
+                new("Status", snapshot.Status.ToString()),
+            };
+            if (snapshot.Stage is { Length: > 0 } stage)
+                fields.Add(new ResultField("Stage", stage));
+            return new ProductCommandResult(true, fields);
+        }
+
+        var render = new ConsoleOperationProgress(Console.Error);
         OperationProgress? last = null;
         var any = false;
         await foreach (var frame in daemon.SendAsync(
@@ -180,7 +217,7 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
                 continue;
             any = true;
             last = snapshot;
-            render?.Report(snapshot);
+            render.Report(snapshot);
         }
 
         if (!any || last is null)

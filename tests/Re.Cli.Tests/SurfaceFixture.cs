@@ -204,6 +204,8 @@ public static class SurfaceFixture
         var app = ReCliApplication.Create(host, new ApplicationOptions
         {
             Name = "rl-test",
+            Summary = PlatformStatusCommand.ApplicationSummary,
+            Description = PlatformStatusCommand.ApplicationDescription,
             StandardOutput = output,
             StandardError = error,
 

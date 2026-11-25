@@ -15,6 +15,7 @@ public sealed class ConsoleOperationProgress : IProgress<OperationProgress>
     private readonly Func<DateTimeOffset> _clock;
     private readonly ThroughputEstimator _throughput;
     private readonly object _gate = new();
+    private readonly bool _live;
     private int _lastWidth;
     private bool _terminated;
 
@@ -22,11 +23,16 @@ public sealed class ConsoleOperationProgress : IProgress<OperationProgress>
     /// <param name="writer">Where the live line is drawn; the error stream in production.</param>
     /// <param name="clock">Supplies the observation time for each report; defaults to the wall
     /// clock, injected so throughput is deterministic under test.</param>
-    public ConsoleOperationProgress(TextWriter writer, Func<DateTimeOffset>? clock = null)
+    /// <param name="live">Whether to redraw in place. Defaults to true for a terminal stderr and
+    /// false when stderr is a pipe or file, where carriage-return redraws would concatenate into
+    /// one enormous line; a non-live view prints only the terminal status.</param>
+    public ConsoleOperationProgress(
+        TextWriter writer, Func<DateTimeOffset>? clock = null, bool? live = null)
     {
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         _throughput = new ThroughputEstimator();
+        _live = live ?? !Console.IsErrorRedirected;
     }
 
     /// <inheritdoc />
@@ -42,11 +48,22 @@ public sealed class ConsoleOperationProgress : IProgress<OperationProgress>
 
             var throughput = _throughput.Observe(_clock(), value.CompletedBytes, value.TotalBytes);
             var line = Format(value, throughput);
-            Draw(line);
+            if (_live)
+            {
+                Draw(line);
+                if (value.Status is not OperationStatus.Running)
+                {
+                    _writer.WriteLine();
+                    _terminated = true;
+                }
+                return;
+            }
 
+            // A redirected stderr is not a terminal: print one settled summary rather than thousands
+            // of redraws collapsed onto a single line.
             if (value.Status is not OperationStatus.Running)
             {
-                _writer.WriteLine();
+                _writer.WriteLine(line);
                 _terminated = true;
             }
         }

@@ -41,7 +41,8 @@ public sealed class SecretServiceVault : ISecretVault
         {
             try
             {
-                if (File.Exists(Path.Combine(directory, executable)))
+                var candidate = Path.Combine(directory, executable);
+                if (File.Exists(candidate) && IsExecutable(candidate))
                     return true;
             }
             catch (ArgumentException)
@@ -51,6 +52,23 @@ public sealed class SecretServiceVault : ISecretVault
         }
 
         return false;
+    }
+
+    private static bool IsExecutable(string path)
+    {
+        if (OperatingSystem.IsWindows())
+            return true;
+        try
+        {
+            var mode = File.GetUnixFileMode(path);
+            return (mode & (UnixFileMode.UserExecute
+                | UnixFileMode.GroupExecute
+                | UnixFileMode.OtherExecute)) != 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <inheritdoc />

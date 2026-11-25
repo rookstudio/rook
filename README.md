@@ -51,6 +51,18 @@ require a system .NET runtime. The publish smoke loads the account and game modu
 offline account, cold-starts embedded native SQLite and raster support, verifies that a named
 Minecraft instance survives across processes, and generates its PNG icon.
 
+Install the archive for the current user and start with the guided path:
+
+```bash
+scripts/install.sh artifacts/rl-linux-x64.tar.gz
+rl status
+rl minecraft play
+```
+
+`rl status` reports what is ready and prints the exact next command for every installed game;
+`rl minecraft play` fills the gaps interactively and asks before any download or game start. See
+[`docs/install.md`](docs/install.md) for requirements, XDG paths, completion and removal.
+
 ## Product surface
 
 The shipping product path centers on accounts and named instances, with a governed version catalog,

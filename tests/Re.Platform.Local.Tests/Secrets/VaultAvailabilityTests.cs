@@ -21,9 +21,29 @@ public sealed class VaultAvailabilityTests : IDisposable
         Directory.CreateDirectory(_root);
         var client = Path.Combine(_root, "secret-tool");
         File.WriteAllText(client, string.Empty);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(client,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
         Environment.SetEnvironmentVariable("PATH", _root);
 
         SecretServiceVault.InspectAvailability().Should().Be(VaultClientAvailability.Available);
+    }
+
+    [Fact]
+    public void InspectAvailability_NonExecutableClient_IsUnavailable()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        Directory.CreateDirectory(_root);
+        var client = Path.Combine(_root, "secret-tool");
+        File.WriteAllText(client, string.Empty);
+        File.SetUnixFileMode(client, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        Environment.SetEnvironmentVariable("PATH", _root);
+
+        SecretServiceVault.InspectAvailability().Should().Be(VaultClientAvailability.Unavailable);
     }
 
     [Fact]

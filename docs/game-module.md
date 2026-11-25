@@ -1,0 +1,175 @@
+# Add a game module
+
+The core is a launcher with no game words in it. A game arrives as a startup module under
+`modules/`: one project, one manifest, one `ILauncherModule` implementation. The core discovers it
+from `modules/<id>/module.json` at startup; it never references the module project.
+
+This is the checklist for the next game. Minecraft and Sunrise are the two shipping examples.
+
+## 1. Project and manifest
+
+Create `modules/Re.Module.<Game>/Re.Module.<Game>.csproj`, target `net10.0`, and reference the
+contracts the module actually uses: `Re.Modules`, `Re.Abi`, `Re.Product`, `Re.Cli`,
+`Re.Application`, `Re.Kernel`, `Re.Platform.Local`, and the module's own ecosystem project.
+Reference `Respect.CommandLine` only through `Re.Cli` project references, as the shipping modules
+do.
+
+Add `module.json` next to the project and copy it to the output:
+
+```json
+{
+  "id": "terraria",
+  "assembly": "Re.Module.Terraria.dll",
+  "entry": "Re.Module.Terraria.TerrariaModule",
+  "after": ["accounts"]
+}
+```
+
+`id` is the stable module identity; `assembly` is relative to the module directory; `entry` is the
+`ILauncherModule` type; `after` is an optional topological dependency list. The loader refuses a
+manifest that escapes its directory, a mismatched entry type, a contract-version mismatch, or a
+dependency cycle, and surfaces the failure as a startup diagnostic without taking the platform
+down.
+
+Stamp the assembly so the loader can reject an incompatible contract before constructing anything:
+
+```csharp
+[assembly: LauncherModuleContract(ModuleContract.Version)]
+```
+
+## 2. Module entry
+
+```csharp
+public sealed class TerrariaModule : ILauncherModule
+{
+    public string Id => "terraria";
+
+    public IReadOnlyList<ModuleCommandGroup> Groups =>
+    [
+        new("terraria", "Manage Terraria instances and worlds", 30),
+    ];
+
+    public void Register(IModuleBuilder builder)
+    {
+        var services = builder.Services;
+        var store = services.Require<IStore>();
+        var workspace = services.Require<KernelWorkspace>();
+        var reconciliation = services.Require<ReconciliationWorkflow>();
+        var launch = services.Require<LaunchWorkflow>();
+
+        // The ecosystem plugin owns subject kinds, verbs and launch/reconcile assembly.
+        builder.AddPlugin(TerrariaPlugin.Id, new TerrariaPlugin(/* ... */));
+
+        // The product plugin owns commands and durable product use cases.
+        builder.AddPlugin(TerrariaProductPlugin.Id, new TerrariaProductPlugin(/* ... */));
+
+        // Optional but expected for a full product: health and first-run readiness.
+        builder.AddDoctorProbe(new TerrariaStorageDoctorProbe(/* ... */));
+        builder.AddReadiness(new TerrariaReadiness(/* ... */));
+
+        // Claim daemon operation kinds only if the game has background work.
+        builder.AddDaemonHandler("terraria-install", SubmitAsync);
+    }
+}
+```
+
+`Register` runs before the plugin host is built. Required shared services are seeded by
+`Re.Cli.App` (`IStore`, `IJobs`, `ISecretVault`, `KernelWorkspace`, `ReconciliationWorkflow`,
+`LaunchWorkflow`, `DaemonGateway`, `HttpClient`, account contracts, `ModuleOptions`). A module may
+publish its own service with `services.Provide<T>` for another module to consume; loading order is
+declared by `after`.
+
+Deployment settings are read from `ModuleOptions.Setting("RELIB_...")`; the composition root
+exposes launcher-owned `RELIB_*`/`RL_*` environment variables without naming a game in the core. A
+module that needs a private service reads its own variable and validates it, so adding a game does
+not change `ModuleOptions`.
+
+## 3. Ecosystem plugin
+
+The ecosystem project should not reference the CLI or the host. It declares one or more
+`SubjectKindDeclaration`s and the verbs it claims:
+
+- `reconcilable` — contributes an `IReconcilable` planner and `IStorageBoundaryProvider`, so
+  install/repair/plan work through the shared kernel.
+- `launchable` — contributes launch assembly and a `LaunchSpec`; the kernel owns the process
+  boundary.
+- `presentable`, `snapshotable`, `containable` (storage boundary) — optional product verbs.
+- `SourceDeclaration` — every network prefix the planner will ask for, declared before consent.
+
+The planner returns `PlannedStep`s with declared effects, digests and a reversal. It must not write
+outside the storage boundary it declares. A game that cannot express an effect as a step is not
+reconcilable; it can still launch or expose a product command.
+
+## 4. Commands and product surface
+
+Commands are declarative records with attributes; the handler is a thin adapter over a product
+service:
+
+```csharp
+[Command("re.product/terraria.instance.create", Summary = "Create a Terraria instance",
+    Examples = new[] { "rl terraria instance create World" })]
+public sealed class CreateCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, CreateInput>(service, "instance.create");
+
+public sealed record CreateInput(
+    [property: Argument("name", help: "World name.")] string Name);
+```
+
+Register commands in the product plugin with `builder.AddCommand<TCommand, TInput, TResult>()`.
+The command root is the module's `ModuleCommandGroup`; the core must not know it. A product command
+returns `ProductCommandResult` (flat fields for `--json` and plain text) or `RichProductResult`
+(the same fields plus a `PresentationView` for the terminal). A GUI consumes the flat fields and
+the `--json --help` command catalog, so keep labels stable.
+
+Every irreversible action is explicit: network effects need `--allow-sources`, process start needs
+`--allow-launch`, destruction needs `--yes`. An interactive surface may ask for the same consent,
+but `--json` and redirected input must never prompt; they fail with the exact rerun command.
+
+## 5. First-run readiness
+
+Implement `IEcosystemReadiness` and register it with `builder.AddReadiness`:
+
+```csharp
+public sealed class TerrariaReadiness(/* local state */) : IEcosystemReadiness
+{
+    public string Id => "eco:terraria";
+    public string DisplayName => "Terraria";
+
+    public async Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct)
+    {
+        // Read local durable state only: no network, no writes.
+        return new EcosystemReadinessReport(
+            Id, DisplayName, Ready: false, Summary: "no world",
+            [
+                new ReadinessStep("Create a world", false,
+                    "rl terraria instance create World"),
+                new ReadinessStep("Install", false,
+                    "rl terraria instance install world --allow-sources all"),
+                new ReadinessStep("Play", false,
+                    "rl terraria instance launch world --allow-launch"),
+            ]);
+    }
+}
+```
+
+`rl status` aggregates every report and prints the first undone step with a command. This is what
+makes a new game discoverable without changing the core or its help text.
+
+## 6. Build, publish, tests
+
+- Add the project to `launcher.slnx`.
+- `gate.sh` discovers `modules/*/module.json` for publishing; a new module does not require editing
+  the gate. The publish smoke asserts the core modules only; a full acceptance journey should be
+  added under `tests/`.
+- Add the module's tests to the solution and the gate's test set.
+- Prove the journey with `Re.Testing` or a dedicated acceptance fixture: a fresh store, create an
+  instance, plan/install with canned bytes, launch the stub process, and inspect the journal.
+- Signed modules are trusted startup code today. There is no sandbox, hot unload or signature
+  verification; do not present a module as untrusted isolation.
+
+## 7. Definition of done
+
+A new game is done when a person who has never seen it can run `rl status`, follow the printed next
+command, and reach a launched game without reading this document; when `rl <game> --help` names the
+commands; when `--json` returns the same facts; when a crash leaves a typed recovery outcome; and
+when removing the module removes every command and ecosystem it owned, leaving the platform usable.

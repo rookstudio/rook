@@ -33,6 +33,9 @@ internal sealed class LauncherModuleSet
     public Dictionary<string, Func<DaemonRequest, CancellationToken, Task<SubmitResolution>>> DaemonHandlers
         { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Ecosystem readiness reports contributed by modules, in load order.</summary>
+    public List<IEcosystemReadiness> Readiness { get; } = [];
+
     /// <summary>Human-readable load failures, surfaced as startup diagnostics.</summary>
     public List<string> Errors { get; } = [];
 }
@@ -66,6 +69,7 @@ internal static class LauncherModuleLoader
         "Respect.CommandLine.Abstractions",
         "Respect.CommandLine.Completion",
         "Spectre.Console",
+        "Spectre.Console.Ansi",
     };
 
     /// <summary>Loads every module under <paramref name="root"/>; a missing directory is the
@@ -108,7 +112,21 @@ internal static class LauncherModuleLoader
         if (manifests.Count == 0)
             return result;
 
-        var ordered = Order(manifests, result.Errors);
+        var unique = new List<ModuleManifest>(manifests.Count);
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var manifest in manifests)
+        {
+            if (seenIds.Add(manifest.Id))
+                unique.Add(manifest);
+            else
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' is installed twice; the first manifest stays.");
+        }
+
+        var ordered = Order(unique, result.Errors);
+        var seenPluginIds = new HashSet<PluginId>();
+        var seenProbeIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenReadinessIds = new HashSet<string>(StringComparer.Ordinal);
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var manifest in ordered)
         {
@@ -163,9 +181,40 @@ internal static class LauncherModuleLoader
                 var builder = new ModuleBuilder(services);
                 module.Register(builder);
                 result.Modules.Add(new LoadedModule(module, builder.Plugins));
-                result.Plugins.AddRange(builder.Plugins);
+                foreach (var (pluginId, plugin) in builder.Plugins)
+                {
+                    if (!seenPluginIds.Add(pluginId))
+                    {
+                        result.Errors.Add(
+                            $"Plugin '{pluginId.Value}' is declared twice; the later declaration "
+                            + "is ignored.");
+                        continue;
+                    }
+                    result.Plugins.Add((pluginId, plugin));
+                }
                 result.Groups.AddRange(module.Groups);
-                result.DoctorProbes.AddRange(builder.DoctorProbes);
+                foreach (var probe in builder.DoctorProbes)
+                {
+                    if (!seenProbeIds.Add(probe.Id))
+                    {
+                        result.Errors.Add(
+                            $"Doctor probe '{probe.Id}' is declared twice; the later declaration "
+                            + "is ignored.");
+                        continue;
+                    }
+                    result.DoctorProbes.Add(probe);
+                }
+                foreach (var readiness in builder.Readiness)
+                {
+                    if (!seenReadinessIds.Add(readiness.Id))
+                    {
+                        result.Errors.Add(
+                            $"Ecosystem readiness '{readiness.Id}' is declared twice; the later "
+                            + "declaration is ignored.");
+                        continue;
+                    }
+                    result.Readiness.Add(readiness);
+                }
                 foreach (var (kind, handler) in builder.DaemonHandlers)
                 {
                     if (!result.DaemonHandlers.TryAdd(kind, handler))
@@ -264,6 +313,8 @@ internal static class LauncherModuleLoader
 
         public List<IDoctorProbe> DoctorProbes { get; } = [];
 
+        public List<IEcosystemReadiness> Readiness { get; } = [];
+
         public Dictionary<string, Func<DaemonRequest, CancellationToken, Task<SubmitResolution>>>
             DaemonHandlers { get; } = new(StringComparer.Ordinal);
 
@@ -277,6 +328,12 @@ internal static class LauncherModuleLoader
         {
             ArgumentNullException.ThrowIfNull(probe);
             DoctorProbes.Add(probe);
+        }
+
+        public void AddReadiness(IEcosystemReadiness readiness)
+        {
+            ArgumentNullException.ThrowIfNull(readiness);
+            Readiness.Add(readiness);
         }
 
         public void AddDaemonHandler(

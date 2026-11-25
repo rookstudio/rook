@@ -27,6 +27,25 @@ public sealed record SubmitResolution(SubmitSpec? Spec, string? Error)
 public delegate Task<SubmitResolution> DaemonSubmitResolver(
     DaemonRequest request, CancellationToken ct);
 
+/// <summary>Thrown when a daemon would have to displace one already alive on the same socket. The
+/// live daemon's socket and pid file are left untouched; the caller reports the refusal instead of
+/// taking over the endpoint.</summary>
+public sealed class DaemonAlreadyRunningException : Exception
+{
+    /// <summary>Creates the refusal for <paramref name="socketPath"/>, optionally naming the pid of
+    /// the daemon the record identifies.</summary>
+    public DaemonAlreadyRunningException(string socketPath, int? pid = null)
+        : base(pid is { } value
+            ? $"A daemon (pid {value}) already owns '{socketPath}'; refusing to start a second one."
+            : $"A daemon is already listening on '{socketPath}'; refusing to start a second one.")
+    {
+        SocketPath = socketPath;
+    }
+
+    /// <summary>The socket a live daemon already owns.</summary>
+    public string SocketPath { get; }
+}
+
 /// <summary>Listens on a Unix domain socket and answers one request per connection from an
 /// <see cref="OperationSessionHost"/>. A submit or attach streams progress frames until the
 /// operation ends; the connection closing does not stop the operation, which is the whole point —
@@ -47,17 +66,53 @@ public sealed class DaemonServer
         _resolve = resolve;
     }
 
-    /// <summary>Binds the socket and serves until the token trips or a stop request arrives.</summary>
-    public async Task RunAsync(string socketPath, CancellationToken ct)
+    /// <summary>Verifies that no other launcher owns the endpoint, throwing
+    /// <see cref="DaemonAlreadyRunningException"/> without changing the socket or the pid file. A
+    /// caller that does preparatory work before binding (journal recovery, for instance) calls this
+    /// first so a second daemon refuses before it touches shared state.</summary>
+    public static async Task EnsureStartableAsync(
+        string socketPath, string? pidPath, CancellationToken ct)
+    {
+        if (await DaemonClient.IsListeningAsync(socketPath, ct).ConfigureAwait(false))
+            throw new DaemonAlreadyRunningException(socketPath);
+        if (pidPath is not null
+            && DaemonPidFile.Read(pidPath) is { } recorded
+            && recorded.Pid != Environment.ProcessId
+            && DaemonPidFile.Matches(recorded))
+        {
+            throw new DaemonAlreadyRunningException(socketPath, recorded.Pid);
+        }
+    }
+
+    /// <summary>Binds the socket and serves until the token trips or a stop request arrives. A live
+    /// listener or a pid file that still identifies a live launcher process is refused with
+    /// <see cref="DaemonAlreadyRunningException"/> before the socket is touched; only a stale socket
+    /// is replaced. When <paramref name="pidPath"/> is given, the daemon records its own identity
+    /// there once bound and removes it on shutdown.</summary>
+    public async Task RunAsync(string socketPath, CancellationToken ct, string? pidPath = null)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping.Token);
+
+        await EnsureStartableAsync(socketPath, pidPath, ct).ConfigureAwait(false);
+
+        // Nothing is listening, so a leftover socket file is stale and safe to replace.
         if (File.Exists(socketPath))
             File.Delete(socketPath);
         using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        listener.Bind(new UnixDomainSocketEndPoint(socketPath));
+        try
+        {
+            listener.Bind(new UnixDomainSocketEndPoint(socketPath));
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
+        {
+            // Another daemon bound between our probe and ours; its socket stays untouched.
+            throw new DaemonAlreadyRunningException(socketPath);
+        }
         listener.Listen(backlog: 16);
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(socketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        if (pidPath is not null)
+            DaemonPidFile.WriteCurrent(pidPath);
         try
         {
             while (!linked.IsCancellationRequested)
@@ -78,6 +133,8 @@ public sealed class DaemonServer
         {
             if (File.Exists(socketPath))
                 File.Delete(socketPath);
+            if (pidPath is not null)
+                DaemonPidFile.DeleteIfOwned(pidPath, Environment.ProcessId);
         }
     }
 

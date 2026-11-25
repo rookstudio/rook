@@ -21,11 +21,13 @@ public sealed class ProductDoctor : IProductDoctor
     {
         ArgumentNullException.ThrowIfNull(probes);
         ArgumentOutOfRangeException.ThrowIfLessThan(diagnosticLimit, 1);
-        var copy = probes.ToArray();
-        if (copy.Select(item => item.Id).Distinct(StringComparer.Ordinal).Count() != copy.Length)
-            throw new ArgumentException("Doctor probe ids must be unique.", nameof(probes));
-        if (copy.Any(item => string.IsNullOrWhiteSpace(item.Id)))
-            throw new ArgumentException("Doctor probe ids must not be empty.", nameof(probes));
+        // A duplicate id is a module composition fault, not a reason to take the launcher down:
+        // keep the first declaration and let the loader report the collision. Empty ids are still
+        // rejected because they cannot be attributed at all.
+        var copy = probes
+            .Where(item => !string.IsNullOrWhiteSpace(item.Id))
+            .DistinctBy(item => item.Id, StringComparer.Ordinal)
+            .ToArray();
 
         _probes = Array.AsReadOnly(copy
             .OrderBy(item => item.Area)

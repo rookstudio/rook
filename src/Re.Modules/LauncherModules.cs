@@ -2,6 +2,7 @@ using Re.Abi;
 using Re.Application;
 using Re.Application.Doctor;
 using Re.Application.Operations;
+using Re.Product;
 
 namespace Re.Modules;
 
@@ -26,13 +27,20 @@ public sealed class LauncherModuleContractAttribute(int version) : Attribute
 /// framework. A module declares a root such as <c>minecraft</c>; the surface only renders it.</summary>
 public sealed record ModuleCommandGroup(string Name, string Summary, int Rank = 0);
 
-/// <summary>Host-owned options a module needs but cannot reach through a plugin activation context.</summary>
+/// <summary>Host-owned options a module needs but cannot reach through a plugin activation context.
+/// <see cref="Configuration"/> is the deployment's <c>RELIB_*</c>/<c>RL_*</c> environment, so a
+/// module reads its own key and the core contract never names an ecosystem's secret.</summary>
 public sealed record ModuleOptions(
     bool MachineReadable,
-    string? CurseForgeApiKey,
-    string? MicrosoftClientId,
-    string? ElyByClientId,
-    IProgress<Application.OperationProgress>? Progress);
+    IProgress<Application.OperationProgress>? Progress,
+    IReadOnlyDictionary<string, string> Configuration)
+{
+    /// <summary>Reads one deployment setting, or null when it is absent or blank.</summary>
+    public string? Setting(string name) =>
+        Configuration.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value
+            : null;
+}
 
 /// <summary>A trusted startup module. Modules are discovered before the plugin host is built; a
 /// module owns its commands, ecosystem plugins and product services. They are product extensions,
@@ -55,6 +63,10 @@ public interface IModuleBuilder
 {
     /// <summary>Services shared by the core and every loaded module.</summary>
     ModuleServices Services { get; }
+
+    /// <summary>Contributes this ecosystem's first-run readiness to the platform-wide status, so a
+    /// newcomer can be told what to do without the core naming a game.</summary>
+    void AddReadiness(IEcosystemReadiness readiness);
 
     /// <summary>Registers one plugin under an explicit identity.</summary>
     void AddPlugin(PluginId id, IPlugin plugin);

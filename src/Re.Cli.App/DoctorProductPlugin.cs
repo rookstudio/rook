@@ -63,7 +63,8 @@ internal sealed class DoctorProductPlugin : IPlugin
     internal static DoctorProductPlugin CreateProduction(
         KernelWorkspace workspace,
         string storePath,
-        IReadOnlyList<IDoctorProbe>? ecosystemProbes = null)
+        IReadOnlyList<IDoctorProbe>? ecosystemProbes = null,
+        IReadOnlyList<string>? moduleErrors = null)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         ArgumentException.ThrowIfNullOrWhiteSpace(storePath);
@@ -74,6 +75,7 @@ internal sealed class DoctorProductPlugin : IPlugin
             new StorageCapacityDoctorProbe(kernel, kernel),
             new ProductStateDoctorProbe(new ProductStateInspection(storePath)),
             new SecretVaultDoctorProbe(new SecretVaultInspection()),
+            new ModuleLoadDoctorProbe(moduleErrors ?? []),
         ];
         return new DoctorProductPlugin(
             ecosystemProbes is null or { Count: 0 }

@@ -6,16 +6,43 @@ desktop GUI or unregistered command declarations.
 
 ## The path
 
-A fresh setup with an offline account is below. The account needs no credential service, but
-installation still needs access to the declared download sources:
+Start with the platform status; it prints the next command for every installed game:
+
+```text
+rl status
+```
+
+For Minecraft the shortest path is one guided command. It creates a local offline identity when
+none is selected, creates Main when no instance exists (using the catalog's recommended release),
+shows the declared hosts and size before downloading, and asks before starting the game:
+
+```text
+rl minecraft play
+```
+
+A non-interactive run must state its consent; `--yes` approves both the declared download sources
+and the game start:
+
+```text
+rl minecraft play --yes
+```
+
+The explicit path remains available and is what a script should use when it wants each decision
+separate. The account needs no credential service, but installation still needs access to the
+declared download sources:
 
 ```text
 rl account login offline --name Player
 rl account use Player --for minecraft
-rl minecraft instance create Main --game-version 1.20.1
+rl minecraft instance create Main --game-version 1.21.1
 rl minecraft instance install main --allow-sources all
 rl minecraft instance launch main --allow-launch
 ```
+
+`rl minecraft status` is the same first-run dashboard without leaving the game: account, selected
+instance, installed state, and the exact next command. `rl status` aggregates it with every other
+installed game through the readiness contract, so a new game module is discoverable without a core
+edit.
 
 Account commands accept a stored id or an unambiguous display name. An offline id is derived from
 the lowercased display name, but an existing account is reused by name; use `rl account list` when

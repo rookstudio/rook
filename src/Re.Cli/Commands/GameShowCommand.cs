@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Contracts.Commands;
+using Re.Vocab.Core;
 
 namespace Re.Cli.Commands;
 
@@ -30,5 +31,17 @@ public sealed record GameShowInput(
     string? Game);
 
 /// <summary>Output of <see cref="GameShowCommand"/>; <see cref="Game"/> is null when no context
-/// is selected.</summary>
-public sealed record GameShowOutput(string? Game);
+/// is selected. A human surface names the discovery path when nothing is selected, while the
+/// machine-readable shape stays <c>game: null</c>.</summary>
+public sealed record GameShowOutput(string? Game) : IPresentableResult
+{
+    /// <inheritdoc />
+    public IReadOnlyList<ResultField> Describe() => Game is null
+        ?
+        [
+            new ResultField("Game", "no game is selected"),
+            new ResultField(
+                "Next", "run 'rl status' to see the next command for each installed game"),
+        ]
+        : [new ResultField("Game", Game)];
+}

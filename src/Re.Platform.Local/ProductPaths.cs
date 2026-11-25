@@ -60,13 +60,21 @@ public sealed record ProductPaths
             throw new InvalidOperationException("The current user's home directory is unavailable.");
 
         return new ProductPaths(
-            Environment.GetEnvironmentVariable("XDG_DATA_HOME")
-                ?? Path.Combine(home, ".local", "share"),
-            Environment.GetEnvironmentVariable("XDG_CONFIG_HOME")
-                ?? Path.Combine(home, ".config"),
-            Environment.GetEnvironmentVariable("XDG_CACHE_HOME")
-                ?? Path.Combine(home, ".cache"),
-            Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"));
+            AbsoluteOrNull("XDG_DATA_HOME") ?? Path.Combine(home, ".local", "share"),
+            AbsoluteOrNull("XDG_CONFIG_HOME") ?? Path.Combine(home, ".config"),
+            AbsoluteOrNull("XDG_CACHE_HOME") ?? Path.Combine(home, ".cache"),
+            AbsoluteOrNull("XDG_RUNTIME_DIR"));
+    }
+
+    // The XDG base-directory spec says an empty, relative, or otherwise unusable value is ignored
+    // rather than resolved against the current directory. A relative XDG_DATA_HOME would otherwise
+    // scatter product state wherever the user happened to run rl from.
+    private static string? AbsoluteOrNull(string variable)
+    {
+        var value = Environment.GetEnvironmentVariable(variable);
+        return string.IsNullOrWhiteSpace(value) || !Path.IsPathFullyQualified(value)
+            ? null
+            : value;
     }
 
     private static string ProductPath(string root) =>

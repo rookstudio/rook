@@ -46,3 +46,28 @@ internal sealed class SecretVaultInspection : ISecretVaultInspection
         return Task.FromResult(availability);
     }
 }
+
+
+/// <summary>Reports startup module load failures through the doctor, so a module that did not load
+/// is visible in <c>rl doctor --json</c> instead of only on stderr. A clean load is informational.</summary>
+internal sealed class ModuleLoadDoctorProbe(IReadOnlyList<string> errors) : IDoctorProbe
+{
+    /// <inheritdoc />
+    public string Id => "module-load";
+
+    /// <inheritdoc />
+    public DoctorArea Area => DoctorArea.Ecosystem;
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<DoctorFinding>> InspectAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        IReadOnlyList<DoctorFinding> findings = errors.Count == 0
+            ? [new DoctorFinding(DoctorCodes.ModuleLoadOk, DoctorSeverity.Information)]
+            : errors.Select(error => new DoctorFinding(
+                DoctorCodes.ModuleLoadFailed,
+                DoctorSeverity.Warning,
+                error)).ToArray();
+        return Task.FromResult(findings);
+    }
+}

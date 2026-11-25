@@ -25,9 +25,10 @@ public sealed class MicrosoftAccountsModule : ILauncherModule
         var registry = services.Require<AccountProviderRegistry>();
         var http = services.Require<HttpClient>();
         var options = services.Require<ModuleOptions>();
-        var clientId = string.IsNullOrWhiteSpace(options.MicrosoftClientId)
+        var configuredClientId = options.Setting("RELIB_MICROSOFT_CLIENT_ID");
+        var clientId = string.IsNullOrWhiteSpace(configuredClientId)
             ? "6da3e803-e7d0-4b38-bc0b-e452d542fe46"
-            : options.MicrosoftClientId;
+            : configuredClientId;
         registry.Register(new MicrosoftAccountProvider(http, clientId));
     }
 }

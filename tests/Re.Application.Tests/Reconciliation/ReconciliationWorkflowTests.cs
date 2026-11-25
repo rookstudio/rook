@@ -32,6 +32,43 @@ public sealed class ReconciliationWorkflowTests
     }
 
     [Fact]
+    public async Task PlanReportsOnlyReachedSourcesAndExactNetworkBytes()
+    {
+        var workspace = Workspace();
+        var host = Host((SourcedEcosystem.Id, new SourcedEcosystem()));
+        await host.BuildAsync();
+        var workflow = new ReconciliationWorkflow(host, workspace);
+
+        var plan = await workflow.PlanAsync(new ReconciliationTarget("named", Kind));
+
+        plan.ReachedSources.Should().ContainSingle()
+            .Which.Prefix.Should().Be("https://example.test/");
+        plan.NetworkBytes.Should().Be(Encoding.UTF8.GetByteCount("sourced workflow"));
+    }
+
+    [Fact]
+    public async Task InstallWithoutAnySourceConsentRefusesBeforePayloadWork()
+    {
+        var workspace = Workspace();
+        var host = Host((SourcedEcosystem.Id, new SourcedEcosystem()));
+        await host.BuildAsync();
+        var workflow = new ReconciliationWorkflow(host, workspace);
+
+        var refused = await workflow.InstallAsync(new ReconciliationApplyRequest(
+            new ReconciliationTarget("named", Kind), ReconciliationSourceConsent.None, []));
+
+        refused.Succeeded.Should().BeFalse();
+        refused.Code.Should().Be("reconciliation.source-consent-required");
+        refused.Outcome.Should().Be(OutcomeKind.Refused);
+        refused.Applied.Should().Be(0);
+        refused.UnconsentedSources.Should().Contain("https://example.test/");
+        Directory.EnumerateFiles(workspace.World, "*", SearchOption.AllDirectories)
+            .Should().BeEmpty();
+        await using var session = new KernelSession(workspace, []);
+        (await session.ReadJournalAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task InstallAndInspectUseTheSamePromises()
     {
         var (workflow, workspace) = await CreateAsync();
@@ -278,23 +315,55 @@ public sealed class ReconciliationWorkflowTests
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
+    private sealed class SourcedEcosystem : IPlugin
+    {
+        public static readonly PluginId Id = new("test.application.sourced");
+
+        public void Configure(IPluginBuilder builder)
+        {
+            builder.Contribute(VocabularyPoints.SubjectKinds,
+                new SubjectKindDeclaration(Kind, [Aspects.Reconcilable], "Application test"));
+            builder.Contribute(VocabularyPoints.Sources,
+                new SourceDeclaration("net", "https://example.test/", "test source"));
+            builder.Export<IReconcilable>(_ => new Plan(
+                "sourced workflow", Reversibility.Compensable, stepId: null,
+                network: true, emptyPayload: true));
+            builder.Export<IStorageBoundaryProvider>(_ => new Boundaries());
+        }
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
     private sealed class Plan(
         string content,
         Reversibility reversibility,
-        StepId? stepId) : IReconcilable
+        StepId? stepId,
+        bool network = false,
+        bool emptyPayload = false) : IReconcilable
     {
         public Task<IReadOnlyList<PlannedStep>> PlanAsync(EntityRef subject, CancellationToken ct)
         {
             var target = $"managed/{subject.Id}/content.bin";
             var bytes = Encoding.UTF8.GetBytes(content);
+            var payload = emptyPayload ? ReadOnlyMemory<byte>.Empty : bytes;
+            var effects = network
+                ? new[]
+                {
+                    new Effect("net", "https://example.test/file", Write: false, ExactBytes: bytes.Length),
+                    new Effect("fs", target, Write: true),
+                }
+                : [new Effect("fs", target, Write: true)];
             return Task.FromResult<IReadOnlyList<PlannedStep>>([
                 new PlannedStep(
                     new StepEnvelope(
                         stepId ?? new StepId($"{subject.Kind}:{subject.Id}:content"),
-                        [new Effect("fs", target, Write: true)],
+                        effects,
                         reversibility,
                         Interruptible: reversibility != Reversibility.Irreversible,
-                        new Payload("test.application/write@1", bytes)),
+                        new Payload("test.application/write@1", payload)),
                     new Dictionary<string, string> { [target] = Promise.Of(bytes) }),
             ]);
         }

@@ -43,7 +43,9 @@ public sealed record ReconciliationPlan(
     EntityRef Subject,
     IReadOnlyList<ReconciliationStage> Stages,
     bool Reflink,
-    IReadOnlyList<ReconciliationSource> Sources);
+    IReadOnlyList<ReconciliationSource> Sources,
+    long NetworkBytes = 0,
+    IReadOnlyList<ReconciliationSource>? ReachedSources = null);
 
 /// <summary>One failed step and its stable diagnostic code.</summary>
 public sealed record ReconciliationFailure(StepId Step, string Code);

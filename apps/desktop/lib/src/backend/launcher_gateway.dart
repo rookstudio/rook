@@ -32,6 +32,16 @@ abstract interface class LauncherGateway {
 
   Future<Overview> getOverview();
 
+  Future<Account> createOfflineAccount(String username);
+
+  Future<Instance> createInstance({
+    required String name,
+    required String gameVersion,
+    String loader = '',
+    String loaderVersion = '',
+    String accountId = '',
+  });
+
   Future<InstallPlan> planInstall(String instanceId);
 
   Future<String> startInstall({

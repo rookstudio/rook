@@ -47,7 +47,8 @@ public sealed record OperationProgress(
     long TotalFiles,
     long CompletedBytes,
     long TotalBytes,
-    string? CurrentItem = null);
+    string? CurrentItem = null,
+    string? Summary = null);
 
 /// <summary>Typed terminal result of an application operation.</summary>
 public sealed record OperationResult<T>

@@ -13,6 +13,7 @@ using Re.Cli.App;
 using Re.Eco.Minecraft;
 using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Java;
+using Re.Host;
 using Re.Kernel;
 using Re.Modules;
 using Re.Platform.Local;
@@ -119,6 +120,10 @@ public sealed class MinecraftModule : ILauncherModule
         builder.AddDaemonHandler("mod", submit);
         builder.AddDaemonHandler("pack", submit);
         builder.AddDaemonHandler("java", submit);
+        Func<DaemonRequest, CancellationToken, Task<SubmitResolution>> launchSubmit =
+            (request, ct) => LaunchSubmitAsync(
+                request, store, accounts, accountSessions, launch, jobs, ct);
+        builder.AddDaemonHandler("launch", launchSubmit);
     }
 
     private static async Task<SubmitResolution> SubmitAsync(
@@ -203,6 +208,151 @@ public sealed class MinecraftModule : ILauncherModule
             }
             return new OperationTerminal(result.Status, summary);
         }));
+    }
+
+    /// <summary>Resolves a daemon <c>launch</c> submit: the target instance and the account it will
+    /// play as are settled before the operation is acked, so a missing instance or account is a
+    /// refusal rather than a failed operation. The accepted work streams through the daemon's
+    /// progress sink while the supervised game process runs, and ends with a truthful terminal.</summary>
+    private static async Task<SubmitResolution> LaunchSubmitAsync(
+        DaemonRequest request,
+        IStore store,
+        IAccountDirectory accounts,
+        IAccountSessionBroker accountSessions,
+        LaunchWorkflow launch,
+        IJobs jobs,
+        CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(request.Target))
+            return SubmitResolution.Refuse("a launch submit needs a target instance");
+
+        var instances = new MinecraftInstanceRegistry(store);
+        var instance = await instances.GetAsync(request.Target, token).ConfigureAwait(false);
+        if (instance is null)
+            return SubmitResolution.Refuse($"no instance '{request.Target}'");
+
+        var account = await ResolveLaunchAccountAsync(instance.SelectedAccountId, accounts, token)
+            .ConfigureAwait(false);
+        if (account is null)
+        {
+            return SubmitResolution.Refuse(
+                $"no Minecraft account is selected for '{instance.Id}'; select one with "
+                + "'rl account select ID', or create an offline account with "
+                + "'rl account login offline --name NAME'");
+        }
+
+        // A fresh id per submit lets a completed launch run again; reusing the instance id would
+        // hand back the finished operation instead of starting another game.
+        var operationId = $"launch:{instance.Id}:{Guid.NewGuid():N}";
+        var title = "Launch " + instance.DisplayName;
+        return SubmitResolution.Accept(new SubmitSpec(operationId, title, async (progress, runToken) =>
+        {
+            AccountSession? session = null;
+            if (!account.IsOffline)
+            {
+                try
+                {
+                    session = await accountSessions.AcquireAsync(
+                        account,
+                        ["minecraft:java-session", "minecraft:elyby-session"],
+                        runToken).ConfigureAwait(false);
+                }
+                catch (AccountProviderException exception)
+                {
+                    return new OperationTerminal(OperationStatus.Failed, exception.Message);
+                }
+            }
+
+            var launchRequest = new ApplicationLaunchRequest(
+                new LaunchTarget(instance.Id, MinecraftPlugin.Kind),
+                Identity: LaunchIdentity(account),
+                Executable: instance.Java.Mode == MinecraftJavaMode.Explicit
+                    ? instance.Java.Target
+                    : null,
+                AllowLaunch: true);
+            var workflow = new LaunchOperationWorkflow(
+                new OperationOrchestrator(jobs, progress: progress), launch);
+            var result = session is null
+                ? await workflow.LaunchAsync(operationId, launchRequest, runToken).ConfigureAwait(false)
+                : await workflow.LaunchAsync(
+                    operationId,
+                    launchRequest,
+                    new LaunchSecretMaterial(
+                        MinecraftProductPlugin.Id,
+                        AccountCredentialCodec.ProjectAccessToken(session.Vault, session.Credential),
+                        session.Credential,
+                        MinecraftLaunch.AccessToken,
+                        session.ExpiryUtc),
+                    runToken).ConfigureAwait(false);
+            return LaunchTerminal(result);
+        }));
+    }
+
+    private static async Task<Account?> ResolveLaunchAccountAsync(
+        string? instanceAccountId,
+        IAccountDirectory accounts,
+        CancellationToken token)
+    {
+        if (!string.IsNullOrWhiteSpace(instanceAccountId)
+            && await accounts.GetAsync(instanceAccountId, token).ConfigureAwait(false) is { } bound)
+        {
+            return bound;
+        }
+        return await accounts.GetSelectedAsync("minecraft", token).ConfigureAwait(false)
+            ?? await accounts.GetSelectedAsync("default", token).ConfigureAwait(false);
+    }
+
+    // Offline launches carry the bare username; each online provider encodes a launch identity the
+    // game decodes back into its access-token context.
+    private static string LaunchIdentity(Account account) => account.Provider switch
+    {
+        _ when account.IsOffline => account.Username,
+        AccountProviders.ElyBy => MinecraftLaunch.ElyByIdentity(
+            account.Username, account.ProfileId ?? account.Username),
+        _ => MinecraftLaunch.MicrosoftIdentity(
+            account.Username, account.ProfileId ?? account.Username),
+    };
+
+    // The domain result is authoritative: a refused or failed process keeps a failed terminal, and
+    // a launch blocked on journal recovery keeps the recovery decision rather than pretending fail.
+    private static OperationTerminal LaunchTerminal(
+        OperationResult<ApplicationLaunchResult> operation)
+    {
+        if (operation.Value is not { } result)
+        {
+            var diagnostic = operation.Diagnostics.Count == 0
+                ? null
+                : string.Join("; ", operation.Diagnostics.Select(item => item.Message));
+            return new OperationTerminal(operation.Status, diagnostic);
+        }
+
+        var status = result.Succeeded
+            ? OperationStatus.Succeeded
+            : result.RecoveryRequired
+                ? OperationStatus.RecoveryRequired
+                : OperationStatus.Failed;
+        var summary = new List<string>();
+        if (result.Refusal is not null)
+            summary.Add(result.Refusal);
+        else
+        {
+            if (!result.Started)
+                summary.Add("The game process was not started.");
+            else if (!result.Successful)
+                summary.Add("The game process exited unsuccessfully.");
+        }
+        if (result.ExitCode is { } exitCode)
+            summary.Add($"exit code {exitCode}");
+        if (result.Error is not null)
+            summary.Add(result.Error);
+        if (result.Diagnostics is not null)
+            summary.Add(result.Diagnostics);
+        if (result.Caveat is not null)
+            summary.Add(result.Caveat);
+        if (result.Recovered.Count > 0)
+            summary.Add("recovery: " + string.Join("; ", result.Recovered));
+        return new OperationTerminal(
+            status, summary.Count == 0 ? null : string.Join("; ", summary));
     }
 
     private static ReconciliationSourceConsent DaemonSourceConsent(string? value)

@@ -57,8 +57,10 @@ public sealed class OperationSessionHost
         ArgumentNullException.ThrowIfNull(run);
         lock (_gate)
         {
-            if (_sessions.TryGetValue(operationId, out var existing))
+            if (_sessions.TryGetValue(operationId, out var existing) && !existing.IsFinished)
                 return existing.Ticket(alreadyRunning: true);
+            // A finished id is not a reason to skip new work: install, repair and launch
+            // deliberately reuse stable ids, and a user must be able to run them again.
             var session = new OperationSession(operationId, title, _historyLimit, _ledger);
             _sessions[operationId] = session;
             session.Start(run);

@@ -23,6 +23,15 @@ service LauncherService {
   // Read one instance, including the durable facts a detail pane edits.
   rpc GetInstance(GetInstanceRequest) returns (Instance);
 
+  // First-run: create and select a local offline account. No credential leaves
+  // the machine; an online provider remains a separate, explicit flow.
+  rpc CreateOfflineAccount(CreateOfflineAccountRequest) returns (Account);
+
+  // First-run: create a Minecraft instance and make it the selected one. This
+  // only records desired state; PlanInstall and StartInstall remain separate
+  // consent gates.
+  rpc CreateInstance(CreateInstanceRequest) returns (Instance);
+
   // Resolve the exact download/consent plan before any effect starts.
   rpc PlanInstall(PlanInstallRequest) returns (InstallPlan);
 
@@ -60,6 +69,20 @@ message GetOverviewRequest {}
 
 message GetInstanceRequest {
   string instance_id = 1;
+}
+
+message CreateOfflineAccountRequest {
+  string username = 1;
+}
+
+message CreateInstanceRequest {
+  string name = 1;
+  string game_version = 2;
+  // Empty means vanilla. When a loader is named, loader_version must be set.
+  string loader = 3;
+  string loader_version = 4;
+  // Optional account id to bind to the instance; empty uses the selected one.
+  string account_id = 5;
 }
 
 message PlanInstallRequest {

@@ -44,4 +44,32 @@ void main() {
     expect(find.text('SUCCEEDED'), findsOneWidget);
     expect(find.textContaining('Preparing Fabric Lab'), findsOneWidget);
   });
+
+  testWidgets('empty backend guides account then instance setup', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final gateway = FakeLauncherGateway(seeded: false);
+    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('Create a player'), findsOneWidget);
+    expect(find.text('Create account'), findsOneWidget);
+
+    await tester.tap(find.text('Create account'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Create an instance'), findsOneWidget);
+    expect(find.text('Create instance'), findsOneWidget);
+
+    await tester.tap(find.text('Create instance'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Finish setup'), findsOneWidget);
+    expect(find.text('Test World'), findsNothing);
+  });
 }

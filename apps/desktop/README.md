@@ -1,9 +1,10 @@
 # ReLauncher desktop
 
-Flutter desktop shell for the v1 launcher protocol. This phase uses an in-process
-fake backend: it renders the same overview, plan, consent, progress, cancel and
-launch flow the real daemon will serve, without touching network, disk or a game
-process.
+Flutter desktop shell for the v1 launcher protocol. It talks to the local gRPC
+daemon, which adapts the real `rl` core: overview, offline account creation,
+instance creation, install plans, downloads, cancellation and supervised launch
+all come from the same durable state as the CLI. An in-process fake remains for
+tests and for opening the UI without a daemon.
 
 The visual language follows ReClash: a near-black surface ladder, mint accent,
 large soft cards and a sidebar-first desktop layout. The UI is built on
@@ -18,8 +19,8 @@ flutter pub get
 flutter run -d linux
 ```
 
-The app tries loopback gRPC at `127.0.0.1:47654` first. Start the transport
-slice with:
+The app tries loopback gRPC at `127.0.0.1:47654` first. Start the daemon from
+the repository root with:
 
 ```bash
 cargo run --manifest-path ../../daemon/Cargo.toml
@@ -28,6 +29,11 @@ cargo run --manifest-path ../../daemon/Cargo.toml
 If nothing is listening, it falls back to `FakeLauncherGateway`. Force the fake
 with `--dart-define=RL_BACKEND=fake`; otherwise the app tries gRPC first. The top
 bar and Settings report which backend is actually driving the screen.
+
+On a fresh profile the Home screen asks for an offline player name, then for an
+instance name and Minecraft version. Creating the instance records desired state
+only; the normal install review still shows every host and byte count before any
+download starts.
 
 ## Verify
 
@@ -51,6 +57,15 @@ The screen talks to `LauncherGateway`. `GrpcLauncherGateway` is the real
 transport; `FakeLauncherGateway` remains the deterministic test double and the
 fallback when no daemon is listening. The gRPC stubs are generated with
 `--dart_out=grpc:` by `tool/generate_protocol.sh`.
+
+## First-run path
+
+1. Start `relaunchd` (above).
+2. Run the app; the badge reads `GRPC DAEMON`.
+3. Create an offline player and an instance on Home.
+4. Open Library, review the install plan, approve the exact hosts, install.
+5. Return Home and press Play; the operation dock and Activity show live progress
+   until the game exits or is cancelled.
 
 ## Layout
 

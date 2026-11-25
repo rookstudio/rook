@@ -104,6 +104,29 @@ public sealed class OperationSessionHostTests
     }
 
     [Fact]
+    public async Task A_finished_operation_id_can_be_submitted_again()
+    {
+        var starts = 0;
+        var host = new OperationSessionHost();
+        var first = host.Submit("op", "Install", (progress, ct) =>
+        {
+            Interlocked.Increment(ref starts);
+            return Task.FromResult(new OperationTerminal(OperationStatus.Succeeded));
+        });
+        await first.Completion;
+
+        var second = host.Submit("op", "Install", (progress, ct) =>
+        {
+            Interlocked.Increment(ref starts);
+            return Task.FromResult(new OperationTerminal(OperationStatus.Succeeded));
+        });
+        await second.Completion;
+
+        second.AlreadyRunning.Should().BeFalse();
+        starts.Should().Be(2);
+    }
+
+    [Fact]
     public async Task List_reports_every_hosted_operation()
     {
         var host = new OperationSessionHost();

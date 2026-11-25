@@ -64,7 +64,9 @@ class HomePage extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 24),
-              if (game != null && instance != null)
+              if (game != null && (account == null || instance == null))
+                SetupCard(controller: controller)
+              else if (game != null && instance != null)
                 wide
                     ? SizedBox(
                         height: 440,
@@ -184,7 +186,7 @@ class HomePage extends StatelessWidget {
                 EmptyState(
                   title: 'No instances yet',
                   body:
-                      'Create an instance from Library, then install it once. '
+                      'Create an instance above, then install it once. '
                       'The same consent contract is used by the CLI and this window.',
                   icon: LauncherGlyphs.folder,
                 )

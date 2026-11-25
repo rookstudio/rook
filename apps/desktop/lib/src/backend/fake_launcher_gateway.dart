@@ -11,7 +11,8 @@ class FakeLauncherGateway implements LauncherGateway {
   FakeLauncherGateway({
     this.installStep = const Duration(milliseconds: 240),
     this.launchStep = const Duration(milliseconds: 650),
-  }) : _overview = _seedOverview();
+    bool seeded = true,
+  }) : _overview = seeded ? _seedOverview() : _emptyOverview();
 
   final Duration installStep;
   final Duration launchStep;
@@ -47,6 +48,95 @@ class FakeLauncherGateway implements LauncherGateway {
   Future<Overview> getOverview() async {
     await Future<void>.delayed(const Duration(milliseconds: 220));
     return Overview.fromBuffer(_overview.writeToBuffer());
+  }
+
+  @override
+  Future<Account> createOfflineAccount(String username) async {
+    final name = username.trim();
+    if (name.isEmpty) {
+      throw const LauncherException(
+        'ACCOUNT_NAME_REQUIRED',
+        'An offline account needs a name.',
+      );
+    }
+    final existing = _overview.accounts
+        .where(
+          (account) => account.username.toLowerCase() == name.toLowerCase(),
+        )
+        .firstOrNull;
+    if (existing != null) return existing;
+
+    final account = Account(
+      id: 'offline:${name.toLowerCase()}',
+      provider: 'offline',
+      username: name,
+      offline: true,
+      selected: _overview.accounts.isEmpty,
+    );
+    _overview.accounts.add(account);
+    if (_overview.selectedAccountId.isEmpty) {
+      _overview.selectedAccountId = account.id;
+      for (final game in _overview.games) {
+        game.selectedAccountId = account.id;
+      }
+    }
+    return account;
+  }
+
+  @override
+  Future<Instance> createInstance({
+    required String name,
+    required String gameVersion,
+    String loader = '',
+    String loaderVersion = '',
+    String accountId = '',
+  }) async {
+    final game = _overview.games
+        .where((candidate) => candidate.id == 'eco:minecraft')
+        .firstOrNull;
+    if (game == null) {
+      throw const LauncherException(
+        'ECOSYSTEM_UNAVAILABLE',
+        'Minecraft is not available in this build.',
+      );
+    }
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw const LauncherException(
+        'INSTANCE_NAME_REQUIRED',
+        'An instance needs a name.',
+      );
+    }
+    final base = trimmed
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    var id = base.isEmpty ? 'instance' : base;
+    var suffix = 2;
+    while (_findInstance(id) != null) {
+      id = '${base.isEmpty ? 'instance' : base}-${suffix++}';
+    }
+    for (final instance in game.instances) {
+      instance.selected = false;
+    }
+    final instance = Instance(
+      id: id,
+      name: trimmed,
+      gameId: game.id,
+      gameVersion: gameVersion,
+      selected: true,
+      installed: false,
+      accountId: accountId,
+      loader: loader.isEmpty
+          ? null
+          : Loader(uid: loader, name: loader, version: loaderVersion),
+    );
+    game.instances.add(instance);
+    game.selectedInstanceId = id;
+    game.ready = false;
+    game.summary = 'Instance is not installed';
+    game.next = 'Install $trimmed';
+    return instance;
   }
 
   @override
@@ -376,6 +466,35 @@ class FakeLauncherGateway implements LauncherGateway {
     }
   }
 
+  static Overview _emptyOverview() {
+    return Overview(
+      schemaVersion: 1,
+      games: [
+        Game(
+          id: 'eco:minecraft',
+          name: 'Minecraft',
+          ready: false,
+          summary: 'No account',
+          next: 'Create an offline account',
+          steps: [
+            Step(
+              label: 'Account',
+              done: false,
+              command: 'Create an offline account',
+            ),
+          ],
+        ),
+        Game(
+          id: 'eco:sunrise',
+          name: 'Sunrise',
+          ready: false,
+          summary: 'No build installed',
+          next: 'Install a build',
+        ),
+      ],
+    );
+  }
+
   static Overview _seedOverview() {
     final survival = Instance(
       id: 'survival',
@@ -449,5 +568,6 @@ class FakeLauncherGateway implements LauncherGateway {
 }
 
 extension<T> on Iterable<T> {
+  T? get firstOrNull => isEmpty ? null : first;
   T? get lastOrNull => isEmpty ? null : last;
 }

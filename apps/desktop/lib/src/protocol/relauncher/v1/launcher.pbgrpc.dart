@@ -67,6 +67,25 @@ class LauncherServiceClient extends $grpc.Client {
     return $createUnaryCall(_$getInstance, request, options: options);
   }
 
+  /// First-run: create and select a local offline account. No credential leaves
+  /// the machine; an online provider remains a separate, explicit flow.
+  $grpc.ResponseFuture<$0.Account> createOfflineAccount(
+    $0.CreateOfflineAccountRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$createOfflineAccount, request, options: options);
+  }
+
+  /// First-run: create a Minecraft instance and make it the selected one. This
+  /// only records desired state; PlanInstall and StartInstall remain separate
+  /// consent gates.
+  $grpc.ResponseFuture<$0.Instance> createInstance(
+    $0.CreateInstanceRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$createInstance, request, options: options);
+  }
+
   /// Resolve the exact download/consent plan before any effect starts.
   $grpc.ResponseFuture<$0.InstallPlan> planInstall(
     $0.PlanInstallRequest request, {
@@ -136,6 +155,16 @@ class LauncherServiceClient extends $grpc.Client {
           '/relauncher.v1.LauncherService/GetInstance',
           ($0.GetInstanceRequest value) => value.writeToBuffer(),
           $0.Instance.fromBuffer);
+  static final _$createOfflineAccount =
+      $grpc.ClientMethod<$0.CreateOfflineAccountRequest, $0.Account>(
+          '/relauncher.v1.LauncherService/CreateOfflineAccount',
+          ($0.CreateOfflineAccountRequest value) => value.writeToBuffer(),
+          $0.Account.fromBuffer);
+  static final _$createInstance =
+      $grpc.ClientMethod<$0.CreateInstanceRequest, $0.Instance>(
+          '/relauncher.v1.LauncherService/CreateInstance',
+          ($0.CreateInstanceRequest value) => value.writeToBuffer(),
+          $0.Instance.fromBuffer);
   static final _$planInstall =
       $grpc.ClientMethod<$0.PlanInstallRequest, $0.InstallPlan>(
           '/relauncher.v1.LauncherService/PlanInstall',
@@ -195,6 +224,22 @@ abstract class LauncherServiceBase extends $grpc.Service {
         false,
         ($core.List<$core.int> value) =>
             $0.GetInstanceRequest.fromBuffer(value),
+        ($0.Instance value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.CreateOfflineAccountRequest, $0.Account>(
+        'CreateOfflineAccount',
+        createOfflineAccount_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.CreateOfflineAccountRequest.fromBuffer(value),
+        ($0.Account value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.CreateInstanceRequest, $0.Instance>(
+        'CreateInstance',
+        createInstance_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.CreateInstanceRequest.fromBuffer(value),
         ($0.Instance value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.PlanInstallRequest, $0.InstallPlan>(
         'PlanInstall',
@@ -273,6 +318,22 @@ abstract class LauncherServiceBase extends $grpc.Service {
 
   $async.Future<$0.Instance> getInstance(
       $grpc.ServiceCall call, $0.GetInstanceRequest request);
+
+  $async.Future<$0.Account> createOfflineAccount_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.CreateOfflineAccountRequest> $request) async {
+    return createOfflineAccount($call, await $request);
+  }
+
+  $async.Future<$0.Account> createOfflineAccount(
+      $grpc.ServiceCall call, $0.CreateOfflineAccountRequest request);
+
+  $async.Future<$0.Instance> createInstance_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.CreateInstanceRequest> $request) async {
+    return createInstance($call, await $request);
+  }
+
+  $async.Future<$0.Instance> createInstance(
+      $grpc.ServiceCall call, $0.CreateInstanceRequest request);
 
   $async.Future<$0.InstallPlan> planInstall_Pre($grpc.ServiceCall $call,
       $async.Future<$0.PlanInstallRequest> $request) async {

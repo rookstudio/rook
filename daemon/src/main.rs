@@ -1,22 +1,32 @@
-//! A minimal local daemon for the ReLauncher v1 gRPC contract.
+//! The local gRPC daemon for ReLauncher surfaces.
 //!
-//! This is deliberately a transport slice, not the final product host: the
-//! overview and operations are in-memory, and no game process is started.
-//! It exists so the Flutter shell can exercise a real socket, real protobuf
-//! service stubs and a real event stream before the core is moved behind it.
+//! The transport is intentionally thin: durable state and real effects stay in
+//! the existing `rl` core. This process adapts the core's JSON product contract
+//! and its Unix-socket operation daemon to the versioned gRPC contract the
+//! Flutter shell speaks. It never invents an installed instance or a successful
+//! launch when the core did not report one.
 
 #![allow(clippy::doc_lazy_continuation)]
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::{Stream, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::unix::OwnedReadHalf;
+use tokio::net::UnixStream;
+use tokio::process::Command;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
+use tonic::transport::Server;
 use tonic::{Request, Response, Status};
 
 pub mod pb {
@@ -25,47 +35,51 @@ pub mod pb {
 
 use pb::launcher_service_server::{LauncherService, LauncherServiceServer};
 use pb::{
-    Account, CancelOperationRequest, CancelOperationResponse, Event, Game, GetInstanceRequest,
-    GetOverviewRequest, HelloRequest, HelloResponse, InstallPlan, Instance, Loader, LogLine,
-    OperationFinished, PlanInstallRequest, Progress, RespondPromptRequest, RespondPromptResponse,
-    Source, Stage, StartInstallRequest, StartLaunchRequest, StartOperationResponse, Step,
-    WatchEventsRequest,
+    Account, CancelOperationRequest, CancelOperationResponse, CreateInstanceRequest,
+    CreateOfflineAccountRequest, Event, Game, GetInstanceRequest, GetOverviewRequest, HelloRequest,
+    HelloResponse, InstallPlan, Instance, Loader, LogLine, OperationFinished, PlanInstallRequest,
+    Progress, RespondPromptRequest, RespondPromptResponse, Source, Stage, StartInstallRequest,
+    StartLaunchRequest, StartOperationResponse, Step, WatchEventsRequest,
 };
 
 const PROTOCOL_VERSION: i32 = 1;
 const SCHEMA_VERSION: i32 = 1;
 const EVENT_CAPACITY: usize = 512;
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(180);
+const CORE_START_TIMEOUT: Duration = Duration::from_secs(15);
+const EVENT_START_DELAY: Duration = Duration::from_millis(150);
 
 #[derive(Clone)]
 struct RelaunchDaemon {
     state: Arc<Mutex<State>>,
     events: broadcast::Sender<Event>,
+    core: Core,
 }
 
 struct State {
-    overview: pb::Overview,
-    plans: HashMap<String, InstallPlan>,
-    operations: HashMap<String, Arc<AtomicBool>>,
+    plans: HashMap<String, PlanRecord>,
+    operations: HashMap<String, Arc<Operation>>,
+}
+
+struct PlanRecord {
+    instance_id: String,
+    sources: Vec<String>,
 }
 
 struct Operation {
     id: String,
-    instance_id: String,
     instance_name: String,
-    game_id: String,
+    kind: String,
     sequence: AtomicU64,
-    cancelled: Arc<AtomicBool>,
 }
 
 impl Operation {
-    fn new(id: String, instance_id: String, instance_name: String, game_id: String) -> Arc<Self> {
+    fn new(id: String, instance_name: String, kind: String) -> Arc<Self> {
         Arc::new(Self {
             id,
-            instance_id,
             instance_name,
-            game_id,
+            kind,
             sequence: AtomicU64::new(0),
-            cancelled: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -91,25 +105,85 @@ impl LauncherService for RelaunchDaemon {
         &self,
         _request: Request<GetOverviewRequest>,
     ) -> Result<Response<pb::Overview>, Status> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| Status::internal("state poisoned"))?;
-        Ok(Response::new(state.overview.clone()))
+        Ok(Response::new(self.core.overview().await?))
     }
 
     async fn get_instance(
         &self,
         request: Request<GetInstanceRequest>,
     ) -> Result<Response<Instance>, Status> {
-        let state = self
-            .state
-            .lock()
-            .map_err(|_| Status::internal("state poisoned"))?;
-        find_instance(&state.overview, &request.into_inner().instance_id)
+        let overview = self.core.overview().await?;
+        find_instance(&overview, &request.into_inner().instance_id)
             .cloned()
             .map(Response::new)
             .ok_or_else(|| Status::not_found("instance not found"))
+    }
+
+    async fn create_offline_account(
+        &self,
+        request: Request<CreateOfflineAccountRequest>,
+    ) -> Result<Response<Account>, Status> {
+        let username = request.into_inner().username;
+        if username.trim().is_empty() {
+            return Err(Status::invalid_argument("an offline account needs a name"));
+        }
+        let payload = self
+            .core
+            .run_json(&["account", "login", "offline", "--name", &username])
+            .await?;
+        let account: AccountPayload = serde_json::from_value(payload).map_err(|error| {
+            Status::internal(format!(
+                "the core returned an account this daemon cannot read: {error}"
+            ))
+        })?;
+        Ok(Response::new(account.into_proto()))
+    }
+
+    async fn create_instance(
+        &self,
+        request: Request<CreateInstanceRequest>,
+    ) -> Result<Response<Instance>, Status> {
+        let request = request.into_inner();
+        if request.name.trim().is_empty() {
+            return Err(Status::invalid_argument("an instance needs a name"));
+        }
+        if request.game_version.trim().is_empty() {
+            return Err(Status::invalid_argument(
+                "an instance needs a Minecraft version",
+            ));
+        }
+        if !request.loader.is_empty() && request.loader_version.trim().is_empty() {
+            return Err(Status::invalid_argument(
+                "a loader needs an explicit loader version",
+            ));
+        }
+
+        let mut args = vec![
+            "minecraft".to_string(),
+            "instance".to_string(),
+            "create".to_string(),
+            request.name.clone(),
+            "--game-version".to_string(),
+            request.game_version.clone(),
+        ];
+        if !request.loader.is_empty() {
+            args.push("--loader".to_string());
+            args.push(request.loader.clone());
+            args.push("--loader-version".to_string());
+            args.push(request.loader_version.clone());
+        }
+        if !request.account_id.is_empty() {
+            args.push("--account".to_string());
+            args.push(request.account_id.clone());
+        }
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        let payload = self.core.run_json(&refs).await?;
+        let instance: InstancePayload = serde_json::from_value(payload).map_err(|error| {
+            Status::internal(format!(
+                "the core returned an instance this daemon cannot read: {error}"
+            ))
+        })?;
+        Ok(Response::new(instance.into_proto()))
     }
 
     async fn plan_install(
@@ -117,16 +191,53 @@ impl LauncherService for RelaunchDaemon {
         request: Request<PlanInstallRequest>,
     ) -> Result<Response<InstallPlan>, Status> {
         let instance_id = request.into_inner().instance_id;
-        let mut state = self
-            .state
+        let payload = self
+            .core
+            .run_json(&["minecraft", "instance", "plan", &instance_id])
+            .await?;
+        let plan: PlanPayload = serde_json::from_value(payload).map_err(|error| {
+            Status::internal(format!(
+                "the core returned a plan this daemon cannot read: {error}"
+            ))
+        })?;
+        if plan.instance_id != instance_id {
+            return Err(Status::internal(
+                "the core returned a plan for a different instance",
+            ));
+        }
+        let plan_id = format!("plan-{}-{}", instance_id, now_nanos());
+        let sources: Vec<String> = plan
+            .sources
+            .iter()
+            .map(|source| source.prefix.clone())
+            .collect();
+        let proto = InstallPlan {
+            plan_id: plan_id.clone(),
+            instance_id: plan.instance_id.clone(),
+            network_bytes: plan.network_bytes,
+            sources: plan
+                .sources
+                .into_iter()
+                .map(SourcePayload::into_proto)
+                .collect(),
+            stages: plan
+                .stages
+                .into_iter()
+                .map(StagePayload::into_proto)
+                .collect(),
+        };
+        self.state
             .lock()
-            .map_err(|_| Status::internal("state poisoned"))?;
-        let instance = find_instance(&state.overview, &instance_id)
-            .cloned()
-            .ok_or_else(|| Status::not_found("instance not found"))?;
-        let plan = build_plan(&instance);
-        state.plans.insert(plan.plan_id.clone(), plan.clone());
-        Ok(Response::new(plan))
+            .map_err(|_| Status::internal("state poisoned"))?
+            .plans
+            .insert(
+                plan_id,
+                PlanRecord {
+                    instance_id,
+                    sources,
+                },
+            );
+        Ok(Response::new(proto))
     }
 
     async fn start_install(
@@ -134,52 +245,43 @@ impl LauncherService for RelaunchDaemon {
         request: Request<StartInstallRequest>,
     ) -> Result<Response<StartOperationResponse>, Status> {
         let request = request.into_inner();
-        let (instance, plan) = {
-            let state = self
+        let plan = {
+            let mut state = self
                 .state
                 .lock()
                 .map_err(|_| Status::internal("state poisoned"))?;
             let plan = state
                 .plans
-                .get(&request.plan_id)
-                .cloned()
+                .remove(&request.plan_id)
                 .ok_or_else(|| Status::failed_precondition("plan is stale"))?;
             if plan.instance_id != request.instance_id {
                 return Err(Status::failed_precondition("plan does not match instance"));
             }
-            if !request.allow_all_sources {
-                for source in &plan.sources {
-                    if !request
-                        .allow_sources
-                        .iter()
-                        .any(|prefix| prefix == &source.prefix)
-                    {
-                        return Err(Status::permission_denied(format!(
-                            "source not approved: {}",
-                            source.prefix
-                        )));
-                    }
+            plan
+        };
+        if !request.allow_all_sources {
+            for source in &plan.sources {
+                if !request.allow_sources.iter().any(|prefix| prefix == source) {
+                    return Err(Status::permission_denied(format!(
+                        "source not approved: {source}"
+                    )));
                 }
             }
-            let instance = find_instance(&state.overview, &request.instance_id)
-                .cloned()
-                .ok_or_else(|| Status::not_found("instance not found"))?;
-            (instance, plan)
+        }
+        let overview = self.core.overview().await?;
+        let instance = find_instance(&overview, &request.instance_id)
+            .cloned()
+            .ok_or_else(|| Status::not_found("instance not found"))?;
+        let allow = if request.allow_all_sources {
+            Some("all".to_string())
+        } else if request.allow_sources.is_empty() {
+            None
+        } else {
+            Some(request.allow_sources.join(","))
         };
-
-        let id = format!("install:{}:{}", instance.id, now_nanos());
-        let operation = Operation::new(
-            id.clone(),
-            instance.id.clone(),
-            instance.name.clone(),
-            instance.game_id.clone(),
-        );
-        self.register_operation(&operation);
-        let daemon = self.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            daemon.run_install(operation, plan).await;
-        });
+        let id = self
+            .start_core_operation("install", instance, allow)
+            .await?;
         Ok(Response::new(StartOperationResponse { operation_id: id }))
     }
 
@@ -191,31 +293,14 @@ impl LauncherService for RelaunchDaemon {
         if !request.allow_launch {
             return Err(Status::permission_denied("launch consent is required"));
         }
-        let instance = {
-            let state = self
-                .state
-                .lock()
-                .map_err(|_| Status::internal("state poisoned"))?;
-            find_instance(&state.overview, &request.instance_id)
-                .cloned()
-                .ok_or_else(|| Status::not_found("instance not found"))?
-        };
+        let overview = self.core.overview().await?;
+        let instance = find_instance(&overview, &request.instance_id)
+            .cloned()
+            .ok_or_else(|| Status::not_found("instance not found"))?;
         if !instance.installed {
             return Err(Status::failed_precondition("instance is not installed"));
         }
-        let id = format!("launch:{}:{}", instance.id, now_nanos());
-        let operation = Operation::new(
-            id.clone(),
-            instance.id.clone(),
-            instance.name.clone(),
-            instance.game_id.clone(),
-        );
-        self.register_operation(&operation);
-        let daemon = self.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            daemon.run_launch(operation).await;
-        });
+        let id = self.start_core_operation("launch", instance, None).await?;
         Ok(Response::new(StartOperationResponse { operation_id: id }))
     }
 
@@ -224,17 +309,16 @@ impl LauncherService for RelaunchDaemon {
         request: Request<CancelOperationRequest>,
     ) -> Result<Response<CancelOperationResponse>, Status> {
         let id = request.into_inner().operation_id;
-        let accepted = self
+        let found = self
             .state
             .lock()
             .map_err(|_| Status::internal("state poisoned"))?
             .operations
-            .get(&id)
-            .map(|cancelled| {
-                cancelled.store(true, Ordering::Relaxed);
-                true
-            })
-            .unwrap_or(false);
+            .contains_key(&id);
+        if !found {
+            return Ok(Response::new(CancelOperationResponse { accepted: false }));
+        }
+        let accepted = self.core.cancel(&id).await?;
         Ok(Response::new(CancelOperationResponse { accepted }))
     }
 
@@ -279,23 +363,23 @@ impl LauncherService for RelaunchDaemon {
 }
 
 impl RelaunchDaemon {
-    fn new() -> Self {
+    fn new(core: Core) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
         Self {
             state: Arc::new(Mutex::new(State {
-                overview: seed_overview(),
                 plans: HashMap::new(),
                 operations: HashMap::new(),
             })),
             events,
+            core,
         }
     }
 
-    fn register_operation(&self, operation: &Operation) {
+    fn register_operation(&self, operation: &Arc<Operation>) {
         if let Ok(mut state) = self.state.lock() {
             state
                 .operations
-                .insert(operation.id.clone(), operation.cancelled.clone());
+                .insert(operation.id.clone(), Arc::clone(operation));
         }
     }
 
@@ -309,119 +393,177 @@ impl RelaunchDaemon {
         let _ = self.events.send(event);
     }
 
-    async fn run_install(&self, operation: Arc<Operation>, plan: InstallPlan) {
-        let total_ticks = 32_i64;
-        let total_bytes = plan.network_bytes.max(0);
-        self.emit(Event {
-            operation_id: operation.id.clone(),
-            sequence: operation.next_sequence(),
-            occurred_at_ms: now_ms(),
-            kind: Some(pb::event::Kind::Log(LogLine {
-                level: "info".into(),
-                message: format!("Preparing {}", operation.instance_name),
-            })),
+    async fn start_core_operation(
+        &self,
+        kind: &str,
+        instance: Instance,
+        allow_sources: Option<String>,
+    ) -> Result<String, Status> {
+        let (id, reader) = self.core.submit(kind, &instance.id, allow_sources).await?;
+        let operation = Operation::new(id.clone(), instance.name, kind.to_string());
+        self.register_operation(&operation);
+        let daemon = self.clone();
+        tokio::spawn(async move {
+            daemon.stream_operation(operation, reader).await;
         });
-        for tick in 1..=total_ticks {
-            if operation.cancelled.load(Ordering::Relaxed) {
-                self.emit_finished(&operation, "cancelled", "Cancelled by the person.", None);
-                self.finish_operation(&operation.id);
-                return;
-            }
-            let fraction = tick as f64 / total_ticks as f64;
-            let stage = if fraction < 0.62 {
-                ("download", "Downloading game files")
-            } else if fraction < 0.86 {
-                ("verify", "Verifying content")
-            } else if fraction < 0.97 {
-                ("materialize", "Materializing instance")
+        Ok(id)
+    }
+
+    async fn stream_operation(
+        &self,
+        operation: Arc<Operation>,
+        mut reader: BufReader<OwnedReadHalf>,
+    ) {
+        // The surface receives the operation id from StartInstall/StartLaunch only
+        // after this task is spawned. Let that round trip finish before the first
+        // event so the UI can associate the stream with the operation.
+        tokio::time::sleep(EVENT_START_DELAY).await;
+        self.emit_log(
+            &operation,
+            "info",
+            if operation.kind == "launch" {
+                format!("Starting {}", operation.instance_name)
             } else {
-                ("seal", "Sealing install")
+                format!("Preparing {}", operation.instance_name)
+            },
+        );
+
+        let mut terminal = false;
+        let mut terminal_status = String::new();
+        let mut last_stage = String::new();
+        loop {
+            let mut line = String::new();
+            match reader.read_line(&mut line).await {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(error) => {
+                    self.emit_finished(
+                        &operation,
+                        "failed",
+                        &format!("The core operation stream failed: {error}"),
+                        1,
+                    );
+                    terminal = true;
+                    break;
+                }
+            }
+            if line.trim().is_empty() {
+                continue;
+            }
+            let frame: CoreFrame = match serde_json::from_str(&line) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    self.emit_finished(
+                        &operation,
+                        "failed",
+                        &format!("The core daemon sent a frame this adapter cannot read: {error}"),
+                        1,
+                    );
+                    terminal = true;
+                    break;
+                }
             };
+            if frame.kind == "error" {
+                self.emit_finished(
+                    &operation,
+                    "failed",
+                    frame
+                        .message
+                        .as_deref()
+                        .unwrap_or("The core daemon refused the operation."),
+                    1,
+                );
+                terminal = true;
+                break;
+            }
+            let Some(progress) = frame.progress else {
+                continue;
+            };
+            let status = status_name(&progress.status);
+            if is_terminal(&status) {
+                let error = match status.as_str() {
+                    "cancelled" => "Cancelled by the person.".to_string(),
+                    "failed" => progress
+                        .summary
+                        .clone()
+                        .or_else(|| progress.stage.clone())
+                        .unwrap_or_else(|| "The operation failed.".to_string()),
+                    "recovery-required" => progress
+                        .summary
+                        .clone()
+                        .or_else(|| progress.stage.clone())
+                        .map(|message| format!("{message}: the operation needs recovery."))
+                        .unwrap_or_else(|| "The operation needs recovery.".to_string()),
+                    _ => String::new(),
+                };
+                terminal_status = status.clone();
+                self.emit_finished(
+                    &operation,
+                    &status,
+                    &error,
+                    if status == "succeeded" { 0 } else { 1 },
+                );
+                terminal = true;
+                break;
+            }
+            if progress.stage.as_deref().unwrap_or_default() != last_stage {
+                last_stage = progress.stage.clone().unwrap_or_default();
+                if !last_stage.is_empty() {
+                    self.emit_log(&operation, "info", last_stage.clone());
+                }
+            }
             self.emit(Event {
                 operation_id: operation.id.clone(),
                 sequence: operation.next_sequence(),
                 occurred_at_ms: now_ms(),
                 kind: Some(pb::event::Kind::Progress(Progress {
-                    stage_key: stage.0.into(),
-                    stage: stage.1.into(),
-                    fraction,
-                    completed_files: (4200.0 * fraction) as i64,
-                    total_files: 4200,
-                    completed_bytes: (total_bytes as f64 * fraction) as i64,
-                    total_bytes,
-                    current_item: if fraction < 0.62 {
-                        format!("assets/objects/{tick:02}")
-                    } else {
-                        String::new()
-                    },
+                    stage_key: progress.stage_key.unwrap_or_default(),
+                    stage: progress.stage.unwrap_or_default(),
+                    fraction: progress.fraction.clamp(0.0, 1.0),
+                    completed_files: progress.completed_files,
+                    total_files: progress.total_files,
+                    completed_bytes: progress.completed_bytes,
+                    total_bytes: progress.total_bytes,
+                    current_item: progress.current_item.unwrap_or_default(),
                 })),
             });
-            if tick < total_ticks {
-                tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        }
+        if !terminal {
+            self.emit_finished(
+                &operation,
+                "failed",
+                "The core daemon closed the operation stream before reporting a terminal state.",
+                1,
+            );
+        }
+        // A cancelled or interrupted process can leave a kernel intent that the
+        // next launch correctly refuses. Resolve it now, while the operation is
+        // terminal and no new process is being proposed, so the next attempt is
+        // not blocked by cleanup from this one.
+        if terminal_status != "succeeded" {
+            if let Err(error) = self.core.recover().await {
+                eprintln!(
+                    "relaunchd: post-operation recovery failed: {}",
+                    error.message()
+                );
             }
         }
-        if let Ok(mut state) = self.state.lock() {
-            if let Some(instance) = find_instance_mut(&mut state.overview, &operation.instance_id) {
-                instance.installed = true;
-                instance.pending_install = false;
-            }
-            if let Some(game) = state
-                .overview
-                .games
-                .iter_mut()
-                .find(|game| game.id == operation.game_id)
-            {
-                game.ready = true;
-                game.summary = format!("Ready to launch {}", operation.instance_name);
-                game.next = format!("Launch {}", operation.instance_name);
-            }
-        }
-        self.emit_finished(&operation, "succeeded", "", Some(0));
         self.finish_operation(&operation.id);
     }
 
-    async fn run_launch(&self, operation: Arc<Operation>) {
-        for (level, message) in [
-            ("info", "Resolving Java runtime"),
-            ("info", "Assembling classpath"),
-            ("info", "Waiting for the game process"),
-        ] {
-            if operation.cancelled.load(Ordering::Relaxed) {
-                self.emit_finished(&operation, "cancelled", "Cancelled by the person.", None);
-                self.finish_operation(&operation.id);
-                return;
-            }
-            self.emit(Event {
-                operation_id: operation.id.clone(),
-                sequence: operation.next_sequence(),
-                occurred_at_ms: now_ms(),
-                kind: Some(pb::event::Kind::Log(LogLine {
-                    level: level.into(),
-                    message: message.into(),
-                })),
-            });
-            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
-        }
+    fn emit_log(&self, operation: &Operation, level: &str, message: String) {
         self.emit(Event {
             operation_id: operation.id.clone(),
             sequence: operation.next_sequence(),
             occurred_at_ms: now_ms(),
             kind: Some(pb::event::Kind::Log(LogLine {
-                level: "info".into(),
-                message: "Game exited cleanly (exit code 0).".into(),
+                level: level.into(),
+                message,
             })),
         });
-        self.emit_finished(&operation, "succeeded", "", Some(0));
-        self.finish_operation(&operation.id);
     }
 
-    fn emit_finished(
-        &self,
-        operation: &Operation,
-        status: &str,
-        error: &str,
-        exit_code: Option<i64>,
-    ) {
+    fn emit_finished(&self, operation: &Operation, status: &str, error: &str, exit_code: i64) {
         self.emit(Event {
             operation_id: operation.id.clone(),
             sequence: operation.next_sequence(),
@@ -429,10 +571,227 @@ impl RelaunchDaemon {
             kind: Some(pb::event::Kind::Finished(OperationFinished {
                 status: status.into(),
                 error: error.into(),
-                exit_code: exit_code.unwrap_or(0),
+                exit_code,
             })),
         });
     }
+}
+
+/// The small adapter over the existing `rl` binary. Every read is a bounded
+/// process call; every long effect is submitted to the core's own daemon so it
+/// survives this adapter and can be cancelled through the same operation id.
+#[derive(Clone)]
+struct Core {
+    rl: PathBuf,
+    socket: PathBuf,
+}
+
+impl Core {
+    fn from_environment() -> Self {
+        Self {
+            rl: rl_binary(),
+            socket: core_socket_path(),
+        }
+    }
+
+    async fn overview(&self) -> Result<pb::Overview, Status> {
+        let payload = self.run_json(&["overview"]).await?;
+        eprintln!(
+            "relaunchd debug: overview payload accounts={} games={}",
+            payload
+                .get("accounts")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len),
+            payload
+                .get("games")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len)
+        );
+        let overview: OverviewPayload = serde_json::from_value(payload).map_err(|error| {
+            Status::internal(format!(
+                "the core returned an overview this daemon cannot read: {error}"
+            ))
+        })?;
+        Ok(overview.into_proto())
+    }
+
+    async fn run_json(&self, args: &[&str]) -> Result<Value, Status> {
+        let mut command = Command::new(&self.rl);
+        command
+            .arg("--json")
+            .arg("--no-color")
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .env("NO_COLOR", "1");
+        let output = tokio::time::timeout(COMMAND_TIMEOUT, command.output())
+            .await
+            .map_err(|_| Status::deadline_exceeded("the launcher core did not answer in time"))?
+            .map_err(|error| {
+                Status::unavailable(format!(
+                    "cannot run the launcher core at '{}': {error}",
+                    self.rl.display()
+                ))
+            })?;
+        let envelope = serde_json::from_slice::<Envelope>(&output.stdout).ok();
+        if !output.status.success() {
+            let message = envelope
+                .as_ref()
+                .and_then(envelope_error)
+                .or_else(|| {
+                    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    (!stderr.is_empty()).then_some(stderr)
+                })
+                .unwrap_or_else(|| format!("the launcher core exited with {}", output.status));
+            return Err(Status::failed_precondition(message));
+        }
+        let envelope = envelope.ok_or_else(|| {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            Status::internal(format!(
+                "the launcher core did not return JSON: {}",
+                truncate(&format!("{stdout} {stderr}"), 300)
+            ))
+        })?;
+        if !envelope.status.eq_ignore_ascii_case("success") || !envelope.data.succeeded {
+            return Err(Status::failed_precondition(
+                envelope_error(&envelope)
+                    .unwrap_or_else(|| "the launcher core refused the request".into()),
+            ));
+        }
+        envelope
+            .data
+            .payload
+            .ok_or_else(|| Status::internal("the launcher core returned no payload"))
+    }
+
+    async fn ensure_daemon(&self) -> Result<(), Status> {
+        if UnixStream::connect(&self.socket).await.is_ok() {
+            return Ok(());
+        }
+        let output = tokio::time::timeout(
+            CORE_START_TIMEOUT,
+            Command::new(&self.rl)
+                .arg("daemon")
+                .arg("start")
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .map_err(|_| Status::deadline_exceeded("the launcher daemon did not start in time"))?
+        .map_err(|error| {
+            Status::unavailable(format!(
+                "cannot run the launcher core at '{}': {error}",
+                self.rl.display()
+            ))
+        })?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            return Err(Status::unavailable(if stderr.is_empty() {
+                "the launcher daemon did not start".into()
+            } else {
+                stderr
+            }));
+        }
+        for _ in 0..100 {
+            if UnixStream::connect(&self.socket).await.is_ok() {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Err(Status::unavailable(format!(
+            "the launcher daemon did not open '{}'",
+            self.socket.display()
+        )))
+    }
+
+    async fn submit(
+        &self,
+        kind: &str,
+        target: &str,
+        allow_sources: Option<String>,
+    ) -> Result<(String, BufReader<OwnedReadHalf>), Status> {
+        self.ensure_daemon().await?;
+        let stream = UnixStream::connect(&self.socket).await.map_err(|error| {
+            Status::unavailable(format!("cannot connect to the launcher daemon: {error}"))
+        })?;
+        let (read, mut write) = stream.into_split();
+        let request = SubmitRequest {
+            op: "submit",
+            kind,
+            target,
+            allow_sources,
+        };
+        let mut line = serde_json::to_vec(&request)
+            .map_err(|error| Status::internal(format!("cannot encode a submit: {error}")))?;
+        line.push(b'\n');
+        write.write_all(&line).await.map_err(|error| {
+            Status::unavailable(format!("cannot submit to the launcher daemon: {error}"))
+        })?;
+        write.flush().await.map_err(|error| {
+            Status::unavailable(format!("cannot submit to the launcher daemon: {error}"))
+        })?;
+        let mut reader = BufReader::new(read);
+        let frame = read_frame(&mut reader).await?;
+        if frame.kind == "error" {
+            return Err(Status::failed_precondition(frame.message.unwrap_or_else(
+                || "the launcher daemon refused the operation".into(),
+            )));
+        }
+        let id = frame.operation_id.ok_or_else(|| {
+            Status::internal("the launcher daemon did not acknowledge an operation")
+        })?;
+        Ok((id, reader))
+    }
+
+    async fn recover(&self) -> Result<Value, Status> {
+        self.run_json(&["kernel", "recover"]).await
+    }
+
+    async fn cancel(&self, operation_id: &str) -> Result<bool, Status> {
+        let stream = UnixStream::connect(&self.socket).await.map_err(|error| {
+            Status::unavailable(format!("cannot connect to the launcher daemon: {error}"))
+        })?;
+        let (read, mut write) = stream.into_split();
+        let request = CancelRequest {
+            op: "cancel",
+            id: operation_id,
+        };
+        let mut line = serde_json::to_vec(&request)
+            .map_err(|error| Status::internal(format!("cannot encode a cancel: {error}")))?;
+        line.push(b'\n');
+        write.write_all(&line).await.map_err(|error| {
+            Status::unavailable(format!("cannot cancel the launcher operation: {error}"))
+        })?;
+        write.flush().await.map_err(|error| {
+            Status::unavailable(format!("cannot cancel the launcher operation: {error}"))
+        })?;
+        let mut reader = BufReader::new(read);
+        let frame = read_frame(&mut reader).await?;
+        Ok(frame.kind != "error")
+    }
+}
+
+async fn read_frame(reader: &mut BufReader<OwnedReadHalf>) -> Result<CoreFrame, Status> {
+    let mut line = String::new();
+    let read = reader.read_line(&mut line).await.map_err(|error| {
+        Status::unavailable(format!("cannot read the launcher daemon: {error}"))
+    })?;
+    if read == 0 {
+        return Err(Status::unavailable(
+            "the launcher daemon closed the connection without a reply",
+        ));
+    }
+    serde_json::from_str(&line).map_err(|error| {
+        Status::internal(format!(
+            "the launcher daemon sent an unreadable frame: {error}"
+        ))
+    })
 }
 
 fn find_instance<'a>(overview: &'a pb::Overview, id: &str) -> Option<&'a Instance> {
@@ -443,172 +802,112 @@ fn find_instance<'a>(overview: &'a pb::Overview, id: &str) -> Option<&'a Instanc
         .find(|instance| instance.id == id)
 }
 
-fn find_instance_mut<'a>(overview: &'a mut pb::Overview, id: &str) -> Option<&'a mut Instance> {
-    overview
-        .games
-        .iter_mut()
-        .flat_map(|game| game.instances.iter_mut())
-        .find(|instance| instance.id == id)
+fn status_name(value: &Value) -> String {
+    let raw = match value {
+        Value::String(value) => value.clone(),
+        Value::Number(value) => match value.as_i64() {
+            Some(2) => "succeeded".into(),
+            Some(3) => "failed".into(),
+            Some(4) => "cancelled".into(),
+            Some(5) => "recovery-required".into(),
+            Some(1) => "running".into(),
+            Some(0) => "pending".into(),
+            _ => value.to_string(),
+        },
+        _ => value.to_string(),
+    };
+    let normalized = raw.to_lowercase().replace(['_', '-'], "");
+    match normalized.as_str() {
+        "succeeded" => "succeeded".into(),
+        "failed" => "failed".into(),
+        "canceled" | "cancelled" => "cancelled".into(),
+        "recoveryrequired" => "recovery-required".into(),
+        "running" => "running".into(),
+        "pending" => "pending".into(),
+        _ => normalized,
+    }
 }
 
-fn build_plan(instance: &Instance) -> InstallPlan {
-    let bytes = if instance.game_version == "1.20.1" {
-        428_000_000
-    } else {
-        608_155_425
-    };
-    let mut sources = vec![
-        Source {
-            kind: "net".into(),
-            prefix: "https://piston-meta.mojang.com/".into(),
-            purpose: "Minecraft version manifest".into(),
-        },
-        Source {
-            kind: "net".into(),
-            prefix: "https://piston-data.mojang.com/".into(),
-            purpose: "Client and asset index".into(),
-        },
-        Source {
-            kind: "net".into(),
-            prefix: "https://libraries.minecraft.net/".into(),
-            purpose: "Libraries and natives".into(),
-        },
-        Source {
-            kind: "net".into(),
-            prefix: "https://resources.download.minecraft.net/".into(),
-            purpose: "Assets".into(),
-        },
-    ];
-    if let Some(loader) = &instance.loader {
-        if !loader.name.is_empty() {
-            sources.push(Source {
-                kind: "net".into(),
-                prefix: "https://maven.fabricmc.net/".into(),
-                purpose: format!("{} loader", loader.name),
-            });
+fn is_terminal(status: &str) -> bool {
+    matches!(
+        status,
+        "succeeded" | "failed" | "cancelled" | "recovery-required"
+    )
+}
+
+fn envelope_error(envelope: &Envelope) -> Option<String> {
+    let fields = &envelope.data.fields;
+    let error = fields
+        .iter()
+        .find(|field| field.label == "Error")?
+        .value
+        .trim();
+    if error.is_empty() {
+        return None;
+    }
+    let next = fields
+        .iter()
+        .find(|field| field.label == "Next")
+        .map(|field| field.value.trim())
+        .filter(|value| !value.is_empty());
+    Some(match next {
+        Some(next) => format!("{error} Next: {next}"),
+        None => error.to_string(),
+    })
+}
+
+fn truncate(value: &str, max: usize) -> String {
+    let mut result: String = value.chars().take(max).collect();
+    if value.chars().count() > max {
+        result.push('…');
+    }
+    result
+}
+
+fn rl_binary() -> PathBuf {
+    if let Ok(value) = std::env::var("RELAUNCH_RL") {
+        if !value.trim().is_empty() {
+            return PathBuf::from(value);
         }
     }
-    InstallPlan {
-        plan_id: format!("plan-{}-{}", instance.id, now_nanos()),
-        instance_id: instance.id.clone(),
-        network_bytes: bytes,
-        sources,
-        stages: vec![
-            Stage {
-                stage: 1,
-                steps: 7,
-                payload_bytes: 120_000_000,
-                irreversible: false,
-                consent: "download".into(),
-                refusal_codes: vec![],
-            },
-            Stage {
-                stage: 2,
-                steps: 3,
-                payload_bytes: 240_000_000,
-                irreversible: false,
-                consent: "verify".into(),
-                refusal_codes: vec![],
-            },
-            Stage {
-                stage: 3,
-                steps: 2,
-                payload_bytes: 0,
-                irreversible: false,
-                consent: "materialize".into(),
-                refusal_codes: vec![],
-            },
-        ],
+    for candidate in [
+        "artifacts/rl-publish/rl",
+        "launcher/artifacts/rl-publish/rl",
+        "../launcher/artifacts/rl-publish/rl",
+        "../artifacts/rl-publish/rl",
+        "../../artifacts/rl-publish/rl",
+    ] {
+        let path = PathBuf::from(candidate);
+        if path.is_file() {
+            return path;
+        }
     }
+    if let Ok(executable) = std::env::current_exe() {
+        for ancestor in executable.ancestors().skip(1) {
+            let path = ancestor.join("artifacts/rl-publish/rl");
+            if path.is_file() {
+                return path;
+            }
+        }
+    }
+    PathBuf::from("rl")
 }
 
-fn seed_overview() -> pb::Overview {
-    let survival = Instance {
-        id: "survival".into(),
-        name: "Survival".into(),
-        game_id: "eco:minecraft".into(),
-        game_version: "1.21.1".into(),
-        loader: Some(Loader::default()),
-        selected: true,
-        installed: true,
-        pending_install: false,
-        account_id: "offline:steve".into(),
-    };
-    let fabric_lab = Instance {
-        id: "fabric-lab".into(),
-        name: "Fabric Lab".into(),
-        game_id: "eco:minecraft".into(),
-        game_version: "1.20.1".into(),
-        loader: Some(Loader {
-            uid: "net.fabricmc.fabric-loader".into(),
-            name: "Fabric".into(),
-            version: "0.16.10".into(),
-        }),
-        selected: false,
-        installed: false,
-        pending_install: false,
-        account_id: "offline:steve".into(),
-    };
-    pb::Overview {
-        schema_version: SCHEMA_VERSION,
-        selected_account_id: "offline:steve".into(),
-        accounts: vec![Account {
-            id: "offline:steve".into(),
-            provider: "offline".into(),
-            username: "Steve".into(),
-            offline: true,
-            selected: true,
-        }],
-        games: vec![
-            Game {
-                id: "eco:minecraft".into(),
-                name: "Minecraft".into(),
-                ready: true,
-                summary: "Ready to play Survival".into(),
-                next: "Launch Survival".into(),
-                steps: vec![
-                    Step {
-                        label: "Account".into(),
-                        done: true,
-                        command: String::new(),
-                    },
-                    Step {
-                        label: "Instance".into(),
-                        done: true,
-                        command: String::new(),
-                    },
-                    Step {
-                        label: "Installed".into(),
-                        done: true,
-                        command: String::new(),
-                    },
-                    Step {
-                        label: "Ready to play".into(),
-                        done: true,
-                        command: String::new(),
-                    },
-                ],
-                selected_account_id: "offline:steve".into(),
-                selected_instance_id: "survival".into(),
-                instances: vec![survival, fabric_lab],
-            },
-            Game {
-                id: "eco:sunrise".into(),
-                name: "Sunrise".into(),
-                ready: false,
-                summary: "No build installed".into(),
-                next: "Install a build".into(),
-                steps: vec![Step {
-                    label: "Build installed".into(),
-                    done: false,
-                    command: "Download the game".into(),
-                }],
-                selected_account_id: String::new(),
-                selected_instance_id: String::new(),
-                instances: vec![],
-            },
-        ],
+fn core_socket_path() -> PathBuf {
+    if let Some(runtime) = absolute_env("XDG_RUNTIME_DIR") {
+        return runtime.join("relauncher").join("daemon.sock");
     }
+    let data = absolute_env("XDG_DATA_HOME").unwrap_or_else(|| {
+        let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+        PathBuf::from(home).join(".local").join("share")
+    });
+    data.join("relauncher").join("run").join("daemon.sock")
+}
+
+fn absolute_env(name: &str) -> Option<PathBuf> {
+    let value = std::env::var(name).ok()?;
+    let path = PathBuf::from(value);
+    path.is_absolute().then_some(path)
 }
 
 fn now_ms() -> i64 {
@@ -625,6 +924,339 @@ fn now_nanos() -> u128 {
         .unwrap_or(0)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SubmitRequest<'a> {
+    op: &'a str,
+    kind: &'a str,
+    target: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allow_sources: Option<String>,
+}
+
+#[derive(Serialize)]
+struct CancelRequest<'a> {
+    op: &'a str,
+    id: &'a str,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CoreFrame {
+    #[serde(rename = "type", default)]
+    kind: String,
+    #[serde(default)]
+    operation_id: Option<String>,
+    #[serde(default)]
+    message: Option<String>,
+    #[serde(default)]
+    progress: Option<CoreProgress>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CoreProgress {
+    #[serde(default)]
+    status: Value,
+    #[serde(default)]
+    stage_key: Option<String>,
+    #[serde(default)]
+    stage: Option<String>,
+    #[serde(default)]
+    fraction: f64,
+    #[serde(default)]
+    completed_files: i64,
+    #[serde(default)]
+    total_files: i64,
+    #[serde(default)]
+    completed_bytes: i64,
+    #[serde(default)]
+    total_bytes: i64,
+    #[serde(default)]
+    current_item: Option<String>,
+    #[serde(default)]
+    summary: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Envelope {
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    data: EnvelopeData,
+}
+
+#[derive(Deserialize, Default)]
+struct EnvelopeData {
+    #[serde(default)]
+    succeeded: bool,
+    #[serde(default)]
+    fields: Vec<EnvelopeField>,
+    #[serde(default)]
+    payload: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct EnvelopeField {
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    value: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct OverviewPayload {
+    #[serde(default)]
+    accounts: Vec<AccountPayload>,
+    #[serde(default)]
+    selected_account_id: Option<String>,
+    #[serde(default)]
+    games: Vec<GamePayload>,
+}
+
+impl OverviewPayload {
+    fn into_proto(self) -> pb::Overview {
+        pb::Overview {
+            schema_version: SCHEMA_VERSION,
+            accounts: self
+                .accounts
+                .into_iter()
+                .map(AccountPayload::into_proto)
+                .collect(),
+            selected_account_id: self.selected_account_id.unwrap_or_default(),
+            games: self
+                .games
+                .into_iter()
+                .map(GamePayload::into_proto)
+                .collect(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct AccountPayload {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    provider: String,
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    offline: bool,
+    #[serde(default)]
+    selected: bool,
+}
+
+impl AccountPayload {
+    fn into_proto(self) -> Account {
+        Account {
+            id: self.id,
+            provider: self.provider,
+            username: self.username,
+            offline: self.offline,
+            selected: self.selected,
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct GamePayload {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    display_name: String,
+    #[serde(default)]
+    ready: bool,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    next: Option<String>,
+    #[serde(default)]
+    steps: Vec<StepPayload>,
+    #[serde(default)]
+    selected_account_id: Option<String>,
+    #[serde(default)]
+    selected_instance_id: Option<String>,
+    #[serde(default)]
+    instances: Vec<InstancePayload>,
+}
+
+impl GamePayload {
+    fn into_proto(self) -> Game {
+        Game {
+            id: self.id,
+            name: self.display_name,
+            ready: self.ready,
+            summary: self.summary,
+            next: self.next.unwrap_or_default(),
+            steps: self
+                .steps
+                .into_iter()
+                .map(StepPayload::into_proto)
+                .collect(),
+            selected_account_id: self.selected_account_id.unwrap_or_default(),
+            selected_instance_id: self.selected_instance_id.unwrap_or_default(),
+            instances: self
+                .instances
+                .into_iter()
+                .map(InstancePayload::into_proto)
+                .collect(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct StepPayload {
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    done: bool,
+    #[serde(default)]
+    command: Option<String>,
+}
+
+impl StepPayload {
+    fn into_proto(self) -> Step {
+        Step {
+            label: self.label,
+            done: self.done,
+            command: self.command.unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct InstancePayload {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    game_id: String,
+    #[serde(default)]
+    game_version: String,
+    #[serde(default)]
+    loader: Option<LoaderPayload>,
+    #[serde(default)]
+    selected: bool,
+    #[serde(default)]
+    installed: bool,
+    #[serde(default)]
+    pending_install: bool,
+    #[serde(default)]
+    account_id: Option<String>,
+}
+
+impl InstancePayload {
+    fn into_proto(self) -> Instance {
+        Instance {
+            id: self.id,
+            name: self.name,
+            game_id: self.game_id,
+            game_version: self.game_version,
+            loader: Some(
+                self.loader
+                    .map(LoaderPayload::into_proto)
+                    .unwrap_or_default(),
+            ),
+            selected: self.selected,
+            installed: self.installed,
+            pending_install: self.pending_install,
+            account_id: self.account_id.unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct LoaderPayload {
+    #[serde(default)]
+    uid: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    version: String,
+}
+
+impl LoaderPayload {
+    fn into_proto(self) -> Loader {
+        Loader {
+            uid: self.uid,
+            name: self.name,
+            version: self.version,
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct PlanPayload {
+    #[serde(default)]
+    instance_id: String,
+    #[serde(default)]
+    network_bytes: i64,
+    #[serde(default)]
+    sources: Vec<SourcePayload>,
+    #[serde(default)]
+    stages: Vec<StagePayload>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct SourcePayload {
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    prefix: String,
+    #[serde(default)]
+    purpose: String,
+}
+
+impl SourcePayload {
+    fn into_proto(self) -> Source {
+        Source {
+            kind: self.kind,
+            prefix: self.prefix,
+            purpose: self.purpose,
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct StagePayload {
+    #[serde(default)]
+    stage: i32,
+    #[serde(default)]
+    steps: i32,
+    #[serde(default)]
+    payload_bytes: i64,
+    #[serde(default)]
+    irreversible: bool,
+    #[serde(default)]
+    consent: String,
+    #[serde(default)]
+    refusal_codes: Vec<String>,
+}
+
+impl StagePayload {
+    fn into_proto(self) -> Stage {
+        Stage {
+            stage: self.stage,
+            steps: self.steps,
+            payload_bytes: self.payload_bytes,
+            irreversible: self.irreversible,
+            consent: self.consent,
+            refusal_codes: self.refusal_codes,
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let listen = std::env::args()
@@ -635,13 +1267,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .or_else(|| std::env::var("RELAUNCHD_LISTEN").ok())
         .unwrap_or_else(|| "127.0.0.1:47654".into());
     let address: SocketAddr = listen.parse()?;
+    let core = Core::from_environment();
     println!("relaunchd listening on http://{address}");
     println!("protocol v{PROTOCOL_VERSION}, schema v{SCHEMA_VERSION}");
+    println!("core: {}", core.rl.display());
+    println!("core socket: {}", core.socket.display());
     Server::builder()
-        .add_service(LauncherServiceServer::new(RelaunchDaemon::new()))
+        .add_service(LauncherServiceServer::new(RelaunchDaemon::new(core)))
         .serve(address)
         .await?;
     Ok(())
 }
-
-use tonic::transport::Server;

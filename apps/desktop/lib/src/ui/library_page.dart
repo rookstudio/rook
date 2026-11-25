@@ -144,7 +144,9 @@ class _GameSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        if (game.instances.isEmpty)
+        if (game.instances.isEmpty && game.id == 'eco:minecraft')
+          SetupCard(controller: controller)
+        else if (game.instances.isEmpty)
           Card(
             fill: scheme.surfaceContainer,
             radius: 24,

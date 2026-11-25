@@ -110,6 +110,16 @@ internal sealed class OperationSession
     public OperationTicket Ticket(bool alreadyRunning) =>
         new(_id, alreadyRunning, _completion.Task);
 
+    /// <summary>Whether the operation has already published its terminal snapshot.</summary>
+    public bool IsFinished
+    {
+        get
+        {
+            lock (_gate)
+                return _finalized;
+        }
+    }
+
     public bool Cancel()
     {
         if (!_cts.IsCancellationRequested)
@@ -197,7 +207,8 @@ internal sealed class OperationSession
                     last?.TotalFiles ?? 0,
                     last?.CompletedBytes ?? 0,
                     last?.TotalBytes ?? 0,
-                    last?.CurrentItem));
+                    last?.CurrentItem,
+                    terminal.Summary));
             }
 
             _completion.TrySetResult(terminal);

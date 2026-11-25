@@ -66,6 +66,39 @@ const GetInstanceRequest$json = {
 final $typed_data.Uint8List getInstanceRequestDescriptor = $convert.base64Decode(
     'ChJHZXRJbnN0YW5jZVJlcXVlc3QSHwoLaW5zdGFuY2VfaWQYASABKAlSCmluc3RhbmNlSWQ=');
 
+@$core.Deprecated('Use createOfflineAccountRequestDescriptor instead')
+const CreateOfflineAccountRequest$json = {
+  '1': 'CreateOfflineAccountRequest',
+  '2': [
+    {'1': 'username', '3': 1, '4': 1, '5': 9, '10': 'username'},
+  ],
+};
+
+/// Descriptor for `CreateOfflineAccountRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List createOfflineAccountRequestDescriptor =
+    $convert.base64Decode(
+        'ChtDcmVhdGVPZmZsaW5lQWNjb3VudFJlcXVlc3QSGgoIdXNlcm5hbWUYASABKAlSCHVzZXJuYW'
+        '1l');
+
+@$core.Deprecated('Use createInstanceRequestDescriptor instead')
+const CreateInstanceRequest$json = {
+  '1': 'CreateInstanceRequest',
+  '2': [
+    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
+    {'1': 'game_version', '3': 2, '4': 1, '5': 9, '10': 'gameVersion'},
+    {'1': 'loader', '3': 3, '4': 1, '5': 9, '10': 'loader'},
+    {'1': 'loader_version', '3': 4, '4': 1, '5': 9, '10': 'loaderVersion'},
+    {'1': 'account_id', '3': 5, '4': 1, '5': 9, '10': 'accountId'},
+  ],
+};
+
+/// Descriptor for `CreateInstanceRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List createInstanceRequestDescriptor = $convert.base64Decode(
+    'ChVDcmVhdGVJbnN0YW5jZVJlcXVlc3QSEgoEbmFtZRgBIAEoCVIEbmFtZRIhCgxnYW1lX3Zlcn'
+    'Npb24YAiABKAlSC2dhbWVWZXJzaW9uEhYKBmxvYWRlchgDIAEoCVIGbG9hZGVyEiUKDmxvYWRl'
+    'cl92ZXJzaW9uGAQgASgJUg1sb2FkZXJWZXJzaW9uEh0KCmFjY291bnRfaWQYBSABKAlSCWFjY2'
+    '91bnRJZA==');
+
 @$core.Deprecated('Use planInstallRequestDescriptor instead')
 const PlanInstallRequest$json = {
   '1': 'PlanInstallRequest',

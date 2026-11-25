@@ -37,6 +37,8 @@ void main() {
     await gateway.dispose();
   });
 
+  _onboardingTests();
+
   test('cancel terminates an install without promoting it', () async {
     final gateway = FakeLauncherGateway(
       installStep: const Duration(milliseconds: 30),
@@ -66,6 +68,35 @@ void main() {
     expect(instance.installed, isFalse);
 
     await subscription.cancel();
+    await gateway.dispose();
+  });
+}
+
+void _onboardingTests() {
+  test('empty backend creates a real local account and instance', () async {
+    final gateway = FakeLauncherGateway(seeded: false);
+    final account = await gateway.createOfflineAccount('Alex');
+    expect(account.username, 'Alex');
+    expect(account.offline, isTrue);
+
+    final instance = await gateway.createInstance(
+      name: 'Test World',
+      gameVersion: '1.21.1',
+      accountId: account.id,
+    );
+    final overview = await gateway.getOverview();
+    final game = overview.games.firstWhere(
+      (game) => game.id == 'eco:minecraft',
+    );
+
+    expect(instance.id, 'test-world');
+    expect(instance.selected, isTrue);
+    expect(overview.accounts.length, 1);
+    expect(overview.selectedAccountId, account.id);
+    expect(game.selectedInstanceId, instance.id);
+    expect(game.instances.single.name, 'Test World');
+    expect(game.instances.single.installed, isFalse);
+
     await gateway.dispose();
   });
 }

@@ -1,10 +1,13 @@
 # relaunchd
 
-The local gRPC daemon for ReLauncher surfaces. This is the first transport slice,
-not the final product host: the overview and operations are in-memory, and no
-game process is started.
+The local gRPC daemon for ReLauncher desktop surfaces. It adapts the existing
+`rl` core to the versioned protocol in `../protocol/relauncher/v1/launcher.proto`;
+durable state, downloads, the kernel journal and the game process stay in the
+core. The daemon does not invent an installed instance or a successful launch.
 
 ## Run
+
+From the repository root:
 
 ```bash
 cargo run --manifest-path daemon/Cargo.toml
@@ -17,8 +20,18 @@ It listens on `127.0.0.1:47654` by default. Override with `--listen` or
 cargo run --manifest-path daemon/Cargo.toml -- --listen 127.0.0.1:50051
 ```
 
+The adapter finds the core in this order:
+
+1. `RELAUNCH_RL=/absolute/path/to/rl`;
+2. a development build at `artifacts/rl-publish/rl` (also under `launcher/`);
+3. `rl` on `PATH`.
+
+The core's own daemon is started on demand with `rl daemon start`. It is the
+process that hosts installs and launches, so they survive the gRPC connection and
+can be cancelled by operation id.
+
 The Flutter app tries this address first and falls back to its in-process fake
-backend when nothing is listening. Force the fake with:
+backend only when nothing is listening. Force the fake with:
 
 ```bash
 flutter run -d linux --dart-define=RL_BACKEND=fake
@@ -26,12 +39,13 @@ flutter run -d linux --dart-define=RL_BACKEND=fake
 
 ## Contract
 
-The source of truth is `../protocol/relauncher/v1/launcher.proto`. Implemented
-RPCs:
+Implemented RPCs:
 
 - `Hello`
 - `GetOverview`
 - `GetInstance`
+- `CreateOfflineAccount`
+- `CreateInstance`
 - `PlanInstall`
 - `StartInstall`
 - `StartLaunch`
@@ -39,15 +53,19 @@ RPCs:
 - `WatchEvents`
 - `RespondPrompt`
 
-`StartInstall` and `StartLaunch` validate consent, then emit progress/log events
-over `WatchEvents`. `WatchEvents` filters the live broadcast by operation id and
-`after_sequence`; it does not retain a replay history yet.
+`GetOverview` runs `rl --json overview`; `PlanInstall` runs the core's real
+instance plan. `StartInstall` and `StartLaunch` submit to the core daemon and
+translate its progress frames into gRPC events. A cancelled or failed operation
+triggers the core's idempotent `kernel recover`, so cleanup from one attempt does
+not block the next.
+
+`WatchEvents` filters the live broadcast by operation id and `after_sequence`.
+It is live-only; there is no durable replay journal in this adapter yet.
 
 ## Limits
 
-- Overview, install and launch state live in memory and reset with the process.
-- Install/launch are simulations; no network, disk, JVM or game process is touched.
-- Events are live-only; reconnect/replay needs a durable per-operation journal.
-- The daemon is loopback-only and has no authentication; do not expose the port.
-- This is not the final core. The `.NET` product host remains the source of truth
-  until the Rust daemon owns real operations.
+- The adapter is loopback-only and has no authentication; do not expose the port.
+- Events are live-only. Reconnect/replay needs a durable per-operation journal.
+- The fake backend remains for tests and for starting the UI without a core.
+- The core remains the source of truth. This adapter is not a second product
+  database and does not parse or rewrite credentials.

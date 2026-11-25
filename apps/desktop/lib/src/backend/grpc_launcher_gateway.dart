@@ -28,7 +28,7 @@ class GrpcLauncherGateway implements LauncherGateway {
   final ClientChannel _channel;
   late final proto.LauncherServiceClient _client;
 
-  static const _unaryTimeout = Duration(seconds: 10);
+  static const _unaryTimeout = Duration(seconds: 60);
 
   @override
   String get backendLabel => 'GRPC DAEMON';
@@ -54,6 +54,38 @@ class GrpcLauncherGateway implements LauncherGateway {
     return _call(
       () => _client.getOverview(
         proto.GetOverviewRequest(),
+        options: _unaryOptions,
+      ),
+    );
+  }
+
+  @override
+  Future<proto.Account> createOfflineAccount(String username) {
+    return _call(
+      () => _client.createOfflineAccount(
+        proto.CreateOfflineAccountRequest(username: username),
+        options: _unaryOptions,
+      ),
+    );
+  }
+
+  @override
+  Future<proto.Instance> createInstance({
+    required String name,
+    required String gameVersion,
+    String loader = '',
+    String loaderVersion = '',
+    String accountId = '',
+  }) {
+    return _call(
+      () => _client.createInstance(
+        proto.CreateInstanceRequest(
+          name: name,
+          gameVersion: gameVersion,
+          loader: loader,
+          loaderVersion: loaderVersion,
+          accountId: accountId,
+        ),
         options: _unaryOptions,
       ),
     );

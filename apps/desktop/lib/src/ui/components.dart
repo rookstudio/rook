@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -1058,4 +1059,149 @@ class _Metric extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// First-run setup that creates real local state through the daemon: an
+/// offline account first, then a Minecraft instance. Install consent remains a
+/// separate review sheet; this card never downloads anything.
+class SetupCard extends StatefulWidget {
+  const SetupCard({super.key, required this.controller});
+
+  final LauncherController controller;
+
+  @override
+  State<SetupCard> createState() => _SetupCardState();
+}
+
+class _SetupCardState extends State<SetupCard> {
+  final _player = TextEditingController(text: 'Player');
+  final _instance = TextEditingController(text: 'Minecraft');
+  final _version = TextEditingController(text: '1.21.1');
+  var _submitting = false;
+
+  bool get _needsAccount =>
+      widget.controller.overview?.accounts.isEmpty ?? true;
+
+  @override
+  void dispose() {
+    _player.dispose();
+    _instance.dispose();
+    _version.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    _submitting = true;
+    try {
+      await (_needsAccount
+          ? widget.controller.createOfflineAccount(_player.text)
+          : widget.controller.createInstance(
+              name: _instance.text,
+              version: _version.text,
+            ));
+    } finally {
+      _submitting = false;
+    }
+    // A successful create refreshes the overview; the card then either switches
+    // from account to instance mode or gives way to the normal install flow.
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final account = _needsAccount;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 28,
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(
+                  color: scheme.primary.withValues(alpha: 0.12),
+                  shape: AppShape.full,
+                ),
+                child: GlyphIcon(
+                  account ? LauncherGlyphs.person : LauncherGlyphs.gamepad,
+                  size: 21,
+                  color: scheme.primary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      account ? 'Create a player' : 'Create an instance',
+                      style: AppTextStyle.title3.of(context, emphasized: true),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      account
+                          ? 'A local offline account is enough to start. No password leaves this machine.'
+                          : 'Choose the name and version you want to install. This only records state; downloads ask separately.',
+                      style: AppTextStyle.footnote
+                          .of(context)
+                          .copyWith(
+                            color: scheme.onSurfaceVariant,
+                            height: 1.4,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          if (account)
+            TextField(
+              controller: _player,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: const InputDecoration(hintText: 'Player name'),
+            )
+          else ...[
+            TextField(
+              controller: _instance,
+              decoration: const InputDecoration(hintText: 'Instance name'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _version,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: const InputDecoration(
+                hintText: 'Minecraft version, for example 1.21.1',
+              ),
+            ),
+          ],
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              FilledButton(
+                onPressed: _submit,
+                child: Text(account ? 'Create account' : 'Create instance'),
+              ),
+              const SizedBox(width: 12),
+              if (!account)
+                Text(
+                  'Vanilla · install next',
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }

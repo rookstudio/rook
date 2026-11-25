@@ -265,6 +265,178 @@ class GetInstanceRequest extends $pb.GeneratedMessage {
   void clearInstanceId() => $_clearField(1);
 }
 
+class CreateOfflineAccountRequest extends $pb.GeneratedMessage {
+  factory CreateOfflineAccountRequest({
+    $core.String? username,
+  }) {
+    final result = CreateOfflineAccountRequest._();
+    if (username != null) result.username = username;
+    return result;
+  }
+
+  CreateOfflineAccountRequest._();
+
+  factory CreateOfflineAccountRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CreateOfflineAccountRequest()..mergeFromBuffer(data, registry);
+  factory CreateOfflineAccountRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CreateOfflineAccountRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CreateOfflineAccountRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: CreateOfflineAccountRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'username')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CreateOfflineAccountRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CreateOfflineAccountRequest copyWith(
+          void Function(CreateOfflineAccountRequest) updates) =>
+      super.copyWith(
+              (message) => updates(message as CreateOfflineAccountRequest))
+          as CreateOfflineAccountRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use CreateOfflineAccountRequest() / CreateOfflineAccountRequest.new instead')
+  static CreateOfflineAccountRequest create() =>
+      CreateOfflineAccountRequest._();
+  static $pb.GeneratedMessage $_createMessage() =>
+      CreateOfflineAccountRequest._();
+  @$core.override
+  CreateOfflineAccountRequest createEmptyInstance() =>
+      CreateOfflineAccountRequest._();
+  @$core.pragma('dart2js:noInline')
+  static CreateOfflineAccountRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CreateOfflineAccountRequest>(
+          CreateOfflineAccountRequest.$_createMessage);
+  static CreateOfflineAccountRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get username => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set username($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasUsername() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearUsername() => $_clearField(1);
+}
+
+class CreateInstanceRequest extends $pb.GeneratedMessage {
+  factory CreateInstanceRequest({
+    $core.String? name,
+    $core.String? gameVersion,
+    $core.String? loader,
+    $core.String? loaderVersion,
+    $core.String? accountId,
+  }) {
+    final result = CreateInstanceRequest._();
+    if (name != null) result.name = name;
+    if (gameVersion != null) result.gameVersion = gameVersion;
+    if (loader != null) result.loader = loader;
+    if (loaderVersion != null) result.loaderVersion = loaderVersion;
+    if (accountId != null) result.accountId = accountId;
+    return result;
+  }
+
+  CreateInstanceRequest._();
+
+  factory CreateInstanceRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CreateInstanceRequest()..mergeFromBuffer(data, registry);
+  factory CreateInstanceRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CreateInstanceRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CreateInstanceRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: CreateInstanceRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'name')
+    ..aOS(2, _omitFieldNames ? '' : 'gameVersion')
+    ..aOS(3, _omitFieldNames ? '' : 'loader')
+    ..aOS(4, _omitFieldNames ? '' : 'loaderVersion')
+    ..aOS(5, _omitFieldNames ? '' : 'accountId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CreateInstanceRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CreateInstanceRequest copyWith(
+          void Function(CreateInstanceRequest) updates) =>
+      super.copyWith((message) => updates(message as CreateInstanceRequest))
+          as CreateInstanceRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use CreateInstanceRequest() / CreateInstanceRequest.new instead')
+  static CreateInstanceRequest create() => CreateInstanceRequest._();
+  static $pb.GeneratedMessage $_createMessage() => CreateInstanceRequest._();
+  @$core.override
+  CreateInstanceRequest createEmptyInstance() => CreateInstanceRequest._();
+  @$core.pragma('dart2js:noInline')
+  static CreateInstanceRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<CreateInstanceRequest>(
+          CreateInstanceRequest.$_createMessage);
+  static CreateInstanceRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get name => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set name($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasName() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearName() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get gameVersion => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set gameVersion($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasGameVersion() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearGameVersion() => $_clearField(2);
+
+  /// Empty means vanilla. When a loader is named, loader_version must be set.
+  @$pb.TagNumber(3)
+  $core.String get loader => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set loader($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasLoader() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearLoader() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get loaderVersion => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set loaderVersion($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasLoaderVersion() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearLoaderVersion() => $_clearField(4);
+
+  /// Optional account id to bind to the instance; empty uses the selected one.
+  @$pb.TagNumber(5)
+  $core.String get accountId => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set accountId($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasAccountId() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearAccountId() => $_clearField(5);
+}
+
 class PlanInstallRequest extends $pb.GeneratedMessage {
   factory PlanInstallRequest({
     $core.String? instanceId,

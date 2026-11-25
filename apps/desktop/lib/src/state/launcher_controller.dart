@@ -107,6 +107,57 @@ class LauncherController extends ChangeNotifier {
     }
   }
 
+  Future<bool> createOfflineAccount(String username) async {
+    try {
+      error = null;
+      notifyListeners();
+      await _gateway.createOfflineAccount(username);
+      overview = await _gateway.getOverview();
+      notifyListeners();
+      return true;
+    } catch (exception) {
+      error = _message(exception);
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> createInstance({
+    required String name,
+    required String version,
+    String loader = '',
+    String loaderVersion = '',
+  }) async {
+    try {
+      error = null;
+      notifyListeners();
+      await _gateway.createInstance(
+        name: name,
+        gameVersion: version,
+        loader: loader,
+        loaderVersion: loaderVersion,
+        accountId: _selectedAccountId() ?? '',
+      );
+      overview = await _gateway.getOverview();
+      notifyListeners();
+      return true;
+    } catch (exception) {
+      error = _message(exception);
+      notifyListeners();
+      return false;
+    }
+  }
+
+  String? _selectedAccountId() {
+    final accounts = overview?.accounts ?? const <Account>[];
+    for (final account in accounts) {
+      if (account.selected || account.id == overview?.selectedAccountId) {
+        return account.id;
+      }
+    }
+    return accounts.isEmpty ? null : accounts.first.id;
+  }
+
   Future<InstallPlan?> planInstall(Instance instance) async {
     try {
       error = null;

@@ -1,5 +1,8 @@
 {
   "id": "sunrise",
   "assembly": "Re.Module.Sunrise.dll",
-  "entry": "Re.Module.Sunrise.SunriseModule"
+  "entry": "Re.Module.Sunrise.SunriseModule",
+  "after": [
+    "accounts"
+  ]
 }

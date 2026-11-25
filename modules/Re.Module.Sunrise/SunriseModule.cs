@@ -43,6 +43,7 @@ public sealed class SunriseModule : ILauncherModule
         var launcher = new HorizonLocalLauncher(layout, state, installer);
         var sessions = new HorizonPlatformSessions(accounts, accountSessions);
 
+        builder.AddReadiness(new HorizonReadiness(launcher, sessions));
         builder.AddPlugin(
             HorizonPlugin.Id,
             new HorizonPlugin(

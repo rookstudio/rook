@@ -17,11 +17,29 @@ public sealed record HorizonPrepareResult(
 /// <summary>Builds Horizon's resources from Mojang's public version JSON, jars, libraries and asset
 /// objects, then runs the `sunrise-prepare` tool shipped in the game archive. Horizon's launcher is
 /// not involved.</summary>
-public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
+public sealed class HorizonPreparation
 {
     private const string Piston = "https://piston-meta.mojang.com";
     private const string Objects = "https://piston-data.mojang.com/v1/objects";
     private const string Resources = "https://resources.download.minecraft.net";
+
+    private readonly HorizonLayout _layout;
+    private readonly HttpClient _http;
+    private readonly JavaDiscovery _java;
+
+    /// <summary>Creates preparation over the launcher's Horizon layout and HTTP client.</summary>
+    public HorizonPreparation(HorizonLayout layout, HttpClient http)
+        : this(layout, http, JavaDiscovery.ForLayout(layout))
+    {
+    }
+
+    /// <summary>Creates preparation over explicit Java sources; tests pass fake install roots.</summary>
+    internal HorizonPreparation(HorizonLayout layout, HttpClient http, JavaDiscovery java)
+    {
+        _layout = layout;
+        _http = http;
+        _java = java;
+    }
 
     /// <summary>Installs the pinned Java, downloads the pinned public Minecraft files and prepares
     /// the build's resources with the archive's own prepare tool.</summary>
@@ -32,13 +50,13 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(tag);
-        var versionDir = Path.Combine(layout.Versions, tag);
+        var versionDir = Path.Combine(_layout.Versions, tag);
         if (!File.Exists(Path.Combine(versionDir, ".installed")))
             throw new HorizonGameException(
                 $"Sunrise {tag} is not installed. Run: rl sunrise install");
 
         var (minecraft, javaMajor) = HorizonInstaller.ReadLock(versionDir);
-        var cache = Path.Combine(layout.Cache, "minecraft", minecraft);
+        var cache = Path.Combine(_layout.Cache, "minecraft", minecraft);
         Directory.CreateDirectory(cache);
         var versionJsonPath = Path.Combine(cache, $"version-{minecraft}.json");
         var versionJson = await DownloadVersionJsonAsync(
@@ -127,7 +145,7 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
             string text;
             try
             {
-                text = await http.GetStringAsync(url, ct).ConfigureAwait(false);
+                text = await _http.GetStringAsync(url, ct).ConfigureAwait(false);
             }
             catch (HttpRequestException)
             {
@@ -237,97 +255,42 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
     {
         if (!string.IsNullOrWhiteSpace(requested))
         {
-            var home = JavaHome(requested);
-            if (JavaMajor(home) is { } major && major >= required)
+            var home = JavaRuntime.Home(requested);
+            var probe = await _java.ProbeAsync(home, ct).ConfigureAwait(false);
+            if (probe.Major is { } major && major >= required)
                 return home;
-            throw new HorizonGameException(
-                $"Java at '{requested}' is not version {required} or newer. Pass --java-home to a "
-                + "JDK that Sunrise's research-lock names.");
+            throw new HorizonGameException(DescribeJavaFailure(
+                $"Java at '{requested}'", probe, required));
         }
 
-        foreach (var candidate in CandidateJavas())
-        {
-            if (JavaMajor(candidate) is { } major && major >= required)
-                return candidate;
-        }
+        if (await _java.FindAsync(required, ct).ConfigureAwait(false) is { } found)
+            return found.Home;
 
         progress?.Report(new($"Downloading Java {required}", 0.85));
         return await DownloadJavaAsync(required, progress, ct).ConfigureAwait(false);
     }
 
-    private IEnumerable<string> CandidateJavas()
-    {
-        if (Environment.GetEnvironmentVariable("JAVA_HOME") is { Length: > 0 } configured)
-            yield return JavaHome(configured);
-        var path = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        foreach (var directory in path.Split(Path.PathSeparator))
+    private static string DescribeJavaFailure(string subject, JavaProbe probe, int required) =>
+        probe.Failure switch
         {
-            var java = Path.Combine(directory, OperatingSystem.IsWindows() ? "java.exe" : "java");
-            if (File.Exists(java))
-                yield return JavaHome(java);
-        }
-        if (Directory.Exists(layout.Runtime))
-        {
-            foreach (var directory in Directory.EnumerateDirectories(layout.Runtime))
-            {
-                yield return JavaHome(Path.Combine(directory, "bin",
-                    OperatingSystem.IsWindows() ? "java.exe" : "java"));
-            }
-        }
-    }
-
-    private static string JavaHome(string path)
-    {
-        if (File.Exists(path))
-        {
-            var bin = Path.GetDirectoryName(path);
-            return Path.GetDirectoryName(bin) ?? path;
-        }
-        return Path.GetFullPath(path);
-    }
-
-    private static int? JavaMajor(string javaHome)
-    {
-        var java = Path.Combine(javaHome, "bin", OperatingSystem.IsWindows() ? "java.exe" : "java");
-        if (!File.Exists(java))
-            return null;
-        try
-        {
-            using var process = Process.Start(new ProcessStartInfo(java)
-            {
-                ArgumentList = { "-version" },
-                RedirectStandardError = true,
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-            });
-            if (process is null)
-                return null;
-            var text = process.StandardError.ReadToEnd();
-            process.WaitForExit(10_000);
-            var quoted = text.Split('"');
-            if (quoted.Length < 2)
-                return null;
-            var version = quoted[1].Split('.');
-            return int.TryParse(version[0], out var major) ? major : null;
-        }
-        catch (Exception) when (javaHome.Length > 0)
-        {
-            return null;
-        }
-    }
+            JavaProbeFailure.TimedOut =>
+                $"{subject} did not answer 'java -version' before the probe deadline. "
+                + $"Pass --java-home to a JDK {required} or newer.",
+            JavaProbeFailure.Missing =>
+                $"{subject} has no bin/java. Pass --java-home to a JDK {required} or newer.",
+            _ => $"{subject} is not version {required} or newer. Pass --java-home to a "
+                + "JDK that Sunrise's research-lock names.",
+        };
 
     internal async Task<string> DownloadJavaAsync(
         int required,
         IProgress<HorizonPrepareProgress>? progress,
         CancellationToken ct)
     {
-        var architecture = OperatingSystem.IsWindows() && !Environment.Is64BitProcess
-            ? "aarch64"
-            : "x64";
-        var os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "mac" : "linux";
+        var (os, architecture) = AdoptiumPlatform.Current();
         var api = $"https://api.adoptium.net/v3/assets/latest/{required}/hotspot"
             + $"?architecture={architecture}&image_type=jdk&os={os}&vendor=eclipse";
-        using var document = await http.GetFromJsonAsync<JsonDocument>(api, ct).ConfigureAwait(false)
+        using var document = await _http.GetFromJsonAsync<JsonDocument>(api, ct).ConfigureAwait(false)
             ?? throw new HorizonGameException("Adoptium returned no Java asset.");
         if (document.RootElement.ValueKind != JsonValueKind.Array)
             throw new HorizonGameException("Adoptium's Java listing is not an array.");
@@ -338,10 +301,10 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         var url = package.GetProperty("link").GetString()!;
         var checksum = package.GetProperty("checksum").GetString()!;
         var extension = url.EndsWith(".zip", StringComparison.Ordinal) ? ".zip" : ".tar.gz";
-        var archive = Path.Combine(layout.Runtime, $".java-{Guid.NewGuid():n}{extension}");
-        Directory.CreateDirectory(layout.Runtime);
-        var target = Path.Combine(layout.Runtime, $"java-{required}");
-        var temporary = Path.Combine(layout.Runtime, $".java-{Guid.NewGuid():n}");
+        var archive = Path.Combine(_layout.Runtime, $".java-{Guid.NewGuid():n}{extension}");
+        Directory.CreateDirectory(_layout.Runtime);
+        var target = Path.Combine(_layout.Runtime, $"java-{required}");
+        var temporary = Path.Combine(_layout.Runtime, $".java-{Guid.NewGuid():n}");
         try
         {
             // Adoptium's package checksum is SHA-256, unlike Mojang's SHA-1 artifact currency.
@@ -370,8 +333,7 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
             else
                 Directory.Move(temporary, target);
             progress?.Report(new($"Java {required} ready", 0.95));
-            return JavaHome(Path.Combine(target, "bin",
-                OperatingSystem.IsWindows() ? "java.exe" : "java"));
+            return JavaRuntime.Home(Path.Combine(target, "bin", JavaRuntime.ExecutableName));
         }
         finally
         {
@@ -491,7 +453,7 @@ public sealed class HorizonPreparation(HorizonLayout layout, HttpClient http)
         var temporary = path + $".part-{Guid.NewGuid():n}";
         try
         {
-            using var response = await http.GetAsync(
+            using var response = await _http.GetAsync(
                 url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             await using (var source = await response.Content.ReadAsStreamAsync(ct)

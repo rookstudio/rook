@@ -102,14 +102,7 @@ internal sealed class HorizonOperationsAdapter(
         };
         fields.Add(new ResultField(
             "Next",
-            tag is null
-                ? "Install and prepare: rl sunrise install; rl sunrise prepare"
-                : !status.Prepared
-                    ? $"Prepare: rl sunrise prepare --build {tag}"
-                    : platformSession
-                        ? "Play: rl sunrise play --allow-launch"
-                        : "Play offline: rl sunrise play --offline --username NAME "
-                            + "--allow-launch; or sign in: rl account login microsoft"));
+            HorizonReadiness.NextCommand(status, platformSession)));
         return new RichProductResult(
             true, fields, ProductPresentation.Panel("Sunrise", fields));
     }
@@ -162,7 +155,7 @@ internal sealed class HorizonOperationsAdapter(
         {
             return ProductCommandResult.Failure(
                 "--username only applies to --offline Play; online Play uses the selected "
-                + "online account.");
+                + "online account. Offline form: " + HorizonReadiness.OfflinePlayCommand);
         }
         var instance = await HorizonResolver.ResolveAsync(launcher, input.Instance, ct);
         var result = await launch.LaunchAsync(
@@ -194,6 +187,8 @@ internal sealed class HorizonOperationsAdapter(
             fields.Add(new ResultField("Consent", result.Consent));
         if (result.Recovered.Count > 0)
             fields.Add(new ResultField("Recovered", string.Join("; ", result.Recovered)));
+        if (result.Refusal is not null || !result.Approved)
+            fields.Add(new ResultField("Next", await NextAfterPlayAsync(ct)));
 
         if (result.Refusal is not null || (result.Approved && !result.Successful))
             return new ProductCommandResult(false, fields);
@@ -270,7 +265,9 @@ internal sealed class HorizonOperationsAdapter(
         CancellationToken ct)
     {
         if (installer is null || preparation is null)
-            return ProductCommandResult.Failure("This build has no Sunrise installer.");
+            return ProductCommandResult.Failure(
+                "This build has no Sunrise installer. Reinstall rl with the shipping Sunrise "
+                + "module, then run: " + HorizonReadiness.SetupCommand);
 
         var installSink = new HorizonProgress<HorizonInstallProgress>(
             operationProgress, "sunrise.install", value => (value.Message, value.Fraction));
@@ -282,7 +279,8 @@ internal sealed class HorizonOperationsAdapter(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             installSink.Fail(exception.Message);
-            throw;
+            return ProductCommandResult.Failure(
+                $"{exception.Message} Next: {HorizonReadiness.SetupCommand}");
         }
 
         var prepareSink = new HorizonProgress<HorizonPrepareProgress>(
@@ -296,7 +294,9 @@ internal sealed class HorizonOperationsAdapter(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             prepareSink.Fail(exception.Message);
-            throw;
+            return ProductCommandResult.Failure(
+                $"{exception.Message} Next: "
+                + $"rl sunrise prepare --build {installed.Tag}");
         }
 
         var fields = new List<ResultField>
@@ -312,8 +312,24 @@ internal sealed class HorizonOperationsAdapter(
 
     private async Task<string> PlayHintAsync(CancellationToken ct) =>
         sessions is not null && await sessions.CanProvideAsync(ct)
-            ? "rl sunrise play --allow-launch"
-            : "rl sunrise play --offline --username NAME --allow-launch";
+            ? HorizonReadiness.PlayCommand
+            : HorizonReadiness.OfflinePlayCommand;
+
+    /// <summary>What to run next after a refused or unapproved Play: the first missing setup step,
+    /// or the same Play with the consent flag. A status read failure never hides the refusal.</summary>
+    private async Task<string> NextAfterPlayAsync(CancellationToken ct)
+    {
+        try
+        {
+            var status = await launcher.StatusAsync(ct);
+            var online = sessions is not null && await sessions.CanProvideAsync(ct);
+            return HorizonReadiness.NextCommand(status, online);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return await PlayHintAsync(ct);
+        }
+    }
 
     private async Task<ProductCommandResult> CreateAsync(
         HorizonCreateInput input,

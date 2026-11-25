@@ -79,6 +79,14 @@ public sealed class PlatformStatusCommandTests
         using var document = JsonDocument.Parse(run.Written.Trim());
         var data = document.RootElement.GetProperty("data");
         data.GetProperty("succeeded").GetBoolean().Should().BeTrue();
+        data.GetProperty("schemaVersion").GetInt32().Should().Be(LauncherContract.Version);
+        var payload = data.GetProperty("payload");
+        var games = payload.GetProperty("games").EnumerateArray().ToArray();
+        games.Select(game => game.GetProperty("id").GetString()).Should()
+            .Equal("eco:forest", "eco:ocean");
+        games[1].GetProperty("next").GetString().Should().Be("rl account login");
+        games[1].GetProperty("steps").EnumerateArray().Single()
+            .GetProperty("done").GetBoolean().Should().BeFalse();
         var fields = data.GetProperty("fields").EnumerateArray()
             .Select(field => (field.GetProperty("label").GetString(), field.GetProperty("value").GetString()))
             .ToArray();

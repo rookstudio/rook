@@ -36,6 +36,9 @@ internal sealed class UnavailablePrompt : IPrompt
     {
     }
 
+    /// <inheritdoc />
+    public bool IsInteractive => false;
+
     public Task<bool> ConfirmAsync(string question, bool defaultValue = false, CancellationToken ct = default)
         => throw NewUnavailable();
 

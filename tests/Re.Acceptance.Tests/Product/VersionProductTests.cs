@@ -1,10 +1,12 @@
 
+using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
 using Re.Cli;
 using Re.Cli.Commands.Product;
 using Re.Eco.Minecraft;
 using Re.Host;
+using Re.Product;
 using Re.Testing;
 using ReLib.Meta.Abstractions;
 using ReLib.Meta.Abstractions.Components;
@@ -157,6 +159,39 @@ public sealed class VersionProductTests
         fixture.Source.ComponentReads.Should().Be(0,
             "version show must remain an index-only metadata operation");
         fixture.Transport.Requested.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task JsonListingsCarryTypedVersionAndLoaderPayloads()
+    {
+        await using var fixture = await Fixture.StartAsync();
+
+        var vanilla = await fixture.RunAsync("--json", "minecraft", "version", "list");
+        vanilla.Exit.Should().Be(0, vanilla.Output + vanilla.Error);
+        using (var document = JsonDocument.Parse(vanilla.Output.Trim()))
+        {
+            var data = document.RootElement.GetProperty("data");
+            data.GetProperty("schemaVersion").GetInt32().Should().Be(LauncherContract.Version);
+            var versions = data.GetProperty("payload").GetProperty("versions");
+            versions.GetArrayLength().Should().Be(1);
+            versions[0].GetProperty("version").GetString().Should().Be("1.20.1");
+            versions[0].GetProperty("releaseType").GetString().Should().Be("release");
+            versions[0].GetProperty("recommended").GetBoolean().Should().BeTrue();
+            versions[0].GetProperty("supported").GetBoolean().Should().BeTrue();
+        }
+
+        var fabric = await fixture.RunAsync(
+            "--json", "minecraft", "version", "list", "--loader", "fabric");
+        fabric.Exit.Should().Be(0, fabric.Output + fabric.Error);
+        using var listed = JsonDocument.Parse(fabric.Output.Trim());
+        var payload = listed.RootElement.GetProperty("data").GetProperty("payload");
+        payload.GetProperty("loader").GetString().Should().Be("fabric");
+        payload.GetProperty("versions")[0].GetProperty("version").GetString()
+            .Should().Be("0.16.0");
+        payload.GetProperty("versions")[0].GetProperty("uid").GetString()
+            .Should().Be("net.fabricmc.fabric-loader");
+        payload.GetProperty("versions")[0].GetProperty("minecraftCompatibility").GetString()
+            .Should().Be("1.20.1");
     }
 
     [Fact]

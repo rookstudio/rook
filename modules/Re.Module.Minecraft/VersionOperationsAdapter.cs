@@ -98,7 +98,11 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
                 TypeCell(match.Entry.ReleaseType),
                 SupportCell(match.Entry.Supported),
             }));
-        return new RichProductResult(true, fields, view);
+        var data = new LauncherLoaderVersionList(
+            loader,
+            input.Minecraft,
+            visible.Select(View).ToArray());
+        return new RichProductResult(true, fields, view, data);
     }
 
     private static ProductCommandResult VersionList(
@@ -122,7 +126,9 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
                 TypeCell(version.ReleaseType),
                 SupportCell(version.Supported),
             }));
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(
+            true, fields, view,
+            new LauncherVersionList(visible.Select(View).ToArray()));
     }
 
     private static PresentedValue SupportCell(bool supported) => supported
@@ -192,7 +198,8 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
         };
         return new RichProductResult(
             true, fields,
-            ProductPresentation.Panel($"{DisplayLoader(entry.Loader)} {entry.Version}", fields));
+            ProductPresentation.Panel($"{DisplayLoader(entry.Loader)} {entry.Version}", fields),
+            View(matches[0]));
     }
 
     private async Task<ProductCommandResult> RefreshAsync(
@@ -247,8 +254,30 @@ internal sealed class VersionOperationsAdapter(IMinecraftVersionCatalog catalog)
             new ResultField("Supported", YesNo(entry.Supported)),
         };
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel($"Vanilla {entry.Version}", fields));
+            true, fields, ProductPresentation.Panel($"Vanilla {entry.Version}", fields),
+            View(entry));
     }
+
+    private static LauncherVersionView View(MinecraftVersionInfo entry) =>
+        new(
+            entry.Version,
+            entry.Name,
+            entry.ReleaseType,
+            entry.ReleaseTime,
+            entry.Recommended,
+            entry.Supported);
+
+    private static LauncherLoaderVersionView View(CompatibleLoader match) =>
+        new(
+            match.Entry.Loader,
+            match.Entry.Uid,
+            match.Entry.Version,
+            match.Entry.Name,
+            match.Entry.ReleaseType,
+            match.Entry.ReleaseTime,
+            match.Compatibility,
+            match.Entry.Recommended,
+            match.Entry.Supported);
 
     private static string Summary(MinecraftVersionInfo entry) =>
         $"{entry.ReleaseType ?? "unknown type"}; {Support(entry.Supported)}"

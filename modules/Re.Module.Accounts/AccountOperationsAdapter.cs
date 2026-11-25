@@ -108,22 +108,28 @@ internal sealed class AccountOperationsAdapter(
                 new ResultField("Username", account.Username),
                 new ResultField("Expiry", account.ExpiryUtc?.ToString("O") ?? "unknown"),
                 new ResultField("Selected", selected ? "yes" : "no"),
-            ]);
+            ],
+            View(account, selected));
     }
 
     private async Task<ProductCommandResult> ListAsync(CancellationToken ct)
     {
         var found = await accounts.ListAsync(ct);
-        if (found.Count == 0)
-            return ProductCommandResult.Success("Accounts", "none");
-
         var selected = (await accounts.GetSelectedAsync("default", ct))?.Id;
+        var data = new LauncherAccountList(
+            found.Select(account => View(account, account.Id == selected)).ToArray(),
+            selected);
+        if (found.Count == 0)
+            return new ProductCommandResult(
+                true, [new ResultField("Accounts", "none")], data);
+
         return new ProductCommandResult(
             true,
             found.Select(account => new ResultField(
                 account.Id,
                 $"{account.Username} — {account.Provider}"
-                + (account.Id == selected ? " (selected)" : string.Empty))).ToArray());
+                + (account.Id == selected ? " (selected)" : string.Empty))).ToArray(),
+            data);
     }
 
     private async Task<ProductCommandResult> ShowAsync(string reference, CancellationToken ct)
@@ -151,7 +157,8 @@ internal sealed class AccountOperationsAdapter(
             [
                 new ResultField("Selected account", account.Id),
                 new ResultField("Consumer", consumer),
-            ]);
+            ],
+            new LauncherAccountSelection(account.Id, consumer));
     }
 
     private async Task<ProductCommandResult> RefreshAsync(
@@ -175,6 +182,8 @@ internal sealed class AccountOperationsAdapter(
         }
 
         var refreshed = await service.RefreshAsync(account, ct);
+        var selected = (await accounts.GetSelectedAsync("default", ct))?.Id
+            == refreshed.Account.Id;
         return new ProductCommandResult(
             true,
             [
@@ -186,7 +195,8 @@ internal sealed class AccountOperationsAdapter(
                 new ResultField(
                     "Credential cleanup",
                     refreshed.OldCredentialCleanupPending ? "pending" : "complete"),
-            ]);
+            ],
+            View(refreshed.Account, selected));
     }
 
     private async Task<ProductCommandResult> LogoutAsync(
@@ -229,7 +239,19 @@ internal sealed class AccountOperationsAdapter(
                 new ResultField("Profile", account.ProfileId ?? "unknown"),
                 new ResultField("Username", account.Username),
                 new ResultField("Selected", selected ? "yes" : "no"),
-            ]);
+            ],
+            View(account, selected));
+
+    /// <summary>The account fields a picker or detail pane reads; credentials never enter this shape.</summary>
+    private static LauncherAccountView View(Account account, bool selected) =>
+        new(
+            account.Id,
+            account.Provider,
+            account.Username,
+            account.ProfileId,
+            account.IsOffline,
+            selected,
+            account.ExpiryUtc);
 
     private static ProductCommandResult Missing(string reference) =>
         Failure("account.not-found", $"Account '{reference}' does not exist.");

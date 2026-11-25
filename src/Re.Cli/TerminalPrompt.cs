@@ -16,6 +16,10 @@ public sealed class TerminalPrompt : IPrompt
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
     }
 
+    /// <summary>A terminal can ask only when its stdin is a terminal; a piped or redirected run
+    /// keeps the deterministic non-interactive path. A GUI does not use this type.</summary>
+    public bool IsInteractive => !Console.IsInputRedirected;
+
     /// <inheritdoc />
     public async Task<bool> ConfirmAsync(
         string question, bool defaultValue = false, CancellationToken ct = default)

@@ -56,14 +56,24 @@ public sealed class PlatformStatusCommand(IReadOnlyList<IEcosystemReadiness> rea
                 [
                     new ResultField("Games", "no game modules installed"),
                     new ResultField("Next", "install a game module, then run 'rl status' again"),
-                ]);
+                ],
+                new LauncherGameList([]));
         }
 
         var fields = new List<ResultField>(reports.Length * 4);
         var rows = new List<IReadOnlyList<PresentedValue>>(reports.Length);
+        var games = new List<LauncherGameView>(reports.Length);
         foreach (var report in reports)
         {
             var next = Next(report);
+            games.Add(new LauncherGameView(
+                report.EcosystemId,
+                report.DisplayName,
+                report.Ready,
+                report.Summary,
+                next,
+                report.Steps.Select(step => new LauncherStepView(
+                    step.Label, step.Done, step.Command)).ToArray()));
             fields.Add(new ResultField("Ecosystem", report.DisplayName));
             fields.Add(new ResultField("Ready", report.Ready ? "ready" : "not ready"));
             fields.Add(new ResultField("Summary", report.Summary));
@@ -90,7 +100,8 @@ public sealed class PlatformStatusCommand(IReadOnlyList<IEcosystemReadiness> rea
                 {
                     Title = "What to do next",
                 },
-            ]));
+            ]),
+            new LauncherGameList(games));
     }
 
     /// <summary>The word shown when nothing is left to do.</summary>

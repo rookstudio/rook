@@ -7,7 +7,6 @@ using Re.Application.Operations;
 using Re.Application.Reconciliation;
 using Re.Cli;
 using Re.Cli.App;
-using Re.Cli.App.Modules;
 using Re.Cli.Commands;
 using Re.Host;
 using Re.Kernel;

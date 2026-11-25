@@ -1,10 +1,13 @@
+using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
 using Re.Application.Doctor;
 using Re.Cli.Commands.Product;
 using Re.Host;
 using Re.Module.Accounts;
+using Re.Product;
 using Re.Testing;
+using Re.Vocab.Core;
 using Respect.CommandLine;
 using Spectre.Console;
 
@@ -162,6 +165,39 @@ public sealed class ProductCommandSurfaceTests
 
         result.Exit.Should().Be(1);
         result.Written.Should().Contain("managed runtime is unavailable");
+    }
+
+    [Fact]
+    public async Task MachineOutput_CarriesTheTypedPayloadAndItsSchema()
+    {
+        var fixture = await CreateAsync();
+        fixture.Operations.Next = new ProductCommandResult(
+            true,
+            [new ResultField("Operation", "java.list")],
+            new { Kind = "typed", Value = 42 });
+
+        var result = await fixture.RunAsync("--json", "minecraft", "java", "list");
+
+        result.Exit.Should().Be(0, result.Written + result.Error);
+        using var document = JsonDocument.Parse(result.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        data.GetProperty("schemaVersion").GetInt32().Should().Be(LauncherContract.Version);
+        data.GetProperty("payload").GetProperty("kind").GetString().Should().Be("typed");
+        data.GetProperty("payload").GetProperty("value").GetInt32().Should().Be(42);
+    }
+
+    [Fact]
+    public async Task MachineOutput_OmitsThePayloadWhenACommandHasNoTypedShape()
+    {
+        var fixture = await CreateAsync();
+
+        var result = await fixture.RunAsync("--json", "minecraft", "java", "list");
+
+        result.Exit.Should().Be(0, result.Written + result.Error);
+        using var document = JsonDocument.Parse(result.Written.Trim());
+        var data = document.RootElement.GetProperty("data");
+        data.GetProperty("succeeded").GetBoolean().Should().BeTrue();
+        data.TryGetProperty("payload", out _).Should().BeFalse();
     }
 
     [Fact]

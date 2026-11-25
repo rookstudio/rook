@@ -69,8 +69,11 @@ internal sealed class MinecraftReadiness(
     IAccountDirectory accounts,
     MinecraftInstanceRegistry instances) : IEcosystemReadiness
 {
+    /// <summary>The ecosystem id the platform status and instance payloads share.</summary>
+    internal const string EcosystemId = "eco:minecraft";
+
     /// <inheritdoc />
-    public string Id => "eco:minecraft";
+    public string Id => EcosystemId;
 
     /// <inheritdoc />
     public string DisplayName => "Minecraft";

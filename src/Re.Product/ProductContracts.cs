@@ -36,11 +36,21 @@ public interface ISnapshotOperations : IProductOperations;
 /// <summary>Content-store maintenance use cases exposed to product surfaces.</summary>
 public interface IStoreOperations : IProductOperations;
 
-/// <summary>A serializable command result shared by terminal and future GUI surfaces.</summary>
+/// <summary>A serializable command result shared by terminal and future GUI surfaces. The flat
+/// <see cref="Fields"/> stay the plain-text and current machine truth; <see cref="Payload"/> is the
+/// optional typed payload a GUI reads instead of parsing labels. It is omitted from JSON when a
+/// command has no typed shape yet, so adding a payload never invents one for callers that do not
+/// need it.</summary>
 public record ProductCommandResult(
     bool Succeeded,
-    IReadOnlyList<ResultField> Fields) : IPresentableResult, ICommandOutcome
+    IReadOnlyList<ResultField> Fields,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] object? Payload = null)
+    : IPresentableResult, ICommandOutcome
 {
+    /// <summary>Version of the machine-readable <see cref="Payload"/> contract. It is independent of
+    /// the launcher assembly version and only changes when a payload shape changes incompatibly.</summary>
+    public int SchemaVersion { get; init; } = LauncherContract.Version;
+
     /// <inheritdoc />
     public IReadOnlyList<ResultField> Describe() => Fields;
 
@@ -54,13 +64,15 @@ public record ProductCommandResult(
 }
 
 /// <summary>A product result that also offers a rich presentation (cards, tables, images) for a
-/// surface that can draw one, while its inherited flat fields stay the machine-readable and
-/// plain-text truth. The view is never serialized: <c>--json</c> sees only the fields.</summary>
+/// surface that can draw one, while its inherited flat fields stay the plain-text truth and its
+/// optional <see cref="ProductCommandResult.Payload"/> is the typed machine payload. The view is never
+/// serialized; <c>--json</c> sees the fields and data.</summary>
 public sealed record RichProductResult(
     bool Succeeded,
     IReadOnlyList<ResultField> Fields,
-    [property: JsonIgnore] PresentationView View)
-    : ProductCommandResult(Succeeded, Fields), IRichlyPresentable
+    [property: JsonIgnore] PresentationView View,
+    object? Payload = null)
+    : ProductCommandResult(Succeeded, Fields, Payload), IRichlyPresentable
 {
     /// <inheritdoc />
     public PresentationView Present() => View;

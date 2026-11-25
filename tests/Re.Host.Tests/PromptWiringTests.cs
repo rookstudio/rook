@@ -10,6 +10,7 @@ public class PromptWiringTests
 {
     private static readonly PluginId PluginId = new("test.prompt");
     private static readonly CommandId CommandId = new("test.prompt.read");
+    private static readonly CommandId CapabilityCommandId = new("test.prompt.capability");
 
     [Fact]
     public async Task ConfiguredPromptReachesCommandExecutionContext()
@@ -28,6 +29,22 @@ public class PromptWiringTests
     }
 
     [Fact]
+    public async Task SurfaceProvidedPromptReportsInteractiveWithoutATerminal()
+    {
+        var prompt = Substitute.For<IPrompt>();
+        prompt.IsInteractive.Returns(true);
+        var host = CreateHost(prompt);
+        host.AddPlugin(PluginId, new PromptPlugin(), TrustLevel.Trusted);
+        await host.BuildAsync();
+
+        var result = await host.DispatchAsync<CapabilityInput, bool>(
+            PluginId, CapabilityCommandId, new CapabilityInput());
+
+        result.Should().BeTrue(
+            "a GUI prompt is usable even when the process has no interactive console");
+    }
+
+    [Fact]
     public async Task OmittedPromptUsesHeadlessUnavailablePrompt()
     {
         var host = CreateHost();
@@ -39,6 +56,10 @@ public class PromptWiringTests
 
         await act.Should().ThrowAsync<NotSupportedException>()
             .Where(exception => exception.Message.Contains("prompt is not available"));
+
+        var capability = await host.DispatchAsync<CapabilityInput, bool>(
+            PluginId, CapabilityCommandId, new CapabilityInput());
+        capability.Should().BeFalse();
     }
 
     private static PluginHost CreateHost(IPrompt? prompt = null)
@@ -52,7 +73,10 @@ public class PromptWiringTests
     private sealed class PromptPlugin : TestPlugin
     {
         public override void Configure(IPluginBuilder builder)
-            => builder.AddCommand<PromptCommand, PromptInput, string>();
+        {
+            builder.AddCommand<PromptCommand, PromptInput, string>();
+            builder.AddCommand<CapabilityCommand, CapabilityInput, bool>();
+        }
     }
 
     [Command("test.prompt.read", Summary = "Read a prompt value")]
@@ -63,5 +87,15 @@ public class PromptWiringTests
             => await context.Prompt.AskAsync("Name", ct: ct) ?? string.Empty;
     }
 
+    [Command("test.prompt.capability", Summary = "Read prompt availability")]
+    private sealed class CapabilityCommand : ICommand<CapabilityInput, bool>
+    {
+        public Task<bool> HandleAsync(
+            CapabilityInput input, IExecutionContext context, CancellationToken ct)
+            => Task.FromResult(context.CanPrompt);
+    }
+
     private sealed record PromptInput;
+
+    private sealed record CapabilityInput;
 }

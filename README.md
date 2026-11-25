@@ -210,7 +210,9 @@ rl completion bash|zsh|fish|powershell
 
 The module-owned product commands are the intended pre-GUI trajectory. The legacy subject-oriented
 commands remain useful for diagnostics and compatibility; they are not the named-instance UX.
-There is no promised desktop GUI. The read-only `doctor` surface and operation progress are wired
+There is no promised desktop GUI. The machine contract a GUI would read is documented in
+[`docs/gui-contract.md`](docs/gui-contract.md): every product command keeps its flat `--json` fields
+and now carries an optional versioned typed `payload`. The read-only `doctor` surface and operation progress are wired
 into production, alongside the content and runtime operations above.
 
 Global options are `--help`, `--version`, `--json`, and `--no-color`. Exit codes are 0 for success,

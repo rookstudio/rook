@@ -111,7 +111,8 @@ internal sealed class Launcher : IAsyncDisposable
         string? curseForgeApiKey = null,
         IHorizonLauncher? horizon = null,
         IHorizonGames? horizonGames = null,
-        IHorizonSessionSource? horizonSessions = null)
+        IHorizonSessionSource? horizonSessions = null,
+        IPrompt? prompt = null)
     {
         var root = Path.Combine(
             Path.GetTempPath(), "re-acceptance", Guid.NewGuid().ToString("n"));
@@ -120,7 +121,7 @@ internal sealed class Launcher : IAsyncDisposable
         var javaLocator = new FixedJavaLocator(java.Path, 17);
         return await StartAsync(
             transport, components, new InMemoryStore(), javaLocator, java, root, managedResolver,
-            curseForgeApiKey, horizon, horizonGames, horizonSessions);
+            curseForgeApiKey, horizon, horizonGames, horizonSessions, prompt);
     }
 
     private static async Task<Launcher> StartAsync(
@@ -134,14 +135,16 @@ internal sealed class Launcher : IAsyncDisposable
         string? curseForgeApiKey = null,
         IHorizonLauncher? horizon = null,
         IHorizonGames? horizonGames = null,
-        IHorizonSessionSource? horizonSessions = null)
+        IHorizonSessionSource? horizonSessions = null,
+        IPrompt? prompt = null)
     {
         var workspace = new KernelWorkspace(Path.Combine(root, "kernel"));
         var metadataCache = Path.Combine(root, "metadata");
         var client = new HttpClient(transport);
 
         var host = new PluginHost(
-            store, new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
+            store, new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault(),
+            prompt: prompt);
 
         void Add(PluginId id, IPlugin plugin, TrustLevel claimed) =>
             host.AddPlugin(id, plugin, PlatformTrust.Clamp(id, claimed));

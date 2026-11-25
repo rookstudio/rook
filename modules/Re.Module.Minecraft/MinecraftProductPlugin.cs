@@ -407,10 +407,11 @@ internal sealed class InstanceOperationsAdapter(
         }
     }
 
-    /// <summary>A prompt may be asked only on a terminal, and never under <c>--json</c>. The stdin
-    /// check keeps a redirected run scriptable; a missing prompt surface falls back to the
-    /// non-interactive failure path instead of blocking.</summary>
-    private bool Interactive => !machineReadable && !Console.IsInputRedirected;
+    /// <summary>A prompt may be asked only when the host supplied a usable prompt, and never under
+    /// <c>--json</c>. The host owns whether a surface is interactive: a terminal reports false when
+    /// stdin is redirected, while a GUI prompt reports true without a console.</summary>
+    private bool CanPrompt(IExecutionContext context) =>
+        !machineReadable && context.CanPrompt;
 
     // Offline launches carry the bare username; each online provider encodes a launch identity the
     // Minecraft launcher decodes back into its access-token context.
@@ -528,7 +529,24 @@ internal sealed class InstanceOperationsAdapter(
             fields.Add(new ResultField("Recovered", string.Join("; ", result.Recovered)));
         // Exit success needs both the domain outcome and the operation status: a declined dry run
         // succeeds domain-side with a successful operation, while a refused launch fails either way.
-        return new ProductCommandResult(result.Succeeded && operationResult.IsSuccess, fields);
+        return new ProductCommandResult(
+            result.Succeeded && operationResult.IsSuccess,
+            fields,
+            new LauncherLaunchResult(
+                operationResult.OperationId,
+                operationResult.Status.ToString(),
+                result.Subject.Id,
+                account.Id,
+                result.Approved,
+                result.Started,
+                result.Successful,
+                result.Consent,
+                result.Refusal,
+                result.ExitCode,
+                result.Error,
+                result.Diagnostics,
+                result.Caveat,
+                result.Recovered));
     }
 
     private async Task<Account> LaunchAccountAsync(
@@ -619,6 +637,13 @@ internal sealed class InstanceOperationsAdapter(
 
         fields.Add(new ResultField("Instance", instance.Id));
         fields.Add(new ResultField("Minecraft", instance.GameVersion));
+        var play = new LauncherPlayView(
+            account.Id,
+            account.Username,
+            account.Provider,
+            instance.Id,
+            instance.GameVersion,
+            LoaderView(instance.Loader));
 
         var needsInstall = instance.Install.ActiveSeal is null
             || instance.Install.PendingSeal is not null;
@@ -632,15 +657,17 @@ internal sealed class InstanceOperationsAdapter(
             var install = await ApplyAsync(instance.Id, sources, repair: false, ct)
                 .ConfigureAwait(false);
             fields.Add(new ResultField("Install", install.Succeeded ? "installed" : "failed"));
+            play = play with { Install = install.Succeeded ? "installed" : "failed" };
             if (!install.Succeeded)
             {
                 fields.AddRange(install.Fields);
-                return new ProductCommandResult(false, fields);
+                return new ProductCommandResult(false, fields, play);
             }
         }
         else
         {
             fields.Add(new ResultField("Install", "already installed"));
+            play = play with { Install = "already-installed" };
         }
 
         var launchConsent = input.AllowLaunch || input.Yes;
@@ -654,7 +681,9 @@ internal sealed class InstanceOperationsAdapter(
                     "Error", "Starting the game needs consent; this run cannot ask."));
                 fields.Add(new ResultField(
                     "Next", PlayCommandFor(instance, "--allow-launch")));
-                return new ProductCommandResult(false, fields);
+                return new ProductCommandResult(
+                    false, fields,
+                    play with { Next = PlayCommandFor(instance, "--allow-launch") });
             }
             launchConsent = asked == true;
         }
@@ -663,17 +692,25 @@ internal sealed class InstanceOperationsAdapter(
         {
             fields.Add(new ResultField("Launch", "not started"));
             fields.Add(new ResultField("Next", PlayCommandFor(instance, "--allow-launch")));
-            return new ProductCommandResult(true, fields);
+            return new ProductCommandResult(
+                true, fields,
+                play with { Next = PlayCommandFor(instance, "--allow-launch") });
         }
 
         var launch = await LaunchAsync(
             new InstanceLaunchInput(instance.Id, account.Id, AllowLaunch: true), ct)
             .ConfigureAwait(false);
         fields.Add(new ResultField("Launch", launch.Succeeded ? "started" : "failed"));
+        var launchData = launch.Payload as LauncherLaunchResult;
+        play = play with
+        {
+            Launch = launch.Succeeded ? "started" : "failed",
+            LaunchResult = launchData,
+        };
         if (!launch.Succeeded)
         {
             fields.AddRange(launch.Fields);
-            return new ProductCommandResult(false, fields);
+            return new ProductCommandResult(false, fields, play);
         }
 
         // The launch result repeats the instance and account the guided result already named; the
@@ -681,7 +718,7 @@ internal sealed class InstanceOperationsAdapter(
         fields.AddRange(launch.Fields.Where(field =>
             field.Label is not ("Account" or "Instance")));
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel("Minecraft ready", fields));
+            true, fields, ProductPresentation.Panel("Minecraft ready", fields), play);
     }
 
     /// <summary>Resolves the account the guided run uses. An explicit --account must already exist;
@@ -803,7 +840,7 @@ internal sealed class InstanceOperationsAdapter(
         // A new instance is the only place version and loader are chosen; an existing instance keeps
         // its immutable version. --yes promises no prompts, so it takes the recommended release and
         // vanilla unless flags already decided.
-        var prompt = Interactive && !input.Yes;
+        var prompt = CanPrompt(context) && !input.Yes;
         string? version = input.GameVersion;
         if (version is null)
         {
@@ -988,7 +1025,7 @@ internal sealed class InstanceOperationsAdapter(
             return input.AllowSources;
         if (input.Yes)
             return "all";
-        if (!Interactive)
+        if (!CanPrompt(context))
         {
             fields.Add(new ResultField(
                 "Error", "Downloads need consent; pass --allow-sources or --yes."));
@@ -1046,7 +1083,7 @@ internal sealed class InstanceOperationsAdapter(
         string question,
         CancellationToken ct)
     {
-        if (!Interactive)
+        if (!CanPrompt(context))
             return null;
         try
         {
@@ -1066,7 +1103,7 @@ internal sealed class InstanceOperationsAdapter(
         string? defaultValue,
         CancellationToken ct)
     {
-        if (!Interactive)
+        if (!CanPrompt(context))
             return null;
         try
         {
@@ -1085,8 +1122,12 @@ internal sealed class InstanceOperationsAdapter(
     {
         var selected = await instances.SelectedAsync(ct);
         var all = await instances.ListAsync(ct);
+        var data = new LauncherInstanceList(
+            all.Select(instance => InstanceView(instance, instance.Id == selected?.Id)).ToArray(),
+            selected?.Id);
         if (all.Count == 0)
-            return ProductCommandResult.Success("Instances", "none");
+            return new ProductCommandResult(
+                true, [new ResultField("Instances", "none")], data);
 
         var fields = all.Select(instance => new ResultField(
             instance.Id,
@@ -1101,7 +1142,7 @@ internal sealed class InstanceOperationsAdapter(
         // canonical id trails muted -- the at-a-glance shape an instance list wants. The flat fields
         // stay the machine and plain truth; nothing is drawn under --json, where icons are unwired.
         if (icons is null)
-            return new ProductCommandResult(true, fields);
+            return new ProductCommandResult(true, fields, data);
 
         var rows = all
             .OrderByDescending(instance => instance.Id == selected?.Id)
@@ -1110,7 +1151,7 @@ internal sealed class InstanceOperationsAdapter(
             .ToList();
         var view = ProductPresentation.Table(
             "Instances", [" ", "Name", "Minecraft", "Loader", "Id"], rows);
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(true, fields, view, data);
     }
 
     private async Task<ProductCommandResult> ShowAsync(string id, CancellationToken ct)
@@ -1123,7 +1164,8 @@ internal sealed class InstanceOperationsAdapter(
             return flat;
 
         var view = new PresentationView([new CardsSection([CardOf(instance, selected)])]);
-        return new RichProductResult(true, flat.Fields, view);
+        return new RichProductResult(
+            true, flat.Fields, view, InstanceView(instance, selected));
     }
 
     // A card frames the instance's icon beside its full detail -- the same field set the flat show
@@ -1363,7 +1405,25 @@ internal sealed class InstanceOperationsAdapter(
                 stage.RefusalCodes.Count == 0
                     ? stage.Consent
                     : $"REFUSED: {string.Join(", ", stage.RefusalCodes)}"));
-        return new ProductCommandResult(true, fields);
+        return new ProductCommandResult(
+            true,
+            fields,
+            new LauncherInstallPlanView(
+                plan.Subject.Id,
+                plan.Stages.Count,
+                plan.Stages.Sum(stage => stage.PayloadBytes),
+                plan.NetworkBytes,
+                (plan.ReachedSources ?? plan.Sources)
+                    .Select(source => new LauncherSourceView(
+                        source.Kind, source.Prefix, source.Purpose))
+                    .ToArray(),
+                plan.Stages.Select(stage => new LauncherPlanStageView(
+                    stage.Stage,
+                    stage.Steps,
+                    stage.PayloadBytes,
+                    stage.Irreversible,
+                    stage.Consent,
+                    stage.RefusalCodes)).ToArray()));
     }
 
     private async Task<ProductCommandResult> ApplyAsync(
@@ -1420,7 +1480,25 @@ internal sealed class InstanceOperationsAdapter(
         var succeeded = result.Succeeded && operationResult.IsSuccess;
         if (succeeded && store is not null)
             await MinecraftInstallSeal.StampAsync(store, result.Subject.Id, ct).ConfigureAwait(false);
-        return new ProductCommandResult(succeeded, fields);
+        return new ProductCommandResult(
+            succeeded,
+            fields,
+            new LauncherInstallResult(
+                operationResult.OperationId,
+                operationResult.Status.ToString(),
+                result.Subject.Id,
+                result.Outcome.ToString(),
+                result.Applied,
+                result.Skipped,
+                succeeded,
+                result.Failed.Select(failure => new LauncherFailureView(
+                    failure.Step.Value, failure.Code)).ToArray(),
+                result.DeclinedStages,
+                result.Recovered.Select(recovery => new LauncherRecoveryView(
+                    recovery.Step.Value,
+                    recovery.Case.ToString(),
+                    recovery.Targets)).ToArray(),
+                result.UnconsentedSources));
     }
 
     private async Task<ProductCommandResult> BackgroundAsync(
@@ -1503,8 +1581,46 @@ internal sealed class InstanceOperationsAdapter(
         };
         var view = PresentationView.Detail(
             instance.DisplayName, InstanceDetailFields(instance, selected));
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(
+            true, fields, view, InstanceView(instance, selected));
     }
+
+    private static LauncherLoaderView? LoaderView(MinecraftLoader? loader) =>
+        loader is null
+            ? null
+            : new LauncherLoaderView(loader.Uid, LoaderName(loader.Uid), loader.Version);
+
+    /// <summary>The instance as the typed GUI contract sees it: durable facts only, no derived
+    /// command text or terminal colour.</summary>
+    private static LauncherInstanceView InstanceView(MinecraftInstance instance, bool selected) =>
+        new(
+            instance.Id,
+            instance.DisplayName,
+            MinecraftReadiness.EcosystemId,
+            instance.GameVersion,
+            LoaderView(instance.Loader),
+            selected,
+            instance.Install.ActiveSeal is not null,
+            instance.Install.PendingSeal is not null,
+            instance.SelectedAccountId,
+            new LauncherJavaView(
+                instance.Java.Mode.ToString(),
+                instance.Java.Target,
+                instance.Java.RequiredMajor),
+            new LauncherLaunchView(
+                instance.Launch.MinimumMemoryMiB,
+                instance.Launch.MaximumMemoryMiB,
+                new LauncherWindowView(
+                    instance.Launch.Width,
+                    instance.Launch.Height,
+                    instance.Launch.Fullscreen),
+                new LauncherServerView(
+                    instance.Launch.ServerAddress,
+                    instance.Launch.ServerPort),
+                instance.Launch.ExtraJvmArguments,
+                instance.Launch.EnvironmentVariables,
+                instance.Launch.PreLaunchCommand,
+                instance.Launch.PostExitCommand));
 
     private static string JavaSummary(MinecraftJavaPolicy java) => java.Mode switch
     {

@@ -4,18 +4,19 @@ using System.Text.Json;
 using Re.Abi;
 using Re.Application.Doctor;
 using Re.Application.Operations;
+using Re.Product;
 using Re.Modules;
 
-namespace Re.Cli.App.Modules;
+namespace Re.Modules;
 
 /// <summary>One module after registration, with the plugin identities it contributed.</summary>
-internal sealed record LoadedModule(
+public sealed record LoadedModule(
     ILauncherModule Module,
     IReadOnlyList<(PluginId Id, IPlugin Plugin)> Plugins);
 
 /// <summary>Everything a startup module scan produced. Errors are values, never a reason to keep the
 /// platform from starting: a broken game module leaves the core usable.</summary>
-internal sealed class LauncherModuleSet
+public sealed class LauncherModuleSet
 {
     /// <summary>Modules in their declared dependency order.</summary>
     public List<LoadedModule> Modules { get; } = [];
@@ -43,7 +44,7 @@ internal sealed class LauncherModuleSet
 /// <summary>Loads trusted startup modules from a directory of manifests. The platform has no
 /// compile-time reference to a module assembly; a module owns its commands, ecosystem plugin and
 /// product services.</summary>
-internal static class LauncherModuleLoader
+public static class LauncherModuleLoader
 {
     private const string ManifestName = "module.json";
 

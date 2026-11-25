@@ -59,7 +59,14 @@ scripts/desktop.sh
 
 It builds the release daemon and Flutter bundle on first use, starts `relaunchd` on loopback, opens
 the window and stops the daemon it started when the window closes. If a daemon is already listening,
-the script attaches to it instead.
+the script attaches to it instead. To produce a self-contained Linux x64 directory and archive that
+carries its own `rl` core, modules, daemon and Flutter bundle:
+
+```bash
+scripts/package-desktop.sh
+```
+
+The result is `artifacts/relauncher-desktop-linux-x64/` and its `.tar.gz`; run its `run.sh` to start.
 
 Install the archive for the current user and start with the guided path:
 

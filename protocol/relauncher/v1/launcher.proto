@@ -55,6 +55,7 @@ service LauncherService {
   rpc AddMod(AddModRequest) returns (StartOperationResponse);
   rpc RemoveMod(RemoveModRequest) returns (StartOperationResponse);
   rpc SetModEnabled(SetModEnabledRequest) returns (StartOperationResponse);
+  rpc UpdateMods(UpdateModsRequest) returns (StartOperationResponse);
 
   // Resolve the exact download/consent plan before any effect starts.
   rpc PlanInstall(PlanInstallRequest) returns (InstallPlan);
@@ -197,6 +198,10 @@ message SetModEnabledRequest {
   string provider = 2;
   string project_id = 3;
   bool enabled = 4;
+}
+
+message UpdateModsRequest {
+  string instance_id = 1;
 }
 
 message PlanInstallRequest {

@@ -593,7 +593,7 @@ class _ModsSheetState extends State<_ModsSheet> {
                   .of(context)
                   .copyWith(color: scheme.onSurfaceVariant),
             )
-          else
+          else ...[
             for (final mod in installed)
               _InstalledModRow(
                 mod: mod,
@@ -601,6 +601,17 @@ class _ModsSheetState extends State<_ModsSheet> {
                 onToggle: () => _toggle(mod),
                 onRemove: () => _remove(mod),
               ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: widget.controller.operationRunning
+                  ? null
+                  : () {
+                      Navigator.of(context).pop();
+                      widget.controller.updateMods(widget.instance);
+                    },
+              child: const Text('Update all mods'),
+            ),
+          ],
           const SizedBox(height: 16),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),

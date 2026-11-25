@@ -78,6 +78,8 @@ abstract interface class LauncherGateway {
     required bool enabled,
   });
 
+  Future<String> updateMods(String instanceId);
+
   Future<InstallPlan> planInstall(String instanceId);
 
   Future<String> startInstall({

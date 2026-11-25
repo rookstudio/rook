@@ -366,6 +366,17 @@ class FakeLauncherGateway implements LauncherGateway {
     );
   }
 
+  @override
+  Future<String> updateMods(String instanceId) async {
+    if (_findInstance(instanceId) == null) {
+      throw LauncherException(
+        'INSTANCE_NOT_FOUND',
+        'No instance "$instanceId".',
+      );
+    }
+    return _startModOperation(instanceId, 'mod-update');
+  }
+
   String _startModOperation(String instanceId, String kind) {
     _timer?.cancel();
     final operationId =

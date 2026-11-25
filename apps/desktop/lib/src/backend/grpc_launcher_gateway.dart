@@ -216,6 +216,17 @@ class GrpcLauncherGateway implements LauncherGateway {
   }
 
   @override
+  Future<String> updateMods(String instanceId) async {
+    final response = await _call(
+      () => _client.updateMods(
+        proto.UpdateModsRequest(instanceId: instanceId),
+        options: _unaryOptions,
+      ),
+    );
+    return response.operationId;
+  }
+
+  @override
   Future<proto.InstallPlan> planInstall(String instanceId) {
     return _call(
       () => _client.planInstall(

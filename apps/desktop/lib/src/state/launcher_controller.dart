@@ -272,6 +272,14 @@ class LauncherController extends ChangeNotifier {
     );
   }
 
+  Future<void> updateMods(Instance instance) async {
+    await _start(
+      () => _gateway.updateMods(instance.id),
+      instanceId: instance.id,
+      kind: 'mod-update',
+    );
+  }
+
   Future<InstallPlan?> planInstall(Instance instance) async {
     try {
       error = null;

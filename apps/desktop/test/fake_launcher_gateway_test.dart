@@ -193,6 +193,7 @@ void _modTests() {
     mods = await gateway.listMods('fabric-lab');
     expect(mods.mods.single.enabled, isFalse);
 
+    expect(await gateway.updateMods('fabric-lab'), contains('mod-update'));
     await gateway.removeMod(
       instanceId: 'fabric-lab',
       provider: sodium.provider,

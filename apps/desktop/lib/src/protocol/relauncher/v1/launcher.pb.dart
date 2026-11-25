@@ -1643,6 +1643,63 @@ class SetModEnabledRequest extends $pb.GeneratedMessage {
   void clearEnabled() => $_clearField(4);
 }
 
+class UpdateModsRequest extends $pb.GeneratedMessage {
+  factory UpdateModsRequest({
+    $core.String? instanceId,
+  }) {
+    final result = UpdateModsRequest._();
+    if (instanceId != null) result.instanceId = instanceId;
+    return result;
+  }
+
+  UpdateModsRequest._();
+
+  factory UpdateModsRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      UpdateModsRequest()..mergeFromBuffer(data, registry);
+  factory UpdateModsRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      UpdateModsRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'UpdateModsRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: UpdateModsRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'instanceId')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  UpdateModsRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  UpdateModsRequest copyWith(void Function(UpdateModsRequest) updates) =>
+      super.copyWith((message) => updates(message as UpdateModsRequest))
+          as UpdateModsRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use UpdateModsRequest() / UpdateModsRequest.new instead')
+  static UpdateModsRequest create() => UpdateModsRequest._();
+  static $pb.GeneratedMessage $_createMessage() => UpdateModsRequest._();
+  @$core.override
+  UpdateModsRequest createEmptyInstance() => UpdateModsRequest._();
+  @$core.pragma('dart2js:noInline')
+  static UpdateModsRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<UpdateModsRequest>(
+          UpdateModsRequest.$_createMessage);
+  static UpdateModsRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get instanceId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set instanceId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasInstanceId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearInstanceId() => $_clearField(1);
+}
+
 class PlanInstallRequest extends $pb.GeneratedMessage {
   factory PlanInstallRequest({
     $core.String? instanceId,

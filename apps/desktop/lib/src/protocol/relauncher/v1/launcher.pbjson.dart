@@ -361,6 +361,18 @@ final $typed_data.Uint8List setModEnabledRequestDescriptor = $convert.base64Deco
     'IaCghwcm92aWRlchgCIAEoCVIIcHJvdmlkZXISHQoKcHJvamVjdF9pZBgDIAEoCVIJcHJvamVj'
     'dElkEhgKB2VuYWJsZWQYBCABKAhSB2VuYWJsZWQ=');
 
+@$core.Deprecated('Use updateModsRequestDescriptor instead')
+const UpdateModsRequest$json = {
+  '1': 'UpdateModsRequest',
+  '2': [
+    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
+  ],
+};
+
+/// Descriptor for `UpdateModsRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List updateModsRequestDescriptor = $convert.base64Decode(
+    'ChFVcGRhdGVNb2RzUmVxdWVzdBIfCgtpbnN0YW5jZV9pZBgBIAEoCVIKaW5zdGFuY2VJZA==');
+
 @$core.Deprecated('Use planInstallRequestDescriptor instead')
 const PlanInstallRequest$json = {
   '1': 'PlanInstallRequest',

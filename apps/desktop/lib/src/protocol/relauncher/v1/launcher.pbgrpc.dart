@@ -152,6 +152,13 @@ class LauncherServiceClient extends $grpc.Client {
     return $createUnaryCall(_$setModEnabled, request, options: options);
   }
 
+  $grpc.ResponseFuture<$0.StartOperationResponse> updateMods(
+    $0.UpdateModsRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$updateMods, request, options: options);
+  }
+
   /// Resolve the exact download/consent plan before any effect starts.
   $grpc.ResponseFuture<$0.InstallPlan> planInstall(
     $0.PlanInstallRequest request, {
@@ -269,6 +276,11 @@ class LauncherServiceClient extends $grpc.Client {
       $grpc.ClientMethod<$0.SetModEnabledRequest, $0.StartOperationResponse>(
           '/relauncher.v1.LauncherService/SetModEnabled',
           ($0.SetModEnabledRequest value) => value.writeToBuffer(),
+          $0.StartOperationResponse.fromBuffer);
+  static final _$updateMods =
+      $grpc.ClientMethod<$0.UpdateModsRequest, $0.StartOperationResponse>(
+          '/relauncher.v1.LauncherService/UpdateMods',
+          ($0.UpdateModsRequest value) => value.writeToBuffer(),
           $0.StartOperationResponse.fromBuffer);
   static final _$planInstall =
       $grpc.ClientMethod<$0.PlanInstallRequest, $0.InstallPlan>(
@@ -410,6 +422,15 @@ abstract class LauncherServiceBase extends $grpc.Service {
             false,
             ($core.List<$core.int> value) =>
                 $0.SetModEnabledRequest.fromBuffer(value),
+            ($0.StartOperationResponse value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.UpdateModsRequest, $0.StartOperationResponse>(
+            'UpdateMods',
+            updateMods_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.UpdateModsRequest.fromBuffer(value),
             ($0.StartOperationResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.PlanInstallRequest, $0.InstallPlan>(
         'PlanInstall',
@@ -572,6 +593,15 @@ abstract class LauncherServiceBase extends $grpc.Service {
 
   $async.Future<$0.StartOperationResponse> setModEnabled(
       $grpc.ServiceCall call, $0.SetModEnabledRequest request);
+
+  $async.Future<$0.StartOperationResponse> updateMods_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.UpdateModsRequest> $request) async {
+    return updateMods($call, await $request);
+  }
+
+  $async.Future<$0.StartOperationResponse> updateMods(
+      $grpc.ServiceCall call, $0.UpdateModsRequest request);
 
   $async.Future<$0.InstallPlan> planInstall_Pre($grpc.ServiceCall $call,
       $async.Future<$0.PlanInstallRequest> $request) async {

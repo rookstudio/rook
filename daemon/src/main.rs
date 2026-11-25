@@ -42,7 +42,7 @@ use pb::{
     Mod, ModHit, ModList, ModSearchResult, OperationFinished, PlanInstallRequest, Progress,
     RemoveModRequest, RespondPromptRequest, RespondPromptResponse, SearchModsRequest,
     SelectInstanceRequest, SetModEnabledRequest, Source, Stage, StartInstallRequest,
-    StartLaunchRequest, StartOperationResponse, Step, WatchEventsRequest,
+    StartLaunchRequest, StartOperationResponse, Step, UpdateModsRequest, WatchEventsRequest,
 };
 
 const PROTOCOL_VERSION: i32 = 1;
@@ -381,6 +381,21 @@ impl LauncherService for RelaunchDaemon {
                 &request.instance_id,
                 &args,
             )
+            .await?;
+        Ok(Response::new(StartOperationResponse { operation_id: id }))
+    }
+
+    async fn update_mods(
+        &self,
+        request: Request<UpdateModsRequest>,
+    ) -> Result<Response<StartOperationResponse>, Status> {
+        let instance_id = request.into_inner().instance_id;
+        if instance_id.trim().is_empty() {
+            return Err(Status::invalid_argument("an instance id is required"));
+        }
+        let args = ["minecraft", "mod", "update", &instance_id, "--background"];
+        let id = self
+            .start_mod_operation("mod-update", &instance_id, &args)
             .await?;
         Ok(Response::new(StartOperationResponse { operation_id: id }))
     }

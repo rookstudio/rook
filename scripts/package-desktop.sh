@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Build a self-contained Linux desktop directory and archive. The package
+# carries the gRPC daemon, the Flutter bundle and the same rl artifact/modules
+# the CLI ships, so the desktop never depends on a separately installed rl.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+name="relauncher-desktop-linux-x64"
+out="$root/artifacts/$name"
+archive="$root/artifacts/$name.tar.gz"
+
+[ -x "$root/artifacts/rl-publish/rl" ] || {
+  printf 'Publish the core first: ./gate.sh\n' >&2
+  exit 1
+}
+
+printf 'Building relaunchd (release)...\n'
+cargo build --release --manifest-path "$root/daemon/Cargo.toml"
+
+printf 'Building the desktop bundle (release)...\n'
+(cd "$root/apps/desktop" && flutter build linux --release)
+
+rm -rf "$out" "$archive"
+mkdir -p "$out"
+cp "$root/daemon/target/release/relaunchd" "$out/"
+cp -a "$root/artifacts/rl-publish/." "$out/"
+cp -a "$root/apps/desktop/build/linux/x64/release/bundle/." "$out/"
+
+cat >"$out/run.sh" <<'RUN'
+#!/usr/bin/env bash
+set -euo pipefail
+dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+port="47654"
+log="${XDG_STATE_HOME:-$HOME/.local/state}/relauncher/desktop.log"
+mkdir -p "$(dirname "$log")"
+export RELAUNCH_RL="$dir/rl"
+"$dir/relaunchd" --listen "127.0.0.1:$port" >"$log" 2>&1 &
+pid=$!
+cleanup() {
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+for _ in $(seq 1 100); do
+  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+    break
+  fi
+  if ! kill -0 "$pid" 2>/dev/null; then
+    printf 'relaunchd exited. Log: %s\n' "$log" >&2
+    tail -20 "$log" >&2 || true
+    exit 1
+  fi
+  sleep 0.1
+done
+if ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+  printf 'relaunchd did not open 127.0.0.1:%s. Log: %s\n' "$port" "$log" >&2
+  exit 1
+fi
+"$dir/relauncher_desktop"
+RUN
+chmod +x "$out/run.sh"
+
+cat >"$out/README.txt" <<'TXT'
+ReLauncher desktop (Linux x64)
+
+Run ./run.sh. It starts the bundled relaunchd, opens the window, and stops the
+daemon when the window closes. The package contains its own rl core and modules;
+no system .NET runtime or separate rl installation is required.
+
+The daemon listens only on loopback. Accounts, instances, mods and game files
+live in the normal XDG product directories, shared with the CLI.
+TXT
+
+tar -C "$root/artifacts" -czf "$archive" "$name"
+printf 'Package: %s\nArchive: %s\n' "$out" "$archive"

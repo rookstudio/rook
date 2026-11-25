@@ -69,7 +69,9 @@ public sealed class MinecraftModule : ILauncherModule
         builder.AddPlugin(VersionProductPlugin.Id, new VersionProductPlugin(minecraft));
         builder.AddPlugin(StatusProductPlugin.Id, new StatusProductPlugin(accounts, paths.Data));
         var instanceRegistry = new MinecraftInstanceRegistry(store);
-        builder.AddReadiness(new MinecraftReadiness(accounts, instanceRegistry));
+        var readiness = new MinecraftReadiness(accounts, instanceRegistry);
+        builder.AddReadiness(readiness);
+        builder.AddLauncherGame(readiness);
         builder.AddPlugin(
             MinecraftProductPlugin.Id,
             new MinecraftProductPlugin(

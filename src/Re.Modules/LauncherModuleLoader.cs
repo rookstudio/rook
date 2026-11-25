@@ -37,6 +37,9 @@ public sealed class LauncherModuleSet
     /// <summary>Ecosystem readiness reports contributed by modules, in load order.</summary>
     public List<IEcosystemReadiness> Readiness { get; } = [];
 
+    /// <summary>Game snapshots contributed by modules, in load order.</summary>
+    public List<ILauncherGame> LauncherGames { get; } = [];
+
     /// <summary>Human-readable load failures, surfaced as startup diagnostics.</summary>
     public List<string> Errors { get; } = [];
 }
@@ -128,6 +131,7 @@ public static class LauncherModuleLoader
         var seenPluginIds = new HashSet<PluginId>();
         var seenProbeIds = new HashSet<string>(StringComparer.Ordinal);
         var seenReadinessIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenGameIds = new HashSet<string>(StringComparer.Ordinal);
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var manifest in ordered)
         {
@@ -215,6 +219,17 @@ public static class LauncherModuleLoader
                         continue;
                     }
                     result.Readiness.Add(readiness);
+                }
+                foreach (var game in builder.LauncherGames)
+                {
+                    if (!seenGameIds.Add(game.Id))
+                    {
+                        result.Errors.Add(
+                            $"Launcher game '{game.Id}' is declared twice; the later declaration "
+                            + "is ignored.");
+                        continue;
+                    }
+                    result.LauncherGames.Add(game);
                 }
                 foreach (var (kind, handler) in builder.DaemonHandlers)
                 {
@@ -316,6 +331,8 @@ public static class LauncherModuleLoader
 
         public List<IEcosystemReadiness> Readiness { get; } = [];
 
+        public List<ILauncherGame> LauncherGames { get; } = [];
+
         public Dictionary<string, Func<DaemonRequest, CancellationToken, Task<SubmitResolution>>>
             DaemonHandlers { get; } = new(StringComparer.Ordinal);
 
@@ -335,6 +352,12 @@ public static class LauncherModuleLoader
         {
             ArgumentNullException.ThrowIfNull(readiness);
             Readiness.Add(readiness);
+        }
+
+        public void AddLauncherGame(ILauncherGame game)
+        {
+            ArgumentNullException.ThrowIfNull(game);
+            LauncherGames.Add(game);
         }
 
         public void AddDaemonHandler(

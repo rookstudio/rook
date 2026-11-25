@@ -190,7 +190,8 @@ public sealed class PlatformStatusCommandTests
         run.Exit.Should().Be(0);
         run.Written.Should().Contain("New here? Run 'rl status'")
             .And.Contain("names the next command for each installed game")
-            .And.Contain("Use --json for machine-readable results")
+            .And.Contain("Use --json")
+            .And.Contain("machine-readable results")
             .And.Contain("status")
             .And.Contain("Show what to do next across installed games");
     }

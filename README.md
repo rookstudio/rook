@@ -60,6 +60,7 @@ rl minecraft play
 ```
 
 `rl status` reports what is ready and prints the exact next command for every installed game;
+`rl overview` returns accounts and every game in one snapshot (the preferred GUI first read);
 `rl minecraft play` fills the gaps interactively and asks before any download or game start. See
 [`docs/install.md`](docs/install.md) for requirements, XDG paths, completion and removal.
 

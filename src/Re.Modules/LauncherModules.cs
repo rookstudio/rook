@@ -68,6 +68,11 @@ public interface IModuleBuilder
     /// newcomer can be told what to do without the core naming a game.</summary>
     void AddReadiness(IEcosystemReadiness readiness);
 
+    /// <summary>Contributes this game's home-screen snapshot: readiness plus its instances. A game
+    /// that only knows readiness still contributes that through
+    /// <see cref="AddReadiness"/>.</summary>
+    void AddLauncherGame(ILauncherGame game);
+
     /// <summary>Registers one plugin under an explicit identity.</summary>
     void AddPlugin(PluginId id, IPlugin plugin);
 

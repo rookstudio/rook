@@ -14,6 +14,7 @@ using Re.Eco.Minecraft.Java;
 using Re.Host;
 using ReLib.Meta.Abstractions;
 using Re.Vocab.Core;
+using static Re.Cli.App.MinecraftLauncherView;
 
 namespace Re.Cli.App;
 
@@ -643,7 +644,7 @@ internal sealed class InstanceOperationsAdapter(
             account.Provider,
             instance.Id,
             instance.GameVersion,
-            LoaderView(instance.Loader));
+            Loader(instance.Loader));
 
         var needsInstall = instance.Install.ActiveSeal is null
             || instance.Install.PendingSeal is not null;
@@ -1123,7 +1124,7 @@ internal sealed class InstanceOperationsAdapter(
         var selected = await instances.SelectedAsync(ct);
         var all = await instances.ListAsync(ct);
         var data = new LauncherInstanceList(
-            all.Select(instance => InstanceView(instance, instance.Id == selected?.Id)).ToArray(),
+            all.Select(instance => Instance(instance, instance.Id == selected?.Id)).ToArray(),
             selected?.Id);
         if (all.Count == 0)
             return new ProductCommandResult(
@@ -1165,7 +1166,7 @@ internal sealed class InstanceOperationsAdapter(
 
         var view = new PresentationView([new CardsSection([CardOf(instance, selected)])]);
         return new RichProductResult(
-            true, flat.Fields, view, InstanceView(instance, selected));
+            true, flat.Fields, view, Instance(instance, selected));
     }
 
     // A card frames the instance's icon beside its full detail -- the same field set the flat show
@@ -1582,45 +1583,8 @@ internal sealed class InstanceOperationsAdapter(
         var view = PresentationView.Detail(
             instance.DisplayName, InstanceDetailFields(instance, selected));
         return new RichProductResult(
-            true, fields, view, InstanceView(instance, selected));
+            true, fields, view, Instance(instance, selected));
     }
-
-    private static LauncherLoaderView? LoaderView(MinecraftLoader? loader) =>
-        loader is null
-            ? null
-            : new LauncherLoaderView(loader.Uid, LoaderName(loader.Uid), loader.Version);
-
-    /// <summary>The instance as the typed GUI contract sees it: durable facts only, no derived
-    /// command text or terminal colour.</summary>
-    private static LauncherInstanceView InstanceView(MinecraftInstance instance, bool selected) =>
-        new(
-            instance.Id,
-            instance.DisplayName,
-            MinecraftReadiness.EcosystemId,
-            instance.GameVersion,
-            LoaderView(instance.Loader),
-            selected,
-            instance.Install.ActiveSeal is not null,
-            instance.Install.PendingSeal is not null,
-            instance.SelectedAccountId,
-            new LauncherJavaView(
-                instance.Java.Mode.ToString(),
-                instance.Java.Target,
-                instance.Java.RequiredMajor),
-            new LauncherLaunchView(
-                instance.Launch.MinimumMemoryMiB,
-                instance.Launch.MaximumMemoryMiB,
-                new LauncherWindowView(
-                    instance.Launch.Width,
-                    instance.Launch.Height,
-                    instance.Launch.Fullscreen),
-                new LauncherServerView(
-                    instance.Launch.ServerAddress,
-                    instance.Launch.ServerPort),
-                instance.Launch.ExtraJvmArguments,
-                instance.Launch.EnvironmentVariables,
-                instance.Launch.PreLaunchCommand,
-                instance.Launch.PostExitCommand));
 
     private static string JavaSummary(MinecraftJavaPolicy java) => java.Mode switch
     {
@@ -1653,19 +1617,6 @@ internal sealed class InstanceOperationsAdapter(
         launch.EnvironmentVariables.Count == 0
             ? "none"
             : string.Join(", ", launch.EnvironmentVariables.Select(pair => $"{pair.Key}={pair.Value}"));
-
-    /// <summary>The human loader name for a pinned loader uid. Falls back to the raw uid for a
-    /// loader this surface does not name, so an unexpected pin is shown honestly rather than
-    /// mislabelled.</summary>
-    private static string LoaderName(string uid) => uid switch
-    {
-        WellKnownUids.Fabric => "Fabric",
-        WellKnownUids.Quilt => "Quilt",
-        WellKnownUids.Forge => "Forge",
-        WellKnownUids.NeoForge => "NeoForge",
-        WellKnownUids.LiteLoader => "LiteLoader",
-        _ => uid,
-    };
 
     private static bool TryLoader(
         string? loaderKind,

@@ -25,6 +25,7 @@ public sealed class PlatformStatusCommand(IReadOnlyList<IEcosystemReadiness> rea
     /// <summary>Root-help description: the discovery path a first run points at.</summary>
     public const string ApplicationDescription =
         "New here? Run 'rl status' — it names the next command for each installed game. "
+        + "Run 'rl overview' for accounts and every game in one snapshot. "
         + "Use --json for machine-readable results.";
 
     /// <inheritdoc />

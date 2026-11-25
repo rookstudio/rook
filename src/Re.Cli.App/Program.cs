@@ -92,6 +92,13 @@ Add(
     TrustLevel.Signed);
 
 Add(
+    OverviewProductPlugin.Id,
+    new OverviewProductPlugin(
+        modules.LauncherGames,
+        modules.Readiness,
+        moduleServices.Find<IAccountDirectory>()),
+    TrustLevel.Signed);
+Add(
     DoctorProductPlugin.Id,
     DoctorProductPlugin.CreateProduction(
         workspace,

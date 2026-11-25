@@ -198,3 +198,36 @@ public sealed record LauncherInstallResult(
     IReadOnlyList<int> DeclinedStages,
     IReadOnlyList<LauncherRecoveryView> Recovered,
     IReadOnlyList<string> UnconsentedSources);
+
+/// <summary>A game's contribution to the single home-screen snapshot: readiness plus its durable
+/// instances. The platform neither names the game nor knows how to list its instances.</summary>
+public interface ILauncherGame
+{
+    /// <summary>Stable ecosystem identity, shared with <see cref="LauncherGameView.Id"/>.</summary>
+    string Id { get; }
+
+    /// <summary>Human name shown in the picker.</summary>
+    string DisplayName { get; }
+
+    /// <summary>Reads local durable state only; never fetches metadata or bytes.</summary>
+    Task<LauncherGameState> InspectGameAsync(CancellationToken ct = default);
+}
+
+/// <summary>One game as the GUI home screen reads it: readiness, selection and every instance.</summary>
+public sealed record LauncherGameState(
+    string Id,
+    string DisplayName,
+    bool Ready,
+    string Summary,
+    string? Next,
+    IReadOnlyList<LauncherStepView> Steps,
+    string? SelectedAccountId,
+    string? SelectedInstanceId,
+    IReadOnlyList<LauncherInstanceView> Instances);
+
+/// <summary>The whole first-screen snapshot, read from one command so a GUI never combines
+/// half-updated state from several calls.</summary>
+public sealed record LauncherOverview(
+    IReadOnlyList<LauncherAccountView> Accounts,
+    string? SelectedAccountId,
+    IReadOnlyList<LauncherGameState> Games);

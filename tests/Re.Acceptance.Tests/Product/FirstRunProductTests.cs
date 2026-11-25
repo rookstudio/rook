@@ -154,5 +154,15 @@ public sealed class FirstRunProductTests
         ready.Ready.Should().BeTrue();
         ready.Steps.Should().OnlyContain(step => step.Done && step.Command == null);
         ready.Summary.Should().Contain("Ready to play").And.Contain("Ready_User");
+
+        var game = await readiness.InspectGameAsync();
+        game.Id.Should().Be("eco:minecraft");
+        game.Ready.Should().BeTrue();
+        game.SelectedAccountId.Should().NotBeNull();
+        game.SelectedInstanceId.Should().Be("main");
+        game.Instances.Should().ContainSingle();
+        game.Instances[0].Id.Should().Be("main");
+        game.Instances[0].Selected.Should().BeTrue();
+        game.Instances[0].Installed.Should().BeTrue();
     }
 }

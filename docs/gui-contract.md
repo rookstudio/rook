@@ -56,7 +56,8 @@ is omitted when a command has no typed shape yet. `schemaVersion` is
 
 | Command | `data.payload` type | Use |
 |---|---|---|
-| `rl status` | `LauncherGameList` | Home screen: per-game readiness, steps, next command |
+| `rl overview` | `LauncherOverview` | Home screen in one read: accounts plus every game's readiness and instances |
+| `rl status` | `LauncherGameList` | Readiness-only game list (kept for the terminal first run) |
 | `rl account login` / `show` / `refresh` | `LauncherAccountView` | Account picker/detail |
 | `rl account list` | `LauncherAccountList` | Account picker |
 | `rl account use` | `LauncherAccountSelection` | Confirmation of a consumer binding |
@@ -70,7 +71,11 @@ is omitted when a command has no typed shape yet. `schemaVersion` is
 | `rl minecraft version show` | `LauncherVersionView` / `LauncherLoaderVersionView` | Details |
 | `rl minecraft status` | `Re.Cli.App.StatusView` | Minecraft-specific overview (already typed before the envelope change) |
 
-The payload records live in `src/Re.Product/LauncherContract.cs`.
+The payload records live in `src/Re.Product/LauncherContract.cs`. `rl overview` is the preferred
+first read for a GUI: it gathers every game that contributes an `ILauncherGame`, falls back to an
+`IEcosystemReadiness`-only row for a game that has no instance model yet, and returns the account
+picker in the same snapshot. A broken game becomes an unavailable row rather than failing the whole
+read.
 
 ## Host a GUI prompt
 
@@ -86,6 +91,8 @@ The same host services a CLI uses are the GUI's services:
 - `IPrompt.SelectAsync` for version/loader choices, `ConfirmAsync` for consent, `ShowAsync` for
   provider sign-in instructions.
 - `IJobs` for operation lifecycle.
+- `ILauncherGame` contributions for the home-screen snapshot; a game module can provide one without
+  the core naming it. `rl overview` is the same aggregation a GUI host can call directly.
 - `ISecretVault` for credentials; never pass credential values through a payload.
 
 The current in-process composition is `src/Re.Cli.App/Program.cs`. A GUI host should build the same

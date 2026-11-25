@@ -67,7 +67,7 @@ internal static class MinecraftSetupReader
 /// command that finishes it.</summary>
 internal sealed class MinecraftReadiness(
     IAccountDirectory accounts,
-    MinecraftInstanceRegistry instances) : IEcosystemReadiness
+    MinecraftInstanceRegistry instances) : IEcosystemReadiness, ILauncherGame
 {
     /// <summary>The ecosystem id the platform status and instance payloads share.</summary>
     internal const string EcosystemId = "eco:minecraft";
@@ -83,6 +83,33 @@ internal sealed class MinecraftReadiness(
     {
         var setup = await MinecraftSetupReader.ReadAsync(accounts, instances, ct)
             .ConfigureAwait(false);
+        return Report(setup);
+    }
+
+    /// <inheritdoc />
+    public async Task<LauncherGameState> InspectGameAsync(CancellationToken ct = default)
+    {
+        var setup = await MinecraftSetupReader.ReadAsync(accounts, instances, ct)
+            .ConfigureAwait(false);
+        var report = Report(setup);
+        return new LauncherGameState(
+            EcosystemId,
+            DisplayName,
+            report.Ready,
+            report.Summary,
+            report.Next,
+            report.Steps.Select(step => new LauncherStepView(
+                step.Label, step.Done, step.Command)).ToArray(),
+            setup.Account?.Id,
+            setup.Selected?.Id,
+            setup.Instances.Select(instance => MinecraftLauncherView.Instance(
+                instance, instance.Id == setup.Selected?.Id)).ToArray());
+    }
+
+    /// <summary>The same readiness facts as report and home-screen snapshot, so the two cannot
+    /// disagree about what is done or what to run next.</summary>
+    private EcosystemReadinessReport Report(MinecraftSetup setup)
+    {
         var steps = new List<ReadinessStep>(4)
         {
             new("Account", setup.Account is not null,

@@ -1,0 +1,4 @@
+[submodule "apps/desktop/plugins/prism_ui"]
+	path = apps/desktop/plugins/prism_ui
+	url = https://github.com/Hoxiee/prism_ui.git
+	branch = dev

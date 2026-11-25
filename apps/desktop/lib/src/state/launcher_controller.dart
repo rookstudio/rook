@@ -32,7 +32,15 @@ class LauncherController extends ChangeNotifier {
   PromptRequest? pendingPrompt;
   final List<LauncherLogLine> logs = [];
 
+  /// Retained after the operation ends so the shell can show a terminal card
+  /// instead of silently dropping the result.
+  String? lastInstanceId;
+  String? lastInstanceName;
+  String? lastGameId;
+  String? lastKind;
+
   bool get operationRunning => activeOperationId != null;
+  bool get hasOperation => operationRunning || operationStatus != null;
   String? get activeInstanceName {
     final id = activeInstanceId;
     if (id == null) return null;
@@ -69,6 +77,18 @@ class LauncherController extends ChangeNotifier {
 
   void dismissError() {
     error = null;
+    notifyListeners();
+  }
+
+  void dismissOperation() {
+    operationStatus = null;
+    progress = null;
+    pendingPrompt = null;
+    lastInstanceId = null;
+    lastInstanceName = null;
+    lastGameId = null;
+    lastKind = null;
+    logs.clear();
     notifyListeners();
   }
 
@@ -157,6 +177,10 @@ class LauncherController extends ChangeNotifier {
       logs.clear();
       progress = null;
       operationStatus = null;
+      lastInstanceId = instanceId;
+      lastInstanceName = _instanceName(instanceId);
+      lastGameId = _gameId(instanceId);
+      lastKind = kind;
       activeInstanceId = instanceId;
       activeKind = kind;
       notifyListeners();
@@ -212,6 +236,24 @@ class LauncherController extends ChangeNotifier {
       // must not turn a successful install into a failed one.
     }
     notifyListeners();
+  }
+
+  String? _instanceName(String id) {
+    for (final game in overview?.games ?? const <Game>[]) {
+      for (final instance in game.instances) {
+        if (instance.id == id) return instance.name;
+      }
+    }
+    return id;
+  }
+
+  String? _gameId(String instanceId) {
+    for (final game in overview?.games ?? const <Game>[]) {
+      for (final instance in game.instances) {
+        if (instance.id == instanceId) return game.id;
+      }
+    }
+    return null;
   }
 
   static String _message(Object exception) =>

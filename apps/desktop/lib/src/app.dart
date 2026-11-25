@@ -1,8 +1,10 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/launcher_home.dart';
+import 'package:relauncher_desktop/src/ui/launcher_shell.dart';
+import 'package:relauncher_desktop/src/ui/localizations.dart';
 import 'package:relauncher_desktop/src/ui/theme.dart';
 
 /// The root widget. In production [gateway] is omitted and the app uses the fake
@@ -34,11 +36,22 @@ class _ReLauncherAppState extends State<ReLauncherApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return PrismApp(
       title: 'ReLauncher',
       debugShowCheckedModeBanner: false,
+      themeMode: ThemeMode.dark,
       theme: buildLauncherTheme(),
-      home: LauncherHome(controller: _controller),
+      darkTheme: buildLauncherTheme(),
+      localizationsDelegates: const [LauncherUiDelegate()],
+      builder: (context, child) {
+        final size = MediaQuery.sizeOf(context);
+        return ViewScope(
+          size: size,
+          isMobile: size.width < 900,
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+      home: LauncherShell(controller: _controller),
     );
   }
 }

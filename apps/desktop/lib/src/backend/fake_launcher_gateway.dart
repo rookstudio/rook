@@ -48,7 +48,10 @@ class FakeLauncherGateway implements LauncherGateway {
     await Future<void>.delayed(const Duration(milliseconds: 180));
     final instance = _findInstance(instanceId);
     if (instance == null) {
-      throw LauncherException('INSTANCE_NOT_FOUND', 'No instance "$instanceId".');
+      throw LauncherException(
+        'INSTANCE_NOT_FOUND',
+        'No instance "$instanceId".',
+      );
     }
     final plan = InstallPlan(
       planId: 'plan-${instance.id}-${DateTime.now().microsecondsSinceEpoch}',
@@ -116,7 +119,10 @@ class FakeLauncherGateway implements LauncherGateway {
     required bool allowAllSources,
   }) async {
     if (!_plans.containsKey(plan.planId)) {
-      throw const LauncherException('PLAN_STALE', 'This plan is no longer valid.');
+      throw const LauncherException(
+        'PLAN_STALE',
+        'This plan is no longer valid.',
+      );
     }
     if (!allowAllSources && allowSources.isEmpty) {
       throw const LauncherException(
@@ -140,7 +146,10 @@ class FakeLauncherGateway implements LauncherGateway {
   }) async {
     final instance = _findInstance(instanceId);
     if (instance == null) {
-      throw LauncherException('INSTANCE_NOT_FOUND', 'No instance "$instanceId".');
+      throw LauncherException(
+        'INSTANCE_NOT_FOUND',
+        'No instance "$instanceId".',
+      );
     }
     if (!allowLaunch) {
       throw const LauncherException(
@@ -203,19 +212,24 @@ class FakeLauncherGateway implements LauncherGateway {
     _operationId = operationId;
     _sequence = 0;
 
-    _emit(
-      Event(
-        operationId: operationId,
-        sequence: Int64(_nextSequence),
-        occurredAtMs: Int64(_now),
-        log: LogLine(
-          level: 'info',
-          message: kind == 'install'
-              ? 'Preparing ${_findInstance(instanceId)!.name}'
-              : 'Starting ${_findInstance(instanceId)!.name}',
+    // Let the caller retain the returned operation id before the first event
+    // arrives; a real stream can replay it, but the in-process fake should not
+    // exercise a race the UI is not supposed to see.
+    Timer.run(() {
+      _emit(
+        Event(
+          operationId: operationId,
+          sequence: Int64(_nextSequence),
+          occurredAtMs: Int64(_now),
+          log: LogLine(
+            level: 'info',
+            message: kind == 'install'
+                ? 'Preparing ${_findInstance(instanceId)!.name}'
+                : 'Starting ${_findInstance(instanceId)!.name}',
+          ),
         ),
-      ),
-    );
+      );
+    });
 
     if (kind == 'launch') {
       _runLaunch(operationId, instanceId);
@@ -238,10 +252,10 @@ class FakeLauncherGateway implements LauncherGateway {
       final stage = fraction < 0.62
           ? 'Downloading game files'
           : fraction < 0.86
-              ? 'Verifying content'
-              : fraction < 0.97
-                  ? 'Materializing instance'
-                  : 'Sealing install';
+          ? 'Verifying content'
+          : fraction < 0.97
+          ? 'Materializing instance'
+          : 'Sealing install';
       _emit(
         Event(
           operationId: operationId,
@@ -251,8 +265,8 @@ class FakeLauncherGateway implements LauncherGateway {
             stageKey: fraction < 0.62
                 ? 'download'
                 : fraction < 0.86
-                    ? 'verify'
-                    : 'materialize',
+                ? 'verify'
+                : 'materialize',
             stage: stage,
             fraction: fraction,
             completedFiles: Int64((4200 * fraction).round()),
@@ -320,10 +334,7 @@ class FakeLauncherGateway implements LauncherGateway {
           operationId: operationId,
           sequence: Int64(_nextSequence),
           occurredAtMs: Int64(_now),
-          finished: OperationFinished(
-            status: 'succeeded',
-            exitCode: Int64(0),
-          ),
+          finished: OperationFinished(status: 'succeeded', exitCode: Int64(0)),
         ),
       );
       _operationId = null;

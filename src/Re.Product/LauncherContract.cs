@@ -43,6 +43,23 @@ public sealed record LauncherGameView(
 /// <summary>Every installed game's readiness, the home screen's first read.</summary>
 public sealed record LauncherGameList(IReadOnlyList<LauncherGameView> Games);
 
+/// <summary>One doctor finding with stable tokens instead of display prose.</summary>
+public sealed record LauncherDoctorDiagnosticView(
+    string Area,
+    string Probe,
+    string Code,
+    string Severity,
+    string? Remediation,
+    string RepairDisposition);
+
+/// <summary>The complete product doctor result as a GUI reads it. The flat fields remain the
+/// terminal and compatibility surface; <c>healthy</c>, <c>truncated</c> and <c>diagnostics</c> stay
+/// at the data root as well so older clients keep working during the payload transition.</summary>
+public sealed record LauncherDoctorView(
+    bool Healthy,
+    bool Truncated,
+    IReadOnlyList<LauncherDoctorDiagnosticView> Diagnostics);
+
 /// <summary>An exact loader pin on an instance, with both the stable uid and a display name.</summary>
 public sealed record LauncherLoaderView(string Uid, string Name, string Version);
 

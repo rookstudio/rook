@@ -83,6 +83,8 @@ public sealed class TerrariaGameTests : IDisposable
         status.ReadyToPlay.Should().BeTrue();
         status.SteamClient.Running.Should().BeFalse();
         status.SteamClient.Detail.Should().Contain("no pid file");
+        status.SteamOwnership.Known.Should().BeFalse();
+        status.SteamOwnership.Owned.Should().BeFalse();
     }
 
     [Fact]

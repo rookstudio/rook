@@ -56,7 +56,8 @@ These are the parts of the architecture that made the integration possible and s
   `ModuleConformance.Inspect`; `samples/Re.Sample.ExternalModule` builds against it and loads
   through the real module loader. It is not a sandbox or signing boundary yet.
 - **2026-11-26, Steam client:** `SteamClientProbe` reports running/stale/missing from the pid file;
-  ownership/login remains unknown because local Steam files do not prove it.
+  `SteamOwnershipState` reports ownership as explicitly unknown because local Steam files describe
+  installation, not licenses or family sharing. A launch refusal remains authoritative.
 - **2026-11-26, process boundary:** a fake Steam executable test covers the real
   `ProcessSteamCommandRunner` argument/stdout/stderr/exit path.
 - **2026-11-26, signed manifests:** optional `sha256` + ECDSA P-256 signature fields, pinned vs
@@ -65,6 +66,12 @@ These are the parts of the architecture that made the integration possible and s
 - **2026-11-26, durable operations:** terminal operations and their bounded event history survive
   a daemon restart; a running record is corrected to `interrupted`. Live children still do not
   survive the daemon.
+- **2026-11-26, local distribution:** `rl module list/verify/install/remove` stages and validates
+  a directory package with the startup loader and trust policy, then moves it under the module
+  root. `--replace` and `--yes` are explicit; no hot load. There is still no online index,
+  dependency resolver or rollback.
+- **2026-11-26, acceptance:** a fake Steam journey covers install, launch and Workshop download
+  through the process seam; the real client status was checked with `rl terraria status`.
 
 ## Register
 
@@ -183,7 +190,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-09 - No module distribution, versioning, or rollback
 
-- **Status:** open. **Priority:** P0.
+- **Status:** partially resolved. **Priority:** P0.
 - **Evidence:** adding Terraria meant adding a project, a manifest, build references, solution
   entries, and publishing a folder. Users cannot install, update, disable, or roll back a module
   through `rl`.

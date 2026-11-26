@@ -1,0 +1,617 @@
+using System.Globalization;
+using System.Text.Json;
+using Re.Abi;
+using Re.Contracts.Commands;
+using Re.Modules;
+using Re.Vocab.Core;
+using Re.Product;
+
+namespace Re.Cli.App;
+
+/// <summary>Surfaces the module installation directory: what is installed, and how to add, check or
+/// remove a package without editing files by hand. Validation runs the same loader startup uses, so
+/// a package that installs is a package the next start can load. Nothing here hot-loads code.</summary>
+public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleServices services)
+    : IPlugin
+{
+    /// <summary>The plugin identity this surface registers under.</summary>
+    public static readonly PluginId Id = new("re.modules.management");
+
+    /// <summary>Registers the module list, install, verify and remove commands.</summary>
+    public void Configure(IPluginBuilder builder)
+    {
+        var operations = new ModuleManagementOperations(deployment, services);
+
+        // The command constructors resolve this export from the plugin's own container, so every
+        // command sees the same root and trust policy the composition root computed.
+        builder.Export<IModuleManagement>(_ => operations);
+        builder.AddCommand<ModuleListCommand, ModuleListInput, ProductCommandResult>();
+        builder.AddCommand<ModuleInstallCommand, ModuleInstallInput, ProductCommandResult>();
+        builder.AddCommand<ModuleVerifyCommand, ModuleVerifyInput, ProductCommandResult>();
+        builder.AddCommand<ModuleRemoveCommand, ModuleRemoveInput, ProductCommandResult>();
+    }
+
+    /// <inheritdoc />
+    public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+        Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+/// <summary>Lists every installed module manifest without loading module code.</summary>
+[Command("re.modules/module.list", Summary = "List installed launcher modules",
+    Description =
+        "Read each installed module.json under the module root and report its id, version, entry "
+        + "type and assembly. No module code is loaded; use --json for the typed payload.",
+    Examples = new[] { "rl module list", "rl --json module list" })]
+internal sealed class ModuleListCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleListInput>(service, "module.list");
+
+/// <summary>Input for <see cref="ModuleListCommand"/>: it takes none.</summary>
+internal sealed record ModuleListInput();
+
+/// <summary>Installs a module package from a directory and validates it with the startup loader.</summary>
+[Command("re.modules/module.install", Summary = "Install a module package from a directory",
+    Description =
+        "Copy a directory containing module.json into the module root. The package is staged and "
+        + "validated by the same loader and trust policy startup uses; only a package that loads "
+        + "becomes an installed module. Restart rl (and the GUI) to load it.",
+    Examples = new[]
+    {
+        "rl module install ./Re.Sample.ExternalModule",
+        "rl module install ./my-module --replace",
+    })]
+internal sealed class ModuleInstallCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleInstallInput>(service, "module.install");
+
+/// <summary>Input for <see cref="ModuleInstallCommand"/>.</summary>
+/// <param name="Source">The package directory containing module.json and its assembly.</param>
+/// <param name="Replace">Whether an already installed module with the same id may be replaced.</param>
+internal sealed record ModuleInstallInput(
+    [property: Argument("source", help: "Directory containing module.json and its assembly.")]
+    string Source,
+    [property: Flag("--replace", help:
+        "Replace an already installed module with the same id.", Effect = ParamEffect.Write)]
+    bool Replace = false);
+
+/// <summary>Validates a module package without installing it.</summary>
+[Command("re.modules/module.verify", Summary = "Validate a module package without installing it",
+    Description =
+        "Run a package through the startup loader and trust policy exactly as install would, then "
+        + "leave the module root untouched.",
+    Examples = new[] { "rl module verify ./Re.Sample.ExternalModule" })]
+internal sealed class ModuleVerifyCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleVerifyInput>(service, "module.verify");
+
+/// <summary>Input for <see cref="ModuleVerifyCommand"/>.</summary>
+/// <param name="Source">The package directory containing module.json and its assembly.</param>
+internal sealed record ModuleVerifyInput(
+    [property: Argument("source", help: "Directory containing module.json and its assembly.")]
+    string Source);
+
+/// <summary>Removes an installed module after explicit confirmation.</summary>
+[Command("re.modules/module.remove", Summary = "Remove an installed module",
+    Description =
+        "Delete an installed module directory. The id must be a safe module id and the directory "
+        + "must live directly under the module root; deletion requires --yes. Restart rl (and the "
+        + "GUI) afterwards.",
+    Examples = new[]
+    {
+        "rl module remove external-sample",
+        "rl module remove external-sample --yes",
+    })]
+internal sealed class ModuleRemoveCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleRemoveInput>(service, "module.remove");
+
+/// <summary>Input for <see cref="ModuleRemoveCommand"/>.</summary>
+/// <param name="Id">The installed module id to delete.</param>
+/// <param name="Yes">Explicit consent to delete the module directory.</param>
+internal sealed record ModuleRemoveInput(
+    [property: Argument("id", help: "The installed module id to remove.")] string Id,
+    [property: Flag("--yes", help:
+        "Confirm deleting the installed module directory.", Effect = ParamEffect.Delete)]
+    bool Yes = false);
+
+/// <summary>One installed module as a surface reports it.</summary>
+internal sealed record ModuleListEntry(
+    string Id,
+    string Version,
+    string Entry,
+    string Assembly,
+    string Directory);
+
+/// <summary>The typed payload of <c>module list</c>.</summary>
+internal sealed record ModuleListView(IReadOnlyList<ModuleListEntry> Modules);
+
+/// <summary>Implements module installation operations over one deployment root.</summary>
+internal sealed class ModuleManagementOperations(
+    ModuleDeployment deployment,
+    ModuleServices services) : IModuleManagement
+{
+    private const string ManifestName = "module.json";
+    private const string StagingDirectoryName = ".staging";
+    private const int MaximumIdLength = 64;
+
+    private const string RestartAdvice =
+        "Restart rl (and the GUI) to load the change; modules are never hot-loaded.";
+
+    private static readonly JsonSerializerOptions ManifestJson =
+        new() { PropertyNameCaseInsensitive = true };
+
+    /// <inheritdoc />
+    public Task<ProductCommandResult> ExecuteAsync(
+        string operation,
+        object input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(operation switch
+            {
+                "module.list" => List(),
+                "module.install" when input is ModuleInstallInput install => Install(install),
+                "module.verify" when input is ModuleVerifyInput verify => Verify(verify),
+                "module.remove" when input is ModuleRemoveInput remove => Remove(remove),
+                _ => ProductCommandResult.Failure(
+                    $"Module operation '{operation}' is not available in this build."),
+            });
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return Task.FromResult(ProductCommandResult.Failure(exception.Message));
+        }
+    }
+
+    private ProductCommandResult List()
+    {
+        var root = RootPath();
+        var entries = new List<ModuleListEntry>();
+        var diagnostics = new List<string>();
+
+        if (Directory.Exists(root))
+        {
+            foreach (var directory in Directory.EnumerateDirectories(root)
+                .Order(StringComparer.Ordinal))
+            {
+                if (string.Equals(
+                        Path.GetFileName(directory),
+                        StagingDirectoryName,
+                        StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var manifestPath = Path.Combine(directory, ManifestName);
+                if (!File.Exists(manifestPath))
+                    continue;
+
+                if (!TryReadManifest(directory, out var manifest, out var error))
+                {
+                    diagnostics.Add(error);
+                    continue;
+                }
+
+                entries.Add(new ModuleListEntry(
+                    manifest.Id,
+                    manifest.Version,
+                    manifest.Entry,
+                    manifest.Assembly,
+                    directory));
+            }
+        }
+
+        var fields = new List<ResultField>
+        {
+            new("Modules", entries.Count == 0
+                ? "none"
+                : entries.Count.ToString(CultureInfo.InvariantCulture)),
+            new("Root", root),
+        };
+        foreach (var entry in entries)
+        {
+            fields.Add(new ResultField(
+                entry.Id,
+                $"{entry.Version}  {entry.Entry}  ({entry.Assembly})"));
+        }
+        foreach (var diagnostic in diagnostics)
+            fields.Add(new ResultField("Warning", diagnostic));
+
+        return new ProductCommandResult(true, fields, new ModuleListView(entries));
+    }
+
+    private ProductCommandResult Install(ModuleInstallInput input)
+    {
+        var root = RootPath();
+        var source = ResolveSource(input.Source, root, out var sourceError);
+        if (source is null)
+            return ProductCommandResult.Failure(sourceError!);
+
+        if (!TryReadManifest(source, out var manifest, out var manifestError))
+            return ProductCommandResult.Failure(manifestError!);
+
+        if (!IsSafeModuleId(manifest.Id))
+        {
+            return ProductCommandResult.Failure(
+                $"Module manifest declares id '{manifest.Id}', which is not a safe module id "
+                + $"(1-{MaximumIdLength} ASCII letters, digits, '-', '_' or '.', starting with a "
+                + "letter or digit).");
+        }
+
+        var target = Path.Combine(root, manifest.Id);
+        if (PathExists(target) && !input.Replace)
+        {
+            return ProductCommandResult.Failure(
+                $"Module '{manifest.Id}' is already installed at '{target}'. "
+                + "Re-run with --replace to overwrite it.");
+        }
+
+        Directory.CreateDirectory(root);
+        var stagingRoot = Path.Combine(
+            root,
+            StagingDirectoryName,
+            Guid.NewGuid().ToString("N"));
+        try
+        {
+            var staged = Path.Combine(stagingRoot, manifest.Id);
+            CopyPackage(source, staged);
+
+            var validationError = ValidatePackage(stagingRoot, manifest.Id);
+            if (validationError is not null)
+                return ProductCommandResult.Failure(validationError);
+
+            var replaced = Path.Combine(stagingRoot, "replaced");
+            var hadPrevious = PathExists(target);
+            if (hadPrevious)
+                MoveAside(target, replaced);
+
+            try
+            {
+                Directory.Move(staged, target);
+            }
+            catch
+            {
+                if (hadPrevious)
+                    Restore(replaced, target);
+                throw;
+            }
+
+            return new ProductCommandResult(
+                true,
+                [
+                    new ResultField("Module", manifest.Id),
+                    new ResultField("Version", manifest.Version),
+                    new ResultField("Path", target),
+                    new ResultField("Replaced", hadPrevious ? "yes" : "no"),
+                    new ResultField("Next", RestartAdvice),
+                ],
+                new ModuleInstallView(manifest.Id, manifest.Version, target, hadPrevious));
+        }
+        finally
+        {
+            TryDeleteDirectory(stagingRoot);
+            TryDeleteEmptyDirectory(Path.Combine(root, StagingDirectoryName));
+        }
+    }
+
+    private ProductCommandResult Verify(ModuleVerifyInput input)
+    {
+        var root = RootPath();
+        var source = ResolveSource(input.Source, root, out var sourceError);
+        if (source is null)
+            return ProductCommandResult.Failure(sourceError!);
+
+        if (!TryReadManifest(source, out var manifest, out var manifestError))
+            return ProductCommandResult.Failure(manifestError!);
+
+        if (!IsSafeModuleId(manifest.Id))
+        {
+            return ProductCommandResult.Failure(
+                $"Module manifest declares id '{manifest.Id}', which is not a safe module id.");
+        }
+
+        // A temporary root outside the deployment: the loader scans child directories, so a link
+        // (or, where links are unavailable, a copy) presents the package as one without touching
+        // the module root.
+        var temporaryRoot = Path.Combine(
+            Path.GetTempPath(),
+            "rl-module-verify-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(temporaryRoot);
+            var staged = Path.Combine(temporaryRoot, manifest.Id);
+            if (!TryLinkPackage(source, staged))
+                CopyPackage(source, staged);
+
+            var validationError = ValidatePackage(temporaryRoot, manifest.Id);
+            if (validationError is not null)
+                return ProductCommandResult.Failure(validationError);
+
+            return new ProductCommandResult(
+                true,
+                [
+                    new ResultField("Module", manifest.Id),
+                    new ResultField("Version", manifest.Version),
+                    new ResultField("Package", source),
+                    new ResultField("Validation", "passed"),
+                ]);
+        }
+        finally
+        {
+            TryDeleteDirectory(temporaryRoot);
+        }
+    }
+
+    private ProductCommandResult Remove(ModuleRemoveInput input)
+    {
+        if (!IsSafeModuleId(input.Id))
+        {
+            return ProductCommandResult.Failure(
+                $"'{input.Id}' is not a safe module id; nothing was deleted.");
+        }
+
+        var root = RootPath();
+        var target = Path.Combine(root, input.Id);
+        if (!IsUnder(root, target))
+        {
+            return ProductCommandResult.Failure(
+                $"Refusing to delete '{target}': it is not under the module root '{root}'.");
+        }
+
+        if (!PathExists(target))
+            return ProductCommandResult.Failure($"Module '{input.Id}' is not installed at '{target}'.");
+
+        if (!input.Yes)
+        {
+            return ProductCommandResult.Failure(
+                $"Refusing to delete '{target}' without --yes. "
+                + $"Re-run `rl module remove {input.Id} --yes` to confirm.");
+        }
+
+        var attributes = File.GetAttributes(target);
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            return ProductCommandResult.Failure(
+                $"Refusing to delete '{target}': it is a symbolic link or junction, not a module "
+                + "directory this command installed.");
+        }
+
+        if ((attributes & FileAttributes.Directory) != 0)
+            Directory.Delete(target, recursive: true);
+        else
+            File.Delete(target);
+
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Module", input.Id),
+                new ResultField("Removed", target),
+                new ResultField("Next", RestartAdvice),
+            ]);
+    }
+
+    /// <summary>Runs the production loader over a staging root. A package that produced any
+    /// diagnostic, or did not load under the manifest id, never becomes an installed module.</summary>
+    private string? ValidatePackage(string stagingRoot, string id)
+    {
+        var loaded = LauncherModuleLoader.Load(stagingRoot, services, deployment.TrustPolicy);
+        if (loaded.Errors.Count > 0)
+            return string.Join(Environment.NewLine, loaded.Errors);
+
+        return loaded.Modules.Any(
+            candidate => string.Equals(candidate.Module.Id, id, StringComparison.Ordinal))
+            ? null
+            : $"Module package '{id}' did not load as a module; the manifest and the assembly "
+              + "must agree.";
+    }
+
+    private string RootPath()
+    {
+        if (string.IsNullOrWhiteSpace(deployment.Root))
+            throw new InvalidOperationException("The module root is not configured.");
+
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(deployment.Root));
+    }
+
+    private static string? ResolveSource(string sourceText, string root, out string? error)
+    {
+        string source;
+        try
+        {
+            source = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceText));
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or NotSupportedException
+            or PathTooLongException)
+        {
+            error = $"Source '{sourceText}' is not a usable path: {exception.Message}";
+            return null;
+        }
+
+        if (!Directory.Exists(source))
+        {
+            error = $"Source directory '{source}' does not exist.";
+            return null;
+        }
+
+        if (string.Equals(source, root, StringComparison.Ordinal))
+        {
+            error = "The module root itself is not a package; name the directory that contains "
+                + "module.json.";
+            return null;
+        }
+
+        if (IsUnder(source, root))
+        {
+            error = $"Source '{source}' contains the module root '{root}'. Name the package "
+                + "directory itself, not one of its ancestors.";
+            return null;
+        }
+
+        var stagingArea = Path.Combine(root, StagingDirectoryName);
+        if (IsUnder(stagingArea, source) || string.Equals(source, stagingArea, StringComparison.Ordinal))
+        {
+            error = "The module staging area is internal; install from the package directory instead.";
+            return null;
+        }
+
+        error = null;
+        return source;
+    }
+
+    private static bool TryReadManifest(
+        string directory,
+        out ModuleManifestDocument manifest,
+        out string error)
+    {
+        var path = Path.Combine(directory, ManifestName);
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<ModuleManifestDocument>(
+                File.ReadAllText(path),
+                ManifestJson);
+            if (parsed is null
+                || string.IsNullOrWhiteSpace(parsed.Id)
+                || string.IsNullOrWhiteSpace(parsed.Assembly)
+                || string.IsNullOrWhiteSpace(parsed.Entry))
+            {
+                manifest = new ModuleManifestDocument();
+                error = $"Module manifest '{path}' is incomplete; id, assembly and entry are required.";
+                return false;
+            }
+
+            manifest = parsed;
+            error = string.Empty;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException
+            or JsonException
+            or UnauthorizedAccessException)
+        {
+            manifest = new ModuleManifestDocument();
+            error = $"Module manifest '{path}' could not be read: {exception.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>A conservative id grammar: the id becomes a directory name, so separators and
+    /// traversal spellings are never accepted.</summary>
+    private static bool IsSafeModuleId(string id) =>
+        id.Length is > 0 and <= MaximumIdLength
+        && char.IsAsciiLetterOrDigit(id[0])
+        && id.All(character => char.IsAsciiLetterOrDigit(character)
+            || character is '-' or '_' or '.');
+
+    private static void CopyPackage(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(source))
+        {
+            var attributes = File.GetAttributes(entry);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new InvalidOperationException(
+                    $"Package entry '{entry}' is a symbolic link or junction; module packages must "
+                    + "carry their own files.");
+            }
+
+            var target = Path.Combine(destination, Path.GetFileName(entry));
+            if ((attributes & FileAttributes.Directory) != 0)
+                CopyPackage(entry, target);
+            else
+                File.Copy(entry, target, overwrite: true);
+        }
+    }
+
+    private static bool TryLinkPackage(string source, string link)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(link, source);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or PlatformNotSupportedException
+            or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    private static void MoveAside(string target, string aside)
+    {
+        var attributes = File.GetAttributes(target);
+        if ((attributes & FileAttributes.Directory) != 0)
+            Directory.Move(target, aside);
+        else
+            File.Move(target, aside);
+    }
+
+    private static void Restore(string aside, string target)
+    {
+        if (Directory.Exists(aside))
+            Directory.Move(aside, target);
+        else if (File.Exists(aside))
+            File.Move(aside, target);
+    }
+
+    private static bool PathExists(string path) => Directory.Exists(path) || File.Exists(path);
+
+    /// <summary>Whether <paramref name="path"/> is strictly below <paramref name="root"/>.</summary>
+    private static bool IsUnder(string root, string path)
+    {
+        var prefix = root.EndsWith(Path.DirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
+        return path.StartsWith(prefix, StringComparison.Ordinal);
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException)
+        {
+            // A failed cleanup must not turn a completed install into a reported failure; the
+            // staging name is unique and a later install never reuses it.
+        }
+    }
+
+    /// <summary>Removes the staging parent once nothing else is using it; a concurrent install's
+    /// directory keeps it alive.</summary>
+    private static void TryDeleteEmptyDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any())
+                Directory.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException)
+        {
+            // Same reasoning as the staging cleanup: an empty leftover is harmless.
+        }
+    }
+
+    /// <summary>The manifest fields installation and listing need; the loader enforces the rest.</summary>
+    private sealed class ModuleManifestDocument
+    {
+        public string Id { get; init; } = string.Empty;
+
+        public string Version { get; init; } = "0.0.0";
+
+        public string Assembly { get; init; } = string.Empty;
+
+        public string Entry { get; init; } = string.Empty;
+    }
+}
+
+/// <summary>The typed payload of a successful <c>module install</c>.</summary>
+internal sealed record ModuleInstallView(string Id, string Version, string Path, bool Replaced);

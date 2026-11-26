@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Cli\Re.Cli.csproj" />
+    <ProjectReference Include="..\..\src\Re.Cli.App\Re.Cli.App.csproj" />
     <ProjectReference Include="..\..\src\Re.Modules\Re.Modules.csproj" />
     <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\..\modules\Re.Module.Accounts\Re.Module.Accounts.csproj" />
@@ -19,6 +20,7 @@
     <ProjectReference Include="..\..\modules\Re.Module.Terraria\Re.Module.Terraria.csproj" />
     <ProjectReference Include="..\..\samples\Re.Sample.Mods\Re.Sample.Mods.csproj" />
     <ProjectReference Include="..\..\samples\Re.Sample.Managed\Re.Sample.Managed.csproj" />
+    <ProjectReference Include="..\..\samples\Re.Sample.ExternalModule\Re.Sample.ExternalModule.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Testing\Re.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>

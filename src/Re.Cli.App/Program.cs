@@ -80,10 +80,12 @@ moduleServices.Provide(
 var moduleRoot = Environment.GetEnvironmentVariable("RL_MODULES") is { Length: > 0 } configured
     ? Path.GetFullPath(configured)
     : Path.Combine(AppContext.BaseDirectory, "modules");
+var moduleTrust = ModuleTrustPolicy.FromEnvironment();
+var moduleDeployment = new ModuleDeployment(moduleRoot, moduleTrust);
 var modules = LauncherModuleLoader.Load(
     moduleRoot,
     moduleServices,
-    ModuleTrustPolicy.FromEnvironment());
+    moduleTrust);
 foreach (var error in modules.Errors)
     Console.Error.WriteLine($"module: {error}");
 foreach (var (id, plugin) in modules.Plugins)
@@ -119,6 +121,10 @@ Add(
     CommandCatalogPlugin.Id,
     new CommandCatalogPlugin(host),
     TrustLevel.Signed);
+Add(
+    ModuleManagementPlugin.Id,
+    new ModuleManagementPlugin(moduleDeployment, moduleServices),
+    TrustLevel.Trusted);
 
 await host.BuildAsync();
 
@@ -168,6 +174,7 @@ static IEnumerable<ReCliGroup> PlatformGroups() =>
     new("daemon", "Start, stop, and check the background operation daemon", 200),
     new("ops", "List the operations running in the daemon", 210),
     new("attach", "Follow a running background operation", 220),
+    new("module", "List, install, verify, and remove launcher modules", 230),
     new("plan", "Low-level: inspect and apply a raw plan (diagnostic)", 300),
     new("plugin", "Low-level: list loaded plugins (diagnostic)", 310),
     new("journal", "Low-level: read the effect journal (diagnostic)", 320),

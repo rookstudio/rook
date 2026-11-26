@@ -43,6 +43,9 @@ public sealed class SteamEnvironment
     /// <summary>The client process state, read without starting Steam.</summary>
     public SteamClientState ClientState => SteamClientProbe.Inspect(Root, home: Home);
 
+    /// <summary>Ownership cannot be proven from local Steam files; expose the honest unknown.</summary>
+    public SteamOwnershipState Ownership => SteamOwnershipState.Unknown;
+
     /// <summary>Finds one app by id, or null when Steam has no manifest for it.</summary>
     public SteamApp? FindApp(uint appId) => _apps.GetValueOrDefault(appId);
 

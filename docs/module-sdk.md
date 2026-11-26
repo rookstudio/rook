@@ -116,5 +116,21 @@ an administrator and is trusted code once admitted.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.
 - Do not ship a second copy of a platform assembly; the host's loader shares the platform list.
 
-The public distribution/install/signature flow is not implemented. A module is installed by
-placing its published folder under `modules/` today.
+## Local distribution
+
+`rl` now exposes local package management without hot-loading:
+
+```bash
+rl module list
+rl module verify ./Re.Sample.ExternalModule
+rl module install ./Re.Sample.ExternalModule
+rl module install ./Re.Sample.ExternalModule --replace
+rl module remove external-sample --yes
+```
+
+`install` stages the directory, runs the same `LauncherModuleLoader` and trust policy the next
+startup will use, and only then moves it under `<module root>/<id>`. An existing target requires
+`--replace`; removal requires `--yes`. Both print the restart requirement. A package that fails
+the manifest, contract, digest or signature checks leaves no installed target and cleans its
+staging directory. This is local distribution only: there is no online index, dependency resolver,
+rollback or hot unload yet.

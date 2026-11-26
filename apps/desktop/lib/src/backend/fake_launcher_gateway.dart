@@ -14,7 +14,8 @@ class FakeLauncherGateway implements LauncherGateway {
     this.commandStep = const Duration(milliseconds: 160),
     this.doctorHealthy = true,
     bool seeded = true,
-  }) : _overview = seeded ? _seedOverview() : _emptyOverview();
+    Overview? overview,
+  }) : _overview = overview ?? (seeded ? _seedOverview() : _emptyOverview());
 
   final Duration commandStep;
   final bool doctorHealthy;

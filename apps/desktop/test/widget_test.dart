@@ -111,6 +111,35 @@ void main() {
     expect(find.textContaining('Automatic'), findsWidgets);
   });
 
+  testWidgets('a game that does not use accounts does not prompt for one', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway(
+      overview: Overview(
+        games: [
+          Game(
+            id: 'eco:terraria',
+            name: 'Terraria',
+            ready: true,
+            summary: 'Ready through Steam',
+            next: 'terraria play',
+            capabilities: GameCapabilities(
+              hasMods: true,
+              externalStore: 'steam',
+            ),
+            installState: 'installed',
+          ),
+        ],
+      ),
+    );
+    await _pumpApp(tester, gateway);
+
+    expect(find.text('Create a player first'), findsNothing);
+    expect(find.text('Open accounts'), findsNothing);
+    expect(find.text('No bound account'), findsNothing);
+    expect(find.text('Terraria'), findsWidgets);
+  });
+
   testWidgets('each module gets its own workspace and commands', (
     tester,
   ) async {

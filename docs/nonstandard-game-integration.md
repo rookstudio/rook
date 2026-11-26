@@ -187,10 +187,11 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-05 - Account applicability leaks into external games
 
-- **Status:** worked around. **Priority:** P1.
+- **Status:** resolved. **Priority:** P1.
 - **Evidence:** the Terraria workspace rendered "No bound account" and account chooser buttons. The
   module does not consume the account broker; Steam owns identity. The workspace account card is
-  unconditional.
+  now gated by `usesAccounts`, and the home account prompt/card only appears when at least one
+  installed module consumes accounts. A Terraria-only install shows its game card, not a dead-end.
 - **Why it hurts:** users are invited to bind a credential that the game never reads. It also makes
   the launcher look confused about where identity lives.
 - **Direction:** the capability model from NSG-01 supplies `accounts=none|steam|shared`. The GUI

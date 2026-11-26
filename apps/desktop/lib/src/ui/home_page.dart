@@ -29,6 +29,18 @@ class HomePage extends StatelessWidget {
     final account = selectedAccount(overview);
     final games = overview?.games ?? const <Game>[];
     final game = primaryGame(overview);
+    final usesAccounts = games.any((game) => game.capabilities.usesAccounts);
+    Widget noGame() => EmptyState(
+      title: 'No game is installed',
+      body:
+          'Install a game module under modules/ and refresh. The '
+          'launcher discovers each module at startup.',
+      icon: LauncherGlyphs.gamepad,
+      action: FilledButton(
+        onPressed: controller.refresh,
+        child: const Text('Refresh overview'),
+      ),
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
@@ -61,7 +73,15 @@ class HomePage extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 24),
-              if (account == null)
+              if (!usesAccounts)
+                game == null
+                    ? noGame()
+                    : _FeaturedGame(
+                        game: game,
+                        onOpen: () => onOpenGame(game),
+                        onOpenLibrary: onOpenLibrary,
+                      )
+              else if (account == null)
                 _AccountPrompt(onOpenAccounts: onOpenAccounts)
               else if (game != null)
                 wide
@@ -102,17 +122,7 @@ class HomePage extends StatelessWidget {
                         ],
                       )
               else
-                EmptyState(
-                  title: 'No game is installed',
-                  body:
-                      'Install a game module under modules/ and refresh. The '
-                      'launcher discovers each module at startup.',
-                  icon: LauncherGlyphs.gamepad,
-                  action: FilledButton(
-                    onPressed: controller.refresh,
-                    child: const Text('Refresh overview'),
-                  ),
-                ),
+                noGame(),
               const SizedBox(height: 30),
               SectionHeader(
                 title: 'Your games',

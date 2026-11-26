@@ -105,13 +105,13 @@ usable and module-neutral while the product seams are completed.
 
 ### GAME-05 - Account applicability is fully capability-driven
 
-- **Priority:** P1. **Effort:** S. **Status:** mostly resolved.
-- **Current:** protocol v4 hides instance/account sections from capabilities; verify every account
-  affordance in Home, Game workspace, Accounts and binding pages.
-- **Work:** audit all remaining unconditional account UI; show a Steam-owned identity row only when
-  the module declares an external store.
-- **Evidence:** widget test for Terraria has no account picker or binding action; Minecraft/Sunrise
-  keep theirs.
+- **Priority:** P1. **Effort:** S. **Status:** resolved.
+- **Current:** protocol v4 hides instance/account sections per module capabilities. Home now shows
+  the account prompt/card only when at least one installed module declares `usesAccounts`; a
+  Terraria-only install shows the featured game instead of a dead-end account prompt.
+- **Evidence:** the account-capable home test still opens accounts; the Terraria-only test asserts
+  no `Create a player first`, no `Open accounts` and no `No bound account`; the workspace test still
+  checks that Terraria has no account picker.
 
 ### GAME-06 - Steam platforms and discovery diagnostics
 
@@ -637,3 +637,5 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   fingerprint; partial content is not enabled.
 - 2026-11-26 GAME-07 (partial) - last remembered Steam login is read-only evidence in status;
   ownership and current session remain explicitly unknown.
+- 2026-11-26 GAME-05 - Home only prompts for an account when an installed module consumes one;
+  Terraria-only install is covered by a widget test.

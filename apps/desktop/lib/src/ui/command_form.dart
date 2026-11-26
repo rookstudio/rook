@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -114,16 +116,23 @@ class _CommandFormState extends State<_CommandForm> {
       Navigator.of(context).pop(argv);
       return;
     }
+    if (stream) {
+      // Close the sheet before marking it busy or letting the controller
+      // rebuild the shell. Starting the stream while this route is mounted
+      // makes Flutter update a widget the closing route is tearing down.
+      final controller = widget.controller;
+      final label = 'rl ${argv.join(' ')}';
+      Navigator.of(context).pop();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(controller.startCommand(argv, label: label));
+      });
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
       _result = null;
     });
-    if (stream) {
-      await widget.controller.startCommand(argv, label: 'rl ${argv.join(' ')}');
-      if (mounted) Navigator.of(context).pop();
-      return;
-    }
     final result = await widget.controller.runCommand(argv);
     if (!mounted) return;
     setState(() {

@@ -110,6 +110,9 @@ These are the parts of the architecture that made the integration possible and s
   standard error in machine mode; the Tools page starts that command to follow a core operation.
   The shared `ModuleManifestReader` now owns manifest defaults, required fields and exception
   handling for startup, audit and local package management.
+- **2026-11-26, form lifecycle:** the generated form closes before it starts a streamed command, so
+  a controller notification cannot rebuild a route that is being popped. A widget test now submits a
+  consented process command and checks the exact argv.
 
 ## Register
 
@@ -429,6 +432,10 @@ These are the parts of the architecture that made the integration possible and s
   declarations should be able to say `execution: foreground|background`.
 - **Done when:** a ten-minute fake download survives a GUI restart, can be attached, and reports a
   terminal state.
+- **Resolution:** command execution metadata now routes the GUI's long and external commands through
+  `StartCommand`, leaving `RunCommand` bounded for reads. `relaunchd` owns the child and retains its
+  event history, so closing the window no longer kills the work; core-daemon operations gained an
+  `attach --follow` path and a Tools action. A game-owned timeout is still outside this surface.
 
 #### NSG-24 - Cancellation does not model an external queue
 
@@ -508,7 +515,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-30 - Execution lifecycle is not visible in the command catalog
 
-- **Status:** open. **Priority:** P1.
+- **Status:** resolved. **Priority:** P1.
 - **Evidence:** the catalog describes parameters but not whether a command is a read, a preview, a
   long-running operation, a destructive action, or an external handoff. The GUI treats every
   submitted command as a foreground command.
@@ -517,6 +524,10 @@ These are the parts of the architecture that made the integration possible and s
 - **Direction:** add a declaration-level `Effect`/`Execution` descriptor and let the generic daemon
   choose the transport. This overlaps with NSG-23 and NSG-25 but belongs in the command contract.
 - **Done when:** a long install uses the operation dock automatically and a read does not.
+- **Resolution:** `CommandExecution` travels through the declaration and catalog; generated forms
+  hide the bounded Run action for `long-running`/`external-handoff`, the raw runners resolve the
+  same catalog, and the GUI starts those commands as streamed operations. Commands that must stay
+  synchronous remain explicit `standard`/`read-only`.
 
 ### E. Security, testing, operations, and docs
 
@@ -535,7 +546,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-32 - Generated-form widget coverage is weak
 
-- **Status:** worked around. **Priority:** P1.
+- **Status:** resolved. **Priority:** P1.
 - **Evidence:** the form widget test that submitted `Run with live log` hit a framework
   `!_dirty` assertion during route pop. The test was removed; argv construction is covered by a
   catalog unit test, and the real GUI was verified manually. The form now starts a streamed command
@@ -545,6 +556,9 @@ These are the parts of the architecture that made the integration possible and s
 - **Direction:** add a widget test with a fake controller that records argv and never rebuilds the
   shell during pop; test default values, enum options, required fields, and consent flags.
 - **Done when:** the generated form test runs deterministically in the gate.
+- **Resolution:** the form now closes before it marks itself busy or starts the stream, and a widget
+  test submits a consented process command and asserts the exact argv. The assertion that previously
+  hit the Flutter `!_dirty` race is covered by the fixed ordering.
 
 #### NSG-33 - No doctor probe or diagnostics for Steam/tModLoader
 

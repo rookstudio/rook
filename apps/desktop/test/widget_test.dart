@@ -129,6 +129,27 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('generated form submits a consented command as a stream', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
+
+    await tester.tap(find.text('Sunrise').first);
+    await tester.pumpAndSettle();
+    await _openCommandForm(tester, 'sunrise play');
+    await tester.tap(find.byType(Switch).first);
+    await tester.pump();
+    await tester.tap(find.text('Run with live log').last);
+    await tester.pumpAndSettle();
+
+    expect(gateway.startedCommands.single, [
+      'sunrise',
+      'play',
+      '--allow-launch',
+    ]);
+  });
+
   testWidgets('accounts page lists accounts and creates an offline player', (
     tester,
   ) async {

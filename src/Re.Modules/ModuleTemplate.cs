@@ -1,0 +1,494 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace Re.Modules;
+
+/// <summary>One module scaffold request. Paths are resolved against the process working directory;
+/// the generated tree is created beneath <see cref="OutputDirectory"/> and is never overwritten.</summary>
+public sealed record ModuleTemplateRequest(
+    string Name,
+    string? Id = null,
+    string? Group = null,
+    string? OutputDirectory = null,
+    string? SdkProject = null,
+    string? SdkVersion = null,
+    string? TestingProject = null,
+    string? TestingVersion = null);
+
+/// <summary>The created tree and the identifiers its tests should assert.</summary>
+public sealed record ModuleTemplateResult(
+    string Root,
+    string Project,
+    string TestProject,
+    string ModuleId,
+    string EntryType,
+    string Group,
+    IReadOnlyList<string> Files);
+
+/// <summary>Creates a fresh external module from the same SDK shape the in-tree sample uses. The
+/// generated project builds and publishes on its own; generated tests run conformance and the real
+/// test host, so a scaffold starts with load, command, readiness and run coverage.</summary>
+public static partial class ModuleTemplate
+{
+    /// <summary>The host API the generated manifest requires.</summary>
+    public const int MinimumHostApi = 2;
+
+    /// <summary>The default SDK package version written when no project reference is supplied.</summary>
+    public const string DefaultSdkVersion = "1.0.0";
+
+    /// <summary>The default testing package version written when no project reference is supplied.</summary>
+    public const string DefaultTestingVersion = "1.0.0";
+
+    /// <summary>Creates the scaffold. A non-empty target directory is an error rather than a
+    /// merge, so a typo cannot overwrite a module.</summary>
+    public static ModuleTemplateResult Create(ModuleTemplateRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var name = request.Name?.Trim() ?? string.Empty;
+        var segments = ValidateName(name);
+        var id = string.IsNullOrWhiteSpace(request.Id)
+            ? DefaultId(name)
+            : request.Id.Trim();
+        ValidateId(id);
+
+        var group = string.IsNullOrWhiteSpace(request.Group)
+            ? DefaultGroup(segments[^1])
+            : request.Group.Trim();
+        ValidateGroup(group);
+
+        var className = ClassName(segments[^1]);
+        var entryType = $"{name}.{className}";
+        var output = Path.GetFullPath(
+            string.IsNullOrWhiteSpace(request.OutputDirectory)
+                ? Directory.GetCurrentDirectory()
+                : request.OutputDirectory);
+        var root = Path.Combine(output, name);
+        if (Directory.Exists(root) || File.Exists(root))
+        {
+            throw new IOException(
+                $"Target '{root}' already exists. Choose a different name or remove it first.");
+        }
+
+        var sdkReference = Reference(
+            "Re.Module.Sdk",
+            request.SdkProject,
+            request.SdkVersion ?? DefaultSdkVersion,
+            root);
+        var testingReference = Reference(
+            "Re.Module.Testing",
+            request.TestingProject,
+            request.TestingVersion ?? DefaultTestingVersion,
+            Path.Combine(root, "tests", $"{name}.Tests"));
+
+        var files = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [Path.Combine(root, $"{name}.csproj")] = ProjectFile(name, sdkReference),
+            [Path.Combine(root, "module.json")] = Manifest(name, id, entryType),
+            [Path.Combine(root, $"{className}.cs")] = ModuleSource(name, className, id, group),
+            [Path.Combine(root, "README.md")] = Readme(name, id, group, className),
+            [Path.Combine(root, "tests", $"{name}.Tests", $"{name}.Tests.csproj")] =
+                TestProjectFile(
+                    name,
+                    Path.Combine("..", "..", $"{name}.csproj"),
+                    testingReference),
+            [Path.Combine(root, "tests", $"{name}.Tests", "ModuleTests.cs")] =
+                TestSource(name, className, id, group),
+        };
+
+        Directory.CreateDirectory(root);
+        try
+        {
+            foreach (var (path, content) in files)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, content, new UTF8Encoding(false));
+            }
+        }
+        catch
+        {
+            TryDelete(root);
+            throw;
+        }
+
+        return new ModuleTemplateResult(
+            root,
+            Path.Combine(root, $"{name}.csproj"),
+            Path.Combine(root, "tests", $"{name}.Tests", $"{name}.Tests.csproj"),
+            id,
+            entryType,
+            group,
+            files.Keys.Order(StringComparer.Ordinal).ToArray());
+    }
+
+    private static string[] ValidateName(string name)
+    {
+        if (name.Length == 0)
+            throw new ArgumentException("A module name is required.", nameof(name));
+
+        var segments = name.Split('.');
+        foreach (var segment in segments)
+        {
+            if (!Identifier().IsMatch(segment) || Keywords.Contains(segment))
+            {
+                throw new ArgumentException(
+                    $"'{name}' is not a valid C# namespace. Use dot-separated identifiers, for "
+                    + "example 'Acme.Game'.",
+                    nameof(name));
+            }
+        }
+        return segments;
+    }
+
+    private static void ValidateId(string id)
+    {
+        if (!ModuleId().IsMatch(id))
+        {
+            throw new ArgumentException(
+                "Module id must be 1-64 ASCII letters, digits, '-', '_' or '.', starting with a "
+                + "letter or digit.",
+                nameof(id));
+        }
+    }
+
+    private static void ValidateGroup(string group)
+    {
+        if (!GroupId().IsMatch(group))
+        {
+            throw new ArgumentException(
+                "Command group must start with a lowercase letter and contain only lowercase "
+                + "letters, digits or '-'.",
+                nameof(group));
+        }
+    }
+
+    private static string DefaultId(string name) =>
+        name.Replace('.', '-').Replace('_', '-').ToLowerInvariant();
+
+    private static string DefaultGroup(string lastSegment)
+    {
+        var chars = lastSegment
+            .Select(ch => char.IsAsciiLetterOrDigit(ch) ? char.ToLowerInvariant(ch) : '-')
+            .ToArray();
+        var value = new string(chars).Trim('-');
+        if (value.Length == 0 || !char.IsAsciiLetter(value[0]))
+            value = "module-" + value;
+        return value;
+    }
+
+    private static string ClassName(string lastSegment) =>
+        lastSegment.EndsWith("Module", StringComparison.Ordinal)
+            ? lastSegment
+            : lastSegment + "Module";
+
+    private static string ProjectFile(string name, string sdkReference) =>
+        $$"""
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <TargetFramework>net10.0</TargetFramework>
+            <Nullable>enable</Nullable>
+            <ImplicitUsings>enable</ImplicitUsings>
+            <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+            <AnalysisLevel>latest</AnalysisLevel>
+            <AssemblyName>{{name}}</AssemblyName>
+            <RootNamespace>{{name}}</RootNamespace>
+            <IsPackable>false</IsPackable>
+          </PropertyGroup>
+          <ItemGroup>
+            {{sdkReference}}
+          </ItemGroup>
+          <ItemGroup>
+            <Compile Remove="tests/**/*.cs" />
+            <None Include="module.json" CopyToOutputDirectory="PreserveNewest" />
+          </ItemGroup>
+        </Project>
+        """;
+
+    private static string TestProjectFile(string name, string moduleReference, string testingReference) =>
+        $$"""
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <TargetFramework>net10.0</TargetFramework>
+            <Nullable>enable</Nullable>
+            <ImplicitUsings>enable</ImplicitUsings>
+            <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+            <AnalysisLevel>latest</AnalysisLevel>
+            <IsPackable>false</IsPackable>
+          </PropertyGroup>
+          <ItemGroup>
+            <ProjectReference Include="{{moduleReference}}" />
+            {{testingReference}}
+          </ItemGroup>
+          <ItemGroup>
+            <PackageReference Include="xunit" Version="2.4.2" />
+            <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4">
+              <PrivateAssets>all</PrivateAssets>
+              <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+            </PackageReference>
+            <PackageReference Include="FluentAssertions" Version="7.1.0" />
+            <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+            <PackageReference Include="coverlet.collector" Version="6.0.4">
+              <PrivateAssets>all</PrivateAssets>
+              <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+            </PackageReference>
+          </ItemGroup>
+        </Project>
+        """;
+
+    private static string Manifest(string name, string id, string entryType) =>
+        $$"""
+        {
+          "schemaVersion": 1,
+          "id": "{{id}}",
+          "version": "1.0.0",
+          "assembly": "{{name}}.dll",
+          "entry": "{{entryType}}",
+          "minHostApi": {{MinimumHostApi}},
+          "permissions": []
+        }
+        """;
+
+    private static string ModuleSource(string name, string className, string id, string group)
+    {
+        var stem = className[..^"Module".Length];
+        var operations = $"I{stem}Operations";
+        var pluginId = "re." + id;
+        return $$"""
+        using Re.Abi;
+        using Re.Contracts.Commands;
+        using Re.Module.Sdk;
+        using Re.Product;
+
+        [assembly: LauncherModuleContract(ModuleContract.Version)]
+
+        namespace {{name}};
+
+        /// <summary>A generated external module. Replace the example command with the game's own
+        /// use cases; keep the module identity and contract stamp.</summary>
+        public sealed class {{className}} : ILauncherModule
+        {
+            /// <inheritdoc />
+            public string Id => "{{id}}";
+
+            /// <inheritdoc />
+            public IReadOnlyList<ModuleCommandGroup> Groups =>
+            [
+                new("{{group}}", "{{name}} commands", 500),
+            ];
+
+            /// <inheritdoc />
+            public void Register(IModuleBuilder builder)
+            {
+                builder.AddReadiness(new {{stem}}Readiness());
+                builder.AddPlugin(new PluginId("{{pluginId}}"), new {{stem}}Plugin());
+            }
+        }
+
+        internal sealed class {{stem}}Readiness : IEcosystemReadiness
+        {
+            public string Id => "eco:{{id}}";
+
+            public string DisplayName => "{{name}}";
+
+            public Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct = default) =>
+                Task.FromResult(new EcosystemReadinessReport(
+                    Id,
+                    DisplayName,
+                    true,
+                    "{{name}} is loaded",
+                    [new ReadinessStep("Module loaded", true, null)]));
+        }
+
+        internal sealed class {{stem}}Plugin : IPlugin
+        {
+            public void Configure(IPluginBuilder builder)
+            {
+                builder.Export<{{operations}}>(_ => new {{stem}}Operations());
+                builder.AddCommand<HelloCommand, HelloInput, ProductCommandResult>();
+            }
+
+            public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+                Task.CompletedTask;
+
+            public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+        }
+
+        /// <summary>The module's use cases. Replace this example with game-specific operations.</summary>
+        internal interface {{operations}} : IProductOperations;
+
+        internal sealed class {{stem}}Operations : {{operations}}
+        {
+            public Task<ProductCommandResult> ExecuteAsync(
+                string operation, object input, IExecutionContext context, CancellationToken ct)
+            {
+                var request = (HelloInput)input;
+                return Task.FromResult(ProductCommandResult.Success(
+                    "Greeting",
+                    $"Hello, {request.Name} from {{id}}."));
+            }
+        }
+
+        /// <summary>An example command; remove it when the module has real use cases.</summary>
+        [Command("re.product/{{group}}.hello", Summary = "Say hello from {{name}}",
+            Examples = new[] { "rl {{group}} hello world" })]
+        internal sealed class HelloCommand({{operations}} service)
+            : ProductCommand<{{operations}}, HelloInput>(service, "{{group}}.hello");
+
+        /// <summary>Input for the generated hello command.</summary>
+        internal sealed record HelloInput(
+            [property: Argument("name", help: "Name to greet.")] string Name);
+        """;
+    }
+
+    private static string Readme(string name, string id, string group, string className) =>
+        $$"""
+        # {{name}}
+
+        Generated external module for ReLauncher. The module id is `{{id}}` and the command root is
+        `{{group}}`. It implements `ILauncherModule`, contributes readiness and one example product
+        command, and has no reference to the launcher app or GUI.
+
+        ## Build and test
+
+        ```bash
+        dotnet build {{name}}.csproj
+        dotnet test tests/{{name}}.Tests/{{name}}.Tests.csproj
+        ```
+
+        The test project runs `ModuleConformance.Inspect` and the real `ModuleTestHost`, including
+        load, command listing, readiness and an end-to-end command run.
+
+        ## Publish and install
+
+        ```bash
+        dotnet publish {{name}}.csproj -c Release -r linux-x64 --self-contained false -o publish
+        rl module verify ./publish
+        rl module install ./publish
+        ```
+
+        Restart `rl` (and the GUI) after installing; modules are never hot-loaded. The manifest is
+        unsigned by default. To distribute it under pinned trust, add a digest and ECDSA signature
+        as described in `docs/module-sdk.md`.
+
+        ## Next steps
+
+        - Replace the example command and service with the game's own product operations.
+        - Keep the module id and `[assembly: LauncherModuleContract(ModuleContract.Version)]`.
+        - Add real acceptance tests for install, launch and failure paths; conformance proves shape,
+          not behavior.
+        - Remove the example `{{className}}Readiness` only after contributing real readiness.
+        """;
+
+    private static string TestSource(string name, string className, string id, string group) =>
+        $$"""
+        using FluentAssertions;
+        using Re.Module.Sdk;
+        using Xunit;
+        using Re.Module.Testing;
+        using {{name}};
+
+        namespace {{name}}.Tests;
+
+        public sealed class ModuleTests
+        {
+            [Fact]
+            public void ModulePassesConformance()
+            {
+                var report = ModuleConformance.Inspect(new {{className}}());
+
+                report.IsValid.Should().BeTrue(
+                    string.Join("; ", report.Issues.Select(issue => issue.Message)));
+                report.ModuleId.Should().Be("{{id}}");
+                report.Commands.Should().ContainSingle();
+            }
+
+            [Fact]
+            public async Task ModuleLoadsRunsAndReportsReadiness()
+            {
+                await using var host = await ModuleTestHost.StartAsync(new {{className}}());
+
+                host.Commands.Should().ContainSingle()
+                    .Which.Route.Should().Be("re.product/{{group}}.hello");
+                host.Readiness.Should().ContainSingle()
+                    .Which.Id.Should().Be("eco:{{id}}");
+                host.Host.State(new Re.Abi.PluginId("re.{{id}}")).Should().Be(Re.Abi.PluginState.Active);
+
+                var report = await host.Readiness[0].InspectAsync();
+                report.Ready.Should().BeTrue();
+
+                var run = await host.RunAsync("{{group}}", "hello", "world");
+                run.Succeeded.Should().BeTrue(run.StandardError);
+                run.StandardOutput.Should().Contain("Hello, world");
+            }
+        }
+        """;
+
+    private static string Reference(
+        string packageId,
+        string? projectPath,
+        string packageVersion,
+        string relativeTo)
+    {
+        if (string.IsNullOrWhiteSpace(projectPath))
+            return $"<PackageReference Include=\"{packageId}\" Version=\"{Xml(packageVersion)}\" />";
+
+        var path = Path.GetFullPath(projectPath);
+        if (Directory.Exists(path))
+            path = Path.Combine(path, packageId + ".csproj");
+        if (!File.Exists(path))
+            throw new FileNotFoundException(
+                $"Project reference for {packageId} was not found.", path);
+        var relative = Path.GetRelativePath(relativeTo, path).Replace('\\', '/');
+        return $"<ProjectReference Include=\"{Xml(relative)}\" />";
+    }
+
+    private static string Xml(string value) =>
+        value.Replace("&", "&amp;", StringComparison.Ordinal)
+            .Replace("<", "&lt;", StringComparison.Ordinal)
+            .Replace(">", "&gt;", StringComparison.Ordinal)
+            .Replace("\"", "&quot;", StringComparison.Ordinal);
+
+    private static void TryDelete(string root)
+    {
+        try
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex Identifier();
+
+    [GeneratedRegex(
+        @"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex ModuleId();
+
+    [GeneratedRegex(@"^[a-z][a-z0-9-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex GroupId();
+
+    private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
+    {
+        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
+        "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
+        "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",
+        "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+        "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
+        "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short",
+        "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true",
+        "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using", "virtual",
+        "void", "volatile", "while", "add", "alias", "and", "ascending", "async", "await", "by",
+        "descending", "dynamic", "equals", "file", "from", "get", "global", "group", "init", "into",
+        "join", "let", "managed", "nameof", "not", "notnull", "on", "or", "orderby", "partial",
+        "record", "remove", "required", "scoped", "select", "set", "unmanaged", "value", "var",
+        "when", "where", "with", "yield",
+    };
+}

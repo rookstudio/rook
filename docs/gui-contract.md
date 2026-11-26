@@ -144,6 +144,7 @@ read-only command.
 | `rl doctor` | `LauncherDoctorView` | Health verdict and every probe finding |
 | `rl module list` | `ModuleListView` | Installed modules, verified trust evidence, permissions and diagnostics |
 | `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit |
+| `rl module new` | `ModuleNewView` | Generated module root, project, tests, entry and group |
 
 The payload records live in `src/Re.Product/LauncherContract.cs` and
 `src/Re.Product/LauncherSurfacePayloads.cs`; the command catalog lives in

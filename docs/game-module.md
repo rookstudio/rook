@@ -100,7 +100,20 @@ daemon). Gate interactive choices on `context.CanPrompt` and this flag, not on
 `ModuleOptions.MachineReadable` alone: `rl --json` without a bridge must still refuse instead of
 silently taking a default, while the daemon must ask.
 
-## 3. Ecosystem plugin
+## 3. Start from the scaffold
+
+```bash
+rl module new Acme.Game --output ~/src
+```
+
+The generated tree has the project, `module.json`, a readiness contribution, one example product
+command and `tests/Acme.Game.Tests`. That test project runs `ModuleConformance.Inspect` and
+`ModuleTestHost` through load, command listing, readiness and a command run. In this checkout, pass
+`--sdk-project ./src/Re.Module.Sdk --testing-project ./src/Re.Module.Testing` to build against the
+source projects; the command never overwrites an existing target. Replace the example command, keep
+the module identity and contract stamp, and add acceptance tests for real install/launch behavior.
+
+## 4. Ecosystem plugin
 
 The ecosystem project should not reference the CLI or the host. It declares one or more
 `SubjectKindDeclaration`s and the verbs it claims:
@@ -116,7 +129,7 @@ The planner returns `PlannedStep`s with declared effects, digests and a reversal
 outside the storage boundary it declares. A game that cannot express an effect as a step is not
 reconcilable; it can still launch or expose a product command.
 
-## 4. Commands and product surface
+## 5. Commands and product surface
 
 Commands are declarative records with attributes; the handler is a thin adapter over a product
 service:
@@ -182,7 +195,7 @@ The catalog carries the id as `preflight`; the generated form maps matching para
 positional arguments) into the preflight argv, shows the result, and disables the consent-bearing
 submit until it succeeds. The preflight is evidence, not authorization.
 
-## 5. First-run readiness
+## 6. First-run readiness
 
 Implement `IEcosystemReadiness` and register it with `builder.AddReadiness`:
 
@@ -239,7 +252,7 @@ external request that was merely accepted is not `installed`, and a missing clie
 on its `LauncherGameState`; forgetting them defaults to a readiness-only surface, never to a fake
 instance list or an account chooser.
 
-## 6. Build, publish, tests
+## 7. Build, publish, tests
 
 - Add the project to `launcher.slnx`.
 - `gate.sh` discovers `modules/*/module.json` for publishing; a new module does not require editing
@@ -254,7 +267,7 @@ instance list or an account chooser.
 - `Re.Steam` and Steam install-state tokens are available for external-store games. They read the
   client's manifests and launch requests; they never download a game or own its process.
 
-## 7. Definition of done
+## 8. Definition of done
 
 A new game is done when a person who has never seen it can run `rl status`, follow the printed next
 command, and reach a launched game without reading this document; when `rl <game> --help` names the

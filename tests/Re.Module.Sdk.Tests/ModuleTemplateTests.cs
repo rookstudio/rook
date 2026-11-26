@@ -1,0 +1,112 @@
+using FluentAssertions;
+using Re.Modules;
+
+namespace Re.Module.Sdk.Tests;
+
+/// <summary>The scaffold is part of the contract: a generated tree must carry a valid manifest, a
+/// project reference that builds in this checkout and tests that exercise the real host.</summary>
+public sealed class ModuleTemplateTests
+{
+    [Fact]
+    public void CreatesALoadableShapeWithoutOverwriting()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var sdk = Path.GetFullPath(
+                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Sdk"));
+            var testing = Path.GetFullPath(
+                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Testing"));
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Game",
+                OutputDirectory: root,
+                SdkProject: sdk,
+                TestingProject: testing));
+
+            result.ModuleId.Should().Be("acme-game");
+            result.Group.Should().Be("game");
+            result.EntryType.Should().Be("Acme.Game.GameModule");
+            result.Files.Should().HaveCount(6);
+            File.Exists(result.Project).Should().BeTrue();
+            File.Exists(result.TestProject).Should().BeTrue();
+
+            var manifest = System.Text.Json.JsonDocument.Parse(
+                File.ReadAllText(Path.Combine(result.Root, "module.json"))).RootElement;
+            manifest.GetProperty("id").GetString().Should().Be("acme-game");
+            manifest.GetProperty("assembly").GetString().Should().Be("Acme.Game.dll");
+            manifest.GetProperty("entry").GetString().Should().Be("Acme.Game.GameModule");
+            manifest.GetProperty("minHostApi").GetInt32()
+                .Should().Be(ModuleTemplate.MinimumHostApi);
+
+            var project = File.ReadAllText(result.Project);
+            project.Should().Contain("Re.Module.Sdk.csproj");
+            project.Should().Contain("<Compile Remove=\"tests/**/*.cs\" />");
+            File.ReadAllText(result.TestProject)
+                .Should().Contain("Re.Module.Testing.csproj");
+
+            var duplicate = () => ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Game",
+                OutputDirectory: root,
+                SdkProject: sdk,
+                TestingProject: testing));
+            duplicate.Should().Throw<IOException>();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("2Acme")]
+    [InlineData("Acme..Game")]
+    [InlineData("Acme Game")]
+    [InlineData("class")]
+    public void RejectsInvalidProjectNames(string name)
+    {
+        var create = () => ModuleTemplate.Create(new ModuleTemplateRequest(
+            name, OutputDirectory: Path.GetTempPath()));
+
+        create.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void RejectsUnknownProjectReferences()
+    {
+        var create = () => ModuleTemplate.Create(new ModuleTemplateRequest(
+            "Acme.Game",
+            OutputDirectory: Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("n")),
+            SdkProject: Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("n"))));
+
+        create.Should().Throw<FileNotFoundException>();
+    }
+
+    [Fact]
+    public void UsesPackageReferencesWhenNoProjectIsSupplied()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        try
+        {
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Game",
+                OutputDirectory: root,
+                SdkVersion: "9.9.9",
+                TestingVersion: "8.8.8"));
+
+            File.ReadAllText(result.Project)
+                .Should().Contain("Include=\"Re.Module.Sdk\" Version=\"9.9.9\"");
+            File.ReadAllText(result.TestProject)
+                .Should().Contain("Include=\"Re.Module.Testing\" Version=\"8.8.8\"");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+}

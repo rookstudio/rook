@@ -289,17 +289,16 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-12 - No module template or conformance harness
 
-- **Status:** partially resolved. **Priority:** P0.
-- **Evidence:** `Re.Module.Sdk` now provides `ModuleConformance.Inspect` and the external sample is
-  compiled from a single SDK reference and loaded through the real loader in tests. There is still
-  no `rl module new` template and no shared `Re.Module.Testing` host fixture.
+- **Status:** resolved. **Priority:** P0.
+- **Evidence:** `rl module new` writes a loadable project, manifest, README and test project;
+  `Re.Module.Testing` builds the real host and CLI runner over in-memory services; generated tests
+  cover conformance, load, command listing, readiness and a command run. The gate creates the
+  scaffold through the published CLI, tests and publishes it, then verifies it with `rl module
+  verify`.
 - **Why it hurts:** every new author rediscovers the same boilerplate and tests a different shape.
   Regressions in module loading or command declaration are not caught for third-party modules.
-- **Direction:** add `rl module new` (or a repository template) and a `Re.Module.Testing` package
-  with a fake host, fake store, fake progress, and a module conformance suite: load, list commands,
-  inspect readiness, run a command, publish.
 - **Done when:** a fresh module from the template passes conformance and appears in `rl commands`
-  without editing the platform.
+  without editing the platform (done; `scripts/check-module-template.sh`).
 
 ### C. External store and Steam
 
@@ -642,7 +641,7 @@ These are the parts of the architecture that made the integration possible and s
 
 | Priority | Items | Meaning |
 |---|---|---|
-| P0 | NSG-01, NSG-07, NSG-08, NSG-09, NSG-11, NSG-12, NSG-23 | Required before claiming a third-party ecosystem or shipping long installs. |
+| P0 | NSG-01, NSG-07, NSG-08, NSG-09, NSG-11, NSG-23 | Required before claiming a third-party ecosystem or shipping long installs. |
 | P1 | NSG-02, NSG-03, NSG-05, NSG-10, NSG-14, NSG-15, NSG-16, NSG-17, NSG-18, NSG-19, NSG-20, NSG-25, NSG-29, NSG-30, NSG-31, NSG-32, NSG-35 | Required for a truthful non-standard game UX and a trustworthy integration test. |
 | P2 | NSG-04, NSG-06, NSG-13, NSG-21, NSG-22, NSG-24, NSG-26, NSG-27, NSG-28, NSG-33, NSG-34, NSG-36 | Product completeness, diagnostics, and lower-risk generalization. |
 

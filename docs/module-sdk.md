@@ -72,6 +72,61 @@ It does **not** prove behavior, consent correctness or isolation. Add a module-o
 journey for those; the repository's `tests/Re.Module.Sdk.Tests` proves the external sample passes
 the shape check.
 
+## Test host
+
+`Re.Module.Testing` is the canonical test host for a module. It builds the real `PluginHost`, the
+real `ReCliApplication` parser/dispatcher, and an in-memory platform boundary. It is not a second
+launcher and it is not a sandbox.
+
+```csharp
+using Re.Module.Testing;
+
+await using var host = await ModuleTestHost.StartAsync(new AcmeModule());
+host.Commands.Should().ContainSingle()
+    .Which.Route.Should().Be("re.product/acme.hello");
+host.Readiness.Should().ContainSingle().Which.Id.Should().Be("eco:acme");
+
+var run = await host.RunAsync("acme", "hello", "world");
+run.Succeeded.Should().BeTrue(run.StandardError);
+```
+
+`ModuleTestHostOptions` allows a module to supply shared `ModuleServices`, a prompt, progress,
+machine-readable/prompt-bridge flags and deployment configuration. The defaults are deterministic:
+`InMemoryStore`, `InMemoryEvents`, `InMemoryJobs`, `InMemorySecretVault`, a recording progress sink
+and a non-interactive `TestPrompt`. A test that needs answers queues them with
+`AnswerConfirm`, `AnswerText` or `AnswerSelection`; an empty queue takes the declared default and
+never blocks.
+
+Use the host for the module's own acceptance suite as well as the generated happy path: it exposes
+the live `Host`, command declarations, readiness, games, doctor probes and claimed daemon kinds.
+It does not exercise durable SQLite, a real JVM, Steam, a terminal or a network.
+
+## Scaffold
+
+```bash
+rl module new Acme.Game --output ~/src
+```
+
+The command writes `<Name>.csproj`, `module.json`, the module class, a README and a test project
+under `tests/<Name>.Tests`. The generated tests run `ModuleConformance.Inspect` and the real
+`ModuleTestHost` through load, command listing, readiness and one command run. The command refuses
+an existing target instead of merging into it.
+
+By default the generated project references the `Re.Module.Sdk` and `Re.Module.Testing` packages.
+For development inside this checkout, point at the source projects instead:
+
+```bash
+rl module new Acme.Game --output /tmp \
+  --sdk-project ./src/Re.Module.Sdk \
+  --testing-project ./src/Re.Module.Testing
+```
+
+Both project paths may name the project file or its directory. The generated tree deliberately
+keeps the module and its tests separate; the module project excludes `tests/**/*.cs` so test code
+cannot be compiled into the published module. `scripts/check-module-template.sh` creates the
+scaffold through the published CLI, runs its tests, publishes it, and verifies the published folder
+with `rl module verify`; `gate.sh` runs it on every full gate.
+
 ## Manifest
 
 The minimal manifest still loads in the default permissive mode:

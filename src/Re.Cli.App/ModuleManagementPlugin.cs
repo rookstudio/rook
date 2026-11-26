@@ -27,6 +27,7 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         builder.Export<IModuleManagement>(_ => operations);
         builder.AddCommand<ModuleListCommand, ModuleListInput, ProductCommandResult>();
         builder.AddCommand<ModuleAuditCommand, ModuleAuditInput, ProductCommandResult>();
+        builder.AddCommand<ModuleNewCommand, ModuleNewInput, ProductCommandResult>();
         builder.AddCommand<ModuleInstallCommand, ModuleInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleVerifyCommand, ModuleVerifyInput, ProductCommandResult>();
         builder.AddCommand<ModuleRemoveCommand, ModuleRemoveInput, ProductCommandResult>();
@@ -68,6 +69,49 @@ internal sealed class ModuleAuditCommand(IModuleManagement service)
 
 /// <summary>Input for <see cref="ModuleAuditCommand"/>: it takes none.</summary>
 internal sealed record ModuleAuditInput();
+
+/// <summary>Creates a fresh external module from the public SDK shape.</summary>
+[Command("re.modules/module.new", Summary = "Create a new external module from the template",
+    Description =
+        "Write a loadable module project, manifest, generated tests and README. The template "
+        + "targets the current SDK contract and includes conformance plus a real ModuleTestHost "
+        + "journey. It never overwrites an existing target.",
+    Examples = new[]
+    {
+        "rl module new Acme.Game --output ~/src",
+        "rl module new Acme.Game --output ~/src --sdk-project ./src/Re.Module.Sdk",
+    })]
+internal sealed class ModuleNewCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleNewInput>(service, "module.new");
+
+/// <summary>Input for <see cref="ModuleNewCommand"/>.</summary>
+/// <param name="Name">The project and namespace name, for example <c>Acme.Game</c>.</param>
+/// <param name="Output">Parent directory for the generated project. Defaults to the current
+/// directory.</param>
+/// <param name="Id">Module id; defaults to a lowercase hyphenated name.</param>
+/// <param name="Group">Command root; defaults from the last name segment.</param>
+/// <param name="SdkProject">A local <c>Re.Module.Sdk</c> project reference instead of a package.</param>
+/// <param name="SdkVersion">SDK package version when no project reference is supplied.</param>
+/// <param name="TestingProject">A local <c>Re.Module.Testing</c> project reference.</param>
+/// <param name="TestingVersion">Testing package version when no project reference is supplied.</param>
+internal sealed record ModuleNewInput(
+    [property: Argument("name", help: "Project and namespace name, for example Acme.Game.")]
+    string Name,
+    [property: Option("--output", help: "Parent directory for the generated project.",
+        Effect = ParamEffect.Write)]
+    string? Output = null,
+    [property: Option("--id", help: "Module id; defaults to a lowercase hyphenated name.")]
+    string? Id = null,
+    [property: Option("--group", help: "Command root; defaults from the last name segment.")]
+    string? Group = null,
+    [property: Option("--sdk-project", help: "Local Re.Module.Sdk project reference.")]
+    string? SdkProject = null,
+    [property: Option("--sdk-version", help: "Re.Module.Sdk package version.")]
+    string? SdkVersion = null,
+    [property: Option("--testing-project", help: "Local Re.Module.Testing project reference.")]
+    string? TestingProject = null,
+    [property: Option("--testing-version", help: "Re.Module.Testing package version.")]
+    string? TestingVersion = null);
 
 /// <summary>Installs a module package from a directory and validates it with the startup loader.</summary>
 [Command("re.modules/module.install", Summary = "Install a module package from a directory",
@@ -192,6 +236,7 @@ internal sealed class ModuleManagementOperations(
             {
                 "module.list" => List(),
                 "module.audit" => Audit(),
+                "module.new" when input is ModuleNewInput create => New(create),
                 "module.install" when input is ModuleInstallInput install => Install(install),
                 "module.verify" when input is ModuleVerifyInput verify => Verify(verify),
                 "module.remove" when input is ModuleRemoveInput remove => Remove(remove),
@@ -281,6 +326,37 @@ internal sealed class ModuleManagementOperations(
             audit.Healthy,
             fields,
             new ModuleAuditView(audit.TrustMode, audit.Healthy, modules, audit.Errors));
+    }
+
+    private ProductCommandResult New(ModuleNewInput input)
+    {
+        var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+            input.Name,
+            input.Id,
+            input.Group,
+            input.Output,
+            input.SdkProject,
+            input.SdkVersion,
+            input.TestingProject,
+            input.TestingVersion));
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Module", result.ModuleId),
+                new ResultField("Project", result.Project),
+                new ResultField("Entry", result.EntryType),
+                new ResultField("Group", result.Group),
+                new ResultField("Files", result.Files.Count.ToString(CultureInfo.InvariantCulture)),
+                new ResultField("Next", $"dotnet test \"{result.TestProject}\""),
+            ],
+            new ModuleNewView(
+                result.Root,
+                result.Project,
+                result.TestProject,
+                result.ModuleId,
+                result.EntryType,
+                result.Group,
+                result.Files));
     }
 
     private static string VerificationText(ModuleVerification verification) => verification switch
@@ -638,3 +714,13 @@ internal sealed class ModuleManagementOperations(
 
 /// <summary>The typed payload of a successful <c>module install</c>.</summary>
 internal sealed record ModuleInstallView(string Id, string Version, string Path, bool Replaced);
+
+/// <summary>The typed payload of a successful <c>module new</c>.</summary>
+internal sealed record ModuleNewView(
+    string Root,
+    string Project,
+    string TestProject,
+    string ModuleId,
+    string EntryType,
+    string Group,
+    IReadOnlyList<string> Files);

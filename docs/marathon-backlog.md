@@ -226,13 +226,15 @@ usable and module-neutral while the product seams are completed.
 
 ### MOD-02 - Module template and shared test host
 
-- **Priority:** P0. **Effort:** M. **Status:** partial.
-- **Current:** external sample and `ModuleConformance` exist; no `rl module new`, no
-  `Re.Module.Testing` host fixture.
-- **Work:** add a template that produces a loadable module and a testing package exposing a fake
-  host, store, progress, secret vault and command runner; wire conformance into the template.
-- **Evidence:** fresh template passes load/list-commands/readiness/run-command/publish tests without
-  editing the platform.
+- **Priority:** P0. **Effort:** M. **Status:** resolved.
+- **Current:** `rl module new` generates a loadable module, manifest, README and tests;
+  `Re.Module.Testing` exposes a real host, in-memory store/events/jobs/secrets, recording progress,
+  deterministic prompt and the real CLI command runner. The generated tests run conformance plus
+  load/list-commands/readiness/run-command.
+- **Evidence:** `scripts/check-module-template.sh` creates a fresh scaffold through the published
+  CLI, runs its generated tests, publishes the module and passes `rl module verify`; `gate.sh` runs
+  the check. `tests/Re.Module.Testing.Tests` covers the host fixture, and
+  `tests/Re.Module.Sdk.Tests/ModuleTemplateTests` covers overwrite and invalid-input refusal.
 
 ### MOD-03 - Manifest capabilities and compatibility
 
@@ -632,6 +634,9 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   `rl 0.0.0-preview.0.34`. Real `rl terraria status` reports `Last Steam login: HoSHIZA
   (4eckerrr)`, build ids `26902183`/`26394429`, while ownership remains unverified. Real
   `rl --json overview` carries `installEvidence` for Terraria.
+- 2026-11-27 MOD-02 - `rl module new`, `Re.Module.Testing` and generated conformance tests added;
+  the template check builds, tests, publishes and verifies a fresh module without editing the
+  platform.
 - 2026-11-26 prompt bridge verification - app gate 1186/0, daemon 24, Flutter 32; protocol v5
   handshake and prompt event/answer path are covered; prompt-enabled CLI and desktop bundle built.
   A real `rl --json` run with `RL_PROMPT_STREAM=1` emitted a loader select and download confirm;

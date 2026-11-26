@@ -209,5 +209,8 @@ icon=$(find "$smoke_root/cache" -type f -name '*.png' -print -quit)
 [ -n "$icon" ] && [ "$(od -An -tx1 -N8 "$icon" | tr -d ' \n')" = '89504e470d0a1a0a' ] || \
   fail 'archived rl did not generate a PNG instance icon'
 
+step 'fresh module template'
+./scripts/check-module-template.sh || fail 'module template is not loadable'
+
 printf '\n\033[32mGATE GREEN\033[0m — launcher: %s passed, %s skipped; rl published and smoked\n' \
   "$passed" "$skipped"

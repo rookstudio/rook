@@ -1,0 +1,312 @@
+using Re.Abi;
+using Re.Application;
+using Re.Cli.Commands.Product;
+using Re.Eco.Terraria;
+using Re.Vocab.Core;
+
+namespace Re.Module.Terraria;
+
+/// <summary>Registers the Terraria operations and the declarations the GUI reads. The plugin has
+/// no terminal code: every use case returns the same flat fields and typed payload contract the
+/// other product modules use.</summary>
+internal sealed class TerrariaProductPlugin(
+    TerrariaGame game,
+    TerrariaMods mods,
+    TerrariaModCatalog catalog,
+    IProgress<OperationProgress>? operationProgress) : IPlugin
+{
+    internal static readonly PluginId Id = new("re.product.terraria");
+
+    public void Configure(IPluginBuilder builder)
+    {
+        builder.Export<ITerrariaOperations>(_ => new TerrariaOperations(
+            game, mods, catalog, operationProgress));
+        builder.AddTerrariaCommands();
+    }
+
+    public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+        Task.CompletedTask;
+
+    public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+/// <summary>Turns local Steam facts and Steam requests into the shared product result shape.</summary>
+internal sealed class TerrariaOperations(
+    TerrariaGame game,
+    TerrariaMods mods,
+    TerrariaModCatalog catalog,
+    IProgress<OperationProgress>? operationProgress) : ITerrariaOperations
+{
+    public async Task<ProductCommandResult> ExecuteAsync(
+        string operation,
+        object input,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        try
+        {
+            return (operation, input) switch
+            {
+                ("terraria.status", TerrariaStatusInput) => await StatusAsync(ct),
+                ("terraria.install", TerrariaInstallInput value) => await InstallAsync(value, ct),
+                ("terraria.play", TerrariaPlayInput value) => await PlayAsync(value, ct),
+                ("terraria.mods.list", TerrariaModsListInput) => await ModsAsync(ct),
+                ("terraria.mods.search", TerrariaModsSearchInput value) => await SearchAsync(value, ct),
+                ("terraria.mods.install", TerrariaModsInstallInput value) =>
+                    await InstallModsAsync(value, ct),
+                ("terraria.mods.enable", TerrariaModsEnableInput value) =>
+                    await ToggleAsync(value.Mod, true, ct),
+                ("terraria.mods.disable", TerrariaModsDisableInput value) =>
+                    await ToggleAsync(value.Mod, false, ct),
+                _ => ProductCommandResult.Failure(
+                    $"Terraria operation '{operation}' is not available in this build."),
+            };
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return ProductCommandResult.Failure(exception.Message);
+        }
+    }
+
+    private async Task<ProductCommandResult> StatusAsync(CancellationToken ct)
+    {
+        var status = await game.StatusAsync(ct).ConfigureAwait(false);
+        var enabled = status.Mods.Count(mod => mod.Enabled);
+        var fields = new List<ResultField>
+        {
+            new("Steam", status.SteamFound ? status.SteamRoot ?? "found" : "not found"),
+            new("Steam required", "yes"),
+            new("Terraria", App(status.Vanilla)),
+            new("tModLoader", App(status.TModLoader)),
+            new("Mods", $"{status.Mods.Count} installed, {enabled} enabled"),
+            new("tModLoader save", status.Layout.TModLoaderRoot),
+            new("Next", status.Next),
+        };
+        var view = ProductPresentation.Panel("Terraria", fields);
+        return new RichProductResult(true, fields, view);
+    }
+
+    private async Task<ProductCommandResult> InstallAsync(
+        TerrariaInstallInput input,
+        CancellationToken ct)
+    {
+        var edition = input.Edition ?? TerrariaEdition.TModLoader;
+        var result = await game.InstallAsync(edition, input.AllowLaunch, ct)
+            .ConfigureAwait(false);
+        var fields = ResultFields(result);
+        if (result.Preview)
+        {
+            fields.Add(new ResultField(
+                "Consent", "Re-run with --allow-launch to open Steam's install flow."));
+            fields.Add(new ResultField("Next", TerrariaGame.InstallCommand(edition)));
+            return new RichProductResult(
+                true, fields, ProductPresentation.Panel("Terraria install preview", fields));
+        }
+        if (!result.Accepted)
+        {
+            fields.Add(new ResultField(
+                "Next", result.InstallCommand ?? TerrariaGame.InstallCommand(edition)));
+            return new ProductCommandResult(false, fields);
+        }
+        fields.Add(new ResultField("Next", "rl terraria status"));
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("Steam install requested", fields));
+    }
+
+    private async Task<ProductCommandResult> PlayAsync(
+        TerrariaPlayInput input,
+        CancellationToken ct)
+    {
+        var status = await game.StatusAsync(ct).ConfigureAwait(false);
+        var edition = input.Edition ?? status.PreferredEdition;
+        var result = await game.LaunchAsync(edition, input.AllowLaunch, null, ct)
+            .ConfigureAwait(false);
+        var fields = ResultFields(result);
+        if (result.Preview)
+        {
+            fields.Add(new ResultField(
+                "Consent", "Re-run with --allow-launch to ask Steam to start the game."));
+            fields.Add(new ResultField("Next", TerrariaGame.PlayCommand(edition)));
+            return new RichProductResult(
+                true, fields, ProductPresentation.Panel("Terraria launch preview", fields));
+        }
+        if (!result.Accepted)
+        {
+            if (result.InstallCommand is not null)
+                fields.Add(new ResultField("Next", result.InstallCommand));
+            return new ProductCommandResult(false, fields);
+        }
+        fields.Add(new ResultField(
+            "Caveat", "Steam owns the game process and applies its updates; this command returns "
+            + "when Steam accepts the launch."));
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("Terraria Play", fields));
+    }
+
+    private async Task<ProductCommandResult> ModsAsync(CancellationToken ct)
+    {
+        var list = await mods.ListAsync(ct).ConfigureAwait(false);
+        if (list.Count == 0)
+            return ProductCommandResult.Success("Mods", "none");
+        var fields = list
+            .Select(mod => new ResultField(
+                mod.Enabled ? $"{mod.Name} (enabled)" : mod.Name,
+                $"{mod.DisplayName}; {mod.Version}; {mod.Source}"))
+            .ToArray();
+        var view = ProductPresentation.Table(
+            "tModLoader mods",
+            [" ", "Mod", "Version", "Source"],
+            list.Select(mod => new[]
+            {
+                ProductPresentation.Cell(
+                    mod.Enabled ? "\u25cf" : " ",
+                    mod.Enabled ? Emphasis.Accent : Emphasis.Muted),
+                ProductPresentation.Cell(mod.Name,
+                    mod.Enabled ? Emphasis.Accent : Emphasis.Neutral),
+                ProductPresentation.Cell(mod.Version, Emphasis.Muted),
+                ProductPresentation.Cell(mod.Source, Emphasis.Muted),
+            }));
+        return new RichProductResult(true, fields, view);
+    }
+
+    private async Task<ProductCommandResult> SearchAsync(
+        TerrariaModsSearchInput input,
+        CancellationToken ct)
+    {
+        var results = await catalog.SearchAsync(input.Query, input.Limit ?? 20, ct)
+            .ConfigureAwait(false);
+        if (results.Count == 0)
+            return ProductCommandResult.Success("Results", "none");
+        var fields = results
+            .Select(mod => new ResultField(
+                mod.DisplayName,
+                $"{mod.InternalName}; workshop {mod.WorkshopId}; version {mod.Version}"))
+            .ToArray();
+        var view = ProductPresentation.Table(
+            "tModLoader Workshop",
+            ["Mod", "Internal name", "Workshop id", "Version"],
+            results.Select(mod => new[]
+            {
+                ProductPresentation.Cell(mod.DisplayName, Emphasis.Accent),
+                ProductPresentation.Cell(mod.InternalName),
+                ProductPresentation.Cell(
+                    mod.WorkshopId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Emphasis.Muted),
+                ProductPresentation.Cell(mod.Version, Emphasis.Muted),
+            }));
+        return new RichProductResult(true, fields, view);
+    }
+
+    private async Task<ProductCommandResult> InstallModsAsync(
+        TerrariaModsInstallInput input,
+        CancellationToken ct)
+    {
+        var specs = input.Mods
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToArray();
+        if (specs.Length == 0)
+            return ProductCommandResult.Failure("Name at least one Workshop id or mod name.");
+        if (!input.AllowSources || !input.AllowLaunch)
+        {
+            var missing = !input.AllowSources ? "--allow-sources" : "--allow-launch";
+            return ProductCommandResult.Failure(
+                $"Installing mods downloads from Steam Workshop and starts the Steam client. "
+                + $"Re-run with both --allow-sources and --allow-launch (missing {missing}). "
+                + "For example: rl terraria mods install "
+                + string.Join(',', specs)
+                + " --allow-sources --allow-launch");
+        }
+
+        var progress = operationProgress is null
+            ? null
+            : new CallbackProgress<TerrariaProgress>(value =>
+                operationProgress.Report(new OperationProgress(
+                    "terraria.mods.install",
+                    OperationStatus.Running,
+                    "terraria.mods",
+                    value.Stage,
+                    value.Fraction,
+                    0, 0, 0, 0)));
+        var result = await mods.InstallAsync(specs, input.Force, progress, ct)
+            .ConfigureAwait(false);
+        operationProgress?.Report(new OperationProgress(
+            "terraria.mods.install",
+            OperationStatus.Succeeded,
+            "terraria.mods",
+            "Mods enabled",
+            1,
+            0, 0, 0, 0));
+
+        var fields = new List<ResultField>
+        {
+            new("Requested", string.Join(", ", result.Requested.Select(mod => mod.DisplayName))),
+        };
+        if (result.Dependencies.Count > 0)
+            fields.Add(new ResultField(
+                "Dependencies",
+                string.Join(", ", result.Dependencies.Select(mod => mod.DisplayName))));
+        fields.Add(new ResultField("Enabled", string.Join(", ", result.Enabled)));
+        if (result.Warnings.Count > 0)
+            fields.Add(new ResultField("Warnings", string.Join("; ", result.Warnings)));
+        fields.Add(new ResultField("Next", "rl terraria mods list"));
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("tModLoader mods installed", fields));
+    }
+
+    private async Task<ProductCommandResult> ToggleAsync(
+        string name,
+        bool enabled,
+        CancellationToken ct)
+    {
+        var changed = await mods.SetEnabledAsync(name, enabled, ct).ConfigureAwait(false);
+        if (!changed)
+        {
+            return ProductCommandResult.Failure(
+                $"No installed tModLoader mod is named '{name}'. Run: rl terraria mods list");
+        }
+        var fields = new List<ResultField>
+        {
+            new("Mod", name),
+            new("Enabled", enabled ? "yes" : "no"),
+            new("Next", "Start tModLoader to load the new mod set: "
+                + TerrariaGame.PlayCommand(TerrariaEdition.TModLoader)),
+        };
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("tModLoader mod updated", fields));
+    }
+
+    private static List<ResultField> ResultFields(TerrariaActionResult result)
+    {
+        var fields = new List<ResultField>
+        {
+            new("Edition", TerrariaSteam.DisplayName(result.Edition)),
+            new("Action", result.Action),
+        };
+        if (result.Preview)
+            fields.Add(new ResultField("Launch", "preview"));
+        else if (result.Accepted)
+            fields.Add(new ResultField("Steam", "accepted"));
+        if (result.Error is not null)
+            fields.Add(new ResultField("Error", result.Error));
+        if (result.InstallCommand is not null)
+            fields.Add(new ResultField("Install", result.InstallCommand));
+        if (result.Steam is { } steam)
+        {
+            if (!string.IsNullOrWhiteSpace(steam.Error))
+                fields.Add(new ResultField("Steam error", steam.Error));
+            if (!string.IsNullOrWhiteSpace(steam.Output))
+                fields.Add(new ResultField("Steam output", steam.Output.Trim()));
+        }
+        return fields;
+    }
+
+    private static string App(TerrariaApp app) => app.Installed
+        ? $"installed; {app.InstallDirectory}"
+            + (string.IsNullOrWhiteSpace(app.BuildId) ? string.Empty : $"; build {app.BuildId}")
+        : "not installed";
+
+    private sealed class CallbackProgress<T>(Action<T> callback) : IProgress<T>
+    {
+        public void Report(T value) => callback(value);
+    }
+}

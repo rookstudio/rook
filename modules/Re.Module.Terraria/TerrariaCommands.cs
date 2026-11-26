@@ -1,0 +1,160 @@
+using Re.Abi;
+using Re.Cli.Commands.Product;
+using Re.Contracts.Commands;
+using Re.Eco.Terraria;
+
+namespace Re.Module.Terraria;
+
+/// <summary>Terraria use cases exposed to the separate <c>rl terraria</c> surface.</summary>
+public interface ITerrariaOperations : IProductOperations;
+
+/// <summary>Shows Steam, app and mod readiness.</summary>
+[Command("re.product/terraria.status", Summary = "Show Terraria and tModLoader status",
+    Examples = new[] { "rl terraria status" })]
+public sealed class TerrariaStatusCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaStatusInput>(service, "terraria.status");
+
+/// <summary>Input for the status read.</summary>
+public sealed record TerrariaStatusInput();
+
+/// <summary>Opens Steam's install flow for one edition.</summary>
+[Command("re.product/terraria.install", Summary = "Install Terraria or tModLoader through Steam",
+    Description =
+        "Terraria is supported only through Steam. This opens Steam's own install flow for "
+        + "tModLoader (the default) and, when needed, the vanilla Terraria app it depends on. "
+        + "Steam performs the download; use 'rl terraria status' to see when it is complete.",
+    Examples = new[]
+    {
+        "rl terraria install --allow-launch",
+        "rl terraria install --edition vanilla --allow-launch",
+    })]
+public sealed class TerrariaInstallCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaInstallInput>(service, "terraria.install");
+
+/// <summary>Input for the Steam install request.</summary>
+public sealed record TerrariaInstallInput(
+    [property: Option("--edition", help:
+        "vanilla or tmodloader; defaults to tmodloader. tModLoader also needs the vanilla app.")]
+    TerrariaEdition? Edition = null,
+    [property: Flag("--allow-launch", help:
+        "Actually ask Steam to open its install flow; without it the command only describes the "
+        + "request.")]
+    bool AllowLaunch = false);
+
+/// <summary>Asks Steam to launch one installed edition.</summary>
+[Command("re.product/terraria.play", Summary = "Play Terraria or tModLoader through Steam",
+    Description =
+        "Asks the running Steam client to start the selected app. Steam owns the game process and "
+        + "its Workshop updates; the command returns when Steam accepts the request.",
+    Examples = new[]
+    {
+        "rl terraria play --allow-launch",
+        "rl terraria play --edition vanilla --allow-launch",
+    })]
+public sealed class TerrariaPlayCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaPlayInput>(service, "terraria.play");
+
+/// <summary>Input for Play.</summary>
+public sealed record TerrariaPlayInput(
+    [property: Option("--edition", help:
+        "vanilla or tmodloader; defaults to the best installed edition.")]
+    TerrariaEdition? Edition = null,
+    [property: Flag("--allow-launch", help:
+        "Actually ask Steam to start the game; without it the command describes the request.")]
+    bool AllowLaunch = false);
+
+/// <summary>Lists Workshop and locally installed tModLoader mods and their enabled state.</summary>
+[Command("re.product/terraria.mods.list", Summary = "List tModLoader mods",
+    Examples = new[] { "rl terraria mods list" })]
+public sealed class TerrariaModsListCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaModsListInput>(service, "terraria.mods.list");
+
+/// <summary>Input for the mod listing.</summary>
+public sealed record TerrariaModsListInput();
+
+/// <summary>Searches the public tModLoader Workshop catalog.</summary>
+[Command("re.product/terraria.mods.search", Summary = "Search tModLoader Workshop mods",
+    Description =
+        "Searches the public tModLoader catalog. Results are metadata; installation still goes "
+        + "through the Steam client and needs an explicit consent.",
+    Examples = new[] { "rl terraria mods search Calamity", "rl terraria mods search Census --limit 5" })]
+public sealed class TerrariaModsSearchCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaModsSearchInput>(service, "terraria.mods.search");
+
+/// <summary>Input for mod search.</summary>
+public sealed record TerrariaModsSearchInput(
+    [property: Argument("query", help: "Text to match against a mod's internal or display name.")]
+    string Query,
+    [property: Option("--limit", help: "Maximum results, 1-100; defaults to 20.")]
+    int? Limit = null);
+
+/// <summary>Downloads and enables Workshop mods plus their dependencies.</summary>
+[Command("re.product/terraria.mods.install", Summary = "Install tModLoader Workshop mods",
+    Description =
+        "Resolves each Workshop id or internal name, asks the Steam client to download the item, "
+        + "waits for the content to settle, then adds the mod and its dependencies to "
+        + "tModLoader's enabled.json. Existing downloads are reused unless --force is passed.",
+    Examples = new[]
+    {
+        "rl terraria mods install CalamityMod --allow-sources --allow-launch",
+        "rl terraria mods install 2562953970 --allow-sources --allow-launch",
+    })]
+public sealed class TerrariaModsInstallCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaModsInstallInput>(
+        service, "terraria.mods.install");
+
+/// <summary>Input for installing mods.</summary>
+public sealed record TerrariaModsInstallInput(
+    [property: Argument("mods", help:
+        "A Workshop id or internal mod name; comma-separate several values.")]
+    string Mods,
+    [property: Flag("--allow-sources", help:
+        "Allow the public mod catalog and Steam Workshop download.")]
+    bool AllowSources = false,
+    [property: Flag("--allow-launch", help:
+        "Allow starting the Steam client to perform the download.")]
+    bool AllowLaunch = false,
+    [property: Flag("--force", help:
+        "Re-download an item that is already on disk, refreshing it.")]
+    bool Force = false);
+
+/// <summary>Enables one installed mod.</summary>
+[Command("re.product/terraria.mods.enable", Summary = "Enable a tModLoader mod",
+    Examples = new[] { "rl terraria mods enable CalamityMod" })]
+public sealed class TerrariaModsEnableCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaModsEnableInput>(
+        service, "terraria.mods.enable");
+
+/// <summary>Input for enabling a mod.</summary>
+public sealed record TerrariaModsEnableInput(
+    [property: Argument("mod", help: "The mod's internal name.")]
+    string Mod);
+
+/// <summary>Disables one installed mod without deleting Steam content.</summary>
+[Command("re.product/terraria.mods.disable", Summary = "Disable a tModLoader mod",
+    Examples = new[] { "rl terraria mods disable CalamityMod" })]
+public sealed class TerrariaModsDisableCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaModsDisableInput>(
+        service, "terraria.mods.disable");
+
+/// <summary>Input for disabling a mod.</summary>
+public sealed record TerrariaModsDisableInput(
+    [property: Argument("mod", help: "The mod's internal name.")]
+    string Mod);
+
+/// <summary>Adds the Terraria commands to a plugin.</summary>
+public static class TerrariaCommandRegistration
+{
+    /// <summary>Registers status, Steam install/play and mod management.</summary>
+    public static void AddTerrariaCommands(this IPluginBuilder builder)
+    {
+        builder.AddCommand<TerrariaStatusCommand, TerrariaStatusInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaInstallCommand, TerrariaInstallInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaPlayCommand, TerrariaPlayInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaModsListCommand, TerrariaModsListInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaModsSearchCommand, TerrariaModsSearchInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaModsInstallCommand, TerrariaModsInstallInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaModsEnableCommand, TerrariaModsEnableInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaModsDisableCommand, TerrariaModsDisableInput, ProductCommandResult>();
+    }
+}

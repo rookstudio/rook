@@ -5,6 +5,7 @@
     <Project Path="modules/Re.Module.Accounts.Microsoft/Re.Module.Accounts.Microsoft.csproj" />
     <Project Path="modules/Re.Module.Minecraft/Re.Module.Minecraft.csproj" />
     <Project Path="modules/Re.Module.Sunrise/Re.Module.Sunrise.csproj" />
+    <Project Path="modules/Re.Module.Terraria/Re.Module.Terraria.csproj" />
   </Folder>
   <Folder Name="/Launcher/">
     <Project Path="src/Re.Host/Re.Host.csproj" />
@@ -24,6 +25,8 @@
     <Project Path="samples/Re.Sample.Managed/Re.Sample.Managed.csproj" />
     <Project Path="src/Re.Eco.Minecraft/Re.Eco.Minecraft.csproj" />
     <Project Path="src/Re.Eco.Horizon/Re.Eco.Horizon.csproj" />
+    <Project Path="src/Re.Eco.Terraria/Re.Eco.Terraria.csproj" />
+    <Project Path="src/Re.Steam/Re.Steam.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
   </Folder>
   <Folder Name="/Tests/">
@@ -33,6 +36,8 @@
     <Project Path="tests/Re.Kernel.CrashHarness/Re.Kernel.CrashHarness.csproj" />
     <Project Path="tests/Re.Eco.Minecraft.Tests/Re.Eco.Minecraft.Tests.csproj" />
     <Project Path="tests/Re.Eco.Horizon.Tests/Re.Eco.Horizon.Tests.csproj" />
+    <Project Path="tests/Re.Eco.Terraria.Tests/Re.Eco.Terraria.Tests.csproj" />
+    <Project Path="tests/Re.Steam.Tests/Re.Steam.Tests.csproj" />
     <Project Path="tests/Re.Application.Tests/Re.Application.Tests.csproj" />
     <Project Path="tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj" />
     <Project Path="tests/Re.Acceptance.Tests/Re.Acceptance.Tests.csproj" />

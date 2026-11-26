@@ -23,6 +23,8 @@ at `../launcher-core/`; it never references anything here.
 | `src/Re.Kernel` | internal | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection, and process supervision. |
 | `src/Re.Eco.Minecraft` | internal | Minecraft ecosystem logic: plans, metadata, layout and launch assembly; no CLI or host references. |
 | `src/Re.Eco.Horizon` | internal | Sunrise ecosystem logic: direct download/install, preparation, local instances and direct launch; no CLI or host references. |
+| `src/Re.Steam` | internal | Game-neutral Steam discovery: libraries, app manifests, Workshop content and client commands. |
+| `src/Re.Eco.Terraria` | internal | Terraria/tModLoader Steam apps, tModLoader layout, Workshop mods and enabled state. |
 | `src/Re.Accounts` | internal | Provider-neutral account records, capabilities, credential bundles, selectors and session broker. |
 | `src/Re.Accounts.Microsoft` | internal | Microsoft/Xbox provider that advertises the Minecraft Java session capability. |
 | `src/Re.Accounts.ElyBy` | internal | Ely.by provider that advertises the `minecraft:elyby-session` flavor. |
@@ -31,6 +33,7 @@ at `../launcher-core/`; it never references anything here.
 | `modules/Re.Module.Accounts.ElyBy` | module | Optional Ely.by sign-in and refresh provider. |
 | `modules/Re.Module.Minecraft` | module | Minecraft commands and product plugins: instances, Java, mods, packs, snapshots, status, doctor probes and daemon submits. |
 | `modules/Re.Module.Sunrise` | module | Sunrise commands and product plugins: install, prepare, local instances and Play. |
+| `modules/Re.Module.Terraria` | module | Steam-only Terraria/tModLoader commands, readiness and Workshop mod management. |
 
 Build with `dotnet build`; warnings are errors. Test with `dotnet test`. The single authority on
 green is `./gate.sh`: it gates launcher-core first, builds and tests the launcher, enforces the
@@ -75,6 +78,16 @@ scripts/install.sh artifacts/rl-linux-x64.tar.gz
 rl status
 rl minecraft play
 ```
+
+Terraria is Steam-only and lives next to the other games:
+
+```bash
+rl terraria status
+rl terraria play --allow-launch
+rl terraria mods install CalamityMod --allow-sources --allow-launch
+```
+
+See `docs/terraria.md` for the Steam discovery and mod rules.
 
 `rl status` reports what is ready and prints the exact next command for every installed game;
 `rl overview` returns accounts and every game in one snapshot (the preferred GUI first read);

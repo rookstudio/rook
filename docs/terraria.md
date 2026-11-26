@@ -1,0 +1,85 @@
+# Terraria and tModLoader through Steam
+
+Terraria is supported only through Steam. The launcher never downloads the game binaries,
+never asks for a Steam password and never starts `Terraria.exe` or `tModLoader.dll` directly.
+Steam owns installation, updates, the logged-in session and the game process; the module owns
+the launcher surface and tModLoader's enabled-mod list.
+
+## What the module discovers
+
+`Re.Steam` is game-neutral Steam access:
+
+- the client root (`~/.steam/steam`, `~/.local/share/Steam`, Flatpak's root, or
+  `RL_STEAM_ROOT`);
+- every library listed in `libraryfolders.vdf`;
+- `appmanifest_<id>.acf` entries and their `installdir` paths;
+- `steamapps/workshop/content/<appid>` in every library.
+
+`Re.Eco.Terraria` adds the two app ids and tModLoader's layout:
+
+| Item | Steam app | Local path |
+|---|---|---|
+| Terraria | `105600` | `steamapps/common/Terraria` |
+| tModLoader | `1281930` | `steamapps/common/tModLoader` |
+| tModLoader saves | - | `~/.local/share/Terraria/tModLoader` |
+| tModLoader mods | - | `.../tModLoader/Mods` |
+| Enabled list | - | `.../Mods/enabled.json` |
+
+tModLoader is a separate app but needs the vanilla app files. Play and readiness require both.
+
+## Commands
+
+```bash
+rl terraria status
+rl terraria install --edition tmodloader --allow-launch
+rl terraria play --edition tmodloader --allow-launch
+rl terraria mods list
+rl terraria mods search Calamity
+rl terraria mods install CalamityMod --allow-sources --allow-launch
+rl terraria mods disable CalamityMod
+```
+
+`install` opens Steam's own install flow. Steam downloads in the background, so the command
+returns when Steam accepts the request, not when the download finishes. `status` reads the
+manifest again and reports the truth.
+
+## Mods
+
+Search and name resolution use the public tModLoader catalog at
+`https://tmlapis.le0n.dev/1.4` (metadata only). A mod can also be addressed by its Workshop id.
+Installing:
+
+1. resolves the request and its `mod_references` closure;
+2. asks the running Steam client for
+   `+workshop_download_item 1281930 <id> ...` (one invocation for all missing items);
+3. waits until each item directory contains stable `.tmod` files;
+4. writes the requested internal names and dependencies to `enabled.json`.
+
+The download is Steam's client pipeline: no Web API key, no credentials, no third-party file
+host. Items fetched this way are not Workshop subscriptions, so Steam does not auto-update them.
+Pass `--force` to ask Steam to download the item again. Disabling a mod only edits
+`enabled.json`; Steam content is never deleted by the launcher.
+
+tModLoader scans every directory under `workshop/content/1281930`, not only subscribed items, so
+downloaded items become available on the next tModLoader start. Restart tModLoader after changing
+the enabled set.
+
+## GUI
+
+The desktop shell needs no Terraria-specific page. `rl commands` exposes the declarations and
+the generated game workspace renders the forms. A typical path:
+
+`Home -> Terraria -> Open game -> Commands -> terraria mods install -> CalamityMod,
+--allow-sources, --allow-launch -> Run with live log`.
+
+The home card is readiness-only: there are no launcher-managed instances because Steam owns both
+installations.
+
+## Configuration and limitations
+
+- `RL_STEAM_ROOT` points discovery at a non-default Steam client directory.
+- Flatpak Steam is discovered under `~/.var/app/com.valvesoftware.Steam`; launch and download
+  commands go through `flatpak run com.valvesoftware.Steam`.
+- Steam must be running for `play`; the command starts the client if necessary, but a client
+  login prompt is outside the launcher.
+- Windows and macOS packaging are not exercised by this repository's Linux gate.

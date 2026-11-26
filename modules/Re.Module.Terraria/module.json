@@ -1,0 +1,8 @@
+{
+  "id": "terraria",
+  "assembly": "Re.Module.Terraria.dll",
+  "entry": "Re.Module.Terraria.TerrariaModule",
+  "after": [
+    "accounts"
+  ]
+}

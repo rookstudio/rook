@@ -1,0 +1,117 @@
+using FluentAssertions;
+
+namespace Re.Steam.Tests;
+
+public sealed class SteamDiscoveryTests : IDisposable
+{
+    private readonly string _root = Path.Combine(
+        Path.GetTempPath(), "re-steam-tests", Guid.NewGuid().ToString("n"));
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_root))
+                Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    [Fact]
+    public void DiscoversAppsAcrossLibrariesAndWorkshopContent()
+    {
+        var primary = Path.Combine(_root, "steam");
+        var second = Path.Combine(_root, "library");
+        Write(@"steamapps/libraryfolders.vdf", $$"""
+            "libraryfolders"
+            {
+                "0" { "path" "{{primary.Replace("\\", "\\\\")}}" }
+                "1" { "path" "{{second.Replace("\\", "\\\\")}}" }
+            }
+            """, primary);
+        WriteApp(primary, 1281930, "tModLoader", "tModLoader");
+        WriteApp(second, 105600, "Terraria", "Terraria");
+        Directory.CreateDirectory(Path.Combine(
+            second, "steamapps", "workshop", "content", "1281930", "2562953970", "2026.6"));
+
+        var environment = SteamEnvironment.Discover(
+            [105600, 1281930],
+            new SteamDiscoveryOptions(Root: primary, Home: _root));
+
+        environment.Should().NotBeNull();
+        environment!.FindApp(1281930)!.Name.Should().Be("tModLoader");
+        environment.FindApp(1281930)!.FullyInstalled.Should().BeTrue();
+        environment.FindApp(105600)!.InstallDirectory.Should().Be(
+            Path.Combine(second, "steamapps", "common", "Terraria"));
+        environment.WorkshopContent(1281930).Should().Be(
+            Path.Combine(second, "steamapps", "workshop", "content", "1281930"));
+        environment.WorkshopItem(1281930, 2562953970).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void KeepsOtherAppsWhenOneManifestIsMalformed()
+    {
+        var root = Path.Combine(_root, "steam");
+        WriteApp(root, 1281930, "tModLoader", "tModLoader");
+        File.WriteAllText(
+            Path.Combine(root, "steamapps", "appmanifest_105600.acf"),
+            "\"AppState\" { \"name\" ");
+        Directory.CreateDirectory(Path.Combine(root, "steamapps", "common", "tModLoader"));
+
+        var environment = SteamEnvironment.Discover(
+            [105600, 1281930], new SteamDiscoveryOptions(Root: root, Home: _root));
+
+        environment!.FindApp(105600).Should().BeNull();
+        environment.FindApp(1281930).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void AcceptsACallerPointingAtSteamApps()
+    {
+        var root = Path.Combine(_root, "steam");
+        Directory.CreateDirectory(Path.Combine(root, "steamapps"));
+
+        SteamEnvironment.FindRoot(new SteamDiscoveryOptions(
+            Root: Path.Combine(root, "steamapps"), Home: _root)).Should().Be(root);
+    }
+
+    [Fact]
+    public void RejectsAManifestInstallDirectoryThatEscapesTheLibrary()
+    {
+        var root = Path.Combine(_root, "steam");
+        WriteApp(root, 1281930, "tModLoader", "../../outside");
+        Directory.CreateDirectory(Path.Combine(_root, "outside"));
+
+        var environment = SteamEnvironment.Discover(
+            [1281930], new SteamDiscoveryOptions(Root: root, Home: _root));
+
+        environment!.FindApp(1281930)!.FullyInstalled.Should().BeFalse();
+        environment.FindApp(1281930)!.InstallDirectory.Should().StartWith(
+            Path.Combine(root, "steamapps", "common"));
+    }
+
+    private void WriteApp(string root, uint id, string name, string installDir)
+    {
+        Write($@"steamapps/appmanifest_{id}.acf", $$"""
+            "AppState"
+            {
+                "appid" "{{id}}"
+                "name" "{{name}}"
+                "StateFlags" "4"
+                "installdir" "{{installDir}}"
+                "buildid" "123"
+                "LastUpdated" "1795704300"
+            }
+            """, root);
+        Directory.CreateDirectory(Path.Combine(root, "steamapps", "common", installDir));
+    }
+
+    private static void Write(string relative, string contents, string? root = null)
+    {
+        var path = Path.Combine(root ?? string.Empty, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, contents);
+    }
+}

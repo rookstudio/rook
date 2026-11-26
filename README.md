@@ -87,7 +87,8 @@ rl terraria play --allow-launch
 rl terraria mods install CalamityMod --allow-sources --allow-launch
 ```
 
-See `docs/terraria.md` for the Steam discovery and mod rules.
+See `docs/terraria.md` for the Steam discovery and mod rules. The platform seams exposed by that
+integration are tracked in `docs/nonstandard-game-integration.md`.
 
 `rl status` reports what is ready and prints the exact next command for every installed game;
 `rl overview` returns accounts and every game in one snapshot (the preferred GUI first read);

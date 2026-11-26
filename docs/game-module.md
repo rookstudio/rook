@@ -5,6 +5,8 @@ The core is a launcher with no game words in it. A game arrives as a startup mod
 from `modules/<id>/module.json` at startup; it never references the module project.
 
 This is the checklist for the next game. Minecraft and Sunrise are the two shipping examples.
+Before adding a game that does not look like Minecraft (an external store, no launcher-managed
+instances, game-owned mods), read `docs/nonstandard-game-integration.md` first.
 
 ## 1. Project and manifest
 

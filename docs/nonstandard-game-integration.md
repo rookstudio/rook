@@ -1,0 +1,621 @@
+# Non-standard game integration: friction register
+
+Status: living document, opened after the Terraria/tModLoader integration.
+
+Baseline: commit `0640cdf`, the first game module that is not Minecraft. Terraria is a Steam-only,
+externally installed game with no launcher-managed instances, a second app (tModLoader), and a
+Workshop mod surface. The integration added eight commands, a Steam discovery layer, a
+tModLoader ecosystem layer, unit tests, a packaged desktop build, and no game-specific Dart code.
+
+This document records every friction point found while adding that game. It is intentionally
+broader than the Terraria module: each item describes a platform seam that the next non-standard
+game would hit too. Items are ordered by theme, not by implementation order; the priority and
+roadmap sections say what to do first.
+
+Status vocabulary:
+
+- `worked around` - shipped, but through a special case or a limitation.
+- `open` - not implemented; affects the next game.
+- `blocker` - prevents a safe or supportable third-party ecosystem.
+- `risk` - works today, but depends on an external behavior or an untested platform.
+- `decision` - a product choice is needed before implementation.
+
+## What already held
+
+These are the parts of the architecture that made the integration possible and should not regress:
+
+- The core and the GUI contain no game names. Terraria appears because its module is discovered,
+  not because Dart, gRPC, or the CLI was edited.
+- `rl commands` is a real discovery seam. The GUI generated the Terraria workspace, the edition
+  enum selector, the mods form, and the consent checkboxes from declarations.
+- Readiness-only games are representable. `TracksInstances=false` avoided inventing fake instances.
+- Module publish is filesystem-discovered from `modules/*/module.json`; adding a game did not edit
+  `gate.sh`.
+- Product results and progress frames are surface-neutral. The same command works in plain text,
+  `--json`, the daemon live log, and the GUI result card.
+- An external-platform layer can be added without changing the host. `Re.Steam` is a separate
+  game-neutral library; `Re.Eco.Terraria` is game logic; `Re.Module.Terraria` is the product surface.
+- Steam content was never copied into launcher-owned storage. The module reads Steam manifests and
+  writes only tModLoader's `enabled.json`.
+
+## Register
+
+### A. Game and host model
+
+#### NSG-01 - The game capability model is implicit
+
+- **Status:** worked around. **Priority:** P0.
+- **Evidence:** `LauncherGameState` carries `TracksInstances`, selected account, selected instance,
+  and an instance list. It has no way to say "accounts do not apply", "the store is Steam", or
+  "launch is an external handoff". The desktop workspace always renders an Instances section and an
+  Account section; Terraria showed both even though it consumes neither.
+- **Why it hurts:** every non-Minecraft game either lies with an empty model or needs a new boolean
+  special case. The next game will add DLC, editions, servers, or external stores and hit the same
+  problem.
+- **Direction:** add a platform-owned `GameCapabilities` value to the readiness/overview contract:
+  `instances: none|managed|external`, `accounts: none|shared|external`,
+  `install: managed|external`, `launch: managed|external`, `mods: none|local|workshop|managed`.
+- **Done when:** the Terraria workspace hides Instances and Account by contract; Minecraft and
+  Sunrise render exactly as they do today; the capability value appears in `--json overview`.
+
+#### NSG-02 - External installation has no state model
+
+- **Status:** open. **Priority:** P1.
+- **Evidence:** `TerrariaApp.Installed` is a boolean derived from a Steam manifest and a directory.
+  Steam's install request is asynchronous. A game can be "not installed" while Steam is downloading
+  it, and "installed" while a Steam update is pending.
+- **Why it hurts:** the launcher cannot distinguish "install requested", "downloading", "needs
+  update", "owned but not installed", and "not owned". Status and GUI text become guesses.
+- **Direction:** define `ExternalInstallState` with evidence and timestamps:
+  `unknown|not-installed|queued|installing|installed|update-pending|unavailable`, plus an optional
+  `BuildId`, `LastUpdated`, and a human-readable source.
+- **Done when:** Steam's `appmanifest` and `StateFlags` map to those states, and the GUI can say
+  "Steam is installing" without a fake percentage.
+
+#### NSG-03 - "Launch accepted" is not "game finished"
+
+- **Status:** worked around, intentionally. **Priority:** P1.
+- **Evidence:** `SteamCommandResult` means Steam accepted `-applaunch`; the game is a child of Steam,
+  not of `rl`. The product result calls this "accepted" and includes a caveat.
+- **Why it hurts:** Activity and generic operation vocabulary are shaped around supervised process
+  exit. A Steam game has no exit code, can be relaunched by Steam, and can outlive the launcher.
+- **Direction:** make the launch result typed as `managed-exit | external-handoff | refused`, and
+  have GUI labels say "handed to Steam" rather than "complete". Do not fabricate an exit code.
+- **Done when:** no surface claims the game exited successfully when only the handoff was accepted.
+
+#### NSG-04 - Editions and targets are command-local
+
+- **Status:** worked around. **Priority:** P2.
+- **Evidence:** Terraria has vanilla and tModLoader; the module models them as a command enum and a
+  `TerrariaApp` pair. There is no first-class target list for the workspace.
+- **Why it hurts:** a game with DLC, expansions, modded clients, or separate server tools cannot
+  expose a picker without inventing an instance list or a second module.
+- **Direction:** consider a neutral `GameTarget` list (`id`, label, capabilities, installed, selected)
+  separate from launcher-managed instances. Do not generalize until a second game needs it.
+- **Done when:** a target picker is generated from module data and works for both editions without
+  hardcoded UI.
+
+#### NSG-05 - Account applicability leaks into external games
+
+- **Status:** worked around. **Priority:** P1.
+- **Evidence:** the Terraria workspace rendered "No bound account" and account chooser buttons. The
+  module does not consume the account broker; Steam owns identity. The workspace account card is
+  unconditional.
+- **Why it hurts:** users are invited to bind a credential that the game never reads. It also makes
+  the launcher look confused about where identity lives.
+- **Direction:** the capability model from NSG-01 supplies `accounts=none|steam|shared`. The GUI
+  renders account controls only for `shared`; a Steam game may link to Steam's own account state.
+- **Done when:** Terraria has no account chooser; Minecraft and Sunrise keep theirs.
+
+#### NSG-06 - Readiness prerequisites that cannot be installed by the launcher are text-only
+
+- **Status:** worked around. **Priority:** P2.
+- **Evidence:** when Steam is absent, `TerrariaReadiness` returns a `Next` sentence ("Install Steam,
+  then run: rl terraria status") and a step with no command. `ReadinessStep.Command` is nullable, so
+  the GUI has no action to offer.
+- **Why it hurts:** a newcomer reaches a dead end; the platform cannot install Steam or tell the
+  difference between "missing prerequisite" and "broken game module".
+- **Direction:** add a prerequisite kind/link field to readiness steps. The launcher still cannot
+  install Steam, but the GUI can show the prerequisite and the exact verification command.
+- **Done when:** "Steam missing" is a typed prerequisite, not a sentence hidden in `Next`.
+
+### B. Module ecosystem
+
+#### NSG-07 - There is no public module SDK
+
+- **Status:** blocker for third-party modules. **Priority:** P0.
+- **Evidence:** `ILauncherModule`, `ModuleServices`, `ModuleOptions`, and the loader live in the
+  internal `Re.Modules` project. A module project references `Re.Cli.App`, `Re.Product`,
+  `Re.Application`, `Re.Host`, `Re.Platform.Local`, and other implementation assemblies. The
+  `LauncherModuleContract` attribute names a version, but the referenced surface is not a published
+  contract.
+- **Why it hurts:** an outside author compiles against app internals; any internal refactor breaks
+  their binary. The host can only load modules built from the same source tree.
+- **Direction:** publish a `Re.Module.Sdk` package containing only stable contracts: module entry,
+  command/product contracts, readiness/capabilities, module services interfaces, manifest types.
+  Keep `Re.Host` and `Re.Cli.App` out of the package. Add API compatibility tests.
+- **Done when:** a sample module outside this repository builds against the package and loads in a
+  test host without referencing internal projects.
+
+#### NSG-08 - "Signed" trust is a label, not a verification
+
+- **Status:** blocker for third-party modules. **Priority:** P0.
+- **Evidence:** `PlatformTrust` explicitly states that no key is verified; `Program.cs` registers
+  discovered modules as `TrustLevel.Signed`. The game-module documentation says modules are trusted
+  startup code and there is no sandbox or signature verification.
+- **Why it hurts:** a third-party module can read every `RL_*`/`RELIB_*` environment value available
+  to the process, write outside its game directory, and run arbitrary code. Shipping an installer
+  for that model would be irresponsible.
+- **Direction:** decide between a trusted-extension model (explicit user install, signature, visible
+  permissions) and a sandboxed model (separate process, capability RPC). Minimum viable: signed
+  module packages, a permission manifest, and a clear "this module is trusted code" installation
+  gate.
+- **Done when:** a tampered package is refused before `Register` runs, and a module cannot silently
+  read unrelated secrets.
+
+#### NSG-09 - No module distribution, versioning, or rollback
+
+- **Status:** open. **Priority:** P0.
+- **Evidence:** adding Terraria meant adding a project, a manifest, build references, solution
+  entries, and publishing a folder. Users cannot install, update, disable, or roll back a module
+  through `rl`.
+- **Why it hurts:** the only distribution model is "the launcher vendor ships every game". That is
+  acceptable for first-party modules and incompatible with an ecosystem.
+- **Direction:** define a module package (manifest, signed payload, host API range, optional native
+  assets), plus `rl module install/list/update/remove` and a local trust store.
+- **Done when:** a module can be installed from a file or signed index, updated independently, and
+  removed without leaving the platform unusable.
+
+#### NSG-10 - Shared assembly policy is a static host list
+
+- **Status:** risk. **Priority:** P1.
+- **Evidence:** `LauncherModuleLoader.SharedAssemblies` names the platform assemblies shared with
+  module load contexts. `Re.Steam` and `Re.Eco.Terraria` are not on it. One Terraria module works,
+  but two modules referencing `Re.Steam` would each load their own copy.
+- **Why it hurts:** type identity, caching, and future cross-module services depend on this list;
+  adding a shared platform library requires editing the host and no module can declare the need.
+- **Direction:** distinguish stable platform contracts from game libraries. Add a host-owned
+  mapping/version for contracts that must be shared. Do not let an untrusted module choose arbitrary
+  shared assemblies.
+- **Done when:** two Steam-backed modules either share one `Re.Steam` contract instance or can state
+  that they intentionally do not interoperate.
+
+#### NSG-11 - The manifest cannot describe capabilities or API compatibility
+
+- **Status:** open. **Priority:** P0.
+- **Evidence:** `module.json` has `id`, `assembly`, `entry`, and `after`. The API version is an
+  assembly attribute; capabilities, permissions, and module version are absent. The manifest record
+  is private to the loader.
+- **Why it hurts:** the GUI cannot know what a module supports before reading all command
+  declarations, and a host cannot reject an incompatible module with a useful diagnostic.
+- **Direction:** version the manifest schema; add `moduleVersion`, `minHostApi`, `capabilities`, and
+  `permissions`. Keep the old fields as compatible defaults.
+- **Done when:** an incompatible manifest is rejected before assembly load with a named reason.
+
+#### NSG-12 - No module template or conformance harness
+
+- **Status:** open. **Priority:** P0.
+- **Evidence:** `docs/game-module.md` is a good prose recipe, but a new author must copy a project,
+  manually wire `Register`, create a plugin, add commands, find the right shared services, and build
+  a test composition. The acceptance fixture manually assembles Minecraft/Sunrise plugins; there is
+  no "load this module directory" harness.
+- **Why it hurts:** every new author rediscovers the same boilerplate and tests a different shape.
+  Regressions in module loading or command declaration are not caught for third-party modules.
+- **Direction:** add `rl module new` (or a repository template) and a `Re.Module.Testing` package
+  with a fake host, fake store, fake progress, and a module conformance suite: load, list commands,
+  inspect readiness, run a command, publish.
+- **Done when:** a fresh module from the template passes conformance and appears in `rl commands`
+  without editing the platform.
+
+### C. External store and Steam
+
+#### NSG-13 - External stores were not a seam
+
+- **Status:** worked around by adding a concrete library. **Priority:** P2.
+- **Evidence:** `Re.Steam` is new and game-neutral, but it is the only store adapter. Nothing models
+  "the game is owned by an external client" or "the launch is a handoff".
+- **Why it hurts:** an Epic/GOG/standalone game repeats the discovery and launch work; the GUI cannot
+  reason about external state uniformly.
+- **Direction:** do not abstract for one adapter. First formalize the state and launch contract
+  (NSG-02, NSG-03). Add an `IExternalGameClient` seam when a second store actually exists.
+- **Done when:** the decision is recorded and a second store can be added without touching game
+  modules' commands or the core.
+
+#### NSG-14 - Steam discovery is Linux-first and only partially exercised
+
+- **Status:** risk. **Priority:** P1.
+- **Evidence:** roots cover `~/.steam`, `~/.local/share/Steam`, Flatpak, macOS, and an optional
+  `ProgramFiles`. Tests use fake directories. Windows/macOS packaging is explicitly not exercised by
+  the Linux gate; Snap and unusual library layouts are not covered.
+- **Why it hurts:** a Windows player or a Flatpak-only setup may be told "Steam not found" even
+  though Steam is installed.
+- **Direction:** add platform fixtures for Windows/macOS path shapes, Flatpak, Snap, and multiple
+  libraries; document the supported matrix; make status name the paths it inspected.
+- **Done when:** unsupported-but-plausible layouts produce an actionable diagnostic, not a silent
+  "not installed".
+
+#### NSG-15 - No Steam client/session/ownership model
+
+- **Status:** open. **Priority:** P1.
+- **Evidence:** discovery reads manifests but does not answer "is the client running", "which user
+  is active", "does this account own the app", or "is this a family-share license". The launch may
+  be accepted and fail later inside Steam.
+- **Why it hurts:** readiness can say "ready" while the client is closed, the account is wrong, or
+  the license is unavailable. The launcher cannot offer a truthful next step.
+- **Direction:** add a read-only Steam session probe using process presence and the client's own
+  files; do not ask for credentials. Surface `client-running`, `owned`, `family-share`, and
+  `launch-needed`.
+- **Done when:** `rl terraria status` distinguishes "installed, Steam closed" from "installed,
+  launching" and from "not owned".
+
+#### NSG-16 - Install requests have no progress or completion event
+
+- **Status:** risk/accepted. **Priority:** P1.
+- **Evidence:** `steam://install/<id>` opens Steam's flow and returns. Status only sees the manifest
+  and `StateFlags`; there is no byte progress, queue position, or completion callback.
+- **Why it hurts:** the GUI can say "Steam accepted" but cannot show a useful installing state. The
+  user may wait on Steam's UI with no launcher feedback.
+- **Direction:** model external install state (NSG-02), poll boundedly, and show "Steam handles the
+  download" rather than a fabricated progress bar. Optional: read Steam's own download log if it is
+  stable enough.
+- **Done when:** a fresh install has a truthful state transition and no launcher timeout.
+
+#### NSG-17 - Workshop downloads are not subscriptions
+
+- **Status:** risk. **Priority:** P1.
+- **Evidence:** the module uses `steam +workshop_download_item 1281930 <id>`, then relies on
+  tModLoader's patch that scans every directory under `workshop/content/1281930` rather than asking
+  Steam for subscribed items. Downloaded items are not subscriptions, so Steam does not auto-update
+  them.
+- **Why it hurts:** future tModLoader versions could change the scan behavior; a mod may become
+  stale without the user noticing.
+- **Direction:** keep the current no-credential download, but treat it as an explicit product
+  contract: document no auto-update, expose `mods update`/`--force`, and add a real-tModLoader smoke
+  test that proves downloaded non-subscribed items load. Revisit subscriptions if Steam exposes a
+  supported local API.
+- **Done when:** a compatibility test fails loudly if tModLoader stops loading downloaded items.
+
+#### NSG-18 - Download completion is a stability heuristic
+
+- **Status:** worked around. **Priority:** P1.
+- **Evidence:** `WaitForDownloadAsync` polls the Workshop item directory and waits for two stable
+  `.tmod` fingerprints. Steam emits no completion event. A partial file that keeps a stable size for
+  one second could be mistaken for settled content.
+- **Why it hurts:** enabling a truncated `.tmod` produces a confusing tModLoader load failure rather
+  than a download failure.
+- **Direction:** add a stronger settled predicate: required metadata file, nonzero files, no
+  temporary extensions, and ideally a tModLoader-readable header check. Keep a bounded timeout and
+  report the last observed state.
+- **Done when:** a partial-content fixture is never enabled and a retry can finish it.
+
+#### NSG-19 - Mod catalog is third-party and has no version compatibility filter
+
+- **Status:** risk. **Priority:** P1.
+- **Evidence:** name resolution and search use `https://tmlapis.le0n.dev/1.4`, a public mirror; the
+  full list is about 32 MB. The module reads `mod_references` and internal names, but does not filter
+  versions by the installed tModLoader build.
+- **Why it hurts:** the catalog may be unavailable, stale, or return a mod version incompatible with
+  the local tModLoader; the user then gets a load-time failure.
+- **Direction:** introduce `IModCatalog` with a cached mirror implementation, expose staleness and
+  source in results, and filter/warn by `tmodloader_version`. Keep installation by Workshop id
+  working without the catalog.
+- **Done when:** install by id succeeds offline, and an incompatible version produces a warning
+  before enabling.
+
+#### NSG-20 - enabled.json can be overwritten while tModLoader is running
+
+- **Status:** open. **Priority:** P1.
+- **Evidence:** tModLoader reads and rewrites `enabled.json` at startup and on exit. The launcher
+  writes it atomically, but does not detect a running tModLoader or coordinate with it.
+- **Why it hurts:** enabling a mod while the game is open can be lost, and the user sees a different
+  load set after restart.
+- **Direction:** detect the tModLoader process or a lock file; refuse with an exact "close and
+  restart" message, or write a pending set that the next launch applies. Do not silently overwrite.
+- **Done when:** an automated test and a real smoke test cover "game running, install requested".
+
+#### NSG-21 - tModLoader bootstrap is invisible to readiness
+
+- **Status:** risk. **Priority:** P2.
+- **Evidence:** on this machine tModLoader's first launch downloaded .NET 8 into its own directory
+  before the game started. The Steam manifest was already installed, so the launcher considered the
+  game ready.
+- **Why it hurts:** a first launch can take minutes and fail without launcher diagnostics, even
+  though readiness said "Ready to play".
+- **Direction:** add an optional game-owned bootstrap readiness check and doctor probe that reads
+  tModLoader's local logs/runtime directory; report it as a first-launch step, not as a fake game
+  install.
+- **Done when:** status distinguishes "installed" from "first-launch bootstrap pending".
+
+#### NSG-22 - No update, repair, or uninstall surface for external apps
+
+- **Status:** accepted, but incomplete. **Priority:** P2.
+- **Evidence:** the module exposes status/install/play/mods. Steam owns uninstall, verify, and update.
+- **Why it hurts:** a user looking for platform-consistent controls finds no way to verify files,
+  update, or remove a game from the launcher.
+- **Direction:** add thin external actions (`open Steam page`, `verify`, `uninstall` with consent) or
+  explicitly document that Steam is the only management surface. Do not duplicate Steam file logic.
+- **Done when:** every exposed action has truthful ownership and an explicit consent rule.
+
+### D. Operations, commands, and GUI
+
+#### NSG-23 - Foreground commands conflict with long external operations
+
+- **Status:** open, high risk. **Priority:** P0.
+- **Evidence:** `relaunchd` has a global `COMMAND_TIMEOUT` of 180 seconds and `StartCommand` owns the
+  child until exit. `TerrariaMods.WaitForDownloadAsync` alone allows three minutes; a large mod pack
+  can exceed both. The daemon README says events are live-only and `StartCommand` does not attach to
+  the CLI's durable operations.
+- **Why it hurts:** a big mod install can be killed mid-download by the GUI path; closing the window
+  loses the operation; there is no replay or attach. This is the most likely failure after the demo
+  succeeds.
+- **Direction:** route game installs and mod downloads through durable daemon operation kinds, with
+  attach/replay and a game-owned timeout. Keep `StartCommand` for short diagnostics only. Command
+  declarations should be able to say `execution: foreground|background`.
+- **Done when:** a ten-minute fake download survives a GUI restart, can be attached, and reports a
+  terminal state.
+
+#### NSG-24 - Cancellation does not model an external queue
+
+- **Status:** open. **Priority:** P1.
+- **Evidence:** canceling the `rl` process stops the launcher's wait, but Steam may continue
+  downloading the queued Workshop item. `enabled.json` is only written after the wait succeeds.
+- **Why it hurts:** the user sees "cancelled" while bytes keep moving, and a retry has to reason
+  about partially downloaded Steam state.
+- **Direction:** model `local-wait-cancelled` separately from `steam-cancelled`; make retry
+  idempotent and inspect the content folder before re-requesting.
+- **Done when:** cancel followed by retry converges without duplicate downloads or a corrupt enable
+  list.
+
+#### NSG-25 - Consent flags are generic booleans
+
+- **Status:** worked around. **Priority:** P1.
+- **Evidence:** the Terraria mod form shows `--allow-sources`, `--allow-launch`, and `--force` as
+  ordinary switches. The user can enable one and get a failure; the GUI does not know which flag
+  reaches the network, starts a process, or changes state.
+- **Why it hurts:** consent is the platform's safety contract, but the catalog exposes only names
+  and help text. A future destructive flag can be rendered like a harmless toggle.
+- **Direction:** add structured parameter metadata: effect (`network`, `process`, `write`,
+  `delete`), source reach, default, and whether a flag is required by another flag. The generated
+  form groups effects and shows exact consequences.
+- **Done when:** a form cannot submit an install without explaining both the network and process
+  effects, and the CLI error names the same missing consent.
+
+#### NSG-26 - Product command boilerplate is high
+
+- **Status:** worked around. **Priority:** P2.
+- **Evidence:** eight Terraria commands required command records, input records, a plugin export, a
+  registration method, and a large adapter switch. Minecraft has multiple adapters and command
+  files with the same shape.
+- **Why it hurts:** a third-party game author must learn several layers before the first command;
+  drift between input records and adapter switches is easy.
+- **Direction:** keep the ProductCommand seam, but add a source generator or a higher-level
+  command-builder that derives the adapter from declared operations. Do not hide consent or error
+  semantics.
+- **Done when:** adding a simple command is one declaration plus one handler method.
+
+#### NSG-27 - Typed payloads are optional and game modules may stop at flat fields
+
+- **Status:** accepted, with a gap. **Priority:** P2.
+- **Evidence:** Terraria returns `ResultField` values and rich terminal panels, but no typed
+  `Launcher...View` payload. The GUI result card works because it reads flat fields, but a richer
+  mod/edition UI would parse labels.
+- **Why it hurts:** the platform's own typed payload convention is not enforced; each game decides
+  whether GUI gets a stable shape.
+- **Direction:** define a minimal payload expectation for new modules (status, list, result), or add
+  a conformance warning when only labels are available. Keep payload versioning per game.
+- **Done when:** the GUI can render Terraria mod/edition state without label parsing in a future
+  richer screen.
+
+#### NSG-28 - The form vocabulary is too narrow for non-standard games
+
+- **Status:** open. **Priority:** P2.
+- **Evidence:** the generated form supports text, number, boolean, and enum. There is no directory or
+  file picker, no multi-select, no secret field, and no dynamic "required if" relationship.
+- **Why it hurts:** world selection, player profiles, modpack files, and server addresses become
+  raw paths typed by hand; mistakes are discovered only at runtime.
+- **Direction:** extend `LauncherCommandParamView` with control kind, suggestions, and validation;
+  keep the generic primitive types underneath. Ship path suggestions from module-owned completion
+  sources.
+- **Done when:** a world file can be selected from a generated form without game-specific Dart.
+
+#### NSG-29 - The GUI renders by presence, not by capability
+
+- **Status:** worked around. **Priority:** P1.
+- **Evidence:** the Terraria workspace showed an empty Instances card with "readiness only" and an
+  Account card with no binding. The capability data needed to suppress them does not exist.
+- **Why it hurts:** a new game looks unfinished even when its commands are complete.
+- **Direction:** make the workspace sections capability-driven (NSG-01); use "Steam-managed" or
+  "No launcher instances" only when the game explicitly says so. Do not key layout off non-empty
+  lists.
+- **Done when:** a readiness-only Steam game shows readiness and commands but no fake instance or
+  account affordances.
+
+#### NSG-30 - Execution lifecycle is not visible in the command catalog
+
+- **Status:** open. **Priority:** P1.
+- **Evidence:** the catalog describes parameters but not whether a command is a read, a preview, a
+  long-running operation, a destructive action, or an external handoff. The GUI treats every
+  submitted command as a foreground command.
+- **Why it hurts:** the UI cannot choose between a result card, an operation dock, or a handoff
+  message without a game-specific rule.
+- **Direction:** add a declaration-level `Effect`/`Execution` descriptor and let the generic daemon
+  choose the transport. This overlaps with NSG-23 and NSG-25 but belongs in the command contract.
+- **Done when:** a long install uses the operation dock automatically and a read does not.
+
+### E. Security, testing, operations, and docs
+
+#### NSG-31 - Real external integration is outside the gate
+
+- **Status:** risk. **Priority:** P1.
+- **Evidence:** unit tests cover VDF parsing, discovery, command arguments, mod closure, and fake
+  Steam runs. The gate cannot launch the real Steam client or download a real Workshop item. The
+  full integration was verified manually on this machine.
+- **Why it hurts:** a Steam client change or a tModLoader layout change can break users while the
+  gate stays green.
+- **Direction:** add a fake Steam executable/fixture that writes `libraryfolders.vdf`,
+  `appmanifest`, Workshop content, captures argv, and supports install/launch scenarios end to end.
+  Keep a separate opt-in real-client smoke test outside the gate.
+- **Done when:** the gate runs a complete fake Steam journey and the opt-in smoke test is documented.
+
+#### NSG-32 - Generated-form widget coverage is weak
+
+- **Status:** worked around. **Priority:** P1.
+- **Evidence:** the form widget test that submitted `Run with live log` hit a framework
+  `!_dirty` assertion during route pop. The test was removed; argv construction is covered by a
+  catalog unit test, and the real GUI was verified manually. The form now starts a streamed command
+  only after the sheet closes, which is the correct behavior but needs a stable widget test.
+- **Why it hurts:** form behavior is the main GUI integration seam for every non-standard game. A
+  manual-only test will not catch regressions in flags, enum selection, or consent ordering.
+- **Direction:** add a widget test with a fake controller that records argv and never rebuilds the
+  shell during pop; test default values, enum options, required fields, and consent flags.
+- **Done when:** the generated form test runs deterministically in the gate.
+
+#### NSG-33 - No doctor probe or diagnostics for Steam/tModLoader
+
+- **Status:** open. **Priority:** P2.
+- **Evidence:** status returns a flat field list; failures are exception messages. There is no
+  `TerrariaDoctorProbe` checking Steam root readability, manifest permissions, save-directory
+  writability, enabled.json validity, or tModLoader logs.
+- **Why it hurts:** "the launcher core refused the command" is the only diagnostic when a path,
+  permission, or malformed JSON is the real cause.
+- **Direction:** add a module-owned doctor probe with stable check ids and remediation text; surface
+  Steam paths inspected and tModLoader log locations. Do not read credentials.
+- **Done when:** `rl doctor` names a missing/unreadable Steam root and a bad enabled.json before a
+  launch is attempted.
+
+#### NSG-34 - Content validation boundaries are only partly explicit
+
+- **Status:** risk. **Priority:** P2.
+- **Evidence:** Steam manifest install paths are checked against the library root. Mod names from
+  `.tmod` filenames and catalog metadata are written to `enabled.json` without a separate name
+  grammar. Downloads are trusted to Steam and tModLoader for integrity.
+- **Why it hurts:** a malformed catalog response or a hostile item folder can create confusing state
+  even if it cannot escape the save directory.
+- **Direction:** document the trust chain; validate names, sizes, and required metadata; reject
+  duplicate/ambiguous mod identities; never use a mod-provided name as a path.
+- **Done when:** malformed fixtures are rejected with a typed diagnostic.
+
+#### NSG-35 - Documentation is first-party-oriented
+
+- **Status:** open. **Priority:** P1.
+- **Evidence:** `docs/game-module.md` explains how to add a game in this repository. It does not
+  cover public SDK use, module packaging/trust, capabilities, external stores, or conformance. The
+  Terraria-specific boundary lives in `docs/terraria.md`.
+- **Why it hurts:** the prose is good enough for a core contributor but not for the external author
+  the architecture wants.
+- **Direction:** split into "in-tree game module", "third-party module author", and "external store
+  adapter" guides, each with a working sample and a test harness. Link this register from the
+  existing guide.
+- **Done when:** a fresh author can go from empty directory to loaded module using only the docs and
+  the template.
+
+#### NSG-36 - Shared-platform packaging is implicit and duplicated
+
+- **Status:** low risk. **Priority:** P2.
+- **Evidence:** every module publish carries copies of platform assemblies; the loader shares a
+  hardcoded list by name. The desktop package bundles all module outputs. There is no declared
+  assembly provenance or size/version check.
+- **Why it hurts:** module size grows, version skew is hard to see, and the shared list can drift
+  from what modules actually reference.
+- **Direction:** add a package manifest of shared contract versions and a publish check that reports
+  duplicated non-shared assemblies. Do not share game implementation libraries by default.
+- **Done when:** a module publish fails if it carries a mismatched platform contract.
+
+## Priority map
+
+| Priority | Items | Meaning |
+|---|---|---|
+| P0 | NSG-01, NSG-07, NSG-08, NSG-09, NSG-11, NSG-12, NSG-23 | Required before claiming a third-party ecosystem or shipping long installs. |
+| P1 | NSG-02, NSG-03, NSG-05, NSG-10, NSG-14, NSG-15, NSG-16, NSG-17, NSG-18, NSG-19, NSG-20, NSG-25, NSG-29, NSG-30, NSG-31, NSG-32, NSG-35 | Required for a truthful non-standard game UX and a trustworthy integration test. |
+| P2 | NSG-04, NSG-06, NSG-13, NSG-21, NSG-22, NSG-24, NSG-26, NSG-27, NSG-28, NSG-33, NSG-34, NSG-36 | Product completeness, diagnostics, and lower-risk generalization. |
+
+## Recommended implementation order
+
+### Phase 1 - Truthful game shape
+
+1. Add `GameCapabilities` to the readiness/overview contract.
+2. Render GUI sections from capabilities; remove the Terraria account/instance mismatch.
+3. Add `ExternalInstallState` and typed launch handoff results.
+4. Add a module-owned doctor probe and a fake-Steam gate fixture.
+
+Acceptance: a fresh Terraria install, an already-installed Terraria, and a missing-Steam machine
+produce three distinct, truthful states without game-specific Dart.
+
+### Phase 2 - Durable external operations
+
+1. Add command execution metadata (`read`, `preview`, `long-running`, `external-handoff`).
+2. Route external installs and mod downloads through daemon operations with attach/replay.
+3. Remove the 180-second global assumption from that path or make the limit operation-owned.
+4. Model cancellation as local wait + external queue, with idempotent retry.
+
+Acceptance: a ten-minute fake Workshop download survives a GUI restart and can be attached to;
+cancellation does not claim Steam stopped.
+
+### Phase 3 - Public module SDK
+
+1. Extract `Re.Module.Sdk` from stable contracts only.
+2. Version the manifest schema and add capabilities/permissions.
+3. Add the template and conformance harness.
+4. Add a sample external module built against the package.
+
+Acceptance: sample module loads with no reference to `Re.Cli.App`, `Re.Host`, or
+`Re.Platform.Local` implementation assemblies.
+
+### Phase 4 - Trust and distribution
+
+1. Sign module packages and verify before `Register`.
+2. Add install/update/rollback and a local trust store.
+3. Define the permission model and make environment access explicit.
+4. Quarantine incompatible or tampered modules without taking the platform down.
+
+Acceptance: tampered package rejected; unrelated secrets unreadable by a game module; module update
+does not require rebuilding `rl`.
+
+### Phase 5 - External-platform hardening
+
+1. Formalize the external-store seam only after a second store exists.
+2. Add Windows/macOS/Flatpak/Snap fixtures and a real-client opt-in smoke test.
+3. Add explicit update/repair/uninstall semantics where Steam owns the operation.
+4. Consider target/edition models only when a second game needs them.
+
+Acceptance: adding a second external store changes no core module or GUI page; unsupported paths
+produce actionable diagnostics.
+
+## Decisions still open
+
+- **Single repo or ecosystem?** Is the supported distribution model still "all game modules ship
+  with the launcher", or is independent module distribution a real goal?
+- **Trust model:** signed trusted code with visible permissions, or a sandboxed process/RPC model?
+  The current "Signed" label is not a security boundary.
+- **Steam-only mod updates:** is "not subscribed, no auto-update" acceptable long term, or does the
+  product need a subscription flow with its own credential/consent cost?
+- **tModLoader data ownership:** one global tModLoader profile, or launcher-managed per-game profiles
+  with `enabled.json` snapshots? Terraria currently uses tModLoader's global save directory.
+- **External store abstraction:** one Steam adapter does not justify a generic interface yet; the
+  state/launch contract is the part that must be generic now.
+- **Command UX:** should the generated form hide advanced flags behind an "effects" disclosure, or
+  keep every flag visible with structured warnings?
+
+## Game-specific follow-ups, not platform blockers
+
+- List and manage Terraria worlds and players.
+- Import/export tModLoader mod packs.
+- Launch a tModLoader server and manage server config.
+- Surface tModLoader's own logs and crash diagnostics in the launcher.
+- Add a Steam Workshop page link and a user-facing update hint.
+- Add target-specific readiness for vanilla versus tModLoader.
+
+These are legitimate product work, but they do not explain why a non-standard game does or does not
+fit the platform. The register above is the platform work; this list is the game's own next layer.
+
+## Preserve these invariants
+
+- No core or GUI edits for a new game's commands, readiness, or workspace.
+- One module owns its command root, ecosystem, readiness, instances/targets, and daemon operations.
+- `rl commands` remains the single declaration source for the GUI.
+- Readiness reads only local durable state; it never fetches metadata or bytes.
+- Network and process effects are explicit and consented; no hidden prompt bridge.
+- A game with no launcher-managed instances says so explicitly; it never invents fake instances.
+- Steam/GOG/other client content is read in place; the launcher does not become a second game
+  installer.
+- `gate.sh` discovers modules from manifests and does not name games.

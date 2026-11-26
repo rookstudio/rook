@@ -60,7 +60,8 @@ public sealed class LocalJobs : IJobs
             title,
             _historyLimit,
             cancellation,
-            Publish);
+            Publish,
+            () => SnapshotChanged is not null);
         if (!_jobs.TryAdd(id, job))
             throw new InvalidOperationException($"Duplicate generated job id '{id.Value}'.");
 

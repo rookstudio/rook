@@ -126,6 +126,7 @@ public sealed record InstanceInstallInput(
 
 /// <summary>Launches a named instance through the application launch pipeline.</summary>
 [Command("re.product/minecraft.instance.launch", Summary = "Launch a Minecraft instance",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Launch an instance. By default this only previews the launch plan; pass --allow-launch to actually start the game.",
     Examples = new[] { "rl minecraft instance launch MyPack", "rl minecraft instance launch MyPack --allow-launch" })]
@@ -149,6 +150,7 @@ public sealed record InstanceLaunchInput(
 
 /// <summary>Repairs managed state without overwriting user-owned data.</summary>
 [Command("re.product/minecraft.instance.repair", Summary = "Repair a Minecraft instance",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Re-verify an instance and restore anything missing or corrupt. Network fetches are refused unless --allow-sources permits them.",
     Examples = new[] { "rl minecraft instance repair MyPack --allow-sources all" })]

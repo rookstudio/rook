@@ -183,10 +183,11 @@ not a shipping feature until production composition registers a backed operation
   `apps/desktop` drives the real `rl` core through `relaunchd`. Global pages cover accounts, doctor,
   the operation daemon and a raw command runner; every installed game gets a generated workspace
   from `rl overview` plus the `rl commands` declaration catalog, so modules are not hardcoded in the
-  shell. Product commands expose typed payloads for the module domains except the platform `doctor`
-  result, which keeps its own custom shape. What remains open is a stable packaged desktop release,
-  Windows and macOS packaging, a reusable `Re.Host`-level GUI host library, and a typed doctor
-  payload. The daemon streams provider sign-in instructions but does not yet
+  shell. Product commands expose typed payloads for the module domains, including the platform
+  `doctor` result; legacy doctor root properties remain additive. The Modules page lists verified
+  trust evidence and runs the non-executing `module audit`. What remains open is a stable packaged
+  desktop release, Windows and macOS packaging, and a reusable `Re.Host`-level GUI host library.
+  The daemon streams provider sign-in instructions but does not yet
   bridge interactive prompt answers; a command that needs a selection or
   confirmation must be given its flags by the generated form. See
   [`gui-contract.md`](gui-contract.md).

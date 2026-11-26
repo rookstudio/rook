@@ -3,6 +3,7 @@ using Re.Application;
 using Re.Application.Operations;
 using Re.Cli;
 using Re.Cli.Commands.Product;
+using Re.Product;
 using Re.Vocab.Core;
 
 namespace Re.Cli.App;
@@ -46,7 +47,8 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
                 "daemon.stop" => await StopAsync(ct),
                 "daemon.status" => await StatusAsync(ct),
                 "ops.list" => await ListAsync(ct),
-                "attach" when input is AttachInput value => await AttachAsync(value.Operation, ct),
+                "attach" when input is AttachInput value =>
+                    await AttachAsync(value.Operation, value.Follow, ct),
                 _ => ProductCommandResult.Failure(
                     $"Daemon operation '{operation}' is not available in this build."),
             };
@@ -188,13 +190,16 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
             _ => ("·", Emphasis.Neutral),
         };
 
-    private async Task<ProductCommandResult> AttachAsync(string operationId, CancellationToken ct)
+    private async Task<ProductCommandResult> AttachAsync(
+        string operationId,
+        bool follow,
+        CancellationToken ct)
     {
         if (!await daemon.IsRunningAsync(ct))
             return ProductCommandResult.Failure(
                 "The daemon is not running. Start it with `rl daemon start`.");
 
-        if (machineReadable)
+        if (machineReadable && !follow)
         {
             var frame = await daemon.AttachFirstAsync(operationId, ct);
             if (frame is null)
@@ -215,7 +220,9 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
             return new ProductCommandResult(true, fields);
         }
 
-        var render = new ConsoleOperationProgress(Console.Error);
+        IProgress<OperationProgress> render = machineReadable
+            ? new JsonOperationProgress(Console.Error)
+            : new ConsoleOperationProgress(Console.Error);
         OperationProgress? last = null;
         var any = false;
         await foreach (var frame in daemon.SendAsync(

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
 using Re.Cli.App;
@@ -63,6 +64,41 @@ public sealed class ModuleManagementTests
 
         replaced.Exit.Should().Be(0, Because(replaced));
         Directory.Exists(Path.Combine(layout.Root, SampleId)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task List_DoesNotCallADeclaredButInvalidSignatureSigned()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", package)).Exit.Should().Be(0);
+        var manifestPath = Path.Combine(layout.Root, SampleId, "module.json");
+        var manifest = File.ReadAllText(manifestPath).TrimEnd();
+        manifest = manifest[..^1]
+            + ",\n  \"sha256\": \"" + new string('0', 64)
+            + "\",\n  \"signature\": \"AAAA\"\n}\n";
+        File.WriteAllText(manifestPath, manifest);
+
+        var listed = await rl.RunAsync("module", "list");
+
+        listed.Exit.Should().Be(0, Because(listed));
+        listed.Written.Should().Contain(SampleId);
+        listed.Written.Should().Contain("unsigned");
+        listed.Written.Should().NotContain("[signed");
+        listed.Written.Should().Contain("Warning").And.Contain("signature");
+
+        var json = await rl.RunAsync("--json", "module", "list");
+        json.Exit.Should().Be(0, Because(json));
+        using var document = JsonDocument.Parse(json.Written.Trim());
+        var payload = document.RootElement.GetProperty("data").GetProperty("payload");
+        var module = payload.GetProperty("modules").EnumerateArray()
+            .Single(item => item.GetProperty("id").GetString() == SampleId);
+        module.GetProperty("verification").GetString().Should().Be("unsigned");
+        module.GetProperty("signed").GetBoolean().Should().BeFalse();
+        payload.GetProperty("diagnostics").EnumerateArray()
+            .Select(item => item.GetString())
+            .Should().Contain(item => item!.Contains("signature"));
     }
 
     [Fact]

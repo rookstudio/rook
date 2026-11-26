@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
-using System.Text.Json;
 using Re.Abi;
 using Re.Application.Doctor;
 using Re.Application.Operations;
@@ -59,11 +58,6 @@ public sealed class LauncherModuleSet
 /// product services.</summary>
 public static class LauncherModuleLoader
 {
-    private const string ManifestName = "module.json";
-
-    /// <summary>The one manifest schema this host understands.</summary>
-    private const int ManifestSchemaVersion = 1;
-
     /// <summary>The platform assemblies a module must share with the host. Loading a second copy
     /// would make <see cref="IPlugin"/> a different runtime type and silently break registration.</summary>
     private static readonly HashSet<string> SharedAssemblies = new(StringComparer.Ordinal)
@@ -105,46 +99,33 @@ public static class LauncherModuleLoader
         var manifests = new List<ModuleManifest>();
         foreach (var directory in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
         {
-            var manifestPath = Path.Combine(directory, ManifestName);
+            var manifestPath = Path.Combine(directory, ModuleManifest.FileName);
             if (!File.Exists(manifestPath))
                 continue;
 
-            try
+            if (!ModuleManifestReader.TryRead(directory, out var manifest, out var error))
             {
-                var manifest = JsonSerializer.Deserialize<ModuleManifest>(
-                    File.ReadAllText(manifestPath),
-                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-                if (manifest is null
-                    || string.IsNullOrWhiteSpace(manifest.Id)
-                    || string.IsNullOrWhiteSpace(manifest.Assembly)
-                    || string.IsNullOrWhiteSpace(manifest.Entry))
-                {
-                    result.Errors.Add($"Module manifest '{manifestPath}' is incomplete.");
-                    continue;
-                }
-
-                if (manifest.SchemaVersion != ManifestSchemaVersion)
-                {
-                    result.Errors.Add(
-                        $"Module '{manifest.Id}' declares manifest schema {manifest.SchemaVersion}; "
-                        + $"this host understands schema {ManifestSchemaVersion}.");
-                    continue;
-                }
-
-                if (manifest.MinHostApi > ModuleContract.Version)
-                {
-                    result.Errors.Add(
-                        $"Module '{manifest.Id}' requires host API {manifest.MinHostApi}; "
-                        + $"this host provides API {ModuleContract.Version}.");
-                    continue;
-                }
-
-                manifests.Add(manifest with { Directory = directory });
+                result.Errors.Add(error);
+                continue;
             }
-            catch (Exception exception) when (exception is IOException or JsonException)
+
+            if (manifest.SchemaVersion != ModuleManifest.CurrentSchemaVersion)
             {
-                result.Errors.Add($"Module manifest '{manifestPath}' could not be read: {exception.Message}");
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' declares manifest schema {manifest.SchemaVersion}; "
+                    + $"this host understands schema {ModuleManifest.CurrentSchemaVersion}.");
+                continue;
             }
+
+            if (manifest.MinHostApi > ModuleContract.Version)
+            {
+                result.Errors.Add(
+                    $"Module '{manifest.Id}' requires host API {manifest.MinHostApi}; "
+                    + $"this host provides API {ModuleContract.Version}.");
+                continue;
+            }
+
+            manifests.Add(manifest);
         }
 
         if (manifests.Count == 0)
@@ -396,32 +377,6 @@ public static class LauncherModuleLoader
         return ordered;
     }
 
-    private sealed record ModuleManifest
-    {
-        public string Id { get; init; } = string.Empty;
-
-        public string Assembly { get; init; } = string.Empty;
-
-        public string Entry { get; init; } = string.Empty;
-
-        public IReadOnlyList<string>? After { get; init; }
-
-        public int SchemaVersion { get; init; } = 1;
-
-        public string Version { get; init; } = "0.0.0";
-
-        public int MinHostApi { get; init; } = 1;
-
-        public IReadOnlyList<string>? Permissions { get; init; }
-
-        public string? Sha256 { get; init; }
-
-        public string? Signature { get; init; }
-
-        public string SignatureAlgorithm { get; init; } = ModuleTrustVerifier.SignatureAlgorithm;
-
-        public string Directory { get; init; } = string.Empty;
-    }
 
     private sealed class ModuleBuilder(ModuleServices services) : IModuleBuilder
     {

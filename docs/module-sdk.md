@@ -43,6 +43,8 @@ optional launcher games exactly as a first-party module does. The SDK exists so 
 have to reference `Re.Cli.App`, `Re.Host`, `Re.Modules` implementation details or the GUI.
 
 See `samples/Re.Sample.ExternalModule/` for a complete one-file module and `module.json`.
+`scripts/check-sdk-consumer.sh` packs the SDK and builds a throwaway consumer against that package
+alone; `gate.sh` runs it on every full gate, so the package cannot silently lose a bundled contract.
 
 ## Conformance
 
@@ -124,8 +126,9 @@ The signature covers this exact UTF-8 text, with permissions sorted ordinally:
 The digest covers the assembly file bytes. The launcher never holds a private key. Once a module
 passes, `LoadedModule.Verification` records `Unsigned`, `DigestOnly` or `Signed`, and
 `LoadedModule.Permissions` preserves the manifest's advisory permission names. `rl module list`
-reports the deployment trust mode plus each manifest's declared signature and permissions without
-loading module code.
+reports the deployment trust mode plus each module's verified evidence (`unsigned`, `digest-only` or
+`signed`) and permissions without loading module code; a manifest that merely declares a signature
+is not labelled signed until its digest and signature verify.
 
 For a distributed module set, run the deployment with `RL_MODULE_TRUST_MODE=pinned` and a pinned
 public key. The default stays permissive so existing unsigned installations keep loading, but a
@@ -156,11 +159,11 @@ rl module install ./Re.Sample.ExternalModule --replace
 rl module remove external-sample --yes
 ```
 
-`module list` reports the root, trust mode, each module's version/entry/assembly, whether the
-manifest declares a signature, and its permissions. `module audit` verifies every installed
-manifest's digest/signature against the same trust policy without loading module code or calling
-`Register`; it reports the evidence (`unsigned`, `digest-only`, `signed`), permissions, and any
-finding, and exits non-zero on a finding. `install` stages the directory, runs the same
+`module list` reports the root, trust mode, each module's version/entry/assembly, verified trust
+evidence, and permissions. `module audit` verifies every installed manifest's digest/signature
+against the same trust policy without loading module code or calling `Register`; it reports the
+evidence (`unsigned`, `digest-only`, `signed`), permissions, and any finding, and exits non-zero on
+a finding. `install` stages the directory, runs the same
 `LauncherModuleLoader` and trust policy the next startup will use, and only then moves it under
 `<module root>/<id>`. An existing target requires `--replace`; removal requires `--yes`. Both print
 the restart requirement. A package that fails the manifest, contract, digest or signature checks

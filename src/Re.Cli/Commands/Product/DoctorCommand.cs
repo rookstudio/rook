@@ -1,6 +1,7 @@
 using Re.Abi;
 using Re.Application.Doctor;
 using Re.Contracts.Commands;
+using Re.Product;
 using Re.Vocab.Core;
 
 namespace Re.Cli.Commands.Product;
@@ -21,13 +22,34 @@ public sealed class DoctorCommand(IProductDoctor service)
 /// <summary>Input for a complete product health inspection.</summary>
 public sealed record DoctorInput();
 
-/// <summary>Bounded, surface-neutral doctor result rendered by the standard CLI paths.</summary>
-public sealed record DoctorResult(
-    bool Succeeded,
-    bool Healthy,
-    bool Truncated,
-    IReadOnlyList<DoctorDiagnostic> Diagnostics) : IPresentableResult, IRichlyPresentable, ICommandOutcome
+/// <summary>Bounded, surface-neutral doctor result rendered by the standard CLI paths. The typed
+/// payload is additive: the legacy <c>healthy</c>, <c>truncated</c> and <c>diagnostics</c> root
+/// properties stay in the machine object for clients written before the payload existed.</summary>
+public sealed record DoctorResult : ProductCommandResult, IRichlyPresentable
 {
+    /// <summary>Creates a result from a complete report.</summary>
+    public DoctorResult(
+        bool succeeded,
+        bool healthy,
+        bool truncated,
+        IReadOnlyList<DoctorDiagnostic> diagnostics)
+        : base(succeeded, DescribeFields(healthy, truncated, diagnostics),
+            DescribePayload(healthy, truncated, diagnostics))
+    {
+        Healthy = healthy;
+        Truncated = truncated;
+        Diagnostics = diagnostics;
+    }
+
+    /// <summary>Whether no error-severity finding was reported.</summary>
+    public bool Healthy { get; }
+
+    /// <summary>Whether the probe list exceeded its fixed bound.</summary>
+    public bool Truncated { get; }
+
+    /// <summary>Every finding the probe set returned, in the doctor's stable order.</summary>
+    public IReadOnlyList<DoctorDiagnostic> Diagnostics { get; }
+
     /// <summary>Creates a stable command result from an application report.</summary>
     public static DoctorResult FromReport(DoctorReport report)
     {
@@ -39,18 +61,35 @@ public sealed record DoctorResult(
             report.Diagnostics);
     }
 
-    /// <inheritdoc />
-    public IReadOnlyList<ResultField> Describe()
+    private static IReadOnlyList<ResultField> DescribeFields(
+        bool healthy,
+        bool truncated,
+        IReadOnlyList<DoctorDiagnostic> diagnostics)
     {
         var fields = new List<ResultField>
         {
-            new("Health", Healthy ? "healthy" : "unhealthy"),
-            new("Diagnostics", Diagnostics.Count.ToString()),
-            new("Truncated", Truncated ? "yes" : "no"),
+            new("Health", healthy ? "healthy" : "unhealthy"),
+            new("Diagnostics", diagnostics.Count.ToString()),
+            new("Truncated", truncated ? "yes" : "no"),
         };
-        fields.AddRange(Diagnostics.Select(item => new ResultField(Label(item), Detail(item))));
+        fields.AddRange(diagnostics.Select(item => new ResultField(Label(item), Detail(item))));
         return fields;
     }
+
+    private static LauncherDoctorView DescribePayload(
+        bool healthy,
+        bool truncated,
+        IReadOnlyList<DoctorDiagnostic> diagnostics) =>
+        new(
+            healthy,
+            truncated,
+            diagnostics.Select(item => new LauncherDoctorDiagnosticView(
+                Area(item.Area),
+                item.Probe,
+                item.Code,
+                Severity(item.Severity),
+                item.Remediation,
+                Token(item.RepairDisposition.ToString()))).ToArray());
 
     /// <summary>A drawing surface reads the health check as a verdict panel over a diagnostics
     /// table: one status word coloured by health, then a row per check whose leading glyph and

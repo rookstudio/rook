@@ -69,6 +69,7 @@ declaration the host loaded:
           "summary": "Create a named Minecraft instance",
           "description": null,
           "examples": ["rl minecraft instance create ..."],
+          "execution": "standard",
           "params": [
             {
               "name": "name",
@@ -79,7 +80,8 @@ declaration the host loaded:
               "longName": null,
               "shortName": null,
               "help": "A name for the new instance.",
-              "enumValues": []
+              "enumValues": [],
+              "effect": null
             }
           ]
         }
@@ -90,7 +92,14 @@ declaration the host loaded:
 ```
 
 A game module contributes this metadata through its normal command declarations.
-The GUI derives its paths and forms from it; it never names a game command.
+`execution` is routing metadata: `standard`, `read-only`, `long-running` or
+`external-handoff`. A parameter's optional `effect` is `network`, `process`, `write` or `delete`,
+so a generated form can show consent before it submits. Neither field is authorization: the command
+still refuses without its flags.
+
+The GUI derives its paths and forms from it; it never names a game command. The Modules page uses
+the same catalog for `module install`, `verify` and `remove`, and runs `module audit` as a plain
+read-only command.
 
 ### Payload-bearing commands
 
@@ -129,6 +138,9 @@ The GUI derives its paths and forms from it; it never names a game command.
 | `rl sunrise mods` | `LauncherSunriseModList` | Installed Sunrise mod files |
 | `rl sunrise install` / `prepare` / `setup` | `LauncherSunriseResultView` | Setup outcome and next command |
 | `rl ops list` | `LauncherOperationListView` | Operations the daemon hosts |
+| `rl doctor` | `LauncherDoctorView` | Health verdict and every probe finding |
+| `rl module list` | `ModuleListView` | Installed modules, verified trust evidence, permissions and diagnostics |
+| `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit |
 
 The payload records live in `src/Re.Product/LauncherContract.cs` and
 `src/Re.Product/LauncherSurfacePayloads.cs`; the command catalog lives in
@@ -140,19 +152,19 @@ read.
 
 ## Run every product command
 
-The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 3
-because this surface requires the generic command RPCs, the command event and
-the module-neutral overview. The legacy game-specific RPCs and the unused
-prompt event were removed rather than kept as a second path. A client that does
-not match the daemon's protocol version refuses to drive it.
+The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 4
+because this surface requires the generic command RPCs, the command event, the
+module-neutral overview and game capabilities. The legacy game-specific RPCs and
+the unused prompt event were removed rather than kept as a second path. A client
+that does not match the daemon's protocol version refuses to drive it.
 
 `relaunchd` also exposes the product command itself, so a surface never has to
 reimplement a product rule or parse terminal text:
 
 - `RunCommand(argv)` runs one bounded command and returns `succeeded`, the flat
   `fields`, `payload_json` (empty when the command has no typed payload) and
-  `data_json` (the whole `data` object, including custom shapes such as
-  `doctor`). A command-level refusal is a normal result with
+  `data_json` (the whole `data` object, including legacy root properties kept
+  beside the typed payload). A command-level refusal is a normal result with
   `succeeded=false` and `error`; only a transport failure is a gRPC error.
 - `StartCommand(argv)` runs a command whose standard error matters while it
   works (provider sign-in, setup, a foreground repair). Each stderr line arrives
@@ -161,6 +173,11 @@ reimplement a product rule or parse terminal text:
 
 The argv never contains the executable or the global `--json`/`--no-color`
 flags; the daemon supplies those and rejects an argv that tries to repeat them.
+`RunCommand` is bounded (currently 180 seconds) and is for reads and short
+mutations. A surface must route a command declared `long-running` or
+`external-handoff` through `StartCommand`; the generated form does so by hiding
+its synchronous Run button for those commands. The Tools raw runner resolves the
+same catalog before choosing a path.
 The Flutter shell uses `rl commands` to build one generated workspace per
 installed game module: readiness and instances come from `rl overview`, and every
 button comes from the declared command path and parameters. The same generator
@@ -203,16 +220,15 @@ supplies the flag, not through the daemon prompt bridge.
   granting `--allow-sources` or `--yes`.
 - `--yes` means source and launch consent. A GUI should use explicit `--allow-sources` and
   `--allow-launch` values instead of inferring consent from a click.
-- Long installs, repairs, mod/pack applies and Java installs can be submitted to the daemon
+- Long installs, repairs, mod/pack applies and Java installs can be submitted to the core daemon
   (`rl daemon start`, then a submit/attach client); the daemon streams `OperationProgress` frames.
-  A GUI can attach, detach and re-attach without owning the work.
+  `rl attach OP --follow` now streams those frames on standard error in machine mode, and the
+  desktop Tools page uses it to follow a core-daemon operation without owning the work.
 - Launch supervises the game process. A GUI that wants the game in its own process tree should call
   the launch workflow through a host instead of treating it as a fire-and-forget command.
 
 ## Not yet covered
 
-- A typed payload for the platform `rl doctor` diagnostics result, which keeps its own custom
-  JSON shape.
 - A reusable `Re.Host`-level GUI host library (today the composition is an executable).
 - A stable packaged GUI; the Flutter shell and Rust adapter are early but drive real operations.
 - Windows/macOS packaging and support.

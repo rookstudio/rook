@@ -116,6 +116,7 @@ public sealed record HorizonInstallInput(
 
 /// <summary>Prepares an installed build from Mojang's public files.</summary>
 [Command("re.product/sunrise.prepare", Summary = "Prepare Sunrise resources",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Download Minecraft 26.3 metadata, jars, libraries and assets from Mojang, then run the "
         + "archive's sunrise-prepare tool. No separate launcher and no owner account are needed.",
@@ -134,6 +135,7 @@ public sealed record HorizonPrepareInput(
 
 /// <summary>Installs a build and prepares its resources in one step.</summary>
 [Command("re.product/sunrise.setup", Summary = "Install and prepare Sunrise",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Download and verify the newest published Sunrise build (or --build TAG), then prepare "
         + "its resources from Mojang's public files. This is the shortest first-run path.",

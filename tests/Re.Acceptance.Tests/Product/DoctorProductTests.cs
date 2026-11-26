@@ -7,6 +7,7 @@ using Re.Cli;
 using Re.Host;
 using Re.Kernel;
 using Re.Kernel.Contracts;
+using Re.Product;
 using Re.Testing;
 using Respect.CommandLine;
 using Spectre.Console;
@@ -48,10 +49,18 @@ public sealed class DoctorProductTests
         var data = root.GetProperty("data");
         data.GetProperty("healthy").GetBoolean().Should().BeFalse();
         data.GetProperty("truncated").GetBoolean().Should().BeFalse();
+        data.GetProperty("schemaVersion").GetInt32().Should().Be(LauncherContract.Version);
         data.GetProperty("diagnostics").EnumerateArray()
             .Select(item => item.GetProperty("code").GetString()).Should().Equal(
                 DoctorCodes.EffectJournalUnclosedIntent,
                 DoctorCodes.StorageCapacityExhausted);
+        var payload = data.GetProperty("payload");
+        payload.GetProperty("healthy").GetBoolean().Should().BeFalse();
+        payload.GetProperty("truncated").GetBoolean().Should().BeFalse();
+        var first = payload.GetProperty("diagnostics")[0];
+        first.GetProperty("area").GetString().Should().Be("effect-journal");
+        first.GetProperty("severity").GetString().Should().Be("error");
+        first.GetProperty("repairDisposition").GetString().Should().Be("explicit-recovery");
     }
 
     [Fact]

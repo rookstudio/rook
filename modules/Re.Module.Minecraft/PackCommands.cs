@@ -22,6 +22,7 @@ public sealed record PackInspectInput(
 
 /// <summary>Imports a modpack through staged desired-state activation.</summary>
 [Command("re.product/minecraft.pack.import", Summary = "Import a modpack",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Import a modpack archive into a new or existing instance. Network fetches are refused unless --allow-sources permits them.",
     Examples = new[] { "rl minecraft pack import modpack.mrpack", "rl minecraft pack import modpack.mrpack --instance MyPack" })]
@@ -54,6 +55,7 @@ public sealed record PackImportInput(
 
 /// <summary>Exports an instance as a deterministic modpack.</summary>
 [Command("re.product/minecraft.pack.export", Summary = "Export an instance as a modpack",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Export an instance as a modpack archive. Pick the format with --format: mrpack, prism or curseforge.",
     Examples = new[] { "rl minecraft pack export MyPack MyPack.mrpack", "rl minecraft pack export MyPack MyPack.zip --format curseforge" })]

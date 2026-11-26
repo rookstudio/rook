@@ -40,6 +40,11 @@ public sealed class CommandCatalogTests
         var allowLaunch = launch.GetProperty("params").EnumerateArray().Single(param =>
             param.GetProperty("name").GetString() == "allow-launch");
         allowLaunch.GetProperty("effect").GetString().Should().Be("process");
+        launch.GetProperty("execution").GetString().Should().Be("long-running");
+        Find(commands, "minecraft", "instance", "repair")
+            .GetProperty("execution").GetString().Should().Be("long-running");
+        Find(commands, "minecraft", "pack", "import")
+            .GetProperty("execution").GetString().Should().Be("long-running");
         var play = Find(commands, "minecraft", "play");
         play.GetProperty("execution").GetString().Should().Be("external-handoff");
         Find(commands, "commands").GetProperty("execution").GetString().Should().Be("read-only");

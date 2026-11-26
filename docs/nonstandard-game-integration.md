@@ -79,7 +79,7 @@ These are the parts of the architecture that made the integration possible and s
   the SDK package bundles its contract assemblies, and an external consumer builds from the package
   alone. `Re.Modules` now carries only loader/trust/deployment, not the module host contract.
 - **2026-11-26, trust audit:** `LoadedModule.Verification` records unsigned/digest-only/signed;
-  `module list` exposes declared signature and permissions; `module audit` verifies installed
+  `module list` exposes verified trust evidence and permissions; `module audit` verifies installed
   manifests without loading module code and reports findings, exiting non-zero on a policy failure.
 - **2026-11-26, execution metadata:** `CommandExecution` travels through `CommandDeclaration` and
   `launcher.commands` as `standard`, `read-only`, `long-running` or `external-handoff`; forms show
@@ -87,6 +87,29 @@ These are the parts of the architecture that made the integration possible and s
 - **2026-11-26, Modules GUI:** a basic Modules page lists installed modules with trust/permissions
   and drives install/verify/remove through the declared catalog; it requires a restart after
   install/remove and never hot-loads.
+- **2026-11-26, verified module list:** `module list` runs the non-executing manifest audit and
+  reports the evidence it actually verified, so a manifest that declares a signature but fails its
+  digest is no longer labelled signed.
+- **2026-11-26, Modules trust audit:** the Modules page runs `module audit` on demand and shows each
+  verification verdict plus findings, without loading module code.
+- **2026-11-26, typed doctor:** `doctor` now carries `LauncherDoctorView` at `data.payload` while
+  keeping the legacy `healthy`/`truncated`/`diagnostics` root properties; the Tools page reads the
+  typed payload first and falls back to the old shape.
+- **2026-11-26, SDK package gate:** `scripts/check-sdk-consumer.sh` packs the SDK and builds a
+  throwaway package-only consumer; `gate.sh` runs it, so a bundled contract cannot silently go
+  missing from the public artifact.
+- **2026-11-26, GUI routing:** generated forms and the raw runners route declared `long-running`
+  and `external-handoff` commands through `StartCommand`, so the daemon's bounded `RunCommand`
+  path cannot kill an install at 180 seconds. Minecraft launch/repair and pack import/export,
+  plus Sunrise prepare/setup, now declare their execution shape.
+- **2026-11-26, module refresh:** the Modules page waits for a streamed install/remove terminal
+  event, reloads the list and trust audit, shows the result, and only then claims a restart.
+  `module list` carries manifest diagnostics in its payload and the page renders them even when the
+  audited module list is empty.
+- **2026-11-26, core attach:** `rl attach OP --follow` streams the core daemon's progress frames on
+  standard error in machine mode; the Tools page starts that command to follow a core operation.
+  The shared `ModuleManifestReader` now owns manifest defaults, required fields and exception
+  handling for startup, audit and local package management.
 
 ## Register
 
@@ -550,7 +573,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-35 - Documentation is first-party-oriented
 
-- **Status:** open. **Priority:** P1.
+- **Status:** resolved. **Priority:** P1.
 - **Evidence:** `docs/game-module.md` explains how to add a game in this repository. It does not
   cover public SDK use, module packaging/trust, capabilities, external stores, or conformance. The
   Terraria-specific boundary lives in `docs/terraria.md`.
@@ -561,6 +584,11 @@ These are the parts of the architecture that made the integration possible and s
   existing guide.
 - **Done when:** a fresh author can go from empty directory to loaded module using only the docs and
   the template.
+- **Resolution:** `docs/game-module.md` is the in-tree guide, `docs/module-sdk.md` covers the public
+  package, manifest, signing, conformance and local distribution, and
+  `samples/Re.Sample.ExternalModule/` is the working one-reference template. The external-store
+  guidance is the register itself (NSG-01..NSG-06); there is no second store yet to justify a
+  separate adapter interface.
 
 #### NSG-36 - Shared-platform packaging is implicit and duplicated
 

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Modules;
@@ -58,10 +57,11 @@ internal sealed record ModuleListInput();
 [Command("re.modules/module.audit", Summary = "Verify installed modules against the trust policy",
     Execution = CommandExecution.ReadOnly,
     Description =
-        "Load every installed module through the same loader startup uses and report the trust "
-        + "evidence it established: unsigned, digest-only or signed, plus declared permissions. "
-        + "A module that fails the policy is reported as a finding and is not executable on the "
-        + "next start.",
+        "Verify every installed module's manifest digest and signature against the deployment "
+        + "trust policy without loading module code or calling Register. Report the evidence "
+        + "actually verified: unsigned, digest-only or signed, plus declared permissions. A "
+        + "finding means the next startup will refuse that module; use 'rl doctor' for loadability "
+        + "and startup diagnostics.",
     Examples = new[] { "rl module audit", "rl --json module audit" })]
 internal sealed class ModuleAuditCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleAuditInput>(service, "module.audit");
@@ -142,14 +142,17 @@ internal sealed record ModuleListEntry(
     string Assembly,
     string Directory,
     IReadOnlyList<string> Permissions,
-    bool Signed);
+    bool Signed,
+    string Verification);
 
-/// <summary>The typed payload of <c>module list</c>. A module is <c>signed</c> when its manifest
-/// declares a digest and signature; the loader, not this list, verifies them before execution.</summary>
+/// <summary>The typed payload of <c>module list</c>. <c>verification</c> is the evidence the
+/// non-executing manifest audit actually established; <c>diagnostics</c> carries manifests the
+/// audit skipped or rejected.</summary>
 internal sealed record ModuleListView(
     IReadOnlyList<ModuleListEntry> Modules,
     string TrustMode,
-    string Root);
+    string Root,
+    IReadOnlyList<string> Diagnostics);
 
 /// <summary>One module as the trust audit loaded it.</summary>
 internal sealed record ModuleAuditEntry(
@@ -169,15 +172,11 @@ internal sealed class ModuleManagementOperations(
     ModuleDeployment deployment,
     ModuleServices services) : IModuleManagement
 {
-    private const string ManifestName = "module.json";
     private const string StagingDirectoryName = ".staging";
     private const int MaximumIdLength = 64;
 
     private const string RestartAdvice =
         "Restart rl (and the GUI) to load the change; modules are never hot-loaded.";
-
-    private static readonly JsonSerializerOptions ManifestJson =
-        new() { PropertyNameCaseInsensitive = true };
 
     /// <inheritdoc />
     public Task<ProductCommandResult> ExecuteAsync(
@@ -209,51 +208,26 @@ internal sealed class ModuleManagementOperations(
     private ProductCommandResult List()
     {
         var root = RootPath();
-        var entries = new List<ModuleListEntry>();
-        var diagnostics = new List<string>();
+        var audit = ModuleTrustAudit.Inspect(root, deployment.TrustPolicy);
+        var entries = audit.Modules
+            .Select(module => new ModuleListEntry(
+                module.Id,
+                module.Version,
+                module.Entry,
+                module.Assembly,
+                module.Directory,
+                module.Permissions,
+                module.Verification == ModuleVerification.Signed,
+                VerificationText(module.Verification)))
+            .ToList();
+        var diagnostics = audit.Errors.ToList();
 
-        if (Directory.Exists(root))
-        {
-            foreach (var directory in Directory.EnumerateDirectories(root)
-                .Order(StringComparer.Ordinal))
-            {
-                if (string.Equals(
-                        Path.GetFileName(directory),
-                        StagingDirectoryName,
-                        StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                var manifestPath = Path.Combine(directory, ManifestName);
-                if (!File.Exists(manifestPath))
-                    continue;
-
-                if (!TryReadManifest(directory, out var manifest, out var error))
-                {
-                    diagnostics.Add(error);
-                    continue;
-                }
-
-                entries.Add(new ModuleListEntry(
-                    manifest.Id,
-                    manifest.Version,
-                    manifest.Entry,
-                    manifest.Assembly,
-                    directory,
-                    manifest.Permissions ?? [],
-                    !string.IsNullOrWhiteSpace(manifest.Sha256)
-                    && !string.IsNullOrWhiteSpace(manifest.Signature)));
-            }
-        }
-
-        var trustMode = deployment.TrustPolicy.Mode.ToString().ToLowerInvariant();
         var fields = new List<ResultField>
         {
             new("Modules", entries.Count == 0
                 ? "none"
                 : entries.Count.ToString(CultureInfo.InvariantCulture)),
-            new("Trust", trustMode),
+            new("Trust", audit.TrustMode),
             new("Root", root),
         };
         foreach (var entry in entries)
@@ -264,7 +238,7 @@ internal sealed class ModuleManagementOperations(
             fields.Add(new ResultField(
                 entry.Id,
                 $"{entry.Version}  {entry.Entry}  ({entry.Assembly})"
-                + $"  [{(entry.Signed ? "signed" : "unsigned")}; {permissions}]"));
+                + $"  [{entry.Verification}; {permissions}]"));
         }
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
@@ -272,7 +246,7 @@ internal sealed class ModuleManagementOperations(
         return new ProductCommandResult(
             true,
             fields,
-            new ModuleListView(entries, trustMode, root));
+            new ModuleListView(entries, audit.TrustMode, root, diagnostics));
     }
 
     private ProductCommandResult Audit()
@@ -323,7 +297,7 @@ internal sealed class ModuleManagementOperations(
         if (source is null)
             return ProductCommandResult.Failure(sourceError!);
 
-        if (!TryReadManifest(source, out var manifest, out var manifestError))
+        if (!ModuleManifestReader.TryRead(source, out var manifest, out var manifestError))
             return ProductCommandResult.Failure(manifestError!);
 
         if (!IsSafeModuleId(manifest.Id))
@@ -397,7 +371,7 @@ internal sealed class ModuleManagementOperations(
         if (source is null)
             return ProductCommandResult.Failure(sourceError!);
 
-        if (!TryReadManifest(source, out var manifest, out var manifestError))
+        if (!ModuleManifestReader.TryRead(source, out var manifest, out var manifestError))
             return ProductCommandResult.Failure(manifestError!);
 
         if (!IsSafeModuleId(manifest.Id))
@@ -555,41 +529,6 @@ internal sealed class ModuleManagementOperations(
         return source;
     }
 
-    private static bool TryReadManifest(
-        string directory,
-        out ModuleManifestDocument manifest,
-        out string error)
-    {
-        var path = Path.Combine(directory, ManifestName);
-        try
-        {
-            var parsed = JsonSerializer.Deserialize<ModuleManifestDocument>(
-                File.ReadAllText(path),
-                ManifestJson);
-            if (parsed is null
-                || string.IsNullOrWhiteSpace(parsed.Id)
-                || string.IsNullOrWhiteSpace(parsed.Assembly)
-                || string.IsNullOrWhiteSpace(parsed.Entry))
-            {
-                manifest = new ModuleManifestDocument();
-                error = $"Module manifest '{path}' is incomplete; id, assembly and entry are required.";
-                return false;
-            }
-
-            manifest = parsed;
-            error = string.Empty;
-            return true;
-        }
-        catch (Exception exception) when (exception is IOException
-            or JsonException
-            or UnauthorizedAccessException)
-        {
-            manifest = new ModuleManifestDocument();
-            error = $"Module manifest '{path}' could not be read: {exception.Message}";
-            return false;
-        }
-    }
-
     /// <summary>A conservative id grammar: the id becomes a directory name, so separators and
     /// traversal spellings are never accepted.</summary>
     private static bool IsSafeModuleId(string id) =>
@@ -694,23 +633,7 @@ internal sealed class ModuleManagementOperations(
         }
     }
 
-    /// <summary>The manifest fields installation and listing need; the loader enforces the rest.</summary>
-    private sealed class ModuleManifestDocument
-    {
-        public string Id { get; init; } = string.Empty;
 
-        public string Version { get; init; } = "0.0.0";
-
-        public string Assembly { get; init; } = string.Empty;
-
-        public string Entry { get; init; } = string.Empty;
-
-        public IReadOnlyList<string>? Permissions { get; init; }
-
-        public string? Sha256 { get; init; }
-
-        public string? Signature { get; init; }
-    }
 }
 
 /// <summary>The typed payload of a successful <c>module install</c>.</summary>

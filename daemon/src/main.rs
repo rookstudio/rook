@@ -512,21 +512,16 @@ impl RelaunchDaemon {
         }
     }
 
-    fn emit(&self, event: Event) {
+    fn emit(&self, operation: &Operation, event: Event) {
         // Append to the bounded history before broadcasting; the reverse order
-        // could publish an event a subscriber's replay snapshot never saw.
-        let operation = self
-            .state
-            .lock()
-            .ok()
-            .and_then(|state| state.operations.get(&event.operation_id).cloned());
-        if let Some(operation) = operation {
-            if let Ok(mut history) = operation.history.lock() {
-                if history.len() >= OPERATION_EVENT_CAPACITY {
-                    history.pop_front();
-                }
-                history.push_back(event.clone());
+        // could publish an event a subscriber's replay snapshot never saw. The
+        // operation is already held by every caller, so event emission never
+        // touches the global operation map or its mutex.
+        if let Ok(mut history) = operation.history.lock() {
+            if history.len() >= OPERATION_EVENT_CAPACITY {
+                history.pop_front();
             }
+            history.push_back(event.clone());
         }
         let _ = self.events.send(event);
     }
@@ -580,7 +575,7 @@ impl RelaunchDaemon {
         stderr_lines: &mut Vec<String>,
     ) {
         if let Some(progress) = parse_progress_line(&line) {
-            self.emit(Event {
+            self.emit(operation, Event {
                 operation_id: operation.id.clone(),
                 sequence: operation.next_sequence(),
                 occurred_at_ms: now_ms(),
@@ -686,7 +681,7 @@ impl RelaunchDaemon {
         let stderr_text = stderr_lines.join("\n");
         let result = command_result_from_output(&stdout, &stderr_text, exit.code());
         let succeeded = result.succeeded;
-        self.emit(Event {
+        self.emit(&operation, Event {
             operation_id: operation.id.clone(),
             sequence: operation.next_sequence(),
             occurred_at_ms: now_ms(),
@@ -702,7 +697,7 @@ impl RelaunchDaemon {
     }
 
     fn emit_log(&self, operation: &Operation, level: &str, message: String) {
-        self.emit(Event {
+        self.emit(operation, Event {
             operation_id: operation.id.clone(),
             sequence: operation.next_sequence(),
             occurred_at_ms: now_ms(),
@@ -721,7 +716,7 @@ impl RelaunchDaemon {
             lifecycle.status = status.to_string();
             lifecycle.finished_at_ms = now_ms();
         }
-        self.emit(Event {
+        self.emit(operation, Event {
             operation_id: operation.id.clone(),
             sequence: operation.next_sequence(),
             occurred_at_ms: now_ms(),
@@ -1252,7 +1247,7 @@ fn command_result_from_output(
             exit_code: exit_code.unwrap_or(1),
         };
     };
-    let data = value.get("data").cloned().unwrap_or(Value::Null);
+    let data = value.get("data").unwrap_or(&Value::Null);
     let succeeded = value
         .get("status")
         .and_then(Value::as_str)
@@ -1281,7 +1276,7 @@ fn command_result_from_output(
     let error = if succeeded {
         String::new()
     } else {
-        command_error(&data, stderr)
+        command_error(data, stderr)
             .unwrap_or_else(|| "the launcher core refused the command".into())
     };
     CommandResult {
@@ -2284,7 +2279,7 @@ mod tests {
         let operation = Operation::command("bounded".into(), &argv);
         daemon.register_operation(&operation);
         for sequence in 0..(OPERATION_EVENT_CAPACITY + 10) {
-            daemon.emit(Event {
+            daemon.emit(&operation, Event {
                 operation_id: operation.id.clone(),
                 sequence: sequence as i64 + 1,
                 occurred_at_ms: 0,
@@ -2389,7 +2384,7 @@ mod tests {
         for index in 0..3 {
             let operation = Operation::command(format!("op-{index}"), &argv);
             daemon.register_operation(&operation);
-            daemon.emit(Event {
+            daemon.emit(&operation, Event {
                 operation_id: operation.id.clone(),
                 sequence: operation.next_sequence(),
                 occurred_at_ms: 0,

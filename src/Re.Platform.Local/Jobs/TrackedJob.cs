@@ -11,6 +11,7 @@ internal sealed class TrackedJob
     private readonly Queue<LocalJobProgress> _history = new();
     private readonly int _historyLimit;
     private readonly Action<LocalJobSnapshot> _publish;
+    private readonly Func<bool> _hasObservers;
     private readonly CancellationTokenSource _cancellation;
     private readonly ProgressNode _root;
     private LocalJobState _state = LocalJobState.Running;
@@ -24,13 +25,15 @@ internal sealed class TrackedJob
         string title,
         int historyLimit,
         CancellationTokenSource cancellation,
-        Action<LocalJobSnapshot> publish)
+        Action<LocalJobSnapshot> publish,
+        Func<bool> hasObservers)
     {
         Id = id;
         Title = title;
         _historyLimit = historyLimit;
         _cancellation = cancellation;
         _publish = publish;
+        _hasObservers = hasObservers;
         StartedAt = DateTimeOffset.UtcNow;
         _progress = new LocalJobProgress(null, 0, 0, 0, StartedAt);
         _root = new ProgressNode(this, title, 1);
@@ -42,7 +45,11 @@ internal sealed class TrackedJob
     public DateTimeOffset StartedAt { get; }
     public IJobContext Context { get; }
 
-    public void PublishInitial() => _publish(Snapshot());
+    public void PublishInitial()
+    {
+        if (_hasObservers())
+            _publish(Snapshot());
+    }
 
     public bool RequestCancellation()
     {
@@ -63,7 +70,7 @@ internal sealed class TrackedJob
 
     public void Complete(LocalJobState state, string? failureType = null)
     {
-        LocalJobSnapshot snapshot;
+        LocalJobSnapshot? snapshot = null;
         lock (_gate)
         {
             if (_state != LocalJobState.Running)
@@ -74,9 +81,11 @@ internal sealed class TrackedJob
             _completedAt = DateTimeOffset.UtcNow;
             if (state == LocalJobState.Succeeded)
                 RecordLocked(_progress with { Fraction = 1, Done = AggregateTotal, Total = AggregateTotal });
-            snapshot = SnapshotLocked();
+            if (_hasObservers())
+                snapshot = SnapshotLocked();
         }
-        _publish(snapshot);
+        if (snapshot is not null)
+            _publish(snapshot);
     }
 
     public LocalJobSnapshot Snapshot()
@@ -91,23 +100,25 @@ internal sealed class TrackedJob
         if (!double.IsFinite(weight) || weight <= 0)
             throw new ArgumentOutOfRangeException(nameof(weight), "Child weight must be finite and positive.");
 
-        LocalJobSnapshot snapshot;
+        LocalJobSnapshot? snapshot = null;
         ProgressNode child;
         lock (_gate)
         {
             child = new ProgressNode(this, title, weight);
             parent.Children.Add(child);
             RecalculateLocked(parent.Stage);
-            snapshot = SnapshotLocked();
+            if (_hasObservers())
+                snapshot = SnapshotLocked();
         }
-        _publish(snapshot);
+        if (snapshot is not null)
+            _publish(snapshot);
         return child;
     }
 
     public void Report(ProgressNode node, JobProgress report)
     {
         ArgumentNullException.ThrowIfNull(report);
-        LocalJobSnapshot snapshot;
+        LocalJobSnapshot? snapshot = null;
         lock (_gate)
         {
             if (_state != LocalJobState.Running)
@@ -124,9 +135,11 @@ internal sealed class TrackedJob
             if (node.Total > 0)
                 node.Done = Math.Min(node.Done, node.Total);
             RecalculateLocked(node.Stage);
-            snapshot = SnapshotLocked();
+            if (_hasObservers())
+                snapshot = SnapshotLocked();
         }
-        _publish(snapshot);
+        if (snapshot is not null)
+            _publish(snapshot);
     }
 
     private void RecalculateLocked(string? stage)

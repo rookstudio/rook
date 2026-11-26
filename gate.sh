@@ -72,6 +72,9 @@ fi
 step 'build (warnings are errors)'
 dotnet build --nologo || fail 'build'
 
+step 'SDK package consumer'
+./scripts/check-sdk-consumer.sh || fail 'SDK package is not self-contained'
+
 step 'test'
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT

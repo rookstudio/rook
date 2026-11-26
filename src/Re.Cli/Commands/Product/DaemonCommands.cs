@@ -49,10 +49,13 @@ public sealed record OpsListInput();
 
 /// <summary>Re-attaches a live progress view to an operation the daemon is hosting.</summary>
 [Command("re.daemon/attach", Summary = "Attach a live view to a running operation",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Replay a hosted operation's progress history and then tail it live until it ends. "
-        + "Detaching (Ctrl-C) leaves the operation running in the daemon.",
-    Examples = new[] { "rl attach instance:install:MyPack" })]
+        + "Detaching (Ctrl-C) leaves the operation running in the daemon. With --json, "
+        + "--follow streams one progress frame per line on standard error until the terminal "
+        + "frame; without it the command returns the first snapshot and detaches.",
+    Examples = new[] { "rl attach instance:install:MyPack", "rl --json attach instance:install:MyPack --follow" })]
 public sealed class AttachCommand(IDaemonOperations service)
     : ProductCommand<IDaemonOperations, AttachInput>(service, "attach");
 
@@ -60,7 +63,11 @@ public sealed class AttachCommand(IDaemonOperations service)
 public sealed record AttachInput(
     [property: Argument("operation", help:
         "The operation id to attach to (as shown by 'rl ops list').")]
-    string Operation);
+    string Operation,
+    [property: Flag("--follow", help:
+        "Stream progress frames until the operation ends; --json keeps the frames on standard "
+        + "error and the final result on standard output.")]
+    bool Follow = false);
 
 /// <summary>Adds the daemon lifecycle, ops-list and attach commands to a plugin.</summary>
 public static class DaemonCommandRegistration

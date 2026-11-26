@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
+version="0.0.0-sdkcheck.$(date +%s%N)"
 feed="$root/feed"
 consumer="$root/consumer"
 mkdir -p "$feed" "$consumer"
@@ -14,6 +15,8 @@ mkdir -p "$feed" "$consumer"
 dotnet pack src/Re.Module.Sdk/Re.Module.Sdk.csproj \
   --configuration Release \
   --output "$feed" \
+  -p:MinVerSkip=true \
+  -p:Version="$version" \
   -p:PackageVersion="$version" \
   --nologo >/dev/null
 
@@ -33,7 +36,9 @@ EOF
 
 cat >"$consumer/ConsumerModule.cs" <<'EOF'
 using Re.Abi;
+using Re.Contracts.Commands;
 using Re.Module.Sdk;
+using Re.Product;
 
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 
@@ -50,6 +55,13 @@ public sealed class ConsumerModule : ILauncherModule
 
     public void Register(IModuleBuilder builder) =>
         builder.AddPlugin(new PluginId("sdk.consumer"), new ConsumerPlugin());
+}
+
+[Command("re.product/consumer.hello", Summary = "Prove the bundled command contracts")]
+public sealed class HelloCommand
+{
+    public ProductCommandResult Result { get; } =
+        ProductCommandResult.Success("Command", "bundled");
 }
 
 internal sealed class ConsumerPlugin : IPlugin

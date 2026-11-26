@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text.Json;
 using Re.Module.Sdk;
 
 namespace Re.Modules;
@@ -9,7 +8,9 @@ namespace Re.Modules;
 public sealed record ModuleTrustAuditEntry(
     string Id,
     string Version,
+    string Entry,
     string Assembly,
+    string Directory,
     IReadOnlyList<string> Permissions,
     ModuleVerification Verification);
 
@@ -28,9 +29,6 @@ public sealed record ModuleTrustAuditResult(
 /// the plugin host exists, while an audit runs after the host already owns the module services.</summary>
 public static class ModuleTrustAudit
 {
-    private const string ManifestName = "module.json";
-    private const int ManifestSchemaVersion = 1;
-
     /// <summary>Audits every manifest directly below <paramref name="root"/>.</summary>
     public static ModuleTrustAuditResult Inspect(
         string root,
@@ -76,37 +74,21 @@ public static class ModuleTrustAudit
                 continue;
             }
 
-            var manifestPath = Path.Combine(directory, ManifestName);
+            var manifestPath = Path.Combine(directory, ModuleManifest.FileName);
             if (!File.Exists(manifestPath))
                 continue;
 
-            ModuleAuditManifest? manifest;
-            try
+            if (!ModuleManifestReader.TryRead(directory, out var manifest, out var manifestError))
             {
-                manifest = JsonSerializer.Deserialize<ModuleAuditManifest>(
-                    File.ReadAllText(manifestPath),
-                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            }
-            catch (Exception exception) when (exception is IOException or JsonException)
-            {
-                errors.Add($"Module manifest '{manifestPath}' could not be read: {exception.Message}");
+                errors.Add(manifestError);
                 continue;
             }
 
-            if (manifest is null
-                || string.IsNullOrWhiteSpace(manifest.Id)
-                || string.IsNullOrWhiteSpace(manifest.Assembly)
-                || string.IsNullOrWhiteSpace(manifest.Entry))
-            {
-                errors.Add($"Module manifest '{manifestPath}' is incomplete.");
-                continue;
-            }
-
-            if (manifest.SchemaVersion != ManifestSchemaVersion)
+            if (manifest.SchemaVersion != ModuleManifest.CurrentSchemaVersion)
             {
                 errors.Add(
                     $"Module '{manifest.Id}' declares manifest schema {manifest.SchemaVersion}; "
-                    + $"this host understands schema {ManifestSchemaVersion}.");
+                    + $"this host understands schema {ModuleManifest.CurrentSchemaVersion}.");
                 continue;
             }
 
@@ -154,7 +136,9 @@ public static class ModuleTrustAudit
             entries.Add(new ModuleTrustAuditEntry(
                 manifest.Id,
                 manifest.Version,
+                manifest.Entry,
                 manifest.Assembly,
+                directory,
                 permissions,
                 trust.Verification));
             if (trust.Error is not null)
@@ -172,28 +156,5 @@ public static class ModuleTrustAudit
             ? fullDirectory
             : fullDirectory + Path.DirectorySeparatorChar;
         return path.StartsWith(prefix, StringComparison.Ordinal) ? path : null;
-    }
-
-    private sealed class ModuleAuditManifest
-    {
-        public string Id { get; init; } = string.Empty;
-
-        public string Assembly { get; init; } = string.Empty;
-
-        public string Entry { get; init; } = string.Empty;
-
-        public int SchemaVersion { get; init; } = 1;
-
-        public string Version { get; init; } = "0.0.0";
-
-        public int MinHostApi { get; init; } = 1;
-
-        public IReadOnlyList<string>? Permissions { get; init; }
-
-        public string? Sha256 { get; init; }
-
-        public string? Signature { get; init; }
-
-        public string? SignatureAlgorithm { get; init; }
     }
 }

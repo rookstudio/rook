@@ -15,7 +15,15 @@ import 'package:relauncher_desktop/src/ui/modules_page.dart';
 import 'package:relauncher_desktop/src/ui/settings_page.dart';
 import 'package:relauncher_desktop/src/ui/tools_page.dart';
 
-enum LauncherSection { home, library, accounts, activity, tools, settings }
+enum LauncherSection {
+  home,
+  library,
+  accounts,
+  activity,
+  modules,
+  tools,
+  settings,
+}
 
 class LauncherShell extends StatefulWidget {
   const LauncherShell({super.key, required this.controller});

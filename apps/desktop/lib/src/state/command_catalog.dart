@@ -32,6 +32,18 @@ class CatalogCommand {
   bool get isLongRunning => execution == 'long-running';
   bool get isExternalHandoff => execution == 'external-handoff';
 
+  static String normalizeExecution(Object? value) {
+    final raw = text(value).trim().toLowerCase();
+    return switch (raw) {
+      'read-only' || 'readonly' => 'read-only',
+      'long-running' || 'longrunning' => 'long-running',
+      'external-handoff' ||
+      'externalhandoff' ||
+      'external' => 'external-handoff',
+      _ => 'standard',
+    };
+  }
+
   static CatalogCommand? fromJson(Map<String, dynamic> json) {
     final path = [
       for (final item in (json['path'] as List? ?? const []))

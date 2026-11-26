@@ -76,6 +76,7 @@ internal sealed class TerrariaOperations(
         {
             new("Steam", status.SteamFound ? status.SteamRoot ?? "found" : "not found"),
             new("Steam client", status.SteamClient.Detail),
+            new("Steam session", status.SteamSession.Detail),
             new("Ownership", status.SteamOwnership.Detail),
             new("Steam required", "yes"),
             new("Terraria", App(status.Vanilla)),

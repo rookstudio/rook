@@ -127,6 +127,34 @@ public sealed class TerrariaGameTests : IDisposable
     }
 
     [Fact]
+    public async Task StatusExposesLastLoginWithoutClaimingOwnership()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "steam", "config"));
+        await File.WriteAllTextAsync(
+            Path.Combine(_root, "steam", "config", "loginusers.vdf"),
+            """
+            "users"
+            {
+                "76561198000000002"
+                {
+                    "AccountName" "newer"
+                    "PersonaName" "Newer Player"
+                    "Timestamp" "1795703946"
+                }
+            }
+            """);
+        var game = Game(tmodLoader: true, terraria: true);
+
+        var status = await game.StatusAsync(default);
+
+        status.SteamSession.Known.Should().BeTrue();
+        status.SteamSession.AccountName.Should().Be("newer");
+        status.SteamSession.Detail.Should().Contain("Last Steam login");
+        status.SteamOwnership.Known.Should().BeFalse();
+        status.SteamOwnership.Owned.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task StatusReportsNotInstalledWhenTheManifestIsAbsent()
     {
         var game = Game(tmodLoader: false, terraria: true);

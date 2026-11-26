@@ -126,12 +126,15 @@ usable and module-neutral while the product seams are completed.
 ### GAME-07 - Steam session and ownership truth
 
 - **Priority:** P1. **Effort:** M. **Status:** partial.
-- **Current:** ownership is explicitly unknown; client running/stale/missing is probed.
+- **Current:** ownership is explicitly unknown; client running/stale/missing is probed. Status now
+  reports the most recent remembered login from local `loginusers.vdf` as evidence, explicitly not
+  as the active session or ownership.
 - **Work:** add read-only client session signals where stable, without credentials; distinguish
   installed/Steam-closed, launching, wrong account and likely not-owned. A launch refusal remains
   authoritative.
-- **Evidence:** status tests cover running/stale/missing client plus a refused launch; no test or doc
-  claims local files prove a license.
+- **Evidence:** probe tests cover selection, missing/malformed files; product status test proves the
+  evidence renders while `SteamOwnership.Known` stays false. Real active-session/ownership proof
+  remains out of local reach.
 
 ### GAME-08 - External app update/verify/uninstall ownership
 
@@ -632,3 +635,5 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   protocol and the workspace build label; no progress is synthesized.
 - 2026-11-26 TER-03 - Workshop settlement requires a `TMOD` header, no transient files and a stable
   fingerprint; partial content is not enabled.
+- 2026-11-26 GAME-07 (partial) - last remembered Steam login is read-only evidence in status;
+  ownership and current session remain explicitly unknown.

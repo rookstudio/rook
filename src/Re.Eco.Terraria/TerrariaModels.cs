@@ -19,6 +19,7 @@ public sealed record TerrariaStatus(
     bool SteamFound,
     string? SteamRoot,
     SteamClientState SteamClient,
+    SteamSessionState SteamSession,
     SteamOwnershipState SteamOwnership,
     TerrariaApp Vanilla,
     TerrariaApp TModLoader,

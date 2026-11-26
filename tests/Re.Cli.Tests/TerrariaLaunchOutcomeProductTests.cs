@@ -75,6 +75,40 @@ public sealed class TerrariaLaunchOutcomeProductTests : IDisposable
                 "refused", StringComparison.OrdinalIgnoreCase));
     }
 
+    [Fact]
+    public async Task StatusShowsLastLoginAndLeavesOwnershipUnknown()
+    {
+        var (game, mods) = Game(vanilla: true, tModLoader: true);
+        Directory.CreateDirectory(Path.Combine(_root, "steam", "config"));
+        await File.WriteAllTextAsync(
+            Path.Combine(_root, "steam", "config", "loginusers.vdf"),
+            """
+            "users"
+            {
+                "76561198000000002"
+                {
+                    "AccountName" "newer"
+                    "PersonaName" "Newer Player"
+                    "Timestamp" "1795703946"
+                }
+            }
+            """);
+        var operations = new TerrariaOperations(
+            game, mods, catalog: null!, operationProgress: null);
+
+        var result = await operations.ExecuteAsync(
+            "terraria.status", new TerrariaStatusInput(), new NoContext(), default);
+
+        result.Succeeded.Should().BeTrue();
+        result.Fields.Should().Contain(field =>
+            field.Label == "Steam session"
+            && (field.Value ?? string.Empty).Contains("Last Steam login", StringComparison.Ordinal));
+        var status = result.Payload.Should().BeOfType<TerrariaStatus>().Subject;
+        status.SteamSession.Known.Should().BeTrue();
+        status.SteamSession.AccountName.Should().Be("newer");
+        status.SteamOwnership.Known.Should().BeFalse();
+    }
+
     private (TerrariaGame Game, TerrariaMods Mods) Game(bool vanilla, bool tModLoader)
     {
         var root = Path.Combine(_root, "steam");

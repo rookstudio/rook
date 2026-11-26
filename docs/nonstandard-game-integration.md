@@ -330,9 +330,11 @@ These are the parts of the architecture that made the integration possible and s
 #### NSG-15 - No Steam client/session/ownership model
 
 - **Status:** partially resolved. **Priority:** P1.
-- **Evidence:** discovery reads manifests but does not answer "is the client running", "which user
-  is active", "does this account own the app", or "is this a family-share license". The launch may
-  be accepted and fail later inside Steam.
+- **Status:** partially resolved. **Priority:** P1.
+- **Evidence:** discovery reads manifests and reports client process presence from the pid file.
+  It also reports the most recent remembered login from `config/loginusers.vdf` as local evidence.
+  It still cannot answer "which user is active now", "does this account own the app", or "is this a
+  family-share license"; the launch may be accepted and fail later inside Steam.
 - **Why it hurts:** readiness can say "ready" while the client is closed, the account is wrong, or
   the license is unavailable. The launcher cannot offer a truthful next step.
 - **Direction:** add a read-only Steam session probe using process presence and the client's own

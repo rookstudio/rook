@@ -14,21 +14,30 @@ import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 Future<List<String>?> showCommandForm(
   BuildContext context,
   LauncherController controller,
-  CatalogCommand command,
-) {
+  CatalogCommand command, {
+  bool returnArgv = false,
+}) {
   return showSheet<List<String>>(
     context: context,
     props: SheetProps(backgroundColor: context.colorScheme.surface),
-    builder: (context) =>
-        _CommandForm(controller: controller, command: command),
+    builder: (context) => _CommandForm(
+      controller: controller,
+      command: command,
+      returnArgv: returnArgv,
+    ),
   );
 }
 
 class _CommandForm extends StatefulWidget {
-  const _CommandForm({required this.controller, required this.command});
+  const _CommandForm({
+    required this.controller,
+    required this.command,
+    this.returnArgv = false,
+  });
 
   final LauncherController controller;
   final CatalogCommand command;
+  final bool returnArgv;
 
   @override
   State<_CommandForm> createState() => _CommandFormState();
@@ -101,6 +110,10 @@ class _CommandFormState extends State<_CommandForm> {
       setState(() => _error = error.message);
       return;
     }
+    if (widget.returnArgv) {
+      Navigator.of(context).pop(argv);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -166,6 +179,13 @@ class _CommandFormState extends State<_CommandForm> {
                             .copyWith(color: scheme.onSurfaceVariant),
                       ),
                     ],
+                    const SizedBox(height: 5),
+                    StatusPill(
+                      label: command.execution.toUpperCase(),
+                      color: command.isReadOnly
+                          ? scheme.primary
+                          : scheme.tertiary,
+                    ),
                   ],
                 ),
               ),
@@ -220,25 +240,36 @@ class _CommandFormState extends State<_CommandForm> {
               Expanded(
                 child: TextButton(
                   onPressed: _busy ? null : () => Navigator.of(context).pop(),
-                  child: const Text('Close'),
+                  child: Text(widget.returnArgv ? 'Cancel' : 'Close'),
                 ),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: FilledButton(
-                  onPressed: _busy ? null : () => _run(stream: true),
-                  child: Text(_busy ? 'Running' : 'Run with live log'),
+              if (widget.returnArgv) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    onPressed: _busy ? null : () => _run(stream: false),
+                    child: const Text('Continue'),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                flex: 2,
-                child: OutlinedButton(
-                  onPressed: _busy ? null : () => _run(stream: false),
-                  child: const Text('Run'),
+              ] else ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    onPressed: _busy ? null : () => _run(stream: true),
+                    child: Text(_busy ? 'Running' : 'Run with live log'),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: OutlinedButton(
+                    onPressed: _busy ? null : () => _run(stream: false),
+                    child: const Text('Run'),
+                  ),
+                ),
+              ],
             ],
           ),
           if (command.examples.isNotEmpty) ...[

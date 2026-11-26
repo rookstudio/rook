@@ -187,6 +187,30 @@ void main() {
     expect(find.textContaining('succeeded'), findsWidgets);
   });
 
+  testWidgets('modules page lists modules and trust labels', (tester) async {
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationSidebar),
+        matching: find.text('Modules'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('re:core'), findsOneWidget);
+    expect(find.text('eco:alpha'), findsOneWidget);
+    expect(find.text('eco:beta'), findsOneWidget);
+    expect(find.text('SIGNED'), findsWidgets);
+    expect(find.text('UNSIGNED'), findsOneWidget);
+    expect(find.text('TRUST PERMISSIVE'), findsOneWidget);
+    expect(find.textContaining('/var/lib/relauncher/modules'), findsWidgets);
+    expect(find.text('Install'), findsOneWidget);
+    expect(find.text('Verify'), findsOneWidget);
+    expect(find.text('Remove'), findsOneWidget);
+  });
+
   testWidgets('empty backend points at the accounts surface', (tester) async {
     final gateway = FakeLauncherGateway(seeded: false);
     await _pumpApp(tester, gateway);

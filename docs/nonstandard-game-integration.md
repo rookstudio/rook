@@ -54,7 +54,8 @@ These are the parts of the architecture that made the integration possible and s
   lists them through `ListOperations`, and replays `WatchEvents` from a sequence.
 - **2026-11-26, SDK:** `Re.Module.Sdk` is a one-reference external facade with
   `ModuleConformance.Inspect`; `samples/Re.Sample.ExternalModule` builds against it and loads
-  through the real module loader. It is not a sandbox or signing boundary yet.
+  through the real module loader. Contract version 2 moved the module host types into the SDK
+  assembly. It is not a sandbox.
 - **2026-11-26, Steam client:** `SteamClientProbe` reports running/stale/missing from the pid file;
   `SteamOwnershipState` reports ownership as explicitly unknown because local Steam files describe
   installation, not licenses or family sharing. A launch refusal remains authoritative.
@@ -74,6 +75,18 @@ These are the parts of the architecture that made the integration possible and s
   through the process seam; the real client status was checked with `rl terraria status`.
 - **2026-11-26, packaging:** the Linux package is verified; `docs/packaging.md` records the
   Windows/macOS commands and the still-untested native-runner gaps.
+- **2026-11-26, SDK boundary:** the module host contract moved into `Re.Module.Sdk` (version 2),
+  the SDK package bundles its contract assemblies, and an external consumer builds from the package
+  alone. `Re.Modules` now carries only loader/trust/deployment, not the module host contract.
+- **2026-11-26, trust audit:** `LoadedModule.Verification` records unsigned/digest-only/signed;
+  `module list` exposes declared signature and permissions; `module audit` verifies installed
+  manifests without loading module code and reports findings, exiting non-zero on a policy failure.
+- **2026-11-26, execution metadata:** `CommandExecution` travels through `CommandDeclaration` and
+  `launcher.commands` as `standard`, `read-only`, `long-running` or `external-handoff`; forms show
+  the routing badge and the Modules page uses the catalog commands.
+- **2026-11-26, Modules GUI:** a basic Modules page lists installed modules with trust/permissions
+  and drives install/verify/remove through the declared catalog; it requires a restart after
+  install/remove and never hot-loads.
 
 ## Register
 
@@ -160,55 +173,59 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-07 - There is no public module SDK
 
-- **Status:** partially resolved. **Priority:** P0.
-- **Evidence:** `ILauncherModule`, `ModuleServices`, `ModuleOptions`, and the loader live in the
-  internal `Re.Modules` project. A module project references `Re.Cli.App`, `Re.Product`,
-  `Re.Application`, `Re.Host`, `Re.Platform.Local`, and other implementation assemblies. The
-  `LauncherModuleContract` attribute names a version, but the referenced surface is not a published
-  contract.
-- **Why it hurts:** an outside author compiles against app internals; any internal refactor breaks
-  their binary. The host can only load modules built from the same source tree.
-- **Direction:** publish a `Re.Module.Sdk` package containing only stable contracts: module entry,
-  command/product contracts, readiness/capabilities, module services interfaces, manifest types.
-  Keep `Re.Host` and `Re.Cli.App` out of the package. Add API compatibility tests.
-- **Done when:** a sample module outside this repository builds against the package and loads in a
-  test host without referencing internal projects.
+- **Status:** resolved for the contract boundary; package publication remains. **Priority:** P0.
+- **Evidence:** `ILauncherModule`, `ModuleServices`, `ModuleOptions`, the contract stamp and
+  `ModuleCommandGroup` now live in `Re.Module.Sdk` (contract version 2). `Re.Modules` contains only
+  the loader, trust policy and deployment; it is not referenced by the external sample. The sample
+  compiles against one `Re.Module.Sdk` project reference, loads through the real loader, and a test
+  asserts the contract types are in the SDK assembly. Command/product/account contracts stay in the
+  core contract assemblies and arrive transitively.
+- **Why it hurts:** before version 2 an outside author compiled against app internals; an internal
+  refactor could break their binary. The host could only load modules built from the same tree.
+- **Remaining:** publish and test the actual NuGet package from an empty project, add an API
+  compatibility baseline for future contract versions, and ship the project template.
+- **Done when:** a sample module outside this repository builds against the published package and
+  loads in a test host without referencing internal projects.
 
 #### NSG-08 - "Signed" trust is a label, not a verification
 
 - **Status:** partially resolved. **Priority:** P0.
-- **Evidence:** `PlatformTrust` explicitly states that no key is verified; `Program.cs` registers
-  discovered modules as `TrustLevel.Signed`. The game-module documentation says modules are trusted
-  startup code and there is no sandbox or signature verification.
+- **Evidence:** signed manifests now carry `sha256`, `signature` and `signatureAlgorithm`; the
+  loader verifies the digest and ECDSA P-256/SHA-256 signature before `Register`, and a pinned
+  deployment refuses unsigned packages. `LoadedModule.Verification` records the evidence. The
+  remaining risk is unchanged: a module still runs in-process with the launcher's permissions, and
+  manifest permissions are advisory, not enforced.
 - **Why it hurts:** a third-party module can read every `RL_*`/`RELIB_*` environment value available
   to the process, write outside its game directory, and run arbitrary code. Shipping an installer
   for that model would be irresponsible.
-- **Direction:** decide between a trusted-extension model (explicit user install, signature, visible
-  permissions) and a sandboxed model (separate process, capability RPC). Minimum viable: signed
-  module packages, a permission manifest, and a clear "this module is trusted code" installation
-  gate.
-- **Done when:** a tampered package is refused before `Register` runs, and a module cannot silently
-  read unrelated secrets.
+- **Direction:** keep the trusted-extension model explicit: signed packages, pinned deployments,
+  visible permissions and an install/restart confirmation. A sandboxed model needs a separate
+  process and capability RPC; do not pretend the current signature boundary provides it.
+- **Done when:** a tampered package is refused before `Register` runs (done), and a module cannot
+  silently read unrelated secrets (open; requires isolation or an attenuation layer).
 
 #### NSG-09 - No module distribution, versioning, or rollback
 
 - **Status:** partially resolved. **Priority:** P0.
-- **Evidence:** adding Terraria meant adding a project, a manifest, build references, solution
-  entries, and publishing a folder. Users cannot install, update, disable, or roll back a module
-  through `rl`.
-- **Why it hurts:** the only distribution model is "the launcher vendor ships every game". That is
-  acceptable for first-party modules and incompatible with an ecosystem.
-- **Direction:** define a module package (manifest, signed payload, host API range, optional native
-  assets), plus `rl module install/list/update/remove` and a local trust store.
+- **Evidence:** `rl module list/verify/install/remove` now stages a local directory, validates it
+  through the real loader and trust policy, moves it under the module root and reports the required
+  restart. `module list` reports manifest trust and permissions. There is still no online index,
+  semantic-version solver, update/rollback command, revocation list or hot unload.
+- **Why it hurts:** the distribution model is still "the launcher vendor ships every game" for the
+  ecosystem. A user can install a local package, but cannot discover a newer signed package or
+  recover from a bad update.
+- **Direction:** define a signed package/index format, version ranges, update/rollback and a local
+  trust store. Keep the loader's staging + validation path as the single install gate.
 - **Done when:** a module can be installed from a file or signed index, updated independently, and
-  removed without leaving the platform unusable.
+  removed or rolled back without leaving the platform unusable.
 
 #### NSG-10 - Shared assembly policy is a static host list
 
 - **Status:** risk. **Priority:** P1.
 - **Evidence:** `LauncherModuleLoader.SharedAssemblies` names the platform assemblies shared with
-  module load contexts. `Re.Steam` and `Re.Eco.Terraria` are not on it. One Terraria module works,
-  but two modules referencing `Re.Steam` would each load their own copy.
+  module load contexts. `Re.Module.Sdk` is now on that list, so modules and the host agree on the
+  contract types. `Re.Steam` and `Re.Eco.Terraria` are not on it: one Terraria module works, but two
+  modules referencing `Re.Steam` would each load their own copy.
 - **Why it hurts:** type identity, caching, and future cross-module services depend on this list;
   adding a shared platform library requires editing the host and no module can declare the need.
 - **Direction:** distinguish stable platform contracts from game libraries. Add a host-owned
@@ -219,23 +236,22 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-11 - The manifest cannot describe capabilities or API compatibility
 
-- **Status:** open. **Priority:** P0.
-- **Evidence:** `module.json` has `id`, `assembly`, `entry`, and `after`. The API version is an
-  assembly attribute; capabilities, permissions, and module version are absent. The manifest record
-  is private to the loader.
-- **Why it hurts:** the GUI cannot know what a module supports before reading all command
-  declarations, and a host cannot reject an incompatible module with a useful diagnostic.
-- **Direction:** version the manifest schema; add `moduleVersion`, `minHostApi`, `capabilities`, and
-  `permissions`. Keep the old fields as compatible defaults.
-- **Done when:** an incompatible manifest is rejected before assembly load with a named reason.
+- **Status:** partially resolved. **Priority:** P0.
+- **Evidence:** `module.json` now supports `schemaVersion`, `version`, `minHostApi`, `permissions`,
+  `sha256`, `signature` and `signatureAlgorithm`; the loader rejects an unknown schema, a newer
+  host API and a missing pinned signature before assembly load. Capabilities are still inferred
+  from the readiness/game contribution rather than declared in the manifest.
+- **Direction:** add a declared capability set only if a surface must know it before running
+  module code; keep runtime truth in readiness. Do not duplicate both.
+- **Done when:** an incompatible manifest is rejected before assembly load with a named reason
+  (done), and a surface can list module capabilities without registering the module (open).
 
 #### NSG-12 - No module template or conformance harness
 
 - **Status:** partially resolved. **Priority:** P0.
-- **Evidence:** `docs/game-module.md` is a good prose recipe, but a new author must copy a project,
-  manually wire `Register`, create a plugin, add commands, find the right shared services, and build
-  a test composition. The acceptance fixture manually assembles Minecraft/Sunrise plugins; there is
-  no "load this module directory" harness.
+- **Evidence:** `Re.Module.Sdk` now provides `ModuleConformance.Inspect` and the external sample is
+  compiled from a single SDK reference and loaded through the real loader in tests. There is still
+  no `rl module new` template and no shared `Re.Module.Testing` host fixture.
 - **Why it hurts:** every new author rediscovers the same boilerplate and tests a different shape.
   Regressions in module loading or command declaration are not caught for third-party modules.
 - **Direction:** add `rl module new` (or a repository template) and a `Re.Module.Testing` package

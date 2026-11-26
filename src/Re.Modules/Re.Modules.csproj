@@ -9,6 +9,7 @@
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
+    <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="rl" />

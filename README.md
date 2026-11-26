@@ -16,8 +16,8 @@ at `../launcher-core/`; it never references anything here.
 | `src/Re.Cli.UiKit` | packable | Composable Spectre primitives, bounded raster previews, renderers, fallback presentation, and theme tokens. |
 | `src/Re.Cli` | packable | Dynamic `Respect.CommandLine` surface over a live host, including platform and diagnostic command declarations; game declarations arrive from modules. |
 | `src/Re.Cli.App` | exe (`rl`) | Platform-only composition root. Wires durable state, jobs, credentials, workflows, the daemon and module discovery; it references no game. |
-| `src/Re.Modules` | internal | Startup module contract: game-owned command roots, plugin registration, daemon handlers and doctor probes. |
-| `src/Re.Module.Sdk` | packable | One-reference external module facade and declaration conformance check. |
+| `src/Re.Modules` | internal | Host-side module loader, manifest trust verification and local deployment; the module contract itself lives in `Re.Module.Sdk`. |
+| `src/Re.Module.Sdk` | packable | One-reference external module contract, conformance check and manifest stamp. |
 | `src/Re.Product` | internal | Surface-neutral product command contracts, presentation helpers and daemon-submit helpers shared by modules. |
 | `src/Re.Application` | internal | Product workflows for reconciliation, supervised launch, background operations, progress models, and diagnostics. |
 | `src/Re.Platform.Local` | internal | XDG-aware SQLite state, local jobs, and Linux Secret Service credentials. |
@@ -217,8 +217,9 @@ optional providers. A game asks the shared broker for a capability, never for a 
 Removing a provider removes its sign-in path; offline accounts and unrelated games keep working.
 Adding a game or provider means adding a module assembly and manifest, not editing `Re.Cli.App`,
 `Re.Cli`, `Re.Application` or the kernel. Module loading is startup-only and in-process; there is no
-hot unload, signature verification or sandbox yet. The exact limits live in
-[`docs/known-gaps.md`](docs/known-gaps.md).
+hot unload or sandbox yet. Optional signed manifests verify the assembly digest and an ECDSA
+P-256/SHA-256 signature before load, and a pinned deployment refuses unsigned packages; permissions
+remain advisory. The exact limits live in [`docs/known-gaps.md`](docs/known-gaps.md).
 
 Sunrise (formerly Horizon) is the second module. `rl` owns its installation: it downloads the
 published game archive, prepares resources from Mojang's public files, manages local instances and
@@ -250,7 +251,9 @@ global accounts (offline and provider sign-in, bindings, refresh, sign-out), and
 workspace per installed game module. A workspace reads readiness and instances from the overview and
 every action from the platform command catalog (`rl commands`), so a new game module gets its own
 Minecraft-like surface without a Dart change; Minecraft and Sunrise are not special-cased in the
-shell. Doctor diagnostics, daemon operations and the raw product-command runner stay global. It
+shell. A basic Modules page lists manifest trust and permissions and drives
+`module install/verify/remove` through the declared catalog. Doctor diagnostics, daemon operations
+and the raw product-command runner stay global. It
 talks to the Rust adapter in [`daemon`](daemon) over loopback gRPC; that adapter drives the real `rl`
 core, so the desktop and CLI share durable state, downloads and the game process. Every product command is reachable from the GUI: generated module forms cover the normal
 path and the command runner carries the low-level diagnostic surface without a second
@@ -279,10 +282,11 @@ self-contained `rl` executable has its separate, gated shipping path.
 
 ## Deferred surface
 
-Third-party plugin loading still lacks manifests, signature verification, isolated loading, and
-unload. A sandboxed out-of-process step executor and group synthesis for plugins installed after the
-command catalog is built remain separate work. Hermetic launch tests use stub processes; real JVM
-and publisher-endpoint checks belong to the opt-in `./live.sh` suite, not the ordinary gate. Remote CI
-still needs exact published SDK and ReLib revision pins.
+Third-party plugin loading still lacks isolated loading and unload. Module manifests, digest/signature
+verification and local install/remove exist, but permissions are advisory until a sandbox or an
+enforcement boundary exists. A sandboxed out-of-process step executor and group synthesis for
+plugins installed after the command catalog is built remain separate work. Hermetic launch tests use
+stub processes; real JVM and publisher-endpoint checks belong to the opt-in `./live.sh` suite, not the
+ordinary gate. Remote CI still needs exact published SDK and ReLib revision pins.
 See [`docs/mvp.md`](docs/mvp.md), [`docs/known-gaps.md`](docs/known-gaps.md), and
 [`docs/canon.md`](docs/canon.md).

@@ -1,12 +1,23 @@
 # External module SDK
 
-`Re.Module.Sdk` is the one reference an external game module needs. It bundles the platform's
-public module contracts and adds a conformance check that runs registration and command
-declaration without activating a plugin or touching durable state.
+`Re.Module.Sdk` is the one reference an external game module needs. It now owns the module host
+contract itself (`ILauncherModule`, `IModuleBuilder`, `ModuleCommandGroup`, `ModuleServices`,
+`ModuleOptions`, `ModuleContract` and the assembly stamp) and adds a conformance check that runs
+registration and command declaration without activating a plugin or touching durable state.
+Command, product and account contracts remain the core contract assemblies, bundled in the SDK
+package so an external module still needs one reference.
 
 It is a **compile and shape boundary**, not a sandbox. Modules are still trusted startup code:
-there is no signature verification, permission enforcement, process isolation or hot unload yet.
-Those are tracked in `docs/nonstandard-game-integration.md` (NSG-07, NSG-08, NSG-09).
+permissions are advisory today, and there is no process isolation or hot unload. Signed manifests,
+digest verification and local distribution are implemented; those decide which bytes the host
+agrees to execute, not what an executing module is allowed to do. The remaining gaps are tracked
+in `docs/nonstandard-game-integration.md` (NSG-07, NSG-08, NSG-09).
+
+## Contract version
+
+`ModuleContract.Version` is **2**. Version 2 moved the module host contract out of `Re.Modules` and
+into this SDK assembly. A module compiled against the old contract stamp is refused before its
+contract types are constructed; rebuild it against `Re.Module.Sdk` instead of copying an old binary.
 
 ## Reference
 
@@ -22,9 +33,14 @@ The in-tree sample uses a project reference so the repository can build without 
 <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
 ```
 
+`dotnet pack src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release` produces one package that bundles
+the SDK plus the contract assemblies it exposes (`Re.Abi`, `Re.Contracts.Commands`, `Re.Vocab.Core`,
+`Re.Kernel.Contracts`, `Re.Application`, `Re.Cli.UiKit`, `Re.Product`). A consumer project needs no
+extra package references; the host still provides the same assemblies at runtime.
+
 A module still implements `ILauncherModule`, contributes `IPlugin`s, commands, readiness and
 optional launcher games exactly as a first-party module does. The SDK exists so an author does not
-have to reference `Re.Cli.App`, `Re.Host`, `Re.Platform.Local` implementation details or the GUI.
+have to reference `Re.Cli.App`, `Re.Host`, `Re.Modules` implementation details or the GUI.
 
 See `samples/Re.Sample.ExternalModule/` for a complete one-file module and `module.json`.
 
@@ -76,7 +92,7 @@ The extended schema is optional:
   "assembly": "Re.Sample.ExternalModule.dll",
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "after": [],
-  "minHostApi": 1,
+  "minHostApi": 2,
   "permissions": ["network", "process"],
   "sha256": "<64 lowercase hex chars>",
   "signature": "<base64 ECDSA signature>",
@@ -85,8 +101,9 @@ The extended schema is optional:
 ```
 
 `minHostApi` is checked against `ModuleContract.Version`; a newer module is refused with a
-diagnostic. `permissions` is currently advisory metadata: the loader records it but does not
-enforce it. The trust boundary is still "trusted startup code".
+diagnostic. `permissions` is currently advisory metadata: the loader records it, `module list`
+surfaces it, and a deployment can review it, but the host does not enforce it. The trust boundary
+is still "trusted startup code". Do not describe a module as sandboxed.
 
 ## Signing
 
@@ -104,33 +121,48 @@ The signature covers this exact UTF-8 text, with permissions sorted ordinally:
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n
 ```
 
-The digest covers the assembly file bytes. The launcher never holds a private key. There is no
-installer, rollback, revocation list or sandbox yet; a module is still placed under `modules/` by
-an administrator and is trusted code once admitted.
+The digest covers the assembly file bytes. The launcher never holds a private key. Once a module
+passes, `LoadedModule.Verification` records `Unsigned`, `DigestOnly` or `Signed`, and
+`LoadedModule.Permissions` preserves the manifest's advisory permission names. `rl module list`
+reports the deployment trust mode plus each manifest's declared signature and permissions without
+loading module code.
+
+For a distributed module set, run the deployment with `RL_MODULE_TRUST_MODE=pinned` and a pinned
+public key. The default stays permissive so existing unsigned installations keep loading, but a
+pinned launcher installs and starts only signed packages. There is no revocation list, online
+registry or sandbox yet; a module is still administrator-placed trusted code once admitted.
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk`.
+- Build the module against `Re.Module.Sdk` and contract version 2.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.
 - Do not ship a second copy of a platform assembly; the host's loader shares the platform list.
+- For a redeployable package, ship `sha256`, `signature` and `signatureAlgorithm` and verify under
+  `RL_MODULE_TRUST_MODE=pinned` before distributing it.
 
 ## Local distribution
 
-`rl` now exposes local package management without hot-loading:
+`rl` exposes local package management without hot-loading:
 
 ```bash
 rl module list
+rl --json module list
+rl module audit
 rl module verify ./Re.Sample.ExternalModule
 rl module install ./Re.Sample.ExternalModule
 rl module install ./Re.Sample.ExternalModule --replace
 rl module remove external-sample --yes
 ```
 
-`install` stages the directory, runs the same `LauncherModuleLoader` and trust policy the next
-startup will use, and only then moves it under `<module root>/<id>`. An existing target requires
-`--replace`; removal requires `--yes`. Both print the restart requirement. A package that fails
-the manifest, contract, digest or signature checks leaves no installed target and cleans its
-staging directory. This is local distribution only: there is no online index, dependency resolver,
-rollback or hot unload yet.
+`module list` reports the root, trust mode, each module's version/entry/assembly, whether the
+manifest declares a signature, and its permissions. `module audit` verifies every installed
+manifest's digest/signature against the same trust policy without loading module code or calling
+`Register`; it reports the evidence (`unsigned`, `digest-only`, `signed`), permissions, and any
+finding, and exits non-zero on a finding. `install` stages the directory, runs the same
+`LauncherModuleLoader` and trust policy the next startup will use, and only then moves it under
+`<module root>/<id>`. An existing target requires `--replace`; removal requires `--yes`. Both print
+the restart requirement. A package that fails the manifest, contract, digest or signature checks
+leaves no installed target and cleans its staging directory. This is local distribution only:
+there is no online index, dependency resolver, rollback or hot unload yet.

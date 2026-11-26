@@ -81,4 +81,33 @@ void main() {
     expect(command.params[1].effects, ['process']);
     expect(command.params[3].effects, ['network', 'write']);
   });
+
+  test('execution metadata normalizes and defaults to standard', () {
+    final missing = CatalogCommand.fromJson({
+      'path': ['module', 'list'],
+    })!;
+    final readOnly = CatalogCommand.fromJson({
+      'path': ['module', 'list'],
+      'execution': 'read-only',
+    })!;
+    final longRunning = CatalogCommand.fromJson({
+      'path': ['module', 'install'],
+      'execution': 'long-running',
+    })!;
+    final external = CatalogCommand.fromJson({
+      'path': ['module', 'open'],
+      'execution': 'external-handoff',
+    })!;
+    final unknown = CatalogCommand.fromJson({
+      'path': ['module', 'other'],
+      'execution': 'sideways',
+    })!;
+
+    expect(missing.execution, 'standard');
+    expect(missing.isReadOnly, isFalse);
+    expect(readOnly.isReadOnly, isTrue);
+    expect(longRunning.isLongRunning, isTrue);
+    expect(external.isExternalHandoff, isTrue);
+    expect(unknown.execution, 'standard');
+  });
 }

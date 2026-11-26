@@ -11,6 +11,7 @@ import 'package:relauncher_desktop/src/ui/home_page.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 import 'package:relauncher_desktop/src/ui/library_page.dart';
 import 'package:relauncher_desktop/src/ui/game_workspace_page.dart';
+import 'package:relauncher_desktop/src/ui/modules_page.dart';
 import 'package:relauncher_desktop/src/ui/settings_page.dart';
 import 'package:relauncher_desktop/src/ui/tools_page.dart';
 
@@ -79,6 +80,9 @@ class _LauncherShellState extends State<LauncherShell> {
                       LauncherSection.activity => ActivityPage(
                         controller: controller,
                       ),
+                      LauncherSection.modules => ModulesPage(
+                        controller: controller,
+                      ),
                       LauncherSection.tools => ToolsPage(
                         controller: controller,
                       ),
@@ -110,6 +114,12 @@ class _LauncherShellState extends State<LauncherShell> {
                           id: 'activity',
                           glyph: LauncherGlyphs.activity,
                           label: 'Activity',
+                          group: 2,
+                        ),
+                        SidebarDestination(
+                          id: 'modules',
+                          glyph: LauncherGlyphs.sparkle,
+                          label: 'Modules',
                           group: 2,
                         ),
                         SidebarDestination(
@@ -198,6 +208,11 @@ class _LauncherShellState extends State<LauncherShell> {
                                 label: 'Activity',
                               ),
                               NavigationDockDestination(
+                                id: 'modules',
+                                glyph: LauncherGlyphs.sparkle,
+                                label: 'Modules',
+                              ),
+                              NavigationDockDestination(
                                 id: 'tools',
                                 glyph: LauncherGlyphs.folder,
                                 label: 'Tools',
@@ -251,6 +266,7 @@ class _TopBar extends StatelessWidget {
           LauncherSection.library => 'Library',
           LauncherSection.accounts => 'Accounts',
           LauncherSection.activity => 'Activity',
+          LauncherSection.modules => 'Modules',
           LauncherSection.tools => 'Tools',
           LauncherSection.settings => 'Settings',
         };

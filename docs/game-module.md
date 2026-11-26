@@ -13,10 +13,12 @@ instances, game-owned mods), read `docs/nonstandard-game-integration.md` first.
 ## 1. Project and manifest
 
 Create `modules/Re.Module.<Game>/Re.Module.<Game>.csproj`, target `net10.0`, and reference the
-contracts the module actually uses: `Re.Modules`, `Re.Abi`, `Re.Product`, `Re.Cli`,
+contracts the module actually uses: `Re.Module.Sdk`, `Re.Abi`, `Re.Product`, `Re.Cli`,
 `Re.Application`, `Re.Kernel`, `Re.Platform.Local`, and the module's own ecosystem project.
-Reference `Respect.CommandLine` only through `Re.Cli` project references, as the shipping modules
-do.
+`Re.Module.Sdk` owns `ILauncherModule`, `IModuleBuilder`, groups, services and the contract stamp;
+`Re.Modules` owns only the host loader/deployment/trust and should not be a module author's
+compile dependency. Reference `Respect.CommandLine` only through `Re.Cli` project references, as
+the shipping modules do.
 
 Add `module.json` next to the project and copy it to the output:
 
@@ -38,8 +40,13 @@ down.
 Stamp the assembly so the loader can reject an incompatible contract before constructing anything:
 
 ```csharp
+using Re.Module.Sdk;
+
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 ```
+
+Contract version 2 moved these types from `Re.Modules` into `Re.Module.Sdk`; old binaries are
+refused and must be rebuilt.
 
 ## 2. Module entry
 
@@ -146,6 +153,19 @@ can be `Network | Process`. The catalog carries the effect as a lowercase string
 form shows the selected effects. This is presentation, not enforcement: the command still refuses
 without the flag.
 
+Declare how a surface should route the command:
+
+```csharp
+[Command("re.product/mygame.play", Summary = "Play MyGame",
+    Execution = CommandExecution.ExternalHandoff)]
+```
+
+`CommandExecution` is one of `Standard`, `ReadOnly`, `LongRunning` or `ExternalHandoff`. The
+catalog exposes it as `standard`, `read-only`, `long-running` or `external-handoff`; the GUI shows
+the value and can choose a result card, a streamed operation, or an external hand-off. It is
+routing metadata, not authorization: a launch still needs `--allow-launch`, and a write still
+needs its own consent flag.
+
 ## 5. First-run readiness
 
 Implement `IEcosystemReadiness` and register it with `builder.AddReadiness`:
@@ -212,8 +232,9 @@ instance list or an account chooser.
 - Add the module's tests to the solution and the gate's test set.
 - Prove the journey with `Re.Testing` or a dedicated acceptance fixture: a fresh store, create an
   instance, plan/install with canned bytes, launch the stub process, and inspect the journal.
-- Signed modules are trusted startup code today. There is no sandbox, hot unload or signature
-  verification; do not present a module as untrusted isolation.
+- Signed modules are trusted startup code today. Digest and ECDSA signature verification exist,
+  and a pinned deployment refuses unsigned packages; there is still no sandbox or hot unload.
+  Permissions are advisory metadata, not enforcement.
 - `Re.Steam` and Steam install-state tokens are available for external-store games. They read the
   client's manifests and launch requests; they never download a game or own its process.
 

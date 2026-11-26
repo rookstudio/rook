@@ -198,6 +198,32 @@ class FakeLauncherGateway implements LauncherGateway {
     if (argv.length >= 2 && argv[0] == 'ops' && argv[1] == 'list') {
       return _commandSuccess(fields: const []);
     }
+    if (argv.length >= 2 && argv[0] == 'module' && argv[1] == 'list') {
+      return _commandSuccess(
+        fields: [
+          for (final module in _fakeModules())
+            CommandField(
+              label: module['id'] as String,
+              value: module['version'] as String,
+            ),
+        ],
+        payload: {
+          'modules': _fakeModules(),
+          'trustMode': 'permissive',
+          'root': '/var/lib/relauncher/modules',
+        },
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'module' && argv[1] == 'verify') {
+      final source = argv.length >= 3 ? argv[2] : '';
+      return _commandSuccess(
+        fields: [
+          CommandField(label: 'Module', value: source),
+          CommandField(label: 'Signature', value: 'valid'),
+        ],
+        payload: {'source': source, 'valid': true},
+      );
+    }
     return _commandSuccess(
       fields: [CommandField(label: 'Command', value: command)],
     );
@@ -527,6 +553,109 @@ class FakeLauncherGateway implements LauncherGateway {
     },
     _command('terraria', 'world', 'list'),
     _command('commands'),
+    {
+      'id': 're.product/module.list',
+      'path': ['module', 'list'],
+      'summary': 'List installed modules',
+      'description': null,
+      'examples': <String>[],
+      'execution': 'read-only',
+      'params': <Object>[],
+    },
+    {
+      'id': 're.product/module.install',
+      'path': ['module', 'install'],
+      'summary': 'Install a module from a source',
+      'description': 'Installs and then requires a restart to load.',
+      'examples': ['rl module install ./module --replace'],
+      'execution': 'long-running',
+      'params': [
+        _param(
+          'source',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'A package or directory.',
+        ),
+        _param(
+          'replace',
+          'Flag',
+          longName: '--replace',
+          help: 'Replace an installed module.',
+          effect: 'write',
+        ),
+      ],
+    },
+    {
+      'id': 're.product/module.verify',
+      'path': ['module', 'verify'],
+      'summary': 'Verify a module without loading it',
+      'description': null,
+      'examples': ['rl module verify ./module'],
+      'execution': 'read-only',
+      'params': [
+        _param(
+          'source',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'A package or module id.',
+        ),
+      ],
+    },
+    {
+      'id': 're.product/module.remove',
+      'path': ['module', 'remove'],
+      'summary': 'Remove an installed module',
+      'description': 'Deletes the module and requires a restart.',
+      'examples': ['rl module remove sample --yes'],
+      'params': [
+        _param(
+          'id',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'Installed module id.',
+        ),
+        _param(
+          'yes',
+          'Flag',
+          longName: '--yes',
+          help: 'Confirm removal.',
+          effect: 'delete',
+        ),
+      ],
+    },
+  ];
+
+  List<Map<String, Object?>> _fakeModules() => [
+    {
+      'id': 're:core',
+      'version': '1.4.0',
+      'entry': 'ReLauncher.Core.dll',
+      'assembly': 'ReLauncher.Core',
+      'directory': '/var/lib/relauncher/modules/re.core',
+      'permissions': ['process', 'write'],
+      'signed': true,
+    },
+    {
+      'id': 'eco:alpha',
+      'version': '0.9.2',
+      'entry': 'Alpha.dll',
+      'assembly': 'Alpha',
+      'directory': '/var/lib/relauncher/modules/eco.alpha',
+      'permissions': ['network', 'process'],
+      'signed': true,
+    },
+    {
+      'id': 'eco:beta',
+      'version': '0.1.0',
+      'entry': 'Beta.dll',
+      'assembly': 'Beta',
+      'directory': '/var/lib/relauncher/modules/eco.beta',
+      'permissions': <String>[],
+      'signed': false,
+    },
   ];
 
   Map<String, Object?> _command(

@@ -11,6 +11,7 @@ class CatalogCommand {
     required this.description,
     required this.examples,
     required this.params,
+    this.execution = 'standard',
   });
 
   final String id;
@@ -20,9 +21,16 @@ class CatalogCommand {
   final List<String> examples;
   final List<CatalogParam> params;
 
+  /// Declared execution shape: `standard`, `read-only`, `long-running` or
+  /// `external-handoff`. Missing or unknown values normalize to `standard`.
+  final String execution;
+
   String get label => path.join(' ');
   String get root => path.isEmpty ? '' : path.first;
   String get group => path.length > 1 ? path[1] : 'general';
+  bool get isReadOnly => execution == 'read-only';
+  bool get isLongRunning => execution == 'long-running';
+  bool get isExternalHandoff => execution == 'external-handoff';
 
   static CatalogCommand? fromJson(Map<String, dynamic> json) {
     final path = [
@@ -43,6 +51,7 @@ class CatalogCommand {
         for (final param in objectList(json['params']))
           ?CatalogParam.fromJson(param),
       ],
+      execution: normalizeExecution(json['execution']),
     );
   }
 }

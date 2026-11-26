@@ -351,15 +351,17 @@ not a shipping feature until production composition registers a backed operation
   Launch supervision must not be presented as plugin isolation.
 - **Game modules are startup-loaded, not sandboxed or hot-swapped.** `Re.Cli.App` discovers
   `modules/<id>/module.json` at startup and loads the listed assemblies into one in-process load
-  context that shares the platform contracts. There is no signature verification, repository
-  installation, out-of-process isolation or hot unload; a module is trusted code with the launcher's
-  permissions. A failed module is reported and the rest of the platform still starts.
+  context that shares the platform contracts. Optional signed manifests verify the assembly digest
+  and ECDSA signature before load, and a pinned deployment refuses unsigned packages; there is no
+  out-of-process isolation, repository installation or hot unload. A module is still trusted code
+  with the launcher's permissions, and its declared permissions are advisory. A failed module is
+  reported and the rest of the platform still starts.
 - **Account provider modules are optional but trusted startup code.** The account core and offline
-  identity live in `Re.Module.Accounts`; Microsoft and Ely.by live in separate modules. There is no
-  provider signature check, install-from-repository flow or hot unload, and a provider module sees
-  the account capability and credential interfaces. The account record has a primary `profileId`
-  alongside the generic `profiles` map, and the former Minecraft skin preview is not part of the
-  global account surface.
+  identity live in `Re.Module.Accounts`; Microsoft and Ely.by live in separate modules. Signed
+  manifests can be pinned, but there is no provider sandbox, install-from-repository flow or hot
+  unload, and a provider module sees the account capability and credential interfaces. The account
+  record has a primary `profileId` alongside the generic `profiles` map, and the former Minecraft
+  skin preview is not part of the global account surface.
 - **Presentation and containment now have generic commands; enumeration still does not.**
   Reconciliation, launch and snapshot description have generic surfaces; `rl present` drives the
   `re.vocab/presentable@1` verb for any conforming kind, and `rl contain` drives the storage-boundary

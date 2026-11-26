@@ -4,6 +4,10 @@ The Linux x64 package is the only desktop package exercised by this repository's
 project contains `linux/`, `windows/` and `macos/` runners, but Windows and macOS have not been
 built or launched on their native runners here.
 
+`.github/workflows/desktop-packaging.yml` is a manual workflow that builds the Windows and macOS
+bundles on their native GitHub runners and uploads them. It is not part of the Linux gate and has
+not been run from this workstation; a push to a configured remote is required to execute it.
+
 ## Linux x64 (verified)
 
 ```bash

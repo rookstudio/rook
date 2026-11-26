@@ -1,0 +1,42 @@
+name: Desktop packaging
+
+# Native desktop shells can only be built on their own operating systems. This workflow is
+# manual and intentionally does not pretend a Linux checkout can exercise Windows or macOS.
+on:
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            build: windows
+            artifact: relauncher-desktop-windows-x64
+            path: launcher/apps/desktop/build/windows/x64/runner/Release/
+          - os: macos-latest
+            build: macos
+            artifact: relauncher-desktop-macos
+            path: launcher/apps/desktop/build/macos/Build/Products/Release/
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: launcher
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Dependencies
+        working-directory: launcher/apps/desktop
+        run: flutter pub get
+      - name: Build
+        working-directory: launcher/apps/desktop
+        run: flutter build ${{ matrix.build }} --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error

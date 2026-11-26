@@ -636,7 +636,8 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   handshake and prompt event/answer path are covered; prompt-enabled CLI and desktop bundle built.
   A real `rl --json` run with `RL_PROMPT_STREAM=1` emitted a loader select and download confirm;
   answering the select and declining the confirm produced "Downloads were not approved" without
-  installing anything.
+  installing anything. A live `relaunchd` v5 session started the same command, received both
+  prompt events, accepted both `AnswerPrompt` calls, and emitted the terminal failure.
 - 2026-11-26 preflight - core/app catalogs project `preflight`; widget consent gate passes.
 - 2026-11-26 GAME-02 - `TerrariaLaunchOutcome`/product/Flutter tests; accepted and rejected Steam
   launches are typed, previews have no outcome, and no surface fabricates an exit.

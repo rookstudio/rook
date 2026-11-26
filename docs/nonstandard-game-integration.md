@@ -113,6 +113,10 @@ These are the parts of the architecture that made the integration possible and s
 - **2026-11-26, form lifecycle:** the generated form closes before it starts a streamed command, so
   a controller notification cannot rebuild a route that is being popped. A widget test now submits a
   consented process command and checks the exact argv.
+- **2026-11-26, preflight consent:** commands can declare a read-only `preflight` command id; the
+  catalog carries it and generated forms require a successful preview before submitting a selected
+  network/process/write/delete effect. Minecraft install/repair use `instance plan`; pack import
+  uses `pack inspect`.
 
 ## Register
 
@@ -462,6 +466,9 @@ These are the parts of the architecture that made the integration possible and s
   form groups effects and shows exact consequences.
 - **Done when:** a form cannot submit an install without explaining both the network and process
   effects, and the CLI error names the same missing consent.
+- **Progress:** parameter effects are structured and shown, and a consent-bearing command may declare
+  a read-only `preflight`; the generated form requires its successful result before submission and
+  shows the plan evidence. Source reach/default/flag-dependency metadata is still not modeled.
 
 #### NSG-26 - Product command boilerplate is high
 

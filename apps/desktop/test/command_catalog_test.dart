@@ -94,6 +94,11 @@ void main() {
       'path': ['module', 'install'],
       'execution': 'long-running',
     })!;
+    final preflight = CatalogCommand.fromJson({
+      'path': ['minecraft', 'instance', 'install'],
+      'execution': 'long-running',
+      'preflight': 're.product/minecraft.instance.plan',
+    })!;
     final external = CatalogCommand.fromJson({
       'path': ['module', 'open'],
       'execution': 'external-handoff',
@@ -107,6 +112,7 @@ void main() {
     expect(missing.isReadOnly, isFalse);
     expect(readOnly.isReadOnly, isTrue);
     expect(longRunning.isLongRunning, isTrue);
+    expect(preflight.preflight, 're.product/minecraft.instance.plan');
     expect(external.isExternalHandoff, isTrue);
     expect(unknown.execution, 'standard');
   });

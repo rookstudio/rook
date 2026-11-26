@@ -14,7 +14,8 @@ public sealed record LauncherCommandView(
     string? Description,
     IReadOnlyList<string> Examples,
     IReadOnlyList<LauncherCommandParamView> Params,
-    string Execution = "standard");
+    string Execution = "standard",
+    string? Preflight = null);
 
 /// <summary>One declared parameter, with the enum member names kept as strings so the payload
 /// does not depend on the declaration assembly.</summary>

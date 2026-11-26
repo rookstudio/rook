@@ -23,6 +23,7 @@ public sealed record PackInspectInput(
 /// <summary>Imports a modpack through staged desired-state activation.</summary>
 [Command("re.product/minecraft.pack.import", Summary = "Import a modpack",
     Execution = CommandExecution.LongRunning,
+    Preflight = "re.product/minecraft.pack.inspect",
     Description =
         "Import a modpack archive into a new or existing instance. Network fetches are refused unless --allow-sources permits them.",
     Examples = new[] { "rl minecraft pack import modpack.mrpack", "rl minecraft pack import modpack.mrpack --instance MyPack" })]

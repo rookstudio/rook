@@ -12,6 +12,7 @@ class CatalogCommand {
     required this.examples,
     required this.params,
     this.execution = 'standard',
+    this.preflight = '',
   });
 
   final String id;
@@ -24,6 +25,9 @@ class CatalogCommand {
   /// Declared execution shape: `standard`, `read-only`, `long-running` or
   /// `external-handoff`. Missing or unknown values normalize to `standard`.
   final String execution;
+
+  /// Declared command id that can show effects or a plan before consent, or empty.
+  final String preflight;
 
   String get label => path.join(' ');
   String get root => path.isEmpty ? '' : path.first;
@@ -64,6 +68,7 @@ class CatalogCommand {
           ?CatalogParam.fromJson(param),
       ],
       execution: normalizeExecution(json['execution']),
+      preflight: text(json['preflight']),
     );
   }
 }

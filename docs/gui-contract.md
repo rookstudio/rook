@@ -70,6 +70,7 @@ declaration the host loaded:
           "description": null,
           "examples": ["rl minecraft instance create ..."],
           "execution": "standard",
+          "preflight": null,
           "params": [
             {
               "name": "name",
@@ -94,8 +95,10 @@ declaration the host loaded:
 A game module contributes this metadata through its normal command declarations.
 `execution` is routing metadata: `standard`, `read-only`, `long-running` or
 `external-handoff`. A parameter's optional `effect` is `network`, `process`, `write` or `delete`,
-so a generated form can show consent before it submits. Neither field is authorization: the command
-still refuses without its flags.
+so a generated form can show consent before it submits. Optional `preflight` names a read-only
+command that explains the plan; a form runs it with the same named/positional values and will not
+submit a consent-bearing command until the preview succeeds. None of these fields is authorization:
+the command still refuses without its flags.
 
 The GUI derives its paths and forms from it; it never names a game command. The Modules page uses
 the same catalog for `module install`, `verify` and `remove`, and runs `module audit` as a plain
@@ -216,8 +219,9 @@ supplies the flag, not through the daemon prompt bridge.
 ## Actions and consent
 
 - Version and loader are immutable on an existing instance. Create a new instance to change them.
-- `instance plan` is the pre-flight read. Show its sources, bytes, stages and refusal codes before
-  granting `--allow-sources` or `--yes`.
+- `instance plan` is the pre-flight read. A command declaration names it through `preflight`; the
+  generated form requires a successful preview before a selected consent effect can be submitted,
+  and shows the returned sources, bytes, stages and refusal codes.
 - `--yes` means source and launch consent. A GUI should use explicit `--allow-sources` and
   `--allow-launch` values instead of inferring consent from a click.
 - Long installs, repairs, mod/pack applies and Java installs can be submitted to the core daemon

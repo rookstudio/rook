@@ -77,9 +77,11 @@ public class CommandDeclarationBuilderTests
             {
                 Summary = "sample",
                 Execution = CommandExecution.LongRunning,
+                Preflight = "test.sample.plan",
             });
 
         declaration.Execution.Should().Be(CommandExecution.LongRunning);
+        declaration.Preflight.Should().Be("test.sample.plan");
     }
 
     [Fact]

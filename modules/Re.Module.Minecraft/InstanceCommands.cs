@@ -104,6 +104,7 @@ public sealed record InstancePlanInput(
 /// <summary>Installs or updates an instance from its desired state.</summary>
 [Command("re.product/minecraft.instance.install", Summary = "Install a Minecraft instance",
     Execution = CommandExecution.LongRunning,
+    Preflight = "re.product/minecraft.instance.plan",
     Description =
         "Download and assemble everything an instance needs to run. Network fetches are refused unless --allow-sources permits them.",
     Examples = new[] { "rl minecraft instance install MyPack", "rl minecraft instance install MyPack --allow-sources all" })]
@@ -151,6 +152,7 @@ public sealed record InstanceLaunchInput(
 /// <summary>Repairs managed state without overwriting user-owned data.</summary>
 [Command("re.product/minecraft.instance.repair", Summary = "Repair a Minecraft instance",
     Execution = CommandExecution.LongRunning,
+    Preflight = "re.product/minecraft.instance.plan",
     Description =
         "Re-verify an instance and restore anything missing or corrupt. Network fetches are refused unless --allow-sources permits them.",
     Examples = new[] { "rl minecraft instance repair MyPack --allow-sources all" })]

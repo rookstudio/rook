@@ -25,13 +25,18 @@ Future<void> _openGame(WidgetTester tester, String game) async {
 Future<void> _openCommandForm(WidgetTester tester, String label) async {
   final card = find.ancestor(of: find.text(label), matching: find.byType(Card));
   final run = find.descendant(of: card, matching: find.text('Run'));
+  await tester.ensureVisible(run.first);
+  await tester.pumpAndSettle();
   await tester.tap(run.first);
   await tester.pumpAndSettle();
 }
 
 Future<void> _runCommand(WidgetTester tester, String label) async {
   await _openCommandForm(tester, label);
-  await tester.tap(find.text('Run').last);
+  final run = find.text('Run').last;
+  await tester.ensureVisible(run);
+  await tester.pumpAndSettle();
+  await tester.tap(run);
   await tester.pumpAndSettle();
 }
 
@@ -148,6 +153,34 @@ void main() {
       'play',
       '--allow-launch',
     ]);
+  });
+
+  testWidgets('preflight is required before a network consent submit', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
+    await _openGame(tester, 'Minecraft');
+    await _openCommandForm(tester, 'minecraft instance install');
+
+    await tester.enterText(find.byType(TextField).first, 'demo');
+    await tester.enterText(find.byType(TextField).at(1), 'all');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Preview plan'), findsOneWidget);
+    var run = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Run in background'),
+    );
+    expect(run.onPressed, isNull);
+
+    await tester.tap(find.text('Preview plan'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Plan preview'), findsOneWidget);
+    run = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Run in background'),
+    );
+    expect(run.onPressed, isNotNull);
   });
 
   testWidgets('accounts page lists accounts and creates an offline player', (

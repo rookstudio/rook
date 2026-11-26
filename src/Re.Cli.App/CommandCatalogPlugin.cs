@@ -40,7 +40,8 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
                     declaration.Description,
                     declaration.Examples ?? [],
                     declaration.Params.Select(ToParamView).ToArray(),
-                    ExecutionText(declaration.Execution)));
+                    ExecutionText(declaration.Execution),
+                    declaration.Preflight));
             }
         }
 

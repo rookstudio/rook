@@ -41,6 +41,12 @@ public sealed class CommandCatalogTests
             param.GetProperty("name").GetString() == "allow-launch");
         allowLaunch.GetProperty("effect").GetString().Should().Be("process");
         launch.GetProperty("execution").GetString().Should().Be("long-running");
+        Find(commands, "minecraft", "instance", "install")
+            .GetProperty("preflight").GetString()
+            .Should().Be("re.product/minecraft.instance.plan");
+        Find(commands, "minecraft", "pack", "import")
+            .GetProperty("preflight").GetString()
+            .Should().Be("re.product/minecraft.pack.inspect");
         Find(commands, "minecraft", "instance", "repair")
             .GetProperty("execution").GetString().Should().Be("long-running");
         Find(commands, "minecraft", "pack", "import")

@@ -166,6 +166,17 @@ the value and can choose a result card, a streamed operation, or an external han
 routing metadata, not authorization: a launch still needs `--allow-launch`, and a write still
 needs its own consent flag.
 
+Declare a read-only preflight command when a consent flag needs evidence before submission:
+
+```csharp
+[Command("re.product/mygame.install", Preflight = "re.product/mygame.plan",
+    Execution = CommandExecution.LongRunning)]
+```
+
+The catalog carries the id as `preflight`; the generated form maps matching parameter names (then
+positional arguments) into the preflight argv, shows the result, and disables the consent-bearing
+submit until it succeeds. The preflight is evidence, not authorization.
+
 ## 5. First-run readiness
 
 Implement `IEcosystemReadiness` and register it with `builder.AddReadiness`:

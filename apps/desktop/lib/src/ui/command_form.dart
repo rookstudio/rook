@@ -49,8 +49,10 @@ class _CommandFormState extends State<_CommandForm> {
   final Map<String, TextEditingController> _values = {};
   final Map<String, bool> _flags = {};
   CommandResult? _result;
+  CommandResult? _preflightResult;
   String? _error;
   var _busy = false;
+  var _previewing = false;
 
   @override
   void initState() {
@@ -78,6 +80,18 @@ class _CommandFormState extends State<_CommandForm> {
     flags: _flags,
   );
 
+  bool get _requiresPreview =>
+      widget.command.preflight.isNotEmpty && _selectedEffects.isNotEmpty;
+
+  bool get _previewReady =>
+      !_requiresPreview || (_preflightResult?.succeeded ?? false);
+
+  bool get _lockedPreview => _busy || _previewing;
+
+  void _onValueChanged() {
+    setState(() => _preflightResult = null);
+  }
+
   Set<String> get _selectedEffects {
     final effects = <String>{};
     for (final param in widget.command.params) {
@@ -101,6 +115,89 @@ class _CommandFormState extends State<_CommandForm> {
     if (parts.length == 1) return 'This action will ${parts.single}.';
     return 'This action will ${parts.take(parts.length - 1).join(', ')} '
         'and ${parts.last}.';
+  }
+
+  Future<void> _preview() async {
+    final id = widget.command.preflight;
+    if (id.isEmpty || _busy || _previewing) return;
+    setState(() {
+      _previewing = true;
+      _error = null;
+    });
+    if (widget.controller.catalog.isEmpty) {
+      await widget.controller.loadCommandCatalog();
+    }
+    CatalogCommand? preflight;
+    for (final candidate in widget.controller.catalog) {
+      if (candidate.id == id) {
+        preflight = candidate;
+        break;
+      }
+    }
+    if (preflight == null) {
+      if (mounted) {
+        setState(() {
+          _previewing = false;
+          _error = 'The catalog does not declare preflight "$id".';
+        });
+      }
+      return;
+    }
+    List<String> argv;
+    try {
+      argv = _preflightArgv(preflight);
+    } on FormatException catch (error) {
+      if (mounted) {
+        setState(() {
+          _previewing = false;
+          _error = error.message;
+        });
+      }
+      return;
+    }
+    final result = await widget.controller.runCommand(argv);
+    if (!mounted) return;
+    setState(() {
+      _previewing = false;
+      _preflightResult = result;
+      if (!result.succeeded) {
+        _error = result.error.isEmpty
+            ? 'The preflight command failed.'
+            : result.error;
+      }
+    });
+  }
+
+  List<String> _preflightArgv(CatalogCommand preflight) {
+    final values = <String, String>{};
+    final sourceArguments = [
+      for (final param in widget.command.params)
+        if (param.isArgument) param,
+    ];
+    final targetArguments = [
+      for (final param in preflight.params)
+        if (param.isArgument) param,
+    ];
+    for (final param in preflight.params) {
+      if (param.isFlag) continue;
+      final direct = _values[param.name]?.text.trim() ?? '';
+      if (direct.isNotEmpty) {
+        values[param.name] = direct;
+        continue;
+      }
+      if (!param.isArgument) continue;
+      final index = targetArguments.indexWhere(
+        (candidate) => candidate.name == param.name,
+      );
+      if (index < 0 || index >= sourceArguments.length) continue;
+      final fallback = _values[sourceArguments[index].name]?.text.trim() ?? '';
+      if (fallback.isNotEmpty) values[param.name] = fallback;
+    }
+    final flags = <String, bool>{
+      for (final param in preflight.params)
+        if (param.isFlag && _flags[param.name] == true) param.name: true,
+    };
+    return buildCommandArgv(preflight, values: values, flags: flags);
   }
 
   Future<void> _run({required bool stream}) async {
@@ -147,6 +244,8 @@ class _CommandFormState extends State<_CommandForm> {
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final command = widget.command;
+    final submitBlocked =
+        _busy || _previewing || (_requiresPreview && !_previewReady);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(26, 28, 26, 26),
       child: Column(
@@ -230,6 +329,43 @@ class _CommandFormState extends State<_CommandForm> {
             ),
             const SizedBox(height: 10),
           ],
+          if (command.preflight.isNotEmpty) ...[
+            Row(
+              children: [
+                OutlinedButton(
+                  onPressed: _lockedPreview ? null : _preview,
+                  child: Text(
+                    _previewing
+                        ? 'Previewing'
+                        : _preflightResult?.succeeded == true
+                        ? 'Preview again'
+                        : 'Preview plan',
+                  ),
+                ),
+                if (_requiresPreview) ...[
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      _previewReady
+                          ? 'Plan evidence is shown below.'
+                          : 'Preview the plan before granting this consent.',
+                      style: AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(color: scheme.tertiary),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (_preflightResult != null) ...[
+              const SizedBox(height: 10),
+              CommandResultCard(
+                result: _preflightResult!,
+                title: 'Plan preview',
+              ),
+            ],
+            const SizedBox(height: 10),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 4),
             Text(
@@ -257,7 +393,7 @@ class _CommandFormState extends State<_CommandForm> {
                 Expanded(
                   flex: 2,
                   child: FilledButton(
-                    onPressed: _busy ? null : () => _run(stream: false),
+                    onPressed: submitBlocked ? null : () => _run(stream: false),
                     child: const Text('Continue'),
                   ),
                 ),
@@ -267,7 +403,7 @@ class _CommandFormState extends State<_CommandForm> {
                 Expanded(
                   flex: 3,
                   child: FilledButton(
-                    onPressed: _busy ? null : () => _run(stream: true),
+                    onPressed: submitBlocked ? null : () => _run(stream: true),
                     child: Text(
                       _busy
                           ? 'Running'
@@ -282,7 +418,7 @@ class _CommandFormState extends State<_CommandForm> {
                 Expanded(
                   flex: 2,
                   child: FilledButton(
-                    onPressed: _busy ? null : () => _run(stream: true),
+                    onPressed: submitBlocked ? null : () => _run(stream: true),
                     child: Text(_busy ? 'Running' : 'Run with live log'),
                   ),
                 ),
@@ -290,7 +426,7 @@ class _CommandFormState extends State<_CommandForm> {
                 Expanded(
                   flex: 2,
                   child: OutlinedButton(
-                    onPressed: _busy ? null : () => _run(stream: false),
+                    onPressed: submitBlocked ? null : () => _run(stream: false),
                     child: const Text('Run'),
                   ),
                 ),
@@ -325,7 +461,10 @@ class _CommandFormState extends State<_CommandForm> {
             value: _flags[param.name] ?? false,
             onChanged: _busy
                 ? null
-                : (value) => setState(() => _flags[param.name] = value),
+                : (value) => setState(() {
+                    _flags[param.name] = value;
+                    _preflightResult = null;
+                  }),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -389,6 +528,7 @@ class _CommandFormState extends State<_CommandForm> {
                       ? null
                       : () => setState(() {
                           _values[param.name]?.text = value;
+                          _preflightResult = null;
                         }),
                 ),
             ],
@@ -399,6 +539,7 @@ class _CommandFormState extends State<_CommandForm> {
             keyboardType: param.wireType == 'Int32'
                 ? TextInputType.number
                 : TextInputType.text,
+            onChanged: (_) => _onValueChanged(),
             decoration: const InputDecoration(isDense: true),
           ),
       ],

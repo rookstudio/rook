@@ -65,8 +65,7 @@ public sealed class TerrariaGame(
             results.Add(await steam.InstallAsync(TerrariaSteam.TModLoaderAppId, ct)
                 .ConfigureAwait(false));
 
-        var failed = results.FirstOrDefault(result =>
-            !result.Started || result.ExitCode is not 0);
+        var failed = results.FirstOrDefault(result => !result.AwaitingSteam);
         if (failed is not null)
         {
             return new TerrariaActionResult(
@@ -75,7 +74,7 @@ public sealed class TerrariaGame(
                 failed);
         }
         return new TerrariaActionResult(
-            results.Count > 0 && results.All(result => result.ExitCode is 0),
+            results.Count > 0 && results.All(result => result.AwaitingSteam),
             false, edition, "install", null, null,
             results.LastOrDefault());
     }
@@ -116,16 +115,22 @@ public sealed class TerrariaGame(
 
         var result = await steam.LaunchAsync(
             TerrariaSteam.AppId(edition), arguments, ct).ConfigureAwait(false);
+        var accepted = result.AwaitingSteam;
         return new TerrariaActionResult(
-            result.Started && result.ExitCode is 0,
+            accepted,
             false,
             edition,
             "play",
             null,
-            result.Started && result.ExitCode is 0
+            accepted
                 ? null
                 : string.IsNullOrWhiteSpace(result.Error) ? result.Output : result.Error,
-            result);
+            result)
+        {
+            LaunchOutcome = accepted
+                ? TerrariaLaunchOutcome.ExternalHandoff
+                : TerrariaLaunchOutcome.Refused,
+        };
     }
 
     /// <summary>The exact install request for an edition.</summary>

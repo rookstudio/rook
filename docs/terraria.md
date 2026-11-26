@@ -45,6 +45,10 @@ manifest again and reports the truth. The readiness report maps Steam `StateFlag
 `not-installed`, `queued`, `installing`, `update-pending`, `installed`, `files-corrupt`, or
 `unavailable`; a request that Steam accepted is never reported as installed.
 
+A Play result carries a typed `launchOutcome`: `external-handoff` when Steam accepted the request,
+or `refused` when the request was not handed off. There is deliberately no synthetic exit code and
+no `managed-exit` result for Terraria, because Steam owns the process. Previews carry no outcome.
+
 ## Mods
 
 Search and name resolution use the public tModLoader catalog at

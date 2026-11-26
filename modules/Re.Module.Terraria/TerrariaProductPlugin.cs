@@ -113,7 +113,11 @@ internal sealed class TerrariaOperations(
         {
             fields.Add(new ResultField(
                 "Next", result.InstallCommand ?? TerrariaGame.InstallCommand(edition)));
-            return new ProductCommandResult(false, fields);
+            return new RichProductResult(
+                false,
+                fields,
+                ProductPresentation.Panel("Terraria install refused", fields),
+                result);
         }
         fields.Add(new ResultField("Download", "Steam owns the download and its queue."));
         fields.Add(new ResultField("Next", "rl terraria status"));
@@ -148,7 +152,11 @@ internal sealed class TerrariaOperations(
         {
             if (result.InstallCommand is not null)
                 fields.Add(new ResultField("Next", result.InstallCommand));
-            return new ProductCommandResult(false, fields);
+            return new RichProductResult(
+                false,
+                fields,
+                ProductPresentation.Panel("Terraria launch refused", fields),
+                result);
         }
         fields.Add(new ResultField("Process", "Steam owns the game process and its exit."));
         fields.Add(new ResultField(
@@ -314,10 +322,12 @@ internal sealed class TerrariaOperations(
             new("Edition", TerrariaSteam.DisplayName(result.Edition)),
             new("Action", result.Action),
         };
+        if (result.LaunchOutcome is { } outcome)
+            fields.Add(new ResultField("Launch outcome", OutcomeLabel(outcome)));
         if (result.Preview)
             fields.Add(new ResultField("Launch", "preview"));
-        else if (result.Accepted)
-            fields.Add(new ResultField("Steam", "accepted"));
+        else if (result.Accepted && result.LaunchOutcome is null)
+            fields.Add(new ResultField("Steam", "request accepted"));
         if (result.Error is not null)
             fields.Add(new ResultField("Error", result.Error));
         if (result.InstallCommand is not null)
@@ -331,6 +341,15 @@ internal sealed class TerrariaOperations(
         }
         return fields;
     }
+
+    private static string OutcomeLabel(string outcome) => outcome switch
+    {
+        TerrariaLaunchOutcome.ExternalHandoff =>
+            "handed to Steam; Steam owns the game process and its exit",
+        TerrariaLaunchOutcome.Refused => "refused; no game process was handed to Steam",
+        TerrariaLaunchOutcome.ManagedExit => "managed exit",
+        _ => outcome,
+    };
 
     private static string App(TerrariaApp app) => app.Installed
         ? $"installed; {app.InstallDirectory}"

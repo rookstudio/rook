@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Re.Steam;
 
@@ -29,6 +30,7 @@ public sealed class TerrariaGameTests : IDisposable
 
         result.Preview.Should().BeTrue();
         result.Accepted.Should().BeFalse();
+        result.LaunchOutcome.Should().BeNull();
         result.InstallCommand.Should().Be(
             "rl terraria play --edition tmodloader --allow-launch");
     }
@@ -41,6 +43,9 @@ public sealed class TerrariaGameTests : IDisposable
             TerrariaEdition.TModLoader, allowLaunch: true, null, default);
 
         result.Accepted.Should().BeTrue();
+        result.LaunchOutcome.Should().Be(TerrariaLaunchOutcome.ExternalHandoff);
+        result.Steam.Should().NotBeNull();
+        result.Steam!.ExitCode.Should().Be(0);
         runner.Requests.Should().ContainSingle()
             .Which.Arguments.Should().ContainInOrder("-applaunch", "1281930");
     }
@@ -53,9 +58,43 @@ public sealed class TerrariaGameTests : IDisposable
             TerrariaEdition.TModLoader, allowLaunch: true, null, default);
 
         result.Accepted.Should().BeFalse();
+        result.LaunchOutcome.Should().Be(TerrariaLaunchOutcome.Refused);
         result.Error.Should().Contain("vanilla Terraria");
         result.InstallCommand.Should().Be(
             "rl terraria install --edition tmodloader --allow-launch");
+    }
+
+    [Fact]
+    public async Task RejectedSteamLaunchIsRefusedWithoutAnExitCode()
+    {
+        var (game, _) = GameWithRunner(
+            tmodLoader: true, terraria: true, new RecordingRunner { Accept = false });
+        var result = await game.LaunchAsync(
+            TerrariaEdition.TModLoader, allowLaunch: true, null, default);
+
+        result.Accepted.Should().BeFalse();
+        result.LaunchOutcome.Should().Be(TerrariaLaunchOutcome.Refused);
+        result.Steam!.AwaitingSteam.Should().BeFalse();
+        result.Steam.ExitCode.Should().BeNull();
+        result.Error.Should().Contain("Steam did not start");
+    }
+
+    [Fact]
+    public void LaunchOutcomeIsCarriedByTheTypedPayload()
+    {
+        var result = new TerrariaActionResult(
+            true, false, TerrariaEdition.TModLoader, "play", null, null, null)
+        {
+            LaunchOutcome = TerrariaLaunchOutcome.ExternalHandoff,
+        };
+
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(
+            result, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        document.RootElement.GetProperty("launchOutcome").GetString()
+            .Should().Be(TerrariaLaunchOutcome.ExternalHandoff);
+        document.RootElement.TryGetProperty("exitCode", out _).Should().BeFalse(
+            "a Steam handoff has no launcher-owned exit code");
     }
 
     [Fact]
@@ -122,7 +161,8 @@ public sealed class TerrariaGameTests : IDisposable
 
     private (TerrariaGame Game, RecordingRunner Runner) GameWithRunner(
         bool tmodLoader,
-        bool terraria)
+        bool terraria,
+        RecordingRunner? runner = null)
     {
         var root = Path.Combine(_root, "steam");
         Directory.CreateDirectory(Path.Combine(root, "steamapps"));
@@ -133,7 +173,7 @@ public sealed class TerrariaGameTests : IDisposable
         var environment = SteamEnvironment.Discover(
             [105600, 1281930],
             new SteamDiscoveryOptions(Root: root, Home: _root))!;
-        var runner = new RecordingRunner();
+        runner ??= new RecordingRunner();
         var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
         var mods = new TerrariaMods(
             layout, environment, new SteamClient(environment, runner), catalog: null);
@@ -162,10 +202,14 @@ public sealed class TerrariaGameTests : IDisposable
     {
         public List<SteamCommandSpec> Requests { get; } = [];
 
+        public bool Accept { get; init; } = true;
+
         public Task<SteamCommandResult> RunAsync(SteamCommandSpec spec, CancellationToken ct)
         {
             Requests.Add(spec);
-            return Task.FromResult(new SteamCommandResult(true, 0, string.Empty, string.Empty));
+            return Task.FromResult(Accept
+                ? new SteamCommandResult(true, 0, string.Empty, string.Empty)
+                : new SteamCommandResult(false, null, string.Empty, "Steam did not start."));
         }
     }
 }

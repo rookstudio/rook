@@ -3,6 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/app.dart';
 import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
+import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/ui/command_panel.dart';
+import 'package:relauncher_desktop/src/ui/theme.dart';
 
 Future<void> _pumpApp(WidgetTester tester, FakeLauncherGateway gateway) async {
   tester.view.physicalSize = const Size(1440, 1000);
@@ -41,6 +44,34 @@ Future<void> _runCommand(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('command result reports a Steam handoff without an exit claim', (
+    tester,
+  ) async {
+    final result = CommandResult(
+      succeeded: true,
+      fields: [
+        CommandField(
+          label: 'Launch outcome',
+          value: 'handed to Steam; Steam owns the game process and its exit',
+        ),
+      ],
+      payloadJson: '{"launchOutcome":"external-handoff"}',
+    );
+
+    await tester.pumpWidget(
+      PrismApp(
+        theme: buildLauncherTheme(),
+        home: SingleChildScrollView(child: CommandResultCard(result: result)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Launch outcome'), findsOneWidget);
+    expect(find.textContaining('handed to Steam'), findsOneWidget);
+    expect(find.text('OK'), findsOneWidget);
+    expect(find.textContaining('exited successfully'), findsNothing);
+  });
+
   testWidgets('home renders module cards and opens a game workspace', (
     tester,
   ) async {

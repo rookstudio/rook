@@ -72,13 +72,16 @@ usable and module-neutral while the product seams are completed.
 
 ### GAME-02 - Typed external launch result
 
-- **Priority:** P1. **Effort:** S. **Status:** partial.
-- **Current:** Steam launch reports "accepted" plus a caveat; generic operation vocabulary can still
-  imply a finished process.
-- **Work:** make the result explicitly `managed-exit | external-handoff | refused`; GUI labels use
-  "handed to Steam" and never show an exit code for a Steam handoff.
-- **Evidence:** fake Steam launch success, refusal and running-client states each render the correct
-  typed result; no surface says "succeeded" merely because Steam accepted the request.
+- **Priority:** P1. **Effort:** S. **Status:** resolved for Steam.
+- **Current:** Steam Play returns a typed `launchOutcome` (`external-handoff` or `refused`), keeps
+  the payload on refusal, and renders "handed to Steam; Steam owns the game process and its exit".
+  Terraria never produces `managed-exit`; there is no synthetic exit code. A preview carries no
+  outcome.
+- **Evidence:** `TerrariaGameTests` covers accepted, rejected and preview states;
+  `TerrariaLaunchOutcomeProductTests` goes through the product adapter; the Flutter
+  `CommandResultCard` test asserts the handoff label and absence of an exit claim.
+- **Remaining for other stores:** reuse the same vocabulary when a second external store is added;
+  do not add a game-specific UI branch.
 
 ### GAME-03 - Readiness prerequisites as typed data
 
@@ -619,3 +622,5 @@ YYYY-MM-DD ID status - command/test/artifact evidence
 
 - 2026-11-26 baseline - app gate 1169/0, core 17/0, daemon 22, Flutter 29, SDK package consumer.
 - 2026-11-26 preflight - core/app catalogs project `preflight`; widget consent gate passes.
+- 2026-11-26 GAME-02 - `TerrariaLaunchOutcome`/product/Flutter tests; accepted and rejected Steam
+  launches are typed, previews have no outcome, and no surface fabricates an exit.

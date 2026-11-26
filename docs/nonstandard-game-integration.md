@@ -154,14 +154,21 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-03 - "Launch accepted" is not "game finished"
 
-- **Status:** partially resolved. **Priority:** P1.
+- **Status:** resolved for the Steam handoff. **Priority:** P1.
 - **Evidence:** before this slice, `SteamCommandResult` meant Steam accepted `-applaunch`; the game is a child of Steam,
-  not of `rl`. The product result calls this "accepted" and includes a caveat.
+  not of `rl`. The product result calls this "accepted" and includes a caveat. Play now carries a
+  typed `launchOutcome`: `external-handoff` when Steam accepted the request, `refused` when it did
+  not. A refusal keeps the same typed payload instead of dropping it. The flat result says
+  "handed to Steam; Steam owns the game process and its exit", never "complete" or an invented
+  exit code. Terraria never produces `managed-exit` because Steam owns the process.
 - **Why it hurts:** Activity and generic operation vocabulary are shaped around supervised process
   exit. A Steam game has no exit code, can be relaunched by Steam, and can outlive the launcher.
 - **Direction:** make the launch result typed as `managed-exit | external-handoff | refused`, and
   have GUI labels say "handed to Steam" rather than "complete". Do not fabricate an exit code.
 - **Done when:** no surface claims the game exited successfully when only the handoff was accepted.
+- **Evidence tests:** `TerrariaGameTests` covers accepted, rejected and preview outcomes;
+  `TerrariaLaunchOutcomeProductTests` goes through the product adapter; the Flutter
+  `CommandResultCard` test asserts the handoff label and absence of an exit claim.
 
 #### NSG-04 - Editions and targets are command-local
 

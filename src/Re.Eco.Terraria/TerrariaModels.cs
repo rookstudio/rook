@@ -92,6 +92,20 @@ public sealed record TerrariaModInstallResult(
     IReadOnlyList<string> Warnings,
     SteamCommandResult Steam);
 
+/// <summary>The stable launch-outcome vocabulary shared with JSON and GUI surfaces.</summary>
+public static class TerrariaLaunchOutcome
+{
+    /// <summary>The launcher supervised the process and can report its exit. Terraria never
+    /// produces this: Steam owns the process.</summary>
+    public const string ManagedExit = "managed-exit";
+
+    /// <summary>Steam accepted the launch request and owns the game process.</summary>
+    public const string ExternalHandoff = "external-handoff";
+
+    /// <summary>The request was refused before any game process was handed to Steam.</summary>
+    public const string Refused = "refused";
+}
+
 /// <summary>The result of an install or launch request. Steam owns the long-running game process,
 /// so <see cref="Accepted"/> means the client accepted the request, not that a world loaded.</summary>
 public sealed record TerrariaActionResult(
@@ -103,6 +117,11 @@ public sealed record TerrariaActionResult(
     string? Error,
     SteamCommandResult? Steam)
 {
+    /// <summary>For Play, <see cref="TerrariaLaunchOutcome.ExternalHandoff"/> once Steam accepted
+    /// the request, otherwise <see cref="TerrariaLaunchOutcome.Refused"/>. Null for previews and
+    /// install requests. Never a synthetic exit code.</summary>
+    public string? LaunchOutcome { get; init; }
+
     /// <summary>A result that describes what would happen without starting Steam.</summary>
     public static TerrariaActionResult Describe(
         TerrariaEdition edition,
@@ -116,5 +135,8 @@ public sealed record TerrariaActionResult(
         string action,
         string error,
         string? installCommand = null) =>
-        new(false, false, edition, action, installCommand, error, null);
+        new(false, false, edition, action, installCommand, error, null)
+        {
+            LaunchOutcome = action == "play" ? TerrariaLaunchOutcome.Refused : null,
+        };
 }

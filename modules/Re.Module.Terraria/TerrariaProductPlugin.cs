@@ -75,6 +75,7 @@ internal sealed class TerrariaOperations(
         var fields = new List<ResultField>
         {
             new("Steam", status.SteamFound ? status.SteamRoot ?? "found" : "not found"),
+            new("Steam client", status.SteamClient.Detail),
             new("Steam required", "yes"),
             new("Terraria", App(status.Vanilla)),
             new("Terraria state", status.Vanilla.InstallState),

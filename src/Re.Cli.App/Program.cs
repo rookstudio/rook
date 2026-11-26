@@ -80,7 +80,10 @@ moduleServices.Provide(
 var moduleRoot = Environment.GetEnvironmentVariable("RL_MODULES") is { Length: > 0 } configured
     ? Path.GetFullPath(configured)
     : Path.Combine(AppContext.BaseDirectory, "modules");
-var modules = LauncherModuleLoader.Load(moduleRoot, moduleServices);
+var modules = LauncherModuleLoader.Load(
+    moduleRoot,
+    moduleServices,
+    ModuleTrustPolicy.FromEnvironment());
 foreach (var error in modules.Errors)
     Console.Error.WriteLine($"module: {error}");
 foreach (var (id, plugin) in modules.Plugins)

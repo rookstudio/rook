@@ -12,6 +12,7 @@
     <Project Path="src/Re.Kernel/Re.Kernel.csproj" />
     <Project Path="src/Re.Cli.UiKit/Re.Cli.UiKit.csproj" />
     <Project Path="src/Re.Modules/Re.Modules.csproj" />
+    <Project Path="src/Re.Module.Sdk/Re.Module.Sdk.csproj" />
     <Project Path="src/Re.Product/Re.Product.csproj" />
     <Project Path="src/Re.Cli/Re.Cli.csproj" />
     <Project Path="src/Re.Application/Re.Application.csproj" />
@@ -23,6 +24,7 @@
     <Project Path="samples/Re.Sample.Foreign/Re.Sample.Foreign.csproj" />
     <Project Path="samples/Re.Sample.Backup/Re.Sample.Backup.csproj" />
     <Project Path="samples/Re.Sample.Managed/Re.Sample.Managed.csproj" />
+    <Project Path="samples/Re.Sample.ExternalModule/Re.Sample.ExternalModule.csproj" />
     <Project Path="src/Re.Eco.Minecraft/Re.Eco.Minecraft.csproj" />
     <Project Path="src/Re.Eco.Horizon/Re.Eco.Horizon.csproj" />
     <Project Path="src/Re.Eco.Terraria/Re.Eco.Terraria.csproj" />
@@ -41,5 +43,6 @@
     <Project Path="tests/Re.Application.Tests/Re.Application.Tests.csproj" />
     <Project Path="tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj" />
     <Project Path="tests/Re.Acceptance.Tests/Re.Acceptance.Tests.csproj" />
+    <Project Path="tests/Re.Module.Sdk.Tests/Re.Module.Sdk.Tests.csproj" />
   </Folder>
 </Solution>

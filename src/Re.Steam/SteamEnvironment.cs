@@ -12,12 +12,14 @@ public sealed class SteamEnvironment
         string root,
         string executable,
         bool isFlatpak,
+        string? home,
         IReadOnlyList<SteamLibrary> libraries,
         Dictionary<uint, SteamApp> apps)
     {
         Root = root;
         Executable = executable;
         IsFlatpak = isFlatpak;
+        Home = home;
         Libraries = libraries;
         _apps = apps;
     }
@@ -31,8 +33,15 @@ public sealed class SteamEnvironment
     /// <summary>Whether <see cref="Executable"/> routes through the Flatpak client.</summary>
     public bool IsFlatpak { get; }
 
+    /// <summary>The home directory discovery used, so client-state tests do not read the real user's
+    /// pid file when a caller supplied a test home.</summary>
+    public string? Home { get; }
+
     /// <summary>Every library, primary root first and duplicates removed.</summary>
     public IReadOnlyList<SteamLibrary> Libraries { get; }
+
+    /// <summary>The client process state, read without starting Steam.</summary>
+    public SteamClientState ClientState => SteamClientProbe.Inspect(Root, home: Home);
 
     /// <summary>Finds one app by id, or null when Steam has no manifest for it.</summary>
     public SteamApp? FindApp(uint appId) => _apps.GetValueOrDefault(appId);
@@ -84,6 +93,7 @@ public sealed class SteamEnvironment
             root,
             executables.Program,
             executables.IsFlatpak,
+            options.Home,
             libraries,
             apps);
     }

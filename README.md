@@ -17,6 +17,7 @@ at `../launcher-core/`; it never references anything here.
 | `src/Re.Cli` | packable | Dynamic `Respect.CommandLine` surface over a live host, including platform and diagnostic command declarations; game declarations arrive from modules. |
 | `src/Re.Cli.App` | exe (`rl`) | Platform-only composition root. Wires durable state, jobs, credentials, workflows, the daemon and module discovery; it references no game. |
 | `src/Re.Modules` | internal | Startup module contract: game-owned command roots, plugin registration, daemon handlers and doctor probes. |
+| `src/Re.Module.Sdk` | packable | One-reference external module facade and declaration conformance check. |
 | `src/Re.Product` | internal | Surface-neutral product command contracts, presentation helpers and daemon-submit helpers shared by modules. |
 | `src/Re.Application` | internal | Product workflows for reconciliation, supervised launch, background operations, progress models, and diagnostics. |
 | `src/Re.Platform.Local` | internal | XDG-aware SQLite state, local jobs, and Linux Secret Service credentials. |
@@ -87,7 +88,8 @@ rl terraria play --allow-launch
 rl terraria mods install CalamityMod --allow-sources --allow-launch
 ```
 
-See `docs/terraria.md` for the Steam discovery and mod rules. The platform seams exposed by that
+See `docs/terraria.md` for the Steam discovery and mod rules, and `docs/module-sdk.md` for the
+external module reference and conformance check. The platform seams exposed by that
 integration are tracked in `docs/nonstandard-game-integration.md`.
 
 `rl status` reports what is ready and prints the exact next command for every installed game;

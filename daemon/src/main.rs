@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -22,7 +22,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use futures_util::Stream;
-use serde::Deserialize;
+use prost::Message;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
@@ -61,6 +62,9 @@ struct RelaunchDaemon {
     state: Arc<Mutex<State>>,
     events: broadcast::Sender<Event>,
     core: Core,
+    /// Durable terminal-operation journal; `None` means the daemon runs
+    /// in-memory only (tests, or a state directory that could not be used).
+    store: Option<OperationStore>,
 }
 
 struct State {
@@ -112,6 +116,28 @@ impl Operation {
             lifecycle: Mutex::new(Lifecycle {
                 status: "running".into(),
                 finished_at_ms: 0,
+            }),
+        })
+    }
+
+    /// Rebuild a terminal operation from a journal record. The finish order is
+    /// assigned by the caller when the record is loaded into the state map.
+    fn restored(record: &PersistedOperation) -> Arc<Self> {
+        let last_sequence = record
+            .last_sequence
+            .max(record.events.last().map(|event| event.sequence).unwrap_or(0));
+        Arc::new(Self {
+            id: record.id.clone(),
+            label: record.label.clone(),
+            started_at_ms: record.started_at_ms,
+            started_order: NEXT_START_ORDER.fetch_add(1, Ordering::Relaxed) + 1,
+            sequence: AtomicU64::new(last_sequence.max(0) as u64),
+            cancel: Mutex::new(None),
+            history: Mutex::new(record.events.iter().cloned().collect()),
+            finished_at: AtomicU64::new(0),
+            lifecycle: Mutex::new(Lifecycle {
+                status: record.status.clone(),
+                finished_at_ms: record.finished_at_ms,
             }),
         })
     }
@@ -333,16 +359,24 @@ impl LauncherService for RelaunchDaemon {
 }
 
 impl RelaunchDaemon {
+    #[cfg(test)]
     fn new(core: Core) -> Self {
+        Self::with_store(core, None)
+    }
+
+    fn with_store(core: Core, store: Option<OperationStore>) -> Self {
         let (events, _) = broadcast::channel(EVENT_CAPACITY);
-        Self {
+        let daemon = Self {
             state: Arc::new(Mutex::new(State {
                 operations: HashMap::new(),
                 finished_counter: 0,
             })),
             events,
             core,
-        }
+            store,
+        };
+        daemon.restore_journal();
+        daemon
     }
 
     fn register_operation(&self, operation: &Arc<Operation>) {
@@ -353,19 +387,66 @@ impl RelaunchDaemon {
         }
     }
 
-    /// Mark the operation finished instead of removing it, so its terminal events
-    /// stay replayable, then prune only the oldest finished operations. Running
-    /// operations never fall under the retention bound.
-    fn finish_operation(&self, operation_id: &str) {
-        if let Ok(mut state) = self.state.lock() {
-            state.finished_counter += 1;
-            let finished_at = state.finished_counter;
-            if let Some(operation) = state.operations.get(operation_id) {
-                operation.finished_at.store(finished_at, Ordering::Release);
-                if let Ok(mut sender) = operation.cancel.lock() {
-                    sender.take();
-                }
+    /// Load every journal record into the same operation map the live daemon
+    /// uses. Running records left by a crash are corrected to `interrupted` and
+    /// written back before they become visible, so no surface is told an
+    /// abandoned operation is still running.
+    fn restore_journal(&self) {
+        let Some(store) = self.store.as_ref() else {
+            return;
+        };
+        let records = match store.load() {
+            Ok(records) => records,
+            Err(error) => {
+                eprintln!(
+                    "relaunchd: cannot read the operation journal at '{}': {error}",
+                    store.dir.display()
+                );
+                return;
             }
+        };
+        // Finish order must follow finish time so in-memory pruning and disk
+        // pruning evict the same operations.
+        let mut records = records;
+        records.sort_by(|left, right| {
+            left.finished_at_ms
+                .cmp(&right.finished_at_ms)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        for mut record in records {
+            if record.status == "running" || record.finished_at_ms <= 0 {
+                let corrected = interrupt_record(&record);
+                if let Err(error) = store.save(&corrected) {
+                    eprintln!(
+                        "relaunchd: cannot record the interrupted operation '{}': {error}",
+                        corrected.id
+                    );
+                }
+                record = corrected;
+            }
+            let operation = Operation::restored(&record);
+            self.register_operation(&operation);
+            if let Ok(mut state) = self.state.lock() {
+                state.finished_counter += 1;
+                operation
+                    .finished_at
+                    .store(state.finished_counter, Ordering::Release);
+            }
+        }
+        self.prune_operations();
+        if let Err(error) = store.prune(COMPLETED_OPERATION_RETENTION) {
+            eprintln!(
+                "relaunchd: cannot prune the operation journal at '{}': {error}",
+                store.dir.display()
+            );
+        }
+    }
+
+    /// Remove the oldest finished operations above the retention bound. Returns
+    /// the ids removed so the journal can drop the same records.
+    fn prune_operations(&self) -> Vec<String> {
+        let mut removed = Vec::new();
+        if let Ok(mut state) = self.state.lock() {
             let mut completed: Vec<(u64, String)> = state
                 .operations
                 .iter()
@@ -379,7 +460,54 @@ impl RelaunchDaemon {
                 let excess = completed.len() - COMPLETED_OPERATION_RETENTION;
                 for (_, id) in completed.into_iter().take(excess) {
                     state.operations.remove(&id);
+                    removed.push(id);
                 }
+            }
+        }
+        removed
+    }
+
+    /// Mark the operation finished instead of removing it, so its terminal events
+    /// stay replayable, then prune only the oldest finished operations. Running
+    /// operations never fall under the retention bound.
+    fn finish_operation(&self, operation_id: &str) {
+        let snapshot = if let Ok(mut state) = self.state.lock() {
+            state.finished_counter += 1;
+            let finished_at = state.finished_counter;
+            state.operations.get(operation_id).cloned().map(|operation| {
+                operation.finished_at.store(finished_at, Ordering::Release);
+                if let Ok(mut sender) = operation.cancel.lock() {
+                    sender.take();
+                }
+                operation
+            })
+        } else {
+            None
+        };
+        let Some(operation) = snapshot else {
+            return;
+        };
+        if let Some(store) = self.store.as_ref() {
+            let record = persist_snapshot(&operation);
+            if let Err(error) = store.save(&record) {
+                eprintln!(
+                    "relaunchd: cannot persist the operation '{}': {error}",
+                    operation.id
+                );
+            }
+        }
+        let removed = self.prune_operations();
+        if let Some(store) = self.store.as_ref() {
+            for id in &removed {
+                if let Err(error) = store.remove(id) {
+                    eprintln!("relaunchd: cannot remove the operation '{id}' from the journal: {error}");
+                }
+            }
+            if let Err(error) = store.prune(COMPLETED_OPERATION_RETENTION) {
+                eprintln!(
+                    "relaunchd: cannot prune the operation journal at '{}': {error}",
+                    store.dir.display()
+                );
             }
         }
     }
@@ -428,6 +556,14 @@ impl RelaunchDaemon {
             *sender = Some(cancel_sender);
         }
         self.register_operation(&operation);
+        if let Some(store) = self.store.as_ref() {
+            if let Err(error) = store.save(&persist_snapshot(&operation)) {
+                eprintln!(
+                    "relaunchd: cannot persist the started operation '{}': {error}",
+                    operation.id
+                );
+            }
+        }
         let daemon = self.clone();
         tokio::spawn(async move {
             daemon
@@ -595,6 +731,309 @@ impl RelaunchDaemon {
                 exit_code,
             })),
         });
+    }
+}
+
+/// The durable journal for terminal operations. One metadata file plus one
+/// event file per operation, both written through a temporary file and renamed
+/// into place so a crash cannot leave a half-written record visible.
+#[derive(Clone)]
+struct OperationStore {
+    dir: PathBuf,
+}
+
+/// A terminal operation as it is durably recorded. Events are kept in a separate
+/// length-prefixed file of prost messages; `events` is skipped by serde, so the
+/// JSON metadata file stays a small, human-readable summary.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct PersistedOperation {
+    id: String,
+    label: String,
+    status: String,
+    started_at_ms: i64,
+    finished_at_ms: i64,
+    last_sequence: i64,
+    #[serde(skip)]
+    events: Vec<Event>,
+}
+
+impl OperationStore {
+    /// Resolve the production state directory and open the journal. Any failure
+    /// is reported and yields `None`: the daemon must still serve.
+    fn from_environment() -> Option<Self> {
+        let dir = state_dir_from_environment();
+        match Self::open(dir.clone()) {
+            Ok(store) => Some(store),
+            Err(error) => {
+                eprintln!(
+                    "relaunchd: cannot use the state directory '{}': {error}; continuing without a durable journal",
+                    dir.display()
+                );
+                None
+            }
+        }
+    }
+
+    fn open(dir: PathBuf) -> std::io::Result<Self> {
+        std::fs::create_dir_all(&dir)?;
+        Ok(Self { dir })
+    }
+
+    fn save(&self, record: &PersistedOperation) -> std::io::Result<()> {
+        let key = storage_key(&record.id);
+        // Events first: the metadata file is the commit marker, so a record
+        // without readable events is never exposed as complete.
+        write_atomic(
+            &self.dir.join(format!("{key}.events")),
+            &encode_events(&record.events),
+        )?;
+        let meta = serde_json::to_vec(record)
+            .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+        write_atomic(&self.dir.join(format!("{key}.json")), &meta)
+    }
+
+    /// Read every complete record. A corrupt metadata or event file is skipped
+    /// with a diagnostic instead of blocking the remaining records.
+    fn load(&self) -> std::io::Result<Vec<PersistedOperation>> {
+        let mut records = Vec::new();
+        for entry in std::fs::read_dir(&self.dir)? {
+            let path = match entry {
+                Ok(entry) => entry.path(),
+                Err(error) => {
+                    eprintln!("relaunchd: cannot read a journal entry: {error}");
+                    continue;
+                }
+            };
+            if path.extension().and_then(|extension| extension.to_str()) != Some("json") {
+                continue;
+            }
+            let meta = match std::fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    eprintln!(
+                        "relaunchd: cannot read the journal record '{}': {error}",
+                        path.display()
+                    );
+                    continue;
+                }
+            };
+            let mut record: PersistedOperation = match serde_json::from_slice(&meta) {
+                Ok(record) => record,
+                Err(error) => {
+                    eprintln!(
+                        "relaunchd: skipping the corrupt journal record '{}': {error}",
+                        path.display()
+                    );
+                    continue;
+                }
+            };
+            match std::fs::read(path.with_extension("events")) {
+                Ok(bytes) => match decode_events(&bytes) {
+                    Ok(events) => record.events = events,
+                    Err(error) => {
+                        eprintln!(
+                            "relaunchd: skipping the journal record '{}' with unreadable events: {error}",
+                            path.display()
+                        );
+                        continue;
+                    }
+                },
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    record.events = Vec::new();
+                }
+                Err(error) => {
+                    eprintln!(
+                        "relaunchd: cannot read the events of '{}': {error}",
+                        path.display()
+                    );
+                    continue;
+                }
+            }
+            records.push(record);
+        }
+        Ok(records)
+    }
+
+    fn remove(&self, id: &str) -> std::io::Result<()> {
+        let key = storage_key(id);
+        for extension in ["json", "events"] {
+            match std::fs::remove_file(self.dir.join(format!("{key}.{extension}"))) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    /// Keep at most `max` terminal records, dropping the oldest by finish time.
+    fn prune(&self, max: usize) -> std::io::Result<()> {
+        // A running record is a crash witness, not retained history; keep it until
+        // startup turns it into an interrupted terminal record.
+        let mut records = self
+            .load()?
+            .into_iter()
+            .filter(|record| record.status != "running" && record.finished_at_ms > 0)
+            .collect::<Vec<_>>();
+        if records.len() <= max {
+            return Ok(());
+        }
+        records.sort_by(|left, right| {
+            left.finished_at_ms
+                .cmp(&right.finished_at_ms)
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        let excess = records.len() - max;
+        for record in records.into_iter().take(excess) {
+            self.remove(&record.id)?;
+        }
+        Ok(())
+    }
+}
+
+fn state_dir_from_environment() -> PathBuf {
+    if let Ok(value) = std::env::var("RELAUNCHD_STATE_DIR") {
+        if !value.trim().is_empty() {
+            return PathBuf::from(value);
+        }
+    }
+    if let Ok(value) = std::env::var("XDG_STATE_HOME") {
+        if !value.trim().is_empty() {
+            return PathBuf::from(value).join("relauncher/daemon");
+        }
+    }
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
+    PathBuf::from(home).join(".local/state/relauncher/daemon")
+}
+
+fn persist_snapshot(operation: &Operation) -> PersistedOperation {
+    let summary = operation.summary();
+    let events = operation
+        .history
+        .lock()
+        .map(|history| history.iter().cloned().collect())
+        .unwrap_or_default();
+    PersistedOperation {
+        id: summary.operation_id,
+        label: summary.label,
+        status: summary.status,
+        started_at_ms: summary.started_at_ms,
+        finished_at_ms: summary.finished_at_ms,
+        last_sequence: summary.last_sequence,
+        events,
+    }
+}
+
+/// Turn a persisted running record into a truthful terminal one: append an
+/// explanatory log line and a `Finished` event with status `interrupted`, so the
+/// replayed stream ends the same way a live operation would.
+fn interrupt_record(record: &PersistedOperation) -> PersistedOperation {
+    const MESSAGE: &str =
+        "The daemon restarted while this operation was running; its outcome is unknown.";
+    let mut events = record.events.clone();
+    let occurred_at_ms = now_ms();
+    let sequence = record
+        .last_sequence
+        .max(events.last().map(|event| event.sequence).unwrap_or(0))
+        + 1;
+    push_bounded_event(
+        &mut events,
+        Event {
+            operation_id: record.id.clone(),
+            sequence,
+            occurred_at_ms,
+            kind: Some(pb::event::Kind::Log(LogLine {
+                level: "warn".into(),
+                message: MESSAGE.into(),
+            })),
+        },
+    );
+    let finished_sequence = sequence + 1;
+    push_bounded_event(
+        &mut events,
+        Event {
+            operation_id: record.id.clone(),
+            sequence: finished_sequence,
+            occurred_at_ms,
+            kind: Some(pb::event::Kind::Finished(OperationFinished {
+                status: "interrupted".into(),
+                error: MESSAGE.into(),
+                exit_code: 1,
+            })),
+        },
+    );
+    PersistedOperation {
+        id: record.id.clone(),
+        label: record.label.clone(),
+        status: "interrupted".into(),
+        started_at_ms: record.started_at_ms,
+        finished_at_ms: occurred_at_ms.max(record.started_at_ms),
+        last_sequence: finished_sequence,
+        events,
+    }
+}
+
+fn push_bounded_event(events: &mut Vec<Event>, event: Event) {
+    if events.len() >= OPERATION_EVENT_CAPACITY {
+        events.remove(0);
+    }
+    events.push(event);
+}
+
+fn encode_events(events: &[Event]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for event in events {
+        let encoded = event.encode_to_vec();
+        bytes.extend_from_slice(&(encoded.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&encoded);
+    }
+    bytes
+}
+
+fn decode_events(mut bytes: &[u8]) -> Result<Vec<Event>, String> {
+    let mut events = Vec::new();
+    while !bytes.is_empty() {
+        if bytes.len() < 4 {
+            return Err("a truncated event length".into());
+        }
+        let length = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+        bytes = &bytes[4..];
+        if bytes.len() < length {
+            return Err("a truncated event payload".into());
+        }
+        events.push(Event::decode(&bytes[..length]).map_err(|error| error.to_string())?);
+        bytes = &bytes[length..];
+    }
+    Ok(events)
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let temporary = match path.file_name().and_then(|name| name.to_str()) {
+        Some(name) => path.with_file_name(format!("{name}.tmp")),
+        None => path.with_extension("tmp"),
+    };
+    std::fs::write(&temporary, bytes)?;
+    match std::fs::rename(&temporary, path) {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = std::fs::remove_file(&temporary);
+            Err(error)
+        }
+    }
+}
+
+/// A filesystem-safe, collision-resistant key for an operation id. The readable
+/// prefix keeps the journal inspectable; the digest keeps distinct ids apart.
+fn storage_key(id: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    id.hash(&mut hasher);
+    let digest = hasher.finish();
+    let base = sanitize_id(id);
+    if base.is_empty() {
+        format!("{digest:016x}")
+    } else {
+        format!("{base}-{digest:016x}")
     }
 }
 
@@ -1349,11 +1788,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| "127.0.0.1:47654".into());
     let address: SocketAddr = listen.parse()?;
     let core = Core::from_environment();
+    let store = OperationStore::from_environment();
+    match store.as_ref() {
+        Some(store) => println!("journal: {}", store.dir.display()),
+        None => println!("journal: disabled"),
+    }
     println!("relaunchd listening on http://{address}");
     println!("protocol v{PROTOCOL_VERSION}, schema v{SCHEMA_VERSION}");
     println!("core: {}", core.rl.display());
     Server::builder()
-        .add_service(LauncherServiceServer::new(RelaunchDaemon::new(core)))
+        .add_service(LauncherServiceServer::new(RelaunchDaemon::with_store(
+            core, store,
+        )))
         .serve(address)
         .await?;
     Ok(())
@@ -1966,5 +2412,241 @@ mod tests {
         assert!(summaries
             .iter()
             .all(|summary| summary.last_sequence == 1));
+    }
+
+    fn temp_state_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "relaunchd-state-{}-{}-{label}",
+            std::process::id(),
+            now_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// A terminal record shaped like one `finish_operation` would write.
+    fn terminal_record(id: &str, status: &str, finished_at_ms: i64) -> PersistedOperation {
+        let started_at_ms = finished_at_ms.saturating_sub(10);
+        let log = Event {
+            operation_id: id.into(),
+            sequence: 1,
+            occurred_at_ms: started_at_ms,
+            kind: Some(pb::event::Kind::Log(LogLine {
+                level: "info".into(),
+                message: format!("Running {id}"),
+            })),
+        };
+        let finished = Event {
+            operation_id: id.into(),
+            sequence: 2,
+            occurred_at_ms: finished_at_ms,
+            kind: Some(pb::event::Kind::Finished(OperationFinished {
+                status: status.into(),
+                error: String::new(),
+                exit_code: 0,
+            })),
+        };
+        PersistedOperation {
+            id: id.into(),
+            label: format!("rl {id}"),
+            status: status.into(),
+            started_at_ms,
+            finished_at_ms,
+            last_sequence: 2,
+            events: vec![log, finished],
+        }
+    }
+
+    #[test]
+    fn operation_store_round_trips_a_terminal_record() {
+        let dir = temp_state_dir("roundtrip");
+        let store = OperationStore::open(dir.clone()).unwrap();
+        let record = terminal_record("command-roundtrip", "succeeded", 1_000);
+        store.save(&record).expect("save should succeed");
+
+        let loaded = store.load().expect("load should succeed");
+        assert_eq!(loaded.len(), 1);
+        let loaded = &loaded[0];
+        assert_eq!(loaded.id, record.id);
+        assert_eq!(loaded.label, record.label);
+        assert_eq!(loaded.status, record.status);
+        assert_eq!(loaded.started_at_ms, record.started_at_ms);
+        assert_eq!(loaded.finished_at_ms, record.finished_at_ms);
+        assert_eq!(loaded.last_sequence, record.last_sequence);
+        assert_eq!(loaded.events.len(), 2);
+        assert_eq!(loaded.events[1].sequence, 2);
+        assert!(matches!(
+            loaded.events[1].kind,
+            Some(pb::event::Kind::Finished(_))
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn terminal_operations_replay_after_a_daemon_restart() {
+        let dir = temp_state_dir("restart");
+        let store = OperationStore::open(dir.clone()).unwrap();
+        let first = RelaunchDaemon::with_store(
+            Core {
+                rl: PathBuf::from("/bin/true"),
+            },
+            Some(store.clone()),
+        );
+        let argv = vec!["fake".to_string()];
+        let operation = Operation::command("command-restart".into(), &argv);
+        first.register_operation(&operation);
+        first.emit_log(&operation, "info", "Running rl fake".into());
+        first.emit_finished(&operation, "succeeded", "", 0);
+        first.finish_operation(&operation.id);
+
+        let revived = RelaunchDaemon::with_store(
+            Core {
+                rl: PathBuf::from("/bin/true"),
+            },
+            Some(store),
+        );
+        let summary = list_summaries(&revived)
+            .await
+            .into_iter()
+            .find(|summary| summary.operation_id == "command-restart")
+            .expect("a persisted operation survives a restart");
+        assert_eq!(summary.status, "succeeded");
+        assert_eq!(summary.last_sequence, 2);
+
+        let mut stream = revived
+            .watch_events(Request::new(WatchEventsRequest {
+                operation_id: "command-restart".into(),
+                after_sequence: 0,
+            }))
+            .await
+            .expect("a persisted operation is watchable")
+            .into_inner();
+        let replayed = collect_until_finished(&mut stream).await;
+        assert_eq!(replayed.first().map(|event| event.sequence), Some(1));
+        assert_eq!(replayed.last().map(|event| event.sequence), Some(2));
+        assert_strictly_increasing(&replayed);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_persisted_running_record_becomes_interrupted() {
+        let dir = temp_state_dir("interrupted");
+        let store = OperationStore::open(dir.clone()).unwrap();
+        let mut record = terminal_record("command-abandoned", "succeeded", 1_000);
+        record.status = "running".into();
+        record.finished_at_ms = 0;
+        record.last_sequence = 1;
+        record.events.truncate(1);
+        store.save(&record).expect("a running record saves");
+
+        let daemon = RelaunchDaemon::with_store(
+            Core {
+                rl: PathBuf::from("/bin/true"),
+            },
+            Some(store.clone()),
+        );
+        let summary = list_summaries(&daemon)
+            .await
+            .into_iter()
+            .find(|summary| summary.operation_id == "command-abandoned")
+            .expect("the interrupted operation stays listable");
+        assert_eq!(summary.status, "interrupted");
+        assert!(summary.finished_at_ms > 0, "the correction has a finish time");
+        assert_eq!(summary.last_sequence, 3);
+
+        let reloaded = store.load().expect("the correction is persisted");
+        assert_eq!(reloaded.len(), 1);
+        assert_eq!(reloaded[0].status, "interrupted");
+        assert_eq!(reloaded[0].last_sequence, 3);
+
+        let mut stream = daemon
+            .watch_events(Request::new(WatchEventsRequest {
+                operation_id: "command-abandoned".into(),
+                after_sequence: 0,
+            }))
+            .await
+            .expect("the interrupted operation replays")
+            .into_inner();
+        let replayed = collect_until_finished(&mut stream).await;
+        match replayed.last().and_then(|event| event.kind.as_ref()) {
+            Some(pb::event::Kind::Finished(finished)) => {
+                assert_eq!(finished.status, "interrupted");
+                assert!(finished.error.contains("restarted"));
+            }
+            _ => panic!("the replay must end with a truthful Finished event"),
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_corrupt_journal_record_is_skipped() {
+        let dir = temp_state_dir("corrupt");
+        let store = OperationStore::open(dir.clone()).unwrap();
+        store
+            .save(&terminal_record("command-good", "succeeded", 2_000))
+            .unwrap();
+        std::fs::write(dir.join("command-broken-0000.json"), b"not json").unwrap();
+        std::fs::write(dir.join("command-broken-0001.json"), b"{\"id\":\"x\"}").unwrap();
+
+        let daemon = RelaunchDaemon::with_store(
+            Core {
+                rl: PathBuf::from("/bin/true"),
+            },
+            Some(store.clone()),
+        );
+        let state = daemon.state.lock().unwrap();
+        assert_eq!(state.operations.len(), 1);
+        assert!(state.operations.contains_key("command-good"));
+        drop(state);
+        assert_eq!(store.load().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_journal_keeps_only_the_newest_terminal_operations() {
+        let dir = temp_state_dir("retention");
+        let store = OperationStore::open(dir.clone()).unwrap();
+        for index in 0..(COMPLETED_OPERATION_RETENTION + 6) {
+            let record = terminal_record(
+                &format!("command-{index:02}"),
+                "succeeded",
+                1_000 + index as i64,
+            );
+            store.save(&record).unwrap();
+        }
+
+        let daemon = RelaunchDaemon::with_store(
+            Core {
+                rl: PathBuf::from("/bin/true"),
+            },
+            Some(store.clone()),
+        );
+        {
+            let state = daemon.state.lock().unwrap();
+            assert_eq!(state.operations.len(), COMPLETED_OPERATION_RETENTION);
+            assert!(!state.operations.contains_key("command-00"));
+            assert!(state
+                .operations
+                .contains_key(&format!("command-{:02}", COMPLETED_OPERATION_RETENTION + 5)));
+        }
+        let remaining = store.load().unwrap();
+        assert_eq!(remaining.len(), COMPLETED_OPERATION_RETENTION);
+        assert!(!remaining.iter().any(|record| record.id == "command-00"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_daemon_without_a_journal_still_serves() {
+        let daemon = RelaunchDaemon::new(Core {
+            rl: PathBuf::from("/bin/true"),
+        });
+        let operation = Operation::command("no-store".into(), &["fake".to_string()]);
+        daemon.register_operation(&operation);
+        daemon.emit_finished(&operation, "succeeded", "", 0);
+        daemon.finish_operation(&operation.id);
+
+        let summaries = list_summaries(&daemon).await;
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].status, "succeeded");
     }
 }

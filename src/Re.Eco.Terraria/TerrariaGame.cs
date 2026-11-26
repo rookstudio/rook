@@ -24,6 +24,7 @@ public sealed class TerrariaGame(
         return new TerrariaStatus(
             Environment is not null,
             Environment?.Root,
+            Environment?.ClientState ?? SteamClientState.NotRunning("Steam is not installed."),
             App(TerrariaEdition.Vanilla),
             App(TerrariaEdition.TModLoader),
             Layout,

@@ -1,0 +1,277 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using FluentAssertions;
+using Re.Modules;
+
+namespace Re.Cli.Tests;
+
+/// <summary>Signed-manifest policy and the canonical payload the loader verifies before it loads a
+/// module assembly. Modules are trusted startup code; these tests pin the digest/signature seam.</summary>
+public sealed class ModuleTrustTests
+{
+    [Fact]
+    public void CanonicalPayload_MatchesDocumentedFormat()
+    {
+        var payload = new ModuleSignaturePayload(
+            "minecraft",
+            "1.2.3",
+            "abc123",
+            1,
+            ["z.permission", "a.permission"]);
+
+        payload.Canonical().Should().Be(
+            "minecraft\n1.2.3\nabc123\n1\na.permission,z.permission\n");
+    }
+
+    [Fact]
+    public void CanonicalPayload_WithoutPermissions_LeavesAnEmptyLine()
+    {
+        var payload = new ModuleSignaturePayload("fake", "0.0.0", "abc123", 1, []);
+
+        payload.Canonical().Should().Be("fake\n0.0.0\nabc123\n1\n\n");
+    }
+
+    [Fact]
+    public void Verifier_AcceptsSignedAssemblyAndDigest()
+    {
+        var directory = TempDirectory();
+        try
+        {
+            var assembly = Path.Combine(directory, "Fake.dll");
+            File.WriteAllBytes(assembly, [0x4d, 0x5a, 0x90, 0x00, 0x03]);
+            var sha = ModuleTrustVerifier.ComputeSha256(assembly);
+            var payload = new ModuleSignaturePayload(
+                "fake",
+                "1.0.0",
+                sha,
+                1,
+                ["build", "net"]);
+
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var signature = Convert.ToBase64String(
+                key.SignData(
+                    payload.CanonicalBytes(),
+                    HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+
+            ModuleTrustVerifier.TryImportPublicKey(
+                key.ExportSubjectPublicKeyInfoPem(),
+                out var publicKey,
+                out var keyError).Should().BeTrue(keyError ?? "public key should import");
+            using var importedKey = publicKey;
+
+            ModuleTrustVerifier.VerifySignature(importedKey!, payload, signature).Should().BeNull();
+            ModuleTrustVerifier.VerifyDigest(assembly, sha).Should().BeNull();
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public void Verifier_RejectsTamperedAssembly()
+    {
+        var directory = TempDirectory();
+        try
+        {
+            var assembly = Path.Combine(directory, "Fake.dll");
+            File.WriteAllBytes(assembly, [0x4d, 0x5a, 0x90, 0x00, 0x03]);
+            var sha = ModuleTrustVerifier.ComputeSha256(assembly);
+            File.WriteAllBytes(assembly, [0x4d, 0x5a, 0x90, 0x00, 0x04]);
+
+            var error = ModuleTrustVerifier.VerifyDigest(assembly, sha);
+
+            error.Should().NotBeNull().And.Contain("digest mismatch");
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
+    public void Verifier_RejectsTamperedSignature()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var payload = new ModuleSignaturePayload("fake", "1.0.0", "abc123", 1, []);
+        var signature = key.SignData(
+            payload.CanonicalBytes(),
+            HashAlgorithmName.SHA256,
+            DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        signature[0] ^= 0xff;
+
+        var error = ModuleTrustVerifier.VerifySignature(
+            key,
+            payload,
+            Convert.ToBase64String(signature));
+
+        error.Should().NotBeNull().And.Contain("does not match");
+    }
+
+    [Fact]
+    public void Verifier_RejectsMalformedPublicKeyPem()
+    {
+        ModuleTrustVerifier.TryImportPublicKey(
+            "this is not a PEM",
+            out var key,
+            out var error).Should().BeFalse();
+
+        key.Should().BeNull();
+        error.Should().NotBeNull().And.Contain("could not be loaded");
+    }
+
+    [Fact]
+    public void FromEnvironment_DefaultsToPermissive()
+    {
+        var policy = ModuleTrustPolicy.FromEnvironment(_ => null);
+
+        policy.Mode.Should().Be(ModuleTrustMode.Permissive);
+        policy.PublicKeyPath.Should().BeNull();
+        policy.ConfigurationError.Should().BeNull();
+    }
+
+    [Fact]
+    public void FromEnvironment_ReadsPinnedModeAndKey()
+    {
+        var policy = ModuleTrustPolicy.FromEnvironment(name => name switch
+        {
+            "RL_MODULE_TRUST_MODE" => "pinned",
+            "RL_MODULE_TRUST_KEY" => "/keys/modules.pem",
+            _ => null,
+        });
+
+        policy.Mode.Should().Be(ModuleTrustMode.Pinned);
+        policy.PublicKeyPath.Should().Be("/keys/modules.pem");
+        policy.ConfigurationError.Should().BeNull();
+    }
+
+    [Fact]
+    public void Loader_PinnedWithoutKey_ReportsDiagnostic()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(root, new { id = "fake", assembly = "Fake.dll", entry = "Fake.Module" });
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned));
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error => error.Contains("RL_MODULE_TRUST_KEY"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Loader_PinnedWithKeyRefusesUnsignedModule()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(root, new { id = "fake", assembly = "Fake.dll", entry = "Fake.Module" });
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error => error.Contains("is not signed"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Loader_RejectsTooNewMinHostApi()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(
+                root,
+                new
+                {
+                    id = "fake",
+                    assembly = "Fake.dll",
+                    entry = "Fake.Module",
+                    minHostApi = ModuleContract.Version + 1,
+                });
+
+            var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(
+                error => error.Contains($"requires host API {ModuleContract.Version + 1}")
+                    && error.Contains($"provides API {ModuleContract.Version}"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Loader_RejectsUnknownSchemaVersion()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(
+                root,
+                new
+                {
+                    id = "fake",
+                    assembly = "Fake.dll",
+                    entry = "Fake.Module",
+                    schemaVersion = 2,
+                });
+
+            var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error => error.Contains("manifest schema 2"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    private static void WriteModule(string root, object manifest)
+    {
+        var directory = Path.Combine(root, "fake");
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            JsonSerializer.Serialize(manifest));
+        File.WriteAllBytes(Path.Combine(directory, "Fake.dll"), [0x4d, 0x5a]);
+    }
+
+    private static string TempDirectory()
+    {
+        var path = Path.Combine(
+            Path.GetTempPath(),
+            "re-module-trust-tests",
+            Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static void Delete(string directory)
+    {
+        if (Directory.Exists(directory))
+            Directory.Delete(directory, recursive: true);
+    }
+}

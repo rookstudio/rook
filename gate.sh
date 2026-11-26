@@ -92,6 +92,9 @@ passed=$(sum Passed)
 step "result: ${passed} passed, ${skipped} skipped (baseline ${EXPECTED_SKIPS})"
 enforce_skip_baseline "$skipped" "$EXPECTED_SKIPS"
 
+step 'daemon tests'
+cargo test --manifest-path daemon/Cargo.toml --quiet || fail 'daemon tests'
+
 step 'publish rl (self-contained single-file linux-x64)'
 publish_dir=artifacts/rl-publish
 archive=artifacts/rl-linux-x64.tar.gz

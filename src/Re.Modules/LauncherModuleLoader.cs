@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Re.Abi;
 using Re.Application.Doctor;
@@ -12,7 +13,12 @@ namespace Re.Modules;
 /// <summary>One module after registration, with the plugin identities it contributed.</summary>
 public sealed record LoadedModule(
     ILauncherModule Module,
-    IReadOnlyList<(PluginId Id, IPlugin Plugin)> Plugins);
+    IReadOnlyList<(PluginId Id, IPlugin Plugin)> Plugins)
+{
+    /// <summary>The permissions the manifest declared, preserved for consumers that gate actions
+    /// on them. The loader does not interpret the names; trust is still assigned, not claimed.</summary>
+    public IReadOnlyList<string> Permissions { get; init; } = [];
+}
 
 /// <summary>Everything a startup module scan produced. Errors are values, never a reason to keep the
 /// platform from starting: a broken game module leaves the core usable.</summary>
@@ -51,6 +57,9 @@ public static class LauncherModuleLoader
 {
     private const string ManifestName = "module.json";
 
+    /// <summary>The one manifest schema this host understands.</summary>
+    private const int ManifestSchemaVersion = 1;
+
     /// <summary>The platform assemblies a module must share with the host. Loading a second copy
     /// would make <see cref="IPlugin"/> a different runtime type and silently break registration.</summary>
     private static readonly HashSet<string> SharedAssemblies = new(StringComparer.Ordinal)
@@ -77,8 +86,12 @@ public static class LauncherModuleLoader
     };
 
     /// <summary>Loads every module under <paramref name="root"/>; a missing directory is the
-    /// supported platform-only composition.</summary>
-    public static LauncherModuleSet Load(string root, ModuleServices services)
+    /// supported platform-only composition. <paramref name="trustPolicy"/> defaults to permissive,
+    /// which keeps existing unsigned installations loading unchanged.</summary>
+    public static LauncherModuleSet Load(
+        string root,
+        ModuleServices services,
+        ModuleTrustPolicy? trustPolicy = null)
     {
         var result = new LauncherModuleSet();
         if (!Directory.Exists(root))
@@ -105,6 +118,22 @@ public static class LauncherModuleLoader
                     continue;
                 }
 
+                if (manifest.SchemaVersion != ManifestSchemaVersion)
+                {
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' declares manifest schema {manifest.SchemaVersion}; "
+                        + $"this host understands schema {ManifestSchemaVersion}.");
+                    continue;
+                }
+
+                if (manifest.MinHostApi > ModuleContract.Version)
+                {
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' requires host API {manifest.MinHostApi}; "
+                        + $"this host provides API {ModuleContract.Version}.");
+                    continue;
+                }
+
                 manifests.Add(manifest with { Directory = directory });
             }
             catch (Exception exception) when (exception is IOException or JsonException)
@@ -114,6 +143,33 @@ public static class LauncherModuleLoader
         }
 
         if (manifests.Count == 0)
+            return result;
+
+        var policy = trustPolicy ?? ModuleTrustPolicy.Permissive;
+        if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
+            result.Errors.Add(policy.ConfigurationError);
+
+        ECDsa? trustKey = null;
+        string? trustKeyError = null;
+        if (!string.IsNullOrWhiteSpace(policy.PublicKeyPath))
+        {
+            if (!ModuleTrustVerifier.TryLoadPublicKey(
+                    policy.PublicKeyPath,
+                    out trustKey,
+                    out trustKeyError))
+            {
+                result.Errors.Add(trustKeyError!);
+            }
+        }
+        else
+        {
+            trustKeyError = "no module trust public key is configured (RL_MODULE_TRUST_KEY).";
+            if (policy.Mode == ModuleTrustMode.Pinned)
+                result.Errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
+        }
+
+        using var trustKeyLifetime = trustKey;
+        if (policy.Mode == ModuleTrustMode.Pinned && trustKey is null)
             return result;
 
         var unique = new List<ModuleManifest>(manifests.Count);
@@ -154,6 +210,13 @@ public static class LauncherModuleLoader
                     continue;
                 }
 
+                var trustError = VerifyTrust(manifest, path, policy, trustKey, trustKeyError);
+                if (trustError is not null)
+                {
+                    result.Errors.Add(trustError);
+                    continue;
+                }
+
                 var assembly = context.LoadFromAssemblyPath(path);
                 var contract = assembly.GetCustomAttribute<LauncherModuleContractAttribute>();
                 if (contract is null || contract.Version != ModuleContract.Version)
@@ -185,7 +248,11 @@ public static class LauncherModuleLoader
 
                 var builder = new ModuleBuilder(services);
                 module.Register(builder);
-                result.Modules.Add(new LoadedModule(module, builder.Plugins));
+                result.Modules.Add(
+                    new LoadedModule(module, builder.Plugins)
+                    {
+                        Permissions = manifest.Permissions?.ToArray() ?? [],
+                    });
                 foreach (var (pluginId, plugin) in builder.Plugins)
                 {
                     if (!seenPluginIds.Add(pluginId))
@@ -250,6 +317,66 @@ public static class LauncherModuleLoader
         return result;
     }
 
+    /// <summary>Applies the trust policy to one manifest before its assembly is loaded. A missing
+    /// signature is fine only in permissive mode; a present digest or signature is always verified,
+    /// so a tampered claim fails closed.</summary>
+    private static string? VerifyTrust(
+        ModuleManifest manifest,
+        string assemblyPath,
+        ModuleTrustPolicy policy,
+        ECDsa? key,
+        string? keyError)
+    {
+        var digest = manifest.Sha256?.Trim();
+        var signature = manifest.Signature?.Trim();
+        var hasDigest = !string.IsNullOrEmpty(digest);
+        var hasSignature = !string.IsNullOrEmpty(signature);
+
+        if (policy.Mode == ModuleTrustMode.Pinned && (!hasDigest || !hasSignature))
+            return $"Module '{manifest.Id}' is not signed; pinned trust requires sha256 and signature.";
+
+        if (hasSignature && !hasDigest)
+            return $"Module '{manifest.Id}' carries a signature but no sha256 digest.";
+
+        if (hasSignature)
+        {
+            if (!string.Equals(
+                    manifest.SignatureAlgorithm,
+                    ModuleTrustVerifier.SignatureAlgorithm,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return $"Module '{manifest.Id}' declares signature algorithm "
+                    + $"'{manifest.SignatureAlgorithm}'; this host speaks "
+                    + $"'{ModuleTrustVerifier.SignatureAlgorithm}'.";
+            }
+
+            if (key is null)
+            {
+                return $"Module '{manifest.Id}' is signed but its signature cannot be verified: "
+                    + (keyError ?? "no module trust public key is configured.");
+            }
+
+            var payload = new ModuleSignaturePayload(
+                manifest.Id,
+                manifest.Version,
+                digest!,
+                manifest.MinHostApi,
+                manifest.Permissions ?? []);
+            var signatureError = ModuleTrustVerifier.VerifySignature(key, payload, signature);
+            if (signatureError is not null)
+                return $"Module '{manifest.Id}' signature is invalid: {signatureError}";
+        }
+
+        if (hasDigest)
+        {
+            var digestError = ModuleTrustVerifier.VerifyDigest(assemblyPath, digest);
+            if (digestError is not null)
+                return $"Module '{manifest.Id}' {digestError}";
+        }
+
+        return null;
+    }
+
     /// <summary>Resolves a manifest assembly inside its own module directory. A manifest is a
     /// trusted startup input, but a path that escapes its directory is a packaging mistake worth
     /// refusing before any code loads.</summary>
@@ -312,12 +439,30 @@ public static class LauncherModuleLoader
         return ordered;
     }
 
-    private sealed record ModuleManifest(
-        string Id,
-        string Assembly,
-        string Entry,
-        IReadOnlyList<string>? After = null)
+    private sealed record ModuleManifest
     {
+        public string Id { get; init; } = string.Empty;
+
+        public string Assembly { get; init; } = string.Empty;
+
+        public string Entry { get; init; } = string.Empty;
+
+        public IReadOnlyList<string>? After { get; init; }
+
+        public int SchemaVersion { get; init; } = 1;
+
+        public string Version { get; init; } = "0.0.0";
+
+        public int MinHostApi { get; init; } = 1;
+
+        public IReadOnlyList<string>? Permissions { get; init; }
+
+        public string? Sha256 { get; init; }
+
+        public string? Signature { get; init; }
+
+        public string SignatureAlgorithm { get; init; } = ModuleTrustVerifier.SignatureAlgorithm;
+
         public string Directory { get; init; } = string.Empty;
     }
 

@@ -87,5 +87,7 @@ operations and attach to their replay through Tools -> Transport operations.
 - Flatpak Steam is discovered under `~/.var/app/com.valvesoftware.Steam`; launch and download
   commands go through `flatpak run com.valvesoftware.Steam`.
 - Steam must be running for `play`; the command starts the client if necessary, but a client
-  login prompt is outside the launcher.
+  login prompt is outside the launcher. `status` reports the pid-file/process state as
+  `Steam client: Running (pid ...)` or a stale/missing diagnostic; ownership and login state are
+  not exposed by local Steam files and are not claimed.
 - Windows and macOS packaging are not exercised by this repository's Linux gate.

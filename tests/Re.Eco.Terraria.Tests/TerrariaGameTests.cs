@@ -81,6 +81,8 @@ public sealed class TerrariaGameTests : IDisposable
         status.Vanilla.InstallState.Should().Be(SteamInstallState.Installed);
         status.Vanilla.StateFlags.Should().Be(4);
         status.ReadyToPlay.Should().BeTrue();
+        status.SteamClient.Running.Should().BeFalse();
+        status.SteamClient.Detail.Should().Contain("no pid file");
     }
 
     [Fact]

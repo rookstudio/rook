@@ -18,6 +18,7 @@ public sealed record TerrariaApp(
 public sealed record TerrariaStatus(
     bool SteamFound,
     string? SteamRoot,
+    SteamClientState SteamClient,
     TerrariaApp Vanilla,
     TerrariaApp TModLoader,
     TerrariaLayout Layout,

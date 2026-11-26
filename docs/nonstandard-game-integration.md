@@ -52,6 +52,19 @@ These are the parts of the architecture that made the integration possible and s
   show network/process/write/delete effects.
 - **2026-11-26, reconnect:** `relaunchd` retains bounded event history and 32 completed operations,
   lists them through `ListOperations`, and replays `WatchEvents` from a sequence.
+- **2026-11-26, SDK:** `Re.Module.Sdk` is a one-reference external facade with
+  `ModuleConformance.Inspect`; `samples/Re.Sample.ExternalModule` builds against it and loads
+  through the real module loader. It is not a sandbox or signing boundary yet.
+- **2026-11-26, Steam client:** `SteamClientProbe` reports running/stale/missing from the pid file;
+  ownership/login remains unknown because local Steam files do not prove it.
+- **2026-11-26, process boundary:** a fake Steam executable test covers the real
+  `ProcessSteamCommandRunner` argument/stdout/stderr/exit path.
+- **2026-11-26, signed manifests:** optional `sha256` + ECDSA P-256 signature fields, pinned vs
+  permissive policy, and `RL_MODULE_TRUST_KEY`; signing is verified before assembly load. Module
+  installation/rollback is still a manual folder copy.
+- **2026-11-26, durable operations:** terminal operations and their bounded event history survive
+  a daemon restart; a running record is corrected to `interrupted`. Live children still do not
+  survive the daemon.
 
 ## Register
 
@@ -138,7 +151,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-07 - There is no public module SDK
 
-- **Status:** blocker for third-party modules. **Priority:** P0.
+- **Status:** partially resolved. **Priority:** P0.
 - **Evidence:** `ILauncherModule`, `ModuleServices`, `ModuleOptions`, and the loader live in the
   internal `Re.Modules` project. A module project references `Re.Cli.App`, `Re.Product`,
   `Re.Application`, `Re.Host`, `Re.Platform.Local`, and other implementation assemblies. The
@@ -154,7 +167,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-08 - "Signed" trust is a label, not a verification
 
-- **Status:** blocker for third-party modules. **Priority:** P0.
+- **Status:** partially resolved. **Priority:** P0.
 - **Evidence:** `PlatformTrust` explicitly states that no key is verified; `Program.cs` registers
   discovered modules as `TrustLevel.Signed`. The game-module documentation says modules are trusted
   startup code and there is no sandbox or signature verification.
@@ -209,7 +222,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-12 - No module template or conformance harness
 
-- **Status:** open. **Priority:** P0.
+- **Status:** partially resolved. **Priority:** P0.
 - **Evidence:** `docs/game-module.md` is a good prose recipe, but a new author must copy a project,
   manually wire `Register`, create a plugin, add commands, find the right shared services, and build
   a test composition. The acceptance fixture manually assembles Minecraft/Sunrise plugins; there is
@@ -251,7 +264,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-15 - No Steam client/session/ownership model
 
-- **Status:** open. **Priority:** P1.
+- **Status:** partially resolved. **Priority:** P1.
 - **Evidence:** discovery reads manifests but does not answer "is the client running", "which user
   is active", "does this account own the app", or "is this a family-share license". The launch may
   be accepted and fail later inside Steam.

@@ -79,17 +79,43 @@ with its own checkpoint — or `0` for the whole retained history. Status and th
 finish timestamp are written in the same path that emits `Finished`, so a summary
 never reports a terminal state the stream did not produce.
 
+## Durable journal
+
+Terminal operations (`succeeded`, `failed`, `cancelled`, `interrupted`) are also
+written to a small on-disk journal, so `ListOperations` and `WatchEvents` keep
+answering after the daemon restarts. Each operation is one JSON metadata file
+(`id`, `label`, `status`, `started_at_ms`, `finished_at_ms`, `last_sequence`) plus
+one file of length-prefixed `Event` messages; both are written to a temporary
+file and renamed into place. At most the newest 32 terminal operations are kept,
+oldest by finish time removed.
+
+The journal lives in the first of:
+
+1. `RELAUNCHD_STATE_DIR`;
+2. `$XDG_STATE_HOME/relauncher/daemon`;
+3. `$HOME/.local/state/relauncher/daemon`.
+
+The directory is created at startup. If it cannot be created, read or written,
+the daemon logs to stderr and keeps serving from memory; a corrupt record is
+skipped without blocking the rest.
+
+A record left `running` by a crash is corrected on the next startup: it becomes
+`interrupted`, a log line and a terminal `Finished` event are appended (and
+persisted) before it is listed, so no surface is told an abandoned operation is
+still running. The journal stores only the same logs, progress frames and
+command-result JSON the surface already receives over the loopback protocol; no
+secrets are added.
+
 ## Limits
 
 - The adapter is loopback-only and has no authentication; do not expose the port.
-- Event history is in-memory and process-local: it survives a client reconnect,
-  not a daemon restart. A durable journal is still out of scope.
+- The journal is process-external but bounded: only the newest 32 terminal
+  operations survive, and live in-memory history remains bounded per operation.
 - `StartCommand` is foreground: it owns the child until exit or cancellation.
   The CLI's own background daemon remains available through its commands, but
   this adapter does not attach a submitted background operation yet.
-- `ListOperations` only lists operations this daemon process started and still
-  retains; it is not a view of the CLI's background daemon and does not survive a
-  restart.
+- `ListOperations` lists operations this daemon started plus the terminal ones
+  loaded from its journal; it is not a view of the CLI's background daemon.
 - Prompt answers are not bridged. `ShowAsync` instructions stream as logs; a
   command that needs a selection or confirmation must receive its flags from the
   generated form.

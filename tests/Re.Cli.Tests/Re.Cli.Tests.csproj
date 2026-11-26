@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Cli\Re.Cli.csproj" />
+    <ProjectReference Include="..\..\src\Re.Modules\Re.Modules.csproj" />
     <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\..\modules\Re.Module.Accounts\Re.Module.Accounts.csproj" />
     <ProjectReference Include="..\..\modules\Re.Module.Minecraft\Re.Module.Minecraft.csproj" />

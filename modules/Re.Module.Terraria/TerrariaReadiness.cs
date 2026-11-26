@@ -46,7 +46,8 @@ internal sealed class TerrariaReadiness(TerrariaGame game) : IEcosystemReadiness
         var summary = !status.SteamFound
             ? "Steam was not found; Terraria is supported only through Steam"
             : tmodReady
-                ? $"Ready to play; {enabled} of {status.Mods.Count} mods enabled"
+                ? $"{(status.SteamClient.Running ? "Ready to play" : "Ready; start Steam to launch")}"
+                    + $"; {enabled} of {status.Mods.Count} mods enabled"
                 : status.ReadyToPlay
                     ? "Terraria is installed; install tModLoader to play modded"
                     : "Steam found; neither game app is installed";

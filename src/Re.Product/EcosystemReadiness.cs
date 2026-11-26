@@ -33,6 +33,9 @@ public sealed record EcosystemReadinessReport(
 
     /// <summary>Short evidence for the install state, safe to show.</summary>
     public string? InstallDetail { get; init; }
+
+    /// <summary>Structured local evidence for the state, or null when the module has none.</summary>
+    public LauncherGameInstallEvidence? InstallEvidence { get; init; }
 }
 
 /// <summary>One first-run step. <see cref="Command"/> is null for an informational step.</summary>

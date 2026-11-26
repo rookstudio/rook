@@ -39,7 +39,8 @@ pub mod pb {
 use pb::launcher_service_server::{LauncherService, LauncherServiceServer};
 use pb::{
     Account, CancelOperationRequest, CancelOperationResponse, CommandField, CommandResult, Event,
-    Game, GameCapabilities, GetOverviewRequest, HelloRequest, HelloResponse, Instance, JavaPolicy,
+    Game, GameCapabilities, GameInstallEvidence, GetOverviewRequest, HelloRequest, HelloResponse,
+    Instance, JavaPolicy,
     LaunchSettings, ListOperationsRequest, Loader, LogLine, OperationFinished, OperationList,
     OperationSummary, Progress, RunCommandRequest, ServerSettings, StartCommandRequest,
     StartOperationResponse, Step, WatchEventsRequest, WindowSettings,
@@ -1504,6 +1505,8 @@ struct GamePayload {
     install_state: String,
     #[serde(default)]
     install_detail: Option<String>,
+    #[serde(default)]
+    install_evidence: Option<GameInstallEvidencePayload>,
 }
 
 impl GamePayload {
@@ -1533,6 +1536,29 @@ impl GamePayload {
             ),
             install_state: self.install_state,
             install_detail: self.install_detail.unwrap_or_default(),
+            install_evidence: self.install_evidence.map(GameInstallEvidencePayload::into_proto),
+        }
+    }
+}
+
+/// Local evidence for an install state. It never proves store ownership.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct GameInstallEvidencePayload {
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    build_id: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
+}
+
+impl GameInstallEvidencePayload {
+    fn into_proto(self) -> GameInstallEvidence {
+        GameInstallEvidence {
+            source: self.source,
+            build_id: self.build_id.unwrap_or_default(),
+            updated_at: self.updated_at.unwrap_or_default(),
         }
     }
 }
@@ -2067,7 +2093,12 @@ mod tests {
                         "externalStore": "steam"
                     },
                     "installState": "installed",
-                    "installDetail": null
+                    "installDetail": null,
+                    "installEvidence": {
+                        "source": "steam-appmanifest",
+                        "buildId": "26902183",
+                        "updatedAt": "2026-11-20T12:00:00+00:00"
+                    }
                 }]
             }"#,
         )
@@ -2085,6 +2116,10 @@ mod tests {
         assert_eq!(capabilities.external_store, "steam");
         assert_eq!(game.install_state, "installed");
         assert_eq!(game.install_detail, "");
+        let evidence = game.install_evidence.expect("install evidence should map");
+        assert_eq!(evidence.source, "steam-appmanifest");
+        assert_eq!(evidence.build_id, "26902183");
+        assert_eq!(evidence.updated_at, "2026-11-20T12:00:00+00:00");
     }
 
     #[tokio::test]

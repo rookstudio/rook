@@ -81,6 +81,10 @@ public sealed class OverviewCommandTests
         game.GetProperty("installState").GetString()
             .Should().Be(LauncherGameInstallState.NotInstalled);
         game.GetProperty("installDetail").GetString().Should().Be("tModLoader");
+        var evidence = game.GetProperty("installEvidence");
+        evidence.GetProperty("source").GetString().Should().Be("steam");
+        evidence.GetProperty("buildId").GetString().Should().Be("1");
+        evidence.GetProperty("updatedAt").GetString().Should().Be("2026-11-20T12:00:00+00:00");
     }
 
     private static async Task<Run> RunAsync(
@@ -190,6 +194,8 @@ public sealed class OverviewCommandTests
                 },
                 InstallState = LauncherGameInstallState.NotInstalled,
                 InstallDetail = "tModLoader",
+                InstallEvidence = new LauncherGameInstallEvidence(
+                    "steam", "1", DateTimeOffset.Parse("2026-11-20T12:00:00+00:00")),
             });
     }
 

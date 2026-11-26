@@ -40,6 +40,9 @@ void main() {
     expect(terraria.capabilities.managesLaunch, isFalse);
     expect(terraria.capabilities.externalStore, 'steam');
     expect(terraria.installState, 'installed');
+    expect(terraria.hasInstallEvidence(), isTrue);
+    expect(terraria.installEvidence.source, 'steam-appmanifest');
+    expect(terraria.installEvidence.buildId, '26902183');
     expect(terraria.instances, isEmpty);
     expect(terraria.selectedInstanceId, isEmpty);
     await gateway.dispose();

@@ -43,7 +43,9 @@ rl terraria mods disable CalamityMod
 returns when Steam accepts the request, not when the download finishes. `status` reads the
 manifest again and reports the truth. The readiness report maps Steam `StateFlags` to
 `not-installed`, `queued`, `installing`, `update-pending`, `installed`, `files-corrupt`, or
-`unavailable`; a request that Steam accepted is never reported as installed.
+`unavailable`; a request that Steam accepted is never reported as installed. The overview also
+carries local `installEvidence`: the safe source token (`steam-appmanifest`), the manifest build id,
+and its last-updated time. This is evidence, not ownership and not a progress percentage.
 
 A Play result carries a typed `launchOutcome`: `external-handoff` when Steam accepted the request,
 or `refused` when the request was not handed off. There is deliberately no synthetic exit code and

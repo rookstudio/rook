@@ -390,9 +390,15 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
     final state = game.installState.trim();
     final informativeState = state.isNotEmpty && state != 'unknown';
     if (store.isEmpty && !informativeState) return '';
-    if (store.isEmpty) return state;
-    if (!informativeState) return store;
-    return '$store · $state';
+    final fact = store.isEmpty
+        ? state
+        : informativeState
+        ? '$store · $state'
+        : store;
+    final build = game.hasInstallEvidence()
+        ? game.installEvidence.buildId.trim()
+        : '';
+    return build.isEmpty ? fact : '$fact · build $build';
   }
 
   Widget _fallbackRunner(BuildContext context) {

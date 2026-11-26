@@ -314,6 +314,14 @@ const Game$json = {
     },
     {'1': 'install_state', '3': 12, '4': 1, '5': 9, '10': 'installState'},
     {'1': 'install_detail', '3': 13, '4': 1, '5': 9, '10': 'installDetail'},
+    {
+      '1': 'install_evidence',
+      '3': 14,
+      '4': 1,
+      '5': 11,
+      '6': '.relauncher.v1.GameInstallEvidence',
+      '10': 'installEvidence'
+    },
   ],
   '9': [
     {'1': 10, '2': 11},
@@ -330,7 +338,23 @@ final $typed_data.Uint8List gameDescriptor = $convert.base64Decode(
     'VuY2hlci52MS5JbnN0YW5jZVIJaW5zdGFuY2VzEkMKDGNhcGFiaWxpdGllcxgLIAEoCzIfLnJl'
     'bGF1bmNoZXIudjEuR2FtZUNhcGFiaWxpdGllc1IMY2FwYWJpbGl0aWVzEiMKDWluc3RhbGxfc3'
     'RhdGUYDCABKAlSDGluc3RhbGxTdGF0ZRIlCg5pbnN0YWxsX2RldGFpbBgNIAEoCVINaW5zdGFs'
-    'bERldGFpbEoECAoQCw==');
+    'bERldGFpbBJNChBpbnN0YWxsX2V2aWRlbmNlGA4gASgLMiIucmVsYXVuY2hlci52MS5HYW1lSW'
+    '5zdGFsbEV2aWRlbmNlUg9pbnN0YWxsRXZpZGVuY2VKBAgKEAs=');
+
+@$core.Deprecated('Use gameInstallEvidenceDescriptor instead')
+const GameInstallEvidence$json = {
+  '1': 'GameInstallEvidence',
+  '2': [
+    {'1': 'source', '3': 1, '4': 1, '5': 9, '10': 'source'},
+    {'1': 'build_id', '3': 2, '4': 1, '5': 9, '10': 'buildId'},
+    {'1': 'updated_at', '3': 3, '4': 1, '5': 9, '10': 'updatedAt'},
+  ],
+};
+
+/// Descriptor for `GameInstallEvidence`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List gameInstallEvidenceDescriptor = $convert.base64Decode(
+    'ChNHYW1lSW5zdGFsbEV2aWRlbmNlEhYKBnNvdXJjZRgBIAEoCVIGc291cmNlEhkKCGJ1aWxkX2'
+    'lkGAIgASgJUgdidWlsZElkEh0KCnVwZGF0ZWRfYXQYAyABKAlSCXVwZGF0ZWRBdA==');
 
 @$core.Deprecated('Use gameCapabilitiesDescriptor instead')
 const GameCapabilities$json = {

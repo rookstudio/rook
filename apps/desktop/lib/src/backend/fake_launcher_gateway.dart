@@ -917,6 +917,11 @@ class FakeLauncherGateway implements LauncherGateway {
           summary: 'Installed via Steam',
           next: 'terraria world list',
           installState: 'installed',
+          installEvidence: GameInstallEvidence(
+            source: 'steam-appmanifest',
+            buildId: '26902183',
+            updatedAt: '2026-11-20T12:00:00+00:00',
+          ),
         ),
       ],
     );

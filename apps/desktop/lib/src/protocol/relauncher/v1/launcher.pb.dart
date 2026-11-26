@@ -1096,6 +1096,7 @@ class Game extends $pb.GeneratedMessage {
     GameCapabilities? capabilities,
     $core.String? installState,
     $core.String? installDetail,
+    GameInstallEvidence? installEvidence,
   }) {
     final result = Game._();
     if (id != null) result.id = id;
@@ -1111,6 +1112,7 @@ class Game extends $pb.GeneratedMessage {
     if (capabilities != null) result.capabilities = capabilities;
     if (installState != null) result.installState = installState;
     if (installDetail != null) result.installDetail = installDetail;
+    if (installEvidence != null) result.installEvidence = installEvidence;
     return result;
   }
 
@@ -1142,6 +1144,8 @@ class Game extends $pb.GeneratedMessage {
         subBuilder: GameCapabilities.$_createMessage)
     ..aOS(12, _omitFieldNames ? '' : 'installState')
     ..aOS(13, _omitFieldNames ? '' : 'installDetail')
+    ..aOM<GameInstallEvidence>(14, _omitFieldNames ? '' : 'installEvidence',
+        subBuilder: GameInstallEvidence.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -1263,6 +1267,103 @@ class Game extends $pb.GeneratedMessage {
   $core.bool hasInstallDetail() => $_has(11);
   @$pb.TagNumber(13)
   void clearInstallDetail() => $_clearField(13);
+
+  /// Structured evidence behind install_state; empty when the module has none.
+  @$pb.TagNumber(14)
+  GameInstallEvidence get installEvidence => $_getN(12);
+  @$pb.TagNumber(14)
+  set installEvidence(GameInstallEvidence value) => $_setField(14, value);
+  @$pb.TagNumber(14)
+  $core.bool hasInstallEvidence() => $_has(12);
+  @$pb.TagNumber(14)
+  void clearInstallEvidence() => $_clearField(14);
+  @$pb.TagNumber(14)
+  GameInstallEvidence ensureInstallEvidence() => $_ensure(12);
+}
+
+/// Local evidence only: a build identifier and update time do not prove ownership.
+class GameInstallEvidence extends $pb.GeneratedMessage {
+  factory GameInstallEvidence({
+    $core.String? source,
+    $core.String? buildId,
+    $core.String? updatedAt,
+  }) {
+    final result = GameInstallEvidence._();
+    if (source != null) result.source = source;
+    if (buildId != null) result.buildId = buildId;
+    if (updatedAt != null) result.updatedAt = updatedAt;
+    return result;
+  }
+
+  GameInstallEvidence._();
+
+  factory GameInstallEvidence.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GameInstallEvidence()..mergeFromBuffer(data, registry);
+  factory GameInstallEvidence.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      GameInstallEvidence()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'GameInstallEvidence',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: GameInstallEvidence.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'source')
+    ..aOS(2, _omitFieldNames ? '' : 'buildId')
+    ..aOS(3, _omitFieldNames ? '' : 'updatedAt')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GameInstallEvidence clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  GameInstallEvidence copyWith(void Function(GameInstallEvidence) updates) =>
+      super.copyWith((message) => updates(message as GameInstallEvidence))
+          as GameInstallEvidence;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core
+      .Deprecated('Use GameInstallEvidence() / GameInstallEvidence.new instead')
+  static GameInstallEvidence create() => GameInstallEvidence._();
+  static $pb.GeneratedMessage $_createMessage() => GameInstallEvidence._();
+  @$core.override
+  GameInstallEvidence createEmptyInstance() => GameInstallEvidence._();
+  @$core.pragma('dart2js:noInline')
+  static GameInstallEvidence getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<GameInstallEvidence>(
+          GameInstallEvidence.$_createMessage);
+  static GameInstallEvidence? _defaultInstance;
+
+  /// Safe source token, for example "steam-appmanifest".
+  @$pb.TagNumber(1)
+  $core.String get source => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set source($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSource() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSource() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get buildId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set buildId($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasBuildId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearBuildId() => $_clearField(2);
+
+  /// ISO-8601 timestamp; empty when unknown.
+  @$pb.TagNumber(3)
+  $core.String get updatedAt => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set updatedAt($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasUpdatedAt() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearUpdatedAt() => $_clearField(3);
 }
 
 /// What a module actually fills, so a surface never infers it from an empty list.

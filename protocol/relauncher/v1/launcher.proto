@@ -143,6 +143,17 @@ message Game {
   string install_state = 12;
   // Safe evidence for install_state, without machine paths.
   string install_detail = 13;
+  // Structured evidence behind install_state; empty when the module has none.
+  GameInstallEvidence install_evidence = 14;
+}
+
+// Local evidence only: a build identifier and update time do not prove ownership.
+message GameInstallEvidence {
+  // Safe source token, for example "steam-appmanifest".
+  string source = 1;
+  string build_id = 2;
+  // ISO-8601 timestamp; empty when unknown.
+  string updated_at = 3;
 }
 
 // What a module actually fills, so a surface never infers it from an empty list.

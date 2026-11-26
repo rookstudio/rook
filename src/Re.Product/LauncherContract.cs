@@ -289,6 +289,13 @@ public static class LauncherGameInstallState
     public const string FilesCorrupt = "files-corrupt";
 }
 
+/// <summary>Read-only evidence behind an install state. A surface can show the build and source
+/// without inventing progress or treating a local manifest as proof of ownership.</summary>
+public sealed record LauncherGameInstallEvidence(
+    string Source,
+    string? BuildId,
+    DateTimeOffset? UpdatedAt);
+
 /// <summary>What a game module actually contributes to the launcher surface. Capabilities replace
 /// guessing from empty lists: a readiness-only or external-store game says so explicitly, and the
 /// GUI renders only sections the module can fill.</summary>
@@ -340,6 +347,9 @@ public sealed record LauncherGameState(
     /// <summary>Human-readable evidence for <see cref="InstallState"/>, without paths or secrets
     /// that a surface should not show.</summary>
     public string? InstallDetail { get; init; }
+
+    /// <summary>Structured local evidence for the state, or null when the module has none.</summary>
+    public LauncherGameInstallEvidence? InstallEvidence { get; init; }
 }
 
 /// <summary>The whole first-screen snapshot, read from one command so a GUI never combines

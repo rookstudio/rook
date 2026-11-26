@@ -40,6 +40,11 @@ public sealed class TerrariaReadinessTests : IDisposable
         report.Capabilities.ExternalStore.Should().Be("steam");
         report.InstallState.Should().Be(LauncherGameInstallState.Installed);
         report.InstallDetail.Should().Be("tModLoader");
+        report.InstallEvidence.Should().NotBeNull();
+        report.InstallEvidence!.Source.Should().Be("steam-appmanifest");
+        report.InstallEvidence.BuildId.Should().Be("26394429");
+        report.InstallEvidence.UpdatedAt.Should().Be(
+            DateTimeOffset.FromUnixTimeSeconds(1795704300));
     }
 
     [Fact]
@@ -52,6 +57,26 @@ public sealed class TerrariaReadinessTests : IDisposable
         report.InstallState.Should().Be(LauncherGameInstallState.Installing);
         report.InstallDetail.Should().Be("tModLoader");
         report.Ready.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task NoManifestDoesNotClaimAppManifestEvidence()
+    {
+        var root = Path.Combine(_root, "empty-steam");
+        Directory.CreateDirectory(Path.Combine(root, "steamapps"));
+        var environment = SteamEnvironment.Discover(
+            [105600, 1281930],
+            new SteamDiscoveryOptions(Root: root, Home: _root))!;
+        var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "empty-save"));
+        var steam = new SteamClient(environment);
+        var mods = new TerrariaMods(layout, environment, steam, catalog: null);
+        var report = await new TerrariaReadiness(
+            new TerrariaGame(layout, environment, steam, mods)).InspectAsync();
+
+        report.InstallState.Should().Be(LauncherGameInstallState.NotInstalled);
+        report.InstallEvidence!.Source.Should().Be("steam");
+        report.InstallEvidence.BuildId.Should().BeNull();
+        report.InstallEvidence.UpdatedAt.Should().BeNull();
     }
 
     [Fact]
@@ -68,6 +93,9 @@ public sealed class TerrariaReadinessTests : IDisposable
 
         report.InstallState.Should().Be(LauncherGameInstallState.Unavailable);
         report.InstallDetail.Should().Be("Steam");
+        report.InstallEvidence!.Source.Should().Be("steam");
+        report.InstallEvidence.BuildId.Should().BeNull();
+        report.InstallEvidence.UpdatedAt.Should().BeNull();
         report.Capabilities.ExternalStore.Should().Be("steam");
     }
 
@@ -97,6 +125,8 @@ public sealed class TerrariaReadinessTests : IDisposable
                 "name" "{{name}}"
                 "StateFlags" "{{stateFlags}}"
                 "installdir" "{{name}}"
+                "buildid" "26394429"
+                "LastUpdated" "1795704300"
             }
             """);
     }

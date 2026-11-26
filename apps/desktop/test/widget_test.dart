@@ -140,7 +140,7 @@ void main() {
     expect(find.text('Instances'), findsNothing);
     expect(find.text('No bound account'), findsNothing);
     expect(find.text('World'), findsNothing);
-    expect(find.text('STEAM · installed'), findsOneWidget);
+    expect(find.text('STEAM · installed · build 26902183'), findsOneWidget);
   });
 
   testWidgets('generated form warns about a selected process effect', (

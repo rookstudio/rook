@@ -140,10 +140,13 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-02 - External installation has no state model
 
-- **Status:** partially resolved. **Priority:** P1.
+- **Status:** resolved for Steam. **Priority:** P1.
 - **Evidence:** before this slice, `TerrariaApp.Installed` was a boolean derived from a Steam manifest and a directory.
   Steam's install request is asynchronous. A game can be "not installed" while Steam is downloading
-  it, and "installed" while a Steam update is pending.
+  it, and "installed" while a Steam update is pending. Readiness now maps `StateFlags` to the stable
+  install vocabulary and carries structured `installEvidence`: the selected app, build id,
+  last-updated time, and the safe source token `steam-appmanifest`. The GUI shows a build suffix,
+  never a synthetic percentage.
 - **Why it hurts:** the launcher cannot distinguish "install requested", "downloading", "needs
   update", "owned but not installed", and "not owned". Status and GUI text become guesses.
 - **Direction:** define `ExternalInstallState` with evidence and timestamps:

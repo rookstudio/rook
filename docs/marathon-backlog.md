@@ -62,13 +62,15 @@ usable and module-neutral while the product seams are completed.
 
 ### GAME-01 - External install state with evidence
 
-- **Priority:** P1. **Effort:** M. **Status:** partial.
-- **Current:** Steam `StateFlags` map to stable install tokens; `installState` and `installDetail` are
-  in the overview. No build id, last-updated time, inspected path, queue evidence or source.
-- **Work:** extend `LauncherGameInstallState` evidence with optional build id, last updated, source
-  path and a typed queue/installing reason; keep the GUI from rendering a fake percentage.
-- **Evidence:** a fake Steam manifest with queued/installing/update-pending/corrupt states produces
-  distinct overview rows and no invented progress; a missing Steam root names the paths inspected.
+- **Priority:** P1. **Effort:** M. **Status:** resolved for Steam.
+- **Current:** Steam `StateFlags` map to stable install tokens; `installState`, `installDetail` and
+  optional `installEvidence` (`source`, `buildId`, `updatedAt`) are in the overview and protocol.
+  The source is a safe token, not a machine path. The GUI shows a build suffix and no invented
+  percentage.
+- **Remaining for other stores:** reuse the evidence shape; a store that has no build/time must
+  omit it rather than fabricating one.
+- **Evidence:** readiness, overview JSON, daemon mapping, generated Dart and the workspace build
+  suffix are covered by tests.
 
 ### GAME-02 - Typed external launch result
 
@@ -624,3 +626,5 @@ YYYY-MM-DD ID status - command/test/artifact evidence
 - 2026-11-26 preflight - core/app catalogs project `preflight`; widget consent gate passes.
 - 2026-11-26 GAME-02 - `TerrariaLaunchOutcome`/product/Flutter tests; accepted and rejected Steam
   launches are typed, previews have no outcome, and no surface fabricates an exit.
+- 2026-11-26 GAME-01 - Steam manifest evidence flows through readiness, overview JSON, daemon,
+  protocol and the workspace build label; no progress is synthesized.

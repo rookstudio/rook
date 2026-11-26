@@ -153,6 +153,11 @@ first read for a GUI: it gathers every game that contributes an `ILauncherGame`,
 picker in the same snapshot. A broken game becomes an unavailable row rather than failing the whole
 read.
 
+Each game row carries `installState`, a safe `installDetail`, and optional structured
+`installEvidence` (`source`, `buildId`, `updatedAt`). The evidence comes from local manifests only;
+it is not a percentage, a queue position, or proof of ownership. The workspace may show a build id,
+but must not invent progress for an external store.
+
 ## Run every product command
 
 The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 4

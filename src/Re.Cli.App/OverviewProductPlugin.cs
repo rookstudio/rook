@@ -58,6 +58,7 @@ internal sealed class OverviewCommand(OverviewSource source)
                     Capabilities = inspected.Capabilities,
                     InstallState = inspected.InstallState,
                     InstallDetail = inspected.InstallDetail,
+                    InstallEvidence = inspected.InstallEvidence,
                 };
             }
             catch (Exception exception) when (exception is not OperationCanceledException)

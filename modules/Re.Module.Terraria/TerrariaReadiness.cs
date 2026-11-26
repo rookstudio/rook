@@ -54,31 +54,43 @@ internal sealed class TerrariaReadiness(TerrariaGame game) : IEcosystemReadiness
         var next = !status.SteamFound
             ? "Install Steam, then run: rl terraria status"
             : status.Next;
-        var (installState, installDetail) = InstallState(status);
+        var install = InstallState(status);
         return new EcosystemReadinessReport(
             Id, DisplayName, status.SteamFound && tmodReady, summary, steps, next)
         {
             Capabilities = Capabilities,
-            InstallState = installState,
-            InstallDetail = installDetail,
+            InstallState = install.State,
+            InstallDetail = install.Detail,
+            InstallEvidence = install.Evidence,
         };
     }
 
     /// <summary>The state of the app the game would play next. An in-progress tModLoader install
     /// wins over a ready vanilla app because that is the surface's next action; once tModLoader is
     /// absent and no work is pending, the vanilla state is the useful evidence.</summary>
-    private static (string State, string? Detail) InstallState(TerrariaStatus status)
+    private static (string State, string Detail, LauncherGameInstallEvidence Evidence)
+        InstallState(TerrariaStatus status)
     {
         if (!status.SteamFound)
-            return (LauncherGameInstallState.Unavailable, "Steam");
+            return (LauncherGameInstallState.Unavailable, "Steam", Evidence(null));
         if (status.TModLoader.Installed)
-            return (status.TModLoader.InstallState, "tModLoader");
+            return (status.TModLoader.InstallState, "tModLoader", Evidence(status.TModLoader));
         if (status.TModLoader.InstallState is
             LauncherGameInstallState.Queued
             or LauncherGameInstallState.Installing
             or LauncherGameInstallState.UpdatePending
             or LauncherGameInstallState.FilesCorrupt)
-            return (status.TModLoader.InstallState, "tModLoader");
-        return (status.Vanilla.InstallState, "Terraria");
+            return (status.TModLoader.InstallState, "tModLoader", Evidence(status.TModLoader));
+        return (status.Vanilla.InstallState, "Terraria", Evidence(status.Vanilla));
+    }
+
+    private static LauncherGameInstallEvidence Evidence(TerrariaApp? app)
+    {
+        var manifest = app is not null
+            && (app.BuildId is not null || app.UpdatedAt is not null || app.StateFlags != 0);
+        return new LauncherGameInstallEvidence(
+            manifest ? "steam-appmanifest" : "steam",
+            app?.BuildId,
+            app?.UpdatedAt);
     }
 }

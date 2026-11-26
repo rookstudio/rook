@@ -95,6 +95,11 @@ exposes launcher-owned `RELIB_*`/`RL_*` environment variables without naming a g
 module that needs a private service reads its own variable and validates it, so adding a game does
 not change `ModuleOptions`.
 
+`ModuleOptions.PromptBridge` is true when the machine surface has a real answer channel (the
+daemon). Gate interactive choices on `context.CanPrompt` and this flag, not on
+`ModuleOptions.MachineReadable` alone: `rl --json` without a bridge must still refuse instead of
+silently taking a default, while the daemon must ask.
+
 ## 3. Ecosystem plugin
 
 The ecosystem project should not reference the CLI or the host. It declares one or more

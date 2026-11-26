@@ -36,6 +36,10 @@ public sealed record ModuleOptions(
     IProgress<Application.OperationProgress>? Progress,
     IReadOnlyDictionary<string, string> Configuration)
 {
+    /// <summary>True when the machine surface has a prompt channel (for example a GUI daemon)
+    /// rather than only redirected standard input.</summary>
+    public bool PromptBridge { get; init; }
+
     /// <summary>Reads one deployment setting, or null when it is absent or blank.</summary>
     public string? Setting(string name) =>
         Configuration.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)

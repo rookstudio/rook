@@ -28,6 +28,7 @@ internal sealed class MinecraftProductPlugin(
     InstanceIconStore? icons = null,
     DaemonGateway? daemon = null,
     bool machineReadable = false,
+    bool promptBridge = false,
     Func<MinecraftInstance, CancellationToken, Task>? deleteStorage = null,
     IOfflineAccounts? offlineAccounts = null,
     Func<IMinecraftVersionCatalog>? versionCatalog = null) : IPlugin
@@ -57,6 +58,7 @@ internal sealed class MinecraftProductPlugin(
                 icons,
                 daemon,
                 machineReadable,
+                promptBridge,
                 deleteStorage,
                 offlineAccounts,
                 versionCatalog,
@@ -370,6 +372,7 @@ internal sealed class InstanceOperationsAdapter(
     InstanceIconStore? icons = null,
     DaemonGateway? daemon = null,
     bool machineReadable = false,
+    bool promptBridge = false,
     Func<MinecraftInstance, CancellationToken, Task>? deleteStorage = null,
     IOfflineAccounts? offlineAccounts = null,
     Func<IMinecraftVersionCatalog>? versionCatalog = null,
@@ -435,11 +438,11 @@ internal sealed class InstanceOperationsAdapter(
         }
     }
 
-    /// <summary>A prompt may be asked only when the host supplied a usable prompt, and never under
-    /// <c>--json</c>. The host owns whether a surface is interactive: a terminal reports false when
-    /// stdin is redirected, while a GUI prompt reports true without a console.</summary>
+    /// <summary>A prompt may be asked when the host supplied a usable prompt. A plain
+    /// <c>--json</c> run has no answer channel, but the daemon's prompt bridge does; the host reports
+    /// that explicitly through <c>ModuleOptions.PromptBridge</c>.</summary>
     private bool CanPrompt(IExecutionContext context) =>
-        !machineReadable && context.CanPrompt;
+        (!machineReadable || promptBridge) && context.CanPrompt;
 
     // Offline launches carry the bare username; each online provider encodes a launch identity the
     // Minecraft launcher decodes back into its access-token context.

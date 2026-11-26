@@ -85,6 +85,7 @@ public sealed class MinecraftModule : ILauncherModule
                 icons: icons,
                 daemon: daemon,
                 machineReadable: options.MachineReadable,
+                promptBridge: options.PromptBridge,
                 deleteStorage: (instance, ct) =>
                     InstanceStorageDeletion.DeleteAsync(workspace, instance, ct),
                 offlineAccounts: offlineAccounts,

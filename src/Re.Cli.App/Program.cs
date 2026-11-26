@@ -80,7 +80,10 @@ moduleServices.Provide(daemonGateway);
 moduleServices.Provide(http);
 moduleServices.Provide<Func<PluginId, ISecretVault>>(host.SecretsFor);
 moduleServices.Provide(
-    new ModuleOptions(machineReadable, operationProgress, ModuleConfiguration()));
+    new ModuleOptions(machineReadable, operationProgress, ModuleConfiguration())
+    {
+        PromptBridge = promptBridge,
+    });
 
 var moduleRoot = Environment.GetEnvironmentVariable("RL_MODULES") is { Length: > 0 } configured
     ? Path.GetFullPath(configured)

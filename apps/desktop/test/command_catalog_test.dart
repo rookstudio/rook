@@ -1,0 +1,80 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:relauncher_desktop/src/state/command_catalog.dart';
+
+void main() {
+  test('declaration long names keep their dashes exactly once', () {
+    final prefixed = CatalogParam.fromJson({
+      'name': 'allow-launch',
+      'kind': 'Flag',
+      'longName': '--allow-launch',
+    })!;
+    final bare = CatalogParam.fromJson({
+      'name': 'username',
+      'kind': 'Option',
+      'longName': 'username',
+    })!;
+    final implicit = CatalogParam.fromJson({
+      'name': 'offline',
+      'kind': 'Flag',
+    })!;
+
+    expect(prefixed.flag, '--allow-launch');
+    expect(bare.flag, '--username');
+    expect(implicit.flag, '--offline');
+  });
+
+  test('the game root is the module id local name', () {
+    expect(commandRootForGame('eco:minecraft'), 'minecraft');
+    expect(commandRootForGame('eco:terraria'), 'terraria');
+    expect(commandRootForGame('standalone'), 'standalone');
+  });
+
+  test('sunrise play form builds the exact gRPC argv', () {
+    final command = CatalogCommand.fromJson({
+      'id': 're.product/sunrise.play',
+      'path': ['sunrise', 'play'],
+      'summary': 'Play a Sunrise instance',
+      'params': [
+        {
+          'name': 'instance',
+          'kind': 'Argument',
+          'wireType': 'String',
+          'required': false,
+          'position': 0,
+        },
+        {
+          'name': 'allow-launch',
+          'kind': 'Flag',
+          'wireType': 'Boolean',
+          'longName': '--allow-launch',
+        },
+        {
+          'name': 'offline',
+          'kind': 'Flag',
+          'wireType': 'Boolean',
+          'longName': '--offline',
+        },
+        {
+          'name': 'username',
+          'kind': 'Option',
+          'wireType': 'String',
+          'longName': '--username',
+        },
+      ],
+    })!;
+    final argv = buildCommandArgv(
+      command,
+      values: {'instance': 'sun-sun', 'username': 'Hoxiee'},
+      flags: {'allow-launch': true, 'offline': true},
+    );
+    expect(argv, [
+      'sunrise',
+      'play',
+      'sun-sun',
+      '--allow-launch',
+      '--offline',
+      '--username',
+      'Hoxiee',
+    ]);
+  });
+}

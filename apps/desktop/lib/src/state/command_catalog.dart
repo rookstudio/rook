@@ -73,7 +73,10 @@ class CatalogParam {
   bool get isArgument => kind == 'Argument';
   bool get isOption => kind == 'Option';
   bool get isFlag => kind == 'Flag';
-  String get flag => '--${longName ?? name}';
+  String get flag {
+    final raw = longName ?? name;
+    return raw.startsWith('-') ? raw : '--$raw';
+  }
 
   static CatalogParam? fromJson(Map<String, dynamic> json) {
     final name = text(json['name']);
@@ -147,4 +150,44 @@ List<String> splitCommandLine(String raw) {
   }
   if (current.isNotEmpty) tokens.add(current.toString());
   return tokens;
+}
+
+/// Builds the exact argv for one declared command from a form's text values and
+/// flag toggles. Throws [FormatException] when a required field is missing.
+List<String> buildCommandArgv(
+  CatalogCommand command, {
+  required Map<String, String> values,
+  required Map<String, bool> flags,
+}) {
+  final arguments = [
+    for (final param in command.params)
+      if (param.isArgument) param,
+  ]..sort((left, right) => (left.position ?? 0).compareTo(right.position ?? 0));
+  final argv = <String>[...command.path];
+  for (final param in arguments) {
+    final value = values[param.name]?.trim() ?? '';
+    if (value.isEmpty) {
+      if (param.required) {
+        throw FormatException('${param.name} is required.');
+      }
+      continue;
+    }
+    argv.add(value);
+  }
+  for (final param in command.params) {
+    if (param.isArgument) continue;
+    if (param.isFlag) {
+      if (flags[param.name] == true) argv.add(param.flag);
+      continue;
+    }
+    final value = values[param.name]?.trim() ?? '';
+    if (value.isEmpty) {
+      if (param.required) {
+        throw FormatException('${param.flag} is required.');
+      }
+      continue;
+    }
+    argv.addAll([param.flag, value]);
+  }
+  return argv;
 }

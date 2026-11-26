@@ -88,6 +88,12 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
     }
   }
 
+  Future<void> _openCommand(CatalogCommand command) async {
+    final argv = await showCommandForm(context, widget.controller, command);
+    if (!mounted || argv == null) return;
+    await widget.controller.startCommand(argv, label: 'rl ${argv.join(' ')}');
+  }
+
   Future<void> _bind(String accountId) async {
     final result = await widget.controller.runCommand([
       'account',
@@ -293,8 +299,7 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
                     _CommandCard(
                       command: command,
                       busy: _busy,
-                      onRun: () =>
-                          showCommandForm(context, widget.controller, command),
+                      onRun: () => _openCommand(command),
                     ),
                     const SizedBox(height: 8),
                   ],

@@ -19,6 +19,8 @@ class FakeLauncherGateway implements LauncherGateway {
   final StreamController<LauncherEvent> _events =
       StreamController<LauncherEvent>.broadcast();
   final Map<String, String> _bindings = {};
+  final List<List<String>> startedCommands = [];
+  final List<List<String>> runCommands = [];
   final Overview _overview;
   Timer? _timer;
   String? _operationId;
@@ -50,6 +52,7 @@ class FakeLauncherGateway implements LauncherGateway {
 
   @override
   Future<CommandResult> runCommand(List<String> argv) async {
+    runCommands.add(List<String>.from(argv));
     await Future<void>.delayed(const Duration(milliseconds: 40));
     if (argv.isEmpty) {
       return CommandResult(succeeded: false, error: 'A command is required.');
@@ -195,6 +198,7 @@ class FakeLauncherGateway implements LauncherGateway {
 
   @override
   Future<String> startCommand(List<String> argv) async {
+    startedCommands.add(List<String>.from(argv));
     if (_operationId != null) {
       throw const LauncherException(
         'OPERATION_RUNNING',
@@ -417,6 +421,34 @@ class FakeLauncherGateway implements LauncherGateway {
     _command('minecraft', 'play'),
     _command('sunrise', 'status'),
     _command('sunrise', 'setup'),
+    {
+      'id': 're.product/sunrise.play',
+      'path': ['sunrise', 'play'],
+      'summary': 'Play a Sunrise instance',
+      'description': null,
+      'examples': <String>[],
+      'params': [
+        _param('instance', 'Argument', position: 0, help: 'Instance.'),
+        _param(
+          'allow-launch',
+          'Flag',
+          longName: '--allow-launch',
+          help: 'Actually start the game.',
+        ),
+        _param(
+          'offline',
+          'Flag',
+          longName: '--offline',
+          help: 'Use an offline profile.',
+        ),
+        _param(
+          'username',
+          'Option',
+          longName: '--username',
+          help: 'Offline player name.',
+        ),
+      ],
+    },
     _command('terraria', 'world', 'list'),
     _command('commands'),
   ];

@@ -11,12 +11,12 @@ import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 /// A generated form for one declared command. It is the module-neutral surface:
 /// a game contributes a declaration and the shell draws the same form any other
 /// game gets, so a new module needs no Dart code.
-Future<void> showCommandForm(
+Future<List<String>?> showCommandForm(
   BuildContext context,
   LauncherController controller,
   CatalogCommand command,
 ) {
-  return showSheet<void>(
+  return showSheet<List<String>>(
     context: context,
     props: SheetProps(backgroundColor: context.colorScheme.surface),
     builder: (context) =>
@@ -61,42 +61,11 @@ class _CommandFormState extends State<_CommandForm> {
     super.dispose();
   }
 
-  List<String> _argv() {
-    final arguments =
-        [
-          for (final param in widget.command.params)
-            if (param.isArgument) param,
-        ]..sort(
-          (left, right) => (left.position ?? 0).compareTo(right.position ?? 0),
-        );
-    final argv = <String>[...widget.command.path];
-    for (final param in arguments) {
-      final value = _values[param.name]?.text.trim() ?? '';
-      if (value.isEmpty) {
-        if (param.required) {
-          throw FormatException('${param.name} is required.');
-        }
-        continue;
-      }
-      argv.add(value);
-    }
-    for (final param in widget.command.params) {
-      if (param.isArgument) continue;
-      if (param.isFlag) {
-        if (_flags[param.name] == true) argv.add(param.flag);
-        continue;
-      }
-      final value = _values[param.name]?.text.trim() ?? '';
-      if (value.isEmpty) {
-        if (param.required) {
-          throw FormatException('${param.flag} is required.');
-        }
-        continue;
-      }
-      argv.addAll([param.flag, value]);
-    }
-    return argv;
-  }
+  List<String> _argv() => buildCommandArgv(
+    widget.command,
+    values: {for (final entry in _values.entries) entry.key: entry.value.text},
+    flags: _flags,
+  );
 
   Future<void> _run({required bool stream}) async {
     if (_busy) return;

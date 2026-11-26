@@ -153,7 +153,17 @@ internal sealed class PackOperationsAdapter(
                 : string.Join("; ", pack.Conflicts)),
         };
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel($"{pack.Name} {pack.Version}", fields));
+            true, fields, ProductPresentation.Panel($"{pack.Name} {pack.Version}", fields),
+            new LauncherPackView(
+                pack.Format,
+                pack.Name,
+                pack.Version,
+                pack.ComponentRoots
+                    .Select(root => $"{root.Uid} {root.Version}")
+                    .ToArray(),
+                pack.Downloads.Count,
+                pack.Overrides.Count,
+                pack.Conflicts.ToArray()));
     }
 
     /// <summary>Inspects the archive, records a pending pack revision, stages its overrides from the
@@ -240,6 +250,7 @@ internal sealed class PackOperationsAdapter(
         // through the operation workflow so its speed and ETA draw live on stderr, exactly as instance
         // install does; fall back to the plain workflow only in a build that wired no jobs service.
         ReconciliationApplyResult applied;
+        string? operationId = null;
         if (operations is not null)
         {
             var outcome = await operations.InstallAsync(
@@ -252,6 +263,7 @@ internal sealed class PackOperationsAdapter(
                     new ResultField("Status", outcome.Status.ToString()),
                 ]);
             applied = value;
+            operationId = outcome.OperationId;
         }
         else
         {
@@ -286,8 +298,24 @@ internal sealed class PackOperationsAdapter(
             new ResultField("Overrides", pending.Recipe.Overrides.Count.ToString()),
             new ResultField("Applied", applied.Applied.ToString()),
         };
+        // Only an import that ran through the operation workflow has a hosted id to name; the plain
+        // workflow path leaves the payload off rather than inventing one no surface can attach to.
+        LauncherPackImportView? payload = operationId is null
+            ? null
+            : new LauncherPackImportView(
+                instance,
+                operationId,
+                applied.Status.ToString(),
+                applied.Outcome.ToString(),
+                applied.Applied,
+                applied.Skipped,
+                applied.Succeeded,
+                applied.Failed
+                    .Select(failure => new LauncherFailureView(failure.Step.Value, failure.Code))
+                    .ToArray());
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel($"Imported {pack.Name} {pack.Version}", fields));
+            true, fields, ProductPresentation.Panel($"Imported {pack.Name} {pack.Version}", fields),
+            payload);
     }
 
     /// <summary>Exports the active generation of one instance as a deterministic modpack, read purely
@@ -388,7 +416,14 @@ internal sealed class PackOperationsAdapter(
             new ResultField("Overrides", recipe.Overrides.Count.ToString()),
         };
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel($"Exported {instance.Id}", fields));
+            true, fields, ProductPresentation.Panel($"Exported {instance.Id}", fields),
+            new LauncherPackExportView(
+                instance.Id,
+                path,
+                format,
+                recipe.Generation,
+                recipe.Downloads.Count,
+                recipe.Overrides.Count));
     }
 
     private static ProductCommandResult OverridesUnavailable(string instance, int count) =>

@@ -29,6 +29,7 @@ class GrpcLauncherGateway implements LauncherGateway {
   late final proto.LauncherServiceClient _client;
 
   static const _unaryTimeout = Duration(seconds: 60);
+  static const _commandTimeout = Duration(minutes: 5);
 
   @override
   String get backendLabel => 'GRPC DAEMON';
@@ -57,6 +58,27 @@ class GrpcLauncherGateway implements LauncherGateway {
         options: _unaryOptions,
       ),
     );
+  }
+
+  @override
+  Future<proto.CommandResult> runCommand(List<String> argv) {
+    return _call(
+      () => _client.runCommand(
+        proto.RunCommandRequest(argv: argv),
+        options: CallOptions(timeout: _commandTimeout),
+      ),
+    );
+  }
+
+  @override
+  Future<String> startCommand(List<String> argv) async {
+    final response = await _call(
+      () => _client.startCommand(
+        proto.StartCommandRequest(argv: argv),
+        options: _unaryOptions,
+      ),
+    );
+    return response.operationId;
   }
 
   @override

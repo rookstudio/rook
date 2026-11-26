@@ -261,7 +261,17 @@ class _LaunchReview extends StatelessWidget {
   }
 }
 
-enum InstanceAction { select, mods, delete }
+enum InstanceAction {
+  select,
+  configure,
+  rename,
+  mods,
+  packs,
+  snapshots,
+  java,
+  repair,
+  delete,
+}
 
 /// A small management sheet: choosing an instance is a normal action, while
 /// deletion needs a second tap after the consequence is visible.
@@ -335,6 +345,31 @@ class _InstanceManageState extends State<_InstanceManage> {
                 _ManageFact(label: 'Game', value: instance.gameId),
                 _ManageFact(label: 'Minecraft', value: instance.gameVersion),
                 _ManageFact(label: 'Loader', value: instanceLoader(instance)),
+                _ManageFact(
+                  label: 'Java',
+                  value: instance.java.mode.isEmpty
+                      ? 'Automatic'
+                      : '${instance.java.mode}'
+                            '${instance.java.requiredMajor > 0 ? ' ${instance.java.requiredMajor}' : ''}',
+                ),
+                _ManageFact(
+                  label: 'Memory',
+                  value:
+                      '${instance.launch.minimumMemoryMib}-${instance.launch.maximumMemoryMib} MiB',
+                ),
+                _ManageFact(
+                  label: 'Window',
+                  value:
+                      '${instance.launch.window.width}x${instance.launch.window.height}'
+                      '${instance.launch.window.fullscreen ? ' fullscreen' : ''}',
+                ),
+                if (instance.launch.server.address.isNotEmpty)
+                  _ManageFact(
+                    label: 'Server',
+                    value:
+                        '${instance.launch.server.address}'
+                        '${instance.launch.server.port == 0 ? '' : ':${instance.launch.server.port}'}',
+                  ),
                 if (instance.accountId.isNotEmpty)
                   _ManageFact(label: 'Account', value: instance.accountId),
               ],
@@ -347,13 +382,48 @@ class _InstanceManageState extends State<_InstanceManage> {
               child: const Text('Set as default'),
             ),
           if (!instance.selected) const SizedBox(height: 10),
-          if (instance.loader.name.isNotEmpty) ...[
-            OutlinedButton(
-              onPressed: () => Navigator.of(context).pop(InstanceAction.mods),
-              child: const Text('Manage mods'),
-            ),
-            const SizedBox(height: 10),
-          ],
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton(
+                onPressed: () =>
+                    Navigator.of(context).pop(InstanceAction.configure),
+                child: const Text('Launch settings'),
+              ),
+              OutlinedButton(
+                onPressed: () =>
+                    Navigator.of(context).pop(InstanceAction.rename),
+                child: const Text('Rename'),
+              ),
+              if (instance.loader.name.isNotEmpty)
+                OutlinedButton(
+                  onPressed: () =>
+                      Navigator.of(context).pop(InstanceAction.mods),
+                  child: const Text('Manage mods'),
+                ),
+              OutlinedButton(
+                onPressed: () =>
+                    Navigator.of(context).pop(InstanceAction.packs),
+                child: const Text('Packs'),
+              ),
+              OutlinedButton(
+                onPressed: () =>
+                    Navigator.of(context).pop(InstanceAction.snapshots),
+                child: const Text('Snapshots'),
+              ),
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(InstanceAction.java),
+                child: const Text('Java runtime'),
+              ),
+              OutlinedButton(
+                onPressed: () =>
+                    Navigator.of(context).pop(InstanceAction.repair),
+                child: const Text('Repair'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
           OutlinedButton(
             onPressed: () {
               if (!_confirmDelete) {

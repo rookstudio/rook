@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
@@ -32,6 +33,12 @@ class LauncherController extends ChangeNotifier {
   PromptRequest? pendingPrompt;
   final List<LauncherLogLine> logs = [];
 
+  /// The terminal machine result of the most recent StartCommand event. It is
+  /// retained after the operation finishes so a form can show the fields the
+  /// core returned without parsing rendered text.
+  CommandResult? lastCommand;
+  String? commandLabel;
+
   /// Retained after the operation ends so the shell can show a terminal card
   /// instead of silently dropping the result.
   String? lastInstanceId;
@@ -46,7 +53,7 @@ class LauncherController extends ChangeNotifier {
   String? daemonVersion;
   String? get activeInstanceName {
     final id = activeInstanceId;
-    if (id == null) return null;
+    if (id == null || id.isEmpty) return null;
     for (final game in overview?.games ?? const <Game>[]) {
       for (final instance in game.instances) {
         if (instance.id == id) return instance.name;
@@ -97,6 +104,8 @@ class LauncherController extends ChangeNotifier {
     lastInstanceName = null;
     lastGameId = null;
     lastKind = null;
+    lastCommand = null;
+    commandLabel = null;
     logs.clear();
     notifyListeners();
   }
@@ -109,6 +118,63 @@ class LauncherController extends ChangeNotifier {
     } catch (exception) {
       error = _message(exception);
       notifyListeners();
+    }
+  }
+
+  /// Runs one product command through the daemon and returns its machine
+  /// result. A command-level refusal stays in the result; only a transport
+  /// failure is raised as a [LauncherException] message on the screen.
+  Future<CommandResult> runCommand(
+    List<String> argv, {
+    bool reportFailure = false,
+  }) async {
+    try {
+      final result = await _gateway.runCommand(argv);
+      if (!result.succeeded && reportFailure) {
+        error = result.error.isEmpty
+            ? 'The launcher core refused ${argv.join(' ')}.'
+            : result.error;
+        notifyListeners();
+      }
+      return result;
+    } catch (exception) {
+      final result = CommandResult(
+        succeeded: false,
+        error: _message(exception),
+        exitCode: 1,
+      );
+      if (reportFailure) {
+        error = result.error;
+        notifyListeners();
+      }
+      return result;
+    }
+  }
+
+  /// Starts a streamed command. Terminal stderr arrives as log lines; the
+  /// command result arrives as [lastCommand] before the finished event.
+  Future<void> startCommand(List<String> argv, {String? label}) async {
+    await _start(
+      () => _gateway.startCommand(argv),
+      instanceId: '',
+      kind: 'command',
+      label: label ?? 'rl ${argv.join(' ')}',
+    );
+  }
+
+  Map<String, dynamic>? get lastCommandPayload =>
+      decodeJsonObject(lastCommand?.payloadJson ?? '');
+
+  Map<String, dynamic>? get lastCommandData =>
+      decodeJsonObject(lastCommand?.dataJson ?? '');
+
+  static Map<String, dynamic>? decodeJsonObject(String json) {
+    if (json.trim().isEmpty) return null;
+    try {
+      final value = jsonDecode(json);
+      return value is Map<String, dynamic> ? value : null;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -132,6 +198,7 @@ class LauncherController extends ChangeNotifier {
     required String version,
     String loader = '',
     String loaderVersion = '',
+    String? accountId,
   }) async {
     try {
       error = null;
@@ -141,7 +208,7 @@ class LauncherController extends ChangeNotifier {
         gameVersion: version,
         loader: loader,
         loaderVersion: loaderVersion,
-        accountId: _selectedAccountId() ?? '',
+        accountId: accountId ?? _selectedAccountId() ?? '',
       );
       overview = await _gateway.getOverview();
       notifyListeners();
@@ -347,6 +414,7 @@ class LauncherController extends ChangeNotifier {
     Future<String> Function() start, {
     required String instanceId,
     required String kind,
+    String? label,
   }) async {
     if (operationRunning) return;
     try {
@@ -354,10 +422,15 @@ class LauncherController extends ChangeNotifier {
       logs.clear();
       progress = null;
       operationStatus = null;
+      lastCommand = null;
       lastInstanceId = instanceId;
-      lastInstanceName = _instanceName(instanceId);
+      lastInstanceName =
+          label ??
+          _instanceName(instanceId) ??
+          (instanceId.isEmpty ? kind : instanceId);
       lastGameId = _gameId(instanceId);
       lastKind = kind;
+      commandLabel = kind == 'command' ? label : null;
       activeInstanceId = instanceId;
       activeKind = kind;
       notifyListeners();
@@ -386,6 +459,11 @@ class LauncherController extends ChangeNotifier {
       case Event_Kind.log:
         logs.add(LauncherLogLine(event.log.level, event.log.message));
         if (logs.length > 160) logs.removeAt(0);
+      case Event_Kind.command:
+        lastCommand = event.command;
+        if (event.command.error.isNotEmpty) {
+          error = event.command.error;
+        }
       case Event_Kind.prompt:
         pendingPrompt = event.prompt;
       case Event_Kind.finished:

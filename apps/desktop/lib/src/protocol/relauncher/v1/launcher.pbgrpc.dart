@@ -59,6 +59,27 @@ class LauncherServiceClient extends $grpc.Client {
     return $createUnaryCall(_$getOverview, request, options: options);
   }
 
+  /// Run one product command through the real rl core and return its machine result.
+  /// The argv never contains the executable or global flags; the daemon supplies
+  /// --json and --no-color. A command-level failure is a CommandResult with
+  /// succeeded=false, not a transport error.
+  $grpc.ResponseFuture<$0.CommandResult> runCommand(
+    $0.RunCommandRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$runCommand, request, options: options);
+  }
+
+  /// Run one product command whose output matters while it works (for example a
+  /// device-code sign-in or a long foreground setup). Standard error is streamed as
+  /// LogLine events and the terminal CommandResult arrives as the last event.
+  $grpc.ResponseFuture<$0.StartOperationResponse> startCommand(
+    $0.StartCommandRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$startCommand, request, options: options);
+  }
+
   /// Read one instance, including the durable facts a detail pane edits.
   $grpc.ResponseFuture<$0.Instance> getInstance(
     $0.GetInstanceRequest request, {
@@ -223,6 +244,16 @@ class LauncherServiceClient extends $grpc.Client {
           '/relauncher.v1.LauncherService/GetOverview',
           ($0.GetOverviewRequest value) => value.writeToBuffer(),
           $0.Overview.fromBuffer);
+  static final _$runCommand =
+      $grpc.ClientMethod<$0.RunCommandRequest, $0.CommandResult>(
+          '/relauncher.v1.LauncherService/RunCommand',
+          ($0.RunCommandRequest value) => value.writeToBuffer(),
+          $0.CommandResult.fromBuffer);
+  static final _$startCommand =
+      $grpc.ClientMethod<$0.StartCommandRequest, $0.StartOperationResponse>(
+          '/relauncher.v1.LauncherService/StartCommand',
+          ($0.StartCommandRequest value) => value.writeToBuffer(),
+          $0.StartOperationResponse.fromBuffer);
   static final _$getInstance =
       $grpc.ClientMethod<$0.GetInstanceRequest, $0.Instance>(
           '/relauncher.v1.LauncherService/GetInstance',
@@ -334,6 +365,22 @@ abstract class LauncherServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.GetOverviewRequest.fromBuffer(value),
         ($0.Overview value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.RunCommandRequest, $0.CommandResult>(
+        'RunCommand',
+        runCommand_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) => $0.RunCommandRequest.fromBuffer(value),
+        ($0.CommandResult value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.StartCommandRequest, $0.StartOperationResponse>(
+            'StartCommand',
+            startCommand_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.StartCommandRequest.fromBuffer(value),
+            ($0.StartOperationResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.GetInstanceRequest, $0.Instance>(
         'GetInstance',
         getInstance_Pre,
@@ -501,6 +548,23 @@ abstract class LauncherServiceBase extends $grpc.Service {
 
   $async.Future<$0.Overview> getOverview(
       $grpc.ServiceCall call, $0.GetOverviewRequest request);
+
+  $async.Future<$0.CommandResult> runCommand_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.RunCommandRequest> $request) async {
+    return runCommand($call, await $request);
+  }
+
+  $async.Future<$0.CommandResult> runCommand(
+      $grpc.ServiceCall call, $0.RunCommandRequest request);
+
+  $async.Future<$0.StartOperationResponse> startCommand_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.StartCommandRequest> $request) async {
+    return startCommand($call, await $request);
+  }
+
+  $async.Future<$0.StartOperationResponse> startCommand(
+      $grpc.ServiceCall call, $0.StartCommandRequest request);
 
   $async.Future<$0.Instance> getInstance_Pre($grpc.ServiceCall $call,
       $async.Future<$0.GetInstanceRequest> $request) async {

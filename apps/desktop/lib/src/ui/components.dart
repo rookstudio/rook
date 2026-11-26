@@ -74,6 +74,7 @@ String operationLabel(String? kind) => switch (kind) {
   'mod-remove' => 'Removing mod',
   'mod-enable' => 'Enabling mod',
   'mod-disable' => 'Disabling mod',
+  'command' => 'Running command',
   _ => 'Working',
 };
 
@@ -81,6 +82,7 @@ String operationNoun(String? kind) => switch (kind) {
   'install' => 'Install',
   'launch' => 'Launch',
   'mod-add' || 'mod-remove' || 'mod-enable' || 'mod-disable' => 'Mod update',
+  'command' => 'Command',
   _ => 'Operation',
 };
 
@@ -745,11 +747,10 @@ class OperationDock extends StatelessWidget {
         ? scheme.primary
         : scheme.secondary;
     final instance =
-        controller.activeInstanceName ??
-        controller.lastInstanceName ??
-        'instance';
+        controller.activeInstanceName ?? controller.lastInstanceName;
+    final subject = instance == null || instance.isEmpty ? '' : ' $instance';
     final title = running
-        ? '${operationLabel(controller.activeKind)} $instance'
+        ? '${operationLabel(controller.activeKind)}$subject'
         : succeeded
         ? '${operationNoun(controller.lastKind)} complete'
         : status == 'cancelled'
@@ -873,9 +874,8 @@ class OperationPanel extends StatelessWidget {
         ? scheme.primary
         : scheme.secondary;
     final instance =
-        controller.activeInstanceName ??
-        controller.lastInstanceName ??
-        'instance';
+        controller.activeInstanceName ?? controller.lastInstanceName;
+    final subject = instance == null || instance.isEmpty ? '' : ' $instance';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -899,7 +899,7 @@ class OperationPanel extends StatelessWidget {
                       children: [
                         Text(
                           running
-                              ? '${operationLabel(controller.activeKind)} $instance'
+                              ? '${operationLabel(controller.activeKind)}$subject'
                               : '${operationNoun(controller.lastKind)} ${succeeded ? 'complete' : status ?? 'finished'}',
                           style: AppTextStyle.title2.of(
                             context,

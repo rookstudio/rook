@@ -1,17 +1,30 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
+import 'package:relauncher_desktop/src/ui/accounts_page.dart';
 import 'package:relauncher_desktop/src/ui/activity_page.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/home_page.dart';
+import 'package:relauncher_desktop/src/ui/instance_tools.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 import 'package:relauncher_desktop/src/ui/library_page.dart';
 import 'package:relauncher_desktop/src/ui/overlays.dart';
 import 'package:relauncher_desktop/src/ui/settings_page.dart';
+import 'package:relauncher_desktop/src/ui/sunrise_page.dart';
+import 'package:relauncher_desktop/src/ui/tools_page.dart';
 
-enum LauncherSection { home, library, activity, settings }
+enum LauncherSection {
+  home,
+  library,
+  accounts,
+  sunrise,
+  activity,
+  tools,
+  settings,
+}
 
 class LauncherShell extends StatefulWidget {
   const LauncherShell({super.key, required this.controller});
@@ -59,8 +72,20 @@ class _LauncherShellState extends State<LauncherShell> {
     switch (action) {
       case InstanceAction.select:
         await controller.selectInstance(instance);
+      case InstanceAction.configure:
+        await showInstanceConfigure(context, controller, instance);
+      case InstanceAction.rename:
+        await showInstanceRename(context, controller, instance);
       case InstanceAction.mods:
         await showMods(context, controller, instance);
+      case InstanceAction.packs:
+        await showInstancePacks(context, controller, instance);
+      case InstanceAction.snapshots:
+        await showInstanceSnapshots(context, controller, instance);
+      case InstanceAction.java:
+        await showInstanceJava(context, controller, instance);
+      case InstanceAction.repair:
+        await showInstanceRepair(context, controller, instance);
       case InstanceAction.delete:
         await controller.deleteInstance(instance);
     }
@@ -91,9 +116,14 @@ class _LauncherShellState extends State<LauncherShell> {
                   onPlay: _play,
                   onManage: _manage,
                 ),
+                LauncherSection.accounts => AccountsPage(
+                  controller: controller,
+                ),
+                LauncherSection.sunrise => SunrisePage(controller: controller),
                 LauncherSection.activity => ActivityPage(
                   controller: controller,
                 ),
+                LauncherSection.tools => ToolsPage(controller: controller),
                 LauncherSection.settings => SettingsPage(
                   controller: controller,
                 ),
@@ -114,16 +144,33 @@ class _LauncherShellState extends State<LauncherShell> {
                           label: 'Library',
                         ),
                         SidebarDestination(
+                          id: 'accounts',
+                          glyph: LauncherGlyphs.person,
+                          label: 'Accounts',
+                        ),
+                        SidebarDestination(
+                          id: 'sunrise',
+                          glyph: LauncherGlyphs.sun,
+                          label: 'Sunrise',
+                          group: 1,
+                        ),
+                        SidebarDestination(
                           id: 'activity',
                           glyph: LauncherGlyphs.activity,
                           label: 'Activity',
-                          group: 1,
+                          group: 2,
+                        ),
+                        SidebarDestination(
+                          id: 'tools',
+                          glyph: LauncherGlyphs.folder,
+                          label: 'Tools',
+                          group: 2,
                         ),
                         SidebarDestination(
                           id: 'settings',
                           glyph: LauncherGlyphs.settings,
                           label: 'Settings',
-                          group: 2,
+                          group: 3,
                         ),
                       ],
                       selectedIndex: _section.index,
@@ -188,9 +235,24 @@ class _LauncherShellState extends State<LauncherShell> {
                                 label: 'Library',
                               ),
                               NavigationDockDestination(
+                                id: 'accounts',
+                                glyph: LauncherGlyphs.person,
+                                label: 'Accounts',
+                              ),
+                              NavigationDockDestination(
+                                id: 'sunrise',
+                                glyph: LauncherGlyphs.sun,
+                                label: 'Sunrise',
+                              ),
+                              NavigationDockDestination(
                                 id: 'activity',
                                 glyph: LauncherGlyphs.activity,
                                 label: 'Activity',
+                              ),
+                              NavigationDockDestination(
+                                id: 'tools',
+                                glyph: LauncherGlyphs.folder,
+                                label: 'Tools',
                               ),
                               NavigationDockDestination(
                                 id: 'settings',
@@ -235,7 +297,10 @@ class _TopBar extends StatelessWidget {
     final sectionLabel = switch (section) {
       LauncherSection.home => 'Home',
       LauncherSection.library => 'Library',
+      LauncherSection.accounts => 'Accounts',
+      LauncherSection.sunrise => 'Sunrise',
       LauncherSection.activity => 'Activity',
+      LauncherSection.tools => 'Tools',
       LauncherSection.settings => 'Settings',
     };
     return Container(
@@ -266,7 +331,10 @@ class _TopBar extends StatelessWidget {
                 style: AppTextStyle.title3.of(context, emphasized: true),
               ),
               if (!compact)
-                const MonoLabel('DESKTOP // PROTOCOL V1', size: 9.5),
+                MonoLabel(
+                  'DESKTOP // PROTOCOL V$launcherProtocolVersion',
+                  size: 9.5,
+                ),
             ],
           ),
           const SizedBox(width: 18),

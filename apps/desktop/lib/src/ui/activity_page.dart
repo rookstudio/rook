@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
+import 'package:relauncher_desktop/src/ui/command_panel.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 
@@ -26,7 +27,7 @@ class ActivityPage extends StatelessWidget {
                 title: 'Activity',
                 subtitle: controller.operationRunning
                     ? 'One operation is live. Progress and logs update as events arrive.'
-                    : 'Install and launch operations, with their retained log lines.',
+                    : 'Installs, launches, mod changes and raw commands, with retained log lines.',
                 trailing: wide
                     ? StatusPill(
                         label: controller.operationRunning
@@ -63,6 +64,13 @@ class ActivityPage extends StatelessWidget {
                     child: const Text('Refresh overview'),
                   ),
                 ),
+              if (controller.lastCommand != null) ...[
+                const SizedBox(height: 14),
+                CommandResultCard(
+                  result: controller.lastCommand!,
+                  title: controller.commandLabel ?? 'Command result',
+                ),
+              ],
               const SizedBox(height: 18),
               Card(
                 fill: scheme.surfaceContainer,
@@ -79,9 +87,9 @@ class ActivityPage extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Activity is event-driven. The fake backend currently '
-                        'emits the same progress, log and terminal messages the '
-                        'future gRPC daemon will send over WatchEvents.',
+                        'Activity is event-driven. The daemon streams the same '
+                        'progress, log and terminal messages for installs, '
+                        'launches, mod changes and raw commands over WatchEvents.',
                         style: AppTextStyle.footnote
                             .of(context)
                             .copyWith(

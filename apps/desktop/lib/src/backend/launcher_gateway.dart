@@ -18,7 +18,7 @@ class LauncherException implements Exception {
 
 /// The surface-facing seam. The Flutter shell is written against this, so the fake
 /// backend can be replaced by a gRPC client without touching widgets.
-const int launcherProtocolVersion = 1;
+const int launcherProtocolVersion = 2;
 
 abstract interface class LauncherGateway {
   /// What the top bar and Settings call this transport.
@@ -31,6 +31,14 @@ abstract interface class LauncherGateway {
   Future<HelloResponse> hello();
 
   Future<Overview> getOverview();
+
+  /// Runs one product command through the real core and returns its machine
+  /// result. The argv never contains the executable or global flags.
+  Future<CommandResult> runCommand(List<String> argv);
+
+  /// Runs one product command while streaming its standard error as log events.
+  /// The terminal [CommandResult] arrives as an event before [Event.finished].
+  Future<String> startCommand(List<String> argv);
 
   Future<Account> createOfflineAccount(String username);
 

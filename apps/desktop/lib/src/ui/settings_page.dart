@@ -4,6 +4,7 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
+import 'package:relauncher_desktop/src/ui/instance_tools.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -68,11 +69,20 @@ class SettingsPage extends StatelessWidget {
                   ),
                   _SettingRow(
                     icon: LauncherGlyphs.gamepad,
-                    title: 'Fake in-process backend',
-                    subtitle:
-                        'No socket, network, disk or game process yet. '
-                        'The UI is already written against the transport seam.',
-                    trailing: StatusPill(label: 'FAKE', color: scheme.tertiary),
+                    title: controller.backendIsFake
+                        ? 'Fake in-process backend'
+                        : 'Real launcher daemon',
+                    subtitle: controller.backendIsFake
+                        ? 'No socket, network, disk or game process is touched. '
+                              'Start relaunchd to drive real state.'
+                        : 'relaunchd ${controller.daemonVersion ?? ''} · '
+                              'every install, launch and command call drives the real rl core.',
+                    trailing: StatusPill(
+                      label: controller.backendIsFake ? 'FAKE' : 'REAL',
+                      color: controller.backendIsFake
+                          ? scheme.tertiary
+                          : scheme.primary,
+                    ),
                   ),
                 ],
               ),
@@ -91,6 +101,19 @@ class SettingsPage extends StatelessWidget {
                           ? null
                           : controller.refresh,
                       child: const Text('Refresh'),
+                    ),
+                  ),
+                  _SettingRow(
+                    icon: LauncherGlyphs.folder,
+                    title: 'Content store',
+                    subtitle:
+                        'Keep every blob a launch, repair or restore can still reach; '
+                        'delete the rest after a dry-run review.',
+                    trailing: OutlinedButton(
+                      onPressed: controller.operationRunning
+                          ? null
+                          : () => showStoreCollect(context, controller),
+                      child: const Text('Collect'),
                     ),
                   ),
                   _SettingRow(

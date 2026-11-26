@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:fixnum/fixnum.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
@@ -49,6 +50,408 @@ class FakeLauncherGateway implements LauncherGateway {
   Future<Overview> getOverview() async {
     await Future<void>.delayed(const Duration(milliseconds: 220));
     return Overview.fromBuffer(_overview.writeToBuffer());
+  }
+
+  @override
+  Future<CommandResult> runCommand(List<String> argv) async {
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    if (argv.isEmpty) {
+      return CommandResult(succeeded: false, error: 'A command is required.');
+    }
+    final command = argv.join(' ');
+    if (argv.length >= 3 &&
+        argv[0] == 'account' &&
+        argv[1] == 'login' &&
+        argv[2] == 'offline') {
+      final name = _flagValue(argv, '--name') ?? 'Player';
+      final id = 'offline:${name.toLowerCase()}';
+      var account = _overview.accounts
+          .where((candidate) => candidate.id == id)
+          .firstOrNull;
+      if (account == null) {
+        account = Account(
+          id: id,
+          provider: 'offline',
+          username: name,
+          offline: true,
+          selected: _overview.accounts.isEmpty,
+        );
+        _overview.accounts.add(account);
+        if (_overview.selectedAccountId.isEmpty) {
+          _overview.selectedAccountId = id;
+          for (final game in _overview.games) {
+            game.selectedAccountId = id;
+          }
+        }
+      }
+      return _commandSuccess(
+        fields: [
+          CommandField(label: 'Account', value: id),
+          CommandField(label: 'Username', value: name),
+        ],
+        payload: {
+          'id': id,
+          'provider': 'offline',
+          'username': name,
+          'offline': true,
+          'selected': account.selected,
+        },
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'account' && argv[1] == 'list') {
+      final accounts = _overview.accounts
+          .map(
+            (account) => {
+              'id': account.id,
+              'provider': account.provider,
+              'username': account.username,
+              'profileId': null,
+              'offline': account.offline,
+              'selected': account.selected,
+              'expiresAt': null,
+            },
+          )
+          .toList();
+      return _commandSuccess(
+        fields: [
+          for (final account in _overview.accounts)
+            CommandField(
+              label: account.id,
+              value:
+                  '${account.username} — ${account.provider}'
+                  '${account.selected ? ' (selected)' : ''}',
+            ),
+        ],
+        payload: {
+          'accounts': accounts,
+          'selectedAccountId': _overview.selectedAccountId,
+        },
+        data: {
+          'succeeded': true,
+          'fields': <Object>[],
+          'payload': <String, Object>{},
+        },
+      );
+    }
+    if (argv.length >= 3 && argv[0] == 'account' && argv[1] == 'use') {
+      final target = _overview.accounts
+          .where((account) => account.id == argv[2])
+          .firstOrNull;
+      if (target == null) {
+        return CommandResult(
+          succeeded: false,
+          error: 'Account ${argv[2]} does not exist.',
+        );
+      }
+      final consumer = _flagValue(argv, '--for');
+      if (consumer == null) {
+        for (final account in _overview.accounts) {
+          account.selected = account.id == target.id;
+        }
+        _overview.selectedAccountId = target.id;
+      }
+      return _commandSuccess(
+        payload: {'accountId': target.id, 'consumer': consumer ?? 'default'},
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'account' && argv[1] == 'bindings') {
+      return _commandSuccess(fields: const []);
+    }
+    if (argv.length >= 3 &&
+        argv[0] == 'minecraft' &&
+        argv[1] == 'java' &&
+        argv[2] == 'list') {
+      return _commandSuccess(
+        fields: [
+          for (final game in _overview.games)
+            for (final instance in game.instances)
+              CommandField(
+                label: instance.id,
+                value:
+                    '${instance.java.mode.isEmpty ? 'Automatic' : instance.java.mode}'
+                    ' → ${instance.java.target}'
+                    '${instance.java.requiredMajor > 0 ? ' (Java ${instance.java.requiredMajor})' : ''}',
+              ),
+        ],
+      );
+    }
+    if (argv.length >= 3 &&
+        argv[0] == 'minecraft' &&
+        argv[1] == 'version' &&
+        argv[2] == 'list') {
+      return _commandSuccess(
+        payload: {
+          'versions': [
+            {
+              'version': '1.21.1',
+              'name': 'Minecraft',
+              'releaseType': 'release',
+              'releaseTime': '2024-08-08T00:00:00+00:00',
+              'recommended': true,
+              'supported': true,
+            },
+            {
+              'version': '1.20.1',
+              'name': 'Minecraft',
+              'releaseType': 'release',
+              'releaseTime': '2023-06-12T00:00:00+00:00',
+              'recommended': false,
+              'supported': true,
+            },
+          ],
+        },
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'sunrise' && argv[1] == 'status') {
+      return _commandSuccess(
+        fields: [
+          CommandField(label: 'Installation', value: '/tmp/relauncher/sunrise'),
+          CommandField(label: 'Build', value: 'dev-fake'),
+          CommandField(label: 'Prepared', value: 'yes'),
+          CommandField(label: 'Instances', value: '1'),
+          CommandField(
+            label: 'Selected instance',
+            value: 'survival (survival)',
+          ),
+          CommandField(
+            label: 'Play session',
+            value: 'offline only; no compatible online account selected',
+          ),
+        ],
+        payload: {
+          'installation': '/tmp/relauncher/sunrise',
+          'build': 'dev-fake',
+          'prepared': true,
+          'instances': [
+            {
+              'id': 'survival',
+              'name': 'Survival',
+              'kind': 'own',
+              'version': 'dev-fake',
+              'selected': true,
+              'playedSeconds': 0,
+            },
+          ],
+        },
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'sunrise' && argv[1] == 'instances') {
+      return _commandSuccess(
+        fields: [
+          CommandField(
+            label: 'Survival (survival)',
+            value: 'own; dev-fake; 0m',
+          ),
+        ],
+        payload: {
+          'instances': [
+            {
+              'id': 'survival',
+              'name': 'Survival',
+              'kind': 'own',
+              'version': 'dev-fake',
+              'selected': true,
+            },
+          ],
+        },
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'sunrise' && argv[1] == 'versions') {
+      return _commandSuccess(
+        payload: {
+          'versions': [
+            {
+              'tag': 'dev-fake',
+              'date': '2026-11-24',
+              'installed': true,
+              'availableHere': true,
+              'selected': true,
+            },
+          ],
+        },
+      );
+    }
+    if (argv.isNotEmpty && argv[0] == 'doctor') {
+      return _commandSuccess(
+        data: {
+          'succeeded': true,
+          'healthy': true,
+          'truncated': false,
+          'diagnostics': [
+            {
+              'area': 'ProductState',
+              'probe': 'product-state',
+              'code': 'product-state-ok',
+              'severity': 'Information',
+              'remediation': null,
+            },
+          ],
+        },
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'ops' && argv[1] == 'list') {
+      return _commandSuccess(fields: const []);
+    }
+    if (argv.length >= 3 &&
+        argv[0] == 'minecraft' &&
+        argv[1] == 'snapshot' &&
+        argv[2] == 'list') {
+      return _commandSuccess(payload: const {'snapshots': <Object>[]});
+    }
+    return _commandSuccess(
+      fields: [CommandField(label: 'Command', value: command)],
+    );
+  }
+
+  @override
+  Future<String> startCommand(List<String> argv) async {
+    if (operationRunning) {
+      throw const LauncherException(
+        'OPERATION_RUNNING',
+        'Another operation is already running.',
+      );
+    }
+    final id = 'command-$_nextSequence';
+    _operationId = id;
+    final command = argv.join(' ');
+    var succeeded = true;
+    _emitLog(id, 'Running rl $command');
+    Timer(const Duration(milliseconds: 120), () {
+      final login =
+          argv.length >= 2 && argv[0] == 'account' && argv[1] == 'login';
+      if (login) {
+        final provider = argv.length >= 3 ? argv[2] : 'offline';
+        if (provider == 'offline') {
+          final name = _flagValue(argv, '--name') ?? 'Player';
+          final accountId = 'offline:${name.toLowerCase()}';
+          var account = _overview.accounts
+              .where((candidate) => candidate.id == accountId)
+              .firstOrNull;
+          if (account == null) {
+            account = Account(
+              id: accountId,
+              provider: 'offline',
+              username: name,
+              offline: true,
+              selected: _overview.accounts.isEmpty,
+            );
+            _overview.accounts.add(account);
+            if (_overview.selectedAccountId.isEmpty) {
+              _overview.selectedAccountId = accountId;
+              for (final game in _overview.games) {
+                game.selectedAccountId = accountId;
+              }
+            }
+          }
+          _emitCommand(
+            id,
+            CommandResult(
+              succeeded: true,
+              fields: [
+                CommandField(label: 'Account', value: accountId),
+                CommandField(label: 'Username', value: name),
+              ],
+              payloadJson:
+                  '{"id":"$accountId","provider":"offline",'
+                  '"username":"$name","offline":true,"selected":${account.selected}}',
+            ),
+          );
+        } else {
+          _emitLog(
+            id,
+            'Open: https://example.invalid/device and enter code FAKE-CODE',
+          );
+          succeeded = false;
+          _emitCommand(
+            id,
+            CommandResult(
+              succeeded: false,
+              error: 'The fake backend does not complete online sign-in.',
+              exitCode: 1,
+            ),
+          );
+        }
+      } else {
+        _emitCommand(
+          id,
+          CommandResult(
+            succeeded: true,
+            fields: [CommandField(label: 'Command', value: command)],
+          ),
+        );
+      }
+      _emitFinished(id, succeeded: succeeded);
+    });
+    return id;
+  }
+
+  bool get operationRunning => _operationId != null;
+
+  String? _flagValue(List<String> argv, String flag) {
+    final index = argv.indexOf(flag);
+    return index >= 0 && index + 1 < argv.length ? argv[index + 1] : null;
+  }
+
+  CommandResult _commandSuccess({
+    List<CommandField> fields = const [],
+    Map<String, Object?>? payload,
+    Map<String, Object?>? data,
+  }) {
+    final payloadJson = payload == null ? '' : jsonEncode(payload);
+    final dataJson = jsonEncode(
+      data ??
+          {
+            'succeeded': true,
+            'fields': [
+              for (final field in fields)
+                {'label': field.label, 'value': field.value},
+            ],
+            'payload': ?payload,
+          },
+    );
+    return CommandResult(
+      succeeded: true,
+      fields: fields,
+      payloadJson: payloadJson,
+      dataJson: dataJson,
+    );
+  }
+
+  void _emitLog(String id, String message) {
+    _emit(
+      Event(
+        operationId: id,
+        sequence: Int64(_nextSequence),
+        occurredAtMs: Int64(_now),
+        log: LogLine(level: 'info', message: message),
+      ),
+    );
+  }
+
+  void _emitCommand(String id, CommandResult result) {
+    _emit(
+      Event(
+        operationId: id,
+        sequence: Int64(_nextSequence),
+        occurredAtMs: Int64(_now),
+        command: result,
+      ),
+    );
+  }
+
+  void _emitFinished(String id, {required bool succeeded}) {
+    _operationId = null;
+    _emit(
+      Event(
+        operationId: id,
+        sequence: Int64(_nextSequence),
+        occurredAtMs: Int64(_now),
+        finished: OperationFinished(
+          status: succeeded ? 'succeeded' : 'failed',
+          exitCode: Int64(succeeded ? 0 : 1),
+        ),
+      ),
+    );
   }
 
   @override

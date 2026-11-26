@@ -129,7 +129,8 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         }
 
         if (ops.Count == 0)
-            return ProductCommandResult.Success("Operations", "none");
+            return ProductCommandResult.Success("Operations", "none")
+                with { Payload = new LauncherOperationListView([]) };
 
         var ordered = ops.OrderByDescending(op => op.StartedAt).ToList();
         // The flat fields stay the machine-readable and plain-text truth; the table below only adds
@@ -156,7 +157,16 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
                         op.Stage is { Length: > 0 } stage ? stage : null),
                 };
             }));
-        return new RichProductResult(true, fields, view);
+        var payload = new LauncherOperationListView(
+            ordered.Select(op => new LauncherOperationSummaryView(
+                op.OperationId,
+                op.Title,
+                op.Status,
+                op.Fraction,
+                op.Stage,
+                op.StartedAt.ToString("O"),
+                op.CompletedAt?.ToString("O"))).ToArray());
+        return new RichProductResult(true, fields, view, payload);
     }
 
     /// <summary>Renders a completion fraction as a whole-percent cell.</summary>

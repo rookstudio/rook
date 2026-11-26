@@ -208,6 +208,295 @@ class GetOverviewRequest extends $pb.GeneratedMessage {
   static GetOverviewRequest? _defaultInstance;
 }
 
+class RunCommandRequest extends $pb.GeneratedMessage {
+  factory RunCommandRequest({
+    $core.Iterable<$core.String>? argv,
+  }) {
+    final result = RunCommandRequest._();
+    if (argv != null) result.argv.addAll(argv);
+    return result;
+  }
+
+  RunCommandRequest._();
+
+  factory RunCommandRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RunCommandRequest()..mergeFromBuffer(data, registry);
+  factory RunCommandRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      RunCommandRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'RunCommandRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: RunCommandRequest.$_createMessage)
+    ..pPS(1, _omitFieldNames ? '' : 'argv')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RunCommandRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  RunCommandRequest copyWith(void Function(RunCommandRequest) updates) =>
+      super.copyWith((message) => updates(message as RunCommandRequest))
+          as RunCommandRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use RunCommandRequest() / RunCommandRequest.new instead')
+  static RunCommandRequest create() => RunCommandRequest._();
+  static $pb.GeneratedMessage $_createMessage() => RunCommandRequest._();
+  @$core.override
+  RunCommandRequest createEmptyInstance() => RunCommandRequest._();
+  @$core.pragma('dart2js:noInline')
+  static RunCommandRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<RunCommandRequest>(
+          RunCommandRequest.$_createMessage);
+  static RunCommandRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<$core.String> get argv => $_getList(0);
+}
+
+class StartCommandRequest extends $pb.GeneratedMessage {
+  factory StartCommandRequest({
+    $core.Iterable<$core.String>? argv,
+  }) {
+    final result = StartCommandRequest._();
+    if (argv != null) result.argv.addAll(argv);
+    return result;
+  }
+
+  StartCommandRequest._();
+
+  factory StartCommandRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      StartCommandRequest()..mergeFromBuffer(data, registry);
+  factory StartCommandRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      StartCommandRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'StartCommandRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: StartCommandRequest.$_createMessage)
+    ..pPS(1, _omitFieldNames ? '' : 'argv')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  StartCommandRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  StartCommandRequest copyWith(void Function(StartCommandRequest) updates) =>
+      super.copyWith((message) => updates(message as StartCommandRequest))
+          as StartCommandRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core
+      .Deprecated('Use StartCommandRequest() / StartCommandRequest.new instead')
+  static StartCommandRequest create() => StartCommandRequest._();
+  static $pb.GeneratedMessage $_createMessage() => StartCommandRequest._();
+  @$core.override
+  StartCommandRequest createEmptyInstance() => StartCommandRequest._();
+  @$core.pragma('dart2js:noInline')
+  static StartCommandRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<StartCommandRequest>(
+          StartCommandRequest.$_createMessage);
+  static StartCommandRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $pb.PbList<$core.String> get argv => $_getList(0);
+}
+
+class CommandField extends $pb.GeneratedMessage {
+  factory CommandField({
+    $core.String? label,
+    $core.String? value,
+  }) {
+    final result = CommandField._();
+    if (label != null) result.label = label;
+    if (value != null) result.value = value;
+    return result;
+  }
+
+  CommandField._();
+
+  factory CommandField.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CommandField()..mergeFromBuffer(data, registry);
+  factory CommandField.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CommandField()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CommandField',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: CommandField.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'label')
+    ..aOS(2, _omitFieldNames ? '' : 'value')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CommandField clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CommandField copyWith(void Function(CommandField) updates) =>
+      super.copyWith((message) => updates(message as CommandField))
+          as CommandField;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use CommandField() / CommandField.new instead')
+  static CommandField create() => CommandField._();
+  static $pb.GeneratedMessage $_createMessage() => CommandField._();
+  @$core.override
+  CommandField createEmptyInstance() => CommandField._();
+  @$core.pragma('dart2js:noInline')
+  static CommandField getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<CommandField>(
+          CommandField.$_createMessage);
+  static CommandField? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get label => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set label($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasLabel() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearLabel() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get value => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set value($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasValue() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearValue() => $_clearField(2);
+}
+
+/// The machine result of one rl invocation. payload_json and data_json are the
+/// exact JSON the core emitted: payload carries a typed contract when one exists,
+/// data always carries the whole command result (including custom shapes such as
+/// doctor). They stay JSON so adding a product payload does not change the wire
+/// protocol.
+class CommandResult extends $pb.GeneratedMessage {
+  factory CommandResult({
+    $core.bool? succeeded,
+    $core.Iterable<CommandField>? fields,
+    $core.String? payloadJson,
+    $core.String? dataJson,
+    $core.String? error,
+    $core.int? exitCode,
+  }) {
+    final result = CommandResult._();
+    if (succeeded != null) result.succeeded = succeeded;
+    if (fields != null) result.fields.addAll(fields);
+    if (payloadJson != null) result.payloadJson = payloadJson;
+    if (dataJson != null) result.dataJson = dataJson;
+    if (error != null) result.error = error;
+    if (exitCode != null) result.exitCode = exitCode;
+    return result;
+  }
+
+  CommandResult._();
+
+  factory CommandResult.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CommandResult()..mergeFromBuffer(data, registry);
+  factory CommandResult.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      CommandResult()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'CommandResult',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: CommandResult.$_createMessage)
+    ..aOB(1, _omitFieldNames ? '' : 'succeeded')
+    ..pPM<CommandField>(2, _omitFieldNames ? '' : 'fields',
+        subBuilder: CommandField.$_createMessage)
+    ..aOS(3, _omitFieldNames ? '' : 'payloadJson')
+    ..aOS(4, _omitFieldNames ? '' : 'dataJson')
+    ..aOS(5, _omitFieldNames ? '' : 'error')
+    ..aI(6, _omitFieldNames ? '' : 'exitCode')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CommandResult clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  CommandResult copyWith(void Function(CommandResult) updates) =>
+      super.copyWith((message) => updates(message as CommandResult))
+          as CommandResult;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use CommandResult() / CommandResult.new instead')
+  static CommandResult create() => CommandResult._();
+  static $pb.GeneratedMessage $_createMessage() => CommandResult._();
+  @$core.override
+  CommandResult createEmptyInstance() => CommandResult._();
+  @$core.pragma('dart2js:noInline')
+  static CommandResult getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<CommandResult>(
+          CommandResult.$_createMessage);
+  static CommandResult? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get succeeded => $_getBF(0);
+  @$pb.TagNumber(1)
+  set succeeded($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasSucceeded() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSucceeded() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $pb.PbList<CommandField> get fields => $_getList(1);
+
+  @$pb.TagNumber(3)
+  $core.String get payloadJson => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set payloadJson($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasPayloadJson() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearPayloadJson() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get dataJson => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set dataJson($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasDataJson() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearDataJson() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.String get error => $_getSZ(4);
+  @$pb.TagNumber(5)
+  set error($core.String value) => $_setString(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasError() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearError() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.int get exitCode => $_getIZ(5);
+  @$pb.TagNumber(6)
+  set exitCode($core.int value) => $_setSignedInt32(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasExitCode() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearExitCode() => $_clearField(6);
+}
+
 class GetInstanceRequest extends $pb.GeneratedMessage {
   factory GetInstanceRequest({
     $core.String? instanceId,
@@ -2672,6 +2961,8 @@ class Instance extends $pb.GeneratedMessage {
     $core.bool? installed,
     $core.bool? pendingInstall,
     $core.String? accountId,
+    JavaPolicy? java,
+    LaunchSettings? launch,
   }) {
     final result = Instance._();
     if (id != null) result.id = id;
@@ -2683,6 +2974,8 @@ class Instance extends $pb.GeneratedMessage {
     if (installed != null) result.installed = installed;
     if (pendingInstall != null) result.pendingInstall = pendingInstall;
     if (accountId != null) result.accountId = accountId;
+    if (java != null) result.java = java;
+    if (launch != null) result.launch = launch;
     return result;
   }
 
@@ -2709,6 +3002,10 @@ class Instance extends $pb.GeneratedMessage {
     ..aOB(7, _omitFieldNames ? '' : 'installed')
     ..aOB(8, _omitFieldNames ? '' : 'pendingInstall')
     ..aOS(9, _omitFieldNames ? '' : 'accountId')
+    ..aOM<JavaPolicy>(10, _omitFieldNames ? '' : 'java',
+        subBuilder: JavaPolicy.$_createMessage)
+    ..aOM<LaunchSettings>(11, _omitFieldNames ? '' : 'launch',
+        subBuilder: LaunchSettings.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2813,6 +3110,402 @@ class Instance extends $pb.GeneratedMessage {
   $core.bool hasAccountId() => $_has(8);
   @$pb.TagNumber(9)
   void clearAccountId() => $_clearField(9);
+
+  @$pb.TagNumber(10)
+  JavaPolicy get java => $_getN(9);
+  @$pb.TagNumber(10)
+  set java(JavaPolicy value) => $_setField(10, value);
+  @$pb.TagNumber(10)
+  $core.bool hasJava() => $_has(9);
+  @$pb.TagNumber(10)
+  void clearJava() => $_clearField(10);
+  @$pb.TagNumber(10)
+  JavaPolicy ensureJava() => $_ensure(9);
+
+  @$pb.TagNumber(11)
+  LaunchSettings get launch => $_getN(10);
+  @$pb.TagNumber(11)
+  set launch(LaunchSettings value) => $_setField(11, value);
+  @$pb.TagNumber(11)
+  $core.bool hasLaunch() => $_has(10);
+  @$pb.TagNumber(11)
+  void clearLaunch() => $_clearField(11);
+  @$pb.TagNumber(11)
+  LaunchSettings ensureLaunch() => $_ensure(10);
+}
+
+class JavaPolicy extends $pb.GeneratedMessage {
+  factory JavaPolicy({
+    $core.String? mode,
+    $core.String? target,
+    $core.int? requiredMajor,
+  }) {
+    final result = JavaPolicy._();
+    if (mode != null) result.mode = mode;
+    if (target != null) result.target = target;
+    if (requiredMajor != null) result.requiredMajor = requiredMajor;
+    return result;
+  }
+
+  JavaPolicy._();
+
+  factory JavaPolicy.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      JavaPolicy()..mergeFromBuffer(data, registry);
+  factory JavaPolicy.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      JavaPolicy()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'JavaPolicy',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: JavaPolicy.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'mode')
+    ..aOS(2, _omitFieldNames ? '' : 'target')
+    ..aI(3, _omitFieldNames ? '' : 'requiredMajor')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  JavaPolicy clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  JavaPolicy copyWith(void Function(JavaPolicy) updates) =>
+      super.copyWith((message) => updates(message as JavaPolicy)) as JavaPolicy;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use JavaPolicy() / JavaPolicy.new instead')
+  static JavaPolicy create() => JavaPolicy._();
+  static $pb.GeneratedMessage $_createMessage() => JavaPolicy._();
+  @$core.override
+  JavaPolicy createEmptyInstance() => JavaPolicy._();
+  @$core.pragma('dart2js:noInline')
+  static JavaPolicy getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<JavaPolicy>(JavaPolicy.$_createMessage);
+  static JavaPolicy? _defaultInstance;
+
+  /// Automatic, Managed or Explicit, as the core names them.
+  @$pb.TagNumber(1)
+  $core.String get mode => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set mode($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasMode() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearMode() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get target => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set target($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasTarget() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearTarget() => $_clearField(2);
+
+  /// Zero means the instance did not resolve a required major.
+  @$pb.TagNumber(3)
+  $core.int get requiredMajor => $_getIZ(2);
+  @$pb.TagNumber(3)
+  set requiredMajor($core.int value) => $_setSignedInt32(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasRequiredMajor() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearRequiredMajor() => $_clearField(3);
+}
+
+class WindowSettings extends $pb.GeneratedMessage {
+  factory WindowSettings({
+    $core.int? width,
+    $core.int? height,
+    $core.bool? fullscreen,
+  }) {
+    final result = WindowSettings._();
+    if (width != null) result.width = width;
+    if (height != null) result.height = height;
+    if (fullscreen != null) result.fullscreen = fullscreen;
+    return result;
+  }
+
+  WindowSettings._();
+
+  factory WindowSettings.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      WindowSettings()..mergeFromBuffer(data, registry);
+  factory WindowSettings.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      WindowSettings()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'WindowSettings',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: WindowSettings.$_createMessage)
+    ..aI(1, _omitFieldNames ? '' : 'width')
+    ..aI(2, _omitFieldNames ? '' : 'height')
+    ..aOB(3, _omitFieldNames ? '' : 'fullscreen')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  WindowSettings clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  WindowSettings copyWith(void Function(WindowSettings) updates) =>
+      super.copyWith((message) => updates(message as WindowSettings))
+          as WindowSettings;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use WindowSettings() / WindowSettings.new instead')
+  static WindowSettings create() => WindowSettings._();
+  static $pb.GeneratedMessage $_createMessage() => WindowSettings._();
+  @$core.override
+  WindowSettings createEmptyInstance() => WindowSettings._();
+  @$core.pragma('dart2js:noInline')
+  static WindowSettings getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<WindowSettings>(
+          WindowSettings.$_createMessage);
+  static WindowSettings? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get width => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set width($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasWidth() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearWidth() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get height => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set height($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasHeight() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearHeight() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.bool get fullscreen => $_getBF(2);
+  @$pb.TagNumber(3)
+  set fullscreen($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasFullscreen() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearFullscreen() => $_clearField(3);
+}
+
+class ServerSettings extends $pb.GeneratedMessage {
+  factory ServerSettings({
+    $core.String? address,
+    $core.int? port,
+  }) {
+    final result = ServerSettings._();
+    if (address != null) result.address = address;
+    if (port != null) result.port = port;
+    return result;
+  }
+
+  ServerSettings._();
+
+  factory ServerSettings.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ServerSettings()..mergeFromBuffer(data, registry);
+  factory ServerSettings.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ServerSettings()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ServerSettings',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: ServerSettings.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'address')
+    ..aI(2, _omitFieldNames ? '' : 'port')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ServerSettings clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ServerSettings copyWith(void Function(ServerSettings) updates) =>
+      super.copyWith((message) => updates(message as ServerSettings))
+          as ServerSettings;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use ServerSettings() / ServerSettings.new instead')
+  static ServerSettings create() => ServerSettings._();
+  static $pb.GeneratedMessage $_createMessage() => ServerSettings._();
+  @$core.override
+  ServerSettings createEmptyInstance() => ServerSettings._();
+  @$core.pragma('dart2js:noInline')
+  static ServerSettings getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<ServerSettings>(
+          ServerSettings.$_createMessage);
+  static ServerSettings? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get address => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set address($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasAddress() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearAddress() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get port => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set port($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasPort() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPort() => $_clearField(2);
+}
+
+class LaunchSettings extends $pb.GeneratedMessage {
+  factory LaunchSettings({
+    $core.int? minimumMemoryMib,
+    $core.int? maximumMemoryMib,
+    WindowSettings? window,
+    ServerSettings? server,
+    $core.Iterable<$core.String>? extraJvmArguments,
+    $core.Iterable<$core.MapEntry<$core.String, $core.String>>?
+        environmentVariables,
+    $core.String? preLaunchCommand,
+    $core.String? postExitCommand,
+  }) {
+    final result = LaunchSettings._();
+    if (minimumMemoryMib != null) result.minimumMemoryMib = minimumMemoryMib;
+    if (maximumMemoryMib != null) result.maximumMemoryMib = maximumMemoryMib;
+    if (window != null) result.window = window;
+    if (server != null) result.server = server;
+    if (extraJvmArguments != null)
+      result.extraJvmArguments.addAll(extraJvmArguments);
+    if (environmentVariables != null)
+      result.environmentVariables.addEntries(environmentVariables);
+    if (preLaunchCommand != null) result.preLaunchCommand = preLaunchCommand;
+    if (postExitCommand != null) result.postExitCommand = postExitCommand;
+    return result;
+  }
+
+  LaunchSettings._();
+
+  factory LaunchSettings.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      LaunchSettings()..mergeFromBuffer(data, registry);
+  factory LaunchSettings.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      LaunchSettings()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'LaunchSettings',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: LaunchSettings.$_createMessage)
+    ..aI(1, _omitFieldNames ? '' : 'minimumMemoryMib')
+    ..aI(2, _omitFieldNames ? '' : 'maximumMemoryMib')
+    ..aOM<WindowSettings>(3, _omitFieldNames ? '' : 'window',
+        subBuilder: WindowSettings.$_createMessage)
+    ..aOM<ServerSettings>(4, _omitFieldNames ? '' : 'server',
+        subBuilder: ServerSettings.$_createMessage)
+    ..pPS(5, _omitFieldNames ? '' : 'extraJvmArguments')
+    ..m<$core.String, $core.String>(
+        6, _omitFieldNames ? '' : 'environmentVariables',
+        entryClassName: 'LaunchSettings.EnvironmentVariablesEntry',
+        keyFieldType: $pb.PbFieldType.OS,
+        valueFieldType: $pb.PbFieldType.OS,
+        packageName: const $pb.PackageName('relauncher.v1'))
+    ..aOS(7, _omitFieldNames ? '' : 'preLaunchCommand')
+    ..aOS(8, _omitFieldNames ? '' : 'postExitCommand')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LaunchSettings clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  LaunchSettings copyWith(void Function(LaunchSettings) updates) =>
+      super.copyWith((message) => updates(message as LaunchSettings))
+          as LaunchSettings;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use LaunchSettings() / LaunchSettings.new instead')
+  static LaunchSettings create() => LaunchSettings._();
+  static $pb.GeneratedMessage $_createMessage() => LaunchSettings._();
+  @$core.override
+  LaunchSettings createEmptyInstance() => LaunchSettings._();
+  @$core.pragma('dart2js:noInline')
+  static LaunchSettings getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<LaunchSettings>(
+          LaunchSettings.$_createMessage);
+  static LaunchSettings? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.int get minimumMemoryMib => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set minimumMemoryMib($core.int value) => $_setSignedInt32(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasMinimumMemoryMib() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearMinimumMemoryMib() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.int get maximumMemoryMib => $_getIZ(1);
+  @$pb.TagNumber(2)
+  set maximumMemoryMib($core.int value) => $_setSignedInt32(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasMaximumMemoryMib() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearMaximumMemoryMib() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  WindowSettings get window => $_getN(2);
+  @$pb.TagNumber(3)
+  set window(WindowSettings value) => $_setField(3, value);
+  @$pb.TagNumber(3)
+  $core.bool hasWindow() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearWindow() => $_clearField(3);
+  @$pb.TagNumber(3)
+  WindowSettings ensureWindow() => $_ensure(2);
+
+  @$pb.TagNumber(4)
+  ServerSettings get server => $_getN(3);
+  @$pb.TagNumber(4)
+  set server(ServerSettings value) => $_setField(4, value);
+  @$pb.TagNumber(4)
+  $core.bool hasServer() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearServer() => $_clearField(4);
+  @$pb.TagNumber(4)
+  ServerSettings ensureServer() => $_ensure(3);
+
+  @$pb.TagNumber(5)
+  $pb.PbList<$core.String> get extraJvmArguments => $_getList(4);
+
+  @$pb.TagNumber(6)
+  $pb.PbMap<$core.String, $core.String> get environmentVariables => $_getMap(5);
+
+  @$pb.TagNumber(7)
+  $core.String get preLaunchCommand => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set preLaunchCommand($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasPreLaunchCommand() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearPreLaunchCommand() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.String get postExitCommand => $_getSZ(7);
+  @$pb.TagNumber(8)
+  set postExitCommand($core.String value) => $_setString(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasPostExitCommand() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearPostExitCommand() => $_clearField(8);
 }
 
 class Loader extends $pb.GeneratedMessage {
@@ -3236,7 +3929,7 @@ class StartOperationResponse extends $pb.GeneratedMessage {
   void clearOperationId() => $_clearField(1);
 }
 
-enum Event_Kind { progress, log, prompt, finished, notSet }
+enum Event_Kind { progress, log, prompt, finished, command, notSet }
 
 class Event extends $pb.GeneratedMessage {
   factory Event({
@@ -3247,6 +3940,7 @@ class Event extends $pb.GeneratedMessage {
     LogLine? log,
     PromptRequest? prompt,
     OperationFinished? finished,
+    CommandResult? command,
   }) {
     final result = Event._();
     if (operationId != null) result.operationId = operationId;
@@ -3256,6 +3950,7 @@ class Event extends $pb.GeneratedMessage {
     if (log != null) result.log = log;
     if (prompt != null) result.prompt = prompt;
     if (finished != null) result.finished = finished;
+    if (command != null) result.command = command;
     return result;
   }
 
@@ -3273,13 +3968,14 @@ class Event extends $pb.GeneratedMessage {
     11: Event_Kind.log,
     12: Event_Kind.prompt,
     13: Event_Kind.finished,
+    14: Event_Kind.command,
     0: Event_Kind.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'Event',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
       createEmptyInstance: Event.$_createMessage)
-    ..oo(0, [10, 11, 12, 13])
+    ..oo(0, [10, 11, 12, 13, 14])
     ..aOS(1, _omitFieldNames ? '' : 'operationId')
     ..aInt64(2, _omitFieldNames ? '' : 'sequence')
     ..aInt64(3, _omitFieldNames ? '' : 'occurredAtMs')
@@ -3291,6 +3987,8 @@ class Event extends $pb.GeneratedMessage {
         subBuilder: PromptRequest.$_createMessage)
     ..aOM<OperationFinished>(13, _omitFieldNames ? '' : 'finished',
         subBuilder: OperationFinished.$_createMessage)
+    ..aOM<CommandResult>(14, _omitFieldNames ? '' : 'command',
+        subBuilder: CommandResult.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -3317,11 +4015,13 @@ class Event extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   @$pb.TagNumber(12)
   @$pb.TagNumber(13)
+  @$pb.TagNumber(14)
   Event_Kind whichKind() => _Event_KindByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(10)
   @$pb.TagNumber(11)
   @$pb.TagNumber(12)
   @$pb.TagNumber(13)
+  @$pb.TagNumber(14)
   void clearKind() => $_clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
@@ -3394,6 +4094,19 @@ class Event extends $pb.GeneratedMessage {
   void clearFinished() => $_clearField(13);
   @$pb.TagNumber(13)
   OperationFinished ensureFinished() => $_ensure(6);
+
+  /// The parsed terminal result of a StartCommand invocation. It precedes the
+  /// Finished event so a surface can retain the fields and typed payload.
+  @$pb.TagNumber(14)
+  CommandResult get command => $_getN(7);
+  @$pb.TagNumber(14)
+  set command(CommandResult value) => $_setField(14, value);
+  @$pb.TagNumber(14)
+  $core.bool hasCommand() => $_has(7);
+  @$pb.TagNumber(14)
+  void clearCommand() => $_clearField(14);
+  @$pb.TagNumber(14)
+  CommandResult ensureCommand() => $_ensure(7);
 }
 
 class Progress extends $pb.GeneratedMessage {

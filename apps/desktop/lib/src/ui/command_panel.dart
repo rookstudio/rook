@@ -1,0 +1,233 @@
+import 'dart:convert';
+
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/state/launcher_controller.dart';
+import 'package:relauncher_desktop/src/ui/components.dart';
+import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+
+/// The machine result of one CLI command, rendered as its flat fields plus the
+/// typed JSON the core returned. Used by the accounts, Sunrise and tools pages so
+/// every command-driven action shows the same evidence.
+class CommandResultCard extends StatelessWidget {
+  const CommandResultCard({
+    super.key,
+    required this.result,
+    this.title = 'Command result',
+  });
+
+  final CommandResult result;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final fields = result.fields;
+    final payload = _pretty(result.payloadJson);
+    final data = _pretty(result.dataJson);
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 22,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              GlyphIcon(
+                result.succeeded
+                    ? LauncherGlyphs.checkCircle
+                    : LauncherGlyphs.info,
+                size: 18,
+                color: result.succeeded ? scheme.primary : scheme.error,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTextStyle.subheadline.of(context, emphasized: true),
+                ),
+              ),
+              StatusPill(
+                label: result.succeeded ? 'OK' : 'FAILED',
+                color: result.succeeded ? scheme.primary : scheme.error,
+              ),
+            ],
+          ),
+          if (!result.succeeded && result.error.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              result.error,
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: scheme.error, height: 1.4),
+            ),
+          ],
+          if (fields.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            for (final field in fields)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 150,
+                      child: Text(
+                        field.label,
+                        style: AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                    Expanded(
+                      child: SelectableText(
+                        field.value,
+                        style: AppTextStyle.caption1.of(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          if (payload != null || data != null) ...[
+            const SizedBox(height: 14),
+            const MonoLabel('MACHINE PAYLOAD'),
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxHeight: 220),
+              padding: const EdgeInsets.all(12),
+              decoration: ShapeDecoration(
+                color: scheme.surfaceContainerLowest,
+                shape: AppShape.md,
+              ),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  payload ?? data!,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static String? _pretty(String json) {
+    final text = json.trim();
+    if (text.isEmpty || text == 'null') return null;
+    try {
+      return const JsonEncoder.withIndent('  ').convert(jsonDecode(text));
+    } catch (_) {
+      return text;
+    }
+  }
+}
+
+/// The live stderr and terminal result of the last streamed command. A page
+/// keeps this beside its form so device-code sign-in instructions are visible
+/// before the command finishes.
+class CommandFeed extends StatelessWidget {
+  const CommandFeed({super.key, required this.controller, this.empty});
+
+  final LauncherController controller;
+  final String? empty;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final running = controller.operationRunning;
+    final result = controller.lastCommand;
+    if (!running && result == null && controller.logs.isEmpty) {
+      if (empty == null) return const SizedBox.shrink();
+      return Text(
+        empty!,
+        style: AppTextStyle.caption1
+            .of(context)
+            .copyWith(color: scheme.onSurfaceVariant),
+      );
+    }
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 22,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              GlyphIcon(
+                running ? LauncherGlyphs.activity : LauncherGlyphs.checkCircle,
+                size: 17,
+                color: running ? scheme.secondary : scheme.primary,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  controller.commandLabel ??
+                      (running ? 'Running command' : 'Last command'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.subheadline.of(context, emphasized: true),
+                ),
+              ),
+              if (running)
+                StatusPill(label: 'LIVE', color: scheme.secondary)
+              else if (result != null)
+                StatusPill(
+                  label: result.succeeded ? 'OK' : 'FAILED',
+                  color: result.succeeded ? scheme.primary : scheme.error,
+                ),
+            ],
+          ),
+          if (controller.logs.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(maxHeight: 180),
+              padding: const EdgeInsets.all(10),
+              decoration: ShapeDecoration(
+                color: scheme.surfaceContainerLowest,
+                shape: AppShape.md,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final line in controller.logs)
+                      Text(
+                        line.message,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11,
+                          height: 1.45,
+                          color: line.level == 'error'
+                              ? scheme.error
+                              : scheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (!running && result != null) ...[
+            const SizedBox(height: 12),
+            CommandResultCard(
+              result: result,
+              title: controller.commandLabel ?? 'Command result',
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

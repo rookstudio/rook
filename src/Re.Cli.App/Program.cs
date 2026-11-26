@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Accounts;
+using Re.Application;
 using Re.Application.Doctor;
 using Re.Application.Execution;
 using Re.Application.Launching;
@@ -39,8 +40,9 @@ var launch = new LaunchWorkflow(host, workspace, reconciliation);
 using var http = new HttpClient();
 
 var machineReadable = args.Contains("--json", StringComparer.Ordinal);
-var operationProgress = machineReadable
-    ? null
+var progressStream = Environment.GetEnvironmentVariable("RL_PROGRESS_STREAM") == "1";
+IProgress<OperationProgress>? operationProgress = machineReadable
+    ? progressStream ? new Re.Product.JsonOperationProgress(Console.Error) : null
     : new ConsoleOperationProgress(Console.Error);
 
 void Add(PluginId id, IPlugin plugin, TrustLevel claimed)

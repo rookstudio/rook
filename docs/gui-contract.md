@@ -71,12 +71,58 @@ is omitted when a command has no typed shape yet. `schemaVersion` is
 | `rl minecraft version list` | `LauncherVersionList` / `LauncherLoaderVersionList` | Version and loader pickers |
 | `rl minecraft version show` | `LauncherVersionView` / `LauncherLoaderVersionView` | Details |
 | `rl minecraft status` | `Re.Cli.App.StatusView` | Minecraft-specific overview (already typed before the envelope change) |
+| `rl minecraft java list` | `LauncherJavaRuntimeList` | Java settings: one runtime row per instance |
+| `rl minecraft java select` / `java doctor` | `LauncherJavaRuntimeView` | Resolved runtime detail |
+| `rl minecraft java install` | `LauncherJavaInstallView` | Managed runtime install outcome |
+| `rl minecraft pack inspect` | `LauncherPackView` | Pack preview before import |
+| `rl minecraft pack import` | `LauncherPackImportView` | Import outcome with steps applied |
+| `rl minecraft pack export` | `LauncherPackExportView` | Export target and generation |
+| `rl minecraft snapshot create` | `LauncherSnapshotView` | New restore point |
+| `rl minecraft snapshot list` | `LauncherSnapshotList` | Restore point picker |
+| `rl minecraft snapshot restore` | `LauncherSnapshotRestoreView` | Restore outcome with its safety snapshot |
+| `rl minecraft snapshot delete` | `LauncherSnapshotDeleteView` | Deletion confirmation |
+| `rl minecraft store collect` | `LauncherStoreCollectionView` | Dry run or sweep in one shape, numbers not phrasing |
+| `rl sunrise status` | `LauncherSunriseStatusView` | Sunrise home: build, prepared state, session, instances |
+| `rl sunrise instances` | `LauncherSunriseInstanceList` | Sunrise instance list |
+| `rl sunrise show` | `LauncherSunriseInstanceView` | Sunrise instance detail |
+| `rl sunrise versions` | `LauncherSunriseVersionList` | Sunrise release picker |
+| `rl sunrise accounts` | `LauncherSunriseAccountView` | Whether Play can use an online session |
+| `rl sunrise mods` | `LauncherSunriseModList` | Installed Sunrise mod files |
+| `rl sunrise install` / `prepare` / `setup` | `LauncherSunriseResultView` | Setup outcome and next command |
+| `rl ops list` | `LauncherOperationListView` | Operations the daemon hosts |
 
-The payload records live in `src/Re.Product/LauncherContract.cs`. `rl overview` is the preferred
+The payload records live in `src/Re.Product/LauncherContract.cs` and
+`src/Re.Product/LauncherSurfacePayloads.cs`. `rl overview` is the preferred
 first read for a GUI: it gathers every game that contributes an `ILauncherGame`, falls back to an
 `IEcosystemReadiness`-only row for a game that has no instance model yet, and returns the account
 picker in the same snapshot. A broken game becomes an unavailable row rather than failing the whole
 read.
+
+## Run every product command
+
+The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 2
+because `RunCommand`, `StartCommand`, the command event and the instance
+Java/launch fields are required by this surface. A client that does not match
+the daemon's protocol version refuses to drive it.
+
+`relaunchd` also exposes the product command itself, so a surface never has to
+reimplement a product rule or parse terminal text:
+
+- `RunCommand(argv)` runs one bounded command and returns `succeeded`, the flat
+  `fields`, `payload_json` (empty when the command has no typed payload) and
+  `data_json` (the whole `data` object, including custom shapes such as
+  `doctor`). A command-level refusal is a normal result with
+  `succeeded=false` and `error`; only a transport failure is a gRPC error.
+- `StartCommand(argv)` runs a command whose standard error matters while it
+  works (provider sign-in, setup, a foreground repair). Each stderr line arrives
+  as a `log` event, the parsed terminal result arrives as a `command` event,
+  and `finished` follows. Cancellation kills the child process.
+
+The argv never contains the executable or the global `--json`/`--no-color`
+flags; the daemon supplies those and rejects an argv that tries to repeat them.
+The Flutter shell uses the dedicated pages for the normal path and the raw
+runner in Tools for the low-level diagnostic commands (`plan`, `plugin`,
+`journal`, `kernel`, `present`, `contain`, `kinds`, `completion`, `attach`).
 
 ## Host a GUI prompt
 
@@ -115,7 +161,8 @@ library exists, `rl --json` is the stable fallback seam.
 
 ## Not yet covered
 
-- Typed payloads for mods, packs, snapshots, Java and doctor results.
+- A typed payload for the platform `rl doctor` diagnostics result, which keeps its own custom
+  JSON shape.
 - A reusable `Re.Host`-level GUI host library (today the composition is an executable).
 - A stable packaged GUI; the Flutter shell and Rust adapter are early but drive real operations.
 - Windows/macOS packaging and support.

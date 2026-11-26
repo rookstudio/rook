@@ -179,12 +179,14 @@ not a shipping feature until production composition registers a backed operation
   `recoveryrequired` in `ops list` and `attach`. What is deliberately not done is resuming a
   reconcile from its middle — that needs a checkpoint model inside reconciliation the kernel does not
   yet have; recovery reconciles the interrupted effects, it does not re-run the remaining work.
-- **No desktop GUI is promised.** The current product is a terminal application. The phrase
-  “pre-GUI” names trajectory, not a committed second surface or schedule. The first GUI seam is now
-  fixed: product commands expose a versioned typed `data.payload` beside their flat fields, and a
-  host-supplied `IPrompt` can report interactive without a terminal. See
-  [`gui-contract.md`](gui-contract.md). Mods, packs, snapshots, Java and doctor still return fields
-  only, and there is no reusable GUI host library.
+- **The desktop GUI is a shipping early surface, not a stable release.** The Flutter shell in
+  `apps/desktop` drives the real `rl` core through `relaunchd`; dedicated pages cover accounts,
+  instances and launch settings, mods, packs, snapshots, Java, the version catalog, Sunrise, doctor
+  and daemon operations, and a raw command runner reaches the low-level diagnostics. Product
+  commands now expose typed payloads for those domains except the platform `doctor` result, which
+  keeps its own custom shape. What remains open is a stable packaged desktop release, Windows and
+  macOS packaging, a reusable `Re.Host`-level GUI host library, and a typed doctor payload. See
+  [`gui-contract.md`](gui-contract.md).
 - **Online authentication ships public client ids but still needs provider access and a vault.**
   Production includes Microsoft and Ely.by device-code client ids, with optional overrides through
   `RELIB_MICROSOFT_CLIENT_ID` and `RELIB_ELYBY_CLIENT_ID` for a deployment's own registered clients.

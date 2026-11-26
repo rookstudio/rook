@@ -43,6 +43,54 @@ void main() {
   _managementTests();
   _modTests();
 
+  test(
+    'runCommand returns a payload and startCommand streams a result',
+    () async {
+      final gateway = FakeLauncherGateway();
+      final list = await gateway.runCommand(['account', 'list']);
+      expect(list.succeeded, isTrue);
+      expect(list.payloadJson, contains('"accounts"'));
+
+      final command = Completer<CommandResult>();
+      final finished = Completer<OperationFinished>();
+      final logs = <String>[];
+      final subscription = gateway.watchEvents().listen((event) {
+        switch (event.whichKind()) {
+          case Event_Kind.log:
+            logs.add(event.log.message);
+          case Event_Kind.command:
+            command.complete(event.command);
+          case Event_Kind.finished:
+            finished.complete(event.finished);
+          default:
+            break;
+        }
+      });
+      final operation = await gateway.startCommand([
+        'account',
+        'login',
+        'offline',
+        '--name',
+        'Smoke',
+      ]);
+      expect(operation, isNotEmpty);
+      final result = await command.future.timeout(const Duration(seconds: 5));
+      final terminal = await finished.future.timeout(
+        const Duration(seconds: 5),
+      );
+      expect(result.succeeded, isTrue);
+      expect(terminal.status, 'succeeded');
+      expect(logs, contains(contains('Running rl account login offline')));
+      final overview = await gateway.getOverview();
+      expect(
+        overview.accounts.any((account) => account.username == 'Smoke'),
+        isTrue,
+      );
+      await subscription.cancel();
+      await gateway.dispose();
+    },
+  );
+
   test('cancel terminates an install without promoting it', () async {
     final gateway = FakeLauncherGateway(
       installStep: const Duration(milliseconds: 30),

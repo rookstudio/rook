@@ -228,10 +228,14 @@ rl completion bash|zsh|fish|powershell
 
 The module-owned product commands are the intended pre-GUI trajectory. The legacy subject-oriented
 commands remain useful for diagnostics and compatibility; they are not the named-instance UX.
-An early Flutter desktop shell lives in [`apps/desktop`](apps/desktop). It renders the typed overview,
-first-run account/instance setup, install consent, progress, cancellation and launch flow. It talks
-to the Rust adapter in [`daemon`](daemon) over loopback gRPC; that adapter drives the real `rl` core
-and its operation daemon, so the desktop and CLI share durable state, downloads and the game process.
+The Flutter desktop shell lives in [`apps/desktop`](apps/desktop). It renders the typed overview,
+accounts (offline and provider sign-in, bindings, refresh, sign-out), Minecraft instances and launch
+settings, mods, packs, snapshots, Java runtimes, the governed version catalog, Sunrise setup and
+play, doctor diagnostics, daemon operations and a raw product-command runner. It talks to the Rust
+adapter in [`daemon`](daemon) over loopback gRPC; that adapter drives the real `rl` core and its
+operation daemon, so the desktop and CLI share durable state, downloads and the game process. Every
+product command is reachable from the GUI: the dedicated pages cover the normal path and the command
+runner carries the low-level diagnostic surface without a second implementation.
 The machine contract remains documented in
 [`docs/gui-contract.md`](docs/gui-contract.md): every product command keeps its flat `--json` fields
 and carries an optional versioned typed `payload`. The read-only `doctor` surface and operation progress are wired

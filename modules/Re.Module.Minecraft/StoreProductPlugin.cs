@@ -95,7 +95,15 @@ internal sealed class StoreOperationsAdapter(
                     "Note", "every stored blob is still reachable; nothing to collect"),
             };
             return new RichProductResult(
-                true, clean, ProductPresentation.Panel("Store collection", clean));
+                true, clean, ProductPresentation.Panel("Store collection", clean),
+                new LauncherStoreCollectionView(
+                    input.Confirmed,
+                    reachable.Count,
+                    Collectable: 0,
+                    ReclaimableBytes: 0,
+                    Collected: 0,
+                    ReclaimedBytes: 0,
+                    NothingToCollect: true));
         }
 
         if (!input.Confirmed)
@@ -111,7 +119,15 @@ internal sealed class StoreOperationsAdapter(
                     + "blob(s). Reachable blobs are never touched."),
             };
             return new RichProductResult(
-                true, dryRun, ProductPresentation.Panel("Store collection (dry run)", dryRun));
+                true, dryRun, ProductPresentation.Panel("Store collection (dry run)", dryRun),
+                new LauncherStoreCollectionView(
+                    Confirmed: false,
+                    reachable.Count,
+                    collectable.Length,
+                    reclaimable,
+                    Collected: 0,
+                    ReclaimedBytes: 0,
+                    NothingToCollect: false));
         }
 
         var collected = 0;
@@ -134,7 +150,15 @@ internal sealed class StoreOperationsAdapter(
             new ResultField("Reachable", reachable.Count.ToString()),
         };
         return new RichProductResult(
-            true, swept, ProductPresentation.Panel("Store collection", swept));
+            true, swept, ProductPresentation.Panel("Store collection", swept),
+            new LauncherStoreCollectionView(
+                input.Confirmed,
+                reachable.Count,
+                collectable.Length,
+                reclaimable,
+                collected,
+                reclaimed,
+                NothingToCollect: false));
     }
 
     private static long Length(string path)

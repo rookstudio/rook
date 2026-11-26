@@ -84,7 +84,8 @@ internal sealed class SnapshotOperationsAdapter(
             new ResultField("Size", Human(snapshot.Entries.Sum(entry => entry.Size))),
         };
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel("Snapshot created", fields));
+            true, fields, ProductPresentation.Panel("Snapshot created", fields),
+            View(snapshot));
     }
 
     private async Task<ProductCommandResult> ListAsync(
@@ -94,7 +95,8 @@ internal sealed class SnapshotOperationsAdapter(
         var instance = await ResolveInstanceAsync(input.Instance, ct);
         var snapshots = await minecraft.SnapshotRegistry().ListAsync(instance.Id, ct);
         if (snapshots.Count == 0)
-            return ProductCommandResult.Success("Snapshots", "none");
+            return ProductCommandResult.Success("Snapshots", "none")
+                with { Payload = new LauncherSnapshotList(instance.Id, []) };
 
         var fields = snapshots.Select(snapshot => new ResultField(
             snapshot.SnapshotId,
@@ -118,7 +120,9 @@ internal sealed class SnapshotOperationsAdapter(
                     ? ProductPresentation.Cell("automatic pre-restore", Emphasis.Warning)
                     : ProductPresentation.Cell(snapshot.Label),
             }));
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(
+            true, fields, view,
+            new LauncherSnapshotList(instance.Id, snapshots.Select(View).ToArray()));
     }
 
     private async Task<ProductCommandResult> RestoreAsync(
@@ -179,7 +183,9 @@ internal sealed class SnapshotOperationsAdapter(
                 "existing files were overwritten; files added since the snapshot were left in place"),
         };
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel("Snapshot restored", fields));
+            true, fields, ProductPresentation.Panel("Snapshot restored", fields),
+            new LauncherSnapshotRestoreView(
+                instance.Id, snapshot.SnapshotId, restored, safety.SnapshotId));
     }
 
     private async Task<ProductCommandResult> DeleteAsync(
@@ -201,8 +207,24 @@ internal sealed class SnapshotOperationsAdapter(
                 + "store until 'rl minecraft store collect' reclaims them.");
 
         await registry.DeleteAsync(id, ct);
-        return ProductCommandResult.Success("Deleted", snapshot.SnapshotId);
+        return ProductCommandResult.Success("Deleted", snapshot.SnapshotId)
+            with
+            {
+                Payload = new LauncherSnapshotDeleteView(
+                    instance.Id, snapshot.SnapshotId, Deleted: true),
+            };
     }
+
+    /// <summary>Projects one durable snapshot onto its payload shape. Bytes sum the manifest's
+    /// entries, exactly as the flat Size field does.</summary>
+    private static LauncherSnapshotView View(MinecraftSnapshot snapshot) => new(
+        snapshot.SnapshotId,
+        snapshot.InstanceId,
+        snapshot.CreatedUtc,
+        snapshot.Entries.Count,
+        snapshot.Entries.Sum(entry => entry.Size),
+        snapshot.Label,
+        snapshot.Automatic);
 
     private async Task<MinecraftSnapshot> CaptureAsync(
         MinecraftInstance instance,

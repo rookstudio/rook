@@ -3,6 +3,7 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
+import 'package:relauncher_desktop/src/ui/instance_tools.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 import 'package:relauncher_desktop/src/ui/theme.dart';
 
@@ -142,6 +143,11 @@ class _GameSection extends StatelessWidget {
                 ],
               ),
             ),
+            if (game.id.contains('minecraft'))
+              TextButton(
+                onPressed: () => showCreateInstance(context, controller),
+                child: const Text('New instance'),
+              ),
             StatusPill(
               label: game.ready ? 'READY' : 'SETUP',
               color: game.ready ? accent : scheme.tertiary,

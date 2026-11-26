@@ -20,6 +20,17 @@ service LauncherService {
   // Read-only home-screen snapshot. This is the first state call a surface makes.
   rpc GetOverview(GetOverviewRequest) returns (Overview);
 
+  // Run one product command through the real rl core and return its machine result.
+  // The argv never contains the executable or global flags; the daemon supplies
+  // --json and --no-color. A command-level failure is a CommandResult with
+  // succeeded=false, not a transport error.
+  rpc RunCommand(RunCommandRequest) returns (CommandResult);
+
+  // Run one product command whose output matters while it works (for example a
+  // device-code sign-in or a long foreground setup). Standard error is streamed as
+  // LogLine events and the terminal CommandResult arrives as the last event.
+  rpc StartCommand(StartCommandRequest) returns (StartOperationResponse);
+
   // Read one instance, including the durable facts a detail pane edits.
   rpc GetInstance(GetInstanceRequest) returns (Instance);
 
@@ -91,6 +102,33 @@ message HelloResponse {
 }
 
 message GetOverviewRequest {}
+
+message RunCommandRequest {
+  repeated string argv = 1;
+}
+
+message StartCommandRequest {
+  repeated string argv = 1;
+}
+
+message CommandField {
+  string label = 1;
+  string value = 2;
+}
+
+// The machine result of one rl invocation. payload_json and data_json are the
+// exact JSON the core emitted: payload carries a typed contract when one exists,
+// data always carries the whole command result (including custom shapes such as
+// doctor). They stay JSON so adding a product payload does not change the wire
+// protocol.
+message CommandResult {
+  bool succeeded = 1;
+  repeated CommandField fields = 2;
+  string payload_json = 3;
+  string data_json = 4;
+  string error = 5;
+  int32 exit_code = 6;
+}
 
 message GetInstanceRequest {
   string instance_id = 1;
@@ -289,6 +327,38 @@ message Instance {
   bool installed = 7;
   bool pending_install = 8;
   string account_id = 9;
+  JavaPolicy java = 10;
+  LaunchSettings launch = 11;
+}
+
+message JavaPolicy {
+  // Automatic, Managed or Explicit, as the core names them.
+  string mode = 1;
+  string target = 2;
+  // Zero means the instance did not resolve a required major.
+  int32 required_major = 3;
+}
+
+message WindowSettings {
+  int32 width = 1;
+  int32 height = 2;
+  bool fullscreen = 3;
+}
+
+message ServerSettings {
+  string address = 1;
+  int32 port = 2;
+}
+
+message LaunchSettings {
+  int32 minimum_memory_mib = 1;
+  int32 maximum_memory_mib = 2;
+  WindowSettings window = 3;
+  ServerSettings server = 4;
+  repeated string extra_jvm_arguments = 5;
+  map<string, string> environment_variables = 6;
+  string pre_launch_command = 7;
+  string post_exit_command = 8;
 }
 
 message Loader {
@@ -333,6 +403,9 @@ message Event {
     LogLine log = 11;
     PromptRequest prompt = 12;
     OperationFinished finished = 13;
+    // The parsed terminal result of a StartCommand invocation. It precedes the
+    // Finished event so a surface can retain the fields and typed payload.
+    CommandResult command = 14;
   }
 }
 

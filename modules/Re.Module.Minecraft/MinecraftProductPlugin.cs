@@ -250,7 +250,13 @@ internal sealed class JavaOperationsAdapter(
             new ResultField("Applied", applied.Applied.ToString()),
         };
         return new RichProductResult(
-            true, installed, ProductPresentation.Panel("Java installed", installed));
+            true, installed, ProductPresentation.Panel("Java installed", installed),
+            new LauncherJavaInstallView(
+                confirmed.InstanceId,
+                confirmed.Mode.ToString(),
+                confirmed.SelectedJavaPath,
+                confirmed.RequiredMajor,
+                applied.Applied));
     }
 
     /// <summary>Lists the Java runtime each instance resolves to — one row per instance, so a
@@ -262,10 +268,12 @@ internal sealed class JavaOperationsAdapter(
         var selected = await instances.SelectedAsync(ct);
         var all = await instances.ListAsync(ct);
         if (all.Count == 0)
-            return ProductCommandResult.Success("Java", "no instances");
+            return ProductCommandResult.Success("Java", "no instances")
+                with { Payload = new LauncherJavaRuntimeList([]) };
 
         var fields = new List<ResultField>(all.Count);
         var rows = new List<IReadOnlyList<PresentedValue>>(all.Count);
+        var runtimes = new List<LauncherJavaRuntimeView>(all.Count);
         foreach (var instance in all)
         {
             var isSelected = instance.Id == selected?.Id;
@@ -286,6 +294,12 @@ internal sealed class JavaOperationsAdapter(
                     ProductPresentation.Cell(
                         inspection.RequiredMajor is { } req ? $"Java {req}" : "any"),
                 ]);
+                runtimes.Add(new LauncherJavaRuntimeView(
+                    instance.Id,
+                    inspection.Mode.ToString(),
+                    inspection.SelectedJavaPath,
+                    inspection.RequiredMajor,
+                    Error: null));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -296,12 +310,19 @@ internal sealed class JavaOperationsAdapter(
                     ProductPresentation.Cell(ex.Message, Emphasis.Negative),
                     ProductPresentation.Cell(null),
                 ]);
+                runtimes.Add(new LauncherJavaRuntimeView(
+                    instance.Id,
+                    Mode: "unavailable",
+                    Executable: null,
+                    RequiredMajor: null,
+                    Error: ex.Message));
             }
         }
 
         var view = ProductPresentation.Table(
             "Java runtimes", ["Instance", "Mode", "Runtime", "Requires"], rows);
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(
+            true, fields, view, new LauncherJavaRuntimeList(runtimes));
     }
 
     private static ProductCommandResult Inspected(MinecraftJavaInspection inspection)
@@ -314,7 +335,13 @@ internal sealed class JavaOperationsAdapter(
             new ResultField("Required major", inspection.RequiredMajor?.ToString() ?? "unknown"),
         };
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel($"Java: {inspection.InstanceId}", fields));
+            true, fields, ProductPresentation.Panel($"Java: {inspection.InstanceId}", fields),
+            new LauncherJavaRuntimeView(
+                inspection.InstanceId,
+                inspection.Mode.ToString(),
+                inspection.SelectedJavaPath,
+                inspection.RequiredMajor,
+                Error: null));
     }
 
     private static ReconciliationSourceConsent SourceConsent(string? value)

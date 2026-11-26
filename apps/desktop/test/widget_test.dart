@@ -145,4 +145,74 @@ void main() {
     expect(find.text('Finish setup'), findsOneWidget);
     expect(find.text('Test World'), findsNothing);
   });
+
+  testWidgets('accounts page lists accounts and creates an offline player', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final gateway = FakeLauncherGateway();
+    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.text('Accounts'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Saved accounts'), findsOneWidget);
+    expect(find.text('Steve'), findsWidgets);
+    expect(find.text('Create an offline player'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'Alex');
+    await tester.tap(find.text('Create'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Alex'), findsWidgets);
+  });
+
+  testWidgets('tools page runs doctor and the command runner', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final gateway = FakeLauncherGateway();
+    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.text('Tools'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Health'), findsOneWidget);
+    expect(find.text('Command runner'), findsOneWidget);
+    expect(find.textContaining('product-state'), findsWidgets);
+
+    await tester.enterText(find.byType(TextField).first, 'plugin list');
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Command result'), findsWidgets);
+  });
+
+  testWidgets('sunrise page reads the fake ecosystem and instances', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final gateway = FakeLauncherGateway();
+    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    await tester.tap(find.text('Sunrise').first);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Sunrise dev-fake'), findsOneWidget);
+    expect(find.text('Survival'), findsWidgets);
+    expect(find.text('Play'), findsWidgets);
+  });
 }

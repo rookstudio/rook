@@ -87,6 +87,10 @@ internal sealed class HorizonOperationsAdapter(
         var platformSession = sessions is not null && await sessions.CanProvideAsync(ct);
         var selected = status.SelectedInstance;
         var tag = status.Versions.Selected;
+        var playSession = platformSession
+            ? "online account with a Mojang session selected"
+            : "offline only; no compatible online account selected";
+        var next = HorizonReadiness.NextCommand(status, platformSession);
         var fields = new List<ResultField>
         {
             new("Installation", status.LauncherPath),
@@ -96,22 +100,28 @@ internal sealed class HorizonOperationsAdapter(
             new("Selected instance", selected is null
                 ? "none"
                 : $"{selected.Name} ({selected.Id})"),
-            new("Play session", platformSession
-                ? "online account with a Mojang session selected"
-                : "offline only; no compatible online account selected"),
+            new("Play session", playSession),
         };
-        fields.Add(new ResultField(
-            "Next",
-            HorizonReadiness.NextCommand(status, platformSession)));
+        fields.Add(new ResultField("Next", next));
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel("Sunrise", fields));
+            true, fields, ProductPresentation.Panel("Sunrise", fields),
+            new LauncherSunriseStatusView(
+                status.LauncherPath,
+                status.LauncherVersion,
+                tag,
+                status.Prepared,
+                selected?.Id,
+                playSession,
+                next,
+                status.Instances.Select(View).ToArray()));
     }
 
     private async Task<ProductCommandResult> InstancesAsync(CancellationToken ct)
     {
         var instances = await launcher.InstancesAsync(ct);
         if (instances.Count == 0)
-            return ProductCommandResult.Success("Instances", "none");
+            return ProductCommandResult.Success("Instances", "none")
+                with { Payload = new LauncherSunriseInstanceList([]) };
 
         var fields = instances
             .Select(instance => new ResultField(
@@ -134,7 +144,9 @@ internal sealed class HorizonOperationsAdapter(
                 ProductPresentation.Cell(instance.HorizonVersion),
                 ProductPresentation.Cell(Played(instance), Emphasis.Muted),
             }));
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(
+            true, fields, view,
+            new LauncherSunriseInstanceList(instances.Select(View).ToArray()));
     }
 
     private async Task<ProductCommandResult> ShowAsync(
@@ -144,7 +156,7 @@ internal sealed class HorizonOperationsAdapter(
         var instance = await HorizonResolver.ResolveAsync(launcher, input.Instance, ct);
         var fields = Fields(instance);
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel(instance.Name, fields));
+            true, fields, ProductPresentation.Panel(instance.Name, fields), View(instance));
     }
 
     private async Task<ProductCommandResult> PlayAsync(
@@ -214,15 +226,20 @@ internal sealed class HorizonOperationsAdapter(
             sink.Fail(exception.Message);
             throw;
         }
+        var next = "rl sunrise prepare --build " + result.Tag;
         var fields = new List<ResultField>
         {
             new("Tag", result.Tag),
             new("Directory", result.Directory),
             new("Minecraft", result.Minecraft),
             new("Java", result.JavaMajor.ToString()),
-            new("Next", "rl sunrise prepare --build " + result.Tag),
+            new("Next", next),
         };
-        return new RichProductResult(true, fields, ProductPresentation.Panel("Sunrise installed", fields));
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("Sunrise installed", fields),
+            new LauncherSunriseResultView(
+                "install", result.Tag, result.Minecraft, result.Directory,
+                Resources: null, next));
     }
 
     private async Task<ProductCommandResult> PrepareAsync(
@@ -250,14 +267,19 @@ internal sealed class HorizonOperationsAdapter(
             sink.Fail(exception.Message);
             throw;
         }
+        var next = await PlayHintAsync(ct);
         var fields = new List<ResultField>
         {
             new("Tag", result.Version),
             new("Minecraft", result.Minecraft),
             new("Resources", result.ResourcesDirectory),
-            new("Next", await PlayHintAsync(ct)),
+            new("Next", next),
         };
-        return new RichProductResult(true, fields, ProductPresentation.Panel("Sunrise prepared", fields));
+        return new RichProductResult(
+            true, fields, ProductPresentation.Panel("Sunrise prepared", fields),
+            new LauncherSunriseResultView(
+                "prepare", result.Version, result.Minecraft, Directory: null,
+                result.ResourcesDirectory, next));
     }
 
     private async Task<ProductCommandResult> SetupAsync(
@@ -299,15 +321,19 @@ internal sealed class HorizonOperationsAdapter(
                 + $"rl sunrise prepare --build {installed.Tag}");
         }
 
+        var next = await PlayHintAsync(ct);
         var fields = new List<ResultField>
         {
             new("Tag", installed.Tag),
             new("Minecraft", prepared.Minecraft),
             new("Resources", prepared.ResourcesDirectory),
-            new("Next", await PlayHintAsync(ct)),
+            new("Next", next),
         };
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel("Sunrise ready", fields));
+            true, fields, ProductPresentation.Panel("Sunrise ready", fields),
+            new LauncherSunriseResultView(
+                "setup", installed.Tag, prepared.Minecraft, installed.Directory,
+                prepared.ResourcesDirectory, next));
     }
 
     private async Task<string> PlayHintAsync(CancellationToken ct) =>
@@ -379,7 +405,8 @@ internal sealed class HorizonOperationsAdapter(
         if (versions.Entries.Count == 0)
             return ProductCommandResult.Success(
                 "Versions",
-                input.Available ? "Sunrise published none" : "none installed");
+                input.Available ? "Sunrise published none" : "none installed")
+                with { Payload = new LauncherSunriseVersionList([], versions.Selected) };
 
         var fields = versions.Entries
             .Select(version => new ResultField(
@@ -406,22 +433,32 @@ internal sealed class HorizonOperationsAdapter(
                         : version.AvailableHere ? "available" : "no build",
                     version.Installed ? Emphasis.Positive : Emphasis.Neutral),
             }));
-        return new RichProductResult(true, fields, view);
+        var payload = new LauncherSunriseVersionList(
+            versions.Entries.Select(version => new LauncherSunriseVersionView(
+                version.Tag,
+                version.Name,
+                version.Date,
+                version.Installed,
+                version.AvailableHere,
+                version.Prerelease,
+                string.Equals(version.Tag, versions.Selected, StringComparison.Ordinal)))
+                .ToArray(),
+            versions.Selected);
+        return new RichProductResult(true, fields, view, payload);
     }
 
     private async Task<ProductCommandResult> AccountsAsync(CancellationToken ct)
     {
         var platform = sessions is not null && await sessions.CanProvideAsync(ct);
-        if (platform)
-        {
-            return ProductCommandResult.Success(
-                "Account",
-                "selected online account with a Mojang session; ready for Play");
-        }
-        return ProductCommandResult.Success(
-            "Account",
-            "no compatible online account is selected in rl; Play can use --offline or: "
-            + "rl account login microsoft");
+        var message = platform
+            ? "selected online account with a Mojang session; ready for Play"
+            : "no compatible online account is selected in rl; Play can use --offline or: "
+                + "rl account login microsoft";
+        // The adapter reads the platform session's availability, not the account record, so it has
+        // no account id to name here; resolving one would acquire a token this read-only command
+        // must not need. A surface reads the id from the account commands instead.
+        return ProductCommandResult.Success("Account", message)
+            with { Payload = new LauncherSunriseAccountView(platform, AccountId: null, message) };
     }
 
     private async Task<ProductCommandResult> ModsAsync(
@@ -435,7 +472,8 @@ internal sealed class HorizonOperationsAdapter(
             return ProductCommandResult.Success(
                 "Mods",
                 $"{instance.Name} has no .smod content in its sunrise-mods or "
-                + "sunrise-native-mods folder.");
+                + "sunrise-native-mods folder.")
+                with { Payload = new LauncherSunriseModList(instance.Id, []) };
         }
 
         var fields = mods
@@ -452,8 +490,35 @@ internal sealed class HorizonOperationsAdapter(
                 ProductPresentation.Cell(mod.Slug, Emphasis.Muted),
                 ProductPresentation.Cell(mod.File, Emphasis.Muted),
             }));
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(
+            true, fields, view,
+            new LauncherSunriseModList(
+                instance.Id,
+                mods.Select(mod => new LauncherSunriseModView(
+                    mod.Title, mod.Slug, mod.Version, mod.Source, mod.File)).ToArray()));
     }
+
+    /// <summary>Projects one local Horizon instance onto the payload shape every Sunrise surface
+    /// reads. <c>Version</c> is the display version the flat fields already show; the pinned tag and
+    /// its human label keep their own source properties.</summary>
+    private static LauncherSunriseInstanceView View(HorizonInstance instance) => new(
+        instance.Id,
+        instance.Name,
+        instance.Kind,
+        instance.Home,
+        instance.Icon,
+        instance.Group,
+        instance.Selected,
+        instance.HorizonVersion,
+        instance.VersionLabel,
+        instance.Java?.Minecraft,
+        instance.Java?.Loader,
+        instance.Java?.Home,
+        instance.Java?.MemoryMiB is { } memory ? (int)memory : null,
+        instance.Java?.JvmArguments,
+        instance.Java?.Window,
+        instance.PlayedSeconds,
+        instance.LastPlayedMilliseconds);
 
     private static IReadOnlyList<ResultField> Fields(HorizonInstance instance)
     {

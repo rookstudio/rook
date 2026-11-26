@@ -288,5 +288,5 @@ enforcement boundary exists. A sandboxed out-of-process step executor and group 
 plugins installed after the command catalog is built remain separate work. Hermetic launch tests use
 stub processes; real JVM and publisher-endpoint checks belong to the opt-in `./live.sh` suite, not the
 ordinary gate. Remote CI still needs exact published SDK and ReLib revision pins.
-See [`docs/mvp.md`](docs/mvp.md), [`docs/known-gaps.md`](docs/known-gaps.md), and
-[`docs/canon.md`](docs/canon.md).
+See [`docs/mvp.md`](docs/mvp.md), [`docs/known-gaps.md`](docs/known-gaps.md),
+[`docs/marathon-backlog.md`](docs/marathon-backlog.md), and [`docs/canon.md`](docs/canon.md).

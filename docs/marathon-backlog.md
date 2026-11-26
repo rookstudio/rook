@@ -1,0 +1,621 @@
+# Full-marathon backlog
+
+This is the durable inventory for taking ReLauncher from its current Linux-first, early-GUI
+state to a complete, independently extensible multi-game launcher. It is intentionally broader
+than `known-gaps.md` and `nonstandard-game-integration.md`: those documents explain individual
+decisions; this one says what is still missing, in dependency order, and what evidence closes it.
+
+Update this file when an item ships or a decision changes. Do not mark an item done from a
+declaration alone: the evidence column must name a test, command, artifact or real-client check.
+
+## Baseline (verified 2026-11-26)
+
+| Fact | Evidence |
+|---|---|
+| App HEAD | `ce61446` on `fix/autonomous-hardening` |
+| Core HEAD | `d71a0bc` on `master`; both trees clean |
+| App gate | `./gate.sh`: 1169 passed, 0 skipped, publish + smoke |
+| Core gate | 17 passed |
+| Daemon | 22 cargo tests passed |
+| Desktop | Flutter analyze clean; 29 widget/unit tests passed; Linux release bundle builds |
+| SDK | package-only consumer with `[Command]` and `ProductCommandResult` builds from `Re.Module.Sdk` alone |
+| Installed CLI | `rl 0.0.0-preview.0.33`; six modules; `module audit` healthy; typed `doctor` payload and preflight catalog verified |
+| Packaging | Linux x64 only; Windows/macOS runners exist but are unexercised |
+| Remote | no git remote configured; no push or release tag |
+
+These are baseline facts, not a claim that every product path is complete.
+
+## Definition of done
+
+The marathon is complete only when all of the following are true:
+
+1. Every `P0` and `P1` item below is shipped with its named evidence, or is explicitly accepted in
+   the product docs with a tested refusal path.
+2. The app gate, core gate, daemon tests, Flutter analyze/tests, SDK package consumer, and native
+   release packaging gates are green from a clean checkout.
+3. A real install/launch journey exists for each shipped game, with a fake hermetic journey in the
+   gate and an opt-in real-client journey documented outside it.
+4. Module authoring is possible from the published SDK without internal project references, with a
+   template, conformance harness, version compatibility policy and upgrade/rollback story.
+5. Windows, macOS and Linux release artifacts have been built and started on their native runners;
+   signing/notarization limits are explicit.
+6. The GUI can do everything the CLI can within the product surface, including prompts, consent
+   evidence, durable operations, module management and diagnostics.
+7. No production-dead subsystem, duplicate parser or compatibility seam remains undocumented, and
+   every intended low-level command has an owner and a retirement rule.
+8. Documentation describes only tested behavior; unresolved platform risks are marked as risks, not
+   implied guarantees.
+9. A remote exists and the final gate has been pushed, tagged and reproduced by CI.
+
+Visual redesign is deliberately outside this marathon; the current shell only needs to remain
+usable and module-neutral while the product seams are completed.
+
+## Priority and effort
+
+- **P0** blocks a safe third-party ecosystem or a release.
+- **P1** blocks truthful non-standard-game UX, reliable long operations, or user trust.
+- **P2** is product completeness, diagnostics, lower-risk generalization or speed.
+- **S** under a day, **M** a few days, **L** a week or more, **XL** a multi-week subsystem.
+- **Blocked** means an external dependency, not "nobody wrote it yet".
+
+## Phase 1 - Truthful external-game UX
+
+### GAME-01 - External install state with evidence
+
+- **Priority:** P1. **Effort:** M. **Status:** partial.
+- **Current:** Steam `StateFlags` map to stable install tokens; `installState` and `installDetail` are
+  in the overview. No build id, last-updated time, inspected path, queue evidence or source.
+- **Work:** extend `LauncherGameInstallState` evidence with optional build id, last updated, source
+  path and a typed queue/installing reason; keep the GUI from rendering a fake percentage.
+- **Evidence:** a fake Steam manifest with queued/installing/update-pending/corrupt states produces
+  distinct overview rows and no invented progress; a missing Steam root names the paths inspected.
+
+### GAME-02 - Typed external launch result
+
+- **Priority:** P1. **Effort:** S. **Status:** partial.
+- **Current:** Steam launch reports "accepted" plus a caveat; generic operation vocabulary can still
+  imply a finished process.
+- **Work:** make the result explicitly `managed-exit | external-handoff | refused`; GUI labels use
+  "handed to Steam" and never show an exit code for a Steam handoff.
+- **Evidence:** fake Steam launch success, refusal and running-client states each render the correct
+  typed result; no surface says "succeeded" merely because Steam accepted the request.
+
+### GAME-03 - Readiness prerequisites as typed data
+
+- **Priority:** P2. **Effort:** S. **Status:** worked around.
+- **Current:** "Install Steam, then run..." is a sentence in `Next`; the step has no action.
+- **Work:** add a neutral prerequisite kind and optional URL/verification command to readiness
+  steps; render "Steam missing" as a prerequisite, not a hidden sentence.
+- **Evidence:** fake missing-Steam readiness and the real status both distinguish missing
+  prerequisite from broken game installation.
+
+### GAME-04 - Editions/targets without fake instances
+
+- **Priority:** P2. **Effort:** M. **Status:** worked around.
+- **Current:** Terraria vanilla/tModLoader is a command enum; no first-class target picker.
+- **Work:** add a neutral `GameTarget` list only when a second game needs it; keep it separate from
+  launcher-managed instances and bind it to module capabilities.
+- **Evidence:** a generated target picker selects vanilla/tModLoader and the generated forms use the
+  chosen target without Dart edits.
+
+### GAME-05 - Account applicability is fully capability-driven
+
+- **Priority:** P1. **Effort:** S. **Status:** mostly resolved.
+- **Current:** protocol v4 hides instance/account sections from capabilities; verify every account
+  affordance in Home, Game workspace, Accounts and binding pages.
+- **Work:** audit all remaining unconditional account UI; show a Steam-owned identity row only when
+  the module declares an external store.
+- **Evidence:** widget test for Terraria has no account picker or binding action; Minecraft/Sunrise
+  keep theirs.
+
+### GAME-06 - Steam platforms and discovery diagnostics
+
+- **Priority:** P1. **Effort:** M. **Status:** risk.
+- **Current:** roots cover Linux, Flatpak, macOS and ProgramFiles shapes; only fake directories are
+  tested; Snap and unusual library layouts are not.
+- **Work:** fixtures for Windows/macOS/Flatpak/Snap, multiple libraries, missing pid, stale pid,
+  unreadable manifests; status names searched paths and the chosen root.
+- **Evidence:** each fixture produces a specific diagnostic; real Windows/macOS Steam discovery is
+  exercised on native runners (see RELEASE-01/02).
+
+### GAME-07 - Steam session and ownership truth
+
+- **Priority:** P1. **Effort:** M. **Status:** partial.
+- **Current:** ownership is explicitly unknown; client running/stale/missing is probed.
+- **Work:** add read-only client session signals where stable, without credentials; distinguish
+  installed/Steam-closed, launching, wrong account and likely not-owned. A launch refusal remains
+  authoritative.
+- **Evidence:** status tests cover running/stale/missing client plus a refused launch; no test or doc
+  claims local files prove a license.
+
+### GAME-08 - External app update/verify/uninstall ownership
+
+- **Priority:** P2. **Effort:** M. **Status:** accepted, incomplete.
+- **Current:** Steam owns update/uninstall; the module exposes install/status/play/mods only.
+- **Work:** add thin, truthful actions or document Steam as the only surface; do not duplicate Steam
+  file logic. Every exposed action names its owner and consent.
+- **Evidence:** a user can reach Steam's page/verify flow or the docs explicitly say they cannot; no
+  command pretends the launcher validated Steam files.
+
+## Phase 2 - Terraria/tModLoader depth
+
+### TER-01 - tModLoader bootstrap and first-launch readiness
+
+- **Priority:** P2. **Effort:** M. **Status:** risk.
+- **Current:** first tModLoader launch can download .NET/runtime files after Steam reports installed;
+  readiness considers the app ready too early.
+- **Work:** detect bootstrap state from local files/process; expose "first launch may bootstrap" and
+  do not claim playable until a launch probe or explicit marker; never launch twice concurrently.
+- **Evidence:** hermetic first-launch fixture plus a real tModLoader bootstrap smoke test.
+
+### TER-02 - Workshop subscription and update contract
+
+- **Priority:** P1. **Effort:** M. **Status:** risk.
+- **Current:** direct `workshop_download_item` does not create subscriptions; no auto-update.
+- **Work:** decide and document subscription policy; add `mods update`/`--force` behavior if feasible;
+  test that non-subscribed downloaded items load in real tModLoader.
+- **Evidence:** compatibility test fails loudly if tModLoader stops scanning downloaded items; user
+  docs state no auto-update.
+
+### TER-03 - Settled-download predicate
+
+- **Priority:** P1. **Effort:** S. **Status:** worked around.
+- **Current:** two stable `.tmod` fingerprints is a heuristic; a truncated stable file could pass.
+- **Work:** require expected metadata, nonzero files, no temp extensions, and a readable header when
+  available; report last observed state on timeout.
+- **Evidence:** partial-content fixture never enters `enabled.json`; retry finishes it.
+
+### TER-04 - Mod catalog compatibility and offline behavior
+
+- **Priority:** P1. **Effort:** M. **Status:** risk.
+- **Current:** third-party `tmlapis.le0n.dev/1.4`; no tModLoader-version filter; install-by-id works
+  without catalog.
+- **Work:** add a cached catalog interface with source/staleness, filter/warn by tModLoader version,
+  and never require the catalog for a Workshop-id install.
+- **Evidence:** offline id install succeeds; incompatible version warns before enable; cached stale
+  search is labeled.
+
+### TER-05 - Mod name/path validation
+
+- **Priority:** P2. **Effort:** S. **Status:** risk.
+- **Current:** `.tmod` filenames and catalog names reach `enabled.json`; no separate grammar.
+- **Work:** validate internal names, sizes and required metadata; reject duplicate/ambiguous
+  identities; never use a mod-provided name as a traversal path.
+- **Evidence:** malformed fixtures are refused with typed diagnostics.
+
+### TER-06 - Steam/tModLoader doctor probe
+
+- **Priority:** P2. **Effort:** S. **Status:** open.
+- **Current:** doctor does not diagnose Steam root, app manifests, Workshop directory or enabled-list
+  writeability.
+- **Work:** add module-owned read-only probes with stable codes and remediation; no network in
+  readiness/doctor.
+- **Evidence:** missing Steam, missing tModLoader, corrupt manifest and unwritable enabled list each
+  produce a distinct doctor finding.
+
+### TER-07 - Terraria product depth
+
+- **Priority:** P2. **Effort:** L. **Status:** open.
+- **Scope:** worlds/players list/manage, tModLoader modpack import/export, server launch/config,
+  game logs/crash diagnostics, target-specific readiness, Steam Workshop page/update hints.
+- **Guard:** none of these may add game names to core/GUI; they stay module commands and payloads.
+- **Evidence:** one generated workspace can reach every command; fake journeys cover at least world
+  listing and modpack export.
+
+## Phase 3 - Module platform and distribution
+
+### MOD-01 - Publish and lock the public SDK
+
+- **Priority:** P0. **Effort:** M. **Status:** partial.
+- **Current:** package builds locally; a throwaway package-only consumer compiles `[Command]` and
+  `ProductCommandResult`; no expression of package versioning/API compatibility.
+- **Work:** publish a real versioned package, add public-API baselines for SDK/contract assemblies,
+  and make the consumer test restore the exact published version from a feed.
+- **Evidence:** empty external project builds/publishes against the package; API diff fails on an
+  incompatible contract change without a deliberate version bump.
+
+### MOD-02 - Module template and shared test host
+
+- **Priority:** P0. **Effort:** M. **Status:** partial.
+- **Current:** external sample and `ModuleConformance` exist; no `rl module new`, no
+  `Re.Module.Testing` host fixture.
+- **Work:** add a template that produces a loadable module and a testing package exposing a fake
+  host, store, progress, secret vault and command runner; wire conformance into the template.
+- **Evidence:** fresh template passes load/list-commands/readiness/run-command/publish tests without
+  editing the platform.
+
+### MOD-03 - Manifest capabilities and compatibility
+
+- **Priority:** P0. **Effort:** M. **Status:** partial.
+- **Current:** schema/version/minHostApi/permissions/signature fields exist; capabilities are
+  inferred only after registration.
+- **Work:** add declared capabilities only if a surface must inspect them before executing code;
+  add an API compatibility policy and reject unknown future fields safely.
+- **Evidence:** `module list` can show declared capabilities without loading code; incompatible
+  manifests fail before assembly load with a named reason.
+
+### MOD-04 - Trust enforcement or an explicit sandbox boundary
+
+- **Priority:** P0. **Effort:** XL. **Status:** partial.
+- **Current:** signatures, pinned policy and verified evidence are admission control, not a sandbox.
+- **Work:** choose one: (a) keep trusted-extension wording everywhere and add secret attenuation /
+  install warnings, or (b) implement out-of-process module execution with capability RPC and a
+  process boundary. Do not mix the claims.
+- **Evidence:** a module cannot read unrelated secrets without an explicit grant, or docs/UI/tests
+  consistently say it can and refuse to call the model sandboxed.
+
+### MOD-05 - Local distribution lifecycle
+
+- **Priority:** P0. **Effort:** L. **Status:** partial.
+- **Current:** local directory install/verify/remove with staging and atomic move; no update,
+  rollback, dependency solver, online index, revocation list or hot unload.
+- **Work:** signed index/package format, semantic version ranges, update/rollback, local trust store,
+  revocation and a restart/rollback path that keeps the platform usable.
+- **Evidence:** install → update → rollback → remove journey; a failed update leaves the previous
+  module bootable; tampered/revoked packages are refused before assembly load.
+
+### MOD-06 - Shared assembly provenance
+
+- **Priority:** P1. **Effort:** M. **Status:** risk.
+- **Current:** host maintains a hardcoded shared-assembly list; Steam-backed modules can duplicate
+  `Re.Steam`; publish output duplicates platform assemblies.
+- **Work:** distinguish stable contracts from game libraries; publish a provenance manifest with
+  versions/digests; fail a module publish that carries a mismatched platform contract.
+- **Evidence:** two Steam-backed modules share the intended contract instance or explicitly refuse
+  interoperation; packaging reports duplicated non-shared assemblies.
+
+### MOD-07 - Second external-store seam
+
+- **Priority:** P2. **Effort:** L. **Status:** decision.
+- **Current:** one concrete `Re.Steam`; no generic external-store interface.
+- **Work:** wait for a second store; then add `IExternalGameClient` around discovery, install state,
+  launch handoff, update and ownership without changing game modules or the core.
+- **Evidence:** a fake Epic/GOG/standalone adapter plugs in with no core or GUI edits; Steam behavior
+  remains unchanged.
+
+## Phase 4 - Minecraft and Sunrise depth
+
+### MC-01 - Real JVM full journey in the live suite
+
+- **Priority:** P1. **Effort:** M. **Status:** partial.
+- **Current:** hermetic gate uses a stub; opt-in live suite exercises tiers against a real Java and a
+  real client launch was verified by hand, but the assembled Minecraft command against a live JVM is
+  not one automated test.
+- **Work:** add `live.sh` journey that fetches, projects and launches a real chosen instance, reaches
+  a readiness marker and shuts down; keep it out of the hermetic gate.
+- **Evidence:** opt-in command exits zero with recorded version/loader and clean shutdown.
+
+### MC-02 - Live vendor Java fetch/project/launch
+
+- **Priority:** P2. **Effort:** M. **Status:** partial.
+- **Current:** live tests describe Mojang/Temurin plans and prove verification/translation, but not
+  the full fetch → project → launch journey against a live endpoint.
+- **Work:** add opt-in full journey with a pinned runtime description and digest; cover cancellation
+  and cleanup.
+- **Evidence:** live test installs a runtime into a confined tree and launches it; no network is
+  required by the hermetic gate.
+
+### MC-03 - ReLib native extraction parity
+
+- **Priority:** P2. **Effort:** S. **Status:** risk.
+- **Current:** launcher handles LWJGL-2 and LWJGL-3 natives; ReLib's own `DescribeNatives` /
+  `ExtractNativesAsync` still key on the `natives` map only.
+- **Work:** fix ReLib or document the launcher-only workaround and version boundary.
+- **Evidence:** ReLib native tests cover modern classifier-only natives; launcher tests stay green.
+
+### SUN-01 - Port/pack instance support
+
+- **Priority:** P2. **Effort:** L. **Status:** open.
+- **Current:** `port`/`pack` records are refused with a named limitation; mod projection is not
+  implemented.
+- **Work:** define ported-instance ownership, content projection and conflict rules; keep
+  Sunrise's own launcher data untouched.
+- **Evidence:** importing a small port pack produces a playable local instance with no writes outside
+  its boundary.
+
+### SUN-02 - Sunrise snapshots, pack browser and server
+
+- **Priority:** P2. **Effort:** L. **Status:** open.
+- **Current:** present/contain/mods/play; no snapshot coverage, modpack browser or server management.
+- **Work:** reuse the generic snapshot vocabulary where Sunrise has a storage boundary; add module
+  commands and typed payloads for the rest.
+- **Evidence:** generated workspace exposes each command; fake journeys cover snapshot describe and
+  one content operation.
+
+## Phase 5 - GUI and host
+
+### GUI-01 - Prompt-answer bridge or in-process host
+
+- **Priority:** P1. **Effort:** XL. **Status:** open.
+- **Current:** `relaunchd` runs machine mode with null stdin; prompt answers are unreachable; `play`
+  can silently take the recommended version/vanilla path.
+- **Work:** either add a prompt-answer channel to the daemon or host product commands in-process with
+  a GUI `IPrompt`/`IProgress`; require explicit GUI choices where the CLI would prompt. Never silently
+  select a recommended fallback for a GUI-driven run.
+- **Evidence:** GUI sign-in/selection/consent journeys answer prompts; a blank required choice is a
+  visible form error, not a different game configuration.
+
+### GUI-02 - Reusable host library
+
+- **Priority:** P2. **Effort:** L. **Status:** open.
+- **Current:** composition is executable-specific; GUI must shell through the daemon or copy wiring.
+- **Work:** extract a reusable `Re.Host`-level host builder with prompt/progress/secrets/jobs and a
+  typed command facade; no game names.
+- **Evidence:** a small host test composes modules and runs a command without `Re.Cli.App`; desktop
+  can use the same seam.
+
+### GUI-03 - Stable packaged desktop
+
+- **Priority:** P1. **Effort:** L. **Status:** open.
+- **Current:** Linux release bundle builds; no stable versioned desktop artifact, installer or update
+  path; design is intentionally basic.
+- **Work:** versioned bundle, desktop entry, asset location, daemon/CLI co-packaging, first-run and
+  upgrade migration; visual redesign remains separate.
+- **Evidence:** install/upgrade/uninstall on a clean Linux VM; app starts the matching daemon and
+  reports a coherent version.
+
+### GUI-04 - Form vocabulary for non-standard games
+
+- **Priority:** P2. **Effort:** M. **Status:** open.
+- **Current:** generated forms know text/enum/flag; no file picker, world picker, suggestions,
+  nested lists or repeatable values.
+- **Work:** add neutral control kinds/suggestions/validation to declarations; module-owned
+  completion sources provide values. No game-specific Dart.
+- **Evidence:** a world file/world id selectable in a generated form; invalid path is a field error.
+
+### GUI-05 - Typed payload coverage is enforceable
+
+- **Priority:** P2. **Effort:** M. **Status:** accepted gap.
+- **Current:** command payloads are optional and flat fields can be the only machine shape.
+- **Work:** define which display classes require a payload, add a test that asserts the contract for
+  those commands, and keep flat fields for compatibility.
+- **Evidence:** catalog/CI reports missing payloads on covered commands; GUI has no label parsing for
+  those surfaces.
+
+### GUI-06 - Consent metadata: source reach and flag dependencies
+
+- **Priority:** P1. **Effort:** M. **Status:** partial.
+- **Current:** effects and preflight exist; source reach, defaults and "one flag requires another"
+  are not modeled. Preflight covers Minecraft install/repair/pack import, not every consent command.
+- **Work:** add source/range/default/dependency metadata or require preflight on every command with
+  network/process/write/delete; validate preflight argv coverage in the catalog tests.
+- **Evidence:** no generated form can submit a consent effect without a successful evidence path and
+  the same refusal text as the CLI.
+
+### GUI-07 - Operation-owned timeout and external cancellation
+
+- **Priority:** P1. **Effort:** M. **Status:** partial.
+- **Current:** `RunCommand` is bounded at 180s; long commands route through `StartCommand`. Steam
+  cancellation is local decision only; external queue/retry is not modeled.
+- **Work:** make timeout operation-owned or remove it for declared long operations; model
+  local-wait-cancelled vs external-cancelled; idempotent retry for Steam downloads.
+- **Evidence:** a >3-minute fake operation survives restart and can be attached; cancel then retry
+  converges without duplicate downloads or corrupt enabled state.
+
+### GUI-08 - Core-daemon operation follow end to end
+
+- **Priority:** P1. **Effort:** S. **Status:** partial.
+- **Current:** `attach --follow` exists; live daemon was exercised only with a missing operation.
+- **Work:** create a real long fake operation, attach from Tools, prove progress/log/terminal UI and
+  detach/reconnect.
+- **Evidence:** integration test or scripted live daemon journey attaches to a long operation and
+  observes terminal state after a GUI restart.
+
+### GUI-09 - Raw-runner parity
+
+- **Priority:** P2. **Effort:** S. **Status:** partial.
+- **Current:** Tools raw runner resolves catalog execution but does not provide plan/payload-specific
+  rendering for every command.
+- **Work:** use the same preflight/consent/result path as generated forms, or mark raw runner as an
+  explicitly low-level escape hatch with no consent guarantees.
+- **Evidence:** a raw long install routes to an operation and a raw read shows its typed payload.
+
+## Phase 6 - Kernel, operations and performance
+
+### KERN-01 - Durable operation checkpoints and mid-operation resume
+
+- **Priority:** P2. **Effort:** XL. **Status:** deliberate gap.
+- **Current:** recovery reconciles interrupted effects, not remaining work; operations surface
+  `recoveryrequired`.
+- **Work:** add checkpoint model inside reconciliation; resume only after effect recovery, with
+  idempotent steps.
+- **Evidence:** crash during a multi-stage install resumes remaining stages without repeating an
+  indeterminate process effect.
+
+### KERN-02 - Sandboxed step executor
+
+- **Priority:** P1. **Effort:** XL. **Status:** open.
+- **Current:** reconciliation steps and plugin code run in the host process; child games cross the
+  process boundary, but that is not isolation.
+- **Work:** out-of-process step executor with capability grants and a typed RPC; do not present it as
+  done until secrets/filesystem/process boundaries are tested.
+- **Evidence:** a hostile fixture step cannot read an un-granted secret or path; gate proves denial.
+
+### KERN-03 - User-data seals from ecosystem declarations
+
+- **Priority:** P2. **Effort:** M. **Status:** open.
+- **Current:** generic commands protect a conventional user-data area; seals are surface-selected.
+- **Work:** let an ecosystem contribute seal declarations consumed by reconciliation, snapshots and
+  cleanup.
+- **Evidence:** a game with a nonstandard user-data subtree keeps it sealed during repair/restore.
+
+### KERN-04 - Enumeration vocabulary
+
+- **Priority:** P2. **Effort:** M. **Status:** open.
+- **Current:** present/contain/snapshot have verbs; enumeration has no SDK contract or command.
+- **Work:** add `re.vocab/enumerable@1`, capabilities, completion and a generic command; Minecraft
+  can claim it for instances/worlds.
+- **Evidence:** `rl` can enumerate a third-party kind without game-specific commands.
+
+### KERN-05 - Incremental store reachability
+
+- **Priority:** P2. **Effort:** L. **Status:** open.
+- **Current:** `store collect` recomputes the entire reachable set each run; fail-closed if any plan
+  cannot resolve.
+- **Work:** durable reachability index updated by plan/manifest transitions, with a full-sweep
+  verifier and fail-closed fallback.
+- **Evidence:** collection time and allocation drop on a large store; a stale index cannot delete a
+  reachable blob.
+
+### KERN-06 - Adaptive barrier concurrency
+
+- **Priority:** P2. **Effort:** M. **Status:** open.
+- **Current:** fixed `MaxConcurrency=4`; measured starting point, not host-tuned.
+- **Work:** bounded adaptive policy per host/operation with deterministic tests and a conservative
+  maximum.
+- **Evidence:** benchmarks show no correctness change; a slow host reduces concurrency, a fast host
+  raises it within the cap.
+
+### KERN-07 - Cross-volume store boundary
+
+- **Priority:** P2. **Effort:** M. **Status:** risk.
+- **Current:** cross-volume world/store silently falls back to copies; doctor reports the boundary
+  where mount table is readable.
+- **Work:** explicit copy plan/consent or require same-volume placement; never silently degrade
+  storage guarantees.
+- **Evidence:** cross-volume fixture surfaces a typed warning and the chosen materialization method.
+
+### KERN-08 - Machine-mode failure visibility
+
+- **Priority:** P2. **Effort:** S. **Status:** open.
+- **Current:** a handler-only machine failure is in JSON diagnostics but can be silent on stderr.
+- **Work:** emit a stable stderr diagnostic line in machine mode without corrupting JSON stdout.
+- **Evidence:** redirected JSON + failure includes an actionable stderr line.
+
+## Phase 7 - Security, metadata and cleanup
+
+### SEC-01 - Governed metadata decision
+
+- **Priority:** P2. **Effort:** M. **Status:** decision pending.
+- **Current:** `Re.Application.Metadata` and the body half of `LocalMetadataCache` have no production
+  caller; retained as an unreleased SDK seam.
+- **Work:** either wire the transport into production with operation scopes/audit, or remove it with
+  a versioned SDK/API plan. Do not leave it described as active enforcement.
+- **Evidence:** metadata reads have an effect journal/scope if wired; or the dead API is removed and
+  package/API approvals reflect it.
+
+### SEC-02 - Secret attenuation for modules
+
+- **Priority:** P0 if third-party modules are supported before sandbox. **Effort:** L.
+- **Current:** modules see process environment and account capability interfaces.
+- **Work:** scoped secret handles, explicit module grants, environment allowlist and audit; pair with
+  MOD-04.
+- **Evidence:** a module cannot obtain an unrelated provider token or arbitrary `RL_*` value without
+  a declared grant.
+
+### SEC-03 - Package revocation and trust store
+
+- **Priority:** P0. **Effort:** M. **Status:** open.
+- **Current:** pinned key verifies signatures; no revocation list or local trust history.
+- **Work:** signed revocation metadata, local trust store, offline grace policy and a visible audit.
+- **Evidence:** revoked module is refused before load; existing installation remains recoverable.
+
+## Phase 8 - Release, platform and CI
+
+### REL-01 - Windows native build and smoke
+
+- **Priority:** P1. **Effort:** L. **Status:** blocked by host.
+- **Current:** Windows runner exists; no build on native host; daemon sockets, Secret Service
+  equivalent, process supervision and file paths unverified.
+- **Work:** build Windows release on Windows runner, start GUI, start daemon, create offline account,
+  create/launch a fake or real instance, inspect logs; add packaging smoke.
+- **Evidence:** workflow run artifact + start log on a clean Windows image.
+
+### REL-02 - macOS native build, signing and notarization
+
+- **Priority:** P1. **Effort:** L. **Status:** blocked by host.
+- **Current:** macOS runner exists; Keychain, sockets, process tree and bundle signing untested.
+- **Work:** build/sign/notarize, run Gatekeeper check, start GUI/daemon, use Keychain-backed secret
+  refusal/availability, create and launch a fake instance.
+- **Evidence:** notarized artifact opens on a clean macOS host; failure modes are documented.
+
+### REL-03 - Linux packaging breadth
+
+- **Priority:** P2. **Effort:** M. **Status:** open.
+- **Current:** Linux x64 release archive only; no Flatpak/Snap package, desktop entry or update path.
+- **Work:** package at least one distro-neutral format, sandbox permissions, daemon socket and
+  Steam discovery; test install/uninstall/upgrade on a clean VM.
+- **Evidence:** package installs, starts, finds Steam and removes without leftover user data.
+
+### REL-04 - CI reproducibility and remote
+
+- **Priority:** P0. **Effort:** M. **Status:** blocked.
+- **Current:** no remote; `launcher-core`/ReLib commit pins are placeholders in CI.
+- **Work:** configure remote, pin exact tested revisions, make CI run the same gate, upload release
+  artifacts, tag the release, verify a fresh clone reproduces it.
+- **Evidence:** a clean checkout on another machine runs the gate and produces the same versioned
+  artifacts; push/tag recorded.
+
+### REL-05 - Real external integration suite
+
+- **Priority:** P1. **Effort:** L. **Status:** partial.
+- **Current:** fake Steam journey is in the gate; real Steam/tModLoader and live endpoints are opt-in
+  or manual.
+- **Work:** documented opt-in suite for real Steam install/launch/Workshop, real tModLoader load,
+  real JVM full journey, real Mojang/Adoptium endpoints; never required for hermetic CI.
+- **Evidence:** one command runs the opt-in suite on a known Linux/Windows/macOS host and records
+  versions, exit codes and cleanup.
+
+### REL-06 - GUI visual and accessibility pass
+
+- **Priority:** P2. **Effort:** L. **Status:** intentionally deferred.
+- **Current:** basic usable surface; design will be replaced.
+- **Work:** once functional seams settle, replace visual design; keyboard/focus/screen-reader,
+  empty/error/loading states, 1280x720 and 4K, no game names.
+- **Evidence:** visual regression/screenshot review and accessibility checks; no product rule changes.
+
+## Phase 9 - Documentation truth
+
+- **DOC-01** Update `known-gaps.md` and `nonstandard-game-integration.md` after every item above;
+  remove resolved-marker drift.
+- **DOC-02** Add a third-party author guide from empty directory to signed package, template,
+  conformance and update/rollback.
+- **DOC-03** Add a release/runbook for Windows/macOS/Linux, daemon sockets, secrets and rollback.
+- **DOC-04** Add a real external-integration matrix (Steam, tModLoader, JVM, Sunrise) with opt-in
+  commands and known upstream failures.
+- **DOC-05** Add an explicit "not a sandbox" security page; never imply module signatures isolate
+  code.
+
+## Suggested execution order
+
+1. **Close truth gaps first:** GAME-01/02/05/06/07, TER-02/03/04/05, GUI-06/07/08.
+2. **Make module distribution safe:** MOD-01/02/03/04/05/06, SEC-02/03.
+3. **Add missing game depth:** TER-01/06/07, SUN-01/02, MC-01/02/03.
+4. **Finish GUI/host:** GUI-01/02/03/04/05/09, KERN-02/03/04/05/06/07/08.
+5. **Clean and release:** SEC-01, REL-01/02/03/04/05/06, DOC-01..05.
+6. **Only then** tag the full marathon and push; no release claim before the native gates are real.
+
+## Explicit non-goals / accepted risks until changed
+
+- Terraria remains Steam-only; no standalone or GOG fallback.
+- The launcher does not become a Steam credential or store implementation.
+- Modules remain trusted startup code until MOD-04/KERN-02 deliberately change that.
+- Permissions are advisory until SEC-02 enforces them.
+- Online authentication requires network, provider ids and Linux Secret Service; no plaintext
+  fallback.
+- No game-specific core/GUI code: all new game work lands in modules and declarations.
+- No hot unload or online registry under the current local-distribution contract; add only with
+  MOD-05.
+- Visual design is separate from the functional marathon.
+
+## Current blockers and decisions
+
+- **No git remote:** REL-04 cannot be completed, so no push/tag/reproducible CI claim.
+- **No Windows/macOS host:** REL-01/02 and the native parts of GAME-06/REL-05 remain outside this
+  workstation; native runner execution is required.
+- **Steam ownership:** local files cannot prove licenses; keep `unknown` and authoritative launch
+  refusal until a supported API exists.
+- **Module sandbox vs trusted extensions:** MOD-04/SEC-02/REL-05 need a product decision; the current
+  signature model must not be marketed as isolation.
+- **Metadata seam:** SEC-01 needs a delete-vs-wire decision; the current docs mark it unreleased.
+
+## Evidence log
+
+Append a line to this section for every closed item:
+
+```text
+YYYY-MM-DD ID status - command/test/artifact evidence
+```
+
+- 2026-11-26 baseline - app gate 1169/0, core 17/0, daemon 22, Flutter 29, SDK package consumer.
+- 2026-11-26 preflight - core/app catalogs project `preflight`; widget consent gate passes.

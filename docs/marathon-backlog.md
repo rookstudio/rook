@@ -12,14 +12,14 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `ce61446` on `fix/autonomous-hardening` |
+| App HEAD | `bcf59ab` plus the docs follow-up; `fix/autonomous-hardening` |
 | Core HEAD | `d71a0bc` on `master`; both trees clean |
-| App gate | `./gate.sh`: 1169 passed, 0 skipped, publish + smoke |
+| App gate | `./gate.sh`: 1181 passed, 0 skipped, publish + smoke |
 | Core gate | 17 passed |
 | Daemon | 22 cargo tests passed |
-| Desktop | Flutter analyze clean; 29 widget/unit tests passed; Linux release bundle builds |
+| Desktop | Flutter analyze clean; 31 widget/unit tests passed; Linux release bundle builds |
 | SDK | package-only consumer with `[Command]` and `ProductCommandResult` builds from `Re.Module.Sdk` alone |
-| Installed CLI | `rl 0.0.0-preview.0.33`; six modules; `module audit` healthy; typed `doctor` payload and preflight catalog verified |
+| Installed CLI | `rl 0.0.0-preview.0.34`; six modules; real Terraria status and overview verified |
 | Packaging | Linux x64 only; Windows/macOS runners exist but are unexercised |
 | Remote | no git remote configured; no push or release tag |
 
@@ -628,6 +628,10 @@ YYYY-MM-DD ID status - command/test/artifact evidence
 ```
 
 - 2026-11-26 baseline - app gate 1169/0, core 17/0, daemon 22, Flutter 29, SDK package consumer.
+- 2026-11-26 batch verification - app gate 1181/0, core 17/0, daemon 22, Flutter 31; installed
+  `rl 0.0.0-preview.0.34`. Real `rl terraria status` reports `Last Steam login: HoSHIZA
+  (4eckerrr)`, build ids `26902183`/`26394429`, while ownership remains unverified. Real
+  `rl --json overview` carries `installEvidence` for Terraria.
 - 2026-11-26 preflight - core/app catalogs project `preflight`; widget consent gate passes.
 - 2026-11-26 GAME-02 - `TerrariaLaunchOutcome`/product/Flutter tests; accepted and rejected Steam
   launches are typed, previews have no outcome, and no surface fabricates an exit.

@@ -226,8 +226,9 @@ rl kernel recover
 rl completion bash|zsh|fish|powershell
 ```
 
-The module-owned product commands are the intended pre-GUI trajectory. The legacy subject-oriented
-commands remain useful for diagnostics and compatibility; they are not the named-instance UX.
+The module-owned product commands are the intended product path and the GUI's declaration catalog.
+The legacy subject-oriented commands remain useful for diagnostics and compatibility; they are not
+the named-instance UX.
 The Flutter desktop shell lives in [`apps/desktop`](apps/desktop). It renders the typed overview,
 global accounts (offline and provider sign-in, bindings, refresh, sign-out), and one generated
 workspace per installed game module. A workspace reads readiness and instances from the overview and

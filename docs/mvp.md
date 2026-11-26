@@ -1,8 +1,8 @@
-# The pre-GUI product contract
+# The terminal product contract
 
-This document defines the current product trajectory: a durable terminal launcher for named
-Minecraft instances. It records registered CLI behavior and its test boundaries, not a promise of a
-desktop GUI or unregistered command declarations.
+This document defines the terminal product contract: a durable launcher for named game instances.
+It records registered CLI behavior and its test boundaries. The desktop surface is a separate
+consumer of the same declarations, documented in [`gui-contract.md`](gui-contract.md).
 
 ## The path
 
@@ -155,6 +155,6 @@ step executor, checkpoint resumption after a crash, and a generic enumeration ve
 containment now have generic commands (`present`, `contain`) and `kinds` exposes the declarations
 behind them; snapshot coverage is described through the snapshotable verb for any conforming kind;
 capture and restore remain product commands over the Minecraft ecosystem. The live
-Minecraft/vendor journey remains outside the hermetic gate. A GUI is not part of this contract and
-must not be inferred from the phrase “pre-GUI.” The detailed inventory lives in
+Minecraft/vendor journey remains outside the hermetic gate. The desktop GUI consumes the same
+product commands through the declaration catalog and is documented separately. The detailed inventory lives in
 [`known-gaps.md`](known-gaps.md).

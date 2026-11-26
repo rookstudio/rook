@@ -12,14 +12,14 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `5637645` on `fix/autonomous-hardening` |
+| App HEAD | `92e7653` on `fix/autonomous-hardening` |
 | Core HEAD | `d71a0bc` on `master`; both trees clean |
-| App gate | `./gate.sh`: 1186 passed, 0 skipped, publish + smoke |
+| App gate | `./gate.sh`: 1197 passed, 0 skipped, publish + smoke + fresh template |
 | Core gate | 17 passed |
 | Daemon | 24 cargo tests passed |
 | Desktop | Flutter analyze clean; 32 widget/unit tests passed; Linux release bundle builds |
 | SDK | package-only consumer with `[Command]` and `ProductCommandResult` builds from `Re.Module.Sdk` alone |
-| Installed CLI | `rl 0.0.0-preview.0.244`; six modules; prompt-enabled artifact; real prompt round trip, Terraria status and overview verified |
+| Installed CLI | `rl 0.0.0-preview.0.247`; six modules; prompt-enabled artifact; `module new`, real prompt round trip, Terraria status and overview verified |
 | Packaging | Linux x64 only; Windows/macOS runners exist but are unexercised |
 | Remote | no git remote configured; no push or release tag |
 

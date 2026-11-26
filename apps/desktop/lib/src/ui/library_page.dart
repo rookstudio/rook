@@ -3,23 +3,17 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/instance_tools.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
-import 'package:relauncher_desktop/src/ui/theme.dart';
 
 class LibraryPage extends StatelessWidget {
   const LibraryPage({
     super.key,
     required this.controller,
-    required this.onInstall,
-    required this.onPlay,
-    required this.onManage,
+    required this.onOpenGame,
   });
 
   final LauncherController controller;
-  final ValueChanged<Instance> onInstall;
-  final ValueChanged<Instance> onPlay;
-  final ValueChanged<Instance> onManage;
+  final ValueChanged<Game> onOpenGame;
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +31,6 @@ class LibraryPage extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
-        final compact = constraints.maxWidth < 680;
         return SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(wide ? 34 : 20, 22, wide ? 34 : 20, 30),
           child: Column(
@@ -48,12 +41,12 @@ class LibraryPage extends StatelessWidget {
                 title: 'Library',
                 subtitle:
                     '$instanceCount instance${instanceCount == 1 ? '' : 's'} · '
-                    '$installed installed · ${games.length} ecosystem${games.length == 1 ? '' : 's'}',
+                    '$installed installed · ${games.length} module${games.length == 1 ? '' : 's'}',
                 trailing: wide
                     ? StatusPill(
-                        label: 'OFFLINE READY',
+                        label: 'MODULE DRIVEN',
                         color: context.colorScheme.primary,
-                        icon: LauncherGlyphs.checkCircle,
+                        icon: LauncherGlyphs.library,
                       )
                     : null,
               ),
@@ -68,7 +61,9 @@ class LibraryPage extends StatelessWidget {
               if (games.isEmpty)
                 EmptyState(
                   title: 'Nothing in the library',
-                  body: 'The daemon has not reported any ecosystems. Refresh to ask it again.',
+                  body:
+                      'Install a game module assembly and manifest under modules/ '
+                      'and refresh. The launcher never ships a game in its core.',
                   icon: LauncherGlyphs.library,
                   action: FilledButton(
                     onPressed: controller.refresh,
@@ -78,14 +73,7 @@ class LibraryPage extends StatelessWidget {
               else
                 for (final (index, game) in games.indexed) ...[
                   if (index > 0) const SizedBox(height: 26),
-                  _GameSection(
-                    game: game,
-                    controller: controller,
-                    compact: compact,
-                    onInstall: onInstall,
-                    onPlay: onPlay,
-                    onManage: onManage,
-                  ),
+                  _GameSection(game: game, onOpen: () => onOpenGame(game)),
                 ],
             ],
           ),
@@ -96,26 +84,15 @@ class LibraryPage extends StatelessWidget {
 }
 
 class _GameSection extends StatelessWidget {
-  const _GameSection({
-    required this.game,
-    required this.controller,
-    required this.compact,
-    required this.onInstall,
-    required this.onPlay,
-    required this.onManage,
-  });
+  const _GameSection({required this.game, required this.onOpen});
 
   final Game game;
-  final LauncherController controller;
-  final bool compact;
-  final ValueChanged<Instance> onInstall;
-  final ValueChanged<Instance> onPlay;
-  final ValueChanged<Instance> onManage;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final accent = game.id.contains('sunrise') ? launcherWarm : launcherAccent;
+    final accent = gameAccent(game.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -143,76 +120,150 @@ class _GameSection extends StatelessWidget {
                 ],
               ),
             ),
-            if (game.id.contains('minecraft'))
-              TextButton(
-                onPressed: () => showCreateInstance(context, controller),
-                child: const Text('New instance'),
-              ),
+            OutlinedButton(
+              onPressed: onOpen,
+              child: const Text('Open workspace'),
+            ),
+            const SizedBox(width: 8),
             StatusPill(
               label: game.ready ? 'READY' : 'SETUP',
               color: game.ready ? accent : scheme.tertiary,
             ),
           ],
         ),
+        if (game.steps.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (final step in game.steps)
+                StatusPill(
+                  label: step.label,
+                  color: step.done ? scheme.primary : scheme.outline,
+                  icon: step.done
+                      ? LauncherGlyphs.checkCircle
+                      : LauncherGlyphs.info,
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: 12),
-        if (game.instances.isEmpty && game.id == 'eco:minecraft')
-          SetupCard(controller: controller)
+        if (!game.tracksInstances)
+          Card(
+            fill: scheme.surfaceContainer,
+            radius: 22,
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    game.next.isEmpty
+                        ? 'Readiness only; open the workspace for this module\'s commands.'
+                        : 'Next: ${game.next}',
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                TextButton(onPressed: onOpen, child: const Text('Open')),
+              ],
+            ),
+          )
         else if (game.instances.isEmpty)
           Card(
             fill: scheme.surfaceContainer,
-            radius: 24,
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            radius: 22,
+            padding: const EdgeInsets.all(18),
+            child: Row(
               children: [
-                Text(
-                  game.ready
-                      ? 'No instances yet'
-                      : 'This ecosystem is not ready',
-                  style: AppTextStyle.headline.of(context, emphasized: true),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  game.next.isEmpty
-                      ? 'The daemon will add instances here when they exist.'
-                      : game.next,
-                  style: AppTextStyle.footnote
-                      .of(context)
-                      .copyWith(color: scheme.onSurfaceVariant),
-                ),
-                if (game.steps.isNotEmpty) ...[
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
-                    children: [
-                      for (final step in game.steps)
-                        StatusPill(
-                          label: step.label,
-                          color: step.done ? scheme.primary : scheme.outline,
-                          icon: step.done
-                              ? LauncherGlyphs.checkCircle
-                              : LauncherGlyphs.info,
-                        ),
-                    ],
+                Expanded(
+                  child: Text(
+                    game.ready
+                        ? 'No instances yet. Open the workspace and run a create command.'
+                        : game.next.isEmpty
+                        ? 'This module is not ready yet.'
+                        : 'Next: ${game.next}',
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
                   ),
-                ],
+                ),
+                const SizedBox(width: 10),
+                TextButton(onPressed: onOpen, child: const Text('Open')),
               ],
             ),
           )
         else
           for (final (index, instance) in game.instances.indexed) ...[
-            if (index > 0) const SizedBox(height: 10),
-            InstanceRow(
-              instance: instance,
-              compact: compact,
-              busy: controller.operationRunning,
-              onPlay: () => onPlay(instance),
-              onInstall: () => onInstall(instance),
-              onManage: () => onManage(instance),
-            ),
+            if (index > 0) const SizedBox(height: 8),
+            _InstanceLine(instance: instance, onOpen: onOpen),
           ],
       ],
+    );
+  }
+}
+
+class _InstanceLine extends StatelessWidget {
+  const _InstanceLine({required this.instance, required this.onOpen});
+
+  final Instance instance;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 20,
+      padding: const EdgeInsets.fromLTRB(14, 11, 8, 11),
+      child: Row(
+        children: [
+          GameMark(gameId: instance.gameId, size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        instance.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.subheadline.of(
+                          context,
+                          emphasized: true,
+                        ),
+                      ),
+                    ),
+                    if (instance.selected) ...[
+                      const SizedBox(width: 7),
+                      StatusPill(
+                        label: 'DEFAULT',
+                        color: gameAccent(instance.gameId),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${instanceMeta(instance)} · '
+                  '${instance.installed ? 'installed' : 'not installed'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          TextButton(onPressed: onOpen, child: const Text('Open')),
+        ],
+      ),
     );
   }
 }

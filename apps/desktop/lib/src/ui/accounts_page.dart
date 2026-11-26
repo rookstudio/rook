@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/state/command_data.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/command_panel.dart';
@@ -111,6 +112,15 @@ class _AccountsPageState extends State<AccountsPage> {
     await _change(['account', 'login', provider], start: true);
   }
 
+  List<String> get _consumers {
+    final seen = <String>{};
+    for (final game in widget.controller.overview?.games ?? const []) {
+      final root = commandRootForGame(game.id);
+      if (root.isNotEmpty) seen.add(root);
+    }
+    return seen.toList()..sort();
+  }
+
   Future<void> _confirmLogout(_AccountEntry account) async {
     final approved = await showSheet<bool>(
       context: context,
@@ -188,6 +198,7 @@ class _AccountsPageState extends State<AccountsPage> {
                   _AccountCard(
                     account: account,
                     bindings: _bindings,
+                    consumers: _consumers,
                     busy: widget.controller.operationRunning,
                     onUse: () => _change(['account', 'use', account.id]),
                     onBind: (consumer) => _change([
@@ -367,6 +378,7 @@ class _AccountCard extends StatelessWidget {
   const _AccountCard({
     required this.account,
     required this.bindings,
+    required this.consumers,
     required this.busy,
     required this.onUse,
     required this.onBind,
@@ -376,6 +388,7 @@ class _AccountCard extends StatelessWidget {
 
   final _AccountEntry account;
   final Map<String, String> bindings;
+  final List<String> consumers;
   final bool busy;
   final VoidCallback onUse;
   final ValueChanged<String> onBind;
@@ -445,14 +458,11 @@ class _AccountCard extends StatelessWidget {
                         onPressed: busy ? null : onUse,
                         child: const Text('Make default'),
                       ),
-                    TextButton(
-                      onPressed: busy ? null : () => onBind('minecraft'),
-                      child: const Text('Bind Minecraft'),
-                    ),
-                    TextButton(
-                      onPressed: busy ? null : () => onBind('sunrise'),
-                      child: const Text('Bind Sunrise'),
-                    ),
+                    for (final consumer in consumers)
+                      TextButton(
+                        onPressed: busy ? null : () => onBind(consumer),
+                        child: Text('Bind $consumer'),
+                      ),
                     if (!account.offline)
                       TextButton(
                         onPressed: busy ? null : onRefresh,
@@ -500,18 +510,13 @@ class _BindingsCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(
                 children: [
-                  GameMark(
-                    gameId: entry.key == 'sunrise'
-                        ? 'eco:sunrise'
-                        : entry.key == 'minecraft'
-                        ? 'eco:minecraft'
-                        : 'eco:default',
-                    size: 30,
-                  ),
+                  GameMark(gameId: entry.key, size: 30),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      entry.key,
+                      entry.key == 'default'
+                          ? 'default (launcher-wide)'
+                          : entry.key,
                       style: AppTextStyle.footnote.of(
                         context,
                         emphasized: true,

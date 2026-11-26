@@ -1,0 +1,334 @@
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/state/command_catalog.dart';
+import 'package:relauncher_desktop/src/state/launcher_controller.dart';
+import 'package:relauncher_desktop/src/ui/command_panel.dart';
+import 'package:relauncher_desktop/src/ui/components.dart';
+import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+
+/// A generated form for one declared command. It is the module-neutral surface:
+/// a game contributes a declaration and the shell draws the same form any other
+/// game gets, so a new module needs no Dart code.
+Future<void> showCommandForm(
+  BuildContext context,
+  LauncherController controller,
+  CatalogCommand command,
+) {
+  return showSheet<void>(
+    context: context,
+    props: SheetProps(backgroundColor: context.colorScheme.surface),
+    builder: (context) =>
+        _CommandForm(controller: controller, command: command),
+  );
+}
+
+class _CommandForm extends StatefulWidget {
+  const _CommandForm({required this.controller, required this.command});
+
+  final LauncherController controller;
+  final CatalogCommand command;
+
+  @override
+  State<_CommandForm> createState() => _CommandFormState();
+}
+
+class _CommandFormState extends State<_CommandForm> {
+  final Map<String, TextEditingController> _values = {};
+  final Map<String, bool> _flags = {};
+  CommandResult? _result;
+  String? _error;
+  var _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    for (final param in widget.command.params) {
+      if (param.isFlag) {
+        _flags[param.name] = false;
+      } else {
+        _values[param.name] = TextEditingController();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _values.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  List<String> _argv() {
+    final arguments =
+        [
+          for (final param in widget.command.params)
+            if (param.isArgument) param,
+        ]..sort(
+          (left, right) => (left.position ?? 0).compareTo(right.position ?? 0),
+        );
+    final argv = <String>[...widget.command.path];
+    for (final param in arguments) {
+      final value = _values[param.name]?.text.trim() ?? '';
+      if (value.isEmpty) {
+        if (param.required) {
+          throw FormatException('${param.name} is required.');
+        }
+        continue;
+      }
+      argv.add(value);
+    }
+    for (final param in widget.command.params) {
+      if (param.isArgument) continue;
+      if (param.isFlag) {
+        if (_flags[param.name] == true) argv.add(param.flag);
+        continue;
+      }
+      final value = _values[param.name]?.text.trim() ?? '';
+      if (value.isEmpty) {
+        if (param.required) {
+          throw FormatException('${param.flag} is required.');
+        }
+        continue;
+      }
+      argv.addAll([param.flag, value]);
+    }
+    return argv;
+  }
+
+  Future<void> _run({required bool stream}) async {
+    if (_busy) return;
+    List<String> argv;
+    try {
+      argv = _argv();
+    } on FormatException catch (error) {
+      setState(() => _error = error.message);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _result = null;
+    });
+    if (stream) {
+      await widget.controller.startCommand(argv, label: 'rl ${argv.join(' ')}');
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+    final result = await widget.controller.runCommand(argv);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _result = result;
+      if (!result.succeeded) _error = result.error;
+    });
+    if (result.succeeded) await widget.controller.refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final command = widget.command;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(26, 28, 26, 26),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(
+                  color: scheme.primary.withValues(alpha: 0.12),
+                  shape: AppShape.full,
+                ),
+                child: GlyphIcon(
+                  LauncherGlyphs.gamepad,
+                  size: 20,
+                  color: scheme.primary,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      command.label,
+                      style: AppTextStyle.title3.of(context, emphasized: true),
+                    ),
+                    if (command.summary.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        command.summary,
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (command.description.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              command.description,
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant, height: 1.45),
+            ),
+          ],
+          const SizedBox(height: 16),
+          for (final param in command.params) ...[
+            _field(context, param),
+            const SizedBox(height: 10),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _error!,
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.error, height: 1.4),
+            ),
+          ],
+          if (_result != null) ...[
+            const SizedBox(height: 12),
+            CommandResultCard(result: _result!, title: 'Command result'),
+          ],
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
+                  child: const Text('Close'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: _busy ? null : () => _run(stream: true),
+                  child: Text(_busy ? 'Running' : 'Run with live log'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: OutlinedButton(
+                  onPressed: _busy ? null : () => _run(stream: false),
+                  child: const Text('Run'),
+                ),
+              ),
+            ],
+          ),
+          if (command.examples.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const MonoLabel('EXAMPLES'),
+            const SizedBox(height: 6),
+            for (final example in command.examples)
+              SelectableText(
+                example,
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 11.5,
+                  height: 1.5,
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _field(BuildContext context, CatalogParam param) {
+    final scheme = context.colorScheme;
+    if (param.isFlag) {
+      return Row(
+        children: [
+          Switch(
+            value: _flags[param.name] ?? false,
+            onChanged: _busy
+                ? null
+                : (value) => setState(() => _flags[param.name] = value),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  param.flag,
+                  style: AppTextStyle.footnote.of(context, emphasized: true),
+                ),
+                if (param.help != null)
+                  Text(
+                    param.help!,
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+    final label = param.isArgument
+        ? '${param.name}${param.required ? ' *' : ''}'
+        : '${param.flag}${param.required ? ' *' : ''}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: AppTextStyle.caption1
+              .of(context)
+              .copyWith(color: scheme.onSurfaceVariant),
+        ),
+        if (param.help != null)
+          Text(
+            param.help!,
+            style: AppTextStyle.caption2
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant),
+          ),
+        const SizedBox(height: 4),
+        if (param.enumValues.isNotEmpty)
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final value in param.enumValues)
+                Chip(
+                  label: value,
+                  selected: _values[param.name]?.text == value,
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() {
+                          _values[param.name]?.text = value;
+                        }),
+                ),
+            ],
+          )
+        else
+          TextField(
+            controller: _values[param.name],
+            keyboardType: param.wireType == 'Int32'
+                ? TextInputType.number
+                : TextInputType.text,
+            decoration: const InputDecoration(isDense: true),
+          ),
+      ],
+    );
+  }
+}

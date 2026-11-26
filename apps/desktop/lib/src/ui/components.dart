@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -52,19 +51,9 @@ Game? gameById(Overview? overview, String id) {
 Game? primaryGame(Overview? overview) {
   final games = overview?.games ?? const <Game>[];
   for (final game in games) {
-    if (game.id.contains('minecraft')) return game;
+    if (game.selectedInstanceId.isNotEmpty) return game;
   }
   return games.isEmpty ? null : games.first;
-}
-
-Instance? selectedInstance(Game? game) {
-  if (game == null) return null;
-  for (final instance in game.instances) {
-    if (instance.selected || instance.id == game.selectedInstanceId) {
-      return instance;
-    }
-  }
-  return game.instances.isEmpty ? null : game.instances.first;
 }
 
 String operationLabel(String? kind) => switch (kind) {
@@ -88,20 +77,35 @@ String operationNoun(String? kind) => switch (kind) {
 
 /// A rounded, procedural game mark. No art is shipped, so each ecosystem gets
 /// a recognisable block or sun drawn from its own accent color.
+Color gameAccent(String gameId) {
+  const palette = [
+    Color(0xFF7CE7A0),
+    Color(0xFFF3B36A),
+    Color(0xFF7EC8F2),
+    Color(0xFFD49AF0),
+    Color(0xFFF08A8A),
+  ];
+  var hash = 0;
+  for (final unit in gameId.codeUnits) {
+    hash = (hash * 31 + unit) & 0x7fffffff;
+  }
+  return palette[hash % palette.length];
+}
+
+/// A rounded, procedural module mark. No art is shipped and no game is named:
+/// the accent and pattern derive from the module id, so a new module looks
+/// distinct without a Dart change.
 class GameMark extends StatelessWidget {
   const GameMark({super.key, required this.gameId, this.size = 48});
 
   final String gameId;
   final double size;
 
-  bool get _sunrise => gameId.contains('sunrise');
-
   @override
   Widget build(BuildContext context) {
-    final accent = _sunrise ? launcherWarm : launcherAccent;
-    final deep = _sunrise ? const Color(0xFF9C4B1E) : const Color(0xFF2B6B45);
+    final accent = gameAccent(gameId);
     return Semantics(
-      label: _sunrise ? 'Sunrise' : 'Minecraft',
+      label: gameId,
       image: true,
       child: SizedBox.square(
         dimension: size,
@@ -112,10 +116,13 @@ class GameMark extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [accent.withValues(alpha: 0.95), deep],
+                colors: [
+                  accent.withValues(alpha: 0.95),
+                  accent.withValues(alpha: 0.45),
+                ],
               ),
             ),
-            child: CustomPaint(painter: _GameMarkPainter(sunrise: _sunrise)),
+            child: CustomPaint(painter: _GameMarkPainter(accent)),
           ),
         ),
       ),
@@ -124,15 +131,14 @@ class GameMark extends StatelessWidget {
 }
 
 class _GameMarkPainter extends CustomPainter {
-  const _GameMarkPainter({required this.sunrise});
+  const _GameMarkPainter(this.accent);
 
-  final bool sunrise;
+  final Color accent;
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    final ink = const Color(0xFF07110A);
     final glow = Paint()
       ..shader =
           RadialGradient(
@@ -155,80 +161,24 @@ class _GameMarkPainter extends CustomPainter {
       canvas.drawLine(Offset(0, y), Offset(w, y), grid);
     }
 
-    if (sunrise) {
-      final center = Offset(w * 0.5, h * 0.5);
-      final sun = Paint()..color = const Color(0xFFFFF1C9);
-      canvas.drawCircle(center, w * 0.19, sun);
-      final ray = Paint()
-        ..color = const Color(0xFFFFE2A6)
-        ..strokeWidth = math.max(1, w * 0.035)
-        ..strokeCap = StrokeCap.round;
-      for (var i = 0; i < 8; i++) {
-        final angle = i * math.pi / 4;
-        final from =
-            center + Offset(math.cos(angle), math.sin(angle)) * (w * 0.27);
-        final to =
-            center + Offset(math.cos(angle), math.sin(angle)) * (w * 0.36);
-        canvas.drawLine(from, to, ray);
-      }
-      canvas.drawCircle(
-        center,
-        w * 0.09,
-        Paint()..color = const Color(0x33FFFFFF),
-      );
-      return;
-    }
-
-    // A small isometric grass block: top, left, right.
-    final cx = w * 0.5;
-    final cy = h * 0.48;
-    final rx = w * 0.27;
-    final ry = h * 0.15;
-    final top = Path()
-      ..moveTo(cx, cy - ry)
-      ..lineTo(cx + rx, cy)
-      ..lineTo(cx, cy + ry)
-      ..lineTo(cx - rx, cy)
+    final ink = Paint()..color = const Color(0xCC07110A);
+    final diamond = Path()
+      ..moveTo(w * 0.5, h * 0.2)
+      ..lineTo(w * 0.8, h * 0.5)
+      ..lineTo(w * 0.5, h * 0.8)
+      ..lineTo(w * 0.2, h * 0.5)
       ..close();
-    final left = Path()
-      ..moveTo(cx - rx, cy)
-      ..lineTo(cx, cy + ry)
-      ..lineTo(cx, cy + ry + h * 0.20)
-      ..lineTo(cx - rx, cy + h * 0.20)
-      ..close();
-    final right = Path()
-      ..moveTo(cx + rx, cy)
-      ..lineTo(cx, cy + ry)
-      ..lineTo(cx, cy + ry + h * 0.20)
-      ..lineTo(cx + rx, cy + h * 0.20)
-      ..close();
-    canvas.drawPath(left, Paint()..color = const Color(0xFF2C5A3B));
-    canvas.drawPath(right, Paint()..color = const Color(0xFF1C3B28));
-    canvas.drawPath(top, Paint()..color = const Color(0xFFB9F8C8));
-    final edge = Paint()
-      ..color = ink.withValues(alpha: 0.38)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(0.8, w * 0.018);
-    canvas
-      ..drawPath(top, edge)
-      ..drawPath(left, edge)
-      ..drawPath(right, edge);
-    final pixel = Paint()..color = const Color(0x55204B31);
-    for (final offset in [
-      Offset(cx - rx * 0.55, cy + h * 0.06),
-      Offset(cx + rx * 0.18, cy + h * 0.16),
-      Offset(cx - rx * 0.12, cy + h * 0.25),
-    ]) {
-      canvas.drawRect(
-        Rect.fromCenter(center: offset, width: w * 0.045, height: w * 0.045),
-        pixel,
-      );
-    }
+    canvas.drawPath(diamond, ink);
+    canvas.drawCircle(
+      Offset(w * 0.5, h * 0.5),
+      w * 0.11,
+      Paint()..color = accent,
+    );
   }
 
   @override
   bool shouldRepaint(_GameMarkPainter oldDelegate) =>
-      oldDelegate.sunrise != sunrise;
+      oldDelegate.accent != accent;
 }
 
 class StatusDot extends StatelessWidget {
@@ -450,7 +400,7 @@ class GameSummaryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final accent = game.id.contains('sunrise') ? launcherWarm : launcherAccent;
+    final accent = gameAccent(game.id);
     final instances = game.instances.length;
     return Card(
       fill: selected ? scheme.surfaceContainerHigh : scheme.surfaceContainer,
@@ -513,116 +463,6 @@ class GameSummaryCard extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class InstanceRow extends StatelessWidget {
-  const InstanceRow({
-    super.key,
-    required this.instance,
-    required this.onPlay,
-    required this.onInstall,
-    this.onManage,
-    this.compact = false,
-    this.busy = false,
-  });
-
-  final Instance instance;
-  final VoidCallback onPlay;
-  final VoidCallback onInstall;
-  final VoidCallback? onManage;
-  final bool compact;
-  final bool busy;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.colorScheme;
-    final accent = instance.gameId.contains('sunrise')
-        ? launcherWarm
-        : launcherAccent;
-    final action = instance.installed
-        ? FilledButton.icon(
-            onPressed: busy ? null : onPlay,
-            icon: GlyphIcon(LauncherGlyphs.play, size: 15),
-            label: const Text('Play'),
-          )
-        : FilledButton.icon(
-            onPressed: busy ? null : onInstall,
-            icon: GlyphIcon(LauncherGlyphs.download, size: 15),
-            label: const Text('Install'),
-          );
-    final details = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Flexible(
-              child: Text(
-                instance.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyle.headline.of(context, emphasized: true),
-              ),
-            ),
-            if (instance.selected) ...[
-              const SizedBox(width: 8),
-              StatusPill(label: 'DEFAULT', color: accent),
-            ],
-          ],
-        ),
-        const SizedBox(height: 3),
-        Text(
-          '${instanceMeta(instance)} · ${instance.installed ? 'Ready' : 'Not installed'}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTextStyle.footnote
-              .of(context)
-              .copyWith(color: scheme.onSurfaceVariant),
-        ),
-      ],
-    );
-    return Card(
-      fill: scheme.surfaceContainer,
-      radius: 22,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      child: compact
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    GameMark(gameId: instance.gameId, size: 40),
-                    const SizedBox(width: 12),
-                    Expanded(child: details),
-                    if (onManage != null)
-                      IconButton(
-                        onPressed: busy ? null : onManage,
-                        icon: GlyphIcon(LauncherGlyphs.settings, size: 18),
-                        tooltip: 'Manage instance',
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(width: double.infinity, child: action),
-              ],
-            )
-          : Row(
-              children: [
-                GameMark(gameId: instance.gameId, size: 42),
-                const SizedBox(width: 13),
-                Expanded(child: details),
-                const SizedBox(width: 12),
-                if (onManage != null)
-                  IconButton(
-                    onPressed: busy ? null : onManage,
-                    icon: GlyphIcon(LauncherGlyphs.settings, size: 18),
-                    tooltip: 'Manage instance',
-                  ),
-                const SizedBox(width: 6),
-                action,
-              ],
-            ),
     );
   }
 }
@@ -763,7 +603,13 @@ class OperationDock extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(18, 14, 12, 14),
       child: Row(
         children: [
-          GameMark(gameId: controller.lastGameId ?? 'eco:minecraft', size: 38),
+          GameMark(
+            gameId:
+                controller.lastGameId ??
+                controller.overview?.games.firstOrNull?.id ??
+                'module',
+            size: 38,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -889,7 +735,10 @@ class OperationPanel extends StatelessWidget {
               Row(
                 children: [
                   GameMark(
-                    gameId: controller.lastGameId ?? 'eco:minecraft',
+                    gameId:
+                        controller.lastGameId ??
+                        controller.overview?.games.firstOrNull?.id ??
+                        'module',
                     size: 48,
                   ),
                   const SizedBox(width: 14),
@@ -1079,272 +928,4 @@ class _Metric extends StatelessWidget {
       ],
     ),
   );
-}
-
-/// First-run setup that creates real local state through the daemon: an
-/// offline account first, then a Minecraft instance. Install consent remains a
-/// separate review sheet; this card never downloads anything.
-class SetupCard extends StatefulWidget {
-  const SetupCard({super.key, required this.controller});
-
-  final LauncherController controller;
-
-  @override
-  State<SetupCard> createState() => _SetupCardState();
-}
-
-class _SetupCardState extends State<SetupCard> {
-  final _player = TextEditingController(text: 'Player');
-  final _instance = TextEditingController(text: 'Minecraft');
-  final _version = TextEditingController(text: '1.21.1');
-  final _loaderVersion = TextEditingController();
-  var _loader = '';
-  var _submitting = false;
-
-  bool get _needsAccount =>
-      widget.controller.overview?.accounts.isEmpty ?? true;
-
-  @override
-  void dispose() {
-    _player.dispose();
-    _instance.dispose();
-    _version.dispose();
-    _loaderVersion.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    if (_submitting) return;
-    _submitting = true;
-    try {
-      if (_needsAccount) {
-        await widget.controller.createOfflineAccount(_player.text);
-        return;
-      }
-      var loaderVersion = _loaderVersion.text.trim();
-      if (_loader.isNotEmpty && loaderVersion.isEmpty) {
-        final list = await widget.controller.loadLoaderVersions(
-          loader: _loader,
-          minecraft: _version.text.trim(),
-        );
-        if (list == null) return;
-        final supported = list.versions.where((version) => version.supported);
-        final chosen =
-            supported.where((version) => version.recommended).firstOrNull ??
-            supported.firstOrNull;
-        if (chosen == null) {
-          widget.controller.reportError(
-            'No ${_loaderLabel(_loader)} build is published for '
-            'Minecraft ${_version.text.trim()}.',
-          );
-          return;
-        }
-        loaderVersion = chosen.version;
-      }
-      await widget.controller.createInstance(
-        name: _instance.text,
-        version: _version.text,
-        loader: _loader,
-        loaderVersion: loaderVersion,
-      );
-    } finally {
-      _submitting = false;
-    }
-    // A successful create refreshes the overview; the card then either switches
-    // from account to instance mode or gives way to the normal install flow.
-  }
-
-  static String _loaderLabel(String loader) => switch (loader) {
-    'fabric' => 'Fabric',
-    'quilt' => 'Quilt',
-    'forge' => 'Forge',
-    'neoforge' => 'NeoForge',
-    'liteloader' => 'LiteLoader',
-    _ => 'Vanilla',
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.colorScheme;
-    final account = _needsAccount;
-    return Card(
-      fill: scheme.surfaceContainer,
-      radius: 28,
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                alignment: Alignment.center,
-                decoration: ShapeDecoration(
-                  color: scheme.primary.withValues(alpha: 0.12),
-                  shape: AppShape.full,
-                ),
-                child: GlyphIcon(
-                  account ? LauncherGlyphs.person : LauncherGlyphs.gamepad,
-                  size: 21,
-                  color: scheme.primary,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      account ? 'Create a player' : 'Create an instance',
-                      style: AppTextStyle.title3.of(context, emphasized: true),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      account
-                          ? 'A local offline account is enough to start. No password leaves this machine.'
-                          : 'Choose the name and version you want to install. This only records state; downloads ask separately.',
-                      style: AppTextStyle.footnote
-                          .of(context)
-                          .copyWith(
-                            color: scheme.onSurfaceVariant,
-                            height: 1.4,
-                          ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          if (account)
-            TextField(
-              controller: _player,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(hintText: 'Player name'),
-            )
-          else ...[
-            TextField(
-              controller: _instance,
-              decoration: const InputDecoration(hintText: 'Instance name'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _version,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(
-                hintText: 'Minecraft version, for example 1.21.1',
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              'Mod loader',
-              style: AppTextStyle.caption1
-                  .of(context, emphasized: true)
-                  .copyWith(color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (value, label) in const [
-                  ('', 'Vanilla'),
-                  ('fabric', 'Fabric'),
-                  ('quilt', 'Quilt'),
-                  ('forge', 'Forge'),
-                  ('neoforge', 'NeoForge'),
-                  ('liteloader', 'LiteLoader'),
-                ])
-                  _LoaderChoice(
-                    label: label,
-                    selected: _loader == value,
-                    onTap: () => setState(() {
-                      _loader = value;
-                      _loaderVersion.clear();
-                    }),
-                  ),
-              ],
-            ),
-            if (_loader.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              TextField(
-                controller: _loaderVersion,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _submit(),
-                decoration: InputDecoration(
-                  hintText:
-                      '${_loaderLabel(_loader)} version '
-                      '(blank picks the recommended build)',
-                ),
-              ),
-            ],
-          ],
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              FilledButton(
-                onPressed: _submit,
-                child: Text(account ? 'Create account' : 'Create instance'),
-              ),
-              const SizedBox(width: 12),
-              if (!account)
-                Text(
-                  '${_loaderLabel(_loader)} · install next',
-                  style: AppTextStyle.caption1
-                      .of(context)
-                      .copyWith(color: scheme.onSurfaceVariant),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _LoaderChoice extends StatelessWidget {
-  const _LoaderChoice({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.colorScheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: ShapeDecoration(
-          color: selected
-              ? scheme.primary.withValues(alpha: 0.16)
-              : scheme.surfaceContainerHigh,
-          shape: AppShape.full.copyWith(
-            side: BorderSide(
-              color: selected
-                  ? scheme.primary.withValues(alpha: 0.55)
-                  : scheme.outlineVariant.withValues(alpha: 0.55),
-            ),
-          ),
-        ),
-        child: Text(
-          label,
-          style: AppTextStyle.caption1
-              .of(context, emphasized: selected)
-              .copyWith(
-                color: selected ? scheme.primary : scheme.onSurfaceVariant,
-              ),
-        ),
-      ),
-    );
-  }
 }

@@ -252,7 +252,12 @@ public sealed record LauncherGameState(
     IReadOnlyList<LauncherStepView> Steps,
     string? SelectedAccountId,
     string? SelectedInstanceId,
-    IReadOnlyList<LauncherInstanceView> Instances);
+    IReadOnlyList<LauncherInstanceView> Instances)
+{
+    /// <summary>Whether this module contributes an instance model. A readiness-only module still
+    /// has commands, but an empty instance list means "not modeled", not "no instances".</summary>
+    public bool TracksInstances { get; init; }
+}
 
 /// <summary>The whole first-screen snapshot, read from one command so a GUI never combines
 /// half-updated state from several calls.</summary>

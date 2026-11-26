@@ -112,6 +112,10 @@ Add(
     DaemonProductPlugin.Id,
     new DaemonProductPlugin(daemonGateway, machineReadable),
     TrustLevel.Signed);
+Add(
+    CommandCatalogPlugin.Id,
+    new CommandCatalogPlugin(host),
+    TrustLevel.Signed);
 
 await host.BuildAsync();
 

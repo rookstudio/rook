@@ -27,8 +27,7 @@ export 'launcher.pb.dart';
 ///  - every operation is addressed by operation_id beyond its initial response;
 ///  - every event carries a monotonic sequence per operation so a reconnecting
 ///    client can replay or discard without guessing;
-///  - a plan is approved by plan_id, never by re-creating it and hoping the
-///    world did not move;
+///  - a command result is the core's own JSON; the adapter never reinterprets it;
 ///  - secrets never appear in these messages.
 @$pb.GrpcServiceName('relauncher.v1.LauncherService')
 class LauncherServiceClient extends $grpc.Client {
@@ -80,132 +79,6 @@ class LauncherServiceClient extends $grpc.Client {
     return $createUnaryCall(_$startCommand, request, options: options);
   }
 
-  /// Read one instance, including the durable facts a detail pane edits.
-  $grpc.ResponseFuture<$0.Instance> getInstance(
-    $0.GetInstanceRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$getInstance, request, options: options);
-  }
-
-  /// First-run: create and select a local offline account. No credential leaves
-  /// the machine; an online provider remains a separate, explicit flow.
-  $grpc.ResponseFuture<$0.Account> createOfflineAccount(
-    $0.CreateOfflineAccountRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$createOfflineAccount, request, options: options);
-  }
-
-  /// First-run: create a Minecraft instance and make it the selected one. This
-  /// only records desired state; PlanInstall and StartInstall remain separate
-  /// consent gates.
-  $grpc.ResponseFuture<$0.Instance> createInstance(
-    $0.CreateInstanceRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$createInstance, request, options: options);
-  }
-
-  /// Read the loader builds compatible with one Minecraft version. A surface
-  /// uses the recommended entry when it creates a modded instance.
-  $grpc.ResponseFuture<$0.LoaderVersionList> listLoaderVersions(
-    $0.ListLoaderVersionsRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$listLoaderVersions, request, options: options);
-  }
-
-  /// Select the default instance for the next launch.
-  $grpc.ResponseFuture<$0.Instance> selectInstance(
-    $0.SelectInstanceRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$selectInstance, request, options: options);
-  }
-
-  /// Delete one instance and its files. The caller must pass confirmed=true
-  /// after showing the irreversible action.
-  $grpc.ResponseFuture<$0.DeleteInstanceResponse> deleteInstance(
-    $0.DeleteInstanceRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$deleteInstance, request, options: options);
-  }
-
-  /// Read the requested mod roots of one instance and the versions materialized
-  /// for them.
-  $grpc.ResponseFuture<$0.ModList> listMods(
-    $0.ListModsRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$listMods, request, options: options);
-  }
-
-  /// Search mod providers compatible with one instance. Results are discovery
-  /// metadata only; AddMod resolves and proves the exact artifact again.
-  $grpc.ResponseFuture<$0.ModSearchResult> searchMods(
-    $0.SearchModsRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$searchMods, request, options: options);
-  }
-
-  /// Apply a mod desired-state change through the core operation daemon.
-  $grpc.ResponseFuture<$0.StartOperationResponse> addMod(
-    $0.AddModRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$addMod, request, options: options);
-  }
-
-  $grpc.ResponseFuture<$0.StartOperationResponse> removeMod(
-    $0.RemoveModRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$removeMod, request, options: options);
-  }
-
-  $grpc.ResponseFuture<$0.StartOperationResponse> setModEnabled(
-    $0.SetModEnabledRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$setModEnabled, request, options: options);
-  }
-
-  $grpc.ResponseFuture<$0.StartOperationResponse> updateMods(
-    $0.UpdateModsRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$updateMods, request, options: options);
-  }
-
-  /// Resolve the exact download/consent plan before any effect starts.
-  $grpc.ResponseFuture<$0.InstallPlan> planInstall(
-    $0.PlanInstallRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$planInstall, request, options: options);
-  }
-
-  /// Start an install against a plan the person approved. The server rejects a
-  /// stale plan rather than applying a different one.
-  $grpc.ResponseFuture<$0.StartOperationResponse> startInstall(
-    $0.StartInstallRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$startInstall, request, options: options);
-  }
-
-  /// Start the selected/installed instance. Launch is irreversible and needs
-  /// explicit approval.
-  $grpc.ResponseFuture<$0.StartOperationResponse> startLaunch(
-    $0.StartLaunchRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$startLaunch, request, options: options);
-  }
-
   /// Ask for cancellation. The operation reaches its own terminal state after
   /// cleanup; this response only acknowledges the request.
   $grpc.ResponseFuture<$0.CancelOperationResponse> cancelOperation(
@@ -223,14 +96,6 @@ class LauncherServiceClient extends $grpc.Client {
     return $createStreamingCall(
         _$watchEvents, $async.Stream.fromIterable([request]),
         options: options);
-  }
-
-  /// Answer a prompt emitted by the server. Prompt responses are idempotent.
-  $grpc.ResponseFuture<$0.RespondPromptResponse> respondPrompt(
-    $0.RespondPromptRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$respondPrompt, request, options: options);
   }
 
   // method descriptors
@@ -254,80 +119,6 @@ class LauncherServiceClient extends $grpc.Client {
           '/relauncher.v1.LauncherService/StartCommand',
           ($0.StartCommandRequest value) => value.writeToBuffer(),
           $0.StartOperationResponse.fromBuffer);
-  static final _$getInstance =
-      $grpc.ClientMethod<$0.GetInstanceRequest, $0.Instance>(
-          '/relauncher.v1.LauncherService/GetInstance',
-          ($0.GetInstanceRequest value) => value.writeToBuffer(),
-          $0.Instance.fromBuffer);
-  static final _$createOfflineAccount =
-      $grpc.ClientMethod<$0.CreateOfflineAccountRequest, $0.Account>(
-          '/relauncher.v1.LauncherService/CreateOfflineAccount',
-          ($0.CreateOfflineAccountRequest value) => value.writeToBuffer(),
-          $0.Account.fromBuffer);
-  static final _$createInstance =
-      $grpc.ClientMethod<$0.CreateInstanceRequest, $0.Instance>(
-          '/relauncher.v1.LauncherService/CreateInstance',
-          ($0.CreateInstanceRequest value) => value.writeToBuffer(),
-          $0.Instance.fromBuffer);
-  static final _$listLoaderVersions =
-      $grpc.ClientMethod<$0.ListLoaderVersionsRequest, $0.LoaderVersionList>(
-          '/relauncher.v1.LauncherService/ListLoaderVersions',
-          ($0.ListLoaderVersionsRequest value) => value.writeToBuffer(),
-          $0.LoaderVersionList.fromBuffer);
-  static final _$selectInstance =
-      $grpc.ClientMethod<$0.SelectInstanceRequest, $0.Instance>(
-          '/relauncher.v1.LauncherService/SelectInstance',
-          ($0.SelectInstanceRequest value) => value.writeToBuffer(),
-          $0.Instance.fromBuffer);
-  static final _$deleteInstance =
-      $grpc.ClientMethod<$0.DeleteInstanceRequest, $0.DeleteInstanceResponse>(
-          '/relauncher.v1.LauncherService/DeleteInstance',
-          ($0.DeleteInstanceRequest value) => value.writeToBuffer(),
-          $0.DeleteInstanceResponse.fromBuffer);
-  static final _$listMods = $grpc.ClientMethod<$0.ListModsRequest, $0.ModList>(
-      '/relauncher.v1.LauncherService/ListMods',
-      ($0.ListModsRequest value) => value.writeToBuffer(),
-      $0.ModList.fromBuffer);
-  static final _$searchMods =
-      $grpc.ClientMethod<$0.SearchModsRequest, $0.ModSearchResult>(
-          '/relauncher.v1.LauncherService/SearchMods',
-          ($0.SearchModsRequest value) => value.writeToBuffer(),
-          $0.ModSearchResult.fromBuffer);
-  static final _$addMod =
-      $grpc.ClientMethod<$0.AddModRequest, $0.StartOperationResponse>(
-          '/relauncher.v1.LauncherService/AddMod',
-          ($0.AddModRequest value) => value.writeToBuffer(),
-          $0.StartOperationResponse.fromBuffer);
-  static final _$removeMod =
-      $grpc.ClientMethod<$0.RemoveModRequest, $0.StartOperationResponse>(
-          '/relauncher.v1.LauncherService/RemoveMod',
-          ($0.RemoveModRequest value) => value.writeToBuffer(),
-          $0.StartOperationResponse.fromBuffer);
-  static final _$setModEnabled =
-      $grpc.ClientMethod<$0.SetModEnabledRequest, $0.StartOperationResponse>(
-          '/relauncher.v1.LauncherService/SetModEnabled',
-          ($0.SetModEnabledRequest value) => value.writeToBuffer(),
-          $0.StartOperationResponse.fromBuffer);
-  static final _$updateMods =
-      $grpc.ClientMethod<$0.UpdateModsRequest, $0.StartOperationResponse>(
-          '/relauncher.v1.LauncherService/UpdateMods',
-          ($0.UpdateModsRequest value) => value.writeToBuffer(),
-          $0.StartOperationResponse.fromBuffer);
-  static final _$planInstall =
-      $grpc.ClientMethod<$0.PlanInstallRequest, $0.InstallPlan>(
-          '/relauncher.v1.LauncherService/PlanInstall',
-          ($0.PlanInstallRequest value) => value.writeToBuffer(),
-          $0.InstallPlan.fromBuffer);
-  static final _$startInstall =
-      $grpc.ClientMethod<$0.StartInstallRequest, $0.StartOperationResponse>(
-          '/relauncher.v1.LauncherService/StartInstall',
-          ($0.StartInstallRequest value) => value.writeToBuffer(),
-          $0.StartOperationResponse.fromBuffer);
-  static final _$startLaunch =
-      $grpc.ClientMethod<$0.StartLaunchRequest, $0.StartOperationResponse>(
-          '/relauncher.v1.LauncherService/StartLaunch',
-          ($0.StartLaunchRequest value) => value.writeToBuffer(),
-          $0.StartOperationResponse.fromBuffer);
   static final _$cancelOperation =
       $grpc.ClientMethod<$0.CancelOperationRequest, $0.CancelOperationResponse>(
           '/relauncher.v1.LauncherService/CancelOperation',
@@ -338,11 +129,6 @@ class LauncherServiceClient extends $grpc.Client {
           '/relauncher.v1.LauncherService/WatchEvents',
           ($0.WatchEventsRequest value) => value.writeToBuffer(),
           $0.Event.fromBuffer);
-  static final _$respondPrompt =
-      $grpc.ClientMethod<$0.RespondPromptRequest, $0.RespondPromptResponse>(
-          '/relauncher.v1.LauncherService/RespondPrompt',
-          ($0.RespondPromptRequest value) => value.writeToBuffer(),
-          $0.RespondPromptResponse.fromBuffer);
 }
 
 @$pb.GrpcServiceName('relauncher.v1.LauncherService')
@@ -381,130 +167,6 @@ abstract class LauncherServiceBase extends $grpc.Service {
             ($core.List<$core.int> value) =>
                 $0.StartCommandRequest.fromBuffer(value),
             ($0.StartOperationResponse value) => value.writeToBuffer()));
-    $addMethod($grpc.ServiceMethod<$0.GetInstanceRequest, $0.Instance>(
-        'GetInstance',
-        getInstance_Pre,
-        false,
-        false,
-        ($core.List<$core.int> value) =>
-            $0.GetInstanceRequest.fromBuffer(value),
-        ($0.Instance value) => value.writeToBuffer()));
-    $addMethod($grpc.ServiceMethod<$0.CreateOfflineAccountRequest, $0.Account>(
-        'CreateOfflineAccount',
-        createOfflineAccount_Pre,
-        false,
-        false,
-        ($core.List<$core.int> value) =>
-            $0.CreateOfflineAccountRequest.fromBuffer(value),
-        ($0.Account value) => value.writeToBuffer()));
-    $addMethod($grpc.ServiceMethod<$0.CreateInstanceRequest, $0.Instance>(
-        'CreateInstance',
-        createInstance_Pre,
-        false,
-        false,
-        ($core.List<$core.int> value) =>
-            $0.CreateInstanceRequest.fromBuffer(value),
-        ($0.Instance value) => value.writeToBuffer()));
-    $addMethod(
-        $grpc.ServiceMethod<$0.ListLoaderVersionsRequest, $0.LoaderVersionList>(
-            'ListLoaderVersions',
-            listLoaderVersions_Pre,
-            false,
-            false,
-            ($core.List<$core.int> value) =>
-                $0.ListLoaderVersionsRequest.fromBuffer(value),
-            ($0.LoaderVersionList value) => value.writeToBuffer()));
-    $addMethod($grpc.ServiceMethod<$0.SelectInstanceRequest, $0.Instance>(
-        'SelectInstance',
-        selectInstance_Pre,
-        false,
-        false,
-        ($core.List<$core.int> value) =>
-            $0.SelectInstanceRequest.fromBuffer(value),
-        ($0.Instance value) => value.writeToBuffer()));
-    $addMethod($grpc.ServiceMethod<$0.DeleteInstanceRequest,
-            $0.DeleteInstanceResponse>(
-        'DeleteInstance',
-        deleteInstance_Pre,
-        false,
-        false,
-        ($core.List<$core.int> value) =>
-            $0.DeleteInstanceRequest.fromBuffer(value),
-        ($0.DeleteInstanceResponse value) => value.writeToBuffer()));
-    $addMethod($grpc.ServiceMethod<$0.ListModsRequest, $0.ModList>(
-        'ListMods',
-        listMods_Pre,
-        false,
-        false,
-        ($core.List<$core.int> value) => $0.ListModsRequest.fromBuffer(value),
-        ($0.ModList value) => value.writeToBuffer()));
-    $addMethod($grpc.ServiceMethod<$0.SearchModsRequest, $0.ModSearchResult>(
-        'SearchMods',
-        searchMods_Pre,
-        false,
-        false,
-        ($core.List<$core.int> value) => $0.SearchModsRequest.fromBuffer(value),
-        ($0.ModSearchResult value) => value.writeToBuffer()));
-    $addMethod($grpc.ServiceMethod<$0.AddModRequest, $0.StartOperationResponse>(
-        'AddMod',
-        addMod_Pre,
-        false,
-        false,
-        ($core.List<$core.int> value) => $0.AddModRequest.fromBuffer(value),
-        ($0.StartOperationResponse value) => value.writeToBuffer()));
-    $addMethod(
-        $grpc.ServiceMethod<$0.RemoveModRequest, $0.StartOperationResponse>(
-            'RemoveMod',
-            removeMod_Pre,
-            false,
-            false,
-            ($core.List<$core.int> value) =>
-                $0.RemoveModRequest.fromBuffer(value),
-            ($0.StartOperationResponse value) => value.writeToBuffer()));
-    $addMethod(
-        $grpc.ServiceMethod<$0.SetModEnabledRequest, $0.StartOperationResponse>(
-            'SetModEnabled',
-            setModEnabled_Pre,
-            false,
-            false,
-            ($core.List<$core.int> value) =>
-                $0.SetModEnabledRequest.fromBuffer(value),
-            ($0.StartOperationResponse value) => value.writeToBuffer()));
-    $addMethod(
-        $grpc.ServiceMethod<$0.UpdateModsRequest, $0.StartOperationResponse>(
-            'UpdateMods',
-            updateMods_Pre,
-            false,
-            false,
-            ($core.List<$core.int> value) =>
-                $0.UpdateModsRequest.fromBuffer(value),
-            ($0.StartOperationResponse value) => value.writeToBuffer()));
-    $addMethod($grpc.ServiceMethod<$0.PlanInstallRequest, $0.InstallPlan>(
-        'PlanInstall',
-        planInstall_Pre,
-        false,
-        false,
-        ($core.List<$core.int> value) =>
-            $0.PlanInstallRequest.fromBuffer(value),
-        ($0.InstallPlan value) => value.writeToBuffer()));
-    $addMethod(
-        $grpc.ServiceMethod<$0.StartInstallRequest, $0.StartOperationResponse>(
-            'StartInstall',
-            startInstall_Pre,
-            false,
-            false,
-            ($core.List<$core.int> value) =>
-                $0.StartInstallRequest.fromBuffer(value),
-            ($0.StartOperationResponse value) => value.writeToBuffer()));
-    $addMethod(
-        $grpc.ServiceMethod<$0.StartLaunchRequest, $0.StartOperationResponse>(
-            'StartLaunch',
-            startLaunch_Pre,
-            false,
-            false,
-            ($core.List<$core.int> value) =>
-                $0.StartLaunchRequest.fromBuffer(value),
-            ($0.StartOperationResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.CancelOperationRequest,
             $0.CancelOperationResponse>(
         'CancelOperation',
@@ -522,15 +184,6 @@ abstract class LauncherServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.WatchEventsRequest.fromBuffer(value),
         ($0.Event value) => value.writeToBuffer()));
-    $addMethod(
-        $grpc.ServiceMethod<$0.RespondPromptRequest, $0.RespondPromptResponse>(
-            'RespondPrompt',
-            respondPrompt_Pre,
-            false,
-            false,
-            ($core.List<$core.int> value) =>
-                $0.RespondPromptRequest.fromBuffer(value),
-            ($0.RespondPromptResponse value) => value.writeToBuffer()));
   }
 
   $async.Future<$0.HelloResponse> hello_Pre(
@@ -566,133 +219,6 @@ abstract class LauncherServiceBase extends $grpc.Service {
   $async.Future<$0.StartOperationResponse> startCommand(
       $grpc.ServiceCall call, $0.StartCommandRequest request);
 
-  $async.Future<$0.Instance> getInstance_Pre($grpc.ServiceCall $call,
-      $async.Future<$0.GetInstanceRequest> $request) async {
-    return getInstance($call, await $request);
-  }
-
-  $async.Future<$0.Instance> getInstance(
-      $grpc.ServiceCall call, $0.GetInstanceRequest request);
-
-  $async.Future<$0.Account> createOfflineAccount_Pre($grpc.ServiceCall $call,
-      $async.Future<$0.CreateOfflineAccountRequest> $request) async {
-    return createOfflineAccount($call, await $request);
-  }
-
-  $async.Future<$0.Account> createOfflineAccount(
-      $grpc.ServiceCall call, $0.CreateOfflineAccountRequest request);
-
-  $async.Future<$0.Instance> createInstance_Pre($grpc.ServiceCall $call,
-      $async.Future<$0.CreateInstanceRequest> $request) async {
-    return createInstance($call, await $request);
-  }
-
-  $async.Future<$0.Instance> createInstance(
-      $grpc.ServiceCall call, $0.CreateInstanceRequest request);
-
-  $async.Future<$0.LoaderVersionList> listLoaderVersions_Pre(
-      $grpc.ServiceCall $call,
-      $async.Future<$0.ListLoaderVersionsRequest> $request) async {
-    return listLoaderVersions($call, await $request);
-  }
-
-  $async.Future<$0.LoaderVersionList> listLoaderVersions(
-      $grpc.ServiceCall call, $0.ListLoaderVersionsRequest request);
-
-  $async.Future<$0.Instance> selectInstance_Pre($grpc.ServiceCall $call,
-      $async.Future<$0.SelectInstanceRequest> $request) async {
-    return selectInstance($call, await $request);
-  }
-
-  $async.Future<$0.Instance> selectInstance(
-      $grpc.ServiceCall call, $0.SelectInstanceRequest request);
-
-  $async.Future<$0.DeleteInstanceResponse> deleteInstance_Pre(
-      $grpc.ServiceCall $call,
-      $async.Future<$0.DeleteInstanceRequest> $request) async {
-    return deleteInstance($call, await $request);
-  }
-
-  $async.Future<$0.DeleteInstanceResponse> deleteInstance(
-      $grpc.ServiceCall call, $0.DeleteInstanceRequest request);
-
-  $async.Future<$0.ModList> listMods_Pre($grpc.ServiceCall $call,
-      $async.Future<$0.ListModsRequest> $request) async {
-    return listMods($call, await $request);
-  }
-
-  $async.Future<$0.ModList> listMods(
-      $grpc.ServiceCall call, $0.ListModsRequest request);
-
-  $async.Future<$0.ModSearchResult> searchMods_Pre($grpc.ServiceCall $call,
-      $async.Future<$0.SearchModsRequest> $request) async {
-    return searchMods($call, await $request);
-  }
-
-  $async.Future<$0.ModSearchResult> searchMods(
-      $grpc.ServiceCall call, $0.SearchModsRequest request);
-
-  $async.Future<$0.StartOperationResponse> addMod_Pre(
-      $grpc.ServiceCall $call, $async.Future<$0.AddModRequest> $request) async {
-    return addMod($call, await $request);
-  }
-
-  $async.Future<$0.StartOperationResponse> addMod(
-      $grpc.ServiceCall call, $0.AddModRequest request);
-
-  $async.Future<$0.StartOperationResponse> removeMod_Pre(
-      $grpc.ServiceCall $call,
-      $async.Future<$0.RemoveModRequest> $request) async {
-    return removeMod($call, await $request);
-  }
-
-  $async.Future<$0.StartOperationResponse> removeMod(
-      $grpc.ServiceCall call, $0.RemoveModRequest request);
-
-  $async.Future<$0.StartOperationResponse> setModEnabled_Pre(
-      $grpc.ServiceCall $call,
-      $async.Future<$0.SetModEnabledRequest> $request) async {
-    return setModEnabled($call, await $request);
-  }
-
-  $async.Future<$0.StartOperationResponse> setModEnabled(
-      $grpc.ServiceCall call, $0.SetModEnabledRequest request);
-
-  $async.Future<$0.StartOperationResponse> updateMods_Pre(
-      $grpc.ServiceCall $call,
-      $async.Future<$0.UpdateModsRequest> $request) async {
-    return updateMods($call, await $request);
-  }
-
-  $async.Future<$0.StartOperationResponse> updateMods(
-      $grpc.ServiceCall call, $0.UpdateModsRequest request);
-
-  $async.Future<$0.InstallPlan> planInstall_Pre($grpc.ServiceCall $call,
-      $async.Future<$0.PlanInstallRequest> $request) async {
-    return planInstall($call, await $request);
-  }
-
-  $async.Future<$0.InstallPlan> planInstall(
-      $grpc.ServiceCall call, $0.PlanInstallRequest request);
-
-  $async.Future<$0.StartOperationResponse> startInstall_Pre(
-      $grpc.ServiceCall $call,
-      $async.Future<$0.StartInstallRequest> $request) async {
-    return startInstall($call, await $request);
-  }
-
-  $async.Future<$0.StartOperationResponse> startInstall(
-      $grpc.ServiceCall call, $0.StartInstallRequest request);
-
-  $async.Future<$0.StartOperationResponse> startLaunch_Pre(
-      $grpc.ServiceCall $call,
-      $async.Future<$0.StartLaunchRequest> $request) async {
-    return startLaunch($call, await $request);
-  }
-
-  $async.Future<$0.StartOperationResponse> startLaunch(
-      $grpc.ServiceCall call, $0.StartLaunchRequest request);
-
   $async.Future<$0.CancelOperationResponse> cancelOperation_Pre(
       $grpc.ServiceCall $call,
       $async.Future<$0.CancelOperationRequest> $request) async {
@@ -709,13 +235,4 @@ abstract class LauncherServiceBase extends $grpc.Service {
 
   $async.Stream<$0.Event> watchEvents(
       $grpc.ServiceCall call, $0.WatchEventsRequest request);
-
-  $async.Future<$0.RespondPromptResponse> respondPrompt_Pre(
-      $grpc.ServiceCall $call,
-      $async.Future<$0.RespondPromptRequest> $request) async {
-    return respondPrompt($call, await $request);
-  }
-
-  $async.Future<$0.RespondPromptResponse> respondPrompt(
-      $grpc.ServiceCall call, $0.RespondPromptRequest request);
 }

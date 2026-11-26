@@ -119,368 +119,6 @@ final $typed_data.Uint8List commandResultDescriptor = $convert.base64Decode(
     'c29uGAMgASgJUgtwYXlsb2FkSnNvbhIbCglkYXRhX2pzb24YBCABKAlSCGRhdGFKc29uEhQKBW'
     'Vycm9yGAUgASgJUgVlcnJvchIbCglleGl0X2NvZGUYBiABKAVSCGV4aXRDb2Rl');
 
-@$core.Deprecated('Use getInstanceRequestDescriptor instead')
-const GetInstanceRequest$json = {
-  '1': 'GetInstanceRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-  ],
-};
-
-/// Descriptor for `GetInstanceRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List getInstanceRequestDescriptor = $convert.base64Decode(
-    'ChJHZXRJbnN0YW5jZVJlcXVlc3QSHwoLaW5zdGFuY2VfaWQYASABKAlSCmluc3RhbmNlSWQ=');
-
-@$core.Deprecated('Use createOfflineAccountRequestDescriptor instead')
-const CreateOfflineAccountRequest$json = {
-  '1': 'CreateOfflineAccountRequest',
-  '2': [
-    {'1': 'username', '3': 1, '4': 1, '5': 9, '10': 'username'},
-  ],
-};
-
-/// Descriptor for `CreateOfflineAccountRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List createOfflineAccountRequestDescriptor =
-    $convert.base64Decode(
-        'ChtDcmVhdGVPZmZsaW5lQWNjb3VudFJlcXVlc3QSGgoIdXNlcm5hbWUYASABKAlSCHVzZXJuYW'
-        '1l');
-
-@$core.Deprecated('Use createInstanceRequestDescriptor instead')
-const CreateInstanceRequest$json = {
-  '1': 'CreateInstanceRequest',
-  '2': [
-    {'1': 'name', '3': 1, '4': 1, '5': 9, '10': 'name'},
-    {'1': 'game_version', '3': 2, '4': 1, '5': 9, '10': 'gameVersion'},
-    {'1': 'loader', '3': 3, '4': 1, '5': 9, '10': 'loader'},
-    {'1': 'loader_version', '3': 4, '4': 1, '5': 9, '10': 'loaderVersion'},
-    {'1': 'account_id', '3': 5, '4': 1, '5': 9, '10': 'accountId'},
-  ],
-};
-
-/// Descriptor for `CreateInstanceRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List createInstanceRequestDescriptor = $convert.base64Decode(
-    'ChVDcmVhdGVJbnN0YW5jZVJlcXVlc3QSEgoEbmFtZRgBIAEoCVIEbmFtZRIhCgxnYW1lX3Zlcn'
-    'Npb24YAiABKAlSC2dhbWVWZXJzaW9uEhYKBmxvYWRlchgDIAEoCVIGbG9hZGVyEiUKDmxvYWRl'
-    'cl92ZXJzaW9uGAQgASgJUg1sb2FkZXJWZXJzaW9uEh0KCmFjY291bnRfaWQYBSABKAlSCWFjY2'
-    '91bnRJZA==');
-
-@$core.Deprecated('Use listLoaderVersionsRequestDescriptor instead')
-const ListLoaderVersionsRequest$json = {
-  '1': 'ListLoaderVersionsRequest',
-  '2': [
-    {'1': 'loader', '3': 1, '4': 1, '5': 9, '10': 'loader'},
-    {'1': 'minecraft', '3': 2, '4': 1, '5': 9, '10': 'minecraft'},
-  ],
-};
-
-/// Descriptor for `ListLoaderVersionsRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List listLoaderVersionsRequestDescriptor =
-    $convert.base64Decode(
-        'ChlMaXN0TG9hZGVyVmVyc2lvbnNSZXF1ZXN0EhYKBmxvYWRlchgBIAEoCVIGbG9hZGVyEhwKCW'
-        '1pbmVjcmFmdBgCIAEoCVIJbWluZWNyYWZ0');
-
-@$core.Deprecated('Use loaderVersionListDescriptor instead')
-const LoaderVersionList$json = {
-  '1': 'LoaderVersionList',
-  '2': [
-    {'1': 'loader', '3': 1, '4': 1, '5': 9, '10': 'loader'},
-    {'1': 'minecraft', '3': 2, '4': 1, '5': 9, '10': 'minecraft'},
-    {
-      '1': 'versions',
-      '3': 3,
-      '4': 3,
-      '5': 11,
-      '6': '.relauncher.v1.LoaderVersion',
-      '10': 'versions'
-    },
-  ],
-};
-
-/// Descriptor for `LoaderVersionList`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List loaderVersionListDescriptor = $convert.base64Decode(
-    'ChFMb2FkZXJWZXJzaW9uTGlzdBIWCgZsb2FkZXIYASABKAlSBmxvYWRlchIcCgltaW5lY3JhZn'
-    'QYAiABKAlSCW1pbmVjcmFmdBI4Cgh2ZXJzaW9ucxgDIAMoCzIcLnJlbGF1bmNoZXIudjEuTG9h'
-    'ZGVyVmVyc2lvblIIdmVyc2lvbnM=');
-
-@$core.Deprecated('Use loaderVersionDescriptor instead')
-const LoaderVersion$json = {
-  '1': 'LoaderVersion',
-  '2': [
-    {'1': 'loader', '3': 1, '4': 1, '5': 9, '10': 'loader'},
-    {'1': 'uid', '3': 2, '4': 1, '5': 9, '10': 'uid'},
-    {'1': 'version', '3': 3, '4': 1, '5': 9, '10': 'version'},
-    {'1': 'name', '3': 4, '4': 1, '5': 9, '10': 'name'},
-    {'1': 'release_type', '3': 5, '4': 1, '5': 9, '10': 'releaseType'},
-    {'1': 'release_time', '3': 6, '4': 1, '5': 9, '10': 'releaseTime'},
-    {
-      '1': 'minecraft_compatibility',
-      '3': 7,
-      '4': 1,
-      '5': 9,
-      '10': 'minecraftCompatibility'
-    },
-    {'1': 'recommended', '3': 8, '4': 1, '5': 8, '10': 'recommended'},
-    {'1': 'supported', '3': 9, '4': 1, '5': 8, '10': 'supported'},
-  ],
-};
-
-/// Descriptor for `LoaderVersion`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List loaderVersionDescriptor = $convert.base64Decode(
-    'Cg1Mb2FkZXJWZXJzaW9uEhYKBmxvYWRlchgBIAEoCVIGbG9hZGVyEhAKA3VpZBgCIAEoCVIDdW'
-    'lkEhgKB3ZlcnNpb24YAyABKAlSB3ZlcnNpb24SEgoEbmFtZRgEIAEoCVIEbmFtZRIhCgxyZWxl'
-    'YXNlX3R5cGUYBSABKAlSC3JlbGVhc2VUeXBlEiEKDHJlbGVhc2VfdGltZRgGIAEoCVILcmVsZW'
-    'FzZVRpbWUSNwoXbWluZWNyYWZ0X2NvbXBhdGliaWxpdHkYByABKAlSFm1pbmVjcmFmdENvbXBh'
-    'dGliaWxpdHkSIAoLcmVjb21tZW5kZWQYCCABKAhSC3JlY29tbWVuZGVkEhwKCXN1cHBvcnRlZB'
-    'gJIAEoCFIJc3VwcG9ydGVk');
-
-@$core.Deprecated('Use selectInstanceRequestDescriptor instead')
-const SelectInstanceRequest$json = {
-  '1': 'SelectInstanceRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-  ],
-};
-
-/// Descriptor for `SelectInstanceRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List selectInstanceRequestDescriptor = $convert.base64Decode(
-    'ChVTZWxlY3RJbnN0YW5jZVJlcXVlc3QSHwoLaW5zdGFuY2VfaWQYASABKAlSCmluc3RhbmNlSW'
-    'Q=');
-
-@$core.Deprecated('Use deleteInstanceRequestDescriptor instead')
-const DeleteInstanceRequest$json = {
-  '1': 'DeleteInstanceRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-    {'1': 'confirmed', '3': 2, '4': 1, '5': 8, '10': 'confirmed'},
-  ],
-};
-
-/// Descriptor for `DeleteInstanceRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List deleteInstanceRequestDescriptor = $convert.base64Decode(
-    'ChVEZWxldGVJbnN0YW5jZVJlcXVlc3QSHwoLaW5zdGFuY2VfaWQYASABKAlSCmluc3RhbmNlSW'
-    'QSHAoJY29uZmlybWVkGAIgASgIUgljb25maXJtZWQ=');
-
-@$core.Deprecated('Use deleteInstanceResponseDescriptor instead')
-const DeleteInstanceResponse$json = {
-  '1': 'DeleteInstanceResponse',
-  '2': [
-    {'1': 'deleted', '3': 1, '4': 1, '5': 8, '10': 'deleted'},
-  ],
-};
-
-/// Descriptor for `DeleteInstanceResponse`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List deleteInstanceResponseDescriptor =
-    $convert.base64Decode(
-        'ChZEZWxldGVJbnN0YW5jZVJlc3BvbnNlEhgKB2RlbGV0ZWQYASABKAhSB2RlbGV0ZWQ=');
-
-@$core.Deprecated('Use listModsRequestDescriptor instead')
-const ListModsRequest$json = {
-  '1': 'ListModsRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-  ],
-};
-
-/// Descriptor for `ListModsRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List listModsRequestDescriptor = $convert.base64Decode(
-    'Cg9MaXN0TW9kc1JlcXVlc3QSHwoLaW5zdGFuY2VfaWQYASABKAlSCmluc3RhbmNlSWQ=');
-
-@$core.Deprecated('Use modListDescriptor instead')
-const ModList$json = {
-  '1': 'ModList',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-    {
-      '1': 'mods',
-      '3': 2,
-      '4': 3,
-      '5': 11,
-      '6': '.relauncher.v1.Mod',
-      '10': 'mods'
-    },
-  ],
-};
-
-/// Descriptor for `ModList`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List modListDescriptor = $convert.base64Decode(
-    'CgdNb2RMaXN0Eh8KC2luc3RhbmNlX2lkGAEgASgJUgppbnN0YW5jZUlkEiYKBG1vZHMYAiADKA'
-    'syEi5yZWxhdW5jaGVyLnYxLk1vZFIEbW9kcw==');
-
-@$core.Deprecated('Use modDescriptor instead')
-const Mod$json = {
-  '1': 'Mod',
-  '2': [
-    {'1': 'provider', '3': 1, '4': 1, '5': 9, '10': 'provider'},
-    {'1': 'project_id', '3': 2, '4': 1, '5': 9, '10': 'projectId'},
-    {'1': 'enabled', '3': 3, '4': 1, '5': 8, '10': 'enabled'},
-    {'1': 'version', '3': 4, '4': 1, '5': 9, '10': 'version'},
-  ],
-};
-
-/// Descriptor for `Mod`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List modDescriptor = $convert.base64Decode(
-    'CgNNb2QSGgoIcHJvdmlkZXIYASABKAlSCHByb3ZpZGVyEh0KCnByb2plY3RfaWQYAiABKAlSCX'
-    'Byb2plY3RJZBIYCgdlbmFibGVkGAMgASgIUgdlbmFibGVkEhgKB3ZlcnNpb24YBCABKAlSB3Zl'
-    'cnNpb24=');
-
-@$core.Deprecated('Use searchModsRequestDescriptor instead')
-const SearchModsRequest$json = {
-  '1': 'SearchModsRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-    {'1': 'query', '3': 2, '4': 1, '5': 9, '10': 'query'},
-  ],
-};
-
-/// Descriptor for `SearchModsRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List searchModsRequestDescriptor = $convert.base64Decode(
-    'ChFTZWFyY2hNb2RzUmVxdWVzdBIfCgtpbnN0YW5jZV9pZBgBIAEoCVIKaW5zdGFuY2VJZBIUCg'
-    'VxdWVyeRgCIAEoCVIFcXVlcnk=');
-
-@$core.Deprecated('Use modSearchResultDescriptor instead')
-const ModSearchResult$json = {
-  '1': 'ModSearchResult',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-    {'1': 'query', '3': 2, '4': 1, '5': 9, '10': 'query'},
-    {
-      '1': 'mods',
-      '3': 3,
-      '4': 3,
-      '5': 11,
-      '6': '.relauncher.v1.ModHit',
-      '10': 'mods'
-    },
-  ],
-};
-
-/// Descriptor for `ModSearchResult`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List modSearchResultDescriptor = $convert.base64Decode(
-    'Cg9Nb2RTZWFyY2hSZXN1bHQSHwoLaW5zdGFuY2VfaWQYASABKAlSCmluc3RhbmNlSWQSFAoFcX'
-    'VlcnkYAiABKAlSBXF1ZXJ5EikKBG1vZHMYAyADKAsyFS5yZWxhdW5jaGVyLnYxLk1vZEhpdFIE'
-    'bW9kcw==');
-
-@$core.Deprecated('Use modHitDescriptor instead')
-const ModHit$json = {
-  '1': 'ModHit',
-  '2': [
-    {'1': 'provider', '3': 1, '4': 1, '5': 9, '10': 'provider'},
-    {'1': 'project_id', '3': 2, '4': 1, '5': 9, '10': 'projectId'},
-    {'1': 'title', '3': 3, '4': 1, '5': 9, '10': 'title'},
-    {'1': 'summary', '3': 4, '4': 1, '5': 9, '10': 'summary'},
-  ],
-};
-
-/// Descriptor for `ModHit`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List modHitDescriptor = $convert.base64Decode(
-    'CgZNb2RIaXQSGgoIcHJvdmlkZXIYASABKAlSCHByb3ZpZGVyEh0KCnByb2plY3RfaWQYAiABKA'
-    'lSCXByb2plY3RJZBIUCgV0aXRsZRgDIAEoCVIFdGl0bGUSGAoHc3VtbWFyeRgEIAEoCVIHc3Vt'
-    'bWFyeQ==');
-
-@$core.Deprecated('Use addModRequestDescriptor instead')
-const AddModRequest$json = {
-  '1': 'AddModRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-    {'1': 'provider', '3': 2, '4': 1, '5': 9, '10': 'provider'},
-    {'1': 'project_id', '3': 3, '4': 1, '5': 9, '10': 'projectId'},
-    {'1': 'version', '3': 4, '4': 1, '5': 9, '10': 'version'},
-  ],
-};
-
-/// Descriptor for `AddModRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List addModRequestDescriptor = $convert.base64Decode(
-    'Cg1BZGRNb2RSZXF1ZXN0Eh8KC2luc3RhbmNlX2lkGAEgASgJUgppbnN0YW5jZUlkEhoKCHByb3'
-    'ZpZGVyGAIgASgJUghwcm92aWRlchIdCgpwcm9qZWN0X2lkGAMgASgJUglwcm9qZWN0SWQSGAoH'
-    'dmVyc2lvbhgEIAEoCVIHdmVyc2lvbg==');
-
-@$core.Deprecated('Use removeModRequestDescriptor instead')
-const RemoveModRequest$json = {
-  '1': 'RemoveModRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-    {'1': 'provider', '3': 2, '4': 1, '5': 9, '10': 'provider'},
-    {'1': 'project_id', '3': 3, '4': 1, '5': 9, '10': 'projectId'},
-  ],
-};
-
-/// Descriptor for `RemoveModRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List removeModRequestDescriptor = $convert.base64Decode(
-    'ChBSZW1vdmVNb2RSZXF1ZXN0Eh8KC2luc3RhbmNlX2lkGAEgASgJUgppbnN0YW5jZUlkEhoKCH'
-    'Byb3ZpZGVyGAIgASgJUghwcm92aWRlchIdCgpwcm9qZWN0X2lkGAMgASgJUglwcm9qZWN0SWQ=');
-
-@$core.Deprecated('Use setModEnabledRequestDescriptor instead')
-const SetModEnabledRequest$json = {
-  '1': 'SetModEnabledRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-    {'1': 'provider', '3': 2, '4': 1, '5': 9, '10': 'provider'},
-    {'1': 'project_id', '3': 3, '4': 1, '5': 9, '10': 'projectId'},
-    {'1': 'enabled', '3': 4, '4': 1, '5': 8, '10': 'enabled'},
-  ],
-};
-
-/// Descriptor for `SetModEnabledRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List setModEnabledRequestDescriptor = $convert.base64Decode(
-    'ChRTZXRNb2RFbmFibGVkUmVxdWVzdBIfCgtpbnN0YW5jZV9pZBgBIAEoCVIKaW5zdGFuY2VJZB'
-    'IaCghwcm92aWRlchgCIAEoCVIIcHJvdmlkZXISHQoKcHJvamVjdF9pZBgDIAEoCVIJcHJvamVj'
-    'dElkEhgKB2VuYWJsZWQYBCABKAhSB2VuYWJsZWQ=');
-
-@$core.Deprecated('Use updateModsRequestDescriptor instead')
-const UpdateModsRequest$json = {
-  '1': 'UpdateModsRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-  ],
-};
-
-/// Descriptor for `UpdateModsRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List updateModsRequestDescriptor = $convert.base64Decode(
-    'ChFVcGRhdGVNb2RzUmVxdWVzdBIfCgtpbnN0YW5jZV9pZBgBIAEoCVIKaW5zdGFuY2VJZA==');
-
-@$core.Deprecated('Use planInstallRequestDescriptor instead')
-const PlanInstallRequest$json = {
-  '1': 'PlanInstallRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-  ],
-};
-
-/// Descriptor for `PlanInstallRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List planInstallRequestDescriptor = $convert.base64Decode(
-    'ChJQbGFuSW5zdGFsbFJlcXVlc3QSHwoLaW5zdGFuY2VfaWQYASABKAlSCmluc3RhbmNlSWQ=');
-
-@$core.Deprecated('Use startInstallRequestDescriptor instead')
-const StartInstallRequest$json = {
-  '1': 'StartInstallRequest',
-  '2': [
-    {'1': 'plan_id', '3': 1, '4': 1, '5': 9, '10': 'planId'},
-    {'1': 'instance_id', '3': 2, '4': 1, '5': 9, '10': 'instanceId'},
-    {'1': 'allow_sources', '3': 3, '4': 3, '5': 9, '10': 'allowSources'},
-    {'1': 'allow_all_sources', '3': 4, '4': 1, '5': 8, '10': 'allowAllSources'},
-  ],
-};
-
-/// Descriptor for `StartInstallRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List startInstallRequestDescriptor = $convert.base64Decode(
-    'ChNTdGFydEluc3RhbGxSZXF1ZXN0EhcKB3BsYW5faWQYASABKAlSBnBsYW5JZBIfCgtpbnN0YW'
-    '5jZV9pZBgCIAEoCVIKaW5zdGFuY2VJZBIjCg1hbGxvd19zb3VyY2VzGAMgAygJUgxhbGxvd1Nv'
-    'dXJjZXMSKgoRYWxsb3dfYWxsX3NvdXJjZXMYBCABKAhSD2FsbG93QWxsU291cmNlcw==');
-
-@$core.Deprecated('Use startLaunchRequestDescriptor instead')
-const StartLaunchRequest$json = {
-  '1': 'StartLaunchRequest',
-  '2': [
-    {'1': 'instance_id', '3': 1, '4': 1, '5': 9, '10': 'instanceId'},
-    {'1': 'allow_launch', '3': 2, '4': 1, '5': 8, '10': 'allowLaunch'},
-  ],
-};
-
-/// Descriptor for `StartLaunchRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List startLaunchRequestDescriptor = $convert.base64Decode(
-    'ChJTdGFydExhdW5jaFJlcXVlc3QSHwoLaW5zdGFuY2VfaWQYASABKAlSCmluc3RhbmNlSWQSIQ'
-    'oMYWxsb3dfbGF1bmNoGAIgASgIUgthbGxvd0xhdW5jaA==');
-
 @$core.Deprecated('Use cancelOperationRequestDescriptor instead')
 const CancelOperationRequest$json = {
   '1': 'CancelOperationRequest',
@@ -521,36 +159,6 @@ const WatchEventsRequest$json = {
 final $typed_data.Uint8List watchEventsRequestDescriptor = $convert.base64Decode(
     'ChJXYXRjaEV2ZW50c1JlcXVlc3QSIQoMb3BlcmF0aW9uX2lkGAEgASgJUgtvcGVyYXRpb25JZB'
     'IlCg5hZnRlcl9zZXF1ZW5jZRgCIAEoA1INYWZ0ZXJTZXF1ZW5jZQ==');
-
-@$core.Deprecated('Use respondPromptRequestDescriptor instead')
-const RespondPromptRequest$json = {
-  '1': 'RespondPromptRequest',
-  '2': [
-    {'1': 'prompt_id', '3': 1, '4': 1, '5': 9, '10': 'promptId'},
-    {'1': 'confirmed', '3': 2, '4': 1, '5': 8, '10': 'confirmed'},
-    {'1': 'value', '3': 3, '4': 1, '5': 9, '10': 'value'},
-    {'1': 'selected_index', '3': 4, '4': 1, '5': 5, '10': 'selectedIndex'},
-  ],
-};
-
-/// Descriptor for `RespondPromptRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List respondPromptRequestDescriptor = $convert.base64Decode(
-    'ChRSZXNwb25kUHJvbXB0UmVxdWVzdBIbCglwcm9tcHRfaWQYASABKAlSCHByb21wdElkEhwKCW'
-    'NvbmZpcm1lZBgCIAEoCFIJY29uZmlybWVkEhQKBXZhbHVlGAMgASgJUgV2YWx1ZRIlCg5zZWxl'
-    'Y3RlZF9pbmRleBgEIAEoBVINc2VsZWN0ZWRJbmRleA==');
-
-@$core.Deprecated('Use respondPromptResponseDescriptor instead')
-const RespondPromptResponse$json = {
-  '1': 'RespondPromptResponse',
-  '2': [
-    {'1': 'accepted', '3': 1, '4': 1, '5': 8, '10': 'accepted'},
-  ],
-};
-
-/// Descriptor for `RespondPromptResponse`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List respondPromptResponseDescriptor =
-    $convert.base64Decode(
-        'ChVSZXNwb25kUHJvbXB0UmVzcG9uc2USGgoIYWNjZXB0ZWQYASABKAhSCGFjY2VwdGVk');
 
 @$core.Deprecated('Use overviewDescriptor instead')
 const Overview$json = {
@@ -647,6 +255,7 @@ const Game$json = {
       '6': '.relauncher.v1.Instance',
       '10': 'instances'
     },
+    {'1': 'tracks_instances', '3': 10, '4': 1, '5': 8, '10': 'tracksInstances'},
   ],
 };
 
@@ -657,7 +266,8 @@ final $typed_data.Uint8List gameDescriptor = $convert.base64Decode(
     'KQoFc3RlcHMYBiADKAsyEy5yZWxhdW5jaGVyLnYxLlN0ZXBSBXN0ZXBzEi4KE3NlbGVjdGVkX2'
     'FjY291bnRfaWQYByABKAlSEXNlbGVjdGVkQWNjb3VudElkEjAKFHNlbGVjdGVkX2luc3RhbmNl'
     'X2lkGAggASgJUhJzZWxlY3RlZEluc3RhbmNlSWQSNQoJaW5zdGFuY2VzGAkgAygLMhcucmVsYX'
-    'VuY2hlci52MS5JbnN0YW5jZVIJaW5zdGFuY2Vz');
+    'VuY2hlci52MS5JbnN0YW5jZVIJaW5zdGFuY2VzEikKEHRyYWNrc19pbnN0YW5jZXMYCiABKAhS'
+    'D3RyYWNrc0luc3RhbmNlcw==');
 
 @$core.Deprecated('Use stepDescriptor instead')
 const Step$json = {
@@ -866,74 +476,6 @@ final $typed_data.Uint8List loaderDescriptor = $convert.base64Decode(
     'CgZMb2FkZXISEAoDdWlkGAEgASgJUgN1aWQSEgoEbmFtZRgCIAEoCVIEbmFtZRIYCgd2ZXJzaW'
     '9uGAMgASgJUgd2ZXJzaW9u');
 
-@$core.Deprecated('Use installPlanDescriptor instead')
-const InstallPlan$json = {
-  '1': 'InstallPlan',
-  '2': [
-    {'1': 'plan_id', '3': 1, '4': 1, '5': 9, '10': 'planId'},
-    {'1': 'instance_id', '3': 2, '4': 1, '5': 9, '10': 'instanceId'},
-    {'1': 'network_bytes', '3': 3, '4': 1, '5': 3, '10': 'networkBytes'},
-    {
-      '1': 'sources',
-      '3': 4,
-      '4': 3,
-      '5': 11,
-      '6': '.relauncher.v1.Source',
-      '10': 'sources'
-    },
-    {
-      '1': 'stages',
-      '3': 5,
-      '4': 3,
-      '5': 11,
-      '6': '.relauncher.v1.Stage',
-      '10': 'stages'
-    },
-  ],
-};
-
-/// Descriptor for `InstallPlan`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List installPlanDescriptor = $convert.base64Decode(
-    'CgtJbnN0YWxsUGxhbhIXCgdwbGFuX2lkGAEgASgJUgZwbGFuSWQSHwoLaW5zdGFuY2VfaWQYAi'
-    'ABKAlSCmluc3RhbmNlSWQSIwoNbmV0d29ya19ieXRlcxgDIAEoA1IMbmV0d29ya0J5dGVzEi8K'
-    'B3NvdXJjZXMYBCADKAsyFS5yZWxhdW5jaGVyLnYxLlNvdXJjZVIHc291cmNlcxIsCgZzdGFnZX'
-    'MYBSADKAsyFC5yZWxhdW5jaGVyLnYxLlN0YWdlUgZzdGFnZXM=');
-
-@$core.Deprecated('Use sourceDescriptor instead')
-const Source$json = {
-  '1': 'Source',
-  '2': [
-    {'1': 'kind', '3': 1, '4': 1, '5': 9, '10': 'kind'},
-    {'1': 'prefix', '3': 2, '4': 1, '5': 9, '10': 'prefix'},
-    {'1': 'purpose', '3': 3, '4': 1, '5': 9, '10': 'purpose'},
-  ],
-};
-
-/// Descriptor for `Source`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List sourceDescriptor = $convert.base64Decode(
-    'CgZTb3VyY2USEgoEa2luZBgBIAEoCVIEa2luZBIWCgZwcmVmaXgYAiABKAlSBnByZWZpeBIYCg'
-    'dwdXJwb3NlGAMgASgJUgdwdXJwb3Nl');
-
-@$core.Deprecated('Use stageDescriptor instead')
-const Stage$json = {
-  '1': 'Stage',
-  '2': [
-    {'1': 'stage', '3': 1, '4': 1, '5': 5, '10': 'stage'},
-    {'1': 'steps', '3': 2, '4': 1, '5': 5, '10': 'steps'},
-    {'1': 'payload_bytes', '3': 3, '4': 1, '5': 3, '10': 'payloadBytes'},
-    {'1': 'irreversible', '3': 4, '4': 1, '5': 8, '10': 'irreversible'},
-    {'1': 'consent', '3': 5, '4': 1, '5': 9, '10': 'consent'},
-    {'1': 'refusal_codes', '3': 6, '4': 3, '5': 9, '10': 'refusalCodes'},
-  ],
-};
-
-/// Descriptor for `Stage`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List stageDescriptor = $convert.base64Decode(
-    'CgVTdGFnZRIUCgVzdGFnZRgBIAEoBVIFc3RhZ2USFAoFc3RlcHMYAiABKAVSBXN0ZXBzEiMKDX'
-    'BheWxvYWRfYnl0ZXMYAyABKANSDHBheWxvYWRCeXRlcxIiCgxpcnJldmVyc2libGUYBCABKAhS'
-    'DGlycmV2ZXJzaWJsZRIYCgdjb25zZW50GAUgASgJUgdjb25zZW50EiMKDXJlZnVzYWxfY29kZX'
-    'MYBiADKAlSDHJlZnVzYWxDb2Rlcw==');
-
 @$core.Deprecated('Use startOperationResponseDescriptor instead')
 const StartOperationResponse$json = {
   '1': 'StartOperationResponse',
@@ -974,15 +516,6 @@ const Event$json = {
       '10': 'log'
     },
     {
-      '1': 'prompt',
-      '3': 12,
-      '4': 1,
-      '5': 11,
-      '6': '.relauncher.v1.PromptRequest',
-      '9': 0,
-      '10': 'prompt'
-    },
-    {
       '1': 'finished',
       '3': 13,
       '4': 1,
@@ -1004,6 +537,9 @@ const Event$json = {
   '8': [
     {'1': 'kind'},
   ],
+  '9': [
+    {'1': 12, '2': 13},
+  ],
 };
 
 /// Descriptor for `Event`. Decode as a `google.protobuf.DescriptorProto`.
@@ -1011,11 +547,10 @@ final $typed_data.Uint8List eventDescriptor = $convert.base64Decode(
     'CgVFdmVudBIhCgxvcGVyYXRpb25faWQYASABKAlSC29wZXJhdGlvbklkEhoKCHNlcXVlbmNlGA'
     'IgASgDUghzZXF1ZW5jZRIkCg5vY2N1cnJlZF9hdF9tcxgDIAEoA1IMb2NjdXJyZWRBdE1zEjUK'
     'CHByb2dyZXNzGAogASgLMhcucmVsYXVuY2hlci52MS5Qcm9ncmVzc0gAUghwcm9ncmVzcxIqCg'
-    'Nsb2cYCyABKAsyFi5yZWxhdW5jaGVyLnYxLkxvZ0xpbmVIAFIDbG9nEjYKBnByb21wdBgMIAEo'
-    'CzIcLnJlbGF1bmNoZXIudjEuUHJvbXB0UmVxdWVzdEgAUgZwcm9tcHQSPgoIZmluaXNoZWQYDS'
-    'ABKAsyIC5yZWxhdW5jaGVyLnYxLk9wZXJhdGlvbkZpbmlzaGVkSABSCGZpbmlzaGVkEjgKB2Nv'
-    'bW1hbmQYDiABKAsyHC5yZWxhdW5jaGVyLnYxLkNvbW1hbmRSZXN1bHRIAFIHY29tbWFuZEIGCg'
-    'RraW5k');
+    'Nsb2cYCyABKAsyFi5yZWxhdW5jaGVyLnYxLkxvZ0xpbmVIAFIDbG9nEj4KCGZpbmlzaGVkGA0g'
+    'ASgLMiAucmVsYXVuY2hlci52MS5PcGVyYXRpb25GaW5pc2hlZEgAUghmaW5pc2hlZBI4Cgdjb2'
+    '1tYW5kGA4gASgLMhwucmVsYXVuY2hlci52MS5Db21tYW5kUmVzdWx0SABSB2NvbW1hbmRCBgoE'
+    'a2luZEoECAwQDQ==');
 
 @$core.Deprecated('Use progressDescriptor instead')
 const Progress$json = {
@@ -1053,24 +588,6 @@ const LogLine$json = {
 final $typed_data.Uint8List logLineDescriptor = $convert.base64Decode(
     'CgdMb2dMaW5lEhQKBWxldmVsGAEgASgJUgVsZXZlbBIYCgdtZXNzYWdlGAIgASgJUgdtZXNzYW'
     'dl');
-
-@$core.Deprecated('Use promptRequestDescriptor instead')
-const PromptRequest$json = {
-  '1': 'PromptRequest',
-  '2': [
-    {'1': 'prompt_id', '3': 1, '4': 1, '5': 9, '10': 'promptId'},
-    {'1': 'kind', '3': 2, '4': 1, '5': 9, '10': 'kind'},
-    {'1': 'question', '3': 3, '4': 1, '5': 9, '10': 'question'},
-    {'1': 'options', '3': 4, '4': 3, '5': 9, '10': 'options'},
-    {'1': 'default_value', '3': 5, '4': 1, '5': 9, '10': 'defaultValue'},
-  ],
-};
-
-/// Descriptor for `PromptRequest`. Decode as a `google.protobuf.DescriptorProto`.
-final $typed_data.Uint8List promptRequestDescriptor = $convert.base64Decode(
-    'Cg1Qcm9tcHRSZXF1ZXN0EhsKCXByb21wdF9pZBgBIAEoCVIIcHJvbXB0SWQSEgoEa2luZBgCIA'
-    'EoCVIEa2luZBIaCghxdWVzdGlvbhgDIAEoCVIIcXVlc3Rpb24SGAoHb3B0aW9ucxgEIAMoCVIH'
-    'b3B0aW9ucxIjCg1kZWZhdWx0X3ZhbHVlGAUgASgJUgxkZWZhdWx0VmFsdWU=');
 
 @$core.Deprecated('Use operationFinishedDescriptor instead')
 const OperationFinished$json = {

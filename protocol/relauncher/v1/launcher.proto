@@ -9,8 +9,7 @@ package relauncher.v1;
 //  - every operation is addressed by operation_id beyond its initial response;
 //  - every event carries a monotonic sequence per operation so a reconnecting
 //    client can replay or discard without guessing;
-//  - a plan is approved by plan_id, never by re-creating it and hoping the
-//    world did not move;
+//  - a command result is the core's own JSON; the adapter never reinterprets it;
 //  - secrets never appear in these messages.
 service LauncherService {
   // Handshake before any other call. A surface refuses to drive a daemon whose
@@ -31,63 +30,12 @@ service LauncherService {
   // LogLine events and the terminal CommandResult arrives as the last event.
   rpc StartCommand(StartCommandRequest) returns (StartOperationResponse);
 
-  // Read one instance, including the durable facts a detail pane edits.
-  rpc GetInstance(GetInstanceRequest) returns (Instance);
-
-  // First-run: create and select a local offline account. No credential leaves
-  // the machine; an online provider remains a separate, explicit flow.
-  rpc CreateOfflineAccount(CreateOfflineAccountRequest) returns (Account);
-
-  // First-run: create a Minecraft instance and make it the selected one. This
-  // only records desired state; PlanInstall and StartInstall remain separate
-  // consent gates.
-  rpc CreateInstance(CreateInstanceRequest) returns (Instance);
-
-  // Read the loader builds compatible with one Minecraft version. A surface
-  // uses the recommended entry when it creates a modded instance.
-  rpc ListLoaderVersions(ListLoaderVersionsRequest) returns (LoaderVersionList);
-
-  // Select the default instance for the next launch.
-  rpc SelectInstance(SelectInstanceRequest) returns (Instance);
-
-  // Delete one instance and its files. The caller must pass confirmed=true
-  // after showing the irreversible action.
-  rpc DeleteInstance(DeleteInstanceRequest) returns (DeleteInstanceResponse);
-
-  // Read the requested mod roots of one instance and the versions materialized
-  // for them.
-  rpc ListMods(ListModsRequest) returns (ModList);
-
-  // Search mod providers compatible with one instance. Results are discovery
-  // metadata only; AddMod resolves and proves the exact artifact again.
-  rpc SearchMods(SearchModsRequest) returns (ModSearchResult);
-
-  // Apply a mod desired-state change through the core operation daemon.
-  rpc AddMod(AddModRequest) returns (StartOperationResponse);
-  rpc RemoveMod(RemoveModRequest) returns (StartOperationResponse);
-  rpc SetModEnabled(SetModEnabledRequest) returns (StartOperationResponse);
-  rpc UpdateMods(UpdateModsRequest) returns (StartOperationResponse);
-
-  // Resolve the exact download/consent plan before any effect starts.
-  rpc PlanInstall(PlanInstallRequest) returns (InstallPlan);
-
-  // Start an install against a plan the person approved. The server rejects a
-  // stale plan rather than applying a different one.
-  rpc StartInstall(StartInstallRequest) returns (StartOperationResponse);
-
-  // Start the selected/installed instance. Launch is irreversible and needs
-  // explicit approval.
-  rpc StartLaunch(StartLaunchRequest) returns (StartOperationResponse);
-
   // Ask for cancellation. The operation reaches its own terminal state after
   // cleanup; this response only acknowledges the request.
   rpc CancelOperation(CancelOperationRequest) returns (CancelOperationResponse);
 
   // Replay history from after_sequence and stream the live remainder.
   rpc WatchEvents(WatchEventsRequest) returns (stream Event);
-
-  // Answer a prompt emitted by the server. Prompt responses are idempotent.
-  rpc RespondPrompt(RespondPromptRequest) returns (RespondPromptResponse);
 }
 
 message HelloRequest {
@@ -130,136 +78,6 @@ message CommandResult {
   int32 exit_code = 6;
 }
 
-message GetInstanceRequest {
-  string instance_id = 1;
-}
-
-message CreateOfflineAccountRequest {
-  string username = 1;
-}
-
-message CreateInstanceRequest {
-  string name = 1;
-  string game_version = 2;
-  // Empty means vanilla. When a loader is named, loader_version must be set.
-  string loader = 3;
-  string loader_version = 4;
-  // Optional account id to bind to the instance; empty uses the selected one.
-  string account_id = 5;
-}
-
-message ListLoaderVersionsRequest {
-  string loader = 1;
-  string minecraft = 2;
-}
-
-message LoaderVersionList {
-  string loader = 1;
-  string minecraft = 2;
-  repeated LoaderVersion versions = 3;
-}
-
-message LoaderVersion {
-  string loader = 1;
-  string uid = 2;
-  string version = 3;
-  string name = 4;
-  string release_type = 5;
-  string release_time = 6;
-  string minecraft_compatibility = 7;
-  bool recommended = 8;
-  bool supported = 9;
-}
-
-message SelectInstanceRequest {
-  string instance_id = 1;
-}
-
-message DeleteInstanceRequest {
-  string instance_id = 1;
-  bool confirmed = 2;
-}
-
-message DeleteInstanceResponse {
-  bool deleted = 1;
-}
-
-message ListModsRequest {
-  string instance_id = 1;
-}
-
-message ModList {
-  string instance_id = 1;
-  repeated Mod mods = 2;
-}
-
-message Mod {
-  string provider = 1;
-  string project_id = 2;
-  bool enabled = 3;
-  string version = 4;
-}
-
-message SearchModsRequest {
-  string instance_id = 1;
-  string query = 2;
-}
-
-message ModSearchResult {
-  string instance_id = 1;
-  string query = 2;
-  repeated ModHit mods = 3;
-}
-
-message ModHit {
-  string provider = 1;
-  string project_id = 2;
-  string title = 3;
-  string summary = 4;
-}
-
-message AddModRequest {
-  string instance_id = 1;
-  string provider = 2;
-  string project_id = 3;
-  string version = 4;
-}
-
-message RemoveModRequest {
-  string instance_id = 1;
-  string provider = 2;
-  string project_id = 3;
-}
-
-message SetModEnabledRequest {
-  string instance_id = 1;
-  string provider = 2;
-  string project_id = 3;
-  bool enabled = 4;
-}
-
-message UpdateModsRequest {
-  string instance_id = 1;
-}
-
-message PlanInstallRequest {
-  string instance_id = 1;
-}
-
-message StartInstallRequest {
-  string plan_id = 1;
-  string instance_id = 2;
-  // Exact prefixes the person approved. Empty means none; use allow_all_sources
-  // only when the surface explicitly showed and approved every declared host.
-  repeated string allow_sources = 3;
-  bool allow_all_sources = 4;
-}
-
-message StartLaunchRequest {
-  string instance_id = 1;
-  bool allow_launch = 2;
-}
-
 message CancelOperationRequest {
   string operation_id = 1;
 }
@@ -271,17 +89,6 @@ message CancelOperationResponse {
 message WatchEventsRequest {
   string operation_id = 1;
   int64 after_sequence = 2;
-}
-
-message RespondPromptRequest {
-  string prompt_id = 1;
-  bool confirmed = 2;
-  string value = 3;
-  int32 selected_index = 4;
-}
-
-message RespondPromptResponse {
-  bool accepted = 1;
 }
 
 message Overview {
@@ -309,6 +116,8 @@ message Game {
   string selected_account_id = 7;
   string selected_instance_id = 8;
   repeated Instance instances = 9;
+  // False for a readiness-only module: its instance list is absent, not empty.
+  bool tracks_instances = 10;
 }
 
 message Step {
@@ -367,29 +176,6 @@ message Loader {
   string version = 3;
 }
 
-message InstallPlan {
-  string plan_id = 1;
-  string instance_id = 2;
-  int64 network_bytes = 3;
-  repeated Source sources = 4;
-  repeated Stage stages = 5;
-}
-
-message Source {
-  string kind = 1;
-  string prefix = 2;
-  string purpose = 3;
-}
-
-message Stage {
-  int32 stage = 1;
-  int32 steps = 2;
-  int64 payload_bytes = 3;
-  bool irreversible = 4;
-  string consent = 5;
-  repeated string refusal_codes = 6;
-}
-
 message StartOperationResponse {
   string operation_id = 1;
 }
@@ -398,10 +184,10 @@ message Event {
   string operation_id = 1;
   int64 sequence = 2;
   int64 occurred_at_ms = 3;
+  reserved 12; // was PromptRequest; sign-in instructions stream as log lines.
   oneof kind {
     Progress progress = 10;
     LogLine log = 11;
-    PromptRequest prompt = 12;
     OperationFinished finished = 13;
     // The parsed terminal result of a StartCommand invocation. It precedes the
     // Finished event so a surface can retain the fields and typed payload.
@@ -423,14 +209,6 @@ message Progress {
 message LogLine {
   string level = 1;
   string message = 2;
-}
-
-message PromptRequest {
-  string prompt_id = 1;
-  string kind = 2;
-  string question = 3;
-  repeated string options = 4;
-  string default_value = 5;
 }
 
 message OperationFinished {

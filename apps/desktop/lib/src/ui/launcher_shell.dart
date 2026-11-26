@@ -8,23 +8,13 @@ import 'package:relauncher_desktop/src/ui/accounts_page.dart';
 import 'package:relauncher_desktop/src/ui/activity_page.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/home_page.dart';
-import 'package:relauncher_desktop/src/ui/instance_tools.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 import 'package:relauncher_desktop/src/ui/library_page.dart';
-import 'package:relauncher_desktop/src/ui/overlays.dart';
+import 'package:relauncher_desktop/src/ui/game_workspace_page.dart';
 import 'package:relauncher_desktop/src/ui/settings_page.dart';
-import 'package:relauncher_desktop/src/ui/sunrise_page.dart';
 import 'package:relauncher_desktop/src/ui/tools_page.dart';
 
-enum LauncherSection {
-  home,
-  library,
-  accounts,
-  sunrise,
-  activity,
-  tools,
-  settings,
-}
+enum LauncherSection { home, library, accounts, activity, tools, settings }
 
 class LauncherShell extends StatefulWidget {
   const LauncherShell({super.key, required this.controller});
@@ -37,59 +27,20 @@ class LauncherShell extends StatefulWidget {
 
 class _LauncherShellState extends State<LauncherShell> {
   LauncherSection _section = LauncherSection.home;
+  Game? _game;
   var _sidebarExpanded = true;
 
   LauncherController get controller => widget.controller;
 
   void _select(LauncherSection section) {
-    if (_section == section) return;
-    setState(() => _section = section);
+    if (_section == section && _game == null) return;
+    setState(() {
+      _section = section;
+      _game = null;
+    });
   }
 
-  Future<void> _install(Instance instance) async {
-    if (controller.operationRunning) return;
-    final plan = await controller.planInstall(instance);
-    if (!mounted || plan == null) return;
-    final approved = await showInstallReview(context, plan);
-    if (!mounted || approved != true) return;
-    await controller.install(
-      plan,
-      allowSources: plan.sources.map((source) => source.prefix).toSet(),
-    );
-  }
-
-  Future<void> _play(Instance instance) async {
-    if (controller.operationRunning) return;
-    final approved = await showLaunchReview(context, instance);
-    if (!mounted || approved != true) return;
-    await controller.launch(instance);
-  }
-
-  Future<void> _manage(Instance instance) async {
-    if (controller.operationRunning) return;
-    final action = await showInstanceManage(context, instance);
-    if (!mounted || action == null) return;
-    switch (action) {
-      case InstanceAction.select:
-        await controller.selectInstance(instance);
-      case InstanceAction.configure:
-        await showInstanceConfigure(context, controller, instance);
-      case InstanceAction.rename:
-        await showInstanceRename(context, controller, instance);
-      case InstanceAction.mods:
-        await showMods(context, controller, instance);
-      case InstanceAction.packs:
-        await showInstancePacks(context, controller, instance);
-      case InstanceAction.snapshots:
-        await showInstanceSnapshots(context, controller, instance);
-      case InstanceAction.java:
-        await showInstanceJava(context, controller, instance);
-      case InstanceAction.repair:
-        await showInstanceRepair(context, controller, instance);
-      case InstanceAction.delete:
-        await controller.deleteInstance(instance);
-    }
-  }
+  void _openGame(Game game) => setState(() => _game = game);
 
   @override
   Widget build(BuildContext context) {
@@ -102,32 +53,39 @@ class _LauncherShellState extends State<LauncherShell> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 900;
-              final page = switch (_section) {
-                LauncherSection.home => HomePage(
-                  controller: controller,
-                  onInstall: _install,
-                  onPlay: _play,
-                  onManage: _manage,
-                  onOpenLibrary: () => _select(LauncherSection.library),
-                ),
-                LauncherSection.library => LibraryPage(
-                  controller: controller,
-                  onInstall: _install,
-                  onPlay: _play,
-                  onManage: _manage,
-                ),
-                LauncherSection.accounts => AccountsPage(
-                  controller: controller,
-                ),
-                LauncherSection.sunrise => SunrisePage(controller: controller),
-                LauncherSection.activity => ActivityPage(
-                  controller: controller,
-                ),
-                LauncherSection.tools => ToolsPage(controller: controller),
-                LauncherSection.settings => SettingsPage(
-                  controller: controller,
-                ),
-              };
+              final openGame = _game == null
+                  ? null
+                  : gameById(controller.overview, _game!.id) ?? _game;
+              final page = openGame != null
+                  ? GameWorkspacePage(
+                      controller: controller,
+                      game: openGame,
+                      onBack: () => setState(() => _game = null),
+                    )
+                  : switch (_section) {
+                      LauncherSection.home => HomePage(
+                        controller: controller,
+                        onOpenLibrary: () => _select(LauncherSection.library),
+                        onOpenAccounts: () => _select(LauncherSection.accounts),
+                        onOpenGame: _openGame,
+                      ),
+                      LauncherSection.library => LibraryPage(
+                        controller: controller,
+                        onOpenGame: _openGame,
+                      ),
+                      LauncherSection.accounts => AccountsPage(
+                        controller: controller,
+                      ),
+                      LauncherSection.activity => ActivityPage(
+                        controller: controller,
+                      ),
+                      LauncherSection.tools => ToolsPage(
+                        controller: controller,
+                      ),
+                      LauncherSection.settings => SettingsPage(
+                        controller: controller,
+                      ),
+                    };
               return Row(
                 children: [
                   if (wide)
@@ -147,12 +105,6 @@ class _LauncherShellState extends State<LauncherShell> {
                           id: 'accounts',
                           glyph: LauncherGlyphs.person,
                           label: 'Accounts',
-                        ),
-                        SidebarDestination(
-                          id: 'sunrise',
-                          glyph: LauncherGlyphs.sun,
-                          label: 'Sunrise',
-                          group: 1,
                         ),
                         SidebarDestination(
                           id: 'activity',
@@ -194,6 +146,7 @@ class _LauncherShellState extends State<LauncherShell> {
                         _TopBar(
                           controller: controller,
                           section: _section,
+                          game: openGame,
                           compact: !wide,
                         ),
                         Expanded(
@@ -240,11 +193,6 @@ class _LauncherShellState extends State<LauncherShell> {
                                 label: 'Accounts',
                               ),
                               NavigationDockDestination(
-                                id: 'sunrise',
-                                glyph: LauncherGlyphs.sun,
-                                label: 'Sunrise',
-                              ),
-                              NavigationDockDestination(
                                 id: 'activity',
                                 glyph: LauncherGlyphs.activity,
                                 label: 'Activity',
@@ -283,26 +231,29 @@ class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.controller,
     required this.section,
+    required this.game,
     required this.compact,
   });
 
   final LauncherController controller;
   final LauncherSection section;
+  final Game? game;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final account = selectedAccount(controller.overview);
-    final sectionLabel = switch (section) {
-      LauncherSection.home => 'Home',
-      LauncherSection.library => 'Library',
-      LauncherSection.accounts => 'Accounts',
-      LauncherSection.sunrise => 'Sunrise',
-      LauncherSection.activity => 'Activity',
-      LauncherSection.tools => 'Tools',
-      LauncherSection.settings => 'Settings',
-    };
+    final sectionLabel =
+        game?.name ??
+        switch (section) {
+          LauncherSection.home => 'Home',
+          LauncherSection.library => 'Library',
+          LauncherSection.accounts => 'Accounts',
+          LauncherSection.activity => 'Activity',
+          LauncherSection.tools => 'Tools',
+          LauncherSection.settings => 'Settings',
+        };
     return Container(
       padding: EdgeInsets.fromLTRB(
         compact ? 18 : 28,

@@ -220,6 +220,10 @@ internal sealed class Launcher : IAsyncDisposable
             Re.Cli.App.StoreProductPlugin.Id,
             new Re.Cli.App.StoreProductPlugin(minecraft, workspace),
             TrustLevel.Signed);
+        Add(
+            Re.Cli.App.CommandCatalogPlugin.Id,
+            new Re.Cli.App.CommandCatalogPlugin(host),
+            TrustLevel.Signed);
 
         await host.BuildAsync();
 

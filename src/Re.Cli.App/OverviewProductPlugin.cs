@@ -28,7 +28,8 @@ internal sealed class OverviewCommand(OverviewSource source)
         {
             try
             {
-                return await game.InspectGameAsync(ct).ConfigureAwait(false);
+                return (await game.InspectGameAsync(ct).ConfigureAwait(false))
+                    with { TracksInstances = true };
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

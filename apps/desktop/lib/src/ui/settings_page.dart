@@ -4,7 +4,6 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/instance_tools.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -101,19 +100,6 @@ class SettingsPage extends StatelessWidget {
                           ? null
                           : controller.refresh,
                       child: const Text('Refresh'),
-                    ),
-                  ),
-                  _SettingRow(
-                    icon: LauncherGlyphs.folder,
-                    title: 'Content store',
-                    subtitle:
-                        'Keep every blob a launch, repair or restore can still reach; '
-                        'delete the rest after a dry-run review.',
-                    trailing: OutlinedButton(
-                      onPressed: controller.operationRunning
-                          ? null
-                          : () => showStoreCollect(context, controller),
-                      child: const Text('Collect'),
                     ),
                   ),
                   _SettingRow(

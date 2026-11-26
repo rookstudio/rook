@@ -2,11 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/state/command_data.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/command_panel.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/instance_tools.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 
 class ToolsPage extends StatefulWidget {
@@ -23,10 +23,7 @@ class _ToolsPageState extends State<ToolsPage> {
   Map<String, dynamic> _doctor = const {};
   List<CommandField> _daemon = const [];
   List<Map<String, dynamic>> _operations = const [];
-  List<Map<String, dynamic>> _versions = const [];
-  bool _versionsLoaded = false;
   CommandResult? _result;
-  CommandResult? _versionsResult;
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -62,7 +59,7 @@ class _ToolsPageState extends State<ToolsPage> {
   Future<void> _runCommand({bool stream = false}) async {
     final raw = _command.text.trim();
     if (raw.isEmpty || _busy) return;
-    final argv = _splitCommand(raw);
+    final argv = splitCommandLine(raw);
     if (argv.isEmpty) return;
     setState(() {
       _busy = true;
@@ -81,34 +78,6 @@ class _ToolsPageState extends State<ToolsPage> {
       _result = result;
       if (!result.succeeded) _error = result.error;
     });
-  }
-
-  static List<String> _splitCommand(String raw) {
-    final tokens = <String>[];
-    final current = StringBuffer();
-    var quote = '';
-    for (final character in raw.split('')) {
-      if (quote.isNotEmpty) {
-        if (character == quote) {
-          quote = '';
-        } else {
-          current.write(character);
-        }
-        continue;
-      }
-      if (character == '"' || character == "'") {
-        quote = character;
-      } else if (character.trim().isEmpty) {
-        if (current.isNotEmpty) {
-          tokens.add(current.toString());
-          current.clear();
-        }
-      } else {
-        current.write(character);
-      }
-    }
-    if (current.isNotEmpty) tokens.add(current.toString());
-    return tokens;
   }
 
   @override
@@ -249,94 +218,6 @@ class _ToolsPageState extends State<ToolsPage> {
                 ),
                 const SizedBox(height: 22),
                 SectionHeader(
-                  title: 'Content store',
-                  caption: 'Reclaim blobs no instance, pack, mod set, runtime or snapshot names.',
-                  trailing: TextButton(
-                    onPressed: _locked
-                        ? null
-                        : () async {
-                            final swept = await showStoreCollect(
-                              context,
-                              widget.controller,
-                            );
-                            if (swept == true && mounted) await _load();
-                          },
-                    child: const Text('Collect'),
-                  ),
-                ),
-                const SizedBox(height: 22),
-                SectionHeader(
-                  title: 'Minecraft versions',
-                  caption: _versionsLoaded
-                      ? 'The governed catalog the create form and loaders read.'
-                      : 'Load the catalog to inspect supported releases.',
-                  trailing: Wrap(
-                    spacing: 6,
-                    children: [
-                      TextButton(
-                        onPressed: _locked ? null : _loadVersions,
-                        child: Text(_versionsLoaded ? 'Reload' : 'Load'),
-                      ),
-                      TextButton(
-                        onPressed: _locked
-                            ? null
-                            : () => widget.controller.startCommand([
-                                'minecraft',
-                                'version',
-                                'refresh',
-                                '--allow-sources',
-                                'all',
-                              ], label: 'Refresh version catalog'),
-                        child: const Text('Refresh from network'),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 10),
-                if (_versionsLoaded)
-                  Card(
-                    fill: scheme.surfaceContainer,
-                    radius: 22,
-                    padding: const EdgeInsets.all(16),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final version in _versions.take(48))
-                          Chip(
-                            label:
-                                '${text(version['version'])}'
-                                '${boolean(version['recommended']) ? ' ★' : ''}',
-                            selected: boolean(version['recommended']),
-                            onPressed: () => _showVersion(version),
-                          ),
-                        if (_versions.length > 48)
-                          Text(
-                            '+${_versions.length - 48} more; use the command runner '
-                            'with minecraft version show VERSION for details.',
-                            style: AppTextStyle.caption1
-                                .of(context)
-                                .copyWith(color: scheme.onSurfaceVariant),
-                          ),
-                      ],
-                    ),
-                  )
-                else
-                  Text(
-                    'The catalog is not loaded yet.',
-                    style: AppTextStyle.caption1
-                        .of(context)
-                        .copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                if (_versionsResult != null) ...[
-                  const SizedBox(height: 12),
-                  CommandResultCard(
-                    result: _versionsResult!,
-                    title: 'Version detail',
-                  ),
-                ],
-                const SizedBox(height: 22),
-                SectionHeader(
                   title: 'Command runner',
                   caption:
                       'Every product command in the CLI is available here, including '
@@ -354,9 +235,7 @@ class _ToolsPageState extends State<ToolsPage> {
                         controller: _command,
                         textInputAction: TextInputAction.done,
                         onSubmitted: (_) => _runCommand(),
-                        decoration: const InputDecoration(
-                          hintText: 'minecraft instance list',
-                        ),
+                        decoration: const InputDecoration(hintText: 'commands'),
                       ),
                       const SizedBox(height: 8),
                       Wrap(
@@ -379,7 +258,7 @@ class _ToolsPageState extends State<ToolsPage> {
                             ['journal', 'show', '--tail', '20'],
                             ['kinds'],
                             ['game'],
-                            ['present', 'eco:minecraft'],
+                            ['commands'],
                           ])
                             TextButton(
                               onPressed: _locked
@@ -413,40 +292,6 @@ class _ToolsPageState extends State<ToolsPage> {
         );
       },
     );
-  }
-
-  Future<void> _loadVersions() async {
-    setState(() => _busy = true);
-    final result = await widget.controller.runCommand([
-      'minecraft',
-      'version',
-      'list',
-    ]);
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _versionsLoaded = true;
-      _versions = objectList(commandPayload(result)?['versions']);
-      if (!result.succeeded) _error = result.error;
-    });
-  }
-
-  Future<void> _showVersion(Map<String, dynamic> version) async {
-    final id = text(version['version']);
-    if (id.isEmpty) return;
-    setState(() => _busy = true);
-    final result = await widget.controller.runCommand([
-      'minecraft',
-      'version',
-      'show',
-      id,
-    ]);
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _versionsResult = result;
-      if (!result.succeeded) _error = result.error;
-    });
   }
 
   Future<void> _runSimple(List<String> argv) async {

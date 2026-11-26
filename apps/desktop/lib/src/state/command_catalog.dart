@@ -1,0 +1,150 @@
+import 'command_data.dart';
+
+/// One module command the CLI declares. The catalog is neutral: a game module
+/// contributes commands, and the shell builds a form from the declaration, so a
+/// new game needs no Dart change.
+class CatalogCommand {
+  const CatalogCommand({
+    required this.id,
+    required this.path,
+    required this.summary,
+    required this.description,
+    required this.examples,
+    required this.params,
+  });
+
+  final String id;
+  final List<String> path;
+  final String summary;
+  final String description;
+  final List<String> examples;
+  final List<CatalogParam> params;
+
+  String get label => path.join(' ');
+  String get root => path.isEmpty ? '' : path.first;
+  String get group => path.length > 1 ? path[1] : 'general';
+
+  static CatalogCommand? fromJson(Map<String, dynamic> json) {
+    final path = [
+      for (final item in (json['path'] as List? ?? const []))
+        if (item is String && item.isNotEmpty) item,
+    ];
+    if (path.isEmpty) return null;
+    return CatalogCommand(
+      id: text(json['id']),
+      path: path,
+      summary: text(json['summary']),
+      description: text(json['description']),
+      examples: [
+        for (final example in (json['examples'] as List? ?? const []))
+          if (example is String) example,
+      ],
+      params: [
+        for (final param in objectList(json['params']))
+          ?CatalogParam.fromJson(param),
+      ],
+    );
+  }
+}
+
+class CatalogParam {
+  const CatalogParam({
+    required this.name,
+    required this.kind,
+    required this.wireType,
+    required this.required,
+    required this.position,
+    required this.longName,
+    required this.shortName,
+    required this.help,
+    required this.enumValues,
+  });
+
+  final String name;
+  final String kind;
+  final String wireType;
+  final bool required;
+  final int? position;
+  final String? longName;
+  final String? shortName;
+  final String? help;
+  final List<String> enumValues;
+
+  bool get isArgument => kind == 'Argument';
+  bool get isOption => kind == 'Option';
+  bool get isFlag => kind == 'Flag';
+  String get flag => '--${longName ?? name}';
+
+  static CatalogParam? fromJson(Map<String, dynamic> json) {
+    final name = text(json['name']);
+    if (name.isEmpty) return null;
+    return CatalogParam(
+      name: name,
+      kind: text(json['kind']),
+      wireType: text(json['wireType']),
+      required: boolean(json['required']),
+      position: json['position'] is num
+          ? (json['position'] as num).toInt()
+          : null,
+      longName: json['longName'] is String ? json['longName'] as String : null,
+      shortName: json['shortName'] is String
+          ? json['shortName'] as String
+          : null,
+      help: json['help'] is String ? json['help'] as String : null,
+      enumValues: [
+        for (final value in (json['enumValues'] as List? ?? const []))
+          if (value is String) value,
+      ],
+    );
+  }
+}
+
+List<CatalogCommand> catalogFromPayload(Map<String, dynamic>? payload) {
+  final commands = <CatalogCommand>[];
+  for (final json in objectList(payload?['commands'])) {
+    final command = CatalogCommand.fromJson(json);
+    if (command != null) commands.add(command);
+  }
+  commands.sort((left, right) {
+    final byPath = left.path.join(' ').compareTo(right.path.join(' '));
+    return byPath != 0 ? byPath : left.id.compareTo(right.id);
+  });
+  return commands;
+}
+
+/// The command root a game module owns. Module ids are namespaced
+/// (`eco:minecraft`); the command root is their local name.
+String commandRootForGame(String gameId) {
+  final separator = gameId.lastIndexOf(':');
+  return separator >= 0 && separator + 1 < gameId.length
+      ? gameId.substring(separator + 1)
+      : gameId;
+}
+
+List<String> splitCommandLine(String raw) {
+  final tokens = <String>[];
+  final current = StringBuffer();
+  var quote = '';
+  for (final character in raw.split('')) {
+    if (quote.isNotEmpty) {
+      if (character == quote) {
+        quote = '';
+      } else {
+        current.write(character);
+      }
+      continue;
+    }
+    if (character == '"' || character == "'") {
+      quote = character;
+    } else if (character.trim().isEmpty) {
+      if (current.isNotEmpty) {
+        tokens.add(current.toString());
+        current.clear();
+      }
+    } else {
+      current.write(character);
+    }
+  }
+  if (current.isNotEmpty) tokens.add(current.toString());
+  return tokens;
+}

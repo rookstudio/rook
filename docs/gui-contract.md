@@ -53,6 +53,45 @@ typed payload lives at `data.payload`:
 is omitted when a command has no typed shape yet. `schemaVersion` is
 `Re.Product.LauncherContract.Version`; bump it only for an incompatible payload change.
 
+### Command catalog
+
+`rl commands` is a platform command, not a game command. It returns every
+declaration the host loaded:
+
+```json
+{
+  "data": {
+    "payload": {
+      "commands": [
+        {
+          "id": "re.product/minecraft.instance.create",
+          "path": ["minecraft", "instance", "create"],
+          "summary": "Create a named Minecraft instance",
+          "description": null,
+          "examples": ["rl minecraft instance create ..."],
+          "params": [
+            {
+              "name": "name",
+              "kind": "Argument",
+              "wireType": "String",
+              "required": true,
+              "position": 0,
+              "longName": null,
+              "shortName": null,
+              "help": "A name for the new instance.",
+              "enumValues": []
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+A game module contributes this metadata through its normal command declarations.
+The GUI derives its paths and forms from it; it never names a game command.
+
 ### Payload-bearing commands
 
 | Command | `data.payload` type | Use |
@@ -92,7 +131,8 @@ is omitted when a command has no typed shape yet. `schemaVersion` is
 | `rl ops list` | `LauncherOperationListView` | Operations the daemon hosts |
 
 The payload records live in `src/Re.Product/LauncherContract.cs` and
-`src/Re.Product/LauncherSurfacePayloads.cs`. `rl overview` is the preferred
+`src/Re.Product/LauncherSurfacePayloads.cs`; the command catalog lives in
+`src/Re.Product/LauncherCommandCatalog.cs`. `rl overview` is the preferred
 first read for a GUI: it gathers every game that contributes an `ILauncherGame`, falls back to an
 `IEcosystemReadiness`-only row for a game that has no instance model yet, and returns the account
 picker in the same snapshot. A broken game becomes an unavailable row rather than failing the whole
@@ -100,10 +140,11 @@ read.
 
 ## Run every product command
 
-The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 2
-because `RunCommand`, `StartCommand`, the command event and the instance
-Java/launch fields are required by this surface. A client that does not match
-the daemon's protocol version refuses to drive it.
+The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 3
+because this surface requires the generic command RPCs, the command event and
+the module-neutral overview. The legacy game-specific RPCs and the unused
+prompt event were removed rather than kept as a second path. A client that does
+not match the daemon's protocol version refuses to drive it.
 
 `relaunchd` also exposes the product command itself, so a surface never has to
 reimplement a product rule or parse terminal text:
@@ -120,9 +161,12 @@ reimplement a product rule or parse terminal text:
 
 The argv never contains the executable or the global `--json`/`--no-color`
 flags; the daemon supplies those and rejects an argv that tries to repeat them.
-The Flutter shell uses the dedicated pages for the normal path and the raw
-runner in Tools for the low-level diagnostic commands (`plan`, `plugin`,
-`journal`, `kernel`, `present`, `contain`, `kinds`, `completion`, `attach`).
+The Flutter shell uses `rl commands` to build one generated workspace per
+installed game module: readiness and instances come from `rl overview`, and every
+button comes from the declared command path and parameters. The same generator
+serves Minecraft, Sunrise and any future module; the raw runner in Tools covers
+the low-level diagnostic commands (`plan`, `plugin`, `journal`, `kernel`,
+`present`, `contain`, `kinds`, `completion`, `attach`).
 
 ## Host a GUI prompt
 
@@ -144,7 +188,13 @@ The same host services a CLI uses are the GUI's services:
 
 The current in-process composition is `src/Re.Cli.App/Program.cs`. A GUI host should build the same
 `PluginHost` with its own prompt and progress, not shell out for every query. Until a reusable host
-library exists, `rl --json` is the stable fallback seam.
+library exists, `RunCommand`/`StartCommand` are the stable fallback seam.
+
+`relaunchd` does not bridge prompt *answers*: it runs `rl --json`, streams
+`ShowAsync` lines (a device code, for example) as log events, and the generated
+forms pass explicit flags for consent and values. A command that needs an
+interactive `SelectAsync`/`ConfirmAsync` should be reached through a form that
+supplies the flag, not through the daemon prompt bridge.
 
 ## Actions and consent
 

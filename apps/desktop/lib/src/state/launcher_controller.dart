@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
+import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 
 /// One retained log line. Logs are bounded so a misbehaving operation cannot grow
@@ -30,7 +31,6 @@ class LauncherController extends ChangeNotifier {
   String? activeKind;
   String? operationStatus;
   Progress? progress;
-  PromptRequest? pendingPrompt;
   final List<LauncherLogLine> logs = [];
 
   /// The terminal machine result of the most recent StartCommand event. It is
@@ -38,6 +38,8 @@ class LauncherController extends ChangeNotifier {
   /// core returned without parsing rendered text.
   CommandResult? lastCommand;
   String? commandLabel;
+  List<CatalogCommand> catalog = const [];
+  bool catalogLoading = false;
 
   /// Retained after the operation ends so the shell can show a terminal card
   /// instead of silently dropping the result.
@@ -99,7 +101,6 @@ class LauncherController extends ChangeNotifier {
   void dismissOperation() {
     operationStatus = null;
     progress = null;
-    pendingPrompt = null;
     lastInstanceId = null;
     lastInstanceName = null;
     lastGameId = null;
@@ -124,6 +125,21 @@ class LauncherController extends ChangeNotifier {
   /// Runs one product command through the daemon and returns its machine
   /// result. A command-level refusal stays in the result; only a transport
   /// failure is raised as a [LauncherException] message on the screen.
+  Future<void> loadCommandCatalog({bool force = false}) async {
+    if (catalogLoading || (!force && catalog.isNotEmpty)) return;
+    catalogLoading = true;
+    notifyListeners();
+    final result = await runCommand(['commands']);
+    if (result.succeeded) {
+      catalog = catalogFromPayload(lastCommandPayloadFor(result));
+    }
+    catalogLoading = false;
+    notifyListeners();
+  }
+
+  static Map<String, dynamic>? lastCommandPayloadFor(CommandResult result) =>
+      decodeJsonObject(result.payloadJson);
+
   Future<CommandResult> runCommand(
     List<String> argv, {
     bool reportFailure = false,
@@ -178,210 +194,6 @@ class LauncherController extends ChangeNotifier {
     }
   }
 
-  Future<bool> createOfflineAccount(String username) async {
-    try {
-      error = null;
-      notifyListeners();
-      await _gateway.createOfflineAccount(username);
-      overview = await _gateway.getOverview();
-      notifyListeners();
-      return true;
-    } catch (exception) {
-      error = _message(exception);
-      notifyListeners();
-      return false;
-    }
-  }
-
-  Future<bool> createInstance({
-    required String name,
-    required String version,
-    String loader = '',
-    String loaderVersion = '',
-    String? accountId,
-  }) async {
-    try {
-      error = null;
-      notifyListeners();
-      await _gateway.createInstance(
-        name: name,
-        gameVersion: version,
-        loader: loader,
-        loaderVersion: loaderVersion,
-        accountId: accountId ?? _selectedAccountId() ?? '',
-      );
-      overview = await _gateway.getOverview();
-      notifyListeners();
-      return true;
-    } catch (exception) {
-      error = _message(exception);
-      notifyListeners();
-      return false;
-    }
-  }
-
-  String? _selectedAccountId() {
-    final accounts = overview?.accounts ?? const <Account>[];
-    for (final account in accounts) {
-      if (account.selected || account.id == overview?.selectedAccountId) {
-        return account.id;
-      }
-    }
-    return accounts.isEmpty ? null : accounts.first.id;
-  }
-
-  Future<LoaderVersionList?> loadLoaderVersions({
-    required String loader,
-    required String minecraft,
-  }) async {
-    try {
-      error = null;
-      notifyListeners();
-      return await _gateway.listLoaderVersions(
-        loader: loader,
-        minecraft: minecraft,
-      );
-    } catch (exception) {
-      error = _message(exception);
-      notifyListeners();
-      return null;
-    }
-  }
-
-  Future<bool> selectInstance(Instance instance) async {
-    try {
-      error = null;
-      notifyListeners();
-      await _gateway.selectInstance(instance.id);
-      overview = await _gateway.getOverview();
-      notifyListeners();
-      return true;
-    } catch (exception) {
-      error = _message(exception);
-      notifyListeners();
-      return false;
-    }
-  }
-
-  Future<bool> deleteInstance(Instance instance) async {
-    try {
-      error = null;
-      notifyListeners();
-      await _gateway.deleteInstance(instance.id, confirmed: true);
-      overview = await _gateway.getOverview();
-      notifyListeners();
-      return true;
-    } catch (exception) {
-      error = _message(exception);
-      notifyListeners();
-      return false;
-    }
-  }
-
-  Future<ModList?> loadMods(Instance instance) async {
-    try {
-      error = null;
-      notifyListeners();
-      return await _gateway.listMods(instance.id);
-    } catch (exception) {
-      error = _message(exception);
-      notifyListeners();
-      return null;
-    }
-  }
-
-  Future<ModSearchResult?> searchMods(Instance instance, String query) async {
-    try {
-      error = null;
-      notifyListeners();
-      return await _gateway.searchMods(instanceId: instance.id, query: query);
-    } catch (exception) {
-      error = _message(exception);
-      notifyListeners();
-      return null;
-    }
-  }
-
-  Future<void> addMod(Instance instance, ModHit hit) async {
-    await _start(
-      () => _gateway.addMod(
-        instanceId: instance.id,
-        provider: hit.provider,
-        projectId: hit.projectId,
-      ),
-      instanceId: instance.id,
-      kind: 'mod-add',
-    );
-  }
-
-  Future<void> removeMod(Instance instance, Mod mod) async {
-    await _start(
-      () => _gateway.removeMod(
-        instanceId: instance.id,
-        provider: mod.provider,
-        projectId: mod.projectId,
-      ),
-      instanceId: instance.id,
-      kind: 'mod-remove',
-    );
-  }
-
-  Future<void> setModEnabled(Instance instance, Mod mod, bool enabled) async {
-    await _start(
-      () => _gateway.setModEnabled(
-        instanceId: instance.id,
-        provider: mod.provider,
-        projectId: mod.projectId,
-        enabled: enabled,
-      ),
-      instanceId: instance.id,
-      kind: enabled ? 'mod-enable' : 'mod-disable',
-    );
-  }
-
-  Future<void> updateMods(Instance instance) async {
-    await _start(
-      () => _gateway.updateMods(instance.id),
-      instanceId: instance.id,
-      kind: 'mod-update',
-    );
-  }
-
-  Future<InstallPlan?> planInstall(Instance instance) async {
-    try {
-      error = null;
-      notifyListeners();
-      return await _gateway.planInstall(instance.id);
-    } catch (exception) {
-      error = _message(exception);
-      notifyListeners();
-      return null;
-    }
-  }
-
-  Future<void> install(
-    InstallPlan plan, {
-    required Set<String> allowSources,
-  }) async {
-    await _start(
-      () => _gateway.startInstall(
-        plan: plan,
-        allowSources: allowSources,
-        allowAllSources: false,
-      ),
-      instanceId: plan.instanceId,
-      kind: 'install',
-    );
-  }
-
-  Future<void> launch(Instance instance) async {
-    await _start(
-      () => _gateway.startLaunch(instanceId: instance.id, allowLaunch: true),
-      instanceId: instance.id,
-      kind: 'launch',
-    );
-  }
-
   Future<void> cancel() async {
     final operation = activeOperationId;
     if (operation == null) return;
@@ -391,23 +203,6 @@ class LauncherController extends ChangeNotifier {
       error = _message(exception);
       notifyListeners();
     }
-  }
-
-  Future<void> respondPrompt({
-    required bool confirmed,
-    String value = '',
-    int selectedIndex = -1,
-  }) async {
-    final prompt = pendingPrompt;
-    if (prompt == null) return;
-    await _gateway.respondPrompt(
-      promptId: prompt.promptId,
-      confirmed: confirmed,
-      value: value,
-      selectedIndex: selectedIndex,
-    );
-    pendingPrompt = null;
-    notifyListeners();
   }
 
   Future<void> _start(
@@ -464,8 +259,6 @@ class LauncherController extends ChangeNotifier {
         if (event.command.error.isNotEmpty) {
           error = event.command.error;
         }
-      case Event_Kind.prompt:
-        pendingPrompt = event.prompt;
       case Event_Kind.finished:
         operationStatus = event.finished.status;
         if (event.finished.error.isNotEmpty) {

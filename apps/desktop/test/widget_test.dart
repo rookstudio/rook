@@ -4,159 +4,102 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/app.dart';
 import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
 
+Future<void> _pumpApp(WidgetTester tester, FakeLauncherGateway gateway) async {
+  tester.view.physicalSize = const Size(1440, 1000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(ReLauncherApp(gateway: gateway));
+  await tester.pump(const Duration(milliseconds: 500));
+}
+
+Future<void> _openGame(WidgetTester tester, String game) async {
+  await tester.tap(find.text('Open game'));
+  await tester.pumpAndSettle();
+  expect(find.text('Back'), findsOneWidget);
+  expect(find.text('Commands'), findsOneWidget);
+  expect(find.text('Minecraft'), findsWidgets);
+  expect(game, isNotEmpty);
+}
+
+Future<void> _runCommand(WidgetTester tester, String label) async {
+  final card = find.ancestor(of: find.text(label), matching: find.byType(Card));
+  final run = find.descendant(of: card, matching: find.text('Run'));
+  await tester.tap(run.first);
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('home renders the fake overview and installs through consent', (
+  testWidgets('home renders module cards and opens a game workspace', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final gateway = FakeLauncherGateway(
-      installStep: const Duration(milliseconds: 5),
-    );
-    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
-    await tester.pump(const Duration(milliseconds: 500));
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
 
     expect(find.text('ReLauncher'), findsOneWidget);
-    expect(find.text('Survival'), findsNWidgets(2));
-    expect(find.text('Fabric Lab'), findsOneWidget);
-    expect(find.text('Steve'), findsNWidgets(2));
+    expect(find.text('Survival'), findsWidgets);
+    expect(find.text('Steve'), findsWidgets);
     expect(find.text('FAKE BACKEND'), findsOneWidget);
+    expect(find.text('Your games'), findsOneWidget);
+    expect(find.text('Sunrise'), findsWidgets);
 
-    final install = find.text('Install').first;
-    await tester.ensureVisible(install);
-    await tester.tap(install);
-    await tester.pumpAndSettle();
-
-    expect(find.text('Review install'), findsOneWidget);
-    expect(find.textContaining('piston-meta.mojang.com'), findsOneWidget);
-
-    await tester.tap(find.text('Approve & install'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Install complete'), findsOneWidget);
-
-    await tester.tap(find.text('View'));
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(find.text('Activity'), findsWidgets);
-    expect(find.text('SUCCEEDED'), findsOneWidget);
-    expect(find.textContaining('Preparing Fabric Lab'), findsOneWidget);
+    await _openGame(tester, 'Minecraft');
+    expect(find.text('minecraft instance create'), findsOneWidget);
+    expect(find.text('minecraft instance list'), findsOneWidget);
+    expect(find.text('sunrise status'), findsNothing);
   });
 
-  testWidgets('instance management asks before deleting', (tester) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final gateway = FakeLauncherGateway();
-    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
-    await tester.pump(const Duration(milliseconds: 500));
-
-    final manage = find.byTooltip('Manage instance').last;
-    await tester.ensureVisible(manage);
-    await tester.tap(manage);
-    await tester.pumpAndSettle();
-    expect(find.text('Delete instance'), findsOneWidget);
-
-    await tester.tap(find.text('Delete instance'));
-    await tester.pumpAndSettle();
-    expect(
-      find.textContaining('Tap again to delete Fabric Lab'),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('mods sheet searches and adds a compatible mod', (tester) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final gateway = FakeLauncherGateway();
-    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
-    await tester.pump(const Duration(milliseconds: 500));
-
-    final manage = find.byTooltip('Manage instance').last;
-    await tester.ensureVisible(manage);
-    await tester.tap(manage);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Manage mods'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Mods · Fabric Lab'), findsOneWidget);
-    await tester.enterText(find.byType(TextField).first, 'sodium');
-    await tester.tap(find.text('Search'));
-    await tester.pumpAndSettle();
-    expect(find.text('Sodium'), findsOneWidget);
-    await tester.tap(find.text('Add').first);
-    await tester.pumpAndSettle();
-  });
-
-  testWidgets('setup can create a Fabric instance with the recommended build', (
+  testWidgets('game workspace generates a form and runs a command', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
+    await _openGame(tester, 'Minecraft');
 
-    final gateway = FakeLauncherGateway(seeded: false);
-    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
-    await tester.pump(const Duration(milliseconds: 500));
+    await _runCommand(tester, 'minecraft java list');
+    expect(find.text('minecraft java list'), findsWidgets);
+    expect(find.text('Run with live log'), findsOneWidget);
 
-    await tester.tap(find.text('Create account'));
+    await tester.tap(find.text('Run').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Fabric'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Create instance'));
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('Fabric 0.20.1'), findsWidgets);
+    expect(find.text('Command result'), findsWidgets);
+    expect(find.textContaining('Automatic'), findsWidgets);
   });
 
-  testWidgets('empty backend guides account then instance setup', (
+  testWidgets('each module gets its own workspace and commands', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
 
-    final gateway = FakeLauncherGateway(seeded: false);
-    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
-    await tester.pump(const Duration(milliseconds: 500));
-
-    expect(find.text('Create a player'), findsOneWidget);
-    expect(find.text('Create account'), findsOneWidget);
-
-    await tester.tap(find.text('Create account'));
+    await tester.tap(find.text('Sunrise').first);
     await tester.pumpAndSettle();
+    expect(find.text('Back'), findsOneWidget);
+    expect(find.text('Commands'), findsOneWidget);
+    expect(find.text('sunrise setup'), findsOneWidget);
+    expect(find.text('sunrise status'), findsOneWidget);
+    expect(find.text('minecraft java list'), findsNothing);
+  });
 
-    expect(find.text('Create an instance'), findsOneWidget);
-    expect(find.text('Create instance'), findsOneWidget);
+  testWidgets('a third module gets a workspace without Dart changes', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
 
-    await tester.tap(find.text('Create instance'));
+    await tester.tap(find.text('Terraria').first);
     await tester.pumpAndSettle();
-
-    expect(find.text('Finish setup'), findsOneWidget);
-    expect(find.text('Test World'), findsNothing);
+    expect(find.text('Back'), findsOneWidget);
+    expect(find.text('terraria world list'), findsOneWidget);
+    expect(find.text('minecraft java list'), findsNothing);
+    expect(find.text('World'), findsWidgets);
   });
 
   testWidgets('accounts page lists accounts and creates an offline player', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
     final gateway = FakeLauncherGateway();
-    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
-    await tester.pump(const Duration(milliseconds: 500));
+    await _pumpApp(tester, gateway);
 
     await tester.tap(find.text('Accounts'));
     await tester.pumpAndSettle();
@@ -173,14 +116,8 @@ void main() {
   });
 
   testWidgets('tools page runs doctor and the command runner', (tester) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
     final gateway = FakeLauncherGateway();
-    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
-    await tester.pump(const Duration(milliseconds: 500));
+    await _pumpApp(tester, gateway);
 
     await tester.tap(find.text('Tools'));
     await tester.pumpAndSettle();
@@ -189,30 +126,24 @@ void main() {
     expect(find.text('Command runner'), findsOneWidget);
     expect(find.textContaining('product-state'), findsWidgets);
 
-    await tester.enterText(find.byType(TextField).first, 'plugin list');
+    await tester.enterText(find.byType(TextField).first, 'commands');
     await tester.tap(find.text('Run'));
     await tester.pumpAndSettle();
 
     expect(find.text('Command result'), findsWidgets);
+    expect(find.textContaining('minecraft instance create'), findsWidgets);
   });
 
-  testWidgets('sunrise page reads the fake ecosystem and instances', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1440, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('empty backend points at the accounts surface', (tester) async {
+    final gateway = FakeLauncherGateway(seeded: false);
+    await _pumpApp(tester, gateway);
 
-    final gateway = FakeLauncherGateway();
-    await tester.pumpWidget(ReLauncherApp(gateway: gateway));
-    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Create a player first'), findsOneWidget);
+    expect(find.text('Open accounts'), findsOneWidget);
 
-    await tester.tap(find.text('Sunrise').first);
+    await tester.tap(find.text('Open accounts'));
     await tester.pumpAndSettle();
-
-    expect(find.textContaining('Sunrise dev-fake'), findsOneWidget);
-    expect(find.text('Survival'), findsWidgets);
-    expect(find.text('Play'), findsWidgets);
+    expect(find.text('Saved accounts'), findsOneWidget);
+    expect(find.text('Create an offline player'), findsOneWidget);
   });
 }

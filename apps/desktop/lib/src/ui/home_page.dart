@@ -12,29 +12,23 @@ class HomePage extends StatelessWidget {
   const HomePage({
     super.key,
     required this.controller,
-    required this.onInstall,
-    required this.onPlay,
-    required this.onManage,
     required this.onOpenLibrary,
+    required this.onOpenAccounts,
+    required this.onOpenGame,
   });
 
   final LauncherController controller;
-  final ValueChanged<Instance> onInstall;
-  final ValueChanged<Instance> onPlay;
-  final ValueChanged<Instance> onManage;
   final VoidCallback onOpenLibrary;
+  final VoidCallback onOpenAccounts;
+  final ValueChanged<Game> onOpenGame;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
     final overview = controller.overview;
     final account = selectedAccount(overview);
+    final games = overview?.games ?? const <Game>[];
     final game = primaryGame(overview);
-    final instance = selectedInstance(game);
-    final instances = [
-      for (final game in overview?.games ?? const <Game>[])
-        for (final instance in game.instances) instance,
-    ];
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
@@ -47,12 +41,13 @@ class HomePage extends StatelessWidget {
               PageIntro(
                 eyebrow: 'RELAUNCHER // HOME',
                 title: _greeting(account?.username),
-                subtitle: game?.ready == true
-                    ? 'Everything is ready. Pick an instance and get in.'
-                    : 'Finish setup once, then the launcher stays out of the way.',
+                subtitle: games.isEmpty
+                    ? 'No game module is installed yet.'
+                    : 'Every installed module gets its own workspace. This page '
+                          'is the shared account and readiness view.',
                 trailing: wide
                     ? StatusPill(
-                        label: '${overview?.games.length ?? 0} ECOSYSTEMS',
+                        label: '${games.length} MODULES',
                         color: scheme.primary,
                         icon: LauncherGlyphs.sparkle,
                       )
@@ -66,12 +61,12 @@ class HomePage extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 24),
-              if (game != null && (account == null || instance == null))
-                SetupCard(controller: controller)
-              else if (game != null && instance != null)
+              if (account == null)
+                _AccountPrompt(onOpenAccounts: onOpenAccounts)
+              else if (game != null)
                 wide
                     ? SizedBox(
-                        height: 440,
+                        height: 380,
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
@@ -79,10 +74,8 @@ class HomePage extends StatelessWidget {
                               flex: 7,
                               child: _FeaturedGame(
                                 game: game,
-                                instance: instance,
-                                onPlay: () => onPlay(instance),
+                                onOpen: () => onOpenGame(game),
                                 onOpenLibrary: onOpenLibrary,
-                                busy: controller.operationRunning,
                               ),
                             ),
                             const SizedBox(width: 18),
@@ -101,10 +94,8 @@ class HomePage extends StatelessWidget {
                         children: [
                           _FeaturedGame(
                             game: game,
-                            instance: instance,
-                            onPlay: () => onPlay(instance),
+                            onOpen: () => onOpenGame(game),
                             onOpenLibrary: onOpenLibrary,
-                            busy: controller.operationRunning,
                           ),
                           const SizedBox(height: 16),
                           _AccountCard(account: account, overview: overview),
@@ -112,10 +103,10 @@ class HomePage extends StatelessWidget {
                       )
               else
                 EmptyState(
-                  title: 'No game is configured',
+                  title: 'No game is installed',
                   body:
-                      'The daemon returned an overview without a launchable ecosystem. '
-                      'Refresh or open Library to inspect what was discovered.',
+                      'Install a game module under modules/ and refresh. The '
+                      'launcher discovers each module at startup.',
                   icon: LauncherGlyphs.gamepad,
                   action: FilledButton(
                     onPressed: controller.refresh,
@@ -126,28 +117,30 @@ class HomePage extends StatelessWidget {
               SectionHeader(
                 title: 'Your games',
                 caption:
-                    'Every ecosystem the daemon can drive from this surface.',
+                    'Each module owns its instances, commands and readiness.',
                 trailing: TextButton(
                   onPressed: onOpenLibrary,
                   child: const Text('Open library'),
                 ),
               ),
               const SizedBox(height: 12),
-              if ((overview?.games ?? const <Game>[]).isEmpty)
+              if (games.isEmpty)
                 EmptyState(
-                  title: 'No ecosystems discovered',
-                  body: 'Install a game module or refresh the overview to see it here.',
+                  title: 'No modules discovered',
+                  body:
+                      'A game module is a separate assembly and manifest under '
+                      'modules/. Adding one adds its workspace here.',
                   icon: LauncherGlyphs.library,
                 )
               else
                 LayoutBuilder(
                   builder: (context, inner) {
                     final cards = [
-                      for (final game in overview!.games)
+                      for (final game in games)
                         GameSummaryCard(
                           game: game,
                           selected: game.id == primaryGame(overview)?.id,
-                          onPressed: onOpenLibrary,
+                          onPressed: () => onOpenGame(game),
                         ),
                     ];
                     if (inner.maxWidth < 720) {
@@ -175,35 +168,33 @@ class HomePage extends StatelessWidget {
               const SizedBox(height: 30),
               SectionHeader(
                 title: 'Instances',
-                caption: instances.isEmpty
-                    ? 'Nothing has been created yet.'
-                    : '${instances.length} ready to inspect. Install or launch without leaving Home.',
+                caption: games.isEmpty
+                    ? 'No module has reported an instance yet.'
+                    : 'Open a game workspace to create, install, configure or play.',
                 trailing: TextButton(
                   onPressed: onOpenLibrary,
                   child: const Text('Manage'),
                 ),
               ),
               const SizedBox(height: 12),
-              if (instances.isEmpty)
+              if (games.every((game) => game.instances.isEmpty))
                 EmptyState(
                   title: 'No instances yet',
                   body:
-                      'Create an instance above, then install it once. '
-                      'The same consent contract is used by the CLI and this window.',
+                      'Open a game workspace and run its create command. The '
+                      'module owns the instance format and validation.',
                   icon: LauncherGlyphs.folder,
                 )
               else
-                for (final (index, instance) in instances.indexed) ...[
-                  if (index > 0) const SizedBox(height: 10),
-                  InstanceRow(
-                    instance: instance,
-                    compact: compact,
-                    busy: controller.operationRunning,
-                    onPlay: () => onPlay(instance),
-                    onInstall: () => onInstall(instance),
-                    onManage: () => onManage(instance),
-                  ),
-                ],
+                for (final game in games)
+                  for (final instance in game.instances) ...[
+                    _InstanceRow(
+                      instance: instance,
+                      compact: compact,
+                      onOpen: () => onOpenGame(game),
+                    ),
+                    const SizedBox(height: 9),
+                  ],
             ],
           ),
         );
@@ -225,28 +216,83 @@ class HomePage extends StatelessWidget {
   }
 }
 
-class _FeaturedGame extends StatelessWidget {
-  const _FeaturedGame({
-    required this.game,
-    required this.instance,
-    required this.onPlay,
-    required this.onOpenLibrary,
-    required this.busy,
-  });
+class _AccountPrompt extends StatelessWidget {
+  const _AccountPrompt({required this.onOpenAccounts});
 
-  final Game game;
-  final Instance instance;
-  final VoidCallback onPlay;
-  final VoidCallback onOpenLibrary;
-  final bool busy;
+  final VoidCallback onOpenAccounts;
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 28,
+      padding: const EdgeInsets.all(24),
+      child: Row(
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+              color: scheme.primary.withValues(alpha: 0.12),
+              shape: AppShape.full,
+            ),
+            child: GlyphIcon(
+              LauncherGlyphs.person,
+              size: 23,
+              color: scheme.primary,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Create a player first',
+                  style: AppTextStyle.title3.of(context, emphasized: true),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Offline accounts need no password or network. Online '
+                  'providers are optional modules.',
+                  style: AppTextStyle.footnote
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          FilledButton(
+            onPressed: onOpenAccounts,
+            child: const Text('Open accounts'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeaturedGame extends StatelessWidget {
+  const _FeaturedGame({
+    required this.game,
+    required this.onOpen,
+    required this.onOpenLibrary,
+  });
+
+  final Game game;
+  final VoidCallback onOpen;
+  final VoidCallback onOpenLibrary;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final accent = gameAccent(game.id);
     return SizedBox(
-      height: 440,
+      height: 380,
       child: Card(
-        fill: const Color(0xFF11261A),
+        fill: scheme.surfaceContainer,
         radius: 32,
         padding: EdgeInsets.zero,
         child: ClipRRect(
@@ -254,7 +300,7 @@ class _FeaturedGame extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              CustomPaint(painter: _HeroPatternPainter(scheme.primary)),
+              CustomPaint(painter: _HeroPatternPainter(accent)),
               Positioned(
                 right: -58,
                 bottom: -76,
@@ -268,7 +314,7 @@ class _FeaturedGame extends StatelessWidget {
                 top: 0,
                 bottom: 0,
                 width: 3,
-                child: ColoredBox(color: scheme.primary),
+                child: ColoredBox(color: accent),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
@@ -278,8 +324,8 @@ class _FeaturedGame extends StatelessWidget {
                     Row(
                       children: [
                         StatusPill(
-                          label: 'FEATURED GAME',
-                          color: scheme.primary,
+                          label: 'FEATURED MODULE',
+                          color: accent,
                           icon: LauncherGlyphs.sparkle,
                         ),
                         const Spacer(),
@@ -291,31 +337,27 @@ class _FeaturedGame extends StatelessWidget {
                     ),
                     const Spacer(),
                     MonoLabel(
-                      '${game.name.toUpperCase()} // ${instance.gameVersion}',
-                      color: scheme.primary.withValues(alpha: 0.9),
+                      game.id.toUpperCase(),
+                      color: accent.withValues(alpha: 0.9),
                       size: 11,
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      instance.name,
+                      game.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyle.display
                           .of(context, emphasized: true)
-                          .copyWith(
-                            height: 0.98,
-                            letterSpacing: -1.6,
-                            color: const Color(0xFFF3FFF6),
-                          ),
+                          .copyWith(height: 0.98, letterSpacing: -1.6),
                     ),
                     const SizedBox(height: 7),
                     Text(
-                      '${instanceLoader(instance)} · offline profile · ${instance.installed ? 'installed' : 'not installed'}',
-                      maxLines: 1,
+                      game.summary.isEmpty ? game.next : game.summary,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyle.footnote
                           .of(context)
-                          .copyWith(color: const Color(0xFFB9D2C0)),
+                          .copyWith(color: scheme.onSurfaceVariant),
                     ),
                     const SizedBox(height: 20),
                     Wrap(
@@ -323,24 +365,13 @@ class _FeaturedGame extends StatelessWidget {
                       runSpacing: 8,
                       children: [
                         FilledButton.icon(
-                          onPressed: busy
-                              ? null
-                              : instance.installed
-                              ? onPlay
-                              : onOpenLibrary,
-                          icon: GlyphIcon(
-                            instance.installed
-                                ? LauncherGlyphs.play
-                                : LauncherGlyphs.download,
-                            size: 16,
-                          ),
-                          label: Text(
-                            instance.installed ? 'Play now' : 'Finish setup',
-                          ),
+                          onPressed: onOpen,
+                          icon: GlyphIcon(LauncherGlyphs.play, size: 16),
+                          label: const Text('Open game'),
                         ),
                         TextButton(
                           onPressed: onOpenLibrary,
-                          child: const Text('View instances'),
+                          child: const Text('View library'),
                         ),
                       ],
                     ),
@@ -355,10 +386,65 @@ class _FeaturedGame extends StatelessWidget {
   }
 }
 
+class _InstanceRow extends StatelessWidget {
+  const _InstanceRow({
+    required this.instance,
+    required this.compact,
+    required this.onOpen,
+  });
+
+  final Instance instance;
+  final bool compact;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 20,
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      child: Row(
+        children: [
+          GameMark(gameId: instance.gameId, size: 38),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  instance.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.subheadline.of(context, emphasized: true),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${instanceMeta(instance)} · '
+                  '${instance.installed ? 'installed' : 'not installed'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: onOpen,
+            child: Text(compact ? 'Open' : 'Open workspace'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _AccountCard extends StatelessWidget {
   const _AccountCard({required this.account, required this.overview});
 
-  final Account? account;
+  final Account account;
   final Overview? overview;
 
   @override
@@ -388,10 +474,10 @@ class _AccountCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              MonoLabel('ACTIVE PROFILE'),
+              const MonoLabel('ACTIVE PROFILE'),
               const Spacer(),
               StatusPill(
-                label: account?.offline == true ? 'OFFLINE' : 'ONLINE',
+                label: account.offline ? 'OFFLINE' : 'ONLINE',
                 color: scheme.secondary,
               ),
             ],
@@ -399,21 +485,21 @@ class _AccountCard extends StatelessWidget {
           const SizedBox(height: 22),
           Row(
             children: [
-              AccountAvatar(name: account?.username ?? '?', size: 48),
+              AccountAvatar(name: account.username, size: 48),
               const SizedBox(width: 13),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      account?.username ?? 'No account',
+                      account.username,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyle.title3.of(context, emphasized: true),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      account?.provider ?? 'offline',
+                      account.provider,
                       style: AppTextStyle.footnote
                           .of(context)
                           .copyWith(color: scheme.onSurfaceVariant),
@@ -429,72 +515,18 @@ class _AccountCard extends StatelessWidget {
             color: scheme.outlineVariant.withValues(alpha: 0.6),
           ),
           const SizedBox(height: 16),
-          _AccountStat(label: 'Ecosystems', value: '$games'),
+          _AccountStat(label: 'Modules', value: '$games'),
           const SizedBox(height: 11),
           _AccountStat(label: 'Instances', value: '$instances'),
           const SizedBox(height: 11),
           _AccountStat(label: 'Installed', value: '$installed'),
           const SizedBox(height: 18),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: ShapeDecoration(
-              color: scheme.surfaceContainerLow,
-              shape: AppShape.md,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                GlyphIcon(
-                  LauncherGlyphs.info,
-                  size: 15,
-                  color: scheme.secondary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Offline accounts never send a password. The real daemon '
-                    'owns the account store; this window only renders it.',
-                    style: AppTextStyle.caption1
-                        .of(context)
-                        .copyWith(color: scheme.onSurfaceVariant, height: 1.4),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-            decoration: ShapeDecoration(
-              color: scheme.primary.withValues(alpha: 0.08),
-              shape: AppShape.md,
-            ),
-            child: Row(
-              children: [
-                StatusDot(
-                  color: installed == instances && instances > 0
-                      ? scheme.primary
-                      : scheme.tertiary,
-                  size: 6,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    installed == instances && instances > 0
-                        ? 'All instances are installed'
-                        : 'Finish setup to play',
-                    style: AppTextStyle.caption1
-                        .of(context, emphasized: true)
-                        .copyWith(
-                          color: installed == instances && instances > 0
-                              ? scheme.primary
-                              : scheme.tertiary,
-                        ),
-                  ),
-                ),
-                MonoLabel('$installed/$instances'),
-              ],
-            ),
+          Text(
+            'Open a game workspace for its own install, launch and settings '
+            'commands. Accounts are shared; tokens stay in the OS vault.',
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant, height: 1.4),
           ),
         ],
       ),

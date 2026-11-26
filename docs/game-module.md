@@ -116,7 +116,10 @@ public sealed record CreateInput(
 ```
 
 Register commands in the product plugin with `builder.AddCommand<TCommand, TInput, TResult>()`.
-The command root is the module's `ModuleCommandGroup`; the core must not know it. A product command
+The command root is the module's `ModuleCommandGroup`; the core must not know it. A module's
+ecosystem id takes the form `eco:<root>` (for example `eco:terraria` next to the `terraria` command
+group); the GUI uses that local name to join an overview game to its declared commands and its
+account-binding consumer. A product command
 returns `ProductCommandResult` (flat fields for `--json` and plain text) or `RichProductResult`
 (the same fields plus a `PresentationView` for the terminal). A GUI consumes the flat fields and
 the `--json --help` command catalog, so keep labels stable.

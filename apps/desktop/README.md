@@ -1,6 +1,6 @@
 # ReLauncher desktop
 
-Flutter desktop shell for the relauncher v1 wire package (protocol version 2). It talks to the local gRPC
+Flutter desktop shell for the relauncher v1 wire package (protocol version 3). It talks to the local gRPC
 daemon, which adapts the real `rl` core: overview, offline account creation,
 instance creation, install plans, downloads, cancellation and supervised launch
 all come from the same durable state as the CLI. An in-process fake remains for
@@ -39,12 +39,11 @@ If nothing is listening, it falls back to `FakeLauncherGateway`. Force the fake
 with `--dart-define=RL_BACKEND=fake`; otherwise the app tries gRPC first. The top
 bar and Settings report which backend is actually driving the screen.
 
-On a fresh profile the Home screen asks for an offline player name, then for an
-instance name, Minecraft version and optional mod loader. Choosing Fabric, Quilt,
-Forge, NeoForge or LiteLoader fetches the core's compatible loader catalog and
-uses the recommended build when the version field is left blank. Creating the
-instance records desired state only; the normal install review still shows every
-host and byte count before any download starts.
+On a fresh profile Home points at Accounts for an offline player or a provider
+sign-in. Each installed game then has its own workspace: the CLI's declarations
+supply create/install/play/configure or any other module command as forms, and a
+long command streams progress and logs into the operation dock. The shell does
+not know a game's name or command root in advance.
 
 ## Verify
 
@@ -71,30 +70,32 @@ fallback when no daemon is listening. The gRPC stubs are generated with
 
 `RunCommand` runs one product command and returns its flat fields, typed payload
 JSON and the whole `data` object. `StartCommand` does the same while streaming
-standard error as log events; device-code sign-in and other long foreground
-commands use it. This is what keeps the GUI at parity with the CLI without
-reimplementing product rules in Dart.
+standard error and structured progress as events; device-code sign-in, repairs,
+pack imports, Java installs and game setup use it. This is what keeps the GUI at
+parity with the CLI without reimplementing product rules in Dart.
+
+`rl commands` is the module-neutral discovery seam. The shell reads every
+declared command with its path, summary, examples and parameter declarations,
+then draws one game workspace per installed module from `rl overview`. Minecraft
+and Sunrise are not named anywhere in the UI code; adding a module adds its
+workspace and forms automatically.
 
 ## First-run path
 
 1. Start `relaunchd` (above).
 2. Run the app; the badge reads `GRPC DAEMON`.
-3. Create an offline player and an instance on Home.
-4. Open Library, review the install plan, approve the exact hosts, install.
-5. Return Home and press Play; the operation dock and Activity show live progress
-   until the game exits or is cancelled.
-6. Use the gear on any instance to set it as the default, rename it, edit launch
-   settings (memory, window, server, JVM arguments, environment and hooks),
-   manage Java, mods, packs and snapshots, repair it, or delete it. Deletion
-   needs a second confirming tap and removes the instance's files.
-7. Accounts is the full identity surface: create offline players, start
-   Microsoft or Ely.by device-code sign-in, bind an account per game, refresh or
-   sign out. The streamed sign-in feed shows the code before the command exits.
-8. Sunrise is the second game module: install/prepare a build, manage and play
-   instances, list builds and local mods.
-9. Tools runs doctor, manages the operation daemon, collects the content store,
-   lists the version catalog and exposes every remaining CLI command through
-   the raw runner.
+3. Accounts: create an offline player or start a provider device-code sign-in.
+4. Open a game module card. Its workspace shows readiness, instances, account
+   binding and every command the module declares.
+5. Run `create`, `install`/`setup`, `play` or any other module command through
+   the generated form. Commands that need consent expose their
+   `--allow-sources`/`--allow-launch` options like the CLI; long commands stream
+   progress and logs into the operation dock and Activity.
+6. Accounts binds one account per game consumer; the workspace shows which
+   account the selected module resolves.
+7. Tools runs doctor, manages the operation daemon and exposes the raw runner
+   for low-level diagnostics such as `plan`, `plugin`, `journal`, `kernel`,
+   `present`, `contain`, `kinds`, `completion` and `attach`.
 
 ## Layout
 
@@ -104,11 +105,11 @@ reimplementing product rules in Dart.
 - `lib/src/ui/activity_page.dart` — live operation progress and retained logs.
 - `lib/src/ui/settings_page.dart` — profile, protocol and backend facts.
 - `lib/src/ui/accounts_page.dart` — account lifecycle, per-game bindings and sign-in feed.
-- `lib/src/ui/sunrise_page.dart` — Sunrise setup, instances, builds and mods.
-- `lib/src/ui/tools_page.dart` — doctor, daemon/operations, versions, content store and command runner.
-- `lib/src/ui/instance_tools.dart` — create, launch settings, rename, Java, packs and snapshots.
-- `lib/src/ui/overlays.dart` — install/launch review, instance management and mod sheets.
-- `lib/src/ui/components.dart` — shared cards, marks and operation widgets.
+- `lib/src/ui/game_workspace_page.dart` — the generated per-module launcher: readiness, instances, account binding and command forms.
+- `lib/src/ui/command_form.dart` — draws a form from a command declaration and runs it.
+- `lib/src/state/command_catalog.dart` — parses `rl commands` and builds argv from a form.
+- `lib/src/ui/tools_page.dart` — doctor, daemon/operations and the raw command runner.
+- `lib/src/ui/components.dart` — shared cards, generic module marks and operation widgets.
 
 ## License note
 

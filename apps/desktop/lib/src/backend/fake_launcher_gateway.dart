@@ -5,24 +5,20 @@ import 'package:fixnum/fixnum.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 
-/// An in-process fake of the v1 contract. It exercises the same plan -> consent
-/// -> operation -> event flow as the real daemon, but never touches the network,
-/// disk or a game process.
+/// An in-process fake of the v2 protocol. It exercises the same overview ->
+/// command -> event flow as the real daemon, but never touches the network,
+/// disk or a game process. It intentionally simulates three modules so the
+/// shell's module-neutral behavior is testable.
 class FakeLauncherGateway implements LauncherGateway {
   FakeLauncherGateway({
-    this.installStep = const Duration(milliseconds: 240),
-    this.launchStep = const Duration(milliseconds: 650),
+    this.commandStep = const Duration(milliseconds: 160),
     bool seeded = true,
   }) : _overview = seeded ? _seedOverview() : _emptyOverview();
 
-  final Duration installStep;
-  final Duration launchStep;
-
+  final Duration commandStep;
   final StreamController<LauncherEvent> _events =
       StreamController<LauncherEvent>.broadcast();
-  final Map<String, InstallPlan> _plans = {};
-  final Map<String, List<Mod>> _mods = {};
-
+  final Map<String, String> _bindings = {};
   final Overview _overview;
   Timer? _timer;
   String? _operationId;
@@ -41,7 +37,7 @@ class FakeLauncherGateway implements LauncherGateway {
   Future<HelloResponse> hello() async {
     return HelloResponse(
       protocolVersion: launcherProtocolVersion,
-      daemonVersion: 'fake-0.1.0',
+      daemonVersion: 'fake-0.2.0',
       schemaVersion: 1,
     );
   }
@@ -59,59 +55,41 @@ class FakeLauncherGateway implements LauncherGateway {
       return CommandResult(succeeded: false, error: 'A command is required.');
     }
     final command = argv.join(' ');
+    if (argv.length == 1 && argv[0] == 'commands') {
+      return _commandSuccess(
+        fields: [
+          CommandField(label: 'Commands', value: '${_fakeCatalog().length}'),
+          for (final entry in _fakeCatalog())
+            CommandField(
+              label: (entry['path'] as List).join(' '),
+              value: entry['summary'] as String? ?? '',
+            ),
+        ],
+        payload: {'commands': _fakeCatalog()},
+      );
+    }
     if (argv.length >= 3 &&
         argv[0] == 'account' &&
         argv[1] == 'login' &&
         argv[2] == 'offline') {
       final name = _flagValue(argv, '--name') ?? 'Player';
-      final id = 'offline:${name.toLowerCase()}';
-      var account = _overview.accounts
-          .where((candidate) => candidate.id == id)
-          .firstOrNull;
-      if (account == null) {
-        account = Account(
-          id: id,
-          provider: 'offline',
-          username: name,
-          offline: true,
-          selected: _overview.accounts.isEmpty,
-        );
-        _overview.accounts.add(account);
-        if (_overview.selectedAccountId.isEmpty) {
-          _overview.selectedAccountId = id;
-          for (final game in _overview.games) {
-            game.selectedAccountId = id;
-          }
-        }
-      }
+      final account = _ensureOfflineAccount(name);
       return _commandSuccess(
         fields: [
-          CommandField(label: 'Account', value: id),
-          CommandField(label: 'Username', value: name),
+          CommandField(label: 'Account', value: account.id),
+          CommandField(label: 'Username', value: account.username),
         ],
         payload: {
-          'id': id,
-          'provider': 'offline',
-          'username': name,
+          'id': account.id,
+          'provider': account.provider,
+          'username': account.username,
           'offline': true,
           'selected': account.selected,
+          'expiresAt': null,
         },
       );
     }
     if (argv.length >= 2 && argv[0] == 'account' && argv[1] == 'list') {
-      final accounts = _overview.accounts
-          .map(
-            (account) => {
-              'id': account.id,
-              'provider': account.provider,
-              'username': account.username,
-              'profileId': null,
-              'offline': account.offline,
-              'selected': account.selected,
-              'expiresAt': null,
-            },
-          )
-          .toList();
       return _commandSuccess(
         fields: [
           for (final account in _overview.accounts)
@@ -123,14 +101,30 @@ class FakeLauncherGateway implements LauncherGateway {
             ),
         ],
         payload: {
-          'accounts': accounts,
+          'accounts': [
+            for (final account in _overview.accounts)
+              {
+                'id': account.id,
+                'provider': account.provider,
+                'username': account.username,
+                'profileId': null,
+                'offline': account.offline,
+                'selected': account.selected,
+                'expiresAt': null,
+              },
+          ],
           'selectedAccountId': _overview.selectedAccountId,
         },
-        data: {
-          'succeeded': true,
-          'fields': <Object>[],
-          'payload': <String, Object>{},
-        },
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'account' && argv[1] == 'bindings') {
+      return _commandSuccess(
+        fields: [
+          if (_overview.selectedAccountId.isNotEmpty)
+            CommandField(label: 'default', value: _overview.selectedAccountId),
+          for (final entry in _bindings.entries)
+            CommandField(label: entry.key, value: entry.value),
+        ],
       );
     }
     if (argv.length >= 3 && argv[0] == 'account' && argv[1] == 'use') {
@@ -149,13 +143,12 @@ class FakeLauncherGateway implements LauncherGateway {
           account.selected = account.id == target.id;
         }
         _overview.selectedAccountId = target.id;
+      } else {
+        _bindings[consumer] = target.id;
       }
       return _commandSuccess(
         payload: {'accountId': target.id, 'consumer': consumer ?? 'default'},
       );
-    }
-    if (argv.length >= 2 && argv[0] == 'account' && argv[1] == 'bindings') {
-      return _commandSuccess(fields: const []);
     }
     if (argv.length >= 3 &&
         argv[0] == 'minecraft' &&
@@ -168,107 +161,10 @@ class FakeLauncherGateway implements LauncherGateway {
               CommandField(
                 label: instance.id,
                 value:
-                    '${instance.java.mode.isEmpty ? 'Automatic' : instance.java.mode}'
-                    ' → ${instance.java.target}'
+                    'Automatic → /usr/lib/jvm/java-21-openjdk/bin/java'
                     '${instance.java.requiredMajor > 0 ? ' (Java ${instance.java.requiredMajor})' : ''}',
               ),
         ],
-      );
-    }
-    if (argv.length >= 3 &&
-        argv[0] == 'minecraft' &&
-        argv[1] == 'version' &&
-        argv[2] == 'list') {
-      return _commandSuccess(
-        payload: {
-          'versions': [
-            {
-              'version': '1.21.1',
-              'name': 'Minecraft',
-              'releaseType': 'release',
-              'releaseTime': '2024-08-08T00:00:00+00:00',
-              'recommended': true,
-              'supported': true,
-            },
-            {
-              'version': '1.20.1',
-              'name': 'Minecraft',
-              'releaseType': 'release',
-              'releaseTime': '2023-06-12T00:00:00+00:00',
-              'recommended': false,
-              'supported': true,
-            },
-          ],
-        },
-      );
-    }
-    if (argv.length >= 2 && argv[0] == 'sunrise' && argv[1] == 'status') {
-      return _commandSuccess(
-        fields: [
-          CommandField(label: 'Installation', value: '/tmp/relauncher/sunrise'),
-          CommandField(label: 'Build', value: 'dev-fake'),
-          CommandField(label: 'Prepared', value: 'yes'),
-          CommandField(label: 'Instances', value: '1'),
-          CommandField(
-            label: 'Selected instance',
-            value: 'survival (survival)',
-          ),
-          CommandField(
-            label: 'Play session',
-            value: 'offline only; no compatible online account selected',
-          ),
-        ],
-        payload: {
-          'installation': '/tmp/relauncher/sunrise',
-          'build': 'dev-fake',
-          'prepared': true,
-          'instances': [
-            {
-              'id': 'survival',
-              'name': 'Survival',
-              'kind': 'own',
-              'version': 'dev-fake',
-              'selected': true,
-              'playedSeconds': 0,
-            },
-          ],
-        },
-      );
-    }
-    if (argv.length >= 2 && argv[0] == 'sunrise' && argv[1] == 'instances') {
-      return _commandSuccess(
-        fields: [
-          CommandField(
-            label: 'Survival (survival)',
-            value: 'own; dev-fake; 0m',
-          ),
-        ],
-        payload: {
-          'instances': [
-            {
-              'id': 'survival',
-              'name': 'Survival',
-              'kind': 'own',
-              'version': 'dev-fake',
-              'selected': true,
-            },
-          ],
-        },
-      );
-    }
-    if (argv.length >= 2 && argv[0] == 'sunrise' && argv[1] == 'versions') {
-      return _commandSuccess(
-        payload: {
-          'versions': [
-            {
-              'tag': 'dev-fake',
-              'date': '2026-11-24',
-              'installed': true,
-              'availableHere': true,
-              'selected': true,
-            },
-          ],
-        },
       );
     }
     if (argv.isNotEmpty && argv[0] == 'doctor') {
@@ -292,12 +188,6 @@ class FakeLauncherGateway implements LauncherGateway {
     if (argv.length >= 2 && argv[0] == 'ops' && argv[1] == 'list') {
       return _commandSuccess(fields: const []);
     }
-    if (argv.length >= 3 &&
-        argv[0] == 'minecraft' &&
-        argv[1] == 'snapshot' &&
-        argv[2] == 'list') {
-      return _commandSuccess(payload: const {'snapshots': <Object>[]});
-    }
     return _commandSuccess(
       fields: [CommandField(label: 'Command', value: command)],
     );
@@ -305,7 +195,7 @@ class FakeLauncherGateway implements LauncherGateway {
 
   @override
   Future<String> startCommand(List<String> argv) async {
-    if (operationRunning) {
+    if (_operationId != null) {
       throw const LauncherException(
         'OPERATION_RUNNING',
         'Another operation is already running.',
@@ -314,78 +204,153 @@ class FakeLauncherGateway implements LauncherGateway {
     final id = 'command-$_nextSequence';
     _operationId = id;
     final command = argv.join(' ');
-    var succeeded = true;
-    _emitLog(id, 'Running rl $command');
-    Timer(const Duration(milliseconds: 120), () {
+    _emit(
+      Event(
+        operationId: id,
+        sequence: Int64(_nextSequence),
+        occurredAtMs: Int64(_now),
+        log: LogLine(level: 'info', message: 'Running rl $command'),
+      ),
+    );
+    _timer = Timer(commandStep, () {
+      if (_operationId != id) return;
       final login =
-          argv.length >= 2 && argv[0] == 'account' && argv[1] == 'login';
+          argv.length >= 3 && argv[0] == 'account' && argv[1] == 'login';
+      CommandResult result;
       if (login) {
-        final provider = argv.length >= 3 ? argv[2] : 'offline';
+        final provider = argv[2];
         if (provider == 'offline') {
-          final name = _flagValue(argv, '--name') ?? 'Player';
-          final accountId = 'offline:${name.toLowerCase()}';
-          var account = _overview.accounts
-              .where((candidate) => candidate.id == accountId)
-              .firstOrNull;
-          if (account == null) {
-            account = Account(
-              id: accountId,
-              provider: 'offline',
-              username: name,
-              offline: true,
-              selected: _overview.accounts.isEmpty,
-            );
-            _overview.accounts.add(account);
-            if (_overview.selectedAccountId.isEmpty) {
-              _overview.selectedAccountId = accountId;
-              for (final game in _overview.games) {
-                game.selectedAccountId = accountId;
-              }
-            }
-          }
-          _emitCommand(
-            id,
-            CommandResult(
-              succeeded: true,
-              fields: [
-                CommandField(label: 'Account', value: accountId),
-                CommandField(label: 'Username', value: name),
-              ],
-              payloadJson:
-                  '{"id":"$accountId","provider":"offline",'
-                  '"username":"$name","offline":true,"selected":${account.selected}}',
-            ),
+          final account = _ensureOfflineAccount(
+            _flagValue(argv, '--name') ?? 'Player',
+          );
+          result = CommandResult(
+            succeeded: true,
+            fields: [
+              CommandField(label: 'Account', value: account.id),
+              CommandField(label: 'Username', value: account.username),
+            ],
+            payloadJson: jsonEncode({
+              'id': account.id,
+              'provider': 'offline',
+              'username': account.username,
+              'offline': true,
+              'selected': account.selected,
+            }),
           );
         } else {
-          _emitLog(
-            id,
-            'Open: https://example.invalid/device and enter code FAKE-CODE',
-          );
-          succeeded = false;
-          _emitCommand(
-            id,
-            CommandResult(
-              succeeded: false,
-              error: 'The fake backend does not complete online sign-in.',
-              exitCode: 1,
+          _emit(
+            Event(
+              operationId: id,
+              sequence: Int64(_nextSequence),
+              occurredAtMs: Int64(_now),
+              log: LogLine(
+                level: 'info',
+                message:
+                    'Open: https://example.invalid/device and enter FAKE-CODE',
+              ),
             ),
+          );
+          result = CommandResult(
+            succeeded: false,
+            error: 'The fake backend does not complete online sign-in.',
+            exitCode: 1,
           );
         }
       } else {
-        _emitCommand(
-          id,
-          CommandResult(
-            succeeded: true,
-            fields: [CommandField(label: 'Command', value: command)],
-          ),
+        result = CommandResult(
+          succeeded: true,
+          fields: [CommandField(label: 'Command', value: command)],
         );
       }
-      _emitFinished(id, succeeded: succeeded);
+      _emitCommand(id, result);
+      _finish(id, result.succeeded);
     });
     return id;
   }
 
-  bool get operationRunning => _operationId != null;
+  @override
+  Future<bool> cancelOperation(String operationId) async {
+    if (_operationId != operationId) return false;
+    _timer?.cancel();
+    _timer = null;
+    _operationId = null;
+    _emit(
+      Event(
+        operationId: operationId,
+        sequence: Int64(_nextSequence),
+        occurredAtMs: Int64(_now),
+        finished: OperationFinished(
+          status: 'cancelled',
+          error: 'Cancelled by the person.',
+          exitCode: Int64(1),
+        ),
+      ),
+    );
+    return true;
+  }
+
+  @override
+  Stream<LauncherEvent> watchEvents() => _events.stream;
+
+  @override
+  Future<void> dispose() async {
+    _timer?.cancel();
+    await _events.close();
+  }
+
+  Account _ensureOfflineAccount(String name) {
+    final id = 'offline:${name.toLowerCase()}';
+    var account = _overview.accounts
+        .where((candidate) => candidate.id == id)
+        .firstOrNull;
+    if (account != null) return account;
+    account = Account(
+      id: id,
+      provider: 'offline',
+      username: name,
+      offline: true,
+      selected: _overview.accounts.isEmpty,
+    );
+    _overview.accounts.add(account);
+    if (_overview.selectedAccountId.isEmpty) {
+      _overview.selectedAccountId = id;
+      for (final game in _overview.games) {
+        game.selectedAccountId = id;
+      }
+    }
+    return account;
+  }
+
+  void _emit(Event event) {
+    if (!_events.isClosed) _events.add(event);
+  }
+
+  void _emitCommand(String id, CommandResult result) {
+    _emit(
+      Event(
+        operationId: id,
+        sequence: Int64(_nextSequence),
+        occurredAtMs: Int64(_now),
+        command: result,
+      ),
+    );
+  }
+
+  void _finish(String id, bool succeeded) {
+    _operationId = null;
+    _timer = null;
+    _emit(
+      Event(
+        operationId: id,
+        sequence: Int64(_nextSequence),
+        occurredAtMs: Int64(_now),
+        finished: OperationFinished(
+          status: succeeded ? 'succeeded' : 'failed',
+          exitCode: Int64(succeeded ? 0 : 1),
+        ),
+      ),
+    );
+  }
 
   String? _flagValue(List<String> argv, String flag) {
     final index = argv.indexOf(flag);
@@ -417,737 +382,81 @@ class FakeLauncherGateway implements LauncherGateway {
     );
   }
 
-  void _emitLog(String id, String message) {
-    _emit(
-      Event(
-        operationId: id,
-        sequence: Int64(_nextSequence),
-        occurredAtMs: Int64(_now),
-        log: LogLine(level: 'info', message: message),
-      ),
-    );
-  }
-
-  void _emitCommand(String id, CommandResult result) {
-    _emit(
-      Event(
-        operationId: id,
-        sequence: Int64(_nextSequence),
-        occurredAtMs: Int64(_now),
-        command: result,
-      ),
-    );
-  }
-
-  void _emitFinished(String id, {required bool succeeded}) {
-    _operationId = null;
-    _emit(
-      Event(
-        operationId: id,
-        sequence: Int64(_nextSequence),
-        occurredAtMs: Int64(_now),
-        finished: OperationFinished(
-          status: succeeded ? 'succeeded' : 'failed',
-          exitCode: Int64(succeeded ? 0 : 1),
+  List<Map<String, Object?>> _fakeCatalog() => [
+    {
+      'id': 're.product/minecraft.instance.create',
+      'path': ['minecraft', 'instance', 'create'],
+      'summary': 'Create a named Minecraft instance',
+      'description': 'Records desired state only.',
+      'examples': ['rl minecraft instance create Main --game-version 1.21.1'],
+      'params': [
+        _param(
+          'name',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'A name.',
         ),
-      ),
-    );
-  }
-
-  @override
-  Future<Account> createOfflineAccount(String username) async {
-    final name = username.trim();
-    if (name.isEmpty) {
-      throw const LauncherException(
-        'ACCOUNT_NAME_REQUIRED',
-        'An offline account needs a name.',
-      );
-    }
-    final existing = _overview.accounts
-        .where(
-          (account) => account.username.toLowerCase() == name.toLowerCase(),
-        )
-        .firstOrNull;
-    if (existing != null) return existing;
-
-    final account = Account(
-      id: 'offline:${name.toLowerCase()}',
-      provider: 'offline',
-      username: name,
-      offline: true,
-      selected: _overview.accounts.isEmpty,
-    );
-    _overview.accounts.add(account);
-    if (_overview.selectedAccountId.isEmpty) {
-      _overview.selectedAccountId = account.id;
-      for (final game in _overview.games) {
-        game.selectedAccountId = account.id;
-      }
-    }
-    return account;
-  }
-
-  @override
-  Future<Instance> createInstance({
-    required String name,
-    required String gameVersion,
-    String loader = '',
-    String loaderVersion = '',
-    String accountId = '',
-  }) async {
-    final game = _overview.games
-        .where((candidate) => candidate.id == 'eco:minecraft')
-        .firstOrNull;
-    if (game == null) {
-      throw const LauncherException(
-        'ECOSYSTEM_UNAVAILABLE',
-        'Minecraft is not available in this build.',
-      );
-    }
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) {
-      throw const LauncherException(
-        'INSTANCE_NAME_REQUIRED',
-        'An instance needs a name.',
-      );
-    }
-    final base = trimmed
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-+|-+$'), '');
-    var id = base.isEmpty ? 'instance' : base;
-    var suffix = 2;
-    while (_findInstance(id) != null) {
-      id = '${base.isEmpty ? 'instance' : base}-${suffix++}';
-    }
-    for (final instance in game.instances) {
-      instance.selected = false;
-    }
-    final instance = Instance(
-      id: id,
-      name: trimmed,
-      gameId: game.id,
-      gameVersion: gameVersion,
-      selected: true,
-      installed: false,
-      accountId: accountId,
-      loader: loader.isEmpty
-          ? null
-          : Loader(
-              uid: loader,
-              name: switch (loader) {
-                'fabric' => 'Fabric',
-                'quilt' => 'Quilt',
-                'forge' => 'Forge',
-                'neoforge' => 'NeoForge',
-                'liteloader' => 'LiteLoader',
-                _ => loader,
-              },
-              version: loaderVersion,
-            ),
-    );
-    game.instances.add(instance);
-    game.selectedInstanceId = id;
-    game.ready = false;
-    game.summary = 'Instance is not installed';
-    game.next = 'Install $trimmed';
-    return instance;
-  }
-
-  @override
-  Future<LoaderVersionList> listLoaderVersions({
-    required String loader,
-    required String minecraft,
-  }) async {
-    final versions = switch (loader) {
-      'fabric' => [
-        LoaderVersion(
-          loader: 'fabric',
-          uid: 'net.fabricmc.fabric-loader',
-          version: '0.20.1',
-          releaseType: 'release',
-          releaseTime: '2026-10-19T19:02:12+00:00',
-          minecraftCompatibility: 'all',
-          recommended: true,
-          supported: true,
+        _param(
+          'game-version',
+          'Option',
+          required: true,
+          longName: 'game-version',
+          help: 'Minecraft version.',
         ),
-        LoaderVersion(
-          loader: 'fabric',
-          uid: 'net.fabricmc.fabric-loader',
-          version: '0.19.5',
-          releaseType: 'release',
-          releaseTime: '2026-08-28T11:01:04+00:00',
-          minecraftCompatibility: 'all',
-          supported: true,
+        _param(
+          'loader',
+          'Option',
+          enumValues: ['fabric', 'quilt', 'forge', 'neoforge', 'liteloader'],
         ),
+        _param('loader-version', 'Option', longName: 'loader-version'),
       ],
-      _ => [
-        LoaderVersion(
-          loader: loader,
-          uid: loader,
-          version: '1.0.0',
-          releaseType: 'release',
-          recommended: true,
-          supported: true,
-        ),
-      ],
+    },
+    _command('minecraft', 'instance', 'list'),
+    _command('minecraft', 'java', 'list'),
+    _command('minecraft', 'play'),
+    _command('sunrise', 'status'),
+    _command('sunrise', 'setup'),
+    _command('terraria', 'world', 'list'),
+    _command('commands'),
+  ];
+
+  Map<String, Object?> _command(
+    String first, [
+    String? second,
+    String? third,
+    String? fourth,
+  ]) {
+    final path = [first, ?second, ?third, ?fourth];
+    return {
+      'id': 're.product/${path.join('.')}',
+      'path': path,
+      'summary': '${path.join(' ')} command',
+      'description': null,
+      'examples': <String>[],
+      'params': <Object>[],
     };
-    return LoaderVersionList(
-      loader: loader,
-      minecraft: minecraft,
-      versions: versions,
-    );
   }
 
-  @override
-  Future<Instance> selectInstance(String instanceId) async {
-    final instance = _findInstance(instanceId);
-    if (instance == null) {
-      throw LauncherException(
-        'INSTANCE_NOT_FOUND',
-        'No instance "$instanceId".',
-      );
-    }
-    for (final game in _overview.games) {
-      for (final candidate in game.instances) {
-        candidate.selected = candidate.id == instanceId;
-      }
-      if (game.instances.any((candidate) => candidate.id == instanceId)) {
-        game.selectedInstanceId = instanceId;
-      }
-    }
-    return instance;
-  }
-
-  @override
-  Future<bool> deleteInstance(
-    String instanceId, {
-    required bool confirmed,
-  }) async {
-    if (!confirmed) {
-      throw const LauncherException(
-        'DELETE_NOT_CONFIRMED',
-        'Deleting an instance needs explicit confirmation.',
-      );
-    }
-    for (final game in _overview.games) {
-      final index = game.instances.indexWhere(
-        (instance) => instance.id == instanceId,
-      );
-      if (index < 0) continue;
-      final removed = game.instances.removeAt(index);
-      if (game.selectedInstanceId == removed.id) {
-        game.selectedInstanceId = game.instances.isEmpty
-            ? ''
-            : game.instances.first.id;
-        if (game.instances.isNotEmpty) game.instances.first.selected = true;
-      }
-      if (game.instances.isEmpty) {
-        game.ready = false;
-        game.summary = 'No instances';
-        game.next = 'Create an instance';
-      }
-      return true;
-    }
-    throw LauncherException('INSTANCE_NOT_FOUND', 'No instance "$instanceId".');
-  }
-
-  @override
-  Future<ModList> listMods(String instanceId) async {
-    if (_findInstance(instanceId) == null) {
-      throw LauncherException(
-        'INSTANCE_NOT_FOUND',
-        'No instance "$instanceId".',
-      );
-    }
-    return ModList(
-      instanceId: instanceId,
-      mods: List<Mod>.from(_mods[instanceId] ?? const <Mod>[]),
-    );
-  }
-
-  @override
-  Future<ModSearchResult> searchMods({
-    required String instanceId,
-    required String query,
-  }) async {
-    if (query.trim().isEmpty) {
-      throw const LauncherException('QUERY_REQUIRED', 'Enter a mod name.');
-    }
-    return ModSearchResult(
-      instanceId: instanceId,
-      query: query,
-      mods: [
-        ModHit(
-          provider: 'modrinth',
-          projectId: 'sodium',
-          title: 'Sodium',
-          summary: 'A high-performance rendering engine replacement.',
-        ),
-        ModHit(
-          provider: 'modrinth',
-          projectId: 'fabric-api',
-          title: 'Fabric API',
-          summary: 'Essential hooks for Fabric mods.',
-        ),
-      ],
-    );
-  }
-
-  @override
-  Future<String> addMod({
-    required String instanceId,
-    required String provider,
-    required String projectId,
-    String version = '',
-  }) async {
-    if (_findInstance(instanceId) == null) {
-      throw LauncherException(
-        'INSTANCE_NOT_FOUND',
-        'No instance "$instanceId".',
-      );
-    }
-    final mods = _mods.putIfAbsent(instanceId, () => []);
-    final existing = mods
-        .where((mod) => mod.provider == provider && mod.projectId == projectId)
-        .firstOrNull;
-    if (existing == null) {
-      mods.add(
-        Mod(
-          provider: provider,
-          projectId: projectId,
-          enabled: true,
-          version: version.isEmpty ? '1.0.0' : version,
-        ),
-      );
-    } else {
-      existing.enabled = true;
-    }
-    return _startModOperation(instanceId, 'mod-add');
-  }
-
-  @override
-  Future<String> removeMod({
-    required String instanceId,
-    required String provider,
-    required String projectId,
-  }) async {
-    final mods = _mods[instanceId];
-    final index = mods?.indexWhere(
-      (mod) => mod.provider == provider && mod.projectId == projectId,
-    );
-    if (mods == null || index == null || index < 0) {
-      throw const LauncherException(
-        'MOD_NOT_FOUND',
-        'That mod is not installed.',
-      );
-    }
-    mods.removeAt(index);
-    return _startModOperation(instanceId, 'mod-remove');
-  }
-
-  @override
-  Future<String> setModEnabled({
-    required String instanceId,
-    required String provider,
-    required String projectId,
-    required bool enabled,
-  }) async {
-    final mod = _mods[instanceId]
-        ?.where((mod) => mod.provider == provider && mod.projectId == projectId)
-        .firstOrNull;
-    if (mod == null) {
-      throw const LauncherException(
-        'MOD_NOT_FOUND',
-        'That mod is not installed.',
-      );
-    }
-    mod.enabled = enabled;
-    return _startModOperation(
-      instanceId,
-      enabled ? 'mod-enable' : 'mod-disable',
-    );
-  }
-
-  @override
-  Future<String> updateMods(String instanceId) async {
-    if (_findInstance(instanceId) == null) {
-      throw LauncherException(
-        'INSTANCE_NOT_FOUND',
-        'No instance "$instanceId".',
-      );
-    }
-    return _startModOperation(instanceId, 'mod-update');
-  }
-
-  String _startModOperation(String instanceId, String kind) {
-    _timer?.cancel();
-    final operationId =
-        '$kind:$instanceId:${DateTime.now().microsecondsSinceEpoch}';
-    _operationId = operationId;
-    _sequence = 0;
-    _timer = Timer(const Duration(milliseconds: 180), () {
-      _emit(
-        Event(
-          operationId: operationId,
-          sequence: Int64(_nextSequence),
-          occurredAtMs: Int64(_now),
-          log: LogLine(level: 'info', message: 'Updating mods on $instanceId'),
-        ),
-      );
-      _emit(
-        Event(
-          operationId: operationId,
-          sequence: Int64(_nextSequence),
-          occurredAtMs: Int64(_now),
-          progress: Progress(
-            stageKey: 'mods',
-            stage: 'Mods applied',
-            fraction: 1,
-            completedFiles: Int64(1),
-            totalFiles: Int64(1),
-          ),
-        ),
-      );
-      _emit(
-        Event(
-          operationId: operationId,
-          sequence: Int64(_nextSequence),
-          occurredAtMs: Int64(_now),
-          finished: OperationFinished(status: 'succeeded'),
-        ),
-      );
-      _operationId = null;
-    });
-    return operationId;
-  }
-
-  @override
-  Future<InstallPlan> planInstall(String instanceId) async {
-    await Future<void>.delayed(const Duration(milliseconds: 180));
-    final instance = _findInstance(instanceId);
-    if (instance == null) {
-      throw LauncherException(
-        'INSTANCE_NOT_FOUND',
-        'No instance "$instanceId".',
-      );
-    }
-    final plan = InstallPlan(
-      planId: 'plan-${instance.id}-${DateTime.now().microsecondsSinceEpoch}',
-      instanceId: instance.id,
-      networkBytes: Int64(
-        instance.gameVersion == '1.20.1' ? 428000000 : 608155425,
-      ),
-      sources: [
-        Source(
-          kind: 'net',
-          prefix: 'https://piston-meta.mojang.com/',
-          purpose: 'Minecraft version manifest',
-        ),
-        Source(
-          kind: 'net',
-          prefix: 'https://piston-data.mojang.com/',
-          purpose: 'Client and asset index',
-        ),
-        Source(
-          kind: 'net',
-          prefix: 'https://libraries.minecraft.net/',
-          purpose: 'Libraries and natives',
-        ),
-        Source(
-          kind: 'net',
-          prefix: 'https://resources.download.minecraft.net/',
-          purpose: 'Assets',
-        ),
-        if (instance.loader.name.isNotEmpty)
-          Source(
-            kind: 'net',
-            prefix: 'https://maven.fabricmc.net/',
-            purpose: '${instance.loader.name} loader',
-          ),
-      ],
-      stages: [
-        Stage(
-          stage: 1,
-          steps: 7,
-          payloadBytes: Int64(120000000),
-          consent: 'download',
-        ),
-        Stage(
-          stage: 2,
-          steps: 3,
-          payloadBytes: Int64(240000000),
-          consent: 'verify',
-        ),
-        Stage(
-          stage: 3,
-          steps: 2,
-          payloadBytes: Int64(0),
-          consent: 'materialize',
-        ),
-      ],
-    );
-    _plans[plan.planId] = plan;
-    return plan;
-  }
-
-  @override
-  Future<String> startInstall({
-    required InstallPlan plan,
-    required Set<String> allowSources,
-    required bool allowAllSources,
-  }) async {
-    if (!_plans.containsKey(plan.planId)) {
-      throw const LauncherException(
-        'PLAN_STALE',
-        'This plan is no longer valid.',
-      );
-    }
-    if (!allowAllSources && allowSources.isEmpty) {
-      throw const LauncherException(
-        'CONSENT_REQUIRED',
-        'No download source was approved.',
-      );
-    }
-    if (_findInstance(plan.instanceId) == null) {
-      throw LauncherException(
-        'INSTANCE_NOT_FOUND',
-        'No instance "${plan.instanceId}".',
-      );
-    }
-    return _startOperation(plan.instanceId, 'install');
-  }
-
-  @override
-  Future<String> startLaunch({
-    required String instanceId,
-    required bool allowLaunch,
-  }) async {
-    final instance = _findInstance(instanceId);
-    if (instance == null) {
-      throw LauncherException(
-        'INSTANCE_NOT_FOUND',
-        'No instance "$instanceId".',
-      );
-    }
-    if (!allowLaunch) {
-      throw const LauncherException(
-        'LAUNCH_CONSENT_REQUIRED',
-        'Starting the game needs explicit approval.',
-      );
-    }
-    if (!instance.installed) {
-      throw const LauncherException(
-        'NOT_INSTALLED',
-        'Install this instance before launching it.',
-      );
-    }
-    return _startOperation(instanceId, 'launch');
-  }
-
-  @override
-  Future<bool> cancelOperation(String operationId) async {
-    if (_operationId != operationId) return false;
-    _timer?.cancel();
-    _timer = null;
-    _emit(
-      Event(
-        operationId: operationId,
-        sequence: Int64(_nextSequence),
-        occurredAtMs: Int64(_now),
-        finished: OperationFinished(
-          status: 'cancelled',
-          error: 'Cancelled by the person.',
-        ),
-      ),
-    );
-    _operationId = null;
-    return true;
-  }
-
-  @override
-  Future<bool> respondPrompt({
-    required String promptId,
-    required bool confirmed,
-    String value = '',
-    int selectedIndex = -1,
-  }) async {
-    return promptId.isNotEmpty;
-  }
-
-  @override
-  Stream<LauncherEvent> watchEvents() => _events.stream;
-
-  @override
-  Future<void> dispose() async {
-    _timer?.cancel();
-    await _events.close();
-  }
-
-  String _startOperation(String instanceId, String kind) {
-    _timer?.cancel();
-    final operationId =
-        '$kind:$instanceId:${DateTime.now().microsecondsSinceEpoch}';
-    _operationId = operationId;
-    _sequence = 0;
-
-    // Let the caller retain the returned operation id before the first event
-    // arrives; a real stream can replay it, but the in-process fake should not
-    // exercise a race the UI is not supposed to see.
-    Timer.run(() {
-      _emit(
-        Event(
-          operationId: operationId,
-          sequence: Int64(_nextSequence),
-          occurredAtMs: Int64(_now),
-          log: LogLine(
-            level: 'info',
-            message: kind == 'install'
-                ? 'Preparing ${_findInstance(instanceId)!.name}'
-                : 'Starting ${_findInstance(instanceId)!.name}',
-          ),
-        ),
-      );
-    });
-
-    if (kind == 'launch') {
-      _runLaunch(operationId, instanceId);
-    } else {
-      _runInstall(operationId, instanceId);
-    }
-    return operationId;
-  }
-
-  void _runInstall(String operationId, String instanceId) {
-    var tick = 0;
-    const totalTicks = 28;
-    _timer = Timer.periodic(installStep, (timer) {
-      tick++;
-      final fraction = (tick / totalTicks).clamp(0.0, 1.0);
-      final plan = _plans.values
-          .where((candidate) => candidate.instanceId == instanceId)
-          .lastOrNull;
-      final totalBytes = plan?.networkBytes.toInt() ?? 0;
-      final stage = fraction < 0.62
-          ? 'Downloading game files'
-          : fraction < 0.86
-          ? 'Verifying content'
-          : fraction < 0.97
-          ? 'Materializing instance'
-          : 'Sealing install';
-      _emit(
-        Event(
-          operationId: operationId,
-          sequence: Int64(_nextSequence),
-          occurredAtMs: Int64(_now),
-          progress: Progress(
-            stageKey: fraction < 0.62
-                ? 'download'
-                : fraction < 0.86
-                ? 'verify'
-                : 'materialize',
-            stage: stage,
-            fraction: fraction,
-            completedFiles: Int64((4200 * fraction).round()),
-            totalFiles: Int64(4200),
-            completedBytes: Int64((totalBytes * fraction).round()),
-            totalBytes: Int64(totalBytes),
-            currentItem: fraction < 0.62
-                ? 'assets/objects/${tick.toString().padLeft(2, '0')}'
-                : null,
-          ),
-        ),
-      );
-      if (fraction >= 1.0) {
-        timer.cancel();
-        _timer = null;
-        _markInstalled(instanceId);
-        _emit(
-          Event(
-            operationId: operationId,
-            sequence: Int64(_nextSequence),
-            occurredAtMs: Int64(_now),
-            finished: OperationFinished(status: 'succeeded'),
-          ),
-        );
-        _operationId = null;
-      }
-    });
-  }
-
-  void _runLaunch(String operationId, String instanceId) {
-    var tick = 0;
-    _timer = Timer.periodic(launchStep, (timer) {
-      tick++;
-      if (tick <= 3) {
-        final messages = [
-          'Resolving Java runtime',
-          'Assembling classpath',
-          'Waiting for the game process',
-        ];
-        _emit(
-          Event(
-            operationId: operationId,
-            sequence: Int64(_nextSequence),
-            occurredAtMs: Int64(_now),
-            log: LogLine(level: 'info', message: messages[tick - 1]),
-          ),
-        );
-        return;
-      }
-      timer.cancel();
-      _timer = null;
-      _emit(
-        Event(
-          operationId: operationId,
-          sequence: Int64(_nextSequence),
-          occurredAtMs: Int64(_now),
-          log: LogLine(
-            level: 'info',
-            message: 'Game exited cleanly (exit code 0).',
-          ),
-        ),
-      );
-      _emit(
-        Event(
-          operationId: operationId,
-          sequence: Int64(_nextSequence),
-          occurredAtMs: Int64(_now),
-          finished: OperationFinished(status: 'succeeded', exitCode: Int64(0)),
-        ),
-      );
-      _operationId = null;
-    });
-  }
-
-  void _emit(Event event) {
-    if (!_events.isClosed) _events.add(event);
-  }
-
-  Instance? _findInstance(String id) {
-    for (final game in _overview.games) {
-      for (final instance in game.instances) {
-        if (instance.id == id) return instance;
-      }
-    }
-    return null;
-  }
-
-  void _markInstalled(String id) {
-    for (final game in _overview.games) {
-      for (final instance in game.instances) {
-        if (instance.id != id) continue;
-        instance.installed = true;
-        instance.pendingInstall = false;
-        if (game.selectedInstanceId == id || game.selectedInstanceId.isEmpty) {
-          game.selectedInstanceId = id;
-          game.ready = true;
-          game.summary = 'Ready to launch ${instance.name}';
-          game.next = 'Launch ${instance.name}';
-        }
-      }
-    }
-  }
+  Map<String, Object?> _param(
+    String name,
+    String kind, {
+    bool required = false,
+    int? position,
+    String? longName,
+    String? help,
+    List<String> enumValues = const [],
+  }) => {
+    'name': name,
+    'kind': kind,
+    'wireType': kind == 'Argument' ? 'String' : 'String',
+    'required': required,
+    'position': position,
+    'longName': longName,
+    'shortName': null,
+    'help': help,
+    'enumValues': enumValues,
+  };
 
   static Overview _emptyOverview() {
     return Overview(
@@ -1187,6 +496,7 @@ class FakeLauncherGateway implements LauncherGateway {
       selected: true,
       installed: true,
       accountId: 'offline:steve',
+      java: JavaPolicy(mode: 'Automatic', requiredMajor: 21),
     );
     final fabricLab = Instance(
       id: 'fabric-lab',
@@ -1201,6 +511,15 @@ class FakeLauncherGateway implements LauncherGateway {
         name: 'Fabric',
         version: '0.16.10',
       ),
+    );
+    final world = Instance(
+      id: 'world',
+      name: 'World',
+      gameId: 'eco:terraria',
+      gameVersion: '1.4.4',
+      selected: true,
+      installed: true,
+      accountId: 'offline:steve',
     );
     return Overview(
       schemaVersion: 1,
@@ -1219,8 +538,9 @@ class FakeLauncherGateway implements LauncherGateway {
           id: 'eco:minecraft',
           name: 'Minecraft',
           ready: true,
+          tracksInstances: true,
           summary: 'Ready to play Survival',
-          next: 'Launch Survival',
+          next: 'minecraft play',
           selectedAccountId: 'offline:steve',
           selectedInstanceId: 'survival',
           steps: [
@@ -1236,14 +556,24 @@ class FakeLauncherGateway implements LauncherGateway {
           name: 'Sunrise',
           ready: false,
           summary: 'No build installed',
-          next: 'Install a build',
+          next: 'sunrise setup',
           steps: [
             Step(
               label: 'Build installed',
               done: false,
-              command: 'Download the game',
+              command: 'sunrise setup',
             ),
           ],
+        ),
+        Game(
+          id: 'eco:terraria',
+          name: 'Terraria',
+          ready: true,
+          tracksInstances: true,
+          summary: 'Ready to play World',
+          next: 'terraria world play World',
+          selectedInstanceId: 'world',
+          instances: [world],
         ),
       ],
     );
@@ -1252,5 +582,4 @@ class FakeLauncherGateway implements LauncherGateway {
 
 extension<T> on Iterable<T> {
   T? get firstOrNull => isEmpty ? null : first;
-  T? get lastOrNull => isEmpty ? null : last;
 }

@@ -1,0 +1,544 @@
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/state/command_catalog.dart';
+import 'package:relauncher_desktop/src/state/command_data.dart';
+import 'package:relauncher_desktop/src/state/launcher_controller.dart';
+import 'package:relauncher_desktop/src/ui/command_form.dart';
+import 'package:relauncher_desktop/src/ui/command_panel.dart';
+import 'package:relauncher_desktop/src/ui/components.dart';
+import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+
+/// One installed game as its own launcher. Everything specific to a game comes
+/// from its module: readiness and instances from the overview, and every action
+/// from the declared command catalog. Adding a game module adds this page with
+/// no Dart change.
+class GameWorkspacePage extends StatefulWidget {
+  const GameWorkspacePage({
+    super.key,
+    required this.controller,
+    required this.game,
+    required this.onBack,
+  });
+
+  final LauncherController controller;
+  final Game game;
+  final VoidCallback onBack;
+
+  @override
+  State<GameWorkspacePage> createState() => _GameWorkspacePageState();
+}
+
+class _GameWorkspacePageState extends State<GameWorkspacePage> {
+  final _raw = TextEditingController();
+  CommandResult? _rawResult;
+  String? _bindingAccountId;
+  String? _error;
+  var _busy = false;
+
+  String get _root => commandRootForGame(widget.game.id);
+
+  @override
+  void initState() {
+    super.initState();
+    _raw.text = '$_root status';
+    Future<void>.microtask(() async {
+      await widget.controller.loadCommandCatalog();
+      await _loadBinding();
+    });
+  }
+
+  @override
+  void dispose() {
+    _raw.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(String raw, {bool stream = false}) async {
+    final argv = splitCommandLine(raw);
+    if (argv.isEmpty || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _rawResult = null;
+    });
+    if (stream) {
+      await widget.controller.startCommand(argv, label: 'rl $raw');
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+    final result = await widget.controller.runCommand(argv);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _rawResult = result;
+      if (!result.succeeded) _error = result.error;
+    });
+    if (result.succeeded) await widget.controller.refresh();
+  }
+
+  Future<void> _loadBinding() async {
+    final result = await widget.controller.runCommand(['account', 'bindings']);
+    if (!mounted) return;
+    final value = fieldMap(result.fields)[_root];
+    if (value != null && value.isNotEmpty) {
+      setState(() => _bindingAccountId = value);
+    }
+  }
+
+  Future<void> _bind(String accountId) async {
+    final result = await widget.controller.runCommand([
+      'account',
+      'use',
+      accountId,
+      '--for',
+      _root,
+    ]);
+    if (!mounted) return;
+    if (result.succeeded) {
+      setState(() => _bindingAccountId = accountId);
+    } else {
+      setState(() => _error = result.error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final game = widget.game;
+    final commands = widget.controller.catalog
+        .where((command) => command.root == _root)
+        .toList();
+    final groups = <String, List<CatalogCommand>>{};
+    for (final command in commands) {
+      groups.putIfAbsent(command.group, () => []).add(command);
+    }
+    final groupNames = groups.keys.toList()..sort();
+    final accounts = widget.controller.overview?.accounts ?? const <Account>[];
+    final boundId = _bindingAccountId ?? game.selectedAccountId;
+    final bound = accounts
+        .where((account) => account.id == boundId)
+        .firstOrNull;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 900;
+        return SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(wide ? 34 : 20, 18, wide ? 34 : 20, 30),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: widget.onBack,
+                  icon: GlyphIcon(LauncherGlyphs.library, size: 15),
+                  label: const Text('Back'),
+                ),
+              ),
+              const SizedBox(height: 6),
+              PageIntro(
+                eyebrow: 'RELAUNCHER // ${_root.toUpperCase()}',
+                title: game.name,
+                subtitle: game.summary.isEmpty
+                    ? 'A module-owned game surface.'
+                    : game.summary,
+                trailing: wide
+                    ? StatusPill(
+                        label: game.ready ? 'READY' : 'SETUP NEEDED',
+                        color: game.ready ? scheme.primary : scheme.tertiary,
+                        icon: LauncherGlyphs.gamepad,
+                      )
+                    : null,
+              ),
+              if (widget.controller.error != null) ...[
+                const SizedBox(height: 16),
+                ErrorBanner(
+                  message: widget.controller.error!,
+                  onDismiss: widget.controller.dismissError,
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                ErrorBanner(
+                  message: _error!,
+                  onDismiss: () => setState(() => _error = null),
+                ),
+              ],
+              const SizedBox(height: 18),
+              _readiness(context, game),
+              const SizedBox(height: 18),
+              SectionHeader(
+                title: 'Instances',
+                caption: !game.tracksInstances
+                    ? 'This module does not contribute an instance model; its '
+                          'instance commands below are the source of truth.'
+                    : game.instances.isEmpty
+                    ? 'This module has no instances yet.'
+                    : 'Instances this module reports. Create, install and play '
+                          'through the commands below.',
+              ),
+              const SizedBox(height: 10),
+              if (!game.tracksInstances)
+                Card(
+                  fill: scheme.surfaceContainer,
+                  radius: 22,
+                  padding: const EdgeInsets.all(18),
+                  child: Text(
+                    'Readiness only. Run an instance listing command below to '
+                    'see what this module manages.',
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                )
+              else if (game.instances.isEmpty)
+                EmptyState(
+                  title: 'No ${game.name} instances',
+                  body:
+                      'Use a create command below. The module owns its instance '
+                      'format and validation.',
+                  icon: LauncherGlyphs.folder,
+                )
+              else
+                for (final instance in game.instances) ...[
+                  _InstanceCard(instance: instance),
+                  const SizedBox(height: 8),
+                ],
+              const SizedBox(height: 18),
+              SectionHeader(
+                title: 'Account',
+                caption:
+                    'The shared account broker binds one account for the '
+                    '$_root consumer.',
+              ),
+              const SizedBox(height: 10),
+              Card(
+                fill: scheme.surfaceContainer,
+                radius: 22,
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    AccountAvatar(name: bound?.username ?? '?', size: 38),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            bound?.username ?? 'No bound account',
+                            style: AppTextStyle.subheadline.of(
+                              context,
+                              emphasized: true,
+                            ),
+                          ),
+                          Text(
+                            bound == null
+                                ? 'The game uses the launcher-wide default.'
+                                : '${bound.provider} · consumer $_root',
+                            style: AppTextStyle.caption1
+                                .of(context)
+                                .copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (accounts.isNotEmpty)
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final account in accounts.take(4))
+                            Chip(
+                              label: account.username,
+                              selected: account.id == boundId,
+                              onPressed: _busy ? null : () => _bind(account.id),
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              SectionHeader(
+                title: 'Commands',
+                caption: widget.controller.catalogLoading
+                    ? 'Reading the module command catalog...'
+                    : commands.isEmpty
+                    ? 'No declared command matched this module yet.'
+                    : 'Every command this module declares, drawn from the same '
+                          'declaration the CLI uses.',
+                trailing: TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          await widget.controller.loadCommandCatalog(
+                            force: true,
+                          );
+                          await widget.controller.refresh();
+                        },
+                  child: const Text('Reload'),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (groups.isEmpty)
+                _fallbackRunner(context)
+              else
+                for (final group in groupNames) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 6),
+                    child: MonoLabel(group.toUpperCase()),
+                  ),
+                  for (final command in groups[group]!) ...[
+                    _CommandCard(
+                      command: command,
+                      busy: _busy,
+                      onRun: () =>
+                          showCommandForm(context, widget.controller, command),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ],
+              if (groups.isEmpty) ...[
+                const SizedBox(height: 16),
+                _fallbackRunner(context),
+              ],
+              const SizedBox(height: 16),
+              if (_rawResult != null)
+                CommandResultCard(result: _rawResult!, title: 'Command result'),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _readiness(BuildContext context, Game game) {
+    final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 24,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              GameMark(gameId: game.id, size: 40),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Text(
+                  game.ready ? 'Ready to play' : 'Setup needed',
+                  style: AppTextStyle.headline.of(context, emphasized: true),
+                ),
+              ),
+              if (game.steps.isNotEmpty)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final step in game.steps)
+                      StatusPill(
+                        label: step.label,
+                        color: step.done ? scheme.primary : scheme.tertiary,
+                        icon: step.done
+                            ? LauncherGlyphs.checkCircle
+                            : LauncherGlyphs.info,
+                      ),
+                  ],
+                ),
+            ],
+          ),
+          if (game.next.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Next: ${game.next}',
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _fallbackRunner(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 22,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'The catalog is unavailable. This module can still run any command '
+            'its root declares.',
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _raw,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _run(_raw.text),
+            decoration: const InputDecoration(hintText: 'command arguments'),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _busy ? null : () => _run(_raw.text),
+                  child: const Text('Run'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _busy ? null : () => _run(_raw.text, stream: true),
+                  child: const Text('Run with live log'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CommandCard extends StatelessWidget {
+  const _CommandCard({
+    required this.command,
+    required this.busy,
+    required this.onRun,
+  });
+
+  final CatalogCommand command;
+  final bool busy;
+  final VoidCallback onRun;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 18,
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  command.label,
+                  style: AppTextStyle.footnote.of(context, emphasized: true),
+                ),
+                if (command.summary.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    command.summary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+                if (command.params.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    command.params
+                        .map((param) {
+                          final name = param.isArgument
+                              ? param.name
+                              : param.flag;
+                          return param.required ? '<$name>' : '[$name]';
+                        })
+                        .join(' '),
+                    style: AppTextStyle.caption2
+                        .of(context)
+                        .copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontFamily: 'monospace',
+                        ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(onPressed: busy ? null : onRun, child: const Text('Run')),
+        ],
+      ),
+    );
+  }
+}
+
+class _InstanceCard extends StatelessWidget {
+  const _InstanceCard({required this.instance});
+
+  final Instance instance;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 20,
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        children: [
+          GameMark(gameId: instance.gameId, size: 38),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        instance.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.subheadline.of(
+                          context,
+                          emphasized: true,
+                        ),
+                      ),
+                    ),
+                    if (instance.selected) ...[
+                      const SizedBox(width: 7),
+                      StatusPill(label: 'DEFAULT', color: scheme.primary),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${instance.id} · ${instance.gameVersion}'
+                  '${instance.loader.name.isEmpty ? '' : ' · ${instance.loader.name} ${instance.loader.version}'}'
+                  ' · ${instance.installed ? 'installed' : 'not installed'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          if (instance.java.mode.isNotEmpty)
+            MonoLabel(
+              '${instance.java.mode}'
+              '${instance.java.requiredMajor > 0 ? ' ${instance.java.requiredMajor}' : ''}',
+            ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,6 +1,6 @@
 # Known gaps
 
-This is the honest inventory behind the pre-GUI terminal product. A declaration or domain model is
+This is the honest inventory behind the terminal-first product and its desktop surface. A declaration or domain model is
 not a shipping feature until production composition registers a backed operation.
 
 ## Product experience
@@ -180,12 +180,15 @@ not a shipping feature until production composition registers a backed operation
   reconcile from its middle — that needs a checkpoint model inside reconciliation the kernel does not
   yet have; recovery reconciles the interrupted effects, it does not re-run the remaining work.
 - **The desktop GUI is a shipping early surface, not a stable release.** The Flutter shell in
-  `apps/desktop` drives the real `rl` core through `relaunchd`; dedicated pages cover accounts,
-  instances and launch settings, mods, packs, snapshots, Java, the version catalog, Sunrise, doctor
-  and daemon operations, and a raw command runner reaches the low-level diagnostics. Product
-  commands now expose typed payloads for those domains except the platform `doctor` result, which
-  keeps its own custom shape. What remains open is a stable packaged desktop release, Windows and
-  macOS packaging, a reusable `Re.Host`-level GUI host library, and a typed doctor payload. See
+  `apps/desktop` drives the real `rl` core through `relaunchd`. Global pages cover accounts, doctor,
+  the operation daemon and a raw command runner; every installed game gets a generated workspace
+  from `rl overview` plus the `rl commands` declaration catalog, so modules are not hardcoded in the
+  shell. Product commands expose typed payloads for the module domains except the platform `doctor`
+  result, which keeps its own custom shape. What remains open is a stable packaged desktop release,
+  Windows and macOS packaging, a reusable `Re.Host`-level GUI host library, and a typed doctor
+  payload. The daemon streams provider sign-in instructions but does not yet
+  bridge interactive prompt answers; a command that needs a selection or
+  confirmation must be given its flags by the generated form. See
   [`gui-contract.md`](gui-contract.md).
 - **Online authentication ships public client ids but still needs provider access and a vault.**
   Production includes Microsoft and Ely.by device-code client ids, with optional overrides through

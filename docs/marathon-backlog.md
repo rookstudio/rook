@@ -12,14 +12,14 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `92e7653` on `fix/autonomous-hardening` |
+| App HEAD | `096aa9e` on `fix/autonomous-hardening` |
 | Core HEAD | `d71a0bc` on `master`; both trees clean |
-| App gate | `./gate.sh`: 1197 passed, 0 skipped, publish + smoke + fresh template |
+| App gate | `./gate.sh`: 1200 passed, 0 skipped, publish + smoke + fresh template |
 | Core gate | 17 passed |
 | Daemon | 24 cargo tests passed |
 | Desktop | Flutter analyze clean; 32 widget/unit tests passed; Linux release bundle builds |
 | SDK | package-only consumer with `[Command]` and `ProductCommandResult` builds from `Re.Module.Sdk` alone |
-| Installed CLI | `rl 0.0.0-preview.0.247`; six modules; prompt-enabled artifact; `module new`, real prompt round trip, Terraria status and overview verified |
+| Installed CLI | `rl 0.0.0-preview.0.34`; six modules; prompt-enabled artifact; `module new`, real prompt round trip, module settings/warning and overview verified |
 | Packaging | Linux x64 only; Windows/macOS runners exist but are unexercised |
 | Remote | no git remote configured; no push or release tag |
 
@@ -643,6 +643,10 @@ YYYY-MM-DD ID status - command/test/artifact evidence
 - 2026-11-27 MOD-02 - `rl module new`, `Re.Module.Testing` and generated conformance tests added;
   the template check builds, tests, publishes and verifies a fresh module without editing the
   platform.
+- 2026-11-27 MOD-04 - chose the explicit trusted-extension boundary: module contract 3 removes the
+  raw vault/foreign-vault factory from `ModuleServices`, manifest settings scope configuration,
+  and module list/audit/install plus the Modules page carry the trusted-code warning. Gate 1200/0;
+  Flutter analyze clean and 32 tests passed. This is attenuation, not process isolation.
 - 2026-11-26 prompt bridge verification - app gate 1186/0, daemon 24, Flutter 32; protocol v5
   handshake and prompt event/answer path are covered; prompt-enabled CLI and desktop bundle built.
   A real `rl --json` run with `RL_PROMPT_STREAM=1` emitted a loader select and download confirm;

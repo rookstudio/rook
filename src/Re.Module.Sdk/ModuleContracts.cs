@@ -6,13 +6,14 @@ using Re.Product;
 
 namespace Re.Module.Sdk;
 
-/// <summary>The current module contract version. A module that speaks another major version is
-/// refused before any of its types are constructed. Version 2 moved the contract types out of the
-/// host assembly, so binaries built against the old <c>Re.Modules</c> contract are refused.</summary>
+/// <summary>The current module contract version. A module that speaks another version is refused
+/// before any of its types are constructed. Version 3 removes the raw secret vault and foreign
+/// vault factory from <see cref="ModuleServices"/> and adds the scoped-settings allowlist; binaries
+/// built against version 2 are intentionally refused until rebuilt.</summary>
 public static class ModuleContract
 {
     /// <summary>The only contract version this host understands.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 }
 
 /// <summary>Stamped on a module assembly so the loader can reject an incompatible contract before
@@ -29,8 +30,10 @@ public sealed class LauncherModuleContractAttribute(int version) : Attribute
 public sealed record ModuleCommandGroup(string Name, string Summary, int Rank = 0);
 
 /// <summary>Host-owned options a module needs but cannot reach through a plugin activation context.
-/// <see cref="Configuration"/> is the deployment's <c>RELIB_*</c>/<c>RL_*</c> environment, so a
-/// module reads its own key and the core contract never names an ecosystem's secret.</summary>
+/// <see cref="Configuration"/> is the subset of deployment <c>RELIB_*</c>/<c>RL_*</c> settings the
+/// module's manifest declares, so a module cannot read an unrelated ecosystem's configuration by
+/// accident. The host still passes only launcher-owned prefixes; this is attenuation, not a
+/// process sandbox.</summary>
 public sealed record ModuleOptions(
     bool MachineReadable,
     IProgress<Application.OperationProgress>? Progress,
@@ -39,6 +42,17 @@ public sealed record ModuleOptions(
     /// <summary>True when the machine surface has a prompt channel (for example a GUI daemon)
     /// rather than only redirected standard input.</summary>
     public bool PromptBridge { get; init; }
+
+    /// <summary>Returns a view that exposes only the named settings. A null or empty list exposes
+    /// none, so a legacy manifest that declares no settings cannot read configuration implicitly.</summary>
+    public ModuleOptions WithSettings(IEnumerable<string>? settings)
+    {
+        var allowed = new HashSet<string>(settings ?? [], StringComparer.Ordinal);
+        var filtered = Configuration
+            .Where(pair => allowed.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        return this with { Configuration = filtered };
+    }
 
     /// <summary>Reads one deployment setting, or null when it is absent or blank.</summary>
     public string? Setting(string name) =>

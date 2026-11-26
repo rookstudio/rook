@@ -30,6 +30,10 @@ internal sealed record ModuleManifest
 
     public IReadOnlyList<string>? Permissions { get; init; }
 
+    /// <summary>Deployment setting names this module may read through <c>ModuleOptions</c>. The
+    /// host exposes only keys listed here; absent or empty means none.</summary>
+    public IReadOnlyList<string>? Settings { get; init; }
+
     public string? Sha256 { get; init; }
 
     public string? Signature { get; init; }

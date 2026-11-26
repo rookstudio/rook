@@ -32,7 +32,7 @@ public sealed record ModuleTemplateResult(
 public static partial class ModuleTemplate
 {
     /// <summary>The host API the generated manifest requires.</summary>
-    public const int MinimumHostApi = 2;
+    public const int MinimumHostApi = 3;
 
     /// <summary>The default SDK package version written when no project reference is supplied.</summary>
     public const string DefaultSdkVersion = "1.0.0";
@@ -245,7 +245,8 @@ public static partial class ModuleTemplate
           "assembly": "{{name}}.dll",
           "entry": "{{entryType}}",
           "minHostApi": {{MinimumHostApi}},
-          "permissions": []
+          "permissions": [],
+          "settings": []
         }
         """;
 

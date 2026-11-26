@@ -34,13 +34,21 @@ public sealed record ModuleTestHostOptions
     /// <see cref="MachineReadable"/>.</summary>
     public bool PromptBridge { get; init; }
 
-    /// <summary>Deployment settings exposed through <c>ModuleOptions.Setting</c>.</summary>
+    /// <summary>Deployment settings exposed through <c>ModuleOptions.Setting</c>. Only names in
+    /// <see cref="Settings"/> are visible, matching the loader's manifest scoping.</summary>
     public IReadOnlyDictionary<string, string> Configuration { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Setting names the module may read; empty by default.</summary>
+    public IReadOnlyList<string> Settings { get; init; } = [];
 
     /// <summary>Progress sink exposed through <c>ModuleOptions.Progress</c>. Defaults to a
     /// <see cref="RecordingProgress"/> owned by the host.</summary>
     public IProgress<OperationProgress>? Progress { get; init; }
+
+    /// <summary>The root vault the host scopes per plugin. It is deliberately not published to
+    /// <see cref="Services"/>; a module reaches only its activation-context view.</summary>
+    public ISecretVault? Secrets { get; init; }
 }
 
 /// <summary>A command a module registered, with the plugin that owns it and its full declaration.</summary>
@@ -298,7 +306,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var store = services.Find<IStore>() ?? new InMemoryStore();
         var events = services.Find<IEvents>() ?? new InMemoryEvents();
         var jobs = services.Find<IJobs>() ?? new InMemoryJobs();
-        var secrets = services.Find<ISecretVault>() ?? new InMemorySecretVault();
+        var secrets = options.Secrets ?? new InMemorySecretVault();
         var prompt = options.Prompt ?? new TestPrompt();
         var progress = options.Progress ?? new RecordingProgress();
 
@@ -308,8 +316,6 @@ public sealed class ModuleTestHost : IAsyncDisposable
             services.Provide<IEvents>(events);
         if (services.Find<IJobs>() is null)
             services.Provide<IJobs>(jobs);
-        if (services.Find<ISecretVault>() is null)
-            services.Provide<ISecretVault>(secrets);
         if (services.Find<ModuleOptions>() is null)
         {
             services.Provide(new ModuleOptions(
@@ -318,7 +324,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
                 options.Configuration)
             {
                 PromptBridge = options.PromptBridge,
-            });
+            }.WithSettings(options.Settings));
         }
 
         var builder = new TestModuleBuilder(services);

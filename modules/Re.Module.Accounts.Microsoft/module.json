@@ -2,5 +2,6 @@
   "id": "accounts.microsoft",
   "assembly": "Re.Module.Accounts.Microsoft.dll",
   "entry": "Re.Module.Accounts.Microsoft.MicrosoftAccountsModule",
-  "after": ["accounts"]
+  "after": ["accounts"],
+  "settings": ["RELIB_MICROSOFT_CLIENT_ID"]
 }

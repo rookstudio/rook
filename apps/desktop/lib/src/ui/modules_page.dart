@@ -31,6 +31,7 @@ class _ModulesPageState extends State<ModulesPage> {
   List<String> _diagnostics = const [];
   String _trustMode = '';
   String _root = '';
+  String _trustWarning = '';
   String? _error;
   String? _notice;
   CommandResult? _result;
@@ -113,6 +114,7 @@ class _ModulesPageState extends State<ModulesPage> {
         _auditFindings = const [];
         _trustMode = text(payload?['trustMode']);
         _root = text(payload?['root']);
+        _trustWarning = text(payload?['warning']);
         _error = null;
       } else {
         _error = result.error.isEmpty
@@ -143,7 +145,7 @@ class _ModulesPageState extends State<ModulesPage> {
   }
 
   static List<_CliModule> _modulesFromFields(List<dynamic> fields) {
-    const metadata = {'Modules', 'Trust', 'Root', 'Warning'};
+    const metadata = {'Modules', 'Trust', 'Root', 'Warning', 'Execution'};
     return [
       for (final field in fields)
         if (field is CommandField &&
@@ -175,6 +177,9 @@ class _ModulesPageState extends State<ModulesPage> {
       _busy = false;
       _audited = payload != null;
       _auditHealthy = boolean(payload?['healthy']);
+      if (text(payload?['warning']).isNotEmpty) {
+        _trustWarning = text(payload?['warning']);
+      }
       _audit = payload == null ? const [] : _auditFromPayload(payload);
       _auditFindings = payload == null
           ? const []
@@ -347,6 +352,11 @@ class _ModulesPageState extends State<ModulesPage> {
                 ),
               ),
               const SizedBox(height: 10),
+              if (_trustWarning.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                _TrustWarningCard(message: _trustWarning),
+              ],
+              const SizedBox(height: 10),
               if (_loading)
                 const LinearProgressIndicator(minHeight: 3)
               else if (_modules.isEmpty)
@@ -480,6 +490,41 @@ class _ModulesPageState extends State<ModulesPage> {
           ),
         );
       },
+    );
+  }
+}
+
+class _TrustWarningCard extends StatelessWidget {
+  const _TrustWarningCard({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.tertiary.withValues(alpha: 0.10),
+      radius: 14,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GlyphIcon(
+            LauncherGlyphs.info,
+            size: 16,
+            color: scheme.tertiary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

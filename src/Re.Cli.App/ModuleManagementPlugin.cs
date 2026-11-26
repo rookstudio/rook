@@ -186,6 +186,7 @@ internal sealed record ModuleListEntry(
     string Assembly,
     string Directory,
     IReadOnlyList<string> Permissions,
+    IReadOnlyList<string> Settings,
     bool Signed,
     string Verification);
 
@@ -196,7 +197,8 @@ internal sealed record ModuleListView(
     IReadOnlyList<ModuleListEntry> Modules,
     string TrustMode,
     string Root,
-    IReadOnlyList<string> Diagnostics);
+    IReadOnlyList<string> Diagnostics,
+    string Warning);
 
 /// <summary>One module as the trust audit loaded it.</summary>
 internal sealed record ModuleAuditEntry(
@@ -209,7 +211,8 @@ internal sealed record ModuleAuditView(
     string TrustMode,
     bool Healthy,
     IReadOnlyList<ModuleAuditEntry> Modules,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors,
+    string Warning);
 
 /// <summary>Implements module installation operations over one deployment root.</summary>
 internal sealed class ModuleManagementOperations(
@@ -221,6 +224,10 @@ internal sealed class ModuleManagementOperations(
 
     private const string RestartAdvice =
         "Restart rl (and the GUI) to load the change; modules are never hot-loaded.";
+
+    internal const string TrustWarning =
+        "Modules run as trusted code in the launcher process. Signatures are admission control, "
+        + "not a sandbox; a module can reach the launcher's filesystem and environment.";
 
     /// <inheritdoc />
     public Task<ProductCommandResult> ExecuteAsync(
@@ -262,6 +269,7 @@ internal sealed class ModuleManagementOperations(
                 module.Assembly,
                 module.Directory,
                 module.Permissions,
+                module.Settings,
                 module.Verification == ModuleVerification.Signed,
                 VerificationText(module.Verification)))
             .ToList();
@@ -274,16 +282,20 @@ internal sealed class ModuleManagementOperations(
                 : entries.Count.ToString(CultureInfo.InvariantCulture)),
             new("Trust", audit.TrustMode),
             new("Root", root),
+            new("Execution", TrustWarning),
         };
         foreach (var entry in entries)
         {
             var permissions = entry.Permissions.Count == 0
                 ? "no declared permissions"
                 : string.Join(", ", entry.Permissions);
+            var settings = entry.Settings.Count == 0
+                ? "no declared settings"
+                : "settings: " + string.Join(", ", entry.Settings);
             fields.Add(new ResultField(
                 entry.Id,
                 $"{entry.Version}  {entry.Entry}  ({entry.Assembly})"
-                + $"  [{entry.Verification}; {permissions}]"));
+                + $"  [{entry.Verification}; {permissions}; {settings}]"));
         }
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
@@ -291,7 +303,7 @@ internal sealed class ModuleManagementOperations(
         return new ProductCommandResult(
             true,
             fields,
-            new ModuleListView(entries, audit.TrustMode, root, diagnostics));
+            new ModuleListView(entries, audit.TrustMode, root, diagnostics, TrustWarning));
     }
 
     private ProductCommandResult Audit()
@@ -309,6 +321,7 @@ internal sealed class ModuleManagementOperations(
             new("Trust", audit.TrustMode),
             new("Modules", modules.Length.ToString(CultureInfo.InvariantCulture)),
             new("Healthy", audit.Healthy ? "yes" : "no"),
+            new("Execution", TrustWarning),
         };
         foreach (var module in modules)
         {
@@ -325,7 +338,8 @@ internal sealed class ModuleManagementOperations(
         return new ProductCommandResult(
             audit.Healthy,
             fields,
-            new ModuleAuditView(audit.TrustMode, audit.Healthy, modules, audit.Errors));
+            new ModuleAuditView(
+                audit.TrustMode, audit.Healthy, modules, audit.Errors, TrustWarning));
     }
 
     private ProductCommandResult New(ModuleNewInput input)
@@ -348,6 +362,7 @@ internal sealed class ModuleManagementOperations(
                 new ResultField("Group", result.Group),
                 new ResultField("Files", result.Files.Count.ToString(CultureInfo.InvariantCulture)),
                 new ResultField("Next", $"dotnet test \"{result.TestProject}\""),
+                new ResultField("Execution", TrustWarning),
             ],
             new ModuleNewView(
                 result.Root,
@@ -430,6 +445,7 @@ internal sealed class ModuleManagementOperations(
                     new ResultField("Path", target),
                     new ResultField("Replaced", hadPrevious ? "yes" : "no"),
                     new ResultField("Next", RestartAdvice),
+                    new ResultField("Execution", TrustWarning),
                 ],
                 new ModuleInstallView(manifest.Id, manifest.Version, target, hadPrevious));
         }
@@ -480,6 +496,7 @@ internal sealed class ModuleManagementOperations(
                     new ResultField("Version", manifest.Version),
                     new ResultField("Package", source),
                     new ResultField("Validation", "passed"),
+                    new ResultField("Execution", TrustWarning),
                 ]);
         }
         finally

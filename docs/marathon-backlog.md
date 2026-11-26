@@ -248,13 +248,17 @@ usable and module-neutral while the product seams are completed.
 
 ### MOD-04 - Trust enforcement or an explicit sandbox boundary
 
-- **Priority:** P0. **Effort:** XL. **Status:** partial.
-- **Current:** signatures, pinned policy and verified evidence are admission control, not a sandbox.
-- **Work:** choose one: (a) keep trusted-extension wording everywhere and add secret attenuation /
-  install warnings, or (b) implement out-of-process module execution with capability RPC and a
-  process boundary. Do not mix the claims.
-- **Evidence:** a module cannot read unrelated secrets without an explicit grant, or docs/UI/tests
-  consistently say it can and refuse to call the model sandboxed.
+- **Priority:** P0. **Effort:** M for the chosen branch. **Status:** resolved for the
+  trusted-extension boundary.
+- **Decision:** option (a). Modules remain in-process trusted code. The raw `ISecretVault` and
+  `SecretsFor` factory are no longer published through `ModuleServices`; a plugin reaches only its
+  scoped activation-context view. Manifest `settings` is an allowlist for
+  `ModuleOptions.Configuration`, and `module list`/`audit`/`install` plus the Modules page state
+  that signatures are admission control, not sandboxing.
+- **Evidence:** `ScopedSecretVaultTests` proves a foreign secret reference is refused;
+  `ModuleOptionsTests` proves undeclared settings are hidden; module-management tests and the
+  Flutter modules page test assert the trusted-code warning. This is attenuation, not process
+  isolation.
 
 ### MOD-05 - Local distribution lifecycle
 
@@ -601,7 +605,8 @@ usable and module-neutral while the product seams are completed.
 
 - Terraria remains Steam-only; no standalone or GOG fallback.
 - The launcher does not become a Steam credential or store implementation.
-- Modules remain trusted startup code until MOD-04/KERN-02 deliberately change that.
+- Modules remain trusted startup code until a separately approved out-of-process executor exists;
+  MOD-04 chose explicit attenuation and wording, not isolation.
 - Permissions are advisory until SEC-02 enforces them.
 - Online authentication requires network, provider ids and Linux Secret Service; no plaintext
   fallback.
@@ -617,8 +622,9 @@ usable and module-neutral while the product seams are completed.
   workstation; native runner execution is required.
 - **Steam ownership:** local files cannot prove licenses; keep `unknown` and authoritative launch
   refusal until a supported API exists.
-- **Module sandbox vs trusted extensions:** MOD-04/SEC-02/REL-05 need a product decision; the current
-  signature model must not be marketed as isolation.
+- **Module trust boundary:** MOD-04 chose the trusted-extension branch: scoped secrets, scoped
+  configuration and explicit install/UI warnings. A true sandbox still requires a separate process
+  and capability RPC; signatures must not be marketed as isolation.
 - **Metadata seam:** SEC-01 needs a delete-vs-wire decision; the current docs mark it unreleased.
 
 ## Evidence log

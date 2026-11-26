@@ -72,13 +72,11 @@ moduleServices.Provide(paths);
 moduleServices.Provide(workspace);
 moduleServices.Provide<IStore>(host.Store);
 moduleServices.Provide<IJobs>(jobs);
-moduleServices.Provide<ISecretVault>(secrets);
 moduleServices.Provide(store);
 moduleServices.Provide(reconciliation);
 moduleServices.Provide(launch);
 moduleServices.Provide(daemonGateway);
 moduleServices.Provide(http);
-moduleServices.Provide<Func<PluginId, ISecretVault>>(host.SecretsFor);
 moduleServices.Provide(
     new ModuleOptions(machineReadable, operationProgress, ModuleConfiguration())
     {

@@ -12,7 +12,11 @@ public sealed record ModuleTrustAuditEntry(
     string Assembly,
     string Directory,
     IReadOnlyList<string> Permissions,
-    ModuleVerification Verification);
+    ModuleVerification Verification)
+{
+    /// <summary>Deployment setting names the manifest allows. Empty means the module sees none.</summary>
+    public IReadOnlyList<string> Settings { get; init; } = [];
+}
 
 /// <summary>The result of auditing installed manifests without executing module code.</summary>
 public sealed record ModuleTrustAuditResult(
@@ -140,7 +144,10 @@ public static class ModuleTrustAudit
                 manifest.Assembly,
                 directory,
                 permissions,
-                trust.Verification));
+                trust.Verification)
+            {
+                Settings = manifest.Settings?.ToArray() ?? [],
+            });
             if (trust.Error is not null)
                 errors.Add(trust.Error);
         }

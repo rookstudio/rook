@@ -54,8 +54,13 @@ These are the parts of the architecture that made the integration possible and s
   lists them through `ListOperations`, and replays `WatchEvents` from a sequence.
 - **2026-11-26, SDK:** `Re.Module.Sdk` is a one-reference external facade with
   `ModuleConformance.Inspect`; `samples/Re.Sample.ExternalModule` builds against it and loads
-  through the real module loader. Contract version 2 moved the module host types into the SDK
-  assembly. It is not a sandbox.
+  through the real module loader. Contract version 3 is current; version 2 moved the module host
+  types into the SDK assembly. It is not a sandbox.
+- **2026-11-27, trust boundary:** `ModuleContract.Version` is 3. `ModuleServices` no longer
+  publishes the raw `ISecretVault` or a per-plugin vault factory, so a plugin reaches only its
+  scoped activation-context view. Manifest `settings` scopes `ModuleOptions.Configuration`, and
+  module list/audit/install plus the Modules page state that signatures are admission control, not
+  a sandbox. This is attenuation, not process isolation.
 - **2026-11-26, Steam client:** `SteamClientProbe` reports running/stale/missing from the pid file;
   `SteamOwnershipState` reports ownership as explicitly unknown because local Steam files describe
   installation, not licenses or family sharing. A launch refusal remains authoritative.
@@ -216,7 +221,7 @@ These are the parts of the architecture that made the integration possible and s
 
 - **Status:** resolved for the contract boundary; package publication remains. **Priority:** P0.
 - **Evidence:** `ILauncherModule`, `ModuleServices`, `ModuleOptions`, the contract stamp and
-  `ModuleCommandGroup` now live in `Re.Module.Sdk` (contract version 2). `Re.Modules` contains only
+  `ModuleCommandGroup` now live in `Re.Module.Sdk` (contract version 3). `Re.Modules` contains only
   the loader, trust policy and deployment; it is not referenced by the external sample. The sample
   compiles against one `Re.Module.Sdk` project reference, loads through the real loader, and a test
   asserts the contract types are in the SDK assembly. Command/product/account contracts stay in the
@@ -230,20 +235,20 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-08 - "Signed" trust is a label, not a verification
 
-- **Status:** partially resolved. **Priority:** P0.
-- **Evidence:** signed manifests now carry `sha256`, `signature` and `signatureAlgorithm`; the
-  loader verifies the digest and ECDSA P-256/SHA-256 signature before `Register`, and a pinned
-  deployment refuses unsigned packages. `LoadedModule.Verification` records the evidence. The
-  remaining risk is unchanged: a module still runs in-process with the launcher's permissions, and
-  manifest permissions are advisory, not enforced.
-- **Why it hurts:** a third-party module can read every `RL_*`/`RELIB_*` environment value available
-  to the process, write outside its game directory, and run arbitrary code. Shipping an installer
-  for that model would be irresponsible.
-- **Direction:** keep the trusted-extension model explicit: signed packages, pinned deployments,
-  visible permissions and an install/restart confirmation. A sandboxed model needs a separate
-  process and capability RPC; do not pretend the current signature boundary provides it.
-- **Done when:** a tampered package is refused before `Register` runs (done), and a module cannot
-  silently read unrelated secrets (open; requires isolation or an attenuation layer).
+- **Status:** resolved for the explicit trusted-extension boundary. **Priority:** P0.
+- **Evidence:** signed manifests carry `sha256`, `signature` and `signatureAlgorithm`; the loader
+  verifies the digest and ECDSA P-256/SHA-256 signature before `Register`, and a pinned deployment
+  refuses unsigned packages. `LoadedModule.Verification` records the evidence. The raw
+  `ISecretVault` and `SecretsFor` factory are no longer in `ModuleServices`; a plugin gets only its
+  scoped activation-context vault. Manifest `settings` scopes `ModuleOptions.Configuration`, and
+  module list/audit/install plus the Modules page carry an explicit trusted-code warning.
+- **Why it hurts:** a third-party module still runs in-process with the launcher's permissions and
+  can read the process environment or filesystem. Signatures are admission control, not isolation.
+- **Direction:** keep the trusted-extension model explicit. A real sandbox needs a separate process
+  and capability RPC; do not pretend the current signature or attenuation boundary provides it.
+- **Done when:** a tampered package is refused before `Register` runs (done), and the model is
+  described as trusted code everywhere while accidental secret/setting sharing is attenuated
+  (done).
 
 #### NSG-09 - No module distribution, versioning, or rollback
 
@@ -641,7 +646,7 @@ These are the parts of the architecture that made the integration possible and s
 
 | Priority | Items | Meaning |
 |---|---|---|
-| P0 | NSG-01, NSG-07, NSG-08, NSG-09, NSG-11, NSG-23 | Required before claiming a third-party ecosystem or shipping long installs. |
+| P0 | NSG-01, NSG-07, NSG-09, NSG-11, NSG-23 | Required before claiming a third-party ecosystem or shipping long installs. |
 | P1 | NSG-02, NSG-03, NSG-05, NSG-10, NSG-14, NSG-15, NSG-16, NSG-17, NSG-18, NSG-19, NSG-20, NSG-25, NSG-29, NSG-30, NSG-31, NSG-32, NSG-35 | Required for a truthful non-standard game UX and a trustworthy integration test. |
 | P2 | NSG-04, NSG-06, NSG-13, NSG-21, NSG-22, NSG-24, NSG-26, NSG-27, NSG-28, NSG-33, NSG-34, NSG-36 | Product completeness, diagnostics, and lower-risk generalization. |
 

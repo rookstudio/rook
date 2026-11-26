@@ -244,7 +244,18 @@ public static class LauncherModuleLoader
                 }
 
                 var builder = new ModuleBuilder(services);
-                module.Register(builder);
+                var sharedOptions = services.Find<ModuleOptions>();
+                if (sharedOptions is not null)
+                    services.Provide(sharedOptions.WithSettings(manifest.Settings));
+                try
+                {
+                    module.Register(builder);
+                }
+                finally
+                {
+                    if (sharedOptions is not null)
+                        services.Provide(sharedOptions);
+                }
                 result.Modules.Add(
                     new LoadedModule(module, builder.Plugins)
                     {

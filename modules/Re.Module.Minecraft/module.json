@@ -2,5 +2,6 @@
   "id": "minecraft",
   "assembly": "Re.Module.Minecraft.dll",
   "entry": "Re.Module.Minecraft.MinecraftModule",
-  "after": ["accounts"]
+  "after": ["accounts"],
+  "settings": ["RELIB_CURSEFORGE_API_KEY"]
 }

@@ -10,13 +10,16 @@ package so an external module still needs one reference.
 It is a **compile and shape boundary**, not a sandbox. Modules are still trusted startup code:
 permissions are advisory today, and there is no process isolation or hot unload. Signed manifests,
 digest verification and local distribution are implemented; those decide which bytes the host
-agrees to execute, not what an executing module is allowed to do. The remaining gaps are tracked
-in `docs/nonstandard-game-integration.md` (NSG-07, NSG-08, NSG-09).
+agrees to execute, not what an executing module is allowed to do. Secrets and configuration are
+attenuated per plugin, but the module still runs in-process; see NSG-07/08/09 in
+`docs/nonstandard-game-integration.md`.
 
 ## Contract version
 
-`ModuleContract.Version` is **2**. Version 2 moved the module host contract out of `Re.Modules` and
-into this SDK assembly. A module compiled against the old contract stamp is refused before its
+`ModuleContract.Version` is **3**. Version 3 removes the raw `ISecretVault` and foreign-vault
+factory from `ModuleServices` and introduces the manifest `settings` allowlist; a plugin gets only
+its scoped activation-context vault. Version 2 moved the module host contract out of `Re.Modules`
+into this SDK assembly. A module compiled against an older contract stamp is refused before its
 contract types are constructed; rebuild it against `Re.Module.Sdk` instead of copying an old binary.
 
 ## Reference
@@ -149,8 +152,9 @@ The extended schema is optional:
   "assembly": "Re.Sample.ExternalModule.dll",
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "after": [],
-  "minHostApi": 2,
+  "minHostApi": 3,
   "permissions": ["network", "process"],
+  "settings": ["RELIB_MY_CLIENT_ID"],
   "sha256": "<64 lowercase hex chars>",
   "signature": "<base64 ECDSA signature>",
   "signatureAlgorithm": "ecdsa-p256-sha256"
@@ -161,6 +165,13 @@ The extended schema is optional:
 diagnostic. `permissions` is currently advisory metadata: the loader records it, `module list`
 surfaces it, and a deployment can review it, but the host does not enforce it. The trust boundary
 is still "trusted startup code". Do not describe a module as sandboxed.
+
+`settings` is an allowlist, not a declaration of intent. The loader scopes
+`ModuleOptions.Configuration` to exactly those names before calling `Register`; absent or empty
+means the module sees no deployment settings. The module still reaches credentials only through
+its activation-context `ISecretVault`, which refuses another plugin's reference. Neither mechanism
+isolates process memory, environment reads or filesystem access; they remove accidental sharing,
+not a malicious module.
 
 ## Signing
 
@@ -192,7 +203,7 @@ registry or sandbox yet; a module is still administrator-placed trusted code onc
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` and contract version 2.
+- Build the module against `Re.Module.Sdk` and contract version 3.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.
@@ -215,7 +226,8 @@ rl module remove external-sample --yes
 ```
 
 `module list` reports the root, trust mode, each module's version/entry/assembly, verified trust
-evidence, and permissions. `module audit` verifies every installed manifest's digest/signature
+evidence, declared permissions and declared settings, plus an explicit trusted-code warning.
+`module audit` verifies every installed manifest's digest/signature
 against the same trust policy without loading module code or calling `Register`; it reports the
 evidence (`unsigned`, `digest-only`, `signed`), permissions, and any finding, and exits non-zero on
 a finding. `install` stages the directory, runs the same

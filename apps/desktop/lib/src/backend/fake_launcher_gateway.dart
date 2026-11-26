@@ -228,6 +228,7 @@ class FakeLauncherGateway implements LauncherGateway {
           'trustMode': 'permissive',
           'root': '/var/lib/relauncher/modules',
           'diagnostics': <String>[],
+          'warning': 'Modules run as trusted code in the launcher process; signatures are admission control, not a sandbox.',
         },
       );
     }
@@ -241,6 +242,7 @@ class FakeLauncherGateway implements LauncherGateway {
         payload: {
           'trustMode': 'permissive',
           'healthy': true,
+          'warning': 'Modules run as trusted code in the launcher process; signatures are admission control, not a sandbox.',
           'modules': [
             {
               'id': 're:core',

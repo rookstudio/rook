@@ -39,12 +39,14 @@ public sealed class ModuleManagementTests
         listed.Written.Should().Contain("Re.Sample.ExternalModule.dll");
         listed.Written.Should().Contain("Trust");
         listed.Written.Should().Contain("unsigned");
+        listed.Written.Should().Contain("trusted code");
 
         var audited = await rl.RunAsync("module", "audit");
 
         audited.Exit.Should().Be(0, Because(audited));
         audited.Written.Should().Contain("unsigned");
         audited.Written.Should().Contain("Healthy");
+        audited.Written.Should().Contain("trusted code");
     }
 
     [Fact]
@@ -99,6 +101,7 @@ public sealed class ModuleManagementTests
         payload.GetProperty("diagnostics").EnumerateArray()
             .Select(item => item.GetString())
             .Should().Contain(item => item!.Contains("signature"));
+        payload.GetProperty("warning").GetString().Should().Contain("trusted code");
     }
 
     [Fact]

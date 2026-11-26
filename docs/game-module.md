@@ -45,8 +45,8 @@ using Re.Module.Sdk;
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 ```
 
-Contract version 2 moved these types from `Re.Modules` into `Re.Module.Sdk`; old binaries are
-refused and must be rebuilt.
+Contract version 3 keeps the host types in `Re.Module.Sdk` and scopes raw secrets/configuration;
+version 2 binaries are refused and must be rebuilt.
 
 ## 2. Module entry
 
@@ -85,15 +85,16 @@ public sealed class TerrariaModule : ILauncherModule
 ```
 
 `Register` runs before the plugin host is built. Required shared services are seeded by
-`Re.Cli.App` (`IStore`, `IJobs`, `ISecretVault`, `KernelWorkspace`, `ReconciliationWorkflow`,
-`LaunchWorkflow`, `DaemonGateway`, `HttpClient`, account contracts, `ModuleOptions`). A module may
-publish its own service with `services.Provide<T>` for another module to consume; loading order is
-declared by `after`.
+`Re.Cli.App` (`IStore`, `IJobs`, `KernelWorkspace`, `ReconciliationWorkflow`, `LaunchWorkflow`,
+`DaemonGateway`, `HttpClient`, account contracts, `ModuleOptions`). A module may publish its own
+service with `services.Provide<T>` for another module to consume; loading order is declared by
+`after`. The raw `ISecretVault` is deliberately not in this registry: a plugin reaches only its
+scoped activation-context view, so a foreign `SecretRef` is refused.
 
 Deployment settings are read from `ModuleOptions.Setting("RELIB_...")`; the composition root
-exposes launcher-owned `RELIB_*`/`RL_*` environment variables without naming a game in the core. A
-module that needs a private service reads its own variable and validates it, so adding a game does
-not change `ModuleOptions`.
+exposes only the launcher-owned `RELIB_*`/`RL_*` values and the loader further scopes them to the
+names in `module.json`'s `settings` array. A module that needs a private service reads its own
+declared variable and validates it, so adding a game does not change `ModuleOptions`.
 
 `ModuleOptions.PromptBridge` is true when the machine surface has a real answer channel (the
 daemon). Gate interactive choices on `context.CanPrompt` and this flag, not on

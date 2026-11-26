@@ -361,8 +361,11 @@ not a shipping feature until production composition registers a backed operation
   context that shares the platform contracts. Optional signed manifests verify the assembly digest
   and ECDSA signature before load, and a pinned deployment refuses unsigned packages; there is no
   out-of-process isolation, repository installation or hot unload. A module is still trusted code
-  with the launcher's permissions, and its declared permissions are advisory. A failed module is
-  reported and the rest of the platform still starts.
+  with the launcher's permissions, and its declared permissions are advisory. The composition
+  does not publish the raw secret vault or a per-plugin vault factory through `ModuleServices`; a
+  plugin reaches only its scoped activation-context view. Manifest `settings` scopes the
+  deployment configuration a module can read. These are attenuation boundaries, not process
+  isolation. A failed module is reported and the rest of the platform still starts.
 - **Account provider modules are optional but trusted startup code.** The account core and offline
   identity live in `Re.Module.Accounts`; Microsoft and Ely.by live in separate modules. Signed
   manifests can be pinned, but there is no provider sandbox, install-from-repository flow or hot

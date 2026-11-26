@@ -142,8 +142,8 @@ read-only command.
 | `rl sunrise install` / `prepare` / `setup` | `LauncherSunriseResultView` | Setup outcome and next command |
 | `rl ops list` | `LauncherOperationListView` | Operations the daemon hosts |
 | `rl doctor` | `LauncherDoctorView` | Health verdict and every probe finding |
-| `rl module list` | `ModuleListView` | Installed modules, verified trust evidence, permissions and diagnostics |
-| `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit |
+| `rl module list` | `ModuleListView` | Installed modules, verified trust evidence, permissions, diagnostics and the trusted-code warning |
+| `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit and the trusted-code warning |
 | `rl module new` | `ModuleNewView` | Generated module root, project, tests, entry and group |
 
 The payload records live in `src/Re.Product/LauncherContract.cs` and

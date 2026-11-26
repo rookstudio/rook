@@ -45,14 +45,24 @@ public sealed class ModuleTestHostTests
                 MachineReadable = true,
                 PromptBridge = true,
                 Progress = progress,
+                Configuration = new Dictionary<string, string>
+                {
+                    ["RELIB_VISIBLE"] = "visible",
+                    ["RELIB_HIDDEN"] = "hidden",
+                },
+                Settings = ["RELIB_VISIBLE"],
             });
 
         host.Services.Should().BeSameAs(services);
         host.Prompt.Should().BeSameAs(prompt);
         host.Progress.Should().BeSameAs(progress);
         services.Require<IStore>().Should().BeSameAs(host.Store);
+        services.Find<ISecretVault>().Should().BeNull(
+            "a module reaches secrets only through its scoped activation context");
         services.Require<ModuleOptions>().PromptBridge.Should().BeTrue();
         services.Require<ModuleOptions>().MachineReadable.Should().BeTrue();
+        services.Require<ModuleOptions>().Setting("RELIB_VISIBLE").Should().Be("visible");
+        services.Require<ModuleOptions>().Setting("RELIB_HIDDEN").Should().BeNull();
     }
 
     [Fact]

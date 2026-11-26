@@ -30,7 +30,7 @@ public sealed class ModuleConformanceTests
         typeof(ModuleCommandGroup).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
         typeof(ModuleServices).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
         typeof(LauncherModuleContractAttribute).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
-        ModuleContract.Version.Should().Be(2);
+        ModuleContract.Version.Should().Be(3);
     }
 
     [Fact]

@@ -6,7 +6,9 @@
     <IsPackable>true</IsPackable>
     <PackageId>Re.Module.Sdk</PackageId>
     <Version>1.0.0</Version>
-    <PackageDescription>Stable compile surface and conformance checks for ReLauncher game modules. The contracts remain the platform assemblies; this package is the one reference an external module uses.</PackageDescription>
+    <PackageDescription>Stable module contract and conformance checks for ReLauncher game modules. The module host contract lives here; product command and account contracts remain the core contract assemblies bundled in this package.</PackageDescription>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
@@ -15,6 +17,14 @@
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
     <ProjectReference Include="..\Re.Modules\Re.Modules.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
-    <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(OutputPath)Re.Abi.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Contracts.Commands.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Vocab.Core.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Kernel.Contracts.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Application.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Cli.UiKit.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Product.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
   </ItemGroup>
 </Project>

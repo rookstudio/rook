@@ -35,6 +35,7 @@ public sealed record JavaSelectInput(
 
 /// <summary>Installs a managed Java runtime.</summary>
 [Command("re.product/minecraft.java.install", Summary = "Install a managed Java runtime",
+    Execution = CommandExecution.LongRunning,
     Examples = new[] { "rl minecraft java install 17" })]
 public sealed class JavaInstallCommand(IJavaOperations service)
     : ProductCommand<IJavaOperations, JavaInstallInput>(service, "java.install");

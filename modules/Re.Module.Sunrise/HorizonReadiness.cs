@@ -1,5 +1,5 @@
 using Re.Eco.Horizon;
-using Re.Modules;
+using Re.Module.Sdk;
 
 namespace Re.Cli.App;
 

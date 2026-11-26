@@ -15,7 +15,7 @@ using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Java;
 using Re.Host;
 using Re.Kernel;
-using Re.Modules;
+using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Vocab.Core;
 using ReLib.Meta.Abstractions;

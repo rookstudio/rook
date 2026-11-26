@@ -12,6 +12,7 @@ using Re.Cli.Commands;
 using Re.Host;
 using Re.Kernel;
 using Re.Modules;
+using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Platform.Local.Jobs;
 using Re.Platform.Local.Secrets;

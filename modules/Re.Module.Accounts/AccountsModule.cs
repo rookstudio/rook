@@ -1,6 +1,6 @@
 using Re.Abi;
 using Re.Accounts;
-using Re.Modules;
+using Re.Module.Sdk;
 
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 

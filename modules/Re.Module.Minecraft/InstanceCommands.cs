@@ -103,6 +103,7 @@ public sealed record InstancePlanInput(
 
 /// <summary>Installs or updates an instance from its desired state.</summary>
 [Command("re.product/minecraft.instance.install", Summary = "Install a Minecraft instance",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Download and assemble everything an instance needs to run. Network fetches are refused unless --allow-sources permits them.",
     Examples = new[] { "rl minecraft instance install MyPack", "rl minecraft instance install MyPack --allow-sources all" })]

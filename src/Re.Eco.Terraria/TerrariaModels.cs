@@ -75,6 +75,15 @@ public sealed record TerrariaModInfo(
 /// <summary>Progress for a mod download/scan operation, independent of a terminal or GUI.</summary>
 public sealed record TerrariaProgress(string Stage, double Fraction);
 
+/// <summary>One result of a mod enable/disable request, in the same shape every surface reads.</summary>
+public sealed record TerrariaModToggle(string Mod, bool Enabled);
+
+/// <summary>The typed payload of a tModLoader mod listing.</summary>
+public sealed record TerrariaModsView(IReadOnlyList<TerrariaMod> Mods);
+
+/// <summary>The typed payload of a Workshop catalog search.</summary>
+public sealed record TerrariaModSearchView(IReadOnlyList<TerrariaModInfo> Mods);
+
 /// <summary>The result of asking Steam to fetch and enable a set of mods.</summary>
 public sealed record TerrariaModInstallResult(
     IReadOnlyList<TerrariaModInfo> Requested,

@@ -63,6 +63,7 @@ public sealed record HorizonShowInput(
 
 /// <summary>Describes or starts the installed Horizon game binary directly.</summary>
 [Command("re.product/sunrise.play", Summary = "Play a Sunrise instance",
+    Execution = CommandExecution.ExternalHandoff,
     Description =
         "Describe the installed game process by default; pass --allow-launch to start "
         + "sunrise-client directly. A selected online account with a Mojang session supplies the "
@@ -95,6 +96,7 @@ public sealed record HorizonPlayInput(
 
 /// <summary>Downloads and installs a Horizon build directly from its published archive.</summary>
 [Command("re.product/sunrise.install", Summary = "Install a Sunrise build",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Download the newest published Sunrise game build (or --build TAG), verify its SHA-256 "
         + "and install it without any separate launcher.",

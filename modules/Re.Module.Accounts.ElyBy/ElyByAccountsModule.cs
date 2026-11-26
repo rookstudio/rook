@@ -1,7 +1,7 @@
 using System.Net.Http;
 using Re.Accounts;
 using Re.Accounts.ElyBy;
-using Re.Modules;
+using Re.Module.Sdk;
 
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 

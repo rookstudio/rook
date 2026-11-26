@@ -41,6 +41,8 @@ public sealed class CommandCatalogTests
             param.GetProperty("name").GetString() == "allow-launch");
         allowLaunch.GetProperty("effect").GetString().Should().Be("process");
         var play = Find(commands, "minecraft", "play");
+        play.GetProperty("execution").GetString().Should().Be("external-handoff");
+        Find(commands, "commands").GetProperty("execution").GetString().Should().Be("read-only");
         var yes = play.GetProperty("params").EnumerateArray().Single(param =>
             param.GetProperty("name").GetString() == "yes");
         yes.GetProperty("effect").GetString().Should().Contain("network").And.Contain("process");

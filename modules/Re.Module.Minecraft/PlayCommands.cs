@@ -8,6 +8,7 @@ namespace Re.Cli.Commands.Product;
 /// offline account, resolves or creates the selected instance, installs it when needed and launches
 /// it when consented to.</summary>
 [Command("re.product/minecraft.play", Summary = "Set up and launch Minecraft in one step",
+    Execution = CommandExecution.ExternalHandoff,
     Description =
         "A guided first run. It uses the selected account, or creates a local offline account when "
         + "none is selected; it uses the selected instance, or creates one named Main (or the given "

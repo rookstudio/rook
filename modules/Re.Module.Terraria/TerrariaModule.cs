@@ -1,6 +1,6 @@
 using System.Net.Http;
 using Re.Eco.Terraria;
-using Re.Modules;
+using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Steam;
 

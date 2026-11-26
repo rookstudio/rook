@@ -33,6 +33,7 @@ public class CommandDeclarationBuilderTests
         declaration.Id.Value.Should().Be("test.sample");
         declaration.Summary.Should().Be("sample");
         declaration.Stability.Should().Be(Stability.Stable);
+        declaration.Execution.Should().Be(CommandExecution.Standard);
 
         declaration.Params.Should().HaveCount(6);
 
@@ -66,6 +67,19 @@ public class CommandDeclarationBuilderTests
         var count = declaration.Params.Single(p => p.Name == "count");
         count.WireType.Should().Be(WireType.Int32);
         count.Position.Should().Be(2);
+    }
+
+    [Fact]
+    public void Execution_ComesFromTheCommandAttribute()
+    {
+        var declaration = CommandDeclarationBuilder.Build<SampleInput>(
+            new CommandAttribute("test.sample")
+            {
+                Summary = "sample",
+                Execution = CommandExecution.LongRunning,
+            });
+
+        declaration.Execution.Should().Be(CommandExecution.LongRunning);
     }
 
     [Fact]

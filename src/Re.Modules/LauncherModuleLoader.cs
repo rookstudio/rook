@@ -6,6 +6,7 @@ using Re.Abi;
 using Re.Application.Doctor;
 using Re.Application.Operations;
 using Re.Product;
+using Re.Module.Sdk;
 using Re.Modules;
 
 namespace Re.Modules;
@@ -18,6 +19,9 @@ public sealed record LoadedModule(
     /// <summary>The permissions the manifest declared, preserved for consumers that gate actions
     /// on them. The loader does not interpret the names; trust is still assigned, not claimed.</summary>
     public IReadOnlyList<string> Permissions { get; init; } = [];
+
+    /// <summary>What the loader actually verified before executing the module.</summary>
+    public ModuleVerification Verification { get; init; } = ModuleVerification.Unsigned;
 }
 
 /// <summary>Everything a startup module scan produced. Errors are values, never a reason to keep the
@@ -75,6 +79,7 @@ public static class LauncherModuleLoader
         "Re.Kernel",
         "Re.Kernel.Contracts",
         "Re.Modules",
+        "Re.Module.Sdk",
         "Re.Platform.Local",
         "Re.Product",
         "Re.Vocab.Core",
@@ -210,10 +215,21 @@ public static class LauncherModuleLoader
                     continue;
                 }
 
-                var trustError = VerifyTrust(manifest, path, policy, trustKey, trustKeyError);
-                if (trustError is not null)
+                var trust = ModuleTrustVerifier.VerifyManifest(
+                    manifest.Id,
+                    manifest.Version,
+                    manifest.Sha256,
+                    manifest.Signature,
+                    manifest.SignatureAlgorithm,
+                    manifest.MinHostApi,
+                    manifest.Permissions,
+                    path,
+                    policy,
+                    trustKey,
+                    trustKeyError);
+                if (trust.Error is not null)
                 {
-                    result.Errors.Add(trustError);
+                    result.Errors.Add(trust.Error);
                     continue;
                 }
 
@@ -252,6 +268,7 @@ public static class LauncherModuleLoader
                     new LoadedModule(module, builder.Plugins)
                     {
                         Permissions = manifest.Permissions?.ToArray() ?? [],
+                        Verification = trust.Verification,
                     });
                 foreach (var (pluginId, plugin) in builder.Plugins)
                 {
@@ -315,66 +332,6 @@ public static class LauncherModuleLoader
         }
 
         return result;
-    }
-
-    /// <summary>Applies the trust policy to one manifest before its assembly is loaded. A missing
-    /// signature is fine only in permissive mode; a present digest or signature is always verified,
-    /// so a tampered claim fails closed.</summary>
-    private static string? VerifyTrust(
-        ModuleManifest manifest,
-        string assemblyPath,
-        ModuleTrustPolicy policy,
-        ECDsa? key,
-        string? keyError)
-    {
-        var digest = manifest.Sha256?.Trim();
-        var signature = manifest.Signature?.Trim();
-        var hasDigest = !string.IsNullOrEmpty(digest);
-        var hasSignature = !string.IsNullOrEmpty(signature);
-
-        if (policy.Mode == ModuleTrustMode.Pinned && (!hasDigest || !hasSignature))
-            return $"Module '{manifest.Id}' is not signed; pinned trust requires sha256 and signature.";
-
-        if (hasSignature && !hasDigest)
-            return $"Module '{manifest.Id}' carries a signature but no sha256 digest.";
-
-        if (hasSignature)
-        {
-            if (!string.Equals(
-                    manifest.SignatureAlgorithm,
-                    ModuleTrustVerifier.SignatureAlgorithm,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return $"Module '{manifest.Id}' declares signature algorithm "
-                    + $"'{manifest.SignatureAlgorithm}'; this host speaks "
-                    + $"'{ModuleTrustVerifier.SignatureAlgorithm}'.";
-            }
-
-            if (key is null)
-            {
-                return $"Module '{manifest.Id}' is signed but its signature cannot be verified: "
-                    + (keyError ?? "no module trust public key is configured.");
-            }
-
-            var payload = new ModuleSignaturePayload(
-                manifest.Id,
-                manifest.Version,
-                digest!,
-                manifest.MinHostApi,
-                manifest.Permissions ?? []);
-            var signatureError = ModuleTrustVerifier.VerifySignature(key, payload, signature);
-            if (signatureError is not null)
-                return $"Module '{manifest.Id}' signature is invalid: {signatureError}";
-        }
-
-        if (hasDigest)
-        {
-            var digestError = ModuleTrustVerifier.VerifyDigest(assemblyPath, digest);
-            if (digestError is not null)
-                return $"Module '{manifest.Id}' {digestError}";
-        }
-
-        return null;
     }
 
     /// <summary>Resolves a manifest assembly inside its own module directory. A manifest is a

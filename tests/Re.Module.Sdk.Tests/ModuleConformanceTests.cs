@@ -23,6 +23,17 @@ public sealed class ModuleConformanceTests
     }
 
     [Fact]
+    public void ModuleContractTypesLiveInTheSdkAssembly()
+    {
+        typeof(ILauncherModule).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
+        typeof(IModuleBuilder).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
+        typeof(ModuleCommandGroup).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
+        typeof(ModuleServices).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
+        typeof(LauncherModuleContractAttribute).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
+        ModuleContract.Version.Should().Be(2);
+    }
+
+    [Fact]
     public void ExternalSampleLoadsThroughTheRealModuleLoader()
     {
         var root = Path.Combine(

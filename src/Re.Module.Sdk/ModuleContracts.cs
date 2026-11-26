@@ -4,14 +4,15 @@ using Re.Application.Doctor;
 using Re.Application.Operations;
 using Re.Product;
 
-namespace Re.Modules;
+namespace Re.Module.Sdk;
 
 /// <summary>The current module contract version. A module that speaks another major version is
-/// refused before any of its types are constructed.</summary>
+/// refused before any of its types are constructed. Version 2 moved the contract types out of the
+/// host assembly, so binaries built against the old <c>Re.Modules</c> contract are refused.</summary>
 public static class ModuleContract
 {
     /// <summary>The only contract version this host understands.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 }
 
 /// <summary>Stamped on a module assembly so the loader can reject an incompatible contract before

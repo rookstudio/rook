@@ -4,6 +4,21 @@ using System.Text;
 
 namespace Re.Modules;
 
+/// <summary>The trust evidence the loader established for one installed module. A signed module
+/// passed both its digest and its public-key signature check; a digest-only module passed the bytes
+/// check but has no publisher identity. The enum is evidence, not a permission grant.</summary>
+public enum ModuleVerification
+{
+    /// <summary>No digest or signature was declared; the module loaded only under permissive trust.</summary>
+    Unsigned,
+
+    /// <summary>A declared assembly digest matched, but no signature was declared.</summary>
+    DigestOnly,
+
+    /// <summary>A declared digest matched and the manifest signature verified against the pinned key.</summary>
+    Signed,
+}
+
 /// <summary>How the loader treats the optional digest and signature a module manifest carries.
 /// Modules are trusted startup code, not sandboxed plugins; this policy only decides which bytes
 /// the host agrees to execute.</summary>
@@ -88,6 +103,9 @@ public sealed record ModuleSignaturePayload(
     /// <summary>The canonical text encoded as UTF-8, ready for signing or verification.</summary>
     public byte[] CanonicalBytes() => Encoding.UTF8.GetBytes(Canonical());
 }
+
+/// <summary>The trust evidence or the refusal reason for one manifest.</summary>
+public sealed record ModuleTrustCheck(string? Error, ModuleVerification Verification);
 
 /// <summary>Digest and public-key signature verification for module assemblies. Verification only:
 /// private keys never enter the launcher.</summary>
@@ -233,6 +251,85 @@ public static class ModuleTrustVerifier
         }
 
         return "signature does not match the signed manifest payload.";
+    }
+
+    /// <summary>Applies the deployment trust policy to one manifest without loading its assembly.
+    /// The loader and the installed-module audit share this check so a signature cannot pass one
+    /// surface and fail the other.</summary>
+    public static ModuleTrustCheck VerifyManifest(
+        string id,
+        string version,
+        string? sha256,
+        string? signature,
+        string? signatureAlgorithm,
+        int minHostApi,
+        IReadOnlyList<string>? permissions,
+        string assemblyPath,
+        ModuleTrustPolicy policy,
+        ECDsa? key,
+        string? keyError)
+    {
+        var digest = sha256?.Trim();
+        var signatureText = signature?.Trim();
+        var hasDigest = !string.IsNullOrEmpty(digest);
+        var hasSignature = !string.IsNullOrEmpty(signatureText);
+
+        if (policy.Mode == ModuleTrustMode.Pinned && (!hasDigest || !hasSignature))
+            return new ModuleTrustCheck(
+                $"Module '{id}' is not signed; pinned trust requires sha256 and signature.",
+                ModuleVerification.Unsigned);
+
+        if (hasSignature && !hasDigest)
+            return new ModuleTrustCheck(
+                $"Module '{id}' carries a signature but no sha256 digest.",
+                ModuleVerification.Unsigned);
+
+        if (hasSignature)
+        {
+            if (!string.Equals(
+                    signatureAlgorithm,
+                    SignatureAlgorithm,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return new ModuleTrustCheck(
+                    $"Module '{id}' declares signature algorithm '{signatureAlgorithm}'; this host "
+                    + $"speaks '{SignatureAlgorithm}'.",
+                    ModuleVerification.Unsigned);
+            }
+
+            if (key is null)
+            {
+                return new ModuleTrustCheck(
+                    $"Module '{id}' is signed but its signature cannot be verified: "
+                    + (keyError ?? "no module trust public key is configured."),
+                    ModuleVerification.Unsigned);
+            }
+
+            var payload = new ModuleSignaturePayload(
+                id, version, digest!, minHostApi, permissions ?? []);
+            var signatureError = VerifySignature(key, payload, signatureText);
+            if (signatureError is not null)
+                return new ModuleTrustCheck(
+                    $"Module '{id}' signature is invalid: {signatureError}",
+                    ModuleVerification.Unsigned);
+        }
+
+        if (hasDigest)
+        {
+            var digestError = VerifyDigest(assemblyPath, digest);
+            if (digestError is not null)
+                return new ModuleTrustCheck(
+                    $"Module '{id}' {digestError}",
+                    ModuleVerification.Unsigned);
+        }
+
+        return new ModuleTrustCheck(
+            null,
+            hasSignature
+                ? ModuleVerification.Signed
+                : hasDigest
+                    ? ModuleVerification.DigestOnly
+                    : ModuleVerification.Unsigned);
     }
 
     private static bool Verify(

@@ -12,7 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Accounts\Re.Accounts.csproj" />
-    <ProjectReference Include="..\..\src\Re.Modules\Re.Modules.csproj" />
+    <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
     <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\..\src\Re.Cli\Re.Cli.csproj" />
     <ProjectReference Include="..\..\src\Re.Application\Re.Application.csproj" />

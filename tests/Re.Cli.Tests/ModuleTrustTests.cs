@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Modules;
+using Re.Module.Sdk;
+using Re.Sample.ExternalModule;
 
 namespace Re.Cli.Tests;
 
@@ -247,6 +249,164 @@ public sealed class ModuleTrustTests
         {
             Delete(root);
         }
+    }
+
+    [Fact]
+    public void Loader_RecordsUnsignedEvidenceForPermissiveModule()
+    {
+        var root = TempDirectory();
+        try
+        {
+            CopySampleModule(root, signed: false);
+
+            var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
+
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            loaded.Modules.Should().ContainSingle()
+                .Which.Verification.Should().Be(ModuleVerification.Unsigned);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Loader_RecordsSignedEvidenceAndPermissions()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: true, key);
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
+
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            var module = loaded.Modules.Should().ContainSingle().Subject;
+            module.Verification.Should().Be(ModuleVerification.Signed);
+            module.Permissions.Should().ContainSingle().Which.Should().Be("process");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Audit_RecordsUnsignedEvidenceWithoutLoadingModule()
+    {
+        var root = TempDirectory();
+        try
+        {
+            CopySampleModule(root, signed: false);
+
+            var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
+
+            audit.Healthy.Should().BeTrue(string.Join("; ", audit.Errors));
+            audit.Modules.Should().ContainSingle()
+                .Which.Verification.Should().Be(ModuleVerification.Unsigned);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Audit_VerifiesSignedManifestAndPermissions()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: true, key);
+
+            var audit = ModuleTrustAudit.Inspect(
+                root,
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
+
+            audit.Healthy.Should().BeTrue(string.Join("; ", audit.Errors));
+            var module = audit.Modules.Should().ContainSingle().Subject;
+            module.Verification.Should().Be(ModuleVerification.Signed);
+            module.Permissions.Should().ContainSingle().Which.Should().Be("process");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Audit_PinnedRefusesUnsignedManifestWithoutLoadingIt()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: false);
+
+            var audit = ModuleTrustAudit.Inspect(
+                root,
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
+
+            audit.Healthy.Should().BeFalse();
+            audit.Modules.Should().ContainSingle()
+                .Which.Verification.Should().Be(ModuleVerification.Unsigned);
+            audit.Errors.Should().Contain(error => error.Contains("is not signed"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    private static void CopySampleModule(string root, bool signed, ECDsa? key = null)
+    {
+        var directory = Path.Combine(root, "external-sample");
+        Directory.CreateDirectory(directory);
+        var source = Path.GetDirectoryName(typeof(ExternalModule).Assembly.Location)!;
+        foreach (var file in Directory.GetFiles(source))
+        {
+            File.Copy(file, Path.Combine(directory, Path.GetFileName(file)));
+        }
+
+        const string assemblyName = "Re.Sample.ExternalModule.dll";
+        var assembly = Path.Combine(directory, assemblyName);
+        var digest = ModuleTrustVerifier.ComputeSha256(assembly);
+        var permissions = new[] { "process" };
+        var payload = new ModuleSignaturePayload(
+            "external-sample", "1.0.0", digest, ModuleContract.Version, permissions);
+        var signature = signed
+            ? Convert.ToBase64String(
+                key!.SignData(
+                    payload.CanonicalBytes(),
+                    HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
+            : null;
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            JsonSerializer.Serialize(new
+            {
+                id = "external-sample",
+                version = "1.0.0",
+                assembly = assemblyName,
+                entry = "Re.Sample.ExternalModule.ExternalModule",
+                minHostApi = ModuleContract.Version,
+                permissions,
+                sha256 = signed ? digest : null,
+                signature,
+                signatureAlgorithm = signed ? ModuleTrustVerifier.SignatureAlgorithm : null,
+            }));
     }
 
     private static void WriteModule(string root, object manifest)

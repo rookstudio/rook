@@ -3,7 +3,7 @@ using Re.Accounts;
 using Re.Application.Launching;
 using Re.Cli.App;
 using Re.Eco.Horizon;
-using Re.Modules;
+using Re.Module.Sdk;
 using Re.Platform.Local;
 
 [assembly: LauncherModuleContract(ModuleContract.Version)]

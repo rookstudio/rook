@@ -19,6 +19,7 @@ public sealed record TerrariaStatusInput();
 
 /// <summary>Opens Steam's install flow for one edition.</summary>
 [Command("re.product/terraria.install", Summary = "Install Terraria or tModLoader through Steam",
+    Execution = CommandExecution.ExternalHandoff,
     Description =
         "Terraria is supported only through Steam. This opens Steam's own install flow for "
         + "tModLoader (the default) and, when needed, the vanilla Terraria app it depends on. "
@@ -43,6 +44,7 @@ public sealed record TerrariaInstallInput(
 
 /// <summary>Asks Steam to launch one installed edition.</summary>
 [Command("re.product/terraria.play", Summary = "Play Terraria or tModLoader through Steam",
+    Execution = CommandExecution.ExternalHandoff,
     Description =
         "Asks the running Steam client to start the selected app. Steam owns the game process and "
         + "its Workshop updates; the command returns when Steam accepts the request.",
@@ -91,6 +93,7 @@ public sealed record TerrariaModsSearchInput(
 
 /// <summary>Downloads and enables Workshop mods plus their dependencies.</summary>
 [Command("re.product/terraria.mods.install", Summary = "Install tModLoader Workshop mods",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Resolves each Workshop id or internal name, asks the Steam client to download the item, "
         + "waits for the content to settle, then adds the mod and its dependencies to "

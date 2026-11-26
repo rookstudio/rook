@@ -13,7 +13,8 @@ public sealed record LauncherCommandView(
     string? Summary,
     string? Description,
     IReadOnlyList<string> Examples,
-    IReadOnlyList<LauncherCommandParamView> Params);
+    IReadOnlyList<LauncherCommandParamView> Params,
+    string Execution = "standard");
 
 /// <summary>One declared parameter, with the enum member names kept as strings so the payload
 /// does not depend on the declaration assembly.</summary>

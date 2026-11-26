@@ -3,6 +3,7 @@ using FluentAssertions;
 using Re.Abi;
 using Re.Cli.App;
 using Re.Modules;
+using Re.Module.Sdk;
 
 namespace Re.Cli.Tests;
 
@@ -35,6 +36,14 @@ public sealed class ModuleManagementTests
         listed.Written.Should().Contain(SampleId);
         listed.Written.Should().Contain("Re.Sample.ExternalModule.ExternalModule");
         listed.Written.Should().Contain("Re.Sample.ExternalModule.dll");
+        listed.Written.Should().Contain("Trust");
+        listed.Written.Should().Contain("unsigned");
+
+        var audited = await rl.RunAsync("module", "audit");
+
+        audited.Exit.Should().Be(0, Because(audited));
+        audited.Written.Should().Contain("unsigned");
+        audited.Written.Should().Contain("Healthy");
     }
 
     [Fact]

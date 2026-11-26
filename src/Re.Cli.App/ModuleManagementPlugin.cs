@@ -3,6 +3,7 @@ using System.Text.Json;
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Modules;
+using Re.Module.Sdk;
 using Re.Vocab.Core;
 using Re.Product;
 
@@ -26,6 +27,7 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         // command sees the same root and trust policy the composition root computed.
         builder.Export<IModuleManagement>(_ => operations);
         builder.AddCommand<ModuleListCommand, ModuleListInput, ProductCommandResult>();
+        builder.AddCommand<ModuleAuditCommand, ModuleAuditInput, ProductCommandResult>();
         builder.AddCommand<ModuleInstallCommand, ModuleInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleVerifyCommand, ModuleVerifyInput, ProductCommandResult>();
         builder.AddCommand<ModuleRemoveCommand, ModuleRemoveInput, ProductCommandResult>();
@@ -41,6 +43,7 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
 
 /// <summary>Lists every installed module manifest without loading module code.</summary>
 [Command("re.modules/module.list", Summary = "List installed launcher modules",
+    Execution = CommandExecution.ReadOnly,
     Description =
         "Read each installed module.json under the module root and report its id, version, entry "
         + "type and assembly. No module code is loaded; use --json for the typed payload.",
@@ -51,8 +54,24 @@ internal sealed class ModuleListCommand(IModuleManagement service)
 /// <summary>Input for <see cref="ModuleListCommand"/>: it takes none.</summary>
 internal sealed record ModuleListInput();
 
+/// <summary>Verifies every installed module against the deployment trust policy.</summary>
+[Command("re.modules/module.audit", Summary = "Verify installed modules against the trust policy",
+    Execution = CommandExecution.ReadOnly,
+    Description =
+        "Load every installed module through the same loader startup uses and report the trust "
+        + "evidence it established: unsigned, digest-only or signed, plus declared permissions. "
+        + "A module that fails the policy is reported as a finding and is not executable on the "
+        + "next start.",
+    Examples = new[] { "rl module audit", "rl --json module audit" })]
+internal sealed class ModuleAuditCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleAuditInput>(service, "module.audit");
+
+/// <summary>Input for <see cref="ModuleAuditCommand"/>: it takes none.</summary>
+internal sealed record ModuleAuditInput();
+
 /// <summary>Installs a module package from a directory and validates it with the startup loader.</summary>
 [Command("re.modules/module.install", Summary = "Install a module package from a directory",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Copy a directory containing module.json into the module root. The package is staged and "
         + "validated by the same loader and trust policy startup uses; only a package that loads "
@@ -77,6 +96,7 @@ internal sealed record ModuleInstallInput(
 
 /// <summary>Validates a module package without installing it.</summary>
 [Command("re.modules/module.verify", Summary = "Validate a module package without installing it",
+    Execution = CommandExecution.ReadOnly,
     Description =
         "Run a package through the startup loader and trust policy exactly as install would, then "
         + "leave the module root untouched.",
@@ -92,6 +112,7 @@ internal sealed record ModuleVerifyInput(
 
 /// <summary>Removes an installed module after explicit confirmation.</summary>
 [Command("re.modules/module.remove", Summary = "Remove an installed module",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Delete an installed module directory. The id must be a safe module id and the directory "
         + "must live directly under the module root; deletion requires --yes. Restart rl (and the "
@@ -119,10 +140,29 @@ internal sealed record ModuleListEntry(
     string Version,
     string Entry,
     string Assembly,
-    string Directory);
+    string Directory,
+    IReadOnlyList<string> Permissions,
+    bool Signed);
 
-/// <summary>The typed payload of <c>module list</c>.</summary>
-internal sealed record ModuleListView(IReadOnlyList<ModuleListEntry> Modules);
+/// <summary>The typed payload of <c>module list</c>. A module is <c>signed</c> when its manifest
+/// declares a digest and signature; the loader, not this list, verifies them before execution.</summary>
+internal sealed record ModuleListView(
+    IReadOnlyList<ModuleListEntry> Modules,
+    string TrustMode,
+    string Root);
+
+/// <summary>One module as the trust audit loaded it.</summary>
+internal sealed record ModuleAuditEntry(
+    string Id,
+    string Verification,
+    IReadOnlyList<string> Permissions);
+
+/// <summary>The typed payload of <c>module audit</c>.</summary>
+internal sealed record ModuleAuditView(
+    string TrustMode,
+    bool Healthy,
+    IReadOnlyList<ModuleAuditEntry> Modules,
+    IReadOnlyList<string> Errors);
 
 /// <summary>Implements module installation operations over one deployment root.</summary>
 internal sealed class ModuleManagementOperations(
@@ -152,6 +192,7 @@ internal sealed class ModuleManagementOperations(
             return Task.FromResult(operation switch
             {
                 "module.list" => List(),
+                "module.audit" => Audit(),
                 "module.install" when input is ModuleInstallInput install => Install(install),
                 "module.verify" when input is ModuleVerifyInput verify => Verify(verify),
                 "module.remove" when input is ModuleRemoveInput remove => Remove(remove),
@@ -199,28 +240,81 @@ internal sealed class ModuleManagementOperations(
                     manifest.Version,
                     manifest.Entry,
                     manifest.Assembly,
-                    directory));
+                    directory,
+                    manifest.Permissions ?? [],
+                    !string.IsNullOrWhiteSpace(manifest.Sha256)
+                    && !string.IsNullOrWhiteSpace(manifest.Signature)));
             }
         }
 
+        var trustMode = deployment.TrustPolicy.Mode.ToString().ToLowerInvariant();
         var fields = new List<ResultField>
         {
             new("Modules", entries.Count == 0
                 ? "none"
                 : entries.Count.ToString(CultureInfo.InvariantCulture)),
+            new("Trust", trustMode),
             new("Root", root),
         };
         foreach (var entry in entries)
         {
+            var permissions = entry.Permissions.Count == 0
+                ? "no declared permissions"
+                : string.Join(", ", entry.Permissions);
             fields.Add(new ResultField(
                 entry.Id,
-                $"{entry.Version}  {entry.Entry}  ({entry.Assembly})"));
+                $"{entry.Version}  {entry.Entry}  ({entry.Assembly})"
+                + $"  [{(entry.Signed ? "signed" : "unsigned")}; {permissions}]"));
         }
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
 
-        return new ProductCommandResult(true, fields, new ModuleListView(entries));
+        return new ProductCommandResult(
+            true,
+            fields,
+            new ModuleListView(entries, trustMode, root));
     }
+
+    private ProductCommandResult Audit()
+    {
+        var root = RootPath();
+        var audit = ModuleTrustAudit.Inspect(root, deployment.TrustPolicy);
+        var modules = audit.Modules
+            .Select(module => new ModuleAuditEntry(
+                module.Id,
+                VerificationText(module.Verification),
+                module.Permissions))
+            .ToArray();
+        var fields = new List<ResultField>
+        {
+            new("Trust", audit.TrustMode),
+            new("Modules", modules.Length.ToString(CultureInfo.InvariantCulture)),
+            new("Healthy", audit.Healthy ? "yes" : "no"),
+        };
+        foreach (var module in modules)
+        {
+            fields.Add(new ResultField(
+                module.Id,
+                $"{module.Verification}; "
+                + (module.Permissions.Count == 0
+                    ? "no declared permissions"
+                    : string.Join(", ", module.Permissions))));
+        }
+        foreach (var error in audit.Errors)
+            fields.Add(new ResultField("Finding", error));
+
+        return new ProductCommandResult(
+            audit.Healthy,
+            fields,
+            new ModuleAuditView(audit.TrustMode, audit.Healthy, modules, audit.Errors));
+    }
+
+    private static string VerificationText(ModuleVerification verification) => verification switch
+    {
+        ModuleVerification.Signed => "signed",
+        ModuleVerification.DigestOnly => "digest-only",
+        _ => "unsigned",
+    };
 
     private ProductCommandResult Install(ModuleInstallInput input)
     {
@@ -610,6 +704,12 @@ internal sealed class ModuleManagementOperations(
         public string Assembly { get; init; } = string.Empty;
 
         public string Entry { get; init; } = string.Empty;
+
+        public IReadOnlyList<string>? Permissions { get; init; }
+
+        public string? Sha256 { get; init; }
+
+        public string? Signature { get; init; }
     }
 }
 

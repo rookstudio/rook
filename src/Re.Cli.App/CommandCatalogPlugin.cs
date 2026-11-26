@@ -11,6 +11,7 @@ namespace Re.Cli.App;
 /// read from the live host, never a hardcoded game list. This is what lets a graphical launcher
 /// build its menus from whatever modules happen to be installed.</summary>
 [Command("re.platform/commands", Summary = "List every command the installed plugins declare",
+    Execution = CommandExecution.ReadOnly,
     Description =
         "Enumerates the command declarations of every installed plugin, derived from the same "
         + "declarations the terminal routes from. Each command carries its argv path, summary, "
@@ -38,7 +39,8 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
                     declaration.Summary,
                     declaration.Description,
                     declaration.Examples ?? [],
-                    declaration.Params.Select(ToParamView).ToArray()));
+                    declaration.Params.Select(ToParamView).ToArray(),
+                    ExecutionText(declaration.Execution)));
             }
         }
 
@@ -70,6 +72,14 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
         var byLength = left.Path.Count.CompareTo(right.Path.Count);
         return byLength != 0 ? byLength : string.CompareOrdinal(left.Id, right.Id);
     }
+
+    private static string ExecutionText(CommandExecution execution) => execution switch
+    {
+        CommandExecution.ReadOnly => "read-only",
+        CommandExecution.LongRunning => "long-running",
+        CommandExecution.ExternalHandoff => "external-handoff",
+        _ => "standard",
+    };
 
     private static LauncherCommandParamView ToParamView(ParamDeclaration param) =>
         new(

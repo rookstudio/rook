@@ -87,7 +87,7 @@ internal sealed class TerrariaOperations(
             new("Next", status.Next),
         };
         var view = ProductPresentation.Panel("Terraria", fields);
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(true, fields, view, status);
     }
 
     private async Task<ProductCommandResult> InstallAsync(
@@ -104,7 +104,10 @@ internal sealed class TerrariaOperations(
                 "Consent", "Re-run with --allow-launch to open Steam's install flow."));
             fields.Add(new ResultField("Next", TerrariaGame.InstallCommand(edition)));
             return new RichProductResult(
-                true, fields, ProductPresentation.Panel("Terraria install preview", fields));
+                true,
+                fields,
+                ProductPresentation.Panel("Terraria install preview", fields),
+                result);
         }
         if (!result.Accepted)
         {
@@ -115,7 +118,10 @@ internal sealed class TerrariaOperations(
         fields.Add(new ResultField("Download", "Steam owns the download and its queue."));
         fields.Add(new ResultField("Next", "rl terraria status"));
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel("Steam install requested", fields));
+            true,
+            fields,
+            ProductPresentation.Panel("Steam install requested", fields),
+            result);
     }
 
     private async Task<ProductCommandResult> PlayAsync(
@@ -133,7 +139,10 @@ internal sealed class TerrariaOperations(
                 "Consent", "Re-run with --allow-launch to ask Steam to start the game."));
             fields.Add(new ResultField("Next", TerrariaGame.PlayCommand(edition)));
             return new RichProductResult(
-                true, fields, ProductPresentation.Panel("Terraria launch preview", fields));
+                true,
+                fields,
+                ProductPresentation.Panel("Terraria launch preview", fields),
+                result);
         }
         if (!result.Accepted)
         {
@@ -146,7 +155,10 @@ internal sealed class TerrariaOperations(
             "Caveat", "Steam applies updates and this command returns when Steam accepts the "
             + "launch, not when a world loads."));
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel("Terraria Play", fields));
+            true,
+            fields,
+            ProductPresentation.Panel("Terraria Play", fields),
+            result);
     }
 
     private async Task<ProductCommandResult> ModsAsync(CancellationToken ct)
@@ -172,7 +184,11 @@ internal sealed class TerrariaOperations(
                 ProductPresentation.Cell(mod.Version, Emphasis.Muted),
                 ProductPresentation.Cell(mod.Source, Emphasis.Muted),
             }));
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(
+            true,
+            fields,
+            view,
+            new TerrariaModsView(list));
     }
 
     private async Task<ProductCommandResult> SearchAsync(
@@ -200,7 +216,11 @@ internal sealed class TerrariaOperations(
                     Emphasis.Muted),
                 ProductPresentation.Cell(mod.Version, Emphasis.Muted),
             }));
-        return new RichProductResult(true, fields, view);
+        return new RichProductResult(
+            true,
+            fields,
+            view,
+            new TerrariaModSearchView(results));
     }
 
     private async Task<ProductCommandResult> InstallModsAsync(
@@ -256,7 +276,10 @@ internal sealed class TerrariaOperations(
             fields.Add(new ResultField("Warnings", string.Join("; ", result.Warnings)));
         fields.Add(new ResultField("Next", "rl terraria mods list"));
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel("tModLoader mods installed", fields));
+            true,
+            fields,
+            ProductPresentation.Panel("tModLoader mods installed", fields),
+            result);
     }
 
     private async Task<ProductCommandResult> ToggleAsync(
@@ -278,7 +301,10 @@ internal sealed class TerrariaOperations(
                 + TerrariaGame.PlayCommand(TerrariaEdition.TModLoader)),
         };
         return new RichProductResult(
-            true, fields, ProductPresentation.Panel("tModLoader mod updated", fields));
+            true,
+            fields,
+            ProductPresentation.Panel("tModLoader mod updated", fields),
+            new TerrariaModToggle(name, enabled));
     }
 
     private static List<ResultField> ResultFields(TerrariaActionResult result)

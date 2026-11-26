@@ -59,6 +59,12 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
   Future<void> _run(String raw, {bool stream = false}) async {
     final argv = splitCommandLine(raw);
     if (argv.isEmpty || _busy) return;
+    final command = widget.controller.commandForArgv(argv);
+    if (!stream &&
+        command != null &&
+        (command.isLongRunning || command.isExternalHandoff)) {
+      stream = true;
+    }
     setState(() {
       _busy = true;
       _error = null;

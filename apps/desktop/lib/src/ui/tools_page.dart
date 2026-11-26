@@ -49,12 +49,29 @@ class _ToolsPageState extends State<ToolsPage> {
     await widget.controller.loadOperations();
     if (!mounted) return;
     setState(() {
-      _doctor = commandData(doctor) ?? const {};
+      _doctor =
+          commandPayload(doctor) ??
+          commandData(doctor) ??
+          const <String, dynamic>{};
       _daemon = daemon.fields;
       _operations = objectList(commandPayload(ops)?['operations']);
       _loading = false;
-      if (!doctor.succeeded) _error = doctor.error;
+      if (!doctor.succeeded && commandPayload(doctor) == null) {
+        _error = doctor.error;
+      }
     });
+  }
+
+  Future<void> _attachCore(Map<String, dynamic> operation) async {
+    final id = text(operation['operationId']);
+    if (id.isEmpty || _locked) return;
+    setState(() => _busy = true);
+    await widget.controller.startCommand([
+      'attach',
+      id,
+      '--follow',
+    ], label: 'rl attach $id');
+    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _attach(OperationSummary operation) async {
@@ -69,6 +86,16 @@ class _ToolsPageState extends State<ToolsPage> {
     if (raw.isEmpty || _busy) return;
     final argv = splitCommandLine(raw);
     if (argv.isEmpty) return;
+    if (!stream) {
+      if (widget.controller.catalog.isEmpty) {
+        await widget.controller.loadCommandCatalog();
+      }
+      final command = widget.controller.commandForArgv(argv);
+      if (command != null &&
+          (command.isLongRunning || command.isExternalHandoff)) {
+        stream = true;
+      }
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -143,6 +170,15 @@ class _ToolsPageState extends State<ToolsPage> {
                     child: const Text('Run again'),
                   ),
                 ),
+                if (boolean(_doctor['truncated'])) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'The report was truncated; additional findings are not shown.',
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.tertiary),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 if (diagnostics.isEmpty)
                   Text(
@@ -213,12 +249,14 @@ class _ToolsPageState extends State<ToolsPage> {
                         const MonoLabel('CORE DAEMON OPERATIONS'),
                         const SizedBox(height: 6),
                         for (final operation in _operations)
-                          _FactRow(
+                          _CoreOperationRow(
                             label: text(operation['operationId']),
                             value:
                                 '${text(operation['status'])} · '
                                 '${(double.tryParse(text(operation['fraction'])) ?? 0) * 100 ~/ 1}%'
                                 '${text(operation['stage']).isEmpty ? '' : ' · ${text(operation['stage'])}'}',
+                            enabled: !_locked,
+                            onAttach: () => _attachCore(operation),
                           ),
                       ],
                     ],
@@ -370,6 +408,7 @@ class _DiagnosticRow extends StatelessWidget {
         ? scheme.tertiary
         : scheme.primary;
     final remediation = text(diagnostic['remediation']);
+    final repair = text(diagnostic['repairDisposition']);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -387,7 +426,8 @@ class _DiagnosticRow extends StatelessWidget {
                 ),
                 Text(
                   '${text(diagnostic['code'])} · $severity'
-                  '${remediation.isEmpty ? '' : ' · $remediation'}',
+                  '${remediation.isEmpty ? '' : ' · $remediation'}'
+                  '${repair.isEmpty || repair == 'none' ? '' : ' · repair $repair'}',
                   style: AppTextStyle.caption1
                       .of(context)
                       .copyWith(color: scheme.onSurfaceVariant),
@@ -448,6 +488,53 @@ class _OperationRow extends StatelessWidget {
                       .copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: enabled ? onAttach : null,
+            child: const Text('Attach'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CoreOperationRow extends StatelessWidget {
+  const _CoreOperationRow({
+    required this.label,
+    required this.value,
+    required this.enabled,
+    required this.onAttach,
+  });
+
+  final String label;
+  final String value;
+  final bool enabled;
+  final VoidCallback onAttach;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 180,
+            child: Text(
+              label,
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+          Expanded(
+            child: SelectableText(
+              value,
+              style: AppTextStyle.caption1.of(context),
             ),
           ),
           const SizedBox(width: 8),

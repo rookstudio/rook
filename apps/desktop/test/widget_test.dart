@@ -22,10 +22,16 @@ Future<void> _openGame(WidgetTester tester, String game) async {
   expect(game, isNotEmpty);
 }
 
-Future<void> _runCommand(WidgetTester tester, String label) async {
+Future<void> _openCommandForm(WidgetTester tester, String label) async {
   final card = find.ancestor(of: find.text(label), matching: find.byType(Card));
   final run = find.descendant(of: card, matching: find.text('Run'));
   await tester.tap(run.first);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _runCommand(WidgetTester tester, String label) async {
+  await _openCommandForm(tester, label);
+  await tester.tap(find.text('Run').last);
   await tester.pumpAndSettle();
 }
 
@@ -109,9 +115,10 @@ void main() {
 
     await tester.tap(find.text('Sunrise').first);
     await tester.pumpAndSettle();
-    await _runCommand(tester, 'sunrise play');
+    await _openCommandForm(tester, 'sunrise play');
 
     expect(find.text('EFFECT: PROCESS'), findsOneWidget);
+    expect(find.text('Run with live log'), findsWidgets);
     await tester.tap(find.byType(Switch).first);
     await tester.pump();
     expect(
@@ -159,6 +166,20 @@ void main() {
 
     expect(find.text('Command result'), findsWidgets);
     expect(find.textContaining('minecraft instance create'), findsWidgets);
+  });
+
+  testWidgets('unhealthy doctor renders findings without a refused banner', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway(doctorHealthy: false);
+    await _pumpApp(tester, gateway);
+
+    await tester.tap(find.text('Tools'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('CHECK'), findsOneWidget);
+    expect(find.textContaining('product-state-warning'), findsWidgets);
+    expect(find.text('the launcher core refused the command'), findsNothing);
   });
 
   testWidgets('tools page lists a retained operation and attaches', (
@@ -209,6 +230,14 @@ void main() {
     expect(find.text('Install'), findsOneWidget);
     expect(find.text('Verify'), findsOneWidget);
     expect(find.text('Remove'), findsOneWidget);
+
+    await tester.tap(find.text('Audit trust'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('AUDIT HEALTHY'), findsOneWidget);
+    expect(find.text('DIGEST-ONLY'), findsWidgets);
+    expect(find.text('SIGNED'), findsWidgets);
+    expect(find.text('UNSIGNED'), findsWidgets);
   });
 
   testWidgets('empty backend points at the accounts surface', (tester) async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -6,6 +8,7 @@ import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/state/command_data.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/command_form.dart';
+import 'package:relauncher_desktop/src/ui/command_panel.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 
@@ -23,10 +26,18 @@ class ModulesPage extends StatefulWidget {
 
 class _ModulesPageState extends State<ModulesPage> {
   List<_CliModule> _modules = const [];
+  List<_ModuleAuditEntry> _audit = const [];
+  List<String> _auditFindings = const [];
+  List<String> _diagnostics = const [];
   String _trustMode = '';
   String _root = '';
   String? _error;
   String? _notice;
+  CommandResult? _result;
+  String? _pendingModuleVerb;
+  var _wasOperationRunning = false;
+  var _audited = false;
+  var _auditHealthy = false;
   var _loading = true;
   var _busy = false;
 
@@ -36,7 +47,49 @@ class _ModulesPageState extends State<ModulesPage> {
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_onControllerChanged);
     Future<void>.microtask(_load);
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    final running = _controller.operationRunning;
+    final pending = _pendingModuleVerb;
+    if (_wasOperationRunning && !running && pending != null) {
+      _pendingModuleVerb = null;
+      final result = _controller.lastCommand;
+      final succeeded =
+          result?.succeeded ?? _controller.operationStatus == 'succeeded';
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _result = result;
+        if (succeeded) {
+          _notice = pending == 'install'
+              ? 'Module installed. Restart rl and the GUI to load it.'
+              : 'Module removed. Restart rl and the GUI to unload it.';
+          _error = null;
+        } else {
+          _error = result?.error.isNotEmpty == true
+              ? result!.error
+              : (_controller.error ?? 'The module operation failed.');
+        }
+      });
+      if (succeeded) {
+        unawaited(_reloadAfterChange());
+      }
+    }
+    _wasOperationRunning = running;
+  }
+
+  Future<void> _reloadAfterChange() async {
+    await _load();
+    if (mounted) await _runAudit();
   }
 
   Future<void> _load() async {
@@ -50,6 +103,14 @@ class _ModulesPageState extends State<ModulesPage> {
       _loading = false;
       if (result.succeeded) {
         _modules = modules;
+        _diagnostics = [
+          for (final diagnostic
+              in (payload?['diagnostics'] as List? ?? const []))
+            if (diagnostic is String) diagnostic,
+        ];
+        _audited = false;
+        _audit = const [];
+        _auditFindings = const [];
         _trustMode = text(payload?['trustMode']);
         _root = text(payload?['root']);
         _error = null;
@@ -76,6 +137,7 @@ class _ModulesPageState extends State<ModulesPage> {
               if (permission is String) permission,
           ],
           signed: boolean(module['signed']),
+          verification: text(module['verification']),
         ),
     ];
   }
@@ -95,7 +157,53 @@ class _ModulesPageState extends State<ModulesPage> {
             directory: '',
             permissions: const [],
             signed: false,
+            verification: '',
           ),
+    ];
+  }
+
+  Future<void> _runAudit() async {
+    if (_locked) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final result = await _controller.runCommand(['module', 'audit']);
+    final payload = commandPayload(result);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _audited = payload != null;
+      _auditHealthy = boolean(payload?['healthy']);
+      _audit = payload == null ? const [] : _auditFromPayload(payload);
+      _auditFindings = payload == null
+          ? const []
+          : [
+              for (final finding in (payload['errors'] as List? ?? const []))
+                if (finding is String) finding,
+            ];
+      if (payload == null && !result.succeeded) {
+        _error = result.error.isEmpty
+            ? 'The core did not audit its modules.'
+            : result.error;
+      }
+    });
+  }
+
+  static List<_ModuleAuditEntry> _auditFromPayload(
+    Map<String, dynamic> payload,
+  ) {
+    return [
+      for (final module in objectList(payload['modules']))
+        _ModuleAuditEntry(
+          id: text(module['id']),
+          verification: text(module['verification']),
+          permissions: [
+            for (final permission
+                in (module['permissions'] as List? ?? const []))
+              if (permission is String) permission,
+          ],
+        ),
     ];
   }
 
@@ -130,25 +238,31 @@ class _ModulesPageState extends State<ModulesPage> {
       _busy = true;
       _error = null;
       _notice = null;
+      _result = null;
     });
     final longRunning = command.isLongRunning || command.isExternalHandoff;
-    final result = longRunning ? null : await _controller.runCommand(argv);
     if (longRunning) {
+      _pendingModuleVerb = verb == 'install' || verb == 'remove' ? verb : null;
       await _controller.startCommand(argv, label: 'rl ${argv.join(' ')}');
+      if (mounted) setState(() => _busy = false);
+      return;
     }
+    final result = await _controller.runCommand(argv);
     if (!mounted) return;
     setState(() {
       _busy = false;
-      if (result != null && !result.succeeded) {
+      _result = result;
+      if (!result.succeeded) {
         _error = result.error.isEmpty
             ? 'The core refused ${argv.join(' ')}.'
             : result.error;
-      }
-      if (verb == 'install' || verb == 'remove') {
-        _notice = 'Restart rl and the GUI to load the module.';
+      } else if (verb == 'install' || verb == 'remove') {
+        _notice = verb == 'install'
+            ? 'Module installed. Restart rl and the GUI to load it.'
+            : 'Module removed. Restart rl and the GUI to unload it.';
       }
     });
-    if (result != null && result.succeeded && !longRunning) {
+    if (result.succeeded && (verb == 'install' || verb == 'remove')) {
       await _load();
     }
   }
@@ -171,7 +285,7 @@ class _ModulesPageState extends State<ModulesPage> {
                     'Modules the core discovered and the declared commands '
                     'that manage them.',
                 trailing: TextButton(
-                  onPressed: _locked ? null : _load,
+                  onPressed: _locked ? null : _reloadAfterChange,
                   child: const Text('Refresh'),
                 ),
               ),
@@ -196,6 +310,13 @@ class _ModulesPageState extends State<ModulesPage> {
                   onDismiss: () => setState(() => _notice = null),
                 ),
               ],
+              if (_result != null) ...[
+                const SizedBox(height: 18),
+                CommandResultCard(
+                  result: _result!,
+                  title: 'Module command result',
+                ),
+              ],
               const SizedBox(height: 22),
               SectionHeader(
                 title: 'Installed modules',
@@ -206,6 +327,10 @@ class _ModulesPageState extends State<ModulesPage> {
                 trailing: Wrap(
                   spacing: 6,
                   children: [
+                    TextButton(
+                      onPressed: _locked ? null : _runAudit,
+                      child: const Text('Audit trust'),
+                    ),
                     TextButton(
                       onPressed: _locked ? null : () => _open('install'),
                       child: const Text('Install'),
@@ -245,6 +370,40 @@ class _ModulesPageState extends State<ModulesPage> {
                     ],
                   ),
                 ),
+              if (_diagnostics.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Card(
+                  fill: scheme.surfaceContainer,
+                  radius: 22,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                  child: Column(
+                    children: [
+                      for (final diagnostic in _diagnostics)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              StatusDot(color: scheme.tertiary, size: 6),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Text(
+                                  diagnostic,
+                                  style: AppTextStyle.caption1
+                                      .of(context)
+                                      .copyWith(color: scheme.tertiary),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
               if (_trustMode.isNotEmpty || _root.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 Row(
@@ -269,10 +428,119 @@ class _ModulesPageState extends State<ModulesPage> {
                   ],
                 ),
               ],
+              if (_audited) ...[
+                const SizedBox(height: 22),
+                SectionHeader(
+                  title: 'Trust audit',
+                  caption: _auditHealthy
+                      ? 'Every installed manifest passed the configured trust check.'
+                      : 'The audit found a manifest that needs attention.',
+                  trailing: StatusPill(
+                    label: _auditHealthy ? 'AUDIT HEALTHY' : 'FINDINGS',
+                    color: _auditHealthy ? scheme.primary : scheme.error,
+                    icon: LauncherGlyphs.activity,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Card(
+                  fill: scheme.surfaceContainer,
+                  radius: 22,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                  child: Column(
+                    children: [
+                      for (final module in _audit)
+                        _ModuleAuditRow(module: module),
+                      for (final finding in _auditFindings)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              StatusDot(color: scheme.error, size: 6),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Text(
+                                  finding,
+                                  style: AppTextStyle.caption1
+                                      .of(context)
+                                      .copyWith(color: scheme.error),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class _ModuleAuditEntry {
+  const _ModuleAuditEntry({
+    required this.id,
+    required this.verification,
+    required this.permissions,
+  });
+
+  final String id;
+  final String verification;
+  final List<String> permissions;
+}
+
+class _ModuleAuditRow extends StatelessWidget {
+  const _ModuleAuditRow({required this.module});
+
+  final _ModuleAuditEntry module;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final verification = module.verification.isEmpty
+        ? 'unknown'
+        : module.verification;
+    final color = switch (verification) {
+      'signed' => scheme.primary,
+      'digest-only' => scheme.secondary,
+      _ => scheme.tertiary,
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          StatusDot(color: color, size: 6),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  module.id,
+                  style: AppTextStyle.footnote.of(context, emphasized: true),
+                ),
+                if (module.permissions.isNotEmpty)
+                  Text(
+                    module.permissions.join(', '),
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          StatusPill(label: verification.toUpperCase(), color: color),
+        ],
+      ),
     );
   }
 }
@@ -286,6 +554,7 @@ class _CliModule {
     required this.directory,
     required this.permissions,
     required this.signed,
+    required this.verification,
   });
 
   final String id;
@@ -295,6 +564,7 @@ class _CliModule {
   final String directory;
   final List<String> permissions;
   final bool signed;
+  final String verification;
 }
 
 class _ModuleRow extends StatelessWidget {
@@ -310,6 +580,16 @@ class _ModuleRow extends StatelessWidget {
         : module.entry.isNotEmpty
         ? module.entry
         : module.directory;
+    final verification = module.verification.isNotEmpty
+        ? module.verification
+        : module.signed
+        ? 'signed'
+        : 'unsigned';
+    final verificationColor = switch (verification) {
+      'signed' => scheme.primary,
+      'digest-only' => scheme.secondary,
+      _ => scheme.tertiary,
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
@@ -384,8 +664,8 @@ class _ModuleRow extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           StatusPill(
-            label: module.signed ? 'SIGNED' : 'UNSIGNED',
-            color: module.signed ? scheme.primary : scheme.tertiary,
+            label: verification.toUpperCase(),
+            color: verificationColor,
           ),
         ],
       ),

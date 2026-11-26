@@ -194,6 +194,27 @@ class LauncherController extends ChangeNotifier {
     );
   }
 
+  /// Finds the declared command whose path is the longest leading prefix of
+  /// [argv]. Raw runners use it to route a long-running command through the
+  /// streamed operation path instead of the bounded synchronous one.
+  CatalogCommand? commandForArgv(List<String> argv) {
+    CatalogCommand? best;
+    for (final command in catalog) {
+      if (command.path.length > argv.length) continue;
+      var matches = true;
+      for (var index = 0; index < command.path.length; index++) {
+        if (command.path[index] != argv[index]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches && (best == null || command.path.length > best.path.length)) {
+        best = command;
+      }
+    }
+    return best;
+  }
+
   Map<String, dynamic>? get lastCommandPayload =>
       decodeJsonObject(lastCommand?.payloadJson ?? '');
 

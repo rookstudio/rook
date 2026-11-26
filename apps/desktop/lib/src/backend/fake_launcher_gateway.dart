@@ -12,10 +12,12 @@ import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 class FakeLauncherGateway implements LauncherGateway {
   FakeLauncherGateway({
     this.commandStep = const Duration(milliseconds: 160),
+    this.doctorHealthy = true,
     bool seeded = true,
   }) : _overview = seeded ? _seedOverview() : _emptyOverview();
 
   final Duration commandStep;
+  final bool doctorHealthy;
   final StreamController<LauncherEvent> _events =
       StreamController<LauncherEvent>.broadcast();
   final Map<String, String> _bindings = {};
@@ -178,21 +180,32 @@ class FakeLauncherGateway implements LauncherGateway {
       );
     }
     if (argv.isNotEmpty && argv[0] == 'doctor') {
-      return _commandSuccess(
-        data: {
-          'succeeded': true,
-          'healthy': true,
-          'truncated': false,
-          'diagnostics': [
-            {
-              'area': 'ProductState',
-              'probe': 'product-state',
-              'code': 'product-state-ok',
-              'severity': 'Information',
-              'remediation': null,
-            },
-          ],
-        },
+      final doctor = <String, Object?>{
+        'succeeded': doctorHealthy,
+        'healthy': doctorHealthy,
+        'truncated': false,
+        'diagnostics': [
+          {
+            'area': 'product-state',
+            'probe': 'product-state',
+            'code': doctorHealthy
+                ? 'product-state-ok'
+                : 'product-state-warning',
+            'severity': doctorHealthy ? 'information' : 'error',
+            'remediation': null,
+            'repairDisposition': 'none',
+          },
+        ],
+      };
+      if (doctorHealthy) {
+        return _commandSuccess(data: doctor, payload: doctor);
+      }
+      return CommandResult(
+        succeeded: false,
+        error: 'the launcher core refused the command',
+        payloadJson: jsonEncode(doctor),
+        dataJson: jsonEncode(doctor),
+        exitCode: 1,
       );
     }
     if (argv.length >= 2 && argv[0] == 'ops' && argv[1] == 'list') {
@@ -211,6 +224,38 @@ class FakeLauncherGateway implements LauncherGateway {
           'modules': _fakeModules(),
           'trustMode': 'permissive',
           'root': '/var/lib/relauncher/modules',
+          'diagnostics': <String>[],
+        },
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'module' && argv[1] == 'audit') {
+      return _commandSuccess(
+        fields: [
+          CommandField(label: 'Trust', value: 'permissive'),
+          CommandField(label: 'Modules', value: '3'),
+          CommandField(label: 'Healthy', value: 'yes'),
+        ],
+        payload: {
+          'trustMode': 'permissive',
+          'healthy': true,
+          'modules': [
+            {
+              'id': 're:core',
+              'verification': 'digest-only',
+              'permissions': ['process', 'write'],
+            },
+            {
+              'id': 'eco:alpha',
+              'verification': 'signed',
+              'permissions': ['network', 'process'],
+            },
+            {
+              'id': 'eco:beta',
+              'verification': 'unsigned',
+              'permissions': <String>[],
+            },
+          ],
+          'errors': <String>[],
         },
       );
     }
@@ -563,6 +608,15 @@ class FakeLauncherGateway implements LauncherGateway {
       'params': <Object>[],
     },
     {
+      'id': 're.product/module.audit',
+      'path': ['module', 'audit'],
+      'summary': 'Audit module manifests without loading them',
+      'description': null,
+      'examples': ['rl module audit'],
+      'execution': 'read-only',
+      'params': <Object>[],
+    },
+    {
       'id': 're.product/module.install',
       'path': ['module', 'install'],
       'summary': 'Install a module from a source',
@@ -636,7 +690,8 @@ class FakeLauncherGateway implements LauncherGateway {
       'assembly': 'ReLauncher.Core',
       'directory': '/var/lib/relauncher/modules/re.core',
       'permissions': ['process', 'write'],
-      'signed': true,
+      'signed': false,
+      'verification': 'digest-only',
     },
     {
       'id': 'eco:alpha',
@@ -646,6 +701,7 @@ class FakeLauncherGateway implements LauncherGateway {
       'directory': '/var/lib/relauncher/modules/eco.alpha',
       'permissions': ['network', 'process'],
       'signed': true,
+      'verification': 'signed',
     },
     {
       'id': 'eco:beta',
@@ -655,6 +711,7 @@ class FakeLauncherGateway implements LauncherGateway {
       'directory': '/var/lib/relauncher/modules/eco.beta',
       'permissions': <String>[],
       'signed': false,
+      'verification': 'unsigned',
     },
   ];
 

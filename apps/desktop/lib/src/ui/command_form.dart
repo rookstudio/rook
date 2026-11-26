@@ -252,6 +252,22 @@ class _CommandFormState extends State<_CommandForm> {
                     child: const Text('Continue'),
                   ),
                 ),
+              ] else if (command.isLongRunning ||
+                  command.isExternalHandoff) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 3,
+                  child: FilledButton(
+                    onPressed: _busy ? null : () => _run(stream: true),
+                    child: Text(
+                      _busy
+                          ? 'Running'
+                          : command.isExternalHandoff
+                          ? 'Run with live log'
+                          : 'Run in background',
+                    ),
+                  ),
+                ),
               ] else ...[
                 const SizedBox(width: 8),
                 Expanded(

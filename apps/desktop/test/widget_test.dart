@@ -4,7 +4,9 @@ import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/app.dart';
 import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/command_panel.dart';
+import 'package:relauncher_desktop/src/ui/prompt_banner.dart';
 import 'package:relauncher_desktop/src/ui/theme.dart';
 
 Future<void> _pumpApp(WidgetTester tester, FakeLauncherGateway gateway) async {
@@ -109,6 +111,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Command result'), findsWidgets);
     expect(find.textContaining('Automatic'), findsWidgets);
+  });
+
+  testWidgets('prompt banner submits the selected option', (tester) async {
+    final gateway = FakeLauncherGateway();
+    final controller = LauncherController(gateway);
+    await controller.startCommand(['prompt', 'select']);
+    await tester.pump();
+
+    await tester.pumpWidget(
+      PrismApp(
+        theme: buildLauncherTheme(),
+        home: SingleChildScrollView(
+          child: PromptBanner(
+            controller: controller,
+            prompt: controller.pendingPrompt!,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Waiting for input'), findsOneWidget);
+    expect(find.text('Pick a loader'), findsOneWidget);
+    expect(find.textContaining('fabric'), findsOneWidget);
+
+    await tester.tap(find.textContaining('fabric'));
+    await tester.pumpAndSettle();
+
+    expect(gateway.promptAnswers, hasLength(1));
+    expect(gateway.promptAnswers.single['selectedIndex'], 1);
+    expect(controller.pendingPrompt, isNull);
+    controller.dispose();
   });
 
   testWidgets('a game that does not use accounts does not prompt for one', (

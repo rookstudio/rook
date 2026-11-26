@@ -24,6 +24,8 @@ class FakeLauncherGateway implements LauncherGateway {
   final Map<String, String> _bindings = {};
   final List<List<String>> startedCommands = [];
   final List<List<String>> runCommands = [];
+  final List<Map<String, Object?>> promptAnswers = [];
+  String? _pendingPromptId;
   final Overview _overview;
 
   /// Retained operations in insertion order (oldest first) plus their retained
@@ -296,6 +298,26 @@ class FakeLauncherGateway implements LauncherGateway {
         log: LogLine(level: 'info', message: 'Running rl $command'),
       ),
     );
+    if (argv.isNotEmpty && argv[0] == 'prompt') {
+      _pendingPromptId = 'prompt-1';
+      _emit(
+        Event(
+          operationId: id,
+          sequence: Int64(_nextSequence),
+          occurredAtMs: Int64(_now),
+          prompt: PromptRequest(
+            promptId: 'prompt-1',
+            kind: argv.length > 1 ? argv[1] : 'ask',
+            label: 'Pick a loader',
+            defaultText: 'Steve',
+            defaultIndex: 1,
+            options: ['vanilla', 'fabric'],
+            requiresAnswer: true,
+          ),
+        ),
+      );
+      return id;
+    }
     _timer = Timer(commandStep, () {
       if (_operationId != id) return;
       final login =
@@ -371,6 +393,39 @@ class FakeLauncherGateway implements LauncherGateway {
       ),
     );
     _completeSummary(operationId, 'cancelled');
+    return true;
+  }
+
+  @override
+  Future<bool> answerPrompt({
+    required String operationId,
+    required String promptId,
+    bool? confirmed,
+    String? text,
+    int? selectedIndex,
+  }) async {
+    promptAnswers.add({
+      'operationId': operationId,
+      'promptId': promptId,
+      'confirmed': confirmed,
+      'text': text,
+      'selectedIndex': selectedIndex,
+    });
+    if (_pendingPromptId != promptId || _operationId != operationId) {
+      return false;
+    }
+    _pendingPromptId = null;
+    _timer?.cancel();
+    _timer = null;
+    _operationId = null;
+    _emitCommand(
+      operationId,
+      CommandResult(
+        succeeded: true,
+        fields: [CommandField(label: 'Answer', value: text ?? '')],
+      ),
+    );
+    _finish(operationId, true);
     return true;
   }
 

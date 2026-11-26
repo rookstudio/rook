@@ -18,7 +18,7 @@ class LauncherException implements Exception {
 
 /// The surface-facing seam. Every game action goes through the declared product
 /// command surface; the shell never has a typed RPC for one game.
-const int launcherProtocolVersion = 4;
+const int launcherProtocolVersion = 5;
 
 abstract interface class LauncherGateway {
   /// What the top bar and Settings call this transport.
@@ -43,6 +43,16 @@ abstract interface class LauncherGateway {
   Future<String> startCommand(List<String> argv);
 
   Future<bool> cancelOperation(String operationId);
+
+  /// Answers a prompt event emitted by a streamed command. A stale prompt id or
+  /// a finished operation returns false; it is never silently accepted.
+  Future<bool> answerPrompt({
+    required String operationId,
+    required String promptId,
+    bool? confirmed,
+    String? text,
+    int? selectedIndex,
+  });
 
   /// Retained daemon operations, newest first. This is transport truth, not a
   /// product command: it lists work the daemon still remembers after a GUI

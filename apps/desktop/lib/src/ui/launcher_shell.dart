@@ -12,6 +12,7 @@ import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 import 'package:relauncher_desktop/src/ui/library_page.dart';
 import 'package:relauncher_desktop/src/ui/game_workspace_page.dart';
 import 'package:relauncher_desktop/src/ui/modules_page.dart';
+import 'package:relauncher_desktop/src/ui/prompt_banner.dart';
 import 'package:relauncher_desktop/src/ui/settings_page.dart';
 import 'package:relauncher_desktop/src/ui/tools_page.dart';
 
@@ -167,6 +168,12 @@ class _LauncherShellState extends State<LauncherShell> {
                           game: openGame,
                           compact: !wide,
                         ),
+                        if (controller.pendingPrompt case final prompt?)
+                          PromptBanner(
+                            key: ValueKey(prompt.promptId),
+                            controller: controller,
+                            prompt: prompt,
+                          ),
                         Expanded(
                           child: AnimatedSwitcher(
                             duration: const Duration(milliseconds: 220),

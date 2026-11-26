@@ -42,6 +42,9 @@ class LauncherController extends ChangeNotifier {
   /// retained after the operation finishes so a form can show the fields the
   /// core returned without parsing rendered text.
   CommandResult? lastCommand;
+  /// The question a running command is waiting for, if any. The daemon replays
+  /// this event, so a reconnecting shell can answer work it did not start.
+  PromptRequest? pendingPrompt;
   String? commandLabel;
   List<CatalogCommand> catalog = const [];
   bool catalogLoading = false;
@@ -122,6 +125,7 @@ class LauncherController extends ChangeNotifier {
     lastGameId = null;
     lastKind = null;
     lastCommand = null;
+    pendingPrompt = null;
     commandLabel = null;
     logs.clear();
     notifyListeners();
@@ -242,6 +246,47 @@ class LauncherController extends ChangeNotifier {
     }
   }
 
+  /// Answers the currently visible prompt. The prompt id is checked on the
+  /// daemon side, so an answer after a reconnect or a newer prompt is refused.
+  Future<bool> answerPrompt({
+    bool? confirmed,
+    String? text,
+    int? selectedIndex,
+  }) async {
+    final prompt = pendingPrompt;
+    final operation = activeOperationId;
+    if (prompt == null || operation == null) return false;
+    try {
+      final accepted = await _gateway.answerPrompt(
+        operationId: operation,
+        promptId: prompt.promptId,
+        confirmed: confirmed,
+        text: text,
+        selectedIndex: selectedIndex,
+      );
+      if (accepted && pendingPrompt?.promptId == prompt.promptId) {
+        pendingPrompt = null;
+      }
+      if (!accepted) {
+        error = 'The prompt is no longer waiting for an answer.';
+      }
+      notifyListeners();
+      return accepted;
+    } catch (exception) {
+      error = _message(exception);
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Dismisses a read-only prompt; no command answer is sent.
+  void dismissPrompt() {
+    if (pendingPrompt?.requiresAnswer == false) {
+      pendingPrompt = null;
+      notifyListeners();
+    }
+  }
+
   Future<void> _start(
     Future<String> Function() start, {
     required String instanceId,
@@ -255,6 +300,7 @@ class LauncherController extends ChangeNotifier {
       progress = null;
       operationStatus = null;
       lastCommand = null;
+      pendingPrompt = null;
       lastInstanceId = instanceId;
       lastInstanceName =
           label ??
@@ -294,6 +340,7 @@ class LauncherController extends ChangeNotifier {
     logs.clear();
     progress = null;
     lastCommand = null;
+    pendingPrompt = null;
     operationStatus = summary?.status ?? 'running';
     final label = summary?.label ?? id;
     commandLabel = label;
@@ -356,6 +403,9 @@ class LauncherController extends ChangeNotifier {
       case Event_Kind.log:
         logs.add(LauncherLogLine(event.log.level, event.log.message));
         if (logs.length > 160) logs.removeAt(0);
+      case Event_Kind.prompt:
+        pendingPrompt = event.prompt;
+        operationStatus = 'waiting-for-input';
       case Event_Kind.command:
         lastCommand = event.command;
         if (event.command.error.isNotEmpty) {
@@ -369,6 +419,7 @@ class LauncherController extends ChangeNotifier {
         activeOperationId = null;
         activeInstanceId = null;
         activeKind = null;
+        pendingPrompt = null;
         progress = null;
         unawaited(_cancelOperationSubscription());
         unawaited(_refreshAfterOperation());

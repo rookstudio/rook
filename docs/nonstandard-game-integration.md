@@ -731,7 +731,8 @@ fit the platform. The register above is the platform work; this list is the game
 - One module owns its command root, ecosystem, readiness, instances/targets, and daemon operations.
 - `rl commands` remains the single declaration source for the GUI.
 - Readiness reads only local durable state; it never fetches metadata or bytes.
-- Network and process effects are explicit and consented; no hidden prompt bridge.
+- Network and process effects are explicit and consented; prompts are visible events, never a
+  silent default.
 - A game with no launcher-managed instances says so explicitly; it never invents fake instances.
 - Steam/GOG/other client content is read in place; the launcher does not become a second game
   installer.

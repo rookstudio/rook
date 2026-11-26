@@ -28,12 +28,16 @@ var workspace = new KernelWorkspace(paths.KernelWorkspace);
 var store = new SqliteAppStore(paths.Store);
 var jobs = new LocalJobs();
 var secrets = new SecretServiceVault();
+var promptBridge = args.Contains("--json", StringComparer.Ordinal)
+    && Environment.GetEnvironmentVariable("RL_PROMPT_STREAM") == "1";
 var host = new PluginHost(
     store,
     new AppEvents(),
     jobs,
     secrets,
-    prompt: new TerminalPrompt(Console.In, Console.Error));
+    prompt: promptBridge
+        ? new JsonPrompt(Console.In, Console.Error)
+        : new TerminalPrompt(Console.In, Console.Error));
 var context = new GameContextResolver(store, paths.Config);
 using var fetcher = new HttpFetcher();
 var reconciliation = new ReconciliationWorkflow(host, workspace, fetcher);

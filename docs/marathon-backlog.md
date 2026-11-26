@@ -336,14 +336,14 @@ usable and module-neutral while the product seams are completed.
 
 ### GUI-01 - Prompt-answer bridge or in-process host
 
-- **Priority:** P1. **Effort:** XL. **Status:** open.
-- **Current:** `relaunchd` runs machine mode with null stdin; prompt answers are unreachable; `play`
-  can silently take the recommended version/vanilla path.
-- **Work:** either add a prompt-answer channel to the daemon or host product commands in-process with
-  a GUI `IPrompt`/`IProgress`; require explicit GUI choices where the CLI would prompt. Never silently
-  select a recommended fallback for a GUI-driven run.
-- **Evidence:** GUI sign-in/selection/consent journeys answer prompts; a blank required choice is a
-  visible form error, not a different game configuration.
+- **Priority:** P1. **Effort:** XL. **Status:** resolved for streamed commands.
+- **Current:** `StartCommand` pipes stdin and sets `RL_PROMPT_STREAM=1`; the child's `JsonPrompt`
+  emits prompt frames, `relaunchd` emits `prompt` events, and `AnswerPrompt` writes a checked answer
+  back. The shell renders a global prompt banner for confirm/ask/select/show. Bounded `RunCommand`
+  remains non-interactive by design.
+- **Evidence:** C# prompt transport tests, daemon prompt round-trip/stale-id tests, Flutter prompt
+  banner test, and the protocol v5 handshake. A closed prompt channel fails instead of choosing a
+  default.
 
 ### GUI-02 - Reusable host library
 
@@ -643,3 +643,5 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   ownership and current session remain explicitly unknown.
 - 2026-11-26 GAME-05 - Home only prompts for an account when an installed module consumes one;
   Terraria-only install is covered by a widget test.
+- 2026-11-26 GUI-01 - streamed prompt bridge: JSON stderr/stdio child transport, daemon
+  prompt/answer RPC, checked prompt ids, protocol v5, global Flutter prompt banner.

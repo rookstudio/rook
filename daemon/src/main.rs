@@ -25,9 +25,9 @@ use futures_util::Stream;
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
-use tokio::sync::{broadcast, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_stream::wrappers::BroadcastStream;
 use tonic::transport::Server;
 use tonic::{Request, Response, Status};
@@ -38,15 +38,15 @@ pub mod pb {
 
 use pb::launcher_service_server::{LauncherService, LauncherServiceServer};
 use pb::{
-    Account, CancelOperationRequest, CancelOperationResponse, CommandField, CommandResult, Event,
-    Game, GameCapabilities, GameInstallEvidence, GetOverviewRequest, HelloRequest, HelloResponse,
-    Instance, JavaPolicy,
+    Account, AnswerPromptRequest, AnswerPromptResponse, CancelOperationRequest,
+    CancelOperationResponse, CommandField, CommandResult, Event, Game, GameCapabilities,
+    GameInstallEvidence, GetOverviewRequest, HelloRequest, HelloResponse, Instance, JavaPolicy,
     LaunchSettings, ListOperationsRequest, Loader, LogLine, OperationFinished, OperationList,
-    OperationSummary, Progress, RunCommandRequest, ServerSettings, StartCommandRequest,
-    StartOperationResponse, Step, WatchEventsRequest, WindowSettings,
+    OperationSummary, Progress, PromptRequest, RunCommandRequest, ServerSettings,
+    StartCommandRequest, StartOperationResponse, Step, WatchEventsRequest, WindowSettings,
 };
 
-const PROTOCOL_VERSION: i32 = 4;
+const PROTOCOL_VERSION: i32 = 5;
 const SCHEMA_VERSION: i32 = 1;
 const EVENT_CAPACITY: usize = 512;
 /// Bounded per-operation replay history. The newest events are kept; the oldest
@@ -84,6 +84,10 @@ struct Operation {
     started_order: u64,
     sequence: AtomicU64,
     cancel: Mutex<Option<oneshot::Sender<()>>>,
+    /// Answers from the gRPC surface to the child's stdin. Empty after the child exits.
+    prompt_answers: Mutex<Option<mpsc::UnboundedSender<String>>>,
+    /// The prompt currently awaiting an answer; guards against stale or spoofed answers.
+    pending_prompt: Mutex<Option<String>>,
     /// Bounded replay history, appended before an event reaches the broadcast so
     /// a subscriber either sees it in the replay or in the live stream, never both.
     history: Mutex<VecDeque<Event>>,
@@ -112,6 +116,8 @@ impl Operation {
             started_order: NEXT_START_ORDER.fetch_add(1, Ordering::Relaxed) + 1,
             sequence: AtomicU64::new(0),
             cancel: Mutex::new(None),
+            prompt_answers: Mutex::new(None),
+            pending_prompt: Mutex::new(None),
             history: Mutex::new(VecDeque::new()),
             finished_at: AtomicU64::new(0),
             lifecycle: Mutex::new(Lifecycle {
@@ -134,6 +140,8 @@ impl Operation {
             started_order: NEXT_START_ORDER.fetch_add(1, Ordering::Relaxed) + 1,
             sequence: AtomicU64::new(last_sequence.max(0) as u64),
             cancel: Mutex::new(None),
+            prompt_answers: Mutex::new(None),
+            pending_prompt: Mutex::new(None),
             history: Mutex::new(record.events.iter().cloned().collect()),
             finished_at: AtomicU64::new(0),
             lifecycle: Mutex::new(Lifecycle {
@@ -213,6 +221,64 @@ impl LauncherService for RelaunchDaemon {
         validate_command(&argv)?;
         let id = self.start_cli_command(argv).await?;
         Ok(Response::new(StartOperationResponse { operation_id: id }))
+    }
+
+    async fn answer_prompt(
+        &self,
+        request: Request<AnswerPromptRequest>,
+    ) -> Result<Response<AnswerPromptResponse>, Status> {
+        let request = request.into_inner();
+        let operation = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| Status::internal("state poisoned"))?;
+            state.operations.get(&request.operation_id).cloned()
+        };
+        let Some(operation) = operation else {
+            return Err(Status::not_found(format!(
+                "unknown operation '{}'",
+                request.operation_id
+            )));
+        };
+        if operation.is_finished() {
+            return Ok(Response::new(AnswerPromptResponse { accepted: false }));
+        }
+
+        let current = operation
+            .pending_prompt
+            .lock()
+            .map_err(|_| Status::internal("prompt state poisoned"))?
+            .clone();
+        if current.as_deref() != Some(request.prompt_id.as_str()) {
+            return Ok(Response::new(AnswerPromptResponse { accepted: false }));
+        }
+        let sender = operation
+            .prompt_answers
+            .lock()
+            .map_err(|_| Status::internal("prompt channel poisoned"))?
+            .clone();
+        let Some(sender) = sender else {
+            return Ok(Response::new(AnswerPromptResponse { accepted: false }));
+        };
+
+        let frame = serde_json::json!({
+            "type": "promptAnswer",
+            "id": request.prompt_id,
+            "confirmed": request.confirmed,
+            "text": request.text,
+            "hasSelection": request.has_selection,
+            "selectedIndex": request.selected_index,
+        })
+        .to_string()
+            + "\n";
+        let accepted = sender.send(frame).is_ok();
+        if accepted {
+            if let Ok(mut pending) = operation.pending_prompt.lock() {
+                *pending = None;
+            }
+        }
+        Ok(Response::new(AnswerPromptResponse { accepted }))
     }
 
     async fn cancel_operation(
@@ -480,6 +546,12 @@ impl RelaunchDaemon {
                 if let Ok(mut sender) = operation.cancel.lock() {
                     sender.take();
                 }
+                if let Ok(mut sender) = operation.prompt_answers.lock() {
+                    *sender = None;
+                }
+                if let Ok(mut pending) = operation.pending_prompt.lock() {
+                    *pending = None;
+                }
                 operation
             })
         } else {
@@ -533,12 +605,13 @@ impl RelaunchDaemon {
             .arg("--json")
             .arg("--no-color")
             .args(&argv)
-            .stdin(Stdio::null())
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .env("NO_COLOR", "1")
-            .env("RL_PROGRESS_STREAM", "1");
+            .env("RL_PROGRESS_STREAM", "1")
+            .env("RL_PROMPT_STREAM", "1");
         let child = command.spawn().map_err(|error| {
             Status::unavailable(format!(
                 "cannot run the launcher core at '{}': {error}",
@@ -550,6 +623,10 @@ impl RelaunchDaemon {
         let (cancel_sender, cancel_receiver) = oneshot::channel();
         if let Ok(mut sender) = operation.cancel.lock() {
             *sender = Some(cancel_sender);
+        }
+        let (prompt_sender, prompt_receiver) = mpsc::unbounded_channel();
+        if let Ok(mut sender) = operation.prompt_answers.lock() {
+            *sender = Some(prompt_sender);
         }
         self.register_operation(&operation);
         if let Some(store) = self.store.as_ref() {
@@ -563,7 +640,7 @@ impl RelaunchDaemon {
         let daemon = self.clone();
         tokio::spawn(async move {
             daemon
-                .stream_child(operation, child, cancel_receiver)
+                .stream_child(operation, child, cancel_receiver, prompt_receiver)
                 .await;
         });
         Ok(id)
@@ -575,6 +652,10 @@ impl RelaunchDaemon {
         line: String,
         stderr_lines: &mut Vec<String>,
     ) {
+        if let Some(prompt) = parse_prompt_line(&line) {
+            self.emit_prompt(operation, prompt);
+            return;
+        }
         if let Some(progress) = parse_progress_line(&line) {
             self.emit(operation, Event {
                 operation_id: operation.id.clone(),
@@ -596,6 +677,7 @@ impl RelaunchDaemon {
         operation: Arc<Operation>,
         mut child: tokio::process::Child,
         mut cancel: oneshot::Receiver<()>,
+        mut prompt_answers: mpsc::UnboundedReceiver<String>,
     ) {
         // The surface receives the operation id from StartCommand only after this
         // task is spawned. Let that round trip finish before the first event so the
@@ -611,6 +693,7 @@ impl RelaunchDaemon {
             }
             bytes
         });
+        let mut stdin = child.stdin.take();
         let mut stderr = child
             .stderr
             .take()
@@ -645,11 +728,33 @@ impl RelaunchDaemon {
                         }
                     }
                 }
+                answer = prompt_answers.recv(), if stdin.is_some() => {
+                    match answer {
+                        Some(answer) => {
+                            if let Some(pipe) = stdin.as_mut() {
+                                let delivered = match pipe.write_all(answer.as_bytes()).await {
+                                    Ok(()) => pipe.flush().await,
+                                    Err(error) => Err(error),
+                                };
+                                if let Err(error) = delivered {
+                                    self.emit_log(
+                                        &operation,
+                                        "error",
+                                        format!("The prompt answer could not be delivered: {error}"),
+                                    );
+                                    stdin = None;
+                                }
+                            }
+                        }
+                        None => stdin = None,
+                    }
+                }
                 waited = child.wait() => break Some(waited),
             }
         };
 
         if cancelled || status.is_none() {
+            drop(stdin);
             drop(child);
             stdout_task.abort();
             self.emit_finished(&operation, "cancelled", "Cancelled by the person.", 1);
@@ -678,6 +783,7 @@ impl RelaunchDaemon {
                 self.emit_stderr_line(&operation, line, &mut stderr_lines);
             }
         }
+        drop(stdin);
         let stdout = stdout_task.await.unwrap_or_default();
         let stderr_text = stderr_lines.join("\n");
         let result = command_result_from_output(&stdout, &stderr_text, exit.code());
@@ -695,6 +801,20 @@ impl RelaunchDaemon {
             if succeeded { 0 } else { i64::from(result.exit_code) },
         );
         self.finish_operation(&operation.id);
+    }
+
+    fn emit_prompt(&self, operation: &Operation, prompt: PromptRequest) {
+        if prompt.requires_answer {
+            if let Ok(mut pending) = operation.pending_prompt.lock() {
+                *pending = Some(prompt.prompt_id.clone());
+            }
+        }
+        self.emit(operation, Event {
+            operation_id: operation.id.clone(),
+            sequence: operation.next_sequence(),
+            occurred_at_ms: now_ms(),
+            kind: Some(pb::event::Kind::Prompt(prompt)),
+        });
     }
 
     fn emit_log(&self, operation: &Operation, level: &str, message: String) {
@@ -1140,6 +1260,58 @@ impl Core {
         }
         Ok(envelope)
     }
+}
+
+fn parse_prompt_line(line: &str) -> Option<PromptRequest> {
+    if !line.starts_with('{') {
+        return None;
+    }
+    let frame: PromptLine = serde_json::from_str(line).ok()?;
+    if frame.frame_type != "prompt"
+        || frame.prompt_id.is_empty()
+        || !matches!(frame.kind.as_str(), "confirm" | "ask" | "select" | "show")
+    {
+        return None;
+    }
+    let requires_answer = frame.requires_answer.unwrap_or(frame.kind != "show");
+    Some(PromptRequest {
+        prompt_id: frame.prompt_id,
+        kind: frame.kind,
+        label: if frame.label.is_empty() { frame.title } else { frame.label },
+        default_text: frame.default_text.unwrap_or_default(),
+        default_confirmed: frame.default_confirmed.unwrap_or(false),
+        options: frame.options,
+        default_index: frame.default_index,
+        lines: frame.lines,
+        requires_answer,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PromptLine {
+    #[serde(rename = "type", default)]
+    frame_type: String,
+    #[serde(rename = "id", default)]
+    prompt_id: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    default_text: Option<String>,
+    #[serde(default)]
+    default_confirmed: Option<bool>,
+    #[serde(default)]
+    options: Vec<String>,
+    #[serde(default)]
+    default_index: i32,
+    #[serde(default)]
+    lines: Vec<String>,
+    #[serde(default)]
+    requires_answer: Option<bool>,
 }
 
 fn parse_progress_line(line: &str) -> Option<Progress> {
@@ -1972,6 +2144,89 @@ mod tests {
             .expect("terminal command result should be forwarded");
         assert!(command.succeeded);
         assert_eq!(command.fields[0].value, "main");
+    }
+
+    #[tokio::test]
+    async fn streamed_prompt_round_trips_through_the_answer_channel() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let (core, script) = fake_core(
+            "#!/bin/sh\n\
+             printf '%s\\n' '{\"type\":\"prompt\",\"id\":\"p1\",\"kind\":\"ask\",\"label\":\"Name\",\"requiresAnswer\":true}' >&2\n\
+             IFS= read -r answer\n\
+             printf 'ANSWER:%s\\n' \"$answer\" >&2\n\
+             printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n",
+        );
+        let daemon = RelaunchDaemon::new(core);
+        let mut events = daemon.events.subscribe();
+        let id = daemon
+            .start_cli_command(vec!["prompt".into()])
+            .await
+            .expect("command should start");
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let prompt = loop {
+            let event = tokio::time::timeout_at(deadline, events.recv())
+                .await
+                .expect("prompt should arrive")
+                .expect("event stream closed");
+            if let Some(pb::event::Kind::Prompt(prompt)) = event.kind {
+                break prompt;
+            }
+        };
+        assert_eq!(prompt.kind, "ask");
+        assert_eq!(prompt.label, "Name");
+
+        let stale = daemon
+            .answer_prompt(Request::new(AnswerPromptRequest {
+                operation_id: id.clone(),
+                prompt_id: "other".into(),
+                confirmed: false,
+                text: "wrong".into(),
+                selected_index: 0,
+                has_selection: false,
+            }))
+            .await
+            .expect("stale answer should be answered with a refusal")
+            .into_inner();
+        assert!(!stale.accepted);
+
+        let accepted = daemon
+            .answer_prompt(Request::new(AnswerPromptRequest {
+                operation_id: id.clone(),
+                prompt_id: prompt.prompt_id,
+                confirmed: false,
+                text: "Steve".into(),
+                selected_index: 0,
+                has_selection: false,
+            }))
+            .await
+            .expect("answer should be accepted")
+            .into_inner();
+        assert!(accepted.accepted);
+
+        let (seen, finished) = wait_for_finish(&mut events).await;
+        let _ = std::fs::remove_file(script);
+        assert_eq!(finished.operation_id, id);
+        assert!(seen.iter().any(|event| matches!(
+            &event.kind,
+            Some(pb::event::Kind::Log(line)) if line.message.starts_with("ANSWER:")
+                && line.message.contains("promptAnswer")
+                && line.message.contains("Steve")
+        )));
+    }
+
+    #[test]
+    fn prompt_frames_are_separate_from_log_lines() {
+        let prompt = parse_prompt_line(
+            r#"{"type":"prompt","id":"p1","kind":"select","label":"Loader","options":["vanilla","fabric"],"defaultIndex":1,"requiresAnswer":true}"#,
+        )
+        .expect("prompt frame should parse");
+        assert_eq!(prompt.prompt_id, "p1");
+        assert_eq!(prompt.kind, "select");
+        assert_eq!(prompt.options, ["vanilla", "fabric"]);
+        assert!(prompt.requires_answer);
+        assert!(parse_prompt_line("plain stderr").is_none());
+        assert!(parse_prompt_line(r#"{"type":"progress"}"#).is_none());
     }
 
     #[tokio::test]

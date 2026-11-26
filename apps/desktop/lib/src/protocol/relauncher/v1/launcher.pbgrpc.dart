@@ -97,6 +97,14 @@ class LauncherServiceClient extends $grpc.Client {
     return $createUnaryCall(_$cancelOperation, request, options: options);
   }
 
+  /// Deliver an answer to a prompt event emitted by a running command.
+  $grpc.ResponseFuture<$0.AnswerPromptResponse> answerPrompt(
+    $0.AnswerPromptRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$answerPrompt, request, options: options);
+  }
+
   /// Replay history from after_sequence and stream the live remainder.
   $grpc.ResponseStream<$0.Event> watchEvents(
     $0.WatchEventsRequest request, {
@@ -138,6 +146,11 @@ class LauncherServiceClient extends $grpc.Client {
           '/relauncher.v1.LauncherService/CancelOperation',
           ($0.CancelOperationRequest value) => value.writeToBuffer(),
           $0.CancelOperationResponse.fromBuffer);
+  static final _$answerPrompt =
+      $grpc.ClientMethod<$0.AnswerPromptRequest, $0.AnswerPromptResponse>(
+          '/relauncher.v1.LauncherService/AnswerPrompt',
+          ($0.AnswerPromptRequest value) => value.writeToBuffer(),
+          $0.AnswerPromptResponse.fromBuffer);
   static final _$watchEvents =
       $grpc.ClientMethod<$0.WatchEventsRequest, $0.Event>(
           '/relauncher.v1.LauncherService/WatchEvents',
@@ -198,6 +211,15 @@ abstract class LauncherServiceBase extends $grpc.Service {
         ($core.List<$core.int> value) =>
             $0.CancelOperationRequest.fromBuffer(value),
         ($0.CancelOperationResponse value) => value.writeToBuffer()));
+    $addMethod(
+        $grpc.ServiceMethod<$0.AnswerPromptRequest, $0.AnswerPromptResponse>(
+            'AnswerPrompt',
+            answerPrompt_Pre,
+            false,
+            false,
+            ($core.List<$core.int> value) =>
+                $0.AnswerPromptRequest.fromBuffer(value),
+            ($0.AnswerPromptResponse value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.WatchEventsRequest, $0.Event>(
         'WatchEvents',
         watchEvents_Pre,
@@ -257,6 +279,15 @@ abstract class LauncherServiceBase extends $grpc.Service {
 
   $async.Future<$0.CancelOperationResponse> cancelOperation(
       $grpc.ServiceCall call, $0.CancelOperationRequest request);
+
+  $async.Future<$0.AnswerPromptResponse> answerPrompt_Pre(
+      $grpc.ServiceCall $call,
+      $async.Future<$0.AnswerPromptRequest> $request) async {
+    return answerPrompt($call, await $request);
+  }
+
+  $async.Future<$0.AnswerPromptResponse> answerPrompt(
+      $grpc.ServiceCall call, $0.AnswerPromptRequest request);
 
   $async.Stream<$0.Event> watchEvents_Pre($grpc.ServiceCall $call,
       $async.Future<$0.WatchEventsRequest> $request) async* {

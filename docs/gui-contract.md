@@ -160,10 +160,10 @@ but must not invent progress for an external store.
 
 ## Run every product command
 
-The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 4
+The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 5
 because this surface requires the generic command RPCs, the command event, the
-module-neutral overview and game capabilities. The legacy game-specific RPCs and
-the unused prompt event were removed rather than kept as a second path. A client
+module-neutral overview, game capabilities, and the prompt bridge. The legacy
+game-specific RPCs remain removed rather than kept as a second path. A client
 that does not match the daemon's protocol version refuses to drive it.
 
 `relaunchd` also exposes the product command itself, so a surface never has to
@@ -177,7 +177,10 @@ reimplement a product rule or parse terminal text:
 - `StartCommand(argv)` runs a command whose standard error matters while it
   works (provider sign-in, setup, a foreground repair). Each stderr line arrives
   as a `log` event, the parsed terminal result arrives as a `command` event,
-  and `finished` follows. Cancellation kills the child process.
+  and `finished` follows. Cancellation kills the child process. A command that
+  asks a question emits a `prompt` event; the surface answers it with
+  `AnswerPrompt(operation_id, prompt_id, ...)`. The daemon forwards that answer
+  to the child's stdin and refuses stale ids or finished operations.
 
 The argv never contains the executable or the global `--json`/`--no-color`
 flags; the daemon supplies those and rejects an argv that tries to repeat them.
@@ -204,22 +207,26 @@ The same host services a CLI uses are the GUI's services:
 
 - `IProgress<OperationProgress>` for live install/repair progress; snapshots carry stage, files,
   bytes, fraction and current item.
-- `IPrompt.SelectAsync` for version/loader choices, `ConfirmAsync` for consent, `ShowAsync` for
-  provider sign-in instructions.
+- `IPrompt.SelectAsync` for version/loader choices, `ConfirmAsync` for consent, `AskAsync` for a
+  free-form value and `ShowAsync` for provider sign-in instructions.
 - `IJobs` for operation lifecycle.
 - `ILauncherGame` contributions for the home-screen snapshot; a game module can provide one without
   the core naming it. `rl overview` is the same aggregation a GUI host can call directly.
 - `ISecretVault` for credentials; never pass credential values through a payload.
 
-The current in-process composition is `src/Re.Cli.App/Program.cs`. A GUI host should build the same
-`PluginHost` with its own prompt and progress, not shell out for every query. Until a reusable host
-library exists, `RunCommand`/`StartCommand` are the stable fallback seam.
+For a daemon-backed surface, the bridge is explicit:
 
-`relaunchd` does not bridge prompt *answers*: it runs `rl --json`, streams
-`ShowAsync` lines (a device code, for example) as log events, and the generated
-forms pass explicit flags for consent and values. A command that needs an
-interactive `SelectAsync`/`ConfirmAsync` should be reached through a form that
-supplies the flag, not through the daemon prompt bridge.
+1. `StartCommand` runs the child with `RL_PROMPT_STREAM=1` and a stdin pipe.
+2. The child's `JsonPrompt` writes one `{"type":"prompt",...}` line to stderr and waits on stdin.
+3. The daemon turns that line into a `prompt` event and records the pending id.
+4. The surface answers with `AnswerPrompt`; the daemon writes one `promptAnswer` line to the child.
+5. A stale id, a finished operation or a closed pipe is refused rather than silently choosing a
+   default.
+
+`RunCommand` remains a bounded, non-interactive call: it has no question channel. A command that
+needs input must be started through `StartCommand`; the generated forms already use that path for
+`long-running` and `external-handoff` commands. `ShowAsync` is informational and does not block the
+child.
 
 ## Actions and consent
 

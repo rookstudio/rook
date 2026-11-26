@@ -38,6 +38,9 @@ service LauncherService {
   // cleanup; this response only acknowledges the request.
   rpc CancelOperation(CancelOperationRequest) returns (CancelOperationResponse);
 
+  // Deliver an answer to a prompt event emitted by a running command.
+  rpc AnswerPrompt(AnswerPromptRequest) returns (AnswerPromptResponse);
+
   // Replay history from after_sequence and stream the live remainder.
   rpc WatchEvents(WatchEventsRequest) returns (stream Event);
 }
@@ -110,6 +113,19 @@ message CancelOperationResponse {
 message WatchEventsRequest {
   string operation_id = 1;
   int64 after_sequence = 2;
+}
+
+message AnswerPromptRequest {
+  string operation_id = 1;
+  string prompt_id = 2;
+  bool confirmed = 3;
+  string text = 4;
+  int32 selected_index = 5;
+  bool has_selection = 6;
+}
+
+message AnswerPromptResponse {
+  bool accepted = 1;
 }
 
 message Overview {
@@ -239,7 +255,23 @@ message Event {
     // The parsed terminal result of a StartCommand invocation. It precedes the
     // Finished event so a surface can retain the fields and typed payload.
     CommandResult command = 14;
+    // A question from a streamed command. A surface answers it with AnswerPrompt.
+    PromptRequest prompt = 15;
   }
+}
+
+message PromptRequest {
+  string prompt_id = 1;
+  // confirm, ask, select or show.
+  string kind = 2;
+  string label = 3;
+  string default_text = 4;
+  bool default_confirmed = 5;
+  repeated string options = 6;
+  int32 default_index = 7;
+  repeated string lines = 8;
+  // False for read-only instructions; the command continues without an answer.
+  bool requires_answer = 9;
 }
 
 message Progress {

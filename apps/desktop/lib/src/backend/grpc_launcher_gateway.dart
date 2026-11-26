@@ -94,6 +94,30 @@ class GrpcLauncherGateway implements LauncherGateway {
   }
 
   @override
+  Future<bool> answerPrompt({
+    required String operationId,
+    required String promptId,
+    bool? confirmed,
+    String? text,
+    int? selectedIndex,
+  }) async {
+    final response = await _call(
+      () => _client.answerPrompt(
+        proto.AnswerPromptRequest(
+          operationId: operationId,
+          promptId: promptId,
+          confirmed: confirmed ?? false,
+          text: text ?? '',
+          selectedIndex: selectedIndex ?? 0,
+          hasSelection: selectedIndex != null,
+        ),
+        options: _unaryOptions,
+      ),
+    );
+    return response.accepted;
+  }
+
+  @override
   Future<List<proto.OperationSummary>> listOperations() async {
     final response = await _call(
       () => _client.listOperations(

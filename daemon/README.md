@@ -1,6 +1,6 @@
 # relaunchd
 
-The local gRPC daemon for ReLauncher desktop surfaces (protocol v4). It adapts the
+The local gRPC daemon for ReLauncher desktop surfaces (protocol v5). It adapts the
 existing `rl` core to the versioned protocol in `../protocol/relauncher/v1/launcher.proto`;
 durable state, downloads, the kernel journal and the game process stay in the
 core. The daemon does not invent an installed instance or a successful launch.
@@ -45,6 +45,7 @@ Implemented RPCs:
 - `GetOverview`
 - `RunCommand`
 - `StartCommand`
+- `AnswerPrompt`
 - `ListOperations`
 - `CancelOperation`
 - `WatchEvents`
@@ -54,12 +55,16 @@ typed payload JSON and the whole `data` object. A command-level refusal is a
 normal `CommandResult` with `succeeded=false`; only a transport failure is a gRPC
 error.
 
-`StartCommand` runs the same command with piped stderr. Each stderr line is a log
-event; JSON progress frames emitted by the core (`RL_PROGRESS_STREAM=1`) become
-`Progress` events; the parsed terminal result is a `Command` event followed by
-`Finished`. Cancellation kills the child process tree and reports `cancelled`.
-This is how the generated GUI forms reach sign-in, installs, repairs, pack
-imports, Java installs and game setup without a game-specific RPC.
+`StartCommand` runs the same command with piped stdin and stderr. Each stderr line
+is a log event; JSON progress frames emitted by the core (`RL_PROGRESS_STREAM=1`)
+become `Progress` events. When the core is started with `RL_PROMPT_STREAM=1`, an
+`IPrompt` request becomes a `Prompt` event instead of a log line. `AnswerPrompt`
+checks the operation and pending prompt id, writes the answer to the child's
+stdin, and rejects stale or finished prompts. The parsed terminal result is a
+`Command` event followed by `Finished`. Cancellation kills the child process tree
+and reports `cancelled`. This is how the generated GUI forms reach sign-in,
+installs, repairs, pack imports, Java installs and game setup without a
+game-specific RPC. `RunCommand` remains non-interactive and has no prompt channel.
 
 `WatchEvents` subscribes first, replays the retained events of one operation
 with `sequence > after_sequence`, then streams the live remainder without
@@ -116,9 +121,10 @@ secrets are added.
   this adapter does not attach a submitted background operation yet.
 - `ListOperations` lists operations this daemon started plus the terminal ones
   loaded from its journal; it is not a view of the CLI's background daemon.
-- Prompt answers are not bridged. `ShowAsync` instructions stream as logs; a
-  command that needs a selection or confirmation must receive its flags from the
-  generated form.
+- Prompt answers are bridged only for `StartCommand` children. `RunCommand` stays
+  bounded and non-interactive; a command that needs a selection or confirmation
+  must run through `StartCommand`. A prompt is retained in event history, but a
+  daemon restart interrupts the child and invalidates its answer.
 - The fake backend remains for tests and for starting the UI without a core.
 - The core remains the source of truth. This adapter is not a second product
   database and does not parse or rewrite credentials.

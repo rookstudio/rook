@@ -898,6 +898,182 @@ class WatchEventsRequest extends $pb.GeneratedMessage {
   void clearAfterSequence() => $_clearField(2);
 }
 
+class AnswerPromptRequest extends $pb.GeneratedMessage {
+  factory AnswerPromptRequest({
+    $core.String? operationId,
+    $core.String? promptId,
+    $core.bool? confirmed,
+    $core.String? text,
+    $core.int? selectedIndex,
+    $core.bool? hasSelection,
+  }) {
+    final result = AnswerPromptRequest._();
+    if (operationId != null) result.operationId = operationId;
+    if (promptId != null) result.promptId = promptId;
+    if (confirmed != null) result.confirmed = confirmed;
+    if (text != null) result.text = text;
+    if (selectedIndex != null) result.selectedIndex = selectedIndex;
+    if (hasSelection != null) result.hasSelection = hasSelection;
+    return result;
+  }
+
+  AnswerPromptRequest._();
+
+  factory AnswerPromptRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      AnswerPromptRequest()..mergeFromBuffer(data, registry);
+  factory AnswerPromptRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      AnswerPromptRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'AnswerPromptRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: AnswerPromptRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'operationId')
+    ..aOS(2, _omitFieldNames ? '' : 'promptId')
+    ..aOB(3, _omitFieldNames ? '' : 'confirmed')
+    ..aOS(4, _omitFieldNames ? '' : 'text')
+    ..aI(5, _omitFieldNames ? '' : 'selectedIndex')
+    ..aOB(6, _omitFieldNames ? '' : 'hasSelection')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  AnswerPromptRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  AnswerPromptRequest copyWith(void Function(AnswerPromptRequest) updates) =>
+      super.copyWith((message) => updates(message as AnswerPromptRequest))
+          as AnswerPromptRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core
+      .Deprecated('Use AnswerPromptRequest() / AnswerPromptRequest.new instead')
+  static AnswerPromptRequest create() => AnswerPromptRequest._();
+  static $pb.GeneratedMessage $_createMessage() => AnswerPromptRequest._();
+  @$core.override
+  AnswerPromptRequest createEmptyInstance() => AnswerPromptRequest._();
+  @$core.pragma('dart2js:noInline')
+  static AnswerPromptRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<AnswerPromptRequest>(
+          AnswerPromptRequest.$_createMessage);
+  static AnswerPromptRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get operationId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set operationId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasOperationId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearOperationId() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get promptId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set promptId($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasPromptId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearPromptId() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.bool get confirmed => $_getBF(2);
+  @$pb.TagNumber(3)
+  set confirmed($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasConfirmed() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearConfirmed() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get text => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set text($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasText() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearText() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.int get selectedIndex => $_getIZ(4);
+  @$pb.TagNumber(5)
+  set selectedIndex($core.int value) => $_setSignedInt32(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasSelectedIndex() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearSelectedIndex() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.bool get hasSelection => $_getBF(5);
+  @$pb.TagNumber(6)
+  set hasSelection($core.bool value) => $_setBool(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasHasSelection() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearHasSelection() => $_clearField(6);
+}
+
+class AnswerPromptResponse extends $pb.GeneratedMessage {
+  factory AnswerPromptResponse({
+    $core.bool? accepted,
+  }) {
+    final result = AnswerPromptResponse._();
+    if (accepted != null) result.accepted = accepted;
+    return result;
+  }
+
+  AnswerPromptResponse._();
+
+  factory AnswerPromptResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      AnswerPromptResponse()..mergeFromBuffer(data, registry);
+  factory AnswerPromptResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      AnswerPromptResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'AnswerPromptResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: AnswerPromptResponse.$_createMessage)
+    ..aOB(1, _omitFieldNames ? '' : 'accepted')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  AnswerPromptResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  AnswerPromptResponse copyWith(void Function(AnswerPromptResponse) updates) =>
+      super.copyWith((message) => updates(message as AnswerPromptResponse))
+          as AnswerPromptResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use AnswerPromptResponse() / AnswerPromptResponse.new instead')
+  static AnswerPromptResponse create() => AnswerPromptResponse._();
+  static $pb.GeneratedMessage $_createMessage() => AnswerPromptResponse._();
+  @$core.override
+  AnswerPromptResponse createEmptyInstance() => AnswerPromptResponse._();
+  @$core.pragma('dart2js:noInline')
+  static AnswerPromptResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<AnswerPromptResponse>(
+          AnswerPromptResponse.$_createMessage);
+  static AnswerPromptResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.bool get accepted => $_getBF(0);
+  @$pb.TagNumber(1)
+  set accepted($core.bool value) => $_setBool(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasAccepted() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearAccepted() => $_clearField(1);
+}
+
 class Overview extends $pb.GeneratedMessage {
   factory Overview({
     $core.int? schemaVersion,
@@ -2261,7 +2437,7 @@ class StartOperationResponse extends $pb.GeneratedMessage {
   void clearOperationId() => $_clearField(1);
 }
 
-enum Event_Kind { progress, log, finished, command, notSet }
+enum Event_Kind { progress, log, finished, command, prompt, notSet }
 
 class Event extends $pb.GeneratedMessage {
   factory Event({
@@ -2272,6 +2448,7 @@ class Event extends $pb.GeneratedMessage {
     LogLine? log,
     OperationFinished? finished,
     CommandResult? command,
+    PromptRequest? prompt,
   }) {
     final result = Event._();
     if (operationId != null) result.operationId = operationId;
@@ -2281,6 +2458,7 @@ class Event extends $pb.GeneratedMessage {
     if (log != null) result.log = log;
     if (finished != null) result.finished = finished;
     if (command != null) result.command = command;
+    if (prompt != null) result.prompt = prompt;
     return result;
   }
 
@@ -2298,13 +2476,14 @@ class Event extends $pb.GeneratedMessage {
     11: Event_Kind.log,
     13: Event_Kind.finished,
     14: Event_Kind.command,
+    15: Event_Kind.prompt,
     0: Event_Kind.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'Event',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
       createEmptyInstance: Event.$_createMessage)
-    ..oo(0, [10, 11, 13, 14])
+    ..oo(0, [10, 11, 13, 14, 15])
     ..aOS(1, _omitFieldNames ? '' : 'operationId')
     ..aInt64(2, _omitFieldNames ? '' : 'sequence')
     ..aInt64(3, _omitFieldNames ? '' : 'occurredAtMs')
@@ -2316,6 +2495,8 @@ class Event extends $pb.GeneratedMessage {
         subBuilder: OperationFinished.$_createMessage)
     ..aOM<CommandResult>(14, _omitFieldNames ? '' : 'command',
         subBuilder: CommandResult.$_createMessage)
+    ..aOM<PromptRequest>(15, _omitFieldNames ? '' : 'prompt',
+        subBuilder: PromptRequest.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -2342,11 +2523,13 @@ class Event extends $pb.GeneratedMessage {
   @$pb.TagNumber(11)
   @$pb.TagNumber(13)
   @$pb.TagNumber(14)
+  @$pb.TagNumber(15)
   Event_Kind whichKind() => _Event_KindByTag[$_whichOneof(0)]!;
   @$pb.TagNumber(10)
   @$pb.TagNumber(11)
   @$pb.TagNumber(13)
   @$pb.TagNumber(14)
+  @$pb.TagNumber(15)
   void clearKind() => $_clearField($_whichOneof(0));
 
   @$pb.TagNumber(1)
@@ -2421,6 +2604,161 @@ class Event extends $pb.GeneratedMessage {
   void clearCommand() => $_clearField(14);
   @$pb.TagNumber(14)
   CommandResult ensureCommand() => $_ensure(6);
+
+  /// A question from a streamed command. A surface answers it with AnswerPrompt.
+  @$pb.TagNumber(15)
+  PromptRequest get prompt => $_getN(7);
+  @$pb.TagNumber(15)
+  set prompt(PromptRequest value) => $_setField(15, value);
+  @$pb.TagNumber(15)
+  $core.bool hasPrompt() => $_has(7);
+  @$pb.TagNumber(15)
+  void clearPrompt() => $_clearField(15);
+  @$pb.TagNumber(15)
+  PromptRequest ensurePrompt() => $_ensure(7);
+}
+
+class PromptRequest extends $pb.GeneratedMessage {
+  factory PromptRequest({
+    $core.String? promptId,
+    $core.String? kind,
+    $core.String? label,
+    $core.String? defaultText,
+    $core.bool? defaultConfirmed,
+    $core.Iterable<$core.String>? options,
+    $core.int? defaultIndex,
+    $core.Iterable<$core.String>? lines,
+    $core.bool? requiresAnswer,
+  }) {
+    final result = PromptRequest._();
+    if (promptId != null) result.promptId = promptId;
+    if (kind != null) result.kind = kind;
+    if (label != null) result.label = label;
+    if (defaultText != null) result.defaultText = defaultText;
+    if (defaultConfirmed != null) result.defaultConfirmed = defaultConfirmed;
+    if (options != null) result.options.addAll(options);
+    if (defaultIndex != null) result.defaultIndex = defaultIndex;
+    if (lines != null) result.lines.addAll(lines);
+    if (requiresAnswer != null) result.requiresAnswer = requiresAnswer;
+    return result;
+  }
+
+  PromptRequest._();
+
+  factory PromptRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      PromptRequest()..mergeFromBuffer(data, registry);
+  factory PromptRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      PromptRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'PromptRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: PromptRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'promptId')
+    ..aOS(2, _omitFieldNames ? '' : 'kind')
+    ..aOS(3, _omitFieldNames ? '' : 'label')
+    ..aOS(4, _omitFieldNames ? '' : 'defaultText')
+    ..aOB(5, _omitFieldNames ? '' : 'defaultConfirmed')
+    ..pPS(6, _omitFieldNames ? '' : 'options')
+    ..aI(7, _omitFieldNames ? '' : 'defaultIndex')
+    ..pPS(8, _omitFieldNames ? '' : 'lines')
+    ..aOB(9, _omitFieldNames ? '' : 'requiresAnswer')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PromptRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  PromptRequest copyWith(void Function(PromptRequest) updates) =>
+      super.copyWith((message) => updates(message as PromptRequest))
+          as PromptRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use PromptRequest() / PromptRequest.new instead')
+  static PromptRequest create() => PromptRequest._();
+  static $pb.GeneratedMessage $_createMessage() => PromptRequest._();
+  @$core.override
+  PromptRequest createEmptyInstance() => PromptRequest._();
+  @$core.pragma('dart2js:noInline')
+  static PromptRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<PromptRequest>(
+          PromptRequest.$_createMessage);
+  static PromptRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get promptId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set promptId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasPromptId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearPromptId() => $_clearField(1);
+
+  /// confirm, ask, select or show.
+  @$pb.TagNumber(2)
+  $core.String get kind => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set kind($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasKind() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearKind() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get label => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set label($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasLabel() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearLabel() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get defaultText => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set defaultText($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasDefaultText() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearDefaultText() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.bool get defaultConfirmed => $_getBF(4);
+  @$pb.TagNumber(5)
+  set defaultConfirmed($core.bool value) => $_setBool(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasDefaultConfirmed() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearDefaultConfirmed() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $pb.PbList<$core.String> get options => $_getList(5);
+
+  @$pb.TagNumber(7)
+  $core.int get defaultIndex => $_getIZ(6);
+  @$pb.TagNumber(7)
+  set defaultIndex($core.int value) => $_setSignedInt32(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasDefaultIndex() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearDefaultIndex() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $pb.PbList<$core.String> get lines => $_getList(7);
+
+  /// False for read-only instructions; the command continues without an answer.
+  @$pb.TagNumber(9)
+  $core.bool get requiresAnswer => $_getBF(8);
+  @$pb.TagNumber(9)
+  set requiresAnswer($core.bool value) => $_setBool(8, value);
+  @$pb.TagNumber(9)
+  $core.bool hasRequiresAnswer() => $_has(8);
+  @$pb.TagNumber(9)
+  void clearRequiresAnswer() => $_clearField(9);
 }
 
 class Progress extends $pb.GeneratedMessage {

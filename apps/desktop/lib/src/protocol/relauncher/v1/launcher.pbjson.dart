@@ -209,6 +209,39 @@ final $typed_data.Uint8List watchEventsRequestDescriptor = $convert.base64Decode
     'ChJXYXRjaEV2ZW50c1JlcXVlc3QSIQoMb3BlcmF0aW9uX2lkGAEgASgJUgtvcGVyYXRpb25JZB'
     'IlCg5hZnRlcl9zZXF1ZW5jZRgCIAEoA1INYWZ0ZXJTZXF1ZW5jZQ==');
 
+@$core.Deprecated('Use answerPromptRequestDescriptor instead')
+const AnswerPromptRequest$json = {
+  '1': 'AnswerPromptRequest',
+  '2': [
+    {'1': 'operation_id', '3': 1, '4': 1, '5': 9, '10': 'operationId'},
+    {'1': 'prompt_id', '3': 2, '4': 1, '5': 9, '10': 'promptId'},
+    {'1': 'confirmed', '3': 3, '4': 1, '5': 8, '10': 'confirmed'},
+    {'1': 'text', '3': 4, '4': 1, '5': 9, '10': 'text'},
+    {'1': 'selected_index', '3': 5, '4': 1, '5': 5, '10': 'selectedIndex'},
+    {'1': 'has_selection', '3': 6, '4': 1, '5': 8, '10': 'hasSelection'},
+  ],
+};
+
+/// Descriptor for `AnswerPromptRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List answerPromptRequestDescriptor = $convert.base64Decode(
+    'ChNBbnN3ZXJQcm9tcHRSZXF1ZXN0EiEKDG9wZXJhdGlvbl9pZBgBIAEoCVILb3BlcmF0aW9uSW'
+    'QSGwoJcHJvbXB0X2lkGAIgASgJUghwcm9tcHRJZBIcCgljb25maXJtZWQYAyABKAhSCWNvbmZp'
+    'cm1lZBISCgR0ZXh0GAQgASgJUgR0ZXh0EiUKDnNlbGVjdGVkX2luZGV4GAUgASgFUg1zZWxlY3'
+    'RlZEluZGV4EiMKDWhhc19zZWxlY3Rpb24YBiABKAhSDGhhc1NlbGVjdGlvbg==');
+
+@$core.Deprecated('Use answerPromptResponseDescriptor instead')
+const AnswerPromptResponse$json = {
+  '1': 'AnswerPromptResponse',
+  '2': [
+    {'1': 'accepted', '3': 1, '4': 1, '5': 8, '10': 'accepted'},
+  ],
+};
+
+/// Descriptor for `AnswerPromptResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List answerPromptResponseDescriptor =
+    $convert.base64Decode(
+        'ChRBbnN3ZXJQcm9tcHRSZXNwb25zZRIaCghhY2NlcHRlZBgBIAEoCFIIYWNjZXB0ZWQ=');
+
 @$core.Deprecated('Use overviewDescriptor instead')
 const Overview$json = {
   '1': 'Overview',
@@ -647,6 +680,15 @@ const Event$json = {
       '9': 0,
       '10': 'command'
     },
+    {
+      '1': 'prompt',
+      '3': 15,
+      '4': 1,
+      '5': 11,
+      '6': '.relauncher.v1.PromptRequest',
+      '9': 0,
+      '10': 'prompt'
+    },
   ],
   '8': [
     {'1': 'kind'},
@@ -663,8 +705,40 @@ final $typed_data.Uint8List eventDescriptor = $convert.base64Decode(
     'CHByb2dyZXNzGAogASgLMhcucmVsYXVuY2hlci52MS5Qcm9ncmVzc0gAUghwcm9ncmVzcxIqCg'
     'Nsb2cYCyABKAsyFi5yZWxhdW5jaGVyLnYxLkxvZ0xpbmVIAFIDbG9nEj4KCGZpbmlzaGVkGA0g'
     'ASgLMiAucmVsYXVuY2hlci52MS5PcGVyYXRpb25GaW5pc2hlZEgAUghmaW5pc2hlZBI4Cgdjb2'
-    '1tYW5kGA4gASgLMhwucmVsYXVuY2hlci52MS5Db21tYW5kUmVzdWx0SABSB2NvbW1hbmRCBgoE'
-    'a2luZEoECAwQDQ==');
+    '1tYW5kGA4gASgLMhwucmVsYXVuY2hlci52MS5Db21tYW5kUmVzdWx0SABSB2NvbW1hbmQSNgoG'
+    'cHJvbXB0GA8gASgLMhwucmVsYXVuY2hlci52MS5Qcm9tcHRSZXF1ZXN0SABSBnByb21wdEIGCg'
+    'RraW5kSgQIDBAN');
+
+@$core.Deprecated('Use promptRequestDescriptor instead')
+const PromptRequest$json = {
+  '1': 'PromptRequest',
+  '2': [
+    {'1': 'prompt_id', '3': 1, '4': 1, '5': 9, '10': 'promptId'},
+    {'1': 'kind', '3': 2, '4': 1, '5': 9, '10': 'kind'},
+    {'1': 'label', '3': 3, '4': 1, '5': 9, '10': 'label'},
+    {'1': 'default_text', '3': 4, '4': 1, '5': 9, '10': 'defaultText'},
+    {
+      '1': 'default_confirmed',
+      '3': 5,
+      '4': 1,
+      '5': 8,
+      '10': 'defaultConfirmed'
+    },
+    {'1': 'options', '3': 6, '4': 3, '5': 9, '10': 'options'},
+    {'1': 'default_index', '3': 7, '4': 1, '5': 5, '10': 'defaultIndex'},
+    {'1': 'lines', '3': 8, '4': 3, '5': 9, '10': 'lines'},
+    {'1': 'requires_answer', '3': 9, '4': 1, '5': 8, '10': 'requiresAnswer'},
+  ],
+};
+
+/// Descriptor for `PromptRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List promptRequestDescriptor = $convert.base64Decode(
+    'Cg1Qcm9tcHRSZXF1ZXN0EhsKCXByb21wdF9pZBgBIAEoCVIIcHJvbXB0SWQSEgoEa2luZBgCIA'
+    'EoCVIEa2luZBIUCgVsYWJlbBgDIAEoCVIFbGFiZWwSIQoMZGVmYXVsdF90ZXh0GAQgASgJUgtk'
+    'ZWZhdWx0VGV4dBIrChFkZWZhdWx0X2NvbmZpcm1lZBgFIAEoCFIQZGVmYXVsdENvbmZpcm1lZB'
+    'IYCgdvcHRpb25zGAYgAygJUgdvcHRpb25zEiMKDWRlZmF1bHRfaW5kZXgYByABKAVSDGRlZmF1'
+    'bHRJbmRleBIUCgVsaW5lcxgIIAMoCVIFbGluZXMSJwoPcmVxdWlyZXNfYW5zd2VyGAkgASgIUg'
+    '5yZXF1aXJlc0Fuc3dlcg==');
 
 @$core.Deprecated('Use progressDescriptor instead')
 const Progress$json = {

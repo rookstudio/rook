@@ -65,7 +65,7 @@ internal static class CommandDeclarationBuilder
             return new ParamDeclaration(
                 name, ParamKind.Option, wireType, option.Required, Position: null,
                 option.LongName, option.ShortName, option.Help, completerTypeName,
-                completer?.Dependencies, idTypeName, enumValues);
+                completer?.Dependencies, idTypeName, enumValues, option.Effect);
         }
 
         if (property.PropertyType != typeof(bool))
@@ -77,7 +77,7 @@ internal static class CommandDeclarationBuilder
         return new ParamDeclaration(
             flagName, ParamKind.Flag, WireType.Boolean, Required: false, Position: null,
             flag.LongName, flag.ShortName, flag.Help, completerTypeName,
-            completer?.Dependencies, IdTypeName: null);
+            completer?.Dependencies, IdTypeName: null, Effect: flag.Effect);
     }
 
     private static ParamDeclaration BindArgument(

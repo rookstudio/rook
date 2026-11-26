@@ -81,7 +81,10 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
             param.LongName,
             param.ShortName,
             param.Help,
-            param.EnumValues ?? []);
+            param.EnumValues ?? [],
+            param.Effect == ParamEffect.None
+                ? null
+                : param.Effect.ToString().ToLowerInvariant());
 
     /// <summary>The argv words an ABI command id lands on, derived exactly as the terminal route
     /// does: with a slash the local part follows it, otherwise the first dotted segment is the

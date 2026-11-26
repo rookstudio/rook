@@ -119,6 +119,55 @@ final $typed_data.Uint8List commandResultDescriptor = $convert.base64Decode(
     'c29uGAMgASgJUgtwYXlsb2FkSnNvbhIbCglkYXRhX2pzb24YBCABKAlSCGRhdGFKc29uEhQKBW'
     'Vycm9yGAUgASgJUgVlcnJvchIbCglleGl0X2NvZGUYBiABKAVSCGV4aXRDb2Rl');
 
+@$core.Deprecated('Use listOperationsRequestDescriptor instead')
+const ListOperationsRequest$json = {
+  '1': 'ListOperationsRequest',
+};
+
+/// Descriptor for `ListOperationsRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List listOperationsRequestDescriptor =
+    $convert.base64Decode('ChVMaXN0T3BlcmF0aW9uc1JlcXVlc3Q=');
+
+@$core.Deprecated('Use operationSummaryDescriptor instead')
+const OperationSummary$json = {
+  '1': 'OperationSummary',
+  '2': [
+    {'1': 'operation_id', '3': 1, '4': 1, '5': 9, '10': 'operationId'},
+    {'1': 'label', '3': 2, '4': 1, '5': 9, '10': 'label'},
+    {'1': 'status', '3': 3, '4': 1, '5': 9, '10': 'status'},
+    {'1': 'started_at_ms', '3': 4, '4': 1, '5': 3, '10': 'startedAtMs'},
+    {'1': 'finished_at_ms', '3': 5, '4': 1, '5': 3, '10': 'finishedAtMs'},
+    {'1': 'last_sequence', '3': 6, '4': 1, '5': 3, '10': 'lastSequence'},
+  ],
+};
+
+/// Descriptor for `OperationSummary`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List operationSummaryDescriptor = $convert.base64Decode(
+    'ChBPcGVyYXRpb25TdW1tYXJ5EiEKDG9wZXJhdGlvbl9pZBgBIAEoCVILb3BlcmF0aW9uSWQSFA'
+    'oFbGFiZWwYAiABKAlSBWxhYmVsEhYKBnN0YXR1cxgDIAEoCVIGc3RhdHVzEiIKDXN0YXJ0ZWRf'
+    'YXRfbXMYBCABKANSC3N0YXJ0ZWRBdE1zEiQKDmZpbmlzaGVkX2F0X21zGAUgASgDUgxmaW5pc2'
+    'hlZEF0TXMSIwoNbGFzdF9zZXF1ZW5jZRgGIAEoA1IMbGFzdFNlcXVlbmNl');
+
+@$core.Deprecated('Use operationListDescriptor instead')
+const OperationList$json = {
+  '1': 'OperationList',
+  '2': [
+    {
+      '1': 'operations',
+      '3': 1,
+      '4': 3,
+      '5': 11,
+      '6': '.relauncher.v1.OperationSummary',
+      '10': 'operations'
+    },
+  ],
+};
+
+/// Descriptor for `OperationList`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List operationListDescriptor = $convert.base64Decode(
+    'Cg1PcGVyYXRpb25MaXN0Ej8KCm9wZXJhdGlvbnMYASADKAsyHy5yZWxhdW5jaGVyLnYxLk9wZX'
+    'JhdGlvblN1bW1hcnlSCm9wZXJhdGlvbnM=');
+
 @$core.Deprecated('Use cancelOperationRequestDescriptor instead')
 const CancelOperationRequest$json = {
   '1': 'CancelOperationRequest',
@@ -255,7 +304,19 @@ const Game$json = {
       '6': '.relauncher.v1.Instance',
       '10': 'instances'
     },
-    {'1': 'tracks_instances', '3': 10, '4': 1, '5': 8, '10': 'tracksInstances'},
+    {
+      '1': 'capabilities',
+      '3': 11,
+      '4': 1,
+      '5': 11,
+      '6': '.relauncher.v1.GameCapabilities',
+      '10': 'capabilities'
+    },
+    {'1': 'install_state', '3': 12, '4': 1, '5': 9, '10': 'installState'},
+    {'1': 'install_detail', '3': 13, '4': 1, '5': 9, '10': 'installDetail'},
+  ],
+  '9': [
+    {'1': 10, '2': 11},
   ],
 };
 
@@ -266,8 +327,37 @@ final $typed_data.Uint8List gameDescriptor = $convert.base64Decode(
     'KQoFc3RlcHMYBiADKAsyEy5yZWxhdW5jaGVyLnYxLlN0ZXBSBXN0ZXBzEi4KE3NlbGVjdGVkX2'
     'FjY291bnRfaWQYByABKAlSEXNlbGVjdGVkQWNjb3VudElkEjAKFHNlbGVjdGVkX2luc3RhbmNl'
     'X2lkGAggASgJUhJzZWxlY3RlZEluc3RhbmNlSWQSNQoJaW5zdGFuY2VzGAkgAygLMhcucmVsYX'
-    'VuY2hlci52MS5JbnN0YW5jZVIJaW5zdGFuY2VzEikKEHRyYWNrc19pbnN0YW5jZXMYCiABKAhS'
-    'D3RyYWNrc0luc3RhbmNlcw==');
+    'VuY2hlci52MS5JbnN0YW5jZVIJaW5zdGFuY2VzEkMKDGNhcGFiaWxpdGllcxgLIAEoCzIfLnJl'
+    'bGF1bmNoZXIudjEuR2FtZUNhcGFiaWxpdGllc1IMY2FwYWJpbGl0aWVzEiMKDWluc3RhbGxfc3'
+    'RhdGUYDCABKAlSDGluc3RhbGxTdGF0ZRIlCg5pbnN0YWxsX2RldGFpbBgNIAEoCVINaW5zdGFs'
+    'bERldGFpbEoECAoQCw==');
+
+@$core.Deprecated('Use gameCapabilitiesDescriptor instead')
+const GameCapabilities$json = {
+  '1': 'GameCapabilities',
+  '2': [
+    {
+      '1': 'contributes_instances',
+      '3': 1,
+      '4': 1,
+      '5': 8,
+      '10': 'contributesInstances'
+    },
+    {'1': 'uses_accounts', '3': 2, '4': 1, '5': 8, '10': 'usesAccounts'},
+    {'1': 'has_mods', '3': 3, '4': 1, '5': 8, '10': 'hasMods'},
+    {'1': 'manages_install', '3': 4, '4': 1, '5': 8, '10': 'managesInstall'},
+    {'1': 'manages_launch', '3': 5, '4': 1, '5': 8, '10': 'managesLaunch'},
+    {'1': 'external_store', '3': 6, '4': 1, '5': 9, '10': 'externalStore'},
+  ],
+};
+
+/// Descriptor for `GameCapabilities`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List gameCapabilitiesDescriptor = $convert.base64Decode(
+    'ChBHYW1lQ2FwYWJpbGl0aWVzEjMKFWNvbnRyaWJ1dGVzX2luc3RhbmNlcxgBIAEoCFIUY29udH'
+    'JpYnV0ZXNJbnN0YW5jZXMSIwoNdXNlc19hY2NvdW50cxgCIAEoCFIMdXNlc0FjY291bnRzEhkK'
+    'CGhhc19tb2RzGAMgASgIUgdoYXNNb2RzEicKD21hbmFnZXNfaW5zdGFsbBgEIAEoCFIObWFuYW'
+    'dlc0luc3RhbGwSJQoObWFuYWdlc19sYXVuY2gYBSABKAhSDW1hbmFnZXNMYXVuY2gSJQoOZXh0'
+    'ZXJuYWxfc3RvcmUYBiABKAlSDWV4dGVybmFsU3RvcmU=');
 
 @$core.Deprecated('Use stepDescriptor instead')
 const Step$json = {

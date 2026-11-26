@@ -67,6 +67,31 @@ class _CommandFormState extends State<_CommandForm> {
     flags: _flags,
   );
 
+  Set<String> get _selectedEffects {
+    final effects = <String>{};
+    for (final param in widget.command.params) {
+      final selected = param.isFlag
+          ? _flags[param.name] == true
+          : (_values[param.name]?.text.trim().isNotEmpty ?? false);
+      if (selected) effects.addAll(param.effects);
+    }
+    return effects;
+  }
+
+  static String _effectSentence(Iterable<String> effects) {
+    final values = effects.toSet();
+    final parts = <String>[
+      if (values.contains('network')) 'use the network',
+      if (values.contains('process')) 'start an external process',
+      if (values.contains('write')) 'write or replace content',
+      if (values.contains('delete')) 'delete content',
+    ];
+    if (parts.isEmpty) return '';
+    if (parts.length == 1) return 'This action will ${parts.single}.';
+    return 'This action will ${parts.take(parts.length - 1).join(', ')} '
+        'and ${parts.last}.';
+  }
+
   Future<void> _run({required bool stream}) async {
     if (_busy) return;
     List<String> argv;
@@ -160,6 +185,22 @@ class _CommandFormState extends State<_CommandForm> {
             _field(context, param),
             const SizedBox(height: 10),
           ],
+          if (_selectedEffects.isNotEmpty) ...[
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: scheme.tertiary.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                _effectSentence(_selectedEffects),
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: scheme.tertiary),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
           if (_error != null) ...[
             const SizedBox(height: 4),
             Text(
@@ -245,6 +286,13 @@ class _CommandFormState extends State<_CommandForm> {
                     style: AppTextStyle.caption1
                         .of(context)
                         .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                if (param.effects.isNotEmpty)
+                  Text(
+                    'EFFECT: ${param.effects.join(', ').toUpperCase()}',
+                    style: AppTextStyle.caption2
+                        .of(context)
+                        .copyWith(color: scheme.tertiary),
                   ),
               ],
             ),

@@ -36,6 +36,14 @@ public sealed class OverviewCommandTests
         snapshot.GetProperty("instances")[0].GetProperty("selected").GetBoolean().Should().BeTrue();
         snapshot.GetProperty("instances")[0].GetProperty("loader").ValueKind
             .Should().Be(JsonValueKind.Null);
+        var capabilities = snapshot.GetProperty("capabilities");
+        capabilities.GetProperty("contributesInstances").GetBoolean().Should().BeTrue();
+        capabilities.GetProperty("usesAccounts").GetBoolean().Should().BeTrue();
+        capabilities.GetProperty("managesInstall").GetBoolean().Should().BeTrue();
+        capabilities.GetProperty("managesLaunch").GetBoolean().Should().BeTrue();
+        capabilities.GetProperty("externalStore").ValueKind.Should().Be(JsonValueKind.Null);
+        snapshot.GetProperty("installState").GetString()
+            .Should().Be(LauncherGameInstallState.Installed);
     }
 
     [Fact]
@@ -67,6 +75,12 @@ public sealed class OverviewCommandTests
         game.GetProperty("ready").GetBoolean().Should().BeFalse();
         game.GetProperty("next").GetString().Should().Be("rl sunrise setup");
         game.GetProperty("instances").GetArrayLength().Should().Be(0);
+        game.GetProperty("capabilities").GetProperty("contributesInstances").GetBoolean()
+            .Should().BeFalse();
+        game.GetProperty("capabilities").GetProperty("externalStore").GetString().Should().Be("steam");
+        game.GetProperty("installState").GetString()
+            .Should().Be(LauncherGameInstallState.NotInstalled);
+        game.GetProperty("installDetail").GetString().Should().Be("tModLoader");
     }
 
     private static async Task<Run> RunAsync(
@@ -142,7 +156,18 @@ public sealed class OverviewCommandTests
                             new Dictionary<string, string>(),
                             null,
                             null)),
-                ]));
+                ])
+            {
+                Capabilities = new LauncherGameCapabilities
+                {
+                    ContributesInstances = true,
+                    UsesAccounts = true,
+                    HasMods = true,
+                    ManagesInstall = true,
+                    ManagesLaunch = true,
+                },
+                InstallState = LauncherGameInstallState.Installed,
+            });
     }
 
     private sealed class ReadinessOnlyGame : IEcosystemReadiness
@@ -156,7 +181,16 @@ public sealed class OverviewCommandTests
                 DisplayName,
                 Ready: false,
                 Summary: "No build installed",
-                Steps: [new ReadinessStep("Build", false, "rl sunrise setup")]));
+                Steps: [new ReadinessStep("Build", false, "rl sunrise setup")])
+            {
+                Capabilities = new LauncherGameCapabilities
+                {
+                    HasMods = true,
+                    ExternalStore = "steam",
+                },
+                InstallState = LauncherGameInstallState.NotInstalled,
+                InstallDetail = "tModLoader",
+            });
     }
 
     private sealed class BrokenGame : ILauncherGame

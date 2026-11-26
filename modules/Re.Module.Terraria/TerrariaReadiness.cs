@@ -15,6 +15,14 @@ internal sealed class TerrariaReadiness(TerrariaGame game) : IEcosystemReadiness
     /// <inheritdoc />
     public string DisplayName => "Terraria";
 
+    /// <summary>Terraria has no platform-managed instances or accounts, has Workshop mods, and
+    /// delegates install and launch to Steam.</summary>
+    internal static readonly LauncherGameCapabilities Capabilities = new()
+    {
+        HasMods = true,
+        ExternalStore = "steam",
+    };
+
     /// <inheritdoc />
     public async Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct = default)
     {
@@ -45,7 +53,31 @@ internal sealed class TerrariaReadiness(TerrariaGame game) : IEcosystemReadiness
         var next = !status.SteamFound
             ? "Install Steam, then run: rl terraria status"
             : status.Next;
+        var (installState, installDetail) = InstallState(status);
         return new EcosystemReadinessReport(
-            Id, DisplayName, status.SteamFound && tmodReady, summary, steps, next);
+            Id, DisplayName, status.SteamFound && tmodReady, summary, steps, next)
+        {
+            Capabilities = Capabilities,
+            InstallState = installState,
+            InstallDetail = installDetail,
+        };
+    }
+
+    /// <summary>The state of the app the game would play next. An in-progress tModLoader install
+    /// wins over a ready vanilla app because that is the surface's next action; once tModLoader is
+    /// absent and no work is pending, the vanilla state is the useful evidence.</summary>
+    private static (string State, string? Detail) InstallState(TerrariaStatus status)
+    {
+        if (!status.SteamFound)
+            return (LauncherGameInstallState.Unavailable, "Steam");
+        if (status.TModLoader.Installed)
+            return (status.TModLoader.InstallState, "tModLoader");
+        if (status.TModLoader.InstallState is
+            LauncherGameInstallState.Queued
+            or LauncherGameInstallState.Installing
+            or LauncherGameInstallState.UpdatePending
+            or LauncherGameInstallState.FilesCorrupt)
+            return (status.TModLoader.InstallState, "tModLoader");
+        return (status.Vanilla.InstallState, "Terraria");
     }
 }

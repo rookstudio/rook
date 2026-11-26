@@ -78,6 +78,55 @@ public sealed class SteamDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public void FindsTheCommonLinuxHomeRoot()
+    {
+        var home = Path.Combine(_root, "home");
+        Directory.CreateDirectory(Path.Combine(home, ".steam", "steam", "steamapps"));
+
+        SteamEnvironment.FindRoot(new SteamDiscoveryOptions(
+            Home: home, XdgDataHome: Path.Combine(_root, "data"))).Should()
+            .Be(Path.Combine(home, ".steam", "steam"));
+    }
+
+    [Fact]
+    public void FindsTheFlatpakSteamRoot()
+    {
+        var home = Path.Combine(_root, "home");
+        Directory.CreateDirectory(Path.Combine(
+            home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam",
+            "steamapps"));
+
+        SteamEnvironment.FindRoot(new SteamDiscoveryOptions(
+            Home: home, XdgDataHome: Path.Combine(_root, "data"))).Should()
+            .Be(Path.Combine(
+                home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"));
+    }
+
+    [Fact]
+    public void FindsTheMacApplicationSupportRoot()
+    {
+        var home = Path.Combine(_root, "home");
+        Directory.CreateDirectory(Path.Combine(
+            home, "Library", "Application Support", "Steam", "steamapps"));
+
+        SteamEnvironment.FindRoot(new SteamDiscoveryOptions(
+            Home: home, XdgDataHome: Path.Combine(_root, "data"))).Should()
+            .Be(Path.Combine(home, "Library", "Application Support", "Steam"));
+    }
+
+    [Fact]
+    public void FindsAConfiguredProgramFilesRoot()
+    {
+        var programs = Path.Combine(_root, "program-files");
+        Directory.CreateDirectory(Path.Combine(programs, "Steam", "steamapps"));
+
+        SteamEnvironment.FindRoot(new SteamDiscoveryOptions(
+            Home: Path.Combine(_root, "empty-home"),
+            XdgDataHome: Path.Combine(_root, "empty-data"),
+            ProgramFiles: programs)).Should().Be(Path.Combine(programs, "Steam"));
+    }
+
+    [Fact]
     public void RejectsAManifestInstallDirectoryThatEscapesTheLibrary()
     {
         var root = Path.Combine(_root, "steam");

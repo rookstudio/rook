@@ -28,8 +28,7 @@ internal sealed class OverviewCommand(OverviewSource source)
         {
             try
             {
-                return (await game.InspectGameAsync(ct).ConfigureAwait(false))
-                    with { TracksInstances = true };
+                return await game.InspectGameAsync(ct).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -54,7 +53,12 @@ internal sealed class OverviewCommand(OverviewSource source)
                         step.Label, step.Done, step.Command)).ToArray(),
                     SelectedAccountId: null,
                     SelectedInstanceId: null,
-                    Instances: []);
+                    Instances: [])
+                {
+                    Capabilities = inspected.Capabilities,
+                    InstallState = inspected.InstallState,
+                    InstallDetail = inspected.InstallDetail,
+                };
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {

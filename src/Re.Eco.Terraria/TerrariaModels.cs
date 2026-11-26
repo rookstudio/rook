@@ -10,7 +10,9 @@ public sealed record TerrariaApp(
     bool Installed,
     string? InstallDirectory,
     string? BuildId,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt,
+    string InstallState,
+    int StateFlags);
 
 /// <summary>A local snapshot of the Steam-backed game. No network call is made to produce it.</summary>
 public sealed record TerrariaStatus(

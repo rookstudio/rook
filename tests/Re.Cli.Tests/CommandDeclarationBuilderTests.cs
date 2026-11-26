@@ -20,7 +20,7 @@ public class CommandDeclarationBuilderTests
     public sealed record SampleInput(
         [property: Argument("name")] string Name,
         [property: Option("--flavor", "-f")] Flavor Flavor,
-        [property: Flag("--force", "-x")] bool Force,
+        [property: Flag("--force", "-x", Effect = ParamEffect.Write)] bool Force,
         [property: Argument("mod")] ModRef Mod,
         [property: Option("--id")] Guid Id,
         [property: Argument("count")] int Count);
@@ -58,6 +58,7 @@ public class CommandDeclarationBuilderTests
         force.WireType.Should().Be(WireType.Boolean);
         force.LongName.Should().Be("--force");
         force.Required.Should().BeFalse();
+        force.Effect.Should().Be(ParamEffect.Write);
 
         var id = declaration.Params.Single(p => p.Name == "id");
         id.WireType.Should().Be(WireType.Guid);

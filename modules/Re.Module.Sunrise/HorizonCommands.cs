@@ -84,7 +84,7 @@ public sealed record HorizonPlayInput(
     string? Instance = null,
     [property: Flag("--allow-launch", help:
         "Actually start the installed Sunrise game; without it the command describes the process "
-        + "it would start.")]
+        + "it would start.", Effect = ParamEffect.Process)]
     bool AllowLaunch = false,
     [property: Flag("--offline", help:
         "Start without a Microsoft session, using an offline profile.")]

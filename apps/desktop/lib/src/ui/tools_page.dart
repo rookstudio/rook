@@ -46,6 +46,7 @@ class _ToolsPageState extends State<ToolsPage> {
     final doctor = await widget.controller.runCommand(['doctor']);
     final daemon = await widget.controller.runCommand(['daemon', 'status']);
     final ops = await widget.controller.runCommand(['ops', 'list']);
+    await widget.controller.loadOperations();
     if (!mounted) return;
     setState(() {
       _doctor = commandData(doctor) ?? const {};
@@ -54,6 +55,13 @@ class _ToolsPageState extends State<ToolsPage> {
       _loading = false;
       if (!doctor.succeeded) _error = doctor.error;
     });
+  }
+
+  Future<void> _attach(OperationSummary operation) async {
+    if (_busy || widget.controller.operationRunning) return;
+    setState(() => _busy = true);
+    await widget.controller.attachOperation(operation.operationId);
+    if (mounted) setState(() => _busy = false);
   }
 
   Future<void> _runCommand({bool stream = false}) async {
@@ -160,7 +168,7 @@ class _ToolsPageState extends State<ToolsPage> {
                   ),
                 const SizedBox(height: 22),
                 SectionHeader(
-                  title: 'Operation daemon',
+                  title: 'Core daemon operations',
                   caption: 'Background installs, repairs and mod applies survive this window.',
                   trailing: Wrap(
                     spacing: 6,
@@ -202,7 +210,7 @@ class _ToolsPageState extends State<ToolsPage> {
                         ),
                       if (_operations.isNotEmpty) ...[
                         const SizedBox(height: 12),
-                        const MonoLabel('OPERATIONS'),
+                        const MonoLabel('CORE DAEMON OPERATIONS'),
                         const SizedBox(height: 6),
                         for (final operation in _operations)
                           _FactRow(
@@ -213,6 +221,44 @@ class _ToolsPageState extends State<ToolsPage> {
                                 '${text(operation['stage']).isEmpty ? '' : ' · ${text(operation['stage'])}'}',
                           ),
                       ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                SectionHeader(
+                  title: 'Transport operations',
+                  caption:
+                      'Retained by the daemon across GUI restarts. Attach to '
+                      'replay one operation without starting it again.',
+                  trailing: TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => widget.controller.loadOperations(),
+                    child: const Text('Refresh'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Card(
+                  fill: scheme.surfaceContainer,
+                  radius: 22,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (widget.controller.operations.isEmpty)
+                        Text(
+                          'The daemon retains no operations yet.',
+                          style: AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(color: scheme.onSurfaceVariant),
+                        )
+                      else
+                        for (final operation in widget.controller.operations)
+                          _OperationRow(
+                            operation: operation,
+                            enabled: !widget.controller.operationRunning,
+                            onAttach: () => _attach(operation),
+                          ),
                     ],
                   ),
                 ),
@@ -348,6 +394,66 @@ class _DiagnosticRow extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OperationRow extends StatelessWidget {
+  const _OperationRow({
+    required this.operation,
+    required this.enabled,
+    required this.onAttach,
+  });
+
+  final OperationSummary operation;
+  final bool enabled;
+  final VoidCallback onAttach;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final status = operation.status.isEmpty ? 'unknown' : operation.status;
+    final color = switch (status) {
+      'running' => scheme.primary,
+      'succeeded' => scheme.primary,
+      'failed' => scheme.error,
+      'cancelled' => scheme.tertiary,
+      _ => scheme.onSurfaceVariant,
+    };
+    final label = operation.label.isEmpty
+        ? operation.operationId
+        : operation.label;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          StatusDot(color: color, size: 6),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: AppTextStyle.footnote.of(context, emphasized: true),
+                ),
+                Text(
+                  '$status · seq ${operation.lastSequence} · '
+                  '${operation.operationId}',
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: enabled ? onAttach : null,
+            child: const Text('Attach'),
           ),
         ],
       ),

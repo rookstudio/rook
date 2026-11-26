@@ -36,6 +36,14 @@ public sealed class CommandCatalogTests
         gameVersion.GetProperty("wireType").GetString().Should().Be("String");
         gameVersion.GetProperty("longName").GetString().Should().Be("--game-version");
         gameVersion.GetProperty("required").GetBoolean().Should().BeTrue();
+        var launch = Find(commands, "minecraft", "instance", "launch");
+        var allowLaunch = launch.GetProperty("params").EnumerateArray().Single(param =>
+            param.GetProperty("name").GetString() == "allow-launch");
+        allowLaunch.GetProperty("effect").GetString().Should().Be("process");
+        var play = Find(commands, "minecraft", "play");
+        var yes = play.GetProperty("params").EnumerateArray().Single(param =>
+            param.GetProperty("name").GetString() == "yes");
+        yes.GetProperty("effect").GetString().Should().Contain("network").And.Contain("process");
 
         Find(commands, "account", "login");
         Find(commands, "commands");

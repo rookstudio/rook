@@ -15,6 +15,7 @@
     <ProjectReference Include="..\..\modules\Re.Module.Accounts\Re.Module.Accounts.csproj" />
     <ProjectReference Include="..\..\modules\Re.Module.Minecraft\Re.Module.Minecraft.csproj" />
     <ProjectReference Include="..\..\modules\Re.Module.Sunrise\Re.Module.Sunrise.csproj" />
+    <ProjectReference Include="..\..\modules\Re.Module.Terraria\Re.Module.Terraria.csproj" />
     <ProjectReference Include="..\..\samples\Re.Sample.Mods\Re.Sample.Mods.csproj" />
     <ProjectReference Include="..\..\samples\Re.Sample.Managed\Re.Sample.Managed.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Testing\Re.Testing.csproj" />

@@ -44,7 +44,7 @@ public sealed record JavaInstallInput(
     [property: Argument("major", help: "Java major version to install, e.g. 8, 17 or 21.")] int Major,
     [property: Option("--allow-sources", help:
         "Allow the network downloads a managed runtime needs, by host prefix or 'all'. The install "
-        + "is refused without consent.")]
+        + "is refused without consent.", Effect = ParamEffect.Network)]
     string? AllowSources = null,
     [property: Flag("--background", help:
         "Run the runtime fetch in the daemon so it survives this command exiting; requires a running "

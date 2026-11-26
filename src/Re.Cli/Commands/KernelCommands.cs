@@ -201,7 +201,7 @@ public sealed record PlanApplyInput(
     string? Kind = null,
     [property: Option("--allow-sources", help:
         "Comma-separated address prefixes this run may read from, as plan show printed them, "
-        + "or 'all'; absent grants nothing.")]
+        + "or 'all'; absent grants nothing.", Effect = ParamEffect.Network)]
     string? AllowSources = null);
 
 /// <summary>Output of <see cref="PlanApplyCommand"/>.</summary>
@@ -424,7 +424,8 @@ public sealed class LaunchCommand : ICommand<LaunchInput, LaunchOutput>
 public sealed record LaunchInput(
     [property: Argument("subject", help: "The subject to start.")] string Subject,
     [property: Flag("--allow-launch", help:
-        "Consent to the irreversible process launch; without it the launch is refused.")]
+        "Consent to the irreversible process launch; without it the launch is refused.",
+        Effect = ParamEffect.Process)]
     bool AllowLaunch = false,
     [property: Option("--kind", help:
         "The subject kind, required when several ecosystems can start the same subject."),

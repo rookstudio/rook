@@ -58,6 +58,7 @@ class CatalogParam {
     required this.shortName,
     required this.help,
     required this.enumValues,
+    required this.effects,
   });
 
   final String name;
@@ -69,6 +70,10 @@ class CatalogParam {
   final String? shortName;
   final String? help;
   final List<String> enumValues;
+
+  /// Effects the declaration says this parameter authorizes, such as `network`
+  /// or `process`. They drive a warning, never enforcement.
+  final List<String> effects;
 
   bool get isArgument => kind == 'Argument';
   bool get isOption => kind == 'Option';
@@ -97,6 +102,10 @@ class CatalogParam {
       enumValues: [
         for (final value in (json['enumValues'] as List? ?? const []))
           if (value is String) value,
+      ],
+      effects: [
+        for (final value in text(json['effect']).split(','))
+          if (value.trim().isNotEmpty) value.trim().toLowerCase(),
       ],
     );
   }

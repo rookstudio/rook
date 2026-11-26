@@ -85,7 +85,8 @@ public sealed record InstanceDeleteInput(
     [property: Argument("instance", help: "The instance to delete (name or id; Tab-completes)."),
         Completer(typeof(InstanceCompleter))]
     string Instance,
-    [property: Flag("--yes", help: "Confirm the deletion; the command refuses to delete without it.")]
+    [property: Flag("--yes", help: "Confirm the deletion; the command refuses to delete without it.",
+        Effect = ParamEffect.Delete)]
     bool Confirmed);
 
 /// <summary>Builds an instance operation plan without applying effects.</summary>
@@ -115,7 +116,7 @@ public sealed record InstanceInstallInput(
     string Instance,
     [property: Option("--allow-sources", help:
         "Allow network downloads from these comma-separated host prefixes, or 'all'. Downloads are "
-        + "refused without consent.")]
+        + "refused without consent.", Effect = ParamEffect.Network)]
     string? AllowSources = null,
     [property: Flag("--background", help:
         "Run the install in the daemon so it survives this command exiting; requires a running "
@@ -142,7 +143,7 @@ public sealed record InstanceLaunchInput(
     string? Account = null,
     [property: Flag("--allow-launch", help:
         "Actually start the game process; without it the command previews the launch without "
-        + "starting it.")]
+        + "starting it.", Effect = ParamEffect.Process)]
     bool AllowLaunch = false);
 
 /// <summary>Repairs managed state without overwriting user-owned data.</summary>
@@ -160,7 +161,7 @@ public sealed record InstanceRepairInput(
     string Instance,
     [property: Option("--allow-sources", help:
         "Allow network downloads from these comma-separated host prefixes, or 'all'. Downloads are "
-        + "refused without consent.")]
+        + "refused without consent.", Effect = ParamEffect.Network)]
     string? AllowSources = null,
     [property: Flag("--background", help:
         "Run the repair in the daemon so it survives this command exiting; requires a running "

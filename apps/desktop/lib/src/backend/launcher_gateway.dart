@@ -18,7 +18,7 @@ class LauncherException implements Exception {
 
 /// The surface-facing seam. Every game action goes through the declared product
 /// command surface; the shell never has a typed RPC for one game.
-const int launcherProtocolVersion = 3;
+const int launcherProtocolVersion = 4;
 
 abstract interface class LauncherGateway {
   /// What the top bar and Settings call this transport.
@@ -44,7 +44,19 @@ abstract interface class LauncherGateway {
 
   Future<bool> cancelOperation(String operationId);
 
-  Stream<LauncherEvent> watchEvents();
+  /// Retained daemon operations, newest first. This is transport truth, not a
+  /// product command: it lists work the daemon still remembers after a GUI
+  /// restart.
+  Future<List<OperationSummary>> listOperations();
+
+  /// Streams one operation's events. An empty [operationId] is the legacy
+  /// unfiltered stream; a non-empty id replays that operation from
+  /// [afterSequence] (inclusive of the first newer sequence) and then follows
+  /// live events.
+  Stream<LauncherEvent> watchEvents({
+    String operationId = '',
+    int afterSequence = 0,
+  });
 
   Future<void> dispose();
 }

@@ -38,7 +38,7 @@ public sealed record TerrariaInstallInput(
     TerrariaEdition? Edition = null,
     [property: Flag("--allow-launch", help:
         "Actually ask Steam to open its install flow; without it the command only describes the "
-        + "request.")]
+        + "request.", Effect = ParamEffect.Process)]
     bool AllowLaunch = false);
 
 /// <summary>Asks Steam to launch one installed edition.</summary>
@@ -60,7 +60,8 @@ public sealed record TerrariaPlayInput(
         "vanilla or tmodloader; defaults to the best installed edition.")]
     TerrariaEdition? Edition = null,
     [property: Flag("--allow-launch", help:
-        "Actually ask Steam to start the game; without it the command describes the request.")]
+        "Actually ask Steam to start the game; without it the command describes the request.",
+        Effect = ParamEffect.Process)]
     bool AllowLaunch = false);
 
 /// <summary>Lists Workshop and locally installed tModLoader mods and their enabled state.</summary>
@@ -109,13 +110,16 @@ public sealed record TerrariaModsInstallInput(
         "A Workshop id or internal mod name; comma-separate several values.")]
     string Mods,
     [property: Flag("--allow-sources", help:
-        "Allow the public mod catalog and Steam Workshop download.")]
+        "Allow the public mod catalog and Steam Workshop download.",
+        Effect = ParamEffect.Network)]
     bool AllowSources = false,
     [property: Flag("--allow-launch", help:
-        "Allow starting the Steam client to perform the download.")]
+        "Allow starting the Steam client to perform the download.",
+        Effect = ParamEffect.Process)]
     bool AllowLaunch = false,
     [property: Flag("--force", help:
-        "Re-download an item that is already on disk, refreshing it.")]
+        "Re-download an item that is already on disk, refreshing it.",
+        Effect = ParamEffect.Write)]
     bool Force = false);
 
 /// <summary>Enables one installed mod.</summary>

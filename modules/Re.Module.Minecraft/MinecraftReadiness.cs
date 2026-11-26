@@ -78,6 +78,17 @@ internal sealed class MinecraftReadiness(
     /// <inheritdoc />
     public string DisplayName => "Minecraft";
 
+    /// <summary>The sections Minecraft fills: launcher instances, the shared account broker, mods,
+    /// and a launcher-managed install and launch.</summary>
+    internal static readonly LauncherGameCapabilities Capabilities = new()
+    {
+        ContributesInstances = true,
+        UsesAccounts = true,
+        HasMods = true,
+        ManagesInstall = true,
+        ManagesLaunch = true,
+    };
+
     /// <inheritdoc />
     public async Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct = default)
     {
@@ -103,7 +114,14 @@ internal sealed class MinecraftReadiness(
             setup.Account?.Id,
             setup.Selected?.Id,
             setup.Instances.Select(instance => MinecraftLauncherView.Instance(
-                instance, instance.Id == setup.Selected?.Id)).ToArray());
+                instance, instance.Id == setup.Selected?.Id)).ToArray())
+        {
+            Capabilities = Capabilities,
+            InstallState = setup.Installed
+                ? LauncherGameInstallState.Installed
+                : LauncherGameInstallState.NotInstalled,
+            InstallDetail = setup.Selected?.DisplayName,
+        };
     }
 
     /// <summary>The same readiness facts as report and home-screen snapshot, so the two cannot
@@ -129,6 +147,13 @@ internal sealed class MinecraftReadiness(
                     ? "No instance"
                     : "Selected instance is not installed";
         return new EcosystemReadinessReport(
-            Id, DisplayName, setup.Ready, summary, steps, setup.NextCommand);
+            Id, DisplayName, setup.Ready, summary, steps, setup.NextCommand)
+        {
+            Capabilities = Capabilities,
+            InstallState = setup.Installed
+                ? LauncherGameInstallState.Installed
+                : LauncherGameInstallState.NotInstalled,
+            InstallDetail = setup.Selected?.DisplayName,
+        };
     }
 }

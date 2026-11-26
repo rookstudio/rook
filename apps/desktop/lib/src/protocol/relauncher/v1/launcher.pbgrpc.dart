@@ -20,7 +20,7 @@ import 'launcher.pb.dart' as $0;
 
 export 'launcher.pb.dart';
 
-/// The wire contract between any launcher surface and relaunchd.
+/// The wire contract between any launcher surface and relaunchd (protocol v4).
 ///
 /// Rules:
 ///  - field numbers are permanent; reserve them instead of reusing one;
@@ -79,6 +79,15 @@ class LauncherServiceClient extends $grpc.Client {
     return $createUnaryCall(_$startCommand, request, options: options);
   }
 
+  /// List retained operations, running first, so a surface that reconnects can
+  /// discover and attach to work it did not start in this process.
+  $grpc.ResponseFuture<$0.OperationList> listOperations(
+    $0.ListOperationsRequest request, {
+    $grpc.CallOptions? options,
+  }) {
+    return $createUnaryCall(_$listOperations, request, options: options);
+  }
+
   /// Ask for cancellation. The operation reaches its own terminal state after
   /// cleanup; this response only acknowledges the request.
   $grpc.ResponseFuture<$0.CancelOperationResponse> cancelOperation(
@@ -119,6 +128,11 @@ class LauncherServiceClient extends $grpc.Client {
           '/relauncher.v1.LauncherService/StartCommand',
           ($0.StartCommandRequest value) => value.writeToBuffer(),
           $0.StartOperationResponse.fromBuffer);
+  static final _$listOperations =
+      $grpc.ClientMethod<$0.ListOperationsRequest, $0.OperationList>(
+          '/relauncher.v1.LauncherService/ListOperations',
+          ($0.ListOperationsRequest value) => value.writeToBuffer(),
+          $0.OperationList.fromBuffer);
   static final _$cancelOperation =
       $grpc.ClientMethod<$0.CancelOperationRequest, $0.CancelOperationResponse>(
           '/relauncher.v1.LauncherService/CancelOperation',
@@ -167,6 +181,14 @@ abstract class LauncherServiceBase extends $grpc.Service {
             ($core.List<$core.int> value) =>
                 $0.StartCommandRequest.fromBuffer(value),
             ($0.StartOperationResponse value) => value.writeToBuffer()));
+    $addMethod($grpc.ServiceMethod<$0.ListOperationsRequest, $0.OperationList>(
+        'ListOperations',
+        listOperations_Pre,
+        false,
+        false,
+        ($core.List<$core.int> value) =>
+            $0.ListOperationsRequest.fromBuffer(value),
+        ($0.OperationList value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.CancelOperationRequest,
             $0.CancelOperationResponse>(
         'CancelOperation',
@@ -218,6 +240,14 @@ abstract class LauncherServiceBase extends $grpc.Service {
 
   $async.Future<$0.StartOperationResponse> startCommand(
       $grpc.ServiceCall call, $0.StartCommandRequest request);
+
+  $async.Future<$0.OperationList> listOperations_Pre($grpc.ServiceCall $call,
+      $async.Future<$0.ListOperationsRequest> $request) async {
+    return listOperations($call, await $request);
+  }
+
+  $async.Future<$0.OperationList> listOperations(
+      $grpc.ServiceCall call, $0.ListOperationsRequest request);
 
   $async.Future<$0.CancelOperationResponse> cancelOperation_Pre(
       $grpc.ServiceCall $call,

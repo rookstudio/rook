@@ -130,6 +130,20 @@ Every irreversible action is explicit: network effects need `--allow-sources`, p
 `--allow-launch`, destruction needs `--yes`. An interactive surface may ask for the same consent,
 but `--json` and redirected input must never prompt; they fail with the exact rerun command.
 
+Annotate the declaration so a generated surface can warn before submitting, without inventing a
+game-specific dialog:
+
+```csharp
+[property: Flag("--allow-launch", help: "Actually start the game.",
+    Effect = ParamEffect.Process)]
+bool AllowLaunch = false,
+```
+
+`ParamEffect` is a flags enum (`Network`, `Process`, `Write`, `Delete`); `--yes` in a guided play
+can be `Network | Process`. The catalog carries the effect as a lowercase string, and the desktop
+form shows the selected effects. This is presentation, not enforcement: the command still refuses
+without the flag.
+
 ## 5. First-run readiness
 
 Implement `IEcosystemReadiness` and register it with `builder.AddReadiness`:
@@ -160,6 +174,33 @@ public sealed class TerrariaReadiness(/* local state */) : IEcosystemReadiness
 `rl status` aggregates every report and prints the first undone step with a command. This is what
 makes a new game discoverable without changing the core or its help text.
 
+Declare what the module actually contributes; the GUI never infers it from an empty list:
+
+```csharp
+return new EcosystemReadinessReport(
+    Id, DisplayName, ready, summary, steps, next)
+{
+    Capabilities = new LauncherGameCapabilities
+    {
+        ContributesInstances = false, // game-owned instances, reached through commands
+        UsesAccounts = false,         // Steam owns identity
+        HasMods = true,
+        ManagesInstall = false,       // external store owns download and update
+        ManagesLaunch = false,        // external store owns the process
+        ExternalStore = "steam",
+    },
+    InstallState = LauncherGameInstallState.Installed,
+    InstallDetail = "tModLoader",
+};
+```
+
+The install-state vocabulary is `unknown`, `unavailable`, `not-installed`, `queued`, `installing`,
+`update-pending`, `installed`, and `files-corrupt`. Readiness must use the state it can prove: an
+external request that was merely accepted is not `installed`, and a missing client is
+`unavailable`, not a missing game. A game that implements `ILauncherGame` sets the same properties
+on its `LauncherGameState`; forgetting them defaults to a readiness-only surface, never to a fake
+instance list or an account chooser.
+
 ## 6. Build, publish, tests
 
 - Add the project to `launcher.slnx`.
@@ -171,6 +212,8 @@ makes a new game discoverable without changing the core or its help text.
   instance, plan/install with canned bytes, launch the stub process, and inspect the journal.
 - Signed modules are trusted startup code today. There is no sandbox, hot unload or signature
   verification; do not present a module as untrusted isolation.
+- `Re.Steam` and Steam install-state tokens are available for external-store games. They read the
+  client's manifests and launch requests; they never download a game or own its process.
 
 ## 7. Definition of done
 

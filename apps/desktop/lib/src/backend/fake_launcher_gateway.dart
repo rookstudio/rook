@@ -22,6 +22,13 @@ class FakeLauncherGateway implements LauncherGateway {
   final List<List<String>> startedCommands = [];
   final List<List<String>> runCommands = [];
   final Overview _overview;
+
+  /// Retained operations in insertion order (oldest first) plus their retained
+  /// event history, mirroring the daemon's bounded replay cache.
+  static const int _maxOperations = 32;
+  static const int _maxEventsPerOperation = 128;
+  final Map<String, OperationSummary> _summaries = {};
+  final Map<String, List<LauncherEvent>> _history = {};
   Timer? _timer;
   String? _operationId;
   int _sequence = 0;
@@ -208,6 +215,7 @@ class FakeLauncherGateway implements LauncherGateway {
     final id = 'command-$_nextSequence';
     _operationId = id;
     final command = argv.join(' ');
+    _recordStart(id, 'rl $command');
     _emit(
       Event(
         operationId: id,
@@ -290,11 +298,43 @@ class FakeLauncherGateway implements LauncherGateway {
         ),
       ),
     );
+    _completeSummary(operationId, 'cancelled');
     return true;
   }
 
   @override
-  Stream<LauncherEvent> watchEvents() => _events.stream;
+  Future<List<OperationSummary>> listOperations() async {
+    return [
+      for (final summary in _summaries.values.toList().reversed)
+        OperationSummary.fromBuffer(summary.writeToBuffer()),
+    ];
+  }
+
+  @override
+  Stream<LauncherEvent> watchEvents({
+    String operationId = '',
+    int afterSequence = 0,
+  }) {
+    if (operationId.isEmpty) {
+      return _events.stream.where((event) => event.sequence > afterSequence);
+    }
+    final replay = (_history[operationId] ?? const <LauncherEvent>[])
+        .where((event) => event.sequence > afterSequence)
+        .toList(growable: false);
+    final live = _events.stream.where(
+      (event) =>
+          event.operationId == operationId && event.sequence > afterSequence,
+    );
+    return _replayThenLive(replay, live);
+  }
+
+  static Stream<LauncherEvent> _replayThenLive(
+    List<LauncherEvent> replay,
+    Stream<LauncherEvent> live,
+  ) async* {
+    yield* Stream<LauncherEvent>.fromIterable(replay);
+    yield* live;
+  }
 
   @override
   Future<void> dispose() async {
@@ -326,6 +366,16 @@ class FakeLauncherGateway implements LauncherGateway {
   }
 
   void _emit(Event event) {
+    final history = _history.putIfAbsent(
+      event.operationId,
+      () => <LauncherEvent>[],
+    );
+    history.add(event);
+    if (history.length > _maxEventsPerOperation) history.removeAt(0);
+    final summary = _summaries[event.operationId];
+    if (summary != null && event.sequence > summary.lastSequence) {
+      summary.lastSequence = event.sequence;
+    }
     if (!_events.isClosed) _events.add(event);
   }
 
@@ -343,17 +393,42 @@ class FakeLauncherGateway implements LauncherGateway {
   void _finish(String id, bool succeeded) {
     _operationId = null;
     _timer = null;
+    final status = succeeded ? 'succeeded' : 'failed';
     _emit(
       Event(
         operationId: id,
         sequence: Int64(_nextSequence),
         occurredAtMs: Int64(_now),
         finished: OperationFinished(
-          status: succeeded ? 'succeeded' : 'failed',
+          status: status,
           exitCode: Int64(succeeded ? 0 : 1),
         ),
       ),
     );
+    _completeSummary(id, status);
+  }
+
+  void _recordStart(String id, String label) {
+    _summaries[id] = OperationSummary(
+      operationId: id,
+      label: label,
+      status: 'running',
+      startedAtMs: Int64(_now),
+      finishedAtMs: Int64(0),
+      lastSequence: Int64(0),
+    );
+    if (_summaries.length > _maxOperations) {
+      final oldest = _summaries.keys.first;
+      _summaries.remove(oldest);
+      _history.remove(oldest);
+    }
+  }
+
+  void _completeSummary(String id, String status) {
+    final summary = _summaries[id];
+    if (summary == null) return;
+    summary.status = status;
+    summary.finishedAtMs = Int64(_now);
   }
 
   String? _flagValue(List<String> argv, String flag) {
@@ -434,6 +509,7 @@ class FakeLauncherGateway implements LauncherGateway {
           'Flag',
           longName: '--allow-launch',
           help: 'Actually start the game.',
+          effect: 'process',
         ),
         _param(
           'offline',
@@ -478,6 +554,7 @@ class FakeLauncherGateway implements LauncherGateway {
     String? longName,
     String? help,
     List<String> enumValues = const [],
+    String? effect,
   }) => {
     'name': name,
     'kind': kind,
@@ -488,6 +565,7 @@ class FakeLauncherGateway implements LauncherGateway {
     'shortName': null,
     'help': help,
     'enumValues': enumValues,
+    'effect': effect,
   };
 
   static Overview _emptyOverview() {
@@ -512,6 +590,13 @@ class FakeLauncherGateway implements LauncherGateway {
           id: 'eco:sunrise',
           name: 'Sunrise',
           ready: false,
+          capabilities: GameCapabilities(
+            contributesInstances: false,
+            usesAccounts: true,
+            hasMods: true,
+            managesInstall: true,
+            managesLaunch: true,
+          ),
           summary: 'No build installed',
           next: 'Install a build',
         ),
@@ -544,15 +629,6 @@ class FakeLauncherGateway implements LauncherGateway {
         version: '0.16.10',
       ),
     );
-    final world = Instance(
-      id: 'world',
-      name: 'World',
-      gameId: 'eco:terraria',
-      gameVersion: '1.4.4',
-      selected: true,
-      installed: true,
-      accountId: 'offline:steve',
-    );
     return Overview(
       schemaVersion: 1,
       selectedAccountId: 'offline:steve',
@@ -570,7 +646,13 @@ class FakeLauncherGateway implements LauncherGateway {
           id: 'eco:minecraft',
           name: 'Minecraft',
           ready: true,
-          tracksInstances: true,
+          capabilities: GameCapabilities(
+            contributesInstances: true,
+            usesAccounts: true,
+            hasMods: true,
+            managesInstall: true,
+            managesLaunch: true,
+          ),
           summary: 'Ready to play Survival',
           next: 'minecraft play',
           selectedAccountId: 'offline:steve',
@@ -587,6 +669,13 @@ class FakeLauncherGateway implements LauncherGateway {
           id: 'eco:sunrise',
           name: 'Sunrise',
           ready: false,
+          capabilities: GameCapabilities(
+            contributesInstances: false,
+            usesAccounts: true,
+            hasMods: true,
+            managesInstall: true,
+            managesLaunch: true,
+          ),
           summary: 'No build installed',
           next: 'sunrise setup',
           steps: [
@@ -601,11 +690,17 @@ class FakeLauncherGateway implements LauncherGateway {
           id: 'eco:terraria',
           name: 'Terraria',
           ready: true,
-          tracksInstances: true,
-          summary: 'Ready to play World',
-          next: 'terraria world play World',
-          selectedInstanceId: 'world',
-          instances: [world],
+          capabilities: GameCapabilities(
+            contributesInstances: false,
+            usesAccounts: false,
+            hasMods: true,
+            managesInstall: false,
+            managesLaunch: false,
+            externalStore: 'steam',
+          ),
+          summary: 'Installed via Steam',
+          next: 'terraria world list',
+          installState: 'installed',
         ),
       ],
     );

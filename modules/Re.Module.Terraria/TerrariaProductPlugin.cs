@@ -77,7 +77,9 @@ internal sealed class TerrariaOperations(
             new("Steam", status.SteamFound ? status.SteamRoot ?? "found" : "not found"),
             new("Steam required", "yes"),
             new("Terraria", App(status.Vanilla)),
+            new("Terraria state", status.Vanilla.InstallState),
             new("tModLoader", App(status.TModLoader)),
+            new("tModLoader state", status.TModLoader.InstallState),
             new("Mods", $"{status.Mods.Count} installed, {enabled} enabled"),
             new("tModLoader save", status.Layout.TModLoaderRoot),
             new("Next", status.Next),
@@ -108,6 +110,7 @@ internal sealed class TerrariaOperations(
                 "Next", result.InstallCommand ?? TerrariaGame.InstallCommand(edition)));
             return new ProductCommandResult(false, fields);
         }
+        fields.Add(new ResultField("Download", "Steam owns the download and its queue."));
         fields.Add(new ResultField("Next", "rl terraria status"));
         return new RichProductResult(
             true, fields, ProductPresentation.Panel("Steam install requested", fields));
@@ -136,9 +139,10 @@ internal sealed class TerrariaOperations(
                 fields.Add(new ResultField("Next", result.InstallCommand));
             return new ProductCommandResult(false, fields);
         }
+        fields.Add(new ResultField("Process", "Steam owns the game process and its exit."));
         fields.Add(new ResultField(
-            "Caveat", "Steam owns the game process and applies its updates; this command returns "
-            + "when Steam accepts the launch."));
+            "Caveat", "Steam applies updates and this command returns when Steam accepts the "
+            + "launch, not when a world loads."));
         return new RichProductResult(
             true, fields, ProductPresentation.Panel("Terraria Play", fields));
     }

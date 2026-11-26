@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fixnum/fixnum.dart';
 import 'package:grpc/grpc.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pbgrpc.dart'
@@ -93,10 +94,27 @@ class GrpcLauncherGateway implements LauncherGateway {
   }
 
   @override
-  Stream<proto.Event> watchEvents() async* {
+  Future<List<proto.OperationSummary>> listOperations() async {
+    final response = await _call(
+      () => _client.listOperations(
+        proto.ListOperationsRequest(),
+        options: _unaryOptions,
+      ),
+    );
+    return response.operations;
+  }
+
+  @override
+  Stream<proto.Event> watchEvents({
+    String operationId = '',
+    int afterSequence = 0,
+  }) async* {
     try {
       await for (final event in _client.watchEvents(
-        proto.WatchEventsRequest(),
+        proto.WatchEventsRequest(
+          operationId: operationId,
+          afterSequence: Int64(afterSequence),
+        ),
       )) {
         yield event;
       }

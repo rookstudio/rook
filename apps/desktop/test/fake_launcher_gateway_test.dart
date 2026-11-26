@@ -3,9 +3,10 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 
 void main() {
-  test('overview reports modules and the instance model flag', () async {
+  test('overview reports modules and their capabilities', () async {
     final gateway = FakeLauncherGateway();
     final overview = await gateway.getOverview();
 
@@ -14,13 +15,33 @@ void main() {
     final minecraft = overview.games.firstWhere(
       (game) => game.id == 'eco:minecraft',
     );
-    expect(minecraft.tracksInstances, isTrue);
+    expect(minecraft.capabilities.contributesInstances, isTrue);
+    expect(minecraft.capabilities.usesAccounts, isTrue);
+    expect(minecraft.capabilities.hasMods, isTrue);
+    expect(minecraft.capabilities.managesInstall, isTrue);
+    expect(minecraft.capabilities.managesLaunch, isTrue);
     expect(minecraft.instances.length, 2);
     final sunrise = overview.games.firstWhere(
       (game) => game.id == 'eco:sunrise',
     );
-    expect(sunrise.tracksInstances, isFalse);
-    expect(overview.games.any((game) => game.id == 'eco:terraria'), isTrue);
+    expect(sunrise.capabilities.contributesInstances, isFalse);
+    expect(sunrise.capabilities.usesAccounts, isTrue);
+    expect(sunrise.capabilities.hasMods, isTrue);
+    expect(sunrise.capabilities.managesInstall, isTrue);
+    expect(sunrise.capabilities.managesLaunch, isTrue);
+    expect(sunrise.instances, isEmpty);
+    final terraria = overview.games.firstWhere(
+      (game) => game.id == 'eco:terraria',
+    );
+    expect(terraria.capabilities.contributesInstances, isFalse);
+    expect(terraria.capabilities.usesAccounts, isFalse);
+    expect(terraria.capabilities.hasMods, isTrue);
+    expect(terraria.capabilities.managesInstall, isFalse);
+    expect(terraria.capabilities.managesLaunch, isFalse);
+    expect(terraria.capabilities.externalStore, 'steam');
+    expect(terraria.installState, 'installed');
+    expect(terraria.instances, isEmpty);
+    expect(terraria.selectedInstanceId, isEmpty);
     await gateway.dispose();
   });
 
@@ -99,4 +120,81 @@ void main() {
     await subscription.cancel();
     await gateway.dispose();
   });
+
+  test('listOperations reports running then finished, newest first', () async {
+    final gateway = FakeLauncherGateway(
+      commandStep: const Duration(milliseconds: 5),
+    );
+    final first = await gateway.startCommand(['plugin', 'list']);
+    var operations = await gateway.listOperations();
+    expect(operations.single.operationId, first);
+    expect(operations.single.status, 'running');
+    expect(operations.single.label, 'rl plugin list');
+
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    operations = await gateway.listOperations();
+    expect(operations.single.status, 'succeeded');
+    expect(operations.single.finishedAtMs.toInt(), greaterThan(0));
+    expect(operations.single.lastSequence.toInt(), greaterThan(0));
+
+    final second = await gateway.startCommand(['journal', 'show']);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    operations = await gateway.listOperations();
+    expect(operations.first.operationId, second);
+    expect(operations.last.operationId, first);
+    expect(operations.first.status, 'succeeded');
+    await gateway.dispose();
+  });
+
+  test('watchEvents replays a retained finished operation by id', () async {
+    final gateway = FakeLauncherGateway(
+      commandStep: const Duration(milliseconds: 5),
+    );
+    final id = await gateway.startCommand(['terraria', 'world', 'list']);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+
+    final events = <Event>[];
+    final finished = Completer<OperationFinished>();
+    final subscription = gateway
+        .watchEvents(operationId: id, afterSequence: 0)
+        .listen((event) {
+          events.add(event);
+          if (event.whichKind() == Event_Kind.finished) {
+            finished.complete(event.finished);
+          }
+        });
+    final terminal = await finished.future.timeout(const Duration(seconds: 2));
+    expect(terminal.status, 'succeeded');
+    expect(
+      events.map((event) => event.whichKind()),
+      containsAll([Event_Kind.log, Event_Kind.command, Event_Kind.finished]),
+    );
+    await subscription.cancel();
+    await gateway.dispose();
+  });
+
+  test(
+    'controller attaches to a retained finished operation and ends terminal',
+    () async {
+      final gateway = FakeLauncherGateway(
+        commandStep: const Duration(milliseconds: 5),
+      );
+      final id = await gateway.startCommand(['terraria', 'world', 'list']);
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+
+      final controller = LauncherController(gateway);
+      await controller.attachOperation(id);
+      for (var attempt = 0; attempt < 100; attempt++) {
+        if (!controller.operationRunning) break;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+
+      expect(controller.lastInstanceName, 'rl terraria world list');
+      expect(controller.commandLabel, 'rl terraria world list');
+      expect(controller.operationStatus, 'succeeded');
+      expect(controller.operationRunning, isFalse);
+      expect(controller.operations.single.operationId, id);
+      controller.dispose();
+    },
+  );
 }

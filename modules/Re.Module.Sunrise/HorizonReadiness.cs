@@ -25,6 +25,17 @@ internal sealed class HorizonReadiness(
     /// <inheritdoc />
     public string DisplayName => "Sunrise";
 
+    /// <summary>The sections Sunrise fills: shared accounts, its own instance commands, mods, and
+    /// launcher-managed build install and launch. Its instances stay game-owned, not platform
+    /// instances, so the generic instance card is suppressed.</summary>
+    internal static readonly LauncherGameCapabilities Capabilities = new()
+    {
+        UsesAccounts = true,
+        HasMods = true,
+        ManagesInstall = true,
+        ManagesLaunch = true,
+    };
+
     /// <inheritdoc />
     public async Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct = default)
     {
@@ -48,7 +59,14 @@ internal sealed class HorizonReadiness(
                 ? "No build installed"
                 : "Build installed but not prepared";
         return new EcosystemReadinessReport(
-            Id, DisplayName, ready, summary, steps, NextCommand(status, online));
+            Id, DisplayName, ready, summary, steps, NextCommand(status, online))
+        {
+            Capabilities = Capabilities,
+            InstallState = tag is null
+                ? LauncherGameInstallState.NotInstalled
+                : LauncherGameInstallState.Installed,
+            InstallDetail = tag,
+        };
     }
 
     /// <summary>The shortest command sequence that takes this local state to a first Play.</summary>

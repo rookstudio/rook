@@ -12,9 +12,11 @@ public sealed class TerrariaMods(
     TerrariaLayout layout,
     SteamEnvironment? environment,
     SteamClient? steam,
-    TerrariaModCatalog? catalog)
+    TerrariaModCatalog? catalog,
+    Func<bool>? isGameRunning = null)
 {
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(3);
+    private readonly Func<bool> _isGameRunning = isGameRunning ?? TerrariaProcess.IsRunning;
 
     /// <summary>Lists one row per internal mod name, preferring the Workshop copy with the highest
     /// version and reporting whether <c>enabled.json</c> contains it.</summary>
@@ -66,6 +68,7 @@ public sealed class TerrariaMods(
     public async Task<bool> SetEnabledAsync(string name, bool enabled, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        RefuseWhileRunning();
         var mods = await ListAsync(ct).ConfigureAwait(false);
         var mod = mods.FirstOrDefault(candidate =>
             string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -218,6 +221,7 @@ public sealed class TerrariaMods(
             }
         }
 
+        RefuseWhileRunning();
         var enabled = await ReadEnabledAsync(ct).ConfigureAwait(false);
         foreach (var mod in requested.Concat(dependencies))
             enabled.Add(mod.EnabledName);
@@ -227,6 +231,16 @@ public sealed class TerrariaMods(
         return new TerrariaModInstallResult(
             requested, dependencies, enabled.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
             warnings, steamResult);
+    }
+
+    /// <summary>Refuses a mod-set edit while the game owns the same file. The caller sees an
+    /// actionable error instead of a write that tModLoader overwrites on exit.</summary>
+    private void RefuseWhileRunning()
+    {
+        if (_isGameRunning())
+            throw new InvalidOperationException(
+                "tModLoader is running. Close it before changing enabled mods, then run the "
+                + "command again.");
     }
 
     /// <summary>Reads <c>enabled.json</c>. A missing file is an empty set: tModLoader uses the same
@@ -254,6 +268,7 @@ public sealed class TerrariaMods(
     /// so the format only has to stay readable by both sides.</summary>
     public async Task WriteEnabledAsync(IEnumerable<string> names, CancellationToken ct)
     {
+        RefuseWhileRunning();
         Directory.CreateDirectory(layout.Mods);
         var ordered = names
             .Where(name => !string.IsNullOrWhiteSpace(name))

@@ -242,6 +242,63 @@ public interface ILauncherGame
     Task<LauncherGameState> InspectGameAsync(CancellationToken ct = default);
 }
 
+/// <summary>The stable install-state vocabulary a surface can branch on without parsing a status
+/// sentence. A launcher-managed game uses <see cref="Installed"/> only after its own seal; an
+/// external store may report an asynchronous request or a pending update.</summary>
+public static class LauncherGameInstallState
+{
+    /// <summary>The module did not inspect install state.</summary>
+    public const string Unknown = "unknown";
+
+    /// <summary>The external store is absent or cannot answer.</summary>
+    public const string Unavailable = "unavailable";
+
+    /// <summary>No installed content exists.</summary>
+    public const string NotInstalled = "not-installed";
+
+    /// <summary>The external store accepted an install request and queued it.</summary>
+    public const string Queued = "queued";
+
+    /// <summary>Content is being downloaded, staged or committed.</summary>
+    public const string Installing = "installing";
+
+    /// <summary>Content is installed but an update is required or pending.</summary>
+    public const string UpdatePending = "update-pending";
+
+    /// <summary>Content is complete and playable.</summary>
+    public const string Installed = "installed";
+
+    /// <summary>The store reports missing or corrupt files; repair is required.</summary>
+    public const string FilesCorrupt = "files-corrupt";
+}
+
+/// <summary>What a game module actually contributes to the launcher surface. Capabilities replace
+/// guessing from empty lists: a readiness-only or external-store game says so explicitly, and the
+/// GUI renders only sections the module can fill.</summary>
+public sealed record LauncherGameCapabilities
+{
+    /// <summary>Whether the module contributes the platform instance model. False means its
+    /// instance-like objects are game-owned and are reached through its commands.</summary>
+    public bool ContributesInstances { get; init; }
+
+    /// <summary>Whether the module consumes the shared account broker and its consumer binding.</summary>
+    public bool UsesAccounts { get; init; }
+
+    /// <summary>Whether the game has a mod surface, local or external.</summary>
+    public bool HasMods { get; init; }
+
+    /// <summary>Whether the launcher owns install, repair and update; false means an external
+    /// client does.</summary>
+    public bool ManagesInstall { get; init; }
+
+    /// <summary>Whether the launcher supervises the game process; false means it hands the launch
+    /// to an external client and cannot report the game's exit.</summary>
+    public bool ManagesLaunch { get; init; }
+
+    /// <summary>The external client that owns install and launch, such as <c>steam</c>, or null.</summary>
+    public string? ExternalStore { get; init; }
+}
+
 /// <summary>One game as the GUI home screen reads it: readiness, selection and every instance.</summary>
 public sealed record LauncherGameState(
     string Id,
@@ -254,9 +311,18 @@ public sealed record LauncherGameState(
     string? SelectedInstanceId,
     IReadOnlyList<LauncherInstanceView> Instances)
 {
-    /// <summary>Whether this module contributes an instance model. A readiness-only module still
-    /// has commands, but an empty instance list means "not modeled", not "no instances".</summary>
-    public bool TracksInstances { get; init; }
+    /// <summary>The sections this module actually fills. Defaults to none so a game that forgets to
+    /// declare capabilities is rendered conservatively rather than with fake instance or account
+    /// affordances.</summary>
+    public LauncherGameCapabilities Capabilities { get; init; } = new();
+
+    /// <summary>A stable install state, or <see cref="LauncherGameInstallState.Unknown"/> when the
+    /// module does not model it.</summary>
+    public string InstallState { get; init; } = LauncherGameInstallState.Unknown;
+
+    /// <summary>Human-readable evidence for <see cref="InstallState"/>, without paths or secrets
+    /// that a surface should not show.</summary>
+    public string? InstallDetail { get; init; }
 }
 
 /// <summary>The whole first-screen snapshot, read from one command so a GUI never combines

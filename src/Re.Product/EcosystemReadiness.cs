@@ -22,7 +22,18 @@ public sealed record EcosystemReadinessReport(
     bool Ready,
     string Summary,
     IReadOnlyList<ReadinessStep> Steps,
-    string? Next = null);
+    string? Next = null)
+{
+    /// <summary>What this ecosystem contributes to a game surface; the overview carries it to the
+    /// GUI so an empty list never means "no instances" and a missing account is not implied.</summary>
+    public LauncherGameCapabilities Capabilities { get; init; } = new();
+
+    /// <summary>A stable install state, or <see cref="LauncherGameInstallState.Unknown"/>.</summary>
+    public string InstallState { get; init; } = LauncherGameInstallState.Unknown;
+
+    /// <summary>Short evidence for the install state, safe to show.</summary>
+    public string? InstallDetail { get; init; }
+}
 
 /// <summary>One first-run step. <see cref="Command"/> is null for an informational step.</summary>
 public sealed record ReadinessStep(string Label, bool Done, string? Command);

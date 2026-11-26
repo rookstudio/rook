@@ -50,7 +50,7 @@ public sealed class VersionRefreshCommand(IVersionOperations service)
 public sealed record VersionRefreshInput(
     [property: Option("--allow-sources", help:
         "Allow the network reads that refresh the catalog, by host prefix or 'all'. The refresh is "
-        + "refused without consent.")]
+        + "refused without consent.", Effect = ParamEffect.Network)]
     string? AllowSources = null);
 
 /// <summary>Adds version catalog commands to a plugin.</summary>

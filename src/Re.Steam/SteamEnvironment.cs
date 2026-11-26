@@ -246,7 +246,8 @@ public sealed class SteamEnvironment
                         ValveKeyValues.String(state, "buildid"),
                         updated,
                         (flags & 4) != 0 && install is not null
-                            && Directory.Exists(install));
+                            && Directory.Exists(install),
+                        flags);
                 }
                 catch (Exception exception) when (exception is IOException or FormatException)
                 {

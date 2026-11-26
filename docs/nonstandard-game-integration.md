@@ -14,6 +14,8 @@ roadmap sections say what to do first.
 
 Status vocabulary:
 
+- `resolved` - implemented with tests; the next game inherits the seam.
+- `partially resolved` - the main surface is shipped, but a named part remains.
 - `worked around` - shipped, but through a special case or a limitation.
 - `open` - not implemented; affects the next game.
 - `blocker` - prevents a safe or supportable third-party ecosystem.
@@ -38,14 +40,27 @@ These are the parts of the architecture that made the integration possible and s
 - Steam content was never copied into launcher-owned storage. The module reads Steam manifests and
   writes only tModLoader's `enabled.json`.
 
+## Progress log
+
+- **2026-11-26, protocol v4:** added `GameCapabilities`, `InstallState`, and `InstallDetail` to the
+  overview; the GUI now suppresses instance/account sections by capability. Terraria declares no
+  launcher instances or accounts, Steam-owned install/launch, Workshop mods.
+- **2026-11-26, Steam truth:** `StateFlags` is mapped to `not-installed`, `queued`, `installing`,
+  `update-pending`, `installed`, `files-corrupt`, or `unavailable`; readiness uses that state.
+- **2026-11-26, mod safety:** `enabled.json` writes refuse while a tModLoader process is running.
+- **2026-11-26, consent:** command flags can carry `ParamEffect`; the catalog and generated form
+  show network/process/write/delete effects.
+- **2026-11-26, reconnect:** `relaunchd` retains bounded event history and 32 completed operations,
+  lists them through `ListOperations`, and replays `WatchEvents` from a sequence.
+
 ## Register
 
 ### A. Game and host model
 
 #### NSG-01 - The game capability model is implicit
 
-- **Status:** worked around. **Priority:** P0.
-- **Evidence:** `LauncherGameState` carries `TracksInstances`, selected account, selected instance,
+- **Status:** resolved in protocol v4. **Priority:** P0.
+- **Evidence:** before this slice, `LauncherGameState` carried `TracksInstances`, selected account, selected instance,
   and an instance list. It has no way to say "accounts do not apply", "the store is Steam", or
   "launch is an external handoff". The desktop workspace always renders an Instances section and an
   Account section; Terraria showed both even though it consumes neither.
@@ -60,8 +75,8 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-02 - External installation has no state model
 
-- **Status:** open. **Priority:** P1.
-- **Evidence:** `TerrariaApp.Installed` is a boolean derived from a Steam manifest and a directory.
+- **Status:** partially resolved. **Priority:** P1.
+- **Evidence:** before this slice, `TerrariaApp.Installed` was a boolean derived from a Steam manifest and a directory.
   Steam's install request is asynchronous. A game can be "not installed" while Steam is downloading
   it, and "installed" while a Steam update is pending.
 - **Why it hurts:** the launcher cannot distinguish "install requested", "downloading", "needs
@@ -74,8 +89,8 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-03 - "Launch accepted" is not "game finished"
 
-- **Status:** worked around, intentionally. **Priority:** P1.
-- **Evidence:** `SteamCommandResult` means Steam accepted `-applaunch`; the game is a child of Steam,
+- **Status:** partially resolved. **Priority:** P1.
+- **Evidence:** before this slice, `SteamCommandResult` meant Steam accepted `-applaunch`; the game is a child of Steam,
   not of `rl`. The product result calls this "accepted" and includes a caveat.
 - **Why it hurts:** Activity and generic operation vocabulary are shaped around supervised process
   exit. A Steam game has no exit code, can be relaunched by Steam, and can outlive the launcher.
@@ -304,8 +319,8 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-20 - enabled.json can be overwritten while tModLoader is running
 
-- **Status:** open. **Priority:** P1.
-- **Evidence:** tModLoader reads and rewrites `enabled.json` at startup and on exit. The launcher
+- **Status:** resolved for the local write path. **Priority:** P1.
+- **Evidence:** before this slice, tModLoader read and rewrote `enabled.json` at startup and on exit; The launcher
   writes it atomically, but does not detect a running tModLoader or coordinate with it.
 - **Why it hurts:** enabling a mod while the game is open can be lost, and the user sees a different
   load set after restart.
@@ -340,8 +355,8 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-23 - Foreground commands conflict with long external operations
 
-- **Status:** open, high risk. **Priority:** P0.
-- **Evidence:** `relaunchd` has a global `COMMAND_TIMEOUT` of 180 seconds and `StartCommand` owns the
+- **Status:** partially resolved. **Priority:** P0.
+- **Evidence:** before this slice, `relaunchd` had a global `COMMAND_TIMEOUT` of 180 seconds and `StartCommand` owns the
   child until exit. `TerrariaMods.WaitForDownloadAsync` alone allows three minutes; a large mod pack
   can exceed both. The daemon README says events are live-only and `StartCommand` does not attach to
   the CLI's durable operations.
@@ -368,9 +383,9 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-25 - Consent flags are generic booleans
 
-- **Status:** worked around. **Priority:** P1.
-- **Evidence:** the Terraria mod form shows `--allow-sources`, `--allow-launch`, and `--force` as
-  ordinary switches. The user can enable one and get a failure; the GUI does not know which flag
+- **Status:** partially resolved. **Priority:** P1.
+- **Evidence:** before this slice, the Terraria mod form showed `--allow-sources`, `--allow-launch`,
+  and `--force` as ordinary switches. The user can enable one and get a failure; the GUI does not know which flag
   reaches the network, starts a process, or changes state.
 - **Why it hurts:** consent is the platform's safety contract, but the catalog exposes only names
   and help text. A future destructive flag can be rendered like a harmless toggle.
@@ -420,8 +435,8 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-29 - The GUI renders by presence, not by capability
 
-- **Status:** worked around. **Priority:** P1.
-- **Evidence:** the Terraria workspace showed an empty Instances card with "readiness only" and an
+- **Status:** resolved in protocol v4. **Priority:** P1.
+- **Evidence:** before this slice, the Terraria workspace showed an empty Instances card with "readiness only" and an
   Account card with no binding. The capability data needed to suppress them does not exist.
 - **Why it hurts:** a new game looks unfinished even when its commands are complete.
 - **Direction:** make the workspace sections capability-driven (NSG-01); use "Steam-managed" or
@@ -446,8 +461,8 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-31 - Real external integration is outside the gate
 
-- **Status:** risk. **Priority:** P1.
-- **Evidence:** unit tests cover VDF parsing, discovery, command arguments, mod closure, and fake
+- **Status:** partially resolved. **Priority:** P1.
+- **Evidence:** before this slice, unit tests covered VDF parsing, discovery, command arguments, mod closure, and fake
   Steam runs. The gate cannot launch the real Steam client or download a real Workshop item. The
   full integration was verified manually on this machine.
 - **Why it hurts:** a Steam client change or a tModLoader layout change can break users while the

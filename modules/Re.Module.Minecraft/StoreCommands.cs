@@ -18,7 +18,7 @@ public sealed class StoreCollectCommand(IStoreOperations service)
 public sealed record StoreCollectInput(
     [property: Flag("--yes", help:
         "Actually delete the unreachable blobs; without it the command is a dry run that only "
-        + "reports what it would reclaim.")]
+        + "reports what it would reclaim.", Effect = ParamEffect.Delete)]
     bool Confirmed = false);
 
 /// <summary>Adds content-store maintenance commands to a plugin.</summary>

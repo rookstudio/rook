@@ -49,7 +49,8 @@ public sealed record SnapshotRestoreInput(
         Completer(typeof(InstanceCompleter))]
     string? Instance = null,
     [property: Flag("--yes", help:
-        "Confirm the restore; it overwrites existing files and refuses to run without it.")]
+        "Confirm the restore; it overwrites existing files and refuses to run without it.",
+        Effect = ParamEffect.Write)]
     bool Confirmed = false);
 
 /// <summary>Deletes one snapshot's manifest.</summary>
@@ -71,7 +72,8 @@ public sealed record SnapshotDeleteInput(
         Completer(typeof(InstanceCompleter))]
     string? Instance = null,
     [property: Flag("--yes", help:
-        "Confirm the deletion; it forgets a restore point and refuses to run without it.")]
+        "Confirm the deletion; it forgets a restore point and refuses to run without it.",
+        Effect = ParamEffect.Delete)]
     bool Confirmed = false);
 
 /// <summary>Adds snapshot commands to a plugin.</summary>

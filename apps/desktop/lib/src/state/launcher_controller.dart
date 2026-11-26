@@ -21,7 +21,8 @@ class LauncherController extends ChangeNotifier {
   LauncherController(this._gateway);
 
   final LauncherGateway _gateway;
-  StreamSubscription<LauncherEvent>? _events;
+  StreamSubscription<LauncherEvent>? _operationEvents;
+  int _lastDeliveredSequence = 0;
 
   Overview? overview;
   bool loading = true;
@@ -32,6 +33,10 @@ class LauncherController extends ChangeNotifier {
   String? operationStatus;
   Progress? progress;
   final List<LauncherLogLine> logs = [];
+
+  /// Transport-level retained operations, newest first. The desktop shows this
+  /// instead of inventing its own list so an operation survives a GUI restart.
+  List<OperationSummary> operations = const [];
 
   /// The terminal machine result of the most recent StartCommand event. It is
   /// retained after the operation finishes so a form can show the fields the
@@ -68,7 +73,6 @@ class LauncherController extends ChangeNotifier {
     loading = true;
     error = null;
     notifyListeners();
-    await _subscribe();
     try {
       final hello = await _gateway.hello();
       if (hello.protocolVersion != launcherProtocolVersion) {
@@ -80,12 +84,24 @@ class LauncherController extends ChangeNotifier {
       }
       daemonVersion = hello.daemonVersion;
       overview = await _gateway.getOverview();
+      operations = await _gateway.listOperations();
     } catch (exception) {
       error = _message(exception);
     } finally {
       loading = false;
       notifyListeners();
     }
+  }
+
+  /// Refreshes the retained operation list without touching the overview.
+  Future<void> loadOperations() async {
+    try {
+      operations = await _gateway.listOperations();
+      error = null;
+    } catch (exception) {
+      error = _message(exception);
+    }
+    notifyListeners();
   }
 
   void dismissError() {
@@ -229,7 +245,9 @@ class LauncherController extends ChangeNotifier {
       activeInstanceId = instanceId;
       activeKind = kind;
       notifyListeners();
-      activeOperationId = await start();
+      final id = await start();
+      activeOperationId = id;
+      if (id.isNotEmpty) await _subscribeOperation(id);
       notifyListeners();
     } catch (exception) {
       activeOperationId = null;
@@ -240,13 +258,76 @@ class LauncherController extends ChangeNotifier {
     }
   }
 
-  Future<void> _subscribe() async {
-    if (_events != null) return;
-    _events = _gateway.watchEvents().listen(_onEvent);
+  /// Binds the screen to one daemon operation, replaying its retained events
+  /// from the beginning. This works across a GUI restart because the daemon
+  /// keeps 32 finished operations and their bounded event history.
+  Future<void> attachOperation(String id) async {
+    if (id.isEmpty || operationRunning) return;
+    var summary = _summaryFor(id);
+    if (summary == null) {
+      await loadOperations();
+      summary = _summaryFor(id);
+    }
+    await _cancelOperationSubscription();
+    error = null;
+    logs.clear();
+    progress = null;
+    lastCommand = null;
+    operationStatus = summary?.status ?? 'running';
+    final label = summary?.label ?? id;
+    commandLabel = label;
+    lastInstanceName = label;
+    lastInstanceId = '';
+    lastGameId = null;
+    lastKind = 'operation';
+    activeInstanceId = '';
+    activeKind = 'operation';
+    activeOperationId = id;
+    notifyListeners();
+    await _subscribeOperation(id);
+    notifyListeners();
   }
 
-  void _onEvent(LauncherEvent event) {
-    if (event.operationId != activeOperationId) return;
+  OperationSummary? _summaryFor(String id) {
+    for (final summary in operations) {
+      if (summary.operationId == id) return summary;
+    }
+    return null;
+  }
+
+  Future<void> _subscribeOperation(
+    String operationId, {
+    int afterSequence = 0,
+  }) async {
+    await _cancelOperationSubscription();
+    _lastDeliveredSequence = afterSequence;
+    _operationEvents = _gateway
+        .watchEvents(operationId: operationId, afterSequence: afterSequence)
+        .listen(
+          (event) => _onEvent(operationId, event),
+          onError: (Object exception) {
+            activeOperationId = null;
+            activeInstanceId = null;
+            activeKind = null;
+            error = _message(exception);
+            notifyListeners();
+          },
+        );
+  }
+
+  Future<void> _cancelOperationSubscription() async {
+    final subscription = _operationEvents;
+    _operationEvents = null;
+    _lastDeliveredSequence = 0;
+    if (subscription != null) await subscription.cancel();
+  }
+
+  void _onEvent(String operationId, LauncherEvent event) {
+    if (event.operationId.isNotEmpty && event.operationId != operationId) {
+      return;
+    }
+    if (event.sequence <= _lastDeliveredSequence) return;
+    _lastDeliveredSequence = event.sequence.toInt();
     switch (event.whichKind()) {
       case Event_Kind.progress:
         progress = event.progress;
@@ -268,21 +349,22 @@ class LauncherController extends ChangeNotifier {
         activeInstanceId = null;
         activeKind = null;
         progress = null;
-        unawaited(_refreshAfterOperation(event.finished.status));
+        unawaited(_cancelOperationSubscription());
+        unawaited(_refreshAfterOperation());
       case Event_Kind.notSet:
         break;
     }
     notifyListeners();
   }
 
-  Future<void> _refreshAfterOperation(String status) async {
-    if (status != 'succeeded') return;
+  Future<void> _refreshAfterOperation() async {
     try {
       overview = await _gateway.getOverview();
     } catch (_) {
       // The operation already gave its typed terminal state; a failed refresh
       // must not turn a successful install into a failed one.
     }
+    await loadOperations();
     notifyListeners();
   }
 
@@ -309,7 +391,7 @@ class LauncherController extends ChangeNotifier {
 
   @override
   void dispose() {
-    _events?.cancel();
+    _operationEvents?.cancel();
     _gateway.dispose();
     super.dispose();
   }

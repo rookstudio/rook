@@ -26,4 +26,5 @@ public sealed record LauncherCommandParamView(
     string? LongName,
     string? ShortName,
     string? Help,
-    IReadOnlyList<string> EnumValues);
+    IReadOnlyList<string> EnumValues,
+    string? Effect);

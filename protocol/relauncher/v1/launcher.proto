@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package relauncher.v1;
 
-// The wire contract between any launcher surface and relaunchd.
+// The wire contract between any launcher surface and relaunchd (protocol v4).
 //
 // Rules:
 //  - field numbers are permanent; reserve them instead of reusing one;
@@ -29,6 +29,10 @@ service LauncherService {
   // device-code sign-in or a long foreground setup). Standard error is streamed as
   // LogLine events and the terminal CommandResult arrives as the last event.
   rpc StartCommand(StartCommandRequest) returns (StartOperationResponse);
+
+  // List retained operations, running first, so a surface that reconnects can
+  // discover and attach to work it did not start in this process.
+  rpc ListOperations(ListOperationsRequest) returns (OperationList);
 
   // Ask for cancellation. The operation reaches its own terminal state after
   // cleanup; this response only acknowledges the request.
@@ -78,6 +82,23 @@ message CommandResult {
   int32 exit_code = 6;
 }
 
+message ListOperationsRequest {}
+
+// One streamed command the daemon retains. finished_at_ms is zero while the
+// operation is still running.
+message OperationSummary {
+  string operation_id = 1;
+  string label = 2;
+  string status = 3;
+  int64 started_at_ms = 4;
+  int64 finished_at_ms = 5;
+  int64 last_sequence = 6;
+}
+
+message OperationList {
+  repeated OperationSummary operations = 1;
+}
+
 message CancelOperationRequest {
   string operation_id = 1;
 }
@@ -116,8 +137,23 @@ message Game {
   string selected_account_id = 7;
   string selected_instance_id = 8;
   repeated Instance instances = 9;
-  // False for a readiness-only module: its instance list is absent, not empty.
-  bool tracks_instances = 10;
+  reserved 10; // was tracks_instances; capabilities replace it.
+  GameCapabilities capabilities = 11;
+  // Stable install-state vocabulary; see LauncherGameInstallState in the core.
+  string install_state = 12;
+  // Safe evidence for install_state, without machine paths.
+  string install_detail = 13;
+}
+
+// What a module actually fills, so a surface never infers it from an empty list.
+message GameCapabilities {
+  bool contributes_instances = 1;
+  bool uses_accounts = 2;
+  bool has_mods = 3;
+  bool manages_install = 4;
+  bool manages_launch = 5;
+  // Empty when the launcher owns install and launch.
+  string external_store = 6;
 }
 
 message Step {

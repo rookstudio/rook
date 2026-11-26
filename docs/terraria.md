@@ -41,7 +41,9 @@ rl terraria mods disable CalamityMod
 
 `install` opens Steam's own install flow. Steam downloads in the background, so the command
 returns when Steam accepts the request, not when the download finishes. `status` reads the
-manifest again and reports the truth.
+manifest again and reports the truth. The readiness report maps Steam `StateFlags` to
+`not-installed`, `queued`, `installing`, `update-pending`, `installed`, `files-corrupt`, or
+`unavailable`; a request that Steam accepted is never reported as installed.
 
 ## Mods
 
@@ -62,18 +64,22 @@ Pass `--force` to ask Steam to download the item again. Disabling a mod only edi
 
 tModLoader scans every directory under `workshop/content/1281930`, not only subscribed items, so
 downloaded items become available on the next tModLoader start. Restart tModLoader after changing
-the enabled set.
+the enabled set. The module refuses to rewrite `enabled.json` while a tModLoader process is
+running, because the game would overwrite the change on exit.
 
 ## GUI
 
 The desktop shell needs no Terraria-specific page. `rl commands` exposes the declarations and
-the generated game workspace renders the forms. A typical path:
+the generated game workspace renders the forms, including the network/process warnings attached
+to `--allow-sources`, `--allow-launch`, and `--force`. The workspace hides the platform instance
+and account sections because the module declares that it contributes neither. A typical path:
 
 `Home -> Terraria -> Open game -> Commands -> terraria mods install -> CalamityMod,
 --allow-sources, --allow-launch -> Run with live log`.
 
-The home card is readiness-only: there are no launcher-managed instances because Steam owns both
-installations.
+The home card is readiness-only: there are no launcher-managed instances or launcher accounts
+because Steam owns installation, launch, and identity. A reconnect can list retained transport
+operations and attach to their replay through Tools -> Transport operations.
 
 ## Configuration and limitations
 

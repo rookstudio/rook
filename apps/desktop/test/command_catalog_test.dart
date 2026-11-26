@@ -47,6 +47,7 @@ void main() {
           'kind': 'Flag',
           'wireType': 'Boolean',
           'longName': '--allow-launch',
+          'effect': 'process',
         },
         {
           'name': 'offline',
@@ -59,6 +60,7 @@ void main() {
           'kind': 'Option',
           'wireType': 'String',
           'longName': '--username',
+          'effect': 'network, write',
         },
       ],
     })!;
@@ -76,5 +78,7 @@ void main() {
       '--username',
       'Hoxiee',
     ]);
+    expect(command.params[1].effects, ['process']);
+    expect(command.params[3].effects, ['network', 'write']);
   });
 }

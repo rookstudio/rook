@@ -150,6 +150,11 @@ public sealed class TerrariaGame(
             installed,
             app?.InstallDirectory,
             app?.BuildId,
-            app?.LastUpdated);
+            app?.LastUpdated,
+            app?.InstallState
+                ?? (Environment is null
+                    ? SteamInstallState.Unavailable
+                    : SteamInstallState.NotInstalled),
+            app?.StateFlags ?? 0);
     }
 }

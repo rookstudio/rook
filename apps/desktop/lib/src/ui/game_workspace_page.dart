@@ -46,7 +46,7 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
     _raw.text = '$_root status';
     Future<void>.microtask(() async {
       await widget.controller.loadCommandCatalog();
-      await _loadBinding();
+      if (widget.game.capabilities.usesAccounts) await _loadBinding();
     });
   }
 
@@ -122,6 +122,7 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
       groups.putIfAbsent(command.group, () => []).add(command);
     }
     final groupNames = groups.keys.toList()..sort();
+    final caps = game.capabilities;
     final accounts = widget.controller.overview?.accounts ?? const <Account>[];
     final boundId = _bindingAccountId ?? game.selectedAccountId;
     final bound = accounts
@@ -174,97 +175,87 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
               ],
               const SizedBox(height: 18),
               _readiness(context, game),
-              const SizedBox(height: 18),
-              SectionHeader(
-                title: 'Instances',
-                caption: !game.tracksInstances
-                    ? 'This module does not contribute an instance model; its '
-                          'instance commands below are the source of truth.'
-                    : game.instances.isEmpty
-                    ? 'This module has no instances yet.'
-                    : 'Instances this module reports. Create, install and play '
-                          'through the commands below.',
-              ),
-              const SizedBox(height: 10),
-              if (!game.tracksInstances)
+              if (caps.contributesInstances) ...[
+                const SizedBox(height: 18),
+                SectionHeader(
+                  title: 'Instances',
+                  caption: game.instances.isEmpty
+                      ? 'This module has no instances yet.'
+                      : 'Instances this module reports. Create, install and play '
+                            'through the commands below.',
+                ),
+                const SizedBox(height: 10),
+                if (game.instances.isEmpty)
+                  EmptyState(
+                    title: 'No ${game.name} instances',
+                    body:
+                        'Use a create command below. The module owns its '
+                        'instance format and validation.',
+                    icon: LauncherGlyphs.folder,
+                  )
+                else
+                  for (final instance in game.instances) ...[
+                    _InstanceCard(instance: instance),
+                    const SizedBox(height: 8),
+                  ],
+              ],
+              if (caps.usesAccounts) ...[
+                const SizedBox(height: 18),
+                SectionHeader(
+                  title: 'Account',
+                  caption:
+                      'The shared account broker binds one account for the '
+                      '$_root consumer.',
+                ),
+                const SizedBox(height: 10),
                 Card(
                   fill: scheme.surfaceContainer,
                   radius: 22,
-                  padding: const EdgeInsets.all(18),
-                  child: Text(
-                    'Readiness only. Run an instance listing command below to '
-                    'see what this module manages.',
-                    style: AppTextStyle.footnote
-                        .of(context)
-                        .copyWith(color: scheme.onSurfaceVariant),
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      AccountAvatar(name: bound?.username ?? '?', size: 38),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              bound?.username ?? 'No bound account',
+                              style: AppTextStyle.subheadline.of(
+                                context,
+                                emphasized: true,
+                              ),
+                            ),
+                            Text(
+                              bound == null
+                                  ? 'The game uses the launcher-wide default.'
+                                  : '${bound.provider} · consumer $_root',
+                              style: AppTextStyle.caption1
+                                  .of(context)
+                                  .copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (accounts.isNotEmpty)
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            for (final account in accounts.take(4))
+                              Chip(
+                                label: account.username,
+                                selected: account.id == boundId,
+                                onPressed: _busy
+                                    ? null
+                                    : () => _bind(account.id),
+                              ),
+                          ],
+                        ),
+                    ],
                   ),
-                )
-              else if (game.instances.isEmpty)
-                EmptyState(
-                  title: 'No ${game.name} instances',
-                  body:
-                      'Use a create command below. The module owns its instance '
-                      'format and validation.',
-                  icon: LauncherGlyphs.folder,
-                )
-              else
-                for (final instance in game.instances) ...[
-                  _InstanceCard(instance: instance),
-                  const SizedBox(height: 8),
-                ],
-              const SizedBox(height: 18),
-              SectionHeader(
-                title: 'Account',
-                caption:
-                    'The shared account broker binds one account for the '
-                    '$_root consumer.',
-              ),
-              const SizedBox(height: 10),
-              Card(
-                fill: scheme.surfaceContainer,
-                radius: 22,
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    AccountAvatar(name: bound?.username ?? '?', size: 38),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            bound?.username ?? 'No bound account',
-                            style: AppTextStyle.subheadline.of(
-                              context,
-                              emphasized: true,
-                            ),
-                          ),
-                          Text(
-                            bound == null
-                                ? 'The game uses the launcher-wide default.'
-                                : '${bound.provider} · consumer $_root',
-                            style: AppTextStyle.caption1
-                                .of(context)
-                                .copyWith(color: scheme.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (accounts.isNotEmpty)
-                      Wrap(
-                        spacing: 6,
-                        children: [
-                          for (final account in accounts.take(4))
-                            Chip(
-                              label: account.username,
-                              selected: account.id == boundId,
-                              onPressed: _busy ? null : () => _bind(account.id),
-                            ),
-                        ],
-                      ),
-                  ],
                 ),
-              ),
+              ],
               const SizedBox(height: 22),
               SectionHeader(
                 title: 'Commands',
@@ -363,9 +354,39 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
                   .copyWith(color: scheme.onSurfaceVariant),
             ),
           ],
+          if (_installFact(game) case final fact when fact.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                GlyphIcon(
+                  game.capabilities.managesLaunch
+                      ? LauncherGlyphs.download
+                      : LauncherGlyphs.gamepad,
+                  size: 13,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 7),
+                MonoLabel(fact),
+              ],
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  /// A compact `STEAM · installed`-style fact for games whose install is owned
+  /// outside the launcher. Empty when the module reports neither a store nor an
+  /// install state.
+  String _installFact(Game game) {
+    final caps = game.capabilities;
+    final store = caps.externalStore.trim().toUpperCase();
+    final state = game.installState.trim();
+    final informativeState = state.isNotEmpty && state != 'unknown';
+    if (store.isEmpty && !informativeState) return '';
+    if (store.isEmpty) return state;
+    if (!informativeState) return store;
+    return '$store · $state';
   }
 
   Widget _fallbackRunner(BuildContext context) {

@@ -5,7 +5,8 @@ namespace Re.Steam;
 public sealed record SteamLibrary(string Root, string SteamApps);
 
 /// <summary>One app manifest under a library. <see cref="InstallDirectory"/> is the absolute
-/// <c>steamapps/common/...</c> path the manifest names.</summary>
+/// <c>steamapps/common/...</c> path the manifest names. <see cref="StateFlags"/> is Steam's raw
+/// <c>AppState.StateFlags</c> value, so callers can report the manifest state without guessing.</summary>
 public sealed record SteamApp(
     uint AppId,
     string Name,
@@ -13,7 +14,75 @@ public sealed record SteamApp(
     string LibraryRoot,
     string? BuildId,
     DateTimeOffset? LastUpdated,
-    bool FullyInstalled);
+    bool FullyInstalled,
+    int StateFlags)
+{
+    /// <summary>The stable install-state token for <see cref="StateFlags"/>.</summary>
+    public string InstallState => SteamInstallState.FromStateFlags(StateFlags, FullyInstalled);
+}
+
+/// <summary>Stable install-state tokens shared with the product commands and the GUI. The names are
+/// the only contract: <see cref="FromStateFlags"/> is a pure mapping from Steam's manifest flags and
+/// never touches the filesystem.</summary>
+public static class SteamInstallState
+{
+    /// <summary>Steam's flags carry no state this launcher recognizes.</summary>
+    public const string Unknown = "unknown";
+
+    /// <summary>Steam itself is not present, so no manifest state can be read.</summary>
+    public const string Unavailable = "unavailable";
+
+    /// <summary>No manifest exists, or Steam marks the app uninstalled.</summary>
+    public const string NotInstalled = "not-installed";
+
+    /// <summary>Steam has an update queued.</summary>
+    public const string Queued = "queued";
+
+    /// <summary>Steam is installing, updating or validating app files.</summary>
+    public const string Installing = "installing";
+
+    /// <summary>The app is installed and Steam requires an update before it is current.</summary>
+    public const string UpdatePending = "update-pending";
+
+    /// <summary>Steam reports the app fully installed and its directory exists.</summary>
+    public const string Installed = "installed";
+
+    /// <summary>Steam reports installed files but they are missing, corrupt, or the install
+    /// directory is gone.</summary>
+    public const string FilesCorrupt = "files-corrupt";
+
+    private const int UninstalledFlag = 1;
+    private const int UpdateRequiredFlag = 2;
+    private const int FullyInstalledFlag = 4;
+    private const int UpdateQueuedFlag = 8;
+    private const int FilesMissingFlag = 32;
+    private const int FilesCorruptFlag = 128;
+
+    private const int InstallingFlags =
+        256 | 512 | 1024 | 8192 | 16384 | 32768 | 65536 | 131072 | 262144 | 524288 | 1048576;
+
+    /// <summary>Maps Steam <c>AppState.StateFlags</c> to a stable install-state token.
+    /// <paramref name="fullyInstalled"/> is the caller's <c>StateFlags &amp; 4</c> plus directory
+    /// existence check, so the mapping agrees with <see cref="SteamApp.FullyInstalled"/>.</summary>
+    public static string FromStateFlags(int flags, bool fullyInstalled)
+    {
+        if (flags == 0)
+            return NotInstalled;
+        if ((flags & (FilesMissingFlag | FilesCorruptFlag)) != 0)
+            return FilesCorrupt;
+        if ((flags & InstallingFlags) != 0)
+            return Installing;
+        if ((flags & UpdateQueuedFlag) != 0)
+            return Queued;
+        if ((flags & UpdateRequiredFlag) != 0)
+            return UpdatePending;
+        if ((flags & FullyInstalledFlag) != 0)
+            return fullyInstalled ? Installed : FilesCorrupt;
+        if ((flags & UninstalledFlag) != 0)
+            return NotInstalled;
+        return Unknown;
+    }
+}
 
 /// <summary>The result of asking the Steam client to do something. Steam hands launches and
 /// installs to its own UI, so an exit code describes the request, not the game process.</summary>

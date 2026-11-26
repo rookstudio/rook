@@ -55,14 +55,16 @@ public sealed record PlayInput(
     string? Account = null,
     [property: Option("--allow-sources", help:
         "Allow downloads from these comma-separated host prefixes, or 'all'. Without it the "
-        + "declared hosts and planned bytes are confirmed, or the run fails with the exact command.")]
+        + "declared hosts and planned bytes are confirmed, or the run fails with the exact command.",
+        Effect = ParamEffect.Network)]
     string? AllowSources = null,
     [property: Flag("--allow-launch", help:
         "Consent to starting the game process. Without it an interactive run asks, and a "
-        + "non-interactive run fails with the exact command.")]
+        + "non-interactive run fails with the exact command.", Effect = ParamEffect.Process)]
     bool AllowLaunch = false,
     [property: Flag("--yes", help:
-        "Consent to every declared download source and to starting the game. Never prompts.")]
+        "Consent to every declared download source and to starting the game. Never prompts.",
+        Effect = ParamEffect.Network | ParamEffect.Process)]
     bool Yes = false);
 
 /// <summary>Adds the guided play command to a plugin.</summary>

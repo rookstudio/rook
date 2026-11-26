@@ -70,6 +70,49 @@ public sealed class TerrariaGameTests : IDisposable
             "rl terraria install --edition tmodloader --allow-launch");
     }
 
+    [Fact]
+    public async Task StatusExposesTheSteamInstallState()
+    {
+        var game = Game(tmodLoader: true, terraria: true);
+        var status = await game.StatusAsync(default);
+
+        status.TModLoader.InstallState.Should().Be(SteamInstallState.Installed);
+        status.TModLoader.StateFlags.Should().Be(4);
+        status.Vanilla.InstallState.Should().Be(SteamInstallState.Installed);
+        status.Vanilla.StateFlags.Should().Be(4);
+        status.ReadyToPlay.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task StatusReportsNotInstalledWhenTheManifestIsAbsent()
+    {
+        var game = Game(tmodLoader: false, terraria: true);
+        var status = await game.StatusAsync(default);
+
+        status.TModLoader.InstallState.Should().Be(SteamInstallState.NotInstalled);
+        status.TModLoader.StateFlags.Should().Be(0);
+        status.TModLoader.Installed.Should().BeFalse();
+        status.Vanilla.InstallState.Should().Be(SteamInstallState.Installed);
+    }
+
+    [Fact]
+    public async Task StatusReportsUnavailableWhenSteamIsAbsent()
+    {
+        var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
+        var game = new TerrariaGame(
+            layout,
+            environment: null,
+            steam: null,
+            mods: new TerrariaMods(layout, environment: null, steam: null, catalog: null));
+
+        var status = await game.StatusAsync(default);
+
+        status.SteamFound.Should().BeFalse();
+        status.Vanilla.InstallState.Should().Be(SteamInstallState.Unavailable);
+        status.TModLoader.InstallState.Should().Be(SteamInstallState.Unavailable);
+        status.ReadyToPlay.Should().BeFalse();
+    }
+
     private TerrariaGame Game(bool tmodLoader, bool terraria) =>
         GameWithRunner(tmodLoader, terraria).Game;
 

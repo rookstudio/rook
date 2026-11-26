@@ -57,7 +57,8 @@ public sealed class TerrariaModsTests : IDisposable
         var steam = new SteamClient(environment, runner);
         var http = new HttpClient(new CatalogHandler());
         var catalog = new TerrariaModCatalog(http, Path.Combine(_root, "cache"));
-        var mods = new TerrariaMods(layout, environment, steam, catalog);
+        var mods = new TerrariaMods(
+            layout, environment, steam, catalog, isGameRunning: () => false);
 
         var result = await mods.InstallAsync(["CalamityMod"], false, null, default);
 
@@ -91,7 +92,7 @@ public sealed class TerrariaModsTests : IDisposable
         var environment = Environment();
         return new TerrariaMods(
             layout, environment, new SteamClient(environment, new WorkshopRunner(environment)),
-            catalog: null);
+            catalog: null, isGameRunning: () => false);
     }
 
     private SteamEnvironment Environment()
@@ -173,5 +174,51 @@ public sealed class TerrariaModsTests : IDisposable
 
         private static string Json(object value) =>
             JsonSerializer.Serialize(value);
+    }
+}
+
+public sealed class TerrariaModsRunningTests : IDisposable
+{
+    private readonly string _root = Path.Combine(
+        Path.GetTempPath(), "re-terraria-running-tests", Guid.NewGuid().ToString("n"));
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_root))
+                Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    [Fact]
+    public async Task EnablingAModWhileTModLoaderRunsIsRefused()
+    {
+        var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
+        Directory.CreateDirectory(layout.Mods);
+        await File.WriteAllTextAsync(Path.Combine(layout.Mods, "LocalMod.tmod"), "mod");
+        var mods = new TerrariaMods(
+            layout, environment: null, steam: null, catalog: null, isGameRunning: () => true);
+
+        var act = () => mods.SetEnabledAsync("LocalMod", true, default);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Close it before changing enabled mods*");
+    }
+
+    [Fact]
+    public async Task AnIdleGameDoesNotBlockTheWrite()
+    {
+        var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
+        Directory.CreateDirectory(layout.Mods);
+        await File.WriteAllTextAsync(Path.Combine(layout.Mods, "LocalMod.tmod"), "mod");
+        var mods = new TerrariaMods(
+            layout, environment: null, steam: null, catalog: null, isGameRunning: () => false);
+
+        (await mods.SetEnabledAsync("LocalMod", true, default)).Should().BeTrue();
+        (await File.ReadAllTextAsync(layout.EnabledFile)).Should().Contain("LocalMod");
     }
 }

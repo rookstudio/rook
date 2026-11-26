@@ -17,7 +17,7 @@ public sealed record PackInspectInput(
     string File,
     [property: Option("--allow-sources", help:
         "Allow the network reads a CurseForge pack needs to resolve its files, by host prefix or "
-        + "'all'. Offline formats ignore it.")]
+        + "'all'. Offline formats ignore it.", Effect = ParamEffect.Network)]
     string? AllowSources = null);
 
 /// <summary>Imports a modpack through staged desired-state activation.</summary>
@@ -37,10 +37,11 @@ public sealed record PackImportInput(
     string? Instance = null,
     [property: Option("--allow-sources", help:
         "Allow network downloads for the pack's declared files, by host prefix or 'all'. Downloads "
-        + "are refused without consent.")]
+        + "are refused without consent.", Effect = ParamEffect.Network)]
     string? AllowSources = null,
     [property: Flag("--replace", help:
-        "Allow an override to overwrite a file already on disk; without it such a clash is refused.")]
+        "Allow an override to overwrite a file already on disk; without it such a clash is refused.",
+        Effect = ParamEffect.Write)]
     bool Replace = false,
     [property: Flag("--allow-user-data", help:
         "Allow the pack to place files under user-owned data paths (e.g. saves, options).")]

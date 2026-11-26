@@ -12,7 +12,7 @@
 
 #![allow(clippy::doc_lazy_continuation)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use futures_util::{Stream, StreamExt};
+use futures_util::Stream;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
@@ -38,14 +38,21 @@ pub mod pb {
 use pb::launcher_service_server::{LauncherService, LauncherServiceServer};
 use pb::{
     Account, CancelOperationRequest, CancelOperationResponse, CommandField, CommandResult, Event,
-    Game, GetOverviewRequest, HelloRequest, HelloResponse, Instance, JavaPolicy, LaunchSettings,
-    Loader, LogLine, OperationFinished, Progress, RunCommandRequest, ServerSettings,
-    StartCommandRequest, StartOperationResponse, Step, WatchEventsRequest, WindowSettings,
+    Game, GameCapabilities, GetOverviewRequest, HelloRequest, HelloResponse, Instance, JavaPolicy,
+    LaunchSettings, ListOperationsRequest, Loader, LogLine, OperationFinished, OperationList,
+    OperationSummary, Progress, RunCommandRequest, ServerSettings, StartCommandRequest,
+    StartOperationResponse, Step, WatchEventsRequest, WindowSettings,
 };
 
-const PROTOCOL_VERSION: i32 = 3;
+const PROTOCOL_VERSION: i32 = 4;
 const SCHEMA_VERSION: i32 = 1;
 const EVENT_CAPACITY: usize = 512;
+/// Bounded per-operation replay history. The newest events are kept; the oldest
+/// are dropped once this many are retained.
+const OPERATION_EVENT_CAPACITY: usize = 2048;
+/// How many finished operations stay replayable. Running operations are never
+/// pruned, and a finish mark keeps the terminal events available.
+const COMPLETED_OPERATION_RETENTION: usize = 32;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(180);
 const EVENT_START_DELAY: Duration = Duration::from_millis(150);
 
@@ -58,27 +65,87 @@ struct RelaunchDaemon {
 
 struct State {
     operations: HashMap<String, Arc<Operation>>,
+    /// Monotonic finish order used to prune the oldest completed operations.
+    finished_counter: u64,
 }
 
 struct Operation {
     id: String,
     label: String,
+    /// Wall-clock millisecond the operation was created; list order's primary key.
+    started_at_ms: i64,
+    /// Monotonic creation order; breaks `started_at_ms` ties so newest-started
+    /// operations always sort first even within one millisecond.
+    started_order: u64,
     sequence: AtomicU64,
     cancel: Mutex<Option<oneshot::Sender<()>>>,
+    /// Bounded replay history, appended before an event reaches the broadcast so
+    /// a subscriber either sees it in the replay or in the live stream, never both.
+    history: Mutex<VecDeque<Event>>,
+    /// Non-zero once the operation finished; the value is the finish order.
+    finished_at: AtomicU64,
+    /// Set in the same path that emits the terminal `Finished` event, so the
+    /// summary status and finish timestamp can never disagree with the stream.
+    lifecycle: Mutex<Lifecycle>,
 }
+
+#[derive(Clone)]
+struct Lifecycle {
+    status: String,
+    finished_at_ms: i64,
+}
+
+/// Assigns a monotonic start order to each operation so list order is stable.
+static NEXT_START_ORDER: AtomicU64 = AtomicU64::new(0);
 
 impl Operation {
     fn command(id: String, argv: &[String]) -> Arc<Self> {
         Arc::new(Self {
             id,
             label: format!("rl {}", argv.join(" ")),
+            started_at_ms: now_ms(),
+            started_order: NEXT_START_ORDER.fetch_add(1, Ordering::Relaxed) + 1,
             sequence: AtomicU64::new(0),
             cancel: Mutex::new(None),
+            history: Mutex::new(VecDeque::new()),
+            finished_at: AtomicU64::new(0),
+            lifecycle: Mutex::new(Lifecycle {
+                status: "running".into(),
+                finished_at_ms: 0,
+            }),
         })
     }
 
     fn next_sequence(&self) -> i64 {
         self.sequence.fetch_add(1, Ordering::Relaxed) as i64 + 1
+    }
+
+    /// The highest sequence emitted so far; 0 before the first event.
+    fn last_sequence(&self) -> i64 {
+        self.sequence.load(Ordering::Relaxed) as i64
+    }
+
+    fn is_finished(&self) -> bool {
+        self.finished_at.load(Ordering::Acquire) != 0
+    }
+
+    fn summary(&self) -> OperationSummary {
+        let lifecycle = self
+            .lifecycle
+            .lock()
+            .map(|lifecycle| lifecycle.clone())
+            .unwrap_or_else(|_| Lifecycle {
+                status: "running".into(),
+                finished_at_ms: 0,
+            });
+        OperationSummary {
+            operation_id: self.id.clone(),
+            label: self.label.clone(),
+            status: lifecycle.status,
+            started_at_ms: self.started_at_ms,
+            finished_at_ms: lifecycle.finished_at_ms,
+            last_sequence: self.last_sequence(),
+        }
     }
 }
 
@@ -132,6 +199,9 @@ impl LauncherService for RelaunchDaemon {
                 .lock()
                 .map_err(|_| Status::internal("state poisoned"))?;
             state.operations.get(&id).and_then(|operation| {
+                if operation.is_finished() {
+                    return None;
+                }
                 operation
                     .cancel
                     .lock()
@@ -146,6 +216,44 @@ impl LauncherService for RelaunchDaemon {
         Ok(Response::new(CancelOperationResponse { accepted }))
     }
 
+    async fn list_operations(
+        &self,
+        _request: Request<ListOperationsRequest>,
+    ) -> Result<Response<OperationList>, Status> {
+        // Snapshot under the state lock, then sort by (started_at_ms,
+        // started_order) descending so the newest-started operation is first and
+        // ties within one millisecond stay deterministic.
+        let mut entries = {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| Status::internal("state poisoned"))?;
+            state
+                .operations
+                .values()
+                .map(|operation| {
+                    (
+                        operation.started_at_ms,
+                        operation.started_order,
+                        operation.summary(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        entries.sort_by(|left, right| {
+            right
+                .0
+                .cmp(&left.0)
+                .then_with(|| right.1.cmp(&left.1))
+        });
+        Ok(Response::new(OperationList {
+            operations: entries
+                .into_iter()
+                .map(|(_, _, summary)| summary)
+                .collect(),
+        }))
+    }
+
     type WatchEventsStream = Pin<Box<dyn Stream<Item = Result<Event, Status>> + Send + 'static>>;
 
     async fn watch_events(
@@ -155,24 +263,71 @@ impl LauncherService for RelaunchDaemon {
         let request = request.into_inner();
         let operation_id = request.operation_id;
         let after_sequence = request.after_sequence;
+        // Subscribe before reading history: an event emitted while replay is
+        // assembled reaches the live stream rather than falling into the gap
+        // between the history snapshot and the subscription.
         let receiver = self.events.subscribe();
-        let stream = BroadcastStream::new(receiver).filter_map(move |message| {
-            let operation_id = operation_id.clone();
-            async move {
-                match message {
-                    Ok(event)
-                        if (operation_id.is_empty() || event.operation_id == operation_id)
-                            && event.sequence > after_sequence =>
-                    {
+        let filter_id = if operation_id.is_empty() {
+            None
+        } else {
+            Some(operation_id.clone())
+        };
+        let replay: Vec<Event> = match filter_id.as_ref() {
+            // The unfiltered stream keeps the original all-operations behavior:
+            // live only, one shared `after_sequence` across operation ids.
+            None => Vec::new(),
+            Some(id) => {
+                let operation = {
+                    let state = self
+                        .state
+                        .lock()
+                        .map_err(|_| Status::internal("state poisoned"))?;
+                    state.operations.get(id).cloned()
+                };
+                let operation = operation.ok_or_else(|| {
+                    Status::not_found(format!("unknown operation '{id}'"))
+                })?;
+                let history = operation
+                    .history
+                    .lock()
+                    .map_err(|_| Status::internal("event history poisoned"))?;
+                history
+                    .iter()
+                    .filter(|event| event.sequence > after_sequence)
+                    .cloned()
+                    .collect()
+            }
+        };
+        // Live events at or below the last replayed sequence were already handed
+        // to the caller through replay, so the terminal event never duplicates.
+        let mut last_replayed = after_sequence;
+        if let Some(event) = replay.last() {
+            last_replayed = last_replayed.max(event.sequence);
+        }
+        let live = tokio_stream::StreamExt::filter_map(
+            BroadcastStream::new(receiver),
+            move |message| match message {
+                Ok(event) => {
+                    if let Some(id) = filter_id.as_ref() {
+                        if &event.operation_id == id && event.sequence > last_replayed {
+                            last_replayed = event.sequence;
+                            Some(Ok(event))
+                        } else {
+                            None
+                        }
+                    } else if event.sequence > after_sequence {
                         Some(Ok(event))
-                    }
-                    Ok(_) => None,
-                    Err(tokio_stream::wrappers::errors::BroadcastStreamRecvError::Lagged(_)) => {
+                    } else {
                         None
                     }
                 }
-            }
-        });
+                Err(tokio_stream::wrappers::errors::BroadcastStreamRecvError::Lagged(_)) => None,
+            },
+        );
+        let stream = tokio_stream::StreamExt::chain(
+            futures_util::stream::iter(replay.into_iter().map(Ok::<Event, Status>)),
+            live,
+        );
         Ok(Response::new(Box::pin(stream)))
     }
 }
@@ -183,6 +338,7 @@ impl RelaunchDaemon {
         Self {
             state: Arc::new(Mutex::new(State {
                 operations: HashMap::new(),
+                finished_counter: 0,
             })),
             events,
             core,
@@ -197,13 +353,53 @@ impl RelaunchDaemon {
         }
     }
 
+    /// Mark the operation finished instead of removing it, so its terminal events
+    /// stay replayable, then prune only the oldest finished operations. Running
+    /// operations never fall under the retention bound.
     fn finish_operation(&self, operation_id: &str) {
         if let Ok(mut state) = self.state.lock() {
-            state.operations.remove(operation_id);
+            state.finished_counter += 1;
+            let finished_at = state.finished_counter;
+            if let Some(operation) = state.operations.get(operation_id) {
+                operation.finished_at.store(finished_at, Ordering::Release);
+                if let Ok(mut sender) = operation.cancel.lock() {
+                    sender.take();
+                }
+            }
+            let mut completed: Vec<(u64, String)> = state
+                .operations
+                .iter()
+                .filter_map(|(id, operation)| {
+                    let finished = operation.finished_at.load(Ordering::Acquire);
+                    (finished != 0).then(|| (finished, id.clone()))
+                })
+                .collect();
+            if completed.len() > COMPLETED_OPERATION_RETENTION {
+                completed.sort_unstable();
+                let excess = completed.len() - COMPLETED_OPERATION_RETENTION;
+                for (_, id) in completed.into_iter().take(excess) {
+                    state.operations.remove(&id);
+                }
+            }
         }
     }
 
     fn emit(&self, event: Event) {
+        // Append to the bounded history before broadcasting; the reverse order
+        // could publish an event a subscriber's replay snapshot never saw.
+        let operation = self
+            .state
+            .lock()
+            .ok()
+            .and_then(|state| state.operations.get(&event.operation_id).cloned());
+        if let Some(operation) = operation {
+            if let Ok(mut history) = operation.history.lock() {
+                if history.len() >= OPERATION_EVENT_CAPACITY {
+                    history.pop_front();
+                }
+                history.push_back(event.clone());
+            }
+        }
         let _ = self.events.send(event);
     }
 
@@ -382,6 +578,13 @@ impl RelaunchDaemon {
     }
 
     fn emit_finished(&self, operation: &Operation, status: &str, error: &str, exit_code: i64) {
+        // The summary status and finish timestamp are written here, in the same
+        // path that emits the terminal event, so listing an operation can never
+        // report a state the stream did not produce.
+        if let Ok(mut lifecycle) = operation.lifecycle.lock() {
+            lifecycle.status = status.to_string();
+            lifecycle.finished_at_ms = now_ms();
+        }
         self.emit(Event {
             operation_id: operation.id.clone(),
             sequence: operation.next_sequence(),
@@ -862,7 +1065,11 @@ struct GamePayload {
     #[serde(default)]
     instances: Vec<InstancePayload>,
     #[serde(default)]
-    tracks_instances: bool,
+    capabilities: Option<GameCapabilitiesPayload>,
+    #[serde(default)]
+    install_state: String,
+    #[serde(default)]
+    install_detail: Option<String>,
 }
 
 impl GamePayload {
@@ -885,7 +1092,45 @@ impl GamePayload {
                 .into_iter()
                 .map(InstancePayload::into_proto)
                 .collect(),
-            tracks_instances: self.tracks_instances,
+            capabilities: Some(
+                self.capabilities
+                    .map(GameCapabilitiesPayload::into_proto)
+                    .unwrap_or_default(),
+            ),
+            install_state: self.install_state,
+            install_detail: self.install_detail.unwrap_or_default(),
+        }
+    }
+}
+
+/// What the module actually fills. Absent fields stay false (or empty for the
+/// external store) so a surface never infers capability from an empty list.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct GameCapabilitiesPayload {
+    #[serde(default)]
+    contributes_instances: bool,
+    #[serde(default)]
+    uses_accounts: bool,
+    #[serde(default)]
+    has_mods: bool,
+    #[serde(default)]
+    manages_install: bool,
+    #[serde(default)]
+    manages_launch: bool,
+    #[serde(default)]
+    external_store: Option<String>,
+}
+
+impl GameCapabilitiesPayload {
+    fn into_proto(self) -> GameCapabilities {
+        GameCapabilities {
+            contributes_instances: self.contributes_instances,
+            uses_accounts: self.uses_accounts,
+            has_mods: self.has_mods,
+            manages_install: self.manages_install,
+            manages_launch: self.manages_launch,
+            external_store: self.external_store.unwrap_or_default(),
         }
     }
 }
@@ -1117,6 +1362,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use futures_util::StreamExt;
 
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -1147,6 +1393,65 @@ mod tests {
             if matches!(event.kind, Some(pb::event::Kind::Finished(_))) {
                 return (seen, event);
             }
+        }
+    }
+
+    /// Drain a `WatchEvents` stream until the terminal `Finished` event. Bounded
+    /// so a regression that hangs the stream fails instead of blocking the suite.
+    async fn collect_until_finished<S>(stream: &mut S) -> Vec<Event>
+    where
+        S: Stream<Item = Result<Event, Status>> + Unpin,
+    {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        let mut seen = Vec::new();
+        loop {
+            let item = tokio::time::timeout_at(deadline, stream.next())
+                .await
+                .expect("no event before deadline");
+            match item {
+                Some(Ok(event)) => {
+                    let finished = matches!(event.kind, Some(pb::event::Kind::Finished(_)));
+                    seen.push(event);
+                    if finished {
+                        return seen;
+                    }
+                }
+                Some(Err(status)) => panic!("event stream failed: {status}"),
+                None => panic!("event stream ended before a finished event"),
+            }
+        }
+    }
+
+    async fn wait_for_progress_stage(
+        events: &mut broadcast::Receiver<Event>,
+        stage: &str,
+    ) -> Event {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let event = tokio::time::timeout_at(deadline, events.recv())
+                .await
+                .expect("no event before deadline")
+                .expect("event stream closed");
+            if let Some(pb::event::Kind::Progress(progress)) = &event.kind {
+                if progress.stage == stage {
+                    return event;
+                }
+            }
+            assert!(
+                !matches!(event.kind, Some(pb::event::Kind::Finished(_))),
+                "operation finished before stage '{stage}'"
+            );
+        }
+    }
+
+    fn assert_strictly_increasing(events: &[Event]) {
+        for pair in events.windows(2) {
+            assert!(
+                pair[0].sequence < pair[1].sequence,
+                "sequences not strictly increasing: {} then {}",
+                pair[0].sequence,
+                pair[1].sequence
+            );
         }
     }
 
@@ -1297,6 +1602,263 @@ mod tests {
     }
 
     #[test]
+    fn overview_maps_capabilities_and_accepts_null_install_detail() {
+        let value: Value = serde_json::from_str(
+            r#"{
+                "accounts": [],
+                "selectedAccountId": null,
+                "games": [{
+                    "id": "eco:terraria",
+                    "displayName": "Terraria",
+                    "ready": true,
+                    "summary": "ready",
+                    "next": "rl terraria play",
+                    "steps": [],
+                    "selectedAccountId": null,
+                    "selectedInstanceId": null,
+                    "instances": [],
+                    "capabilities": {
+                        "contributesInstances": false,
+                        "usesAccounts": false,
+                        "hasMods": true,
+                        "managesInstall": false,
+                        "managesLaunch": false,
+                        "externalStore": "steam"
+                    },
+                    "installState": "installed",
+                    "installDetail": null
+                }]
+            }"#,
+        )
+        .expect("overview JSON should parse");
+
+        let overview: OverviewPayload = serde_json::from_value(value)
+            .expect("null installDetail is a valid overview");
+        let game = overview.into_proto().games.remove(0);
+        let capabilities = game.capabilities.expect("capabilities should map");
+        assert!(!capabilities.contributes_instances);
+        assert!(!capabilities.uses_accounts);
+        assert!(capabilities.has_mods);
+        assert!(!capabilities.manages_install);
+        assert!(!capabilities.manages_launch);
+        assert_eq!(capabilities.external_store, "steam");
+        assert_eq!(game.install_state, "installed");
+        assert_eq!(game.install_detail, "");
+    }
+
+    #[tokio::test]
+    async fn watch_events_replays_a_finished_operation() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let (core, script) = fake_core(
+            "#!/bin/sh\n\
+             printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n",
+        );
+        let daemon = RelaunchDaemon::new(core);
+        let mut events = daemon.events.subscribe();
+        let id = daemon
+            .start_cli_command(vec!["fake".into()])
+            .await
+            .expect("command should start");
+        let (_, finished) = wait_for_finish(&mut events).await;
+        let terminal_sequence = finished.sequence;
+        assert_eq!(finished.operation_id, id);
+
+        let accepted = daemon
+            .cancel_operation(Request::new(CancelOperationRequest {
+                operation_id: id.clone(),
+            }))
+            .await
+            .expect("cancel call should answer")
+            .into_inner()
+            .accepted;
+        assert!(!accepted, "cancel on a finished operation must be refused");
+
+        let mut stream = daemon
+            .watch_events(Request::new(WatchEventsRequest {
+                operation_id: id.clone(),
+                after_sequence: 0,
+            }))
+            .await
+            .expect("finished operation should replay")
+            .into_inner();
+        let replayed = collect_until_finished(&mut stream).await;
+        let _ = std::fs::remove_file(script);
+
+        assert!(
+            replayed
+                .iter()
+                .any(|event| matches!(event.kind, Some(pb::event::Kind::Command(_)))),
+            "the Command event should be replayable"
+        );
+        let last = replayed.last().expect("replay should not be empty");
+        assert!(
+            matches!(last.kind, Some(pb::event::Kind::Finished(_))),
+            "the replay should end with Finished"
+        );
+        assert_eq!(last.sequence, terminal_sequence);
+        assert!(replayed.iter().all(|event| event.operation_id == id));
+        assert_strictly_increasing(&replayed);
+    }
+
+    #[tokio::test]
+    async fn watch_events_after_a_terminal_sequence_does_not_duplicate_it() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let (core, script) = fake_core("#!/bin/sh\nsleep 30\n");
+        let daemon = RelaunchDaemon::new(core);
+        let mut events = daemon.events.subscribe();
+        let id = daemon
+            .start_cli_command(vec!["slow".into()])
+            .await
+            .expect("command should start");
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let _ = daemon
+            .cancel_operation(Request::new(CancelOperationRequest {
+                operation_id: id.clone(),
+            }))
+            .await
+            .expect("cancel call should answer");
+        let (_, finished) = wait_for_finish(&mut events).await;
+        let terminal_sequence = finished.sequence;
+        let _ = std::fs::remove_file(script);
+
+        let mut stream = daemon
+            .watch_events(Request::new(WatchEventsRequest {
+                operation_id: id.clone(),
+                after_sequence: terminal_sequence,
+            }))
+            .await
+            .expect("a retained operation should be known")
+            .into_inner();
+        let quiet = tokio::time::timeout(Duration::from_millis(300), stream.next()).await;
+        assert!(
+            quiet.is_err(),
+            "a subscriber at the terminal sequence must not receive the terminal event again"
+        );
+    }
+
+    #[tokio::test]
+    async fn second_subscriber_after_the_last_event_gets_no_duplicate_before_live() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let (core, script) = fake_core(
+            "#!/bin/sh\n\
+             sleep 1\n\
+             echo '{\"type\":\"progress\",\"status\":\"Running\",\"stage\":\"One\",\"fraction\":0.1}' >&2\n\
+             sleep 1\n\
+             echo '{\"type\":\"progress\",\"status\":\"Running\",\"stage\":\"Two\",\"fraction\":0.2}' >&2\n\
+             printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n",
+        );
+        let daemon = RelaunchDaemon::new(core);
+        let mut events = daemon.events.subscribe();
+        let id = daemon
+            .start_cli_command(vec!["staged".into()])
+            .await
+            .expect("command should start");
+        let first = wait_for_progress_stage(&mut events, "One").await;
+        assert_eq!(first.operation_id, id);
+
+        let mut stream = daemon
+            .watch_events(Request::new(WatchEventsRequest {
+                operation_id: id.clone(),
+                after_sequence: first.sequence,
+            }))
+            .await
+            .expect("running operation should be known")
+            .into_inner();
+        let replayed = collect_until_finished(&mut stream).await;
+        let _ = std::fs::remove_file(script);
+
+        assert!(
+            replayed.iter().all(|event| event.sequence > first.sequence),
+            "no event at or before after_sequence may be delivered again"
+        );
+        assert_strictly_increasing(&replayed);
+        assert!(replayed
+            .iter()
+            .any(|event| matches!(&event.kind, Some(pb::event::Kind::Progress(progress)) if progress.stage == "Two")));
+    }
+
+    #[tokio::test]
+    async fn unknown_operation_id_returns_not_found() {
+        let daemon = RelaunchDaemon::new(Core {
+            rl: PathBuf::from("/bin/true"),
+        });
+        let error = daemon
+            .watch_events(Request::new(WatchEventsRequest {
+                operation_id: "does-not-exist".into(),
+                after_sequence: 0,
+            }))
+            .await
+            .err()
+            .expect("an unknown operation id must not hang");
+        assert_eq!(error.code(), tonic::Code::NotFound);
+
+        // An empty id keeps the all-operations stream and never fails.
+        assert!(daemon
+            .watch_events(Request::new(WatchEventsRequest {
+                operation_id: String::new(),
+                after_sequence: 0,
+            }))
+            .await
+            .is_ok());
+    }
+
+    #[test]
+    fn completed_operations_are_pruned_but_running_ones_are_kept() {
+        let daemon = RelaunchDaemon::new(Core {
+            rl: PathBuf::from("/bin/true"),
+        });
+        let argv = vec!["x".to_string()];
+        let mut ids = Vec::new();
+        for index in 0..(COMPLETED_OPERATION_RETENTION + 5) {
+            let operation = Operation::command(format!("op-{index}"), &argv);
+            daemon.register_operation(&operation);
+            daemon.finish_operation(&operation.id);
+            ids.push(operation.id.clone());
+        }
+        let running = Operation::command("still-running".into(), &argv);
+        daemon.register_operation(&running);
+
+        let state = daemon.state.lock().unwrap();
+        assert_eq!(
+            state.operations.len(),
+            COMPLETED_OPERATION_RETENTION + 1,
+            "only the newest completed operations plus the running one are retained"
+        );
+        assert!(!state.operations.contains_key(&ids[0]));
+        assert!(state.operations.contains_key(&ids[ids.len() - 1]));
+        assert!(state.operations.contains_key("still-running"));
+    }
+
+    #[test]
+    fn operation_history_is_bounded_per_operation() {
+        let daemon = RelaunchDaemon::new(Core {
+            rl: PathBuf::from("/bin/true"),
+        });
+        let argv = vec!["x".to_string()];
+        let operation = Operation::command("bounded".into(), &argv);
+        daemon.register_operation(&operation);
+        for sequence in 0..(OPERATION_EVENT_CAPACITY + 10) {
+            daemon.emit(Event {
+                operation_id: operation.id.clone(),
+                sequence: sequence as i64 + 1,
+                occurred_at_ms: 0,
+                kind: None,
+            });
+        }
+        let history = operation.history.lock().unwrap();
+        assert_eq!(history.len(), OPERATION_EVENT_CAPACITY);
+        assert_eq!(
+            history.front().map(|event| event.sequence),
+            Some(11),
+            "the oldest events are dropped first"
+        );
+        assert_eq!(
+            history.back().map(|event| event.sequence),
+            Some((OPERATION_EVENT_CAPACITY as i64) + 10)
+        );
+    }
+
+    #[test]
     fn command_validation_rejects_global_flags_and_missing_commands() {
         assert!(validate_command(&[]).is_err());
         assert!(validate_command(&["--json".into()]).is_err());
@@ -1309,5 +1871,100 @@ mod tests {
             String::new(),
         ])
         .is_ok());
+    }
+
+    async fn list_summaries(daemon: &RelaunchDaemon) -> Vec<OperationSummary> {
+        daemon
+            .list_operations(Request::new(ListOperationsRequest {}))
+            .await
+            .expect("list operations should answer")
+            .into_inner()
+            .operations
+    }
+
+    #[tokio::test]
+    async fn list_operations_reports_running_then_the_terminal_state() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let (core, script) = fake_core("#!/bin/sh\nsleep 30\n");
+        let daemon = RelaunchDaemon::new(core);
+        let mut events = daemon.events.subscribe();
+        let id = daemon
+            .start_cli_command(vec!["sleep".into()])
+            .await
+            .expect("command should start");
+        tokio::time::sleep(Duration::from_millis(400)).await;
+
+        let running = list_summaries(&daemon)
+            .await
+            .into_iter()
+            .find(|summary| summary.operation_id == id)
+            .expect("a running operation should be listed");
+        assert_eq!(running.status, "running");
+        assert_eq!(running.finished_at_ms, 0, "a running operation has no finish time");
+        assert!(running.started_at_ms > 0);
+        assert!(running.last_sequence > 0, "the start log was already emitted");
+
+        let accepted = daemon
+            .cancel_operation(Request::new(CancelOperationRequest {
+                operation_id: id.clone(),
+            }))
+            .await
+            .expect("cancel should be accepted")
+            .into_inner()
+            .accepted;
+        assert!(accepted);
+        let (_, finished) = wait_for_finish(&mut events).await;
+        let _ = std::fs::remove_file(script);
+        let terminal_sequence = finished.sequence;
+
+        let finished_summary = list_summaries(&daemon)
+            .await
+            .into_iter()
+            .find(|summary| summary.operation_id == id)
+            .expect("the finished operation stays retained");
+        assert_eq!(finished_summary.status, "cancelled");
+        assert!(
+            finished_summary.finished_at_ms >= finished_summary.started_at_ms,
+            "the finish time follows the start time"
+        );
+        assert_eq!(
+            finished_summary.last_sequence, terminal_sequence,
+            "last_sequence is the highest emitted sequence"
+        );
+    }
+
+    #[tokio::test]
+    async fn list_operations_orders_newest_started_first() {
+        let daemon = RelaunchDaemon::new(Core {
+            rl: PathBuf::from("/bin/true"),
+        });
+        let argv = vec!["x".to_string()];
+        let mut ids = Vec::new();
+        for index in 0..3 {
+            let operation = Operation::command(format!("op-{index}"), &argv);
+            daemon.register_operation(&operation);
+            daemon.emit(Event {
+                operation_id: operation.id.clone(),
+                sequence: operation.next_sequence(),
+                occurred_at_ms: 0,
+                kind: None,
+            });
+            ids.push(operation.id.clone());
+        }
+
+        let summaries = list_summaries(&daemon).await;
+        let order: Vec<String> = summaries
+            .iter()
+            .map(|summary| summary.operation_id.clone())
+            .collect();
+        let mut expected = ids.clone();
+        expected.reverse();
+        assert_eq!(order, expected, "the newest-started operation is first");
+        assert!(summaries
+            .iter()
+            .all(|summary| summary.status == "running" && summary.finished_at_ms == 0));
+        assert!(summaries
+            .iter()
+            .all(|summary| summary.last_sequence == 1));
     }
 }

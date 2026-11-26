@@ -149,7 +149,7 @@ class _GameSection extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 12),
-        if (!game.tracksInstances)
+        if (!game.capabilities.contributesInstances)
           Card(
             fill: scheme.surfaceContainer,
             radius: 22,

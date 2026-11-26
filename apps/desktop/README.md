@@ -1,6 +1,6 @@
 # ReLauncher desktop
 
-Flutter desktop shell for the relauncher v1 wire package (protocol version 3). It talks to the local gRPC
+Flutter desktop shell for the relauncher v1 wire package (protocol version 4). It talks to the local gRPC
 daemon, which adapts the real `rl` core: overview, offline account creation,
 instance creation, install plans, downloads, cancellation and supervised launch
 all come from the same durable state as the CLI. An in-process fake remains for

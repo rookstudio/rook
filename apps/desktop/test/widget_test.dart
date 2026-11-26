@@ -47,6 +47,9 @@ void main() {
     expect(find.text('minecraft instance create'), findsOneWidget);
     expect(find.text('minecraft instance list'), findsOneWidget);
     expect(find.text('sunrise status'), findsNothing);
+    expect(find.text('Instances'), findsOneWidget);
+    expect(find.text('Steve'), findsWidgets);
+    expect(find.text('No bound account'), findsNothing);
   });
 
   testWidgets('game workspace generates a form and runs a command', (
@@ -92,7 +95,31 @@ void main() {
     expect(find.text('Back'), findsOneWidget);
     expect(find.text('terraria world list'), findsOneWidget);
     expect(find.text('minecraft java list'), findsNothing);
-    expect(find.text('World'), findsWidgets);
+    expect(find.text('Instances'), findsNothing);
+    expect(find.text('No bound account'), findsNothing);
+    expect(find.text('World'), findsNothing);
+    expect(find.text('STEAM · installed'), findsOneWidget);
+  });
+
+  testWidgets('generated form warns about a selected process effect', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
+
+    await tester.tap(find.text('Sunrise').first);
+    await tester.pumpAndSettle();
+    await _runCommand(tester, 'sunrise play');
+
+    expect(find.text('EFFECT: PROCESS'), findsOneWidget);
+    await tester.tap(find.byType(Switch).first);
+    await tester.pump();
+    expect(
+      find.text('This action will start an external process.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('accounts page lists accounts and creates an offline player', (
@@ -132,6 +159,32 @@ void main() {
 
     expect(find.text('Command result'), findsWidgets);
     expect(find.textContaining('minecraft instance create'), findsWidgets);
+  });
+
+  testWidgets('tools page lists a retained operation and attaches', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway(
+      commandStep: const Duration(milliseconds: 5),
+    );
+    // The fake timer fires while the app pump advances the test clock, so the
+    // retained operation is finished by the time the Tools page loads.
+    await gateway.startCommand(['terraria', 'world', 'list']);
+    await _pumpApp(tester, gateway);
+
+    await tester.tap(find.text('Tools'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Core daemon operations'), findsOneWidget);
+    expect(find.text('Transport operations'), findsOneWidget);
+    expect(find.text('rl terraria world list'), findsOneWidget);
+    expect(find.text('Attach'), findsOneWidget);
+
+    await tester.tap(find.text('Attach'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('rl terraria world list'), findsWidgets);
+    expect(find.textContaining('succeeded'), findsWidgets);
   });
 
   testWidgets('empty backend points at the accounts surface', (tester) async {

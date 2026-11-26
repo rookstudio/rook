@@ -72,6 +72,8 @@ These are the parts of the architecture that made the integration possible and s
   dependency resolver or rollback.
 - **2026-11-26, acceptance:** a fake Steam journey covers install, launch and Workshop download
   through the process seam; the real client status was checked with `rl terraria status`.
+- **2026-11-26, packaging:** the Linux package is verified; `docs/packaging.md` records the
+  Windows/macOS commands and the still-untested native-runner gaps.
 
 ## Register
 

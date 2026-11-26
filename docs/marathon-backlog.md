@@ -12,14 +12,14 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `27d7e54` on `fix/autonomous-hardening` |
+| App HEAD | `5637645` on `fix/autonomous-hardening` |
 | Core HEAD | `d71a0bc` on `master`; both trees clean |
 | App gate | `./gate.sh`: 1186 passed, 0 skipped, publish + smoke |
 | Core gate | 17 passed |
 | Daemon | 24 cargo tests passed |
 | Desktop | Flutter analyze clean; 32 widget/unit tests passed; Linux release bundle builds |
 | SDK | package-only consumer with `[Command]` and `ProductCommandResult` builds from `Re.Module.Sdk` alone |
-| Installed CLI | `rl 0.0.0-preview.0.34`; six modules; prompt-enabled artifact; real Terraria status and overview verified |
+| Installed CLI | `rl 0.0.0-preview.0.244`; six modules; prompt-enabled artifact; real prompt round trip, Terraria status and overview verified |
 | Packaging | Linux x64 only; Windows/macOS runners exist but are unexercised |
 | Remote | no git remote configured; no push or release tag |
 
@@ -634,6 +634,9 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   `rl --json overview` carries `installEvidence` for Terraria.
 - 2026-11-26 prompt bridge verification - app gate 1186/0, daemon 24, Flutter 32; protocol v5
   handshake and prompt event/answer path are covered; prompt-enabled CLI and desktop bundle built.
+  A real `rl --json` run with `RL_PROMPT_STREAM=1` emitted a loader select and download confirm;
+  answering the select and declining the confirm produced "Downloads were not approved" without
+  installing anything.
 - 2026-11-26 preflight - core/app catalogs project `preflight`; widget consent gate passes.
 - 2026-11-26 GAME-02 - `TerrariaLaunchOutcome`/product/Flutter tests; accepted and rejected Steam
   launches are typed, previews have no outcome, and no surface fabricates an exit.

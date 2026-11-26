@@ -321,6 +321,12 @@ not a shipping feature until production composition registers a backed operation
 - **Plan-time metadata access precedes kernel effect handles.** Minecraft must read publisher
   metadata before a reconciliation plan exists. The supplied transport checks declared hosts, but
   these reads and their cache are outside a plan capability and the effect journal.
+- **The generic governed-metadata transport is an unreleased seam, not active enforcement.**
+  `Re.Application.Metadata` (scope, bounded handler, audit and cache abstraction) and the body
+  read/write half of `Re.Platform.Local.Metadata.LocalMetadataCache` have no production caller;
+  production metadata reads go through ReLib's transport. They are retained as a public SDK seam
+  rather than deleted in this pass because deleting them would break the bundled `Re.Application`
+  API without a replacement. They must not be cited as a live sandbox or audit trail.
 - **Redirect destinations are authorized but not journalled.** Each hop is checked against granted
   source consent before it is requested. The durable outcome records the declared address, not every
   reached address.

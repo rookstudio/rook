@@ -370,16 +370,18 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-18 - Download completion is a stability heuristic
 
-- **Status:** worked around. **Priority:** P1.
+- **Status:** resolved. **Priority:** P1.
 - **Evidence:** `WaitForDownloadAsync` polls the Workshop item directory and waits for two stable
-  `.tmod` fingerprints. Steam emits no completion event. A partial file that keeps a stable size for
-  one second could be mistaken for settled content.
+  `.tmod` fingerprints. Steam emits no completion event. The predicate now also requires a readable
+  `TMOD` magic header and rejects any `.tmp`, `.part`, `.partial` or `.crdownload` file. A partial
+  file that keeps a stable size is not eligible.
 - **Why it hurts:** enabling a truncated `.tmod` produces a confusing tModLoader load failure rather
   than a download failure.
 - **Direction:** add a stronger settled predicate: required metadata file, nonzero files, no
   temporary extensions, and ideally a tModLoader-readable header check. Keep a bounded timeout and
   report the last observed state.
 - **Done when:** a partial-content fixture is never enabled and a retry can finish it.
+- **Evidence tests:** `PartialDownloadIsNeverEnabled`; all existing valid-header install/list tests.
 
 #### NSG-19 - Mod catalog is third-party and has no version compatibility filter
 

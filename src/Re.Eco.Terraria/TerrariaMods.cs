@@ -13,9 +13,10 @@ public sealed class TerrariaMods(
     SteamEnvironment? environment,
     SteamClient? steam,
     TerrariaModCatalog? catalog,
-    Func<bool>? isGameRunning = null)
+    Func<bool>? isGameRunning = null,
+    TimeSpan? downloadTimeout = null)
 {
-    private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(3);
+    private readonly TimeSpan _downloadTimeout = downloadTimeout ?? TimeSpan.FromMinutes(3);
     private readonly Func<bool> _isGameRunning = isGameRunning ?? TerrariaProcess.IsRunning;
 
     /// <summary>Lists one row per internal mod name, preferring the Workshop copy with the highest
@@ -293,7 +294,7 @@ public sealed class TerrariaMods(
         double span,
         CancellationToken ct)
     {
-        var deadline = DateTimeOffset.UtcNow + DownloadTimeout;
+        var deadline = DateTimeOffset.UtcNow + _downloadTimeout;
         WorkshopFingerprint? previous = null;
         var stable = 0;
         while (DateTimeOffset.UtcNow < deadline)
@@ -346,7 +347,7 @@ public sealed class TerrariaMods(
     private WorkshopFingerprint? Fingerprint(ulong itemId)
     {
         var item = FindWorkshopItem(itemId);
-        if (item is null)
+        if (item is null || HasTransientFiles(item))
             return null;
         var files = TmodFiles(item);
         if (files.Length == 0)
@@ -363,11 +364,48 @@ public sealed class TerrariaMods(
             return [];
         try
         {
-            return Directory.GetFiles(directory, "*.tmod", SearchOption.AllDirectories);
+            return Directory.GetFiles(directory, "*.tmod", SearchOption.AllDirectories)
+                .Where(HasTmodHeader)
+                .ToArray();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return [];
+        }
+    }
+
+    /// <summary>A tModLoader archive starts with the ASCII magic <c>TMOD</c>. A partial or
+    /// placeholder file is not eligible to be enabled, even if its size and timestamp are stable.
+    /// tModLoader itself is still the final reader; this is a corruption gate, not a parser.</summary>
+    private static bool HasTmodHeader(string file)
+    {
+        try
+        {
+            using var stream = File.OpenRead(file);
+            Span<byte> header = stackalloc byte[5];
+            return stream.Read(header) == 5
+                && header[..4].SequenceEqual("TMOD"u8)
+                && header[4] is (byte)'\r' or (byte)'\n';
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Steam may leave a temporary file while an item is still being written. A stable
+    /// size with a temp file present is not a completed download.</summary>
+    private static bool HasTransientFiles(string directory)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+                .Any(file => Path.GetExtension(file).ToLowerInvariant() is
+                    ".tmp" or ".part" or ".partial" or ".crdownload");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return true;
         }
     }
 

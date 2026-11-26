@@ -60,7 +60,8 @@ Installing:
 1. resolves the request and its `mod_references` closure;
 2. asks the running Steam client for
    `+workshop_download_item 1281930 <id> ...` (one invocation for all missing items);
-3. waits until each item directory contains stable `.tmod` files;
+3. waits until each item directory contains stable `.tmod` files with a `TMOD` header and no
+   temporary download files;
 4. writes the requested internal names and dependencies to `enabled.json`.
 
 The download is Steam's client pipeline: no Web API key, no credentials, no third-party file

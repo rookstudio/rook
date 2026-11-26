@@ -88,7 +88,8 @@ public sealed class TerrariaSteamJourneyTests : IDisposable
                     var id = spec.Arguments[index + 2];
                     var directory = Path.Combine(content, id, "2026.6");
                     Directory.CreateDirectory(directory);
-                    File.WriteAllText(Path.Combine(directory, "CalamityMod.tmod"), "mod");
+                    File.WriteAllText(
+                        Path.Combine(directory, "CalamityMod.tmod"), "TMOD\n1.0\n");
                 }
             }
             return Task.FromResult(new SteamCommandResult(true, 0, string.Empty, string.Empty));

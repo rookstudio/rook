@@ -164,11 +164,13 @@ usable and module-neutral while the product seams are completed.
 
 ### TER-03 - Settled-download predicate
 
-- **Priority:** P1. **Effort:** S. **Status:** worked around.
-- **Current:** two stable `.tmod` fingerprints is a heuristic; a truncated stable file could pass.
-- **Work:** require expected metadata, nonzero files, no temp extensions, and a readable header when
-  available; report last observed state on timeout.
-- **Evidence:** partial-content fixture never enters `enabled.json`; retry finishes it.
+- **Priority:** P1. **Effort:** S. **Status:** resolved.
+- **Current:** a Workshop item is settled only when at least one `.tmod` has the `TMOD` magic, the
+  fingerprint is stable for two polls, and no `.tmp`/`.part`/`.partial`/`.crdownload` file is
+  present. Invalid archives are not listed or enabled. The timeout remains bounded and names the
+  item.
+- **Evidence:** `PartialDownloadIsNeverEnabled` writes a stable non-TMOD file and asserts a timeout
+  with no `enabled.json`; valid-header fixtures still install and list.
 
 ### TER-04 - Mod catalog compatibility and offline behavior
 
@@ -628,3 +630,5 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   launches are typed, previews have no outcome, and no surface fabricates an exit.
 - 2026-11-26 GAME-01 - Steam manifest evidence flows through readiness, overview JSON, daemon,
   protocol and the workspace build label; no progress is synthesized.
+- 2026-11-26 TER-03 - Workshop settlement requires a `TMOD` header, no transient files and a stable
+  fingerprint; partial content is not enabled.

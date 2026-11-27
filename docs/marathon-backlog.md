@@ -8,18 +8,18 @@ decisions; this one says what is still missing, in dependency order, and what ev
 Update this file when an item ships or a decision changes. Do not mark an item done from a
 declaration alone: the evidence column must name a test, command, artifact or real-client check.
 
-## Baseline (verified 2026-11-26)
+## Baseline (verified 2026-11-27)
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `096aa9e` on `fix/autonomous-hardening` |
+| App HEAD | `fdc7f8a` on `fix/autonomous-hardening` |
 | Core HEAD | `d71a0bc` on `master`; both trees clean |
-| App gate | `./gate.sh`: 1200 passed, 0 skipped, publish + smoke + fresh template |
+| App gate | `./gate.sh`: 1207 passed, 0 skipped, publish + smoke + fresh template |
 | Core gate | 17 passed |
 | Daemon | 24 cargo tests passed |
 | Desktop | Flutter analyze clean; 32 widget/unit tests passed; Linux release bundle builds |
 | SDK | package-only consumer with `[Command]` and `ProductCommandResult` builds from `Re.Module.Sdk` alone |
-| Installed CLI | `rl 0.0.0-preview.0.34`; six modules; prompt-enabled artifact; `module new`, real prompt round trip, module settings/warning and overview verified |
+| Installed CLI | `rl 0.0.0-preview.0.253`; six modules; prompt-enabled artifact; `module new`, real prompt round trip, module settings/warning, declared capabilities and overview verified |
 | Packaging | Linux x64 only; Windows/macOS runners exist but are unexercised |
 | Remote | no git remote configured; no push or release tag |
 
@@ -662,6 +662,11 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   raw vault/foreign-vault factory from `ModuleServices`, manifest settings scope configuration,
   and module list/audit/install plus the Modules page carry the trusted-code warning. Gate 1200/0;
   Flutter analyze clean and 32 tests passed. This is attenuation, not process isolation.
+- 2026-11-27 MOD-03 - manifest schema 2 adds declared capabilities; the shared reader rejects
+  unknown fields, unknown schemas, newer host APIs, malformed/duplicate capabilities and schema-1
+  capabilities before load. `module list`/`audit`, `LoadedModule` and the Modules page expose the
+  declarations; gate 1207/0, Flutter analyze clean and 32 tests passed; installed artifact reports
+  the six modules' capabilities without executing them.
 - 2026-11-26 prompt bridge verification - app gate 1186/0, daemon 24, Flutter 32; protocol v5
   handshake and prompt event/answer path are covered; prompt-enabled CLI and desktop bundle built.
   A real `rl --json` run with `RL_PROMPT_STREAM=1` emitted a loader select and download confirm;

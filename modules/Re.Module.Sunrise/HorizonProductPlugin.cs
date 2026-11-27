@@ -66,11 +66,14 @@ internal sealed class HorizonOperationsAdapter(
                 ("horizon.prepare", HorizonPrepareInput value) => await PrepareAsync(value, ct),
                 ("horizon.setup", HorizonSetupInput value) => await SetupAsync(value, ct),
                 ("horizon.create", HorizonCreateInput value) => await CreateAsync(value, ct),
+                ("horizon.import", HorizonImportInput value) => await ImportAsync(value, ct),
+                ("horizon.server.command", HorizonServerCommandInput) => await ServerCommandAsync(ct),
                 ("horizon.select", HorizonSelectInput value) => await SelectAsync(value, ct),
                 ("horizon.remove", HorizonRemoveInput value) => await RemoveAsync(value, ct),
                 ("horizon.versions", HorizonVersionsInput value) => await VersionsAsync(value, ct),
                 ("horizon.accounts", HorizonAccountsInput) => await AccountsAsync(ct),
                 ("horizon.mods", HorizonModsInput value) => await ModsAsync(value, ct),
+                ("horizon.packs", HorizonPacksInput value) => await PacksAsync(value, ct),
                 _ => ProductCommandResult.Failure(
                     $"Horizon operation '{operation}' is not available in this build."),
             };
@@ -374,6 +377,47 @@ internal sealed class HorizonOperationsAdapter(
         return new RichProductResult(true, fields, ProductPresentation.Panel("Sunrise instance created", fields));
     }
 
+    private async Task<ProductCommandResult> ImportAsync(
+        HorizonImportInput input,
+        CancellationToken ct)
+    {
+        if (state is null)
+            return ProductCommandResult.Failure("This build has no local Sunrise instance state.");
+        var kind = string.IsNullOrWhiteSpace(input.Kind) ? "pack" : input.Kind.Trim().ToLowerInvariant();
+        if (kind is not ("port" or "pack"))
+            return ProductCommandResult.Failure("--kind must be 'port' or 'pack'.");
+        var instance = await state.ImportAsync(input.Name, input.From, kind, ct);
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Name", instance.Name),
+                new ResultField("Id", instance.Id),
+                new ResultField("Kind", instance.Kind),
+                new ResultField("Home", instance.Home),
+            ],
+            instance);
+    }
+
+    private async Task<ProductCommandResult> ServerCommandAsync(CancellationToken ct)
+    {
+        var status = await launcher.StatusAsync(ct);
+        var tag = status.Versions.Selected;
+        if (string.IsNullOrWhiteSpace(tag))
+            return ProductCommandResult.Failure("No Sunrise build is installed; run `sunrise install`.");
+        var executable = Path.Combine(
+            launcher.Executable, "versions", tag, "sunrise-server");
+        if (!File.Exists(executable))
+            return ProductCommandResult.Failure(
+                $"Sunrise server entrypoint '{executable}' is not installed.");
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Command", executable),
+                new ResultField("Build", tag),
+                new ResultField("Started", "no (server start is a manual action)"),
+            ]);
+    }
+
     private async Task<ProductCommandResult> SelectAsync(
         HorizonSelectInput input,
         CancellationToken ct)
@@ -459,6 +503,29 @@ internal sealed class HorizonOperationsAdapter(
         // must not need. A surface reads the id from the account commands instead.
         return ProductCommandResult.Success("Account", message)
             with { Payload = new LauncherSunriseAccountView(platform, AccountId: null, message) };
+    }
+
+    private async Task<ProductCommandResult> PacksAsync(
+        HorizonPacksInput input,
+        CancellationToken ct)
+    {
+        var instance = await HorizonResolver.ResolveAsync(launcher, input.Instance, ct);
+        var packs = Directory.Exists(instance.Home)
+            ? Directory.EnumerateFiles(instance.Home, "*", SearchOption.AllDirectories)
+                .Where(file => Path.GetExtension(file) is ".smodpack" or ".pack" or ".zip")
+                .Select(file => new HorizonPackView(
+                    Path.GetFileNameWithoutExtension(file),
+                    file,
+                    new FileInfo(file).Length))
+                .OrderBy(pack => pack.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray()
+            : [];
+        var fields = packs
+            .Select(pack => new ResultField(pack.Name, $"{pack.Bytes} bytes; {pack.Path}"))
+            .ToArray();
+        if (fields.Length == 0)
+            fields = [new ResultField("Packs", "none")];
+        return new ProductCommandResult(true, fields, packs);
     }
 
     private async Task<ProductCommandResult> ModsAsync(

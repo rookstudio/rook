@@ -9,6 +9,8 @@ import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/command_panel.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+import 'package:relauncher_desktop/src/ui/path_picker.dart';
+import 'dart:io';
 
 /// A generated form for one declared command. It is the module-neutral surface:
 /// a game contributes a declaration and the shell draws the same form any other
@@ -87,6 +89,30 @@ class _CommandFormState extends State<_CommandForm> {
       !_requiresPreview || (_preflightResult?.succeeded ?? false);
 
   bool get _lockedPreview => _busy || _previewing;
+
+  String? get _invalidPath {
+    for (final param in widget.command.params) {
+      if (!param.isFile && !param.isDirectory) continue;
+      final value = _values[param.name]?.text.trim() ?? '';
+      if (value.isEmpty) continue;
+      final exists = param.isFile ? File(value).existsSync() : Directory(value).existsSync();
+      if (!exists) return '${param.flag} path does not exist: $value';
+    }
+    return null;
+  }
+
+  Future<void> _browse(CatalogParam param) async {
+    final picked = await showPathPicker(
+      context,
+      directory: param.isDirectory,
+      initial: _values[param.name]?.text,
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _values[param.name]?.text = picked;
+      _preflightResult = null;
+    });
+  }
 
   /// A selected flag may declare another flag/option it needs. This is the
   /// same precondition the command checks server-side; the form states it
@@ -271,7 +297,8 @@ class _CommandFormState extends State<_CommandForm> {
         _busy ||
         _previewing ||
         (_requiresPreview && !_previewReady) ||
-        _missingRequirement != null;
+        _missingRequirement != null ||
+        _invalidPath != null;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(26, 28, 26, 26),
       child: Column(
@@ -391,6 +418,13 @@ class _CommandFormState extends State<_CommandForm> {
               ),
             ],
             const SizedBox(height: 10),
+          ],
+          if (_invalidPath != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _invalidPath!,
+              style: AppTextStyle.caption1.of(context).copyWith(color: scheme.error),
+            ),
           ],
           if (_missingRequirement != null) ...[
             const SizedBox(height: 4),
@@ -566,6 +600,23 @@ class _CommandFormState extends State<_CommandForm> {
                           _preflightResult = null;
                         }),
                 ),
+            ],
+          )
+        else if (param.isFile || param.isDirectory)
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _values[param.name],
+                  onChanged: (_) => _onValueChanged(),
+                  decoration: const InputDecoration(isDense: true),
+                ),
+              ),
+              const SizedBox(width: 6),
+              OutlinedButton(
+                onPressed: _busy ? null : () => _browse(param),
+                child: const Text('Browse'),
+              ),
             ],
           )
         else

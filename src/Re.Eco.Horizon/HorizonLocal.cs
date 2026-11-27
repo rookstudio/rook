@@ -37,7 +37,12 @@ public sealed record HorizonLocalInstance(
     string Id,
     string Name,
     string Home,
-    bool Selected);
+    bool Selected)
+{
+    /// <summary><c>own</c>, <c>port</c> or <c>pack</c>. Imported content is copied into a local
+    /// folder; the source launcher data is never linked or modified.</summary>
+    public string Kind { get; init; } = "own";
+}
 
 /// <summary>Reads and writes the local instance list atomically.</summary>
 public sealed class HorizonState(HorizonLayout layout)
@@ -104,6 +109,93 @@ public sealed class HorizonState(HorizonLayout layout)
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>Copies a ported/pack game folder into a new local instance. The source is never
+    /// linked; conflicts are explicit and a failed copy leaves no record.</summary>
+    public async Task<HorizonLocalInstance> ImportAsync(
+        string name,
+        string source,
+        string kind,
+        CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+        if (kind is not ("port" or "pack"))
+            throw new ArgumentException("Imported instances must be 'port' or 'pack'.", nameof(kind));
+        var clean = name.Trim();
+        var from = Path.GetFullPath(source);
+        if (!Directory.Exists(from))
+            throw new InvalidOperationException($"Source folder '{from}' does not exist.");
+        if (from.StartsWith(Path.GetFullPath(layout.Root) + Path.DirectorySeparatorChar,
+                StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                "The import source must live outside the launcher-owned Sunrise root.");
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var document = await ReadAsync(ct).ConfigureAwait(false);
+            var id = Slug(clean);
+            if (document.Instances.Any(item =>
+                string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(item.Name, clean, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException($"A Sunrise instance named '{clean}' exists.");
+            }
+
+            var home = Path.Combine(layout.Instances, id);
+            if (Directory.Exists(home) && Directory.EnumerateFileSystemEntries(home).Any())
+                throw new InvalidOperationException(
+                    $"Instance folder '{home}' already contains files; refusing to overwrite it.");
+            try
+            {
+                CopyTree(from, home);
+                var created = new HorizonLocalInstance(id, clean, home, true)
+                {
+                    Kind = kind,
+                };
+                var instances = document.Instances
+                    .Select(item => item with { Selected = false })
+                    .Append(created)
+                    .ToArray();
+                await WriteAsync(document with { Instances = instances }, ct).ConfigureAwait(false);
+                return created;
+            }
+            catch
+            {
+                try
+                {
+                    if (Directory.Exists(home))
+                        Directory.Delete(home, recursive: true);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                }
+                throw;
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static void CopyTree(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(source))
+        {
+            var attributes = File.GetAttributes(entry);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException(
+                    $"Source entry '{entry}' is a link; imported instances must own their files.");
+            var target = Path.Combine(destination, Path.GetFileName(entry));
+            if ((attributes & FileAttributes.Directory) != 0)
+                CopyTree(entry, target);
+            else
+                File.Copy(entry, target, overwrite: false);
         }
     }
 

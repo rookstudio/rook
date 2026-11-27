@@ -134,6 +134,30 @@ public sealed class TerrariaWorldsCommand(ITerrariaOperations service)
 /// <summary>Input for the world listing.</summary>
 public sealed record TerrariaWorldsInput();
 
+/// <summary>Renames one local Terraria world.</summary>
+[Command("re.product/terraria.worlds.rename", Summary = "Rename a local Terraria world",
+    Examples = new[] { "rl terraria worlds rename Main --to NewMain" })]
+public sealed class TerrariaWorldRenameCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaWorldRenameInput>(
+        service, "terraria.worlds.rename");
+
+/// <summary>Input for renaming a world.</summary>
+public sealed record TerrariaWorldRenameInput(
+    [property: Argument("name")] string Name,
+    [property: Option("--to", help: "New file stem.", Effect = ParamEffect.Write)] string To);
+
+/// <summary>Deletes one local Terraria world after --yes.</summary>
+[Command("re.product/terraria.worlds.delete", Summary = "Delete a local Terraria world",
+    Examples = new[] { "rl terraria worlds delete Main --yes" })]
+public sealed class TerrariaWorldDeleteCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaWorldDeleteInput>(
+        service, "terraria.worlds.delete");
+
+/// <summary>Input for deleting a world.</summary>
+public sealed record TerrariaWorldDeleteInput(
+    [property: Argument("name")] string Name,
+    [property: Flag("--yes", Effect = ParamEffect.Delete)] bool Yes = false);
+
 /// <summary>Lists local Terraria player files.</summary>
 [Command("re.product/terraria.players.list", Summary = "List local Terraria players",
     Examples = new[] { "rl terraria players list" })]
@@ -142,6 +166,51 @@ public sealed class TerrariaPlayersCommand(ITerrariaOperations service)
 
 /// <summary>Input for the player listing.</summary>
 public sealed record TerrariaPlayersInput();
+
+/// <summary>Renames one local Terraria player.</summary>
+[Command("re.product/terraria.players.rename", Summary = "Rename a local Terraria player",
+    Examples = new[] { "rl terraria players rename Alex --to Steve" })]
+public sealed class TerrariaPlayerRenameCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaPlayerRenameInput>(
+        service, "terraria.players.rename");
+
+/// <summary>Input for renaming a player.</summary>
+public sealed record TerrariaPlayerRenameInput(
+    [property: Argument("name")] string Name,
+    [property: Option("--to", help: "New file stem.", Effect = ParamEffect.Write)] string To);
+
+/// <summary>Deletes one local Terraria player after --yes.</summary>
+[Command("re.product/terraria.players.delete", Summary = "Delete a local Terraria player",
+    Examples = new[] { "rl terraria players delete Alex --yes" })]
+public sealed class TerrariaPlayerDeleteCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaPlayerDeleteInput>(
+        service, "terraria.players.delete");
+
+/// <summary>Input for deleting a player.</summary>
+public sealed record TerrariaPlayerDeleteInput(
+    [property: Argument("name")] string Name,
+    [property: Flag("--yes", Effect = ParamEffect.Delete)] bool Yes = false);
+
+/// <summary>Reads tModLoader's server configuration without starting the server.</summary>
+[Command("re.product/terraria.server.config", Summary = "Show tModLoader server configuration",
+    Examples = new[] { "rl terraria server config" })]
+public sealed class TerrariaServerConfigCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaServerConfigInput>(
+        service, "terraria.server.config");
+
+/// <summary>Input for the server config read.</summary>
+public sealed record TerrariaServerConfigInput();
+
+/// <summary>Shows the exact tModLoader server command without starting it.</summary>
+[Command("re.product/terraria.server.command", Summary = "Show the tModLoader server command",
+    Execution = CommandExecution.ReadOnly,
+    Examples = new[] { "rl terraria server command" })]
+public sealed class TerrariaServerCommandCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaServerCommandInput>(
+        service, "terraria.server.command");
+
+/// <summary>Input for the server command preview.</summary>
+public sealed record TerrariaServerCommandInput();
 
 /// <summary>Shows the tail of the most recent tModLoader log.</summary>
 [Command("re.product/terraria.logs", Summary = "Show recent tModLoader logs",
@@ -164,7 +233,7 @@ public sealed class TerrariaModsExportCommand(ITerrariaOperations service)
 
 /// <summary>Input for modpack export.</summary>
 public sealed record TerrariaModsExportInput(
-    [property: Argument("file", help: "Destination .tmodpack file.")] string File,
+    [property: Argument("file", help: "Destination .tmodpack file.", Control = ParamControl.File)] string File,
     [property: Flag("--allow-write", help: "Write the modpack file.",
         Effect = ParamEffect.Write)]
     bool AllowWrite = false);
@@ -179,7 +248,7 @@ public sealed class TerrariaModsImportCommand(ITerrariaOperations service)
 
 /// <summary>Input for modpack import.</summary>
 public sealed record TerrariaModsImportInput(
-    [property: Argument("file", help: "Source .tmodpack file.")] string File,
+    [property: Argument("file", help: "Source .tmodpack file.", Control = ParamControl.File)] string File,
     [property: Flag("--allow-write", help: "Rewrite enabled.json from the modpack.",
         Effect = ParamEffect.Write)]
     bool AllowWrite = false);
@@ -247,6 +316,12 @@ public static class TerrariaCommandRegistration
         builder.AddCommand<TerrariaModsUpdateCommand, TerrariaModsUpdateInput, ProductCommandResult>();
         builder.AddCommand<TerrariaWorldsCommand, TerrariaWorldsInput, ProductCommandResult>();
         builder.AddCommand<TerrariaPlayersCommand, TerrariaPlayersInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaWorldRenameCommand, TerrariaWorldRenameInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaWorldDeleteCommand, TerrariaWorldDeleteInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaPlayerRenameCommand, TerrariaPlayerRenameInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaPlayerDeleteCommand, TerrariaPlayerDeleteInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaServerConfigCommand, TerrariaServerConfigInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaServerCommandCommand, TerrariaServerCommandInput, ProductCommandResult>();
         builder.AddCommand<TerrariaLogsCommand, TerrariaLogsInput, ProductCommandResult>();
         builder.AddCommand<TerrariaModsExportCommand, TerrariaModsExportInput, ProductCommandResult>();
         builder.AddCommand<TerrariaModsImportCommand, TerrariaModsImportInput, ProductCommandResult>();

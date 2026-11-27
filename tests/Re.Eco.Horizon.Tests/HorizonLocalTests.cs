@@ -44,6 +44,36 @@ public sealed class HorizonLocalTests
     }
 
     [Fact]
+    public async Task ImportCopiesAPortFolderIntoAnOwnedInstance()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-horizon-local-{Guid.NewGuid():n}");
+        var source = Path.Combine(root, "source-pack");
+        try
+        {
+            var layout = new HorizonLayout(Path.Combine(root, "data"));
+            Directory.CreateDirectory(source);
+            File.WriteAllText(Path.Combine(source, "options.txt"), "pack-owned");
+            var state = new HorizonState(layout);
+            await state.ListAsync(CancellationToken.None);
+
+            var imported = await state.ImportAsync(
+                "Packed", source, "pack", CancellationToken.None);
+
+            imported.Kind.Should().Be("pack");
+            imported.Selected.Should().BeTrue();
+            File.ReadAllText(Path.Combine(imported.Home, "options.txt"))
+                .Should().Be("pack-owned");
+            Directory.EnumerateFiles(source).Should().ContainSingle(
+                "the source remains untouched");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task MissingInstanceIsReportedBeforeTheLastInstanceGuard()
     {
         var root = Path.Combine(Path.GetTempPath(), $"re-horizon-local-{Guid.NewGuid():n}");

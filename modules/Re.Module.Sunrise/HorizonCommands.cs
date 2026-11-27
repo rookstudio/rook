@@ -167,6 +167,35 @@ public sealed record HorizonCreateInput(
     [property: Argument("name", help: "The new instance's display name.")]
     string Name);
 
+/// <summary>Copies a port/pack game folder into a launcher-owned Sunrise instance.</summary>
+[Command("re.product/sunrise.import", Summary = "Import a ported/pack Sunrise folder",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Copy a port or pack game folder into the launcher's own instance root. The source launcher "
+        + "data is never linked or modified; a conflict leaves no instance record.",
+    Examples = new[] { "rl sunrise import Packed --from /path/to/game --kind pack" })]
+public sealed class HorizonImportCommand(IHorizonOperations service)
+    : ProductCommand<IHorizonOperations, HorizonImportInput>(service, "horizon.import");
+
+/// <summary>Input for importing a port/pack folder.</summary>
+public sealed record HorizonImportInput(
+    [property: Argument("name")] string Name,
+    [property: Option("--from", help: "Source game folder.", Effect = ParamEffect.Write, Control = ParamControl.Directory)]
+    string From,
+    [property: Option("--kind", help: "port or pack; defaults to pack.")]
+    string? Kind = null);
+
+/// <summary>Shows the installed Sunrise server entrypoint without starting it.</summary>
+[Command("re.product/sunrise.server.command", Summary = "Show the Sunrise server command",
+    Execution = CommandExecution.ReadOnly,
+    Examples = new[] { "rl sunrise server command" })]
+public sealed class HorizonServerCommandCommand(IHorizonOperations service)
+    : ProductCommand<IHorizonOperations, HorizonServerCommandInput>(
+        service, "horizon.server.command");
+
+/// <summary>Input for the Sunrise server preview.</summary>
+public sealed record HorizonServerCommandInput();
+
 /// <summary>Selects the instance Play uses by default.</summary>
 [Command("re.product/sunrise.select", Summary = "Select a Sunrise instance",
     Examples = new[] { "rl sunrise select Survival" })]
@@ -212,6 +241,22 @@ public sealed class HorizonAccountsCommand(IHorizonOperations service)
 /// <summary>Input for Horizon account listing.</summary>
 public sealed record HorizonAccountsInput();
 
+/// <summary>Lists local pack archives installed in one instance.</summary>
+[Command("re.product/sunrise.packs", Summary = "List Sunrise pack archives",
+    Examples = new[] { "rl sunrise packs", "rl sunrise packs MyInstance" })]
+public sealed class HorizonPacksCommand(IHorizonOperations service)
+    : ProductCommand<IHorizonOperations, HorizonPacksInput>(service, "horizon.packs");
+
+/// <summary>Input for the local pack listing.</summary>
+public sealed record HorizonPacksInput(
+    [property: Argument("instance", required: false, help:
+        "The Sunrise instance id or name; defaults to the selected instance."),
+        Completer(typeof(HorizonInstanceCompleter))]
+    string? Instance = null);
+
+/// <summary>A pack archive found in a local instance.</summary>
+public sealed record HorizonPackView(string Name, string Path, long Bytes);
+
 /// <summary>Lists local content installed in one instance.</summary>
 [Command("re.product/sunrise.mods", Summary = "List Sunrise instance mods",
     Examples = new[] { "rl sunrise mods", "rl sunrise mods MyInstance" })]
@@ -239,10 +284,13 @@ public static class HorizonCommandRegistration
         builder.AddCommand<HorizonPrepareCommand, HorizonPrepareInput, ProductCommandResult>();
         builder.AddCommand<HorizonSetupCommand, HorizonSetupInput, ProductCommandResult>();
         builder.AddCommand<HorizonCreateCommand, HorizonCreateInput, ProductCommandResult>();
+        builder.AddCommand<HorizonImportCommand, HorizonImportInput, ProductCommandResult>();
+        builder.AddCommand<HorizonServerCommandCommand, HorizonServerCommandInput, ProductCommandResult>();
         builder.AddCommand<HorizonSelectCommand, HorizonSelectInput, ProductCommandResult>();
         builder.AddCommand<HorizonRemoveCommand, HorizonRemoveInput, ProductCommandResult>();
         builder.AddCommand<HorizonVersionsCommand, HorizonVersionsInput, ProductCommandResult>();
         builder.AddCommand<HorizonAccountsCommand, HorizonAccountsInput, ProductCommandResult>();
         builder.AddCommand<HorizonModsCommand, HorizonModsInput, ProductCommandResult>();
+        builder.AddCommand<HorizonPacksCommand, HorizonPacksInput, ProductCommandResult>();
     }
 }

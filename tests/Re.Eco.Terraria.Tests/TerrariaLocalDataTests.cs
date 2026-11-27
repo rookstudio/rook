@@ -30,6 +30,28 @@ public sealed class TerrariaLocalDataTests : IDisposable
     }
 
     [Fact]
+    public void RenameAndDeleteStayInsideTheSaveDirectories()
+    {
+        var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
+        Directory.CreateDirectory(Path.Combine(layout.DataRoot, "Worlds"));
+        Directory.CreateDirectory(Path.Combine(layout.DataRoot, "Players"));
+        var world = Path.Combine(layout.DataRoot, "Worlds", "Main.wld");
+        var player = Path.Combine(layout.DataRoot, "Players", "Alex.plr");
+        File.WriteAllText(world, "world");
+        File.WriteAllText(player, "player");
+
+        var renamed = TerrariaLocalData.Rename(layout, "world", "Main", "NewMain");
+        renamed.Path.Should().Be(Path.Combine(layout.DataRoot, "Worlds", "NewMain.wld"));
+        File.Exists(world).Should().BeFalse();
+
+        var act = () => TerrariaLocalData.Rename(layout, "world", "NewMain", "../escape");
+        act.Should().Throw<InvalidOperationException>();
+
+        TerrariaLocalData.Delete(layout, "player", "Alex");
+        File.Exists(player).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ExportAndImportRoundTripOnlyInstalledMods()
     {
         var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));

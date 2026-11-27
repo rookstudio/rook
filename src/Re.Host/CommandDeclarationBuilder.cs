@@ -66,7 +66,7 @@ internal static class CommandDeclarationBuilder
                 name, ParamKind.Option, wireType, option.Required, Position: null,
                 option.LongName, option.ShortName, option.Help, completerTypeName,
                 completer?.Dependencies, idTypeName, enumValues, option.Effect,
-                option.Requires);
+                option.Requires, option.Control);
         }
 
         if (property.PropertyType != typeof(bool))

@@ -61,6 +61,16 @@ internal sealed class TerrariaOperations(
                     await LocalListAsync("world", TerrariaLocalData.Worlds(game.Layout)),
                 ("terraria.players.list", TerrariaPlayersInput) =>
                     await LocalListAsync("player", TerrariaLocalData.Players(game.Layout)),
+                ("terraria.worlds.rename", TerrariaWorldRenameInput value) =>
+                    RenameLocal("world", value.Name, value.To),
+                ("terraria.worlds.delete", TerrariaWorldDeleteInput value) =>
+                    DeleteLocal("world", value.Name, value.Yes),
+                ("terraria.players.rename", TerrariaPlayerRenameInput value) =>
+                    RenameLocal("player", value.Name, value.To),
+                ("terraria.players.delete", TerrariaPlayerDeleteInput value) =>
+                    DeleteLocal("player", value.Name, value.Yes),
+                ("terraria.server.config", TerrariaServerConfigInput) => ServerConfig(),
+                ("terraria.server.command", TerrariaServerCommandInput) => ServerCommand(),
                 ("terraria.logs", TerrariaLogsInput value) =>
                     await LogsAsync(value, ct),
                 ("terraria.mods.export", TerrariaModsExportInput value) =>
@@ -243,6 +253,65 @@ internal sealed class TerrariaOperations(
                 true,
                 fields,
                 new TerrariaLocalListView(kind, files)));
+    }
+
+    private ProductCommandResult RenameLocal(string kind, string name, string to)
+    {
+        var renamed = TerrariaLocalData.Rename(game.Layout, kind, name, to);
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Kind", kind),
+                new ResultField("From", name),
+                new ResultField("To", renamed.Name),
+                new ResultField("Path", renamed.Path),
+            ],
+            renamed);
+    }
+
+    private ProductCommandResult DeleteLocal(string kind, string name, bool confirmed)
+    {
+        if (!confirmed)
+            return ProductCommandResult.Failure(
+                $"Deleting a {kind} is destructive. Re-run with --yes.");
+        TerrariaLocalData.Delete(game.Layout, kind, name);
+        return new ProductCommandResult(
+            true,
+            [new ResultField("Kind", kind), new ResultField("Deleted", name)]);
+    }
+
+    private ProductCommandResult ServerConfig()
+    {
+        var install = game.Environment?.FindApp(TerrariaSteam.TModLoaderAppId)?.InstallDirectory;
+        var config = TerrariaServer.Read(game.Layout, install);
+        var fields = new List<ResultField>
+        {
+            new("Config", config.File ?? "not found"),
+            new("World", config.HasWorld ? config.Values["world"] : "not configured"),
+        };
+        fields.AddRange(config.Values
+            .Where(pair => !string.Equals(pair.Key, "world", StringComparison.OrdinalIgnoreCase))
+            .Select(pair => new ResultField(pair.Key, pair.Value)));
+        fields.AddRange(config.Warnings.Select(warning => new ResultField("Warning", warning)));
+        return new ProductCommandResult(true, fields, config);
+    }
+
+    private ProductCommandResult ServerCommand()
+    {
+        var install = game.Environment?.FindApp(TerrariaSteam.TModLoaderAppId)?.InstallDirectory;
+        var command = TerrariaServer.Command(install);
+        if (command is null)
+        {
+            return ProductCommandResult.Failure(
+                "tModLoader's server entrypoint was not found; Steam has not installed the app.");
+        }
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Command", command),
+                new ResultField("Working directory", install!),
+                new ResultField("Started", "no (manual server start is intentionally not a launcher effect)"),
+            ]);
     }
 
     private async Task<ProductCommandResult> LogsAsync(

@@ -102,7 +102,7 @@ internal sealed record ModuleNewInput(
     [property: Argument("name", help: "Project and namespace name, for example Acme.Game.")]
     string Name,
     [property: Option("--output", help: "Parent directory for the generated project.",
-        Effect = ParamEffect.Write)]
+        Effect = ParamEffect.Write, Control = ParamControl.Directory)]
     string? Output = null,
     [property: Option("--id", help: "Module id; defaults to a lowercase hyphenated name.")]
     string? Id = null,

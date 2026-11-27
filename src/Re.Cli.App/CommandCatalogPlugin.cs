@@ -117,7 +117,8 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
                 : param.Effect.ToString().ToLowerInvariant(),
             param.Dependencies ?? [],
             param.Requires ?? [],
-            !string.IsNullOrWhiteSpace(param.CompleterTypeName));
+            !string.IsNullOrWhiteSpace(param.CompleterTypeName),
+            param.Control.ToString());
 
     /// <summary>The argv words an ABI command id lands on, derived exactly as the terminal route
     /// does: with a slash the local part follows it, otherwise the first dotted segment is the

@@ -174,6 +174,69 @@ public static class TerrariaLocalData
         return new TerrariaModpackImport(enabled, missing);
     }
 
+    /// <summary>Renames one world/player file without leaving its save directory. The new name is
+    /// a stem, never a path; an existing target is never overwritten.</summary>
+    public static TerrariaLocalFile Rename(
+        TerrariaLayout layout,
+        string kind,
+        string name,
+        string newName)
+    {
+        var source = Existing(layout, kind, name);
+        var target = Path.Combine(
+            Path.GetDirectoryName(source.Path)!,
+            ValidateStem(newName) + Path.GetExtension(source.Path));
+        if (File.Exists(target))
+            throw new InvalidOperationException($"'{Path.GetFileName(target)}' already exists.");
+        File.Move(source.Path, target);
+        var info = new FileInfo(target);
+        return new TerrariaLocalFile(
+            Path.GetFileNameWithoutExtension(target),
+            target,
+            info.Length,
+            info.LastWriteTimeUtc);
+    }
+
+    /// <summary>Deletes one world/player file after the caller has obtained explicit consent.</summary>
+    public static void Delete(TerrariaLayout layout, string kind, string name)
+    {
+        var source = Existing(layout, kind, name);
+        var attributes = File.GetAttributes(source.Path);
+        if ((attributes & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidOperationException("Refusing to delete a symbolic link or junction.");
+        File.Delete(source.Path);
+    }
+
+    private static TerrariaLocalFile Existing(TerrariaLayout layout, string kind, string name)
+    {
+        var extension = kind switch
+        {
+            "world" => ".wld",
+            "player" => ".plr",
+            _ => throw new ArgumentException($"Unknown local kind '{kind}'.", nameof(kind)),
+        };
+        var stem = ValidateStem(name);
+        var directory = Path.Combine(layout.DataRoot, kind == "world" ? "Worlds" : "Players");
+        var path = Path.Combine(directory, stem + extension);
+        if (!File.Exists(path))
+            throw new InvalidOperationException($"No {kind} named '{stem}' exists.");
+        return new TerrariaLocalFile(stem, path, new FileInfo(path).Length,
+            File.GetLastWriteTimeUtc(path));
+    }
+
+    private static string ValidateStem(string name)
+    {
+        var stem = name.Trim();
+        if (stem.Length == 0 || stem.Length > 128
+            || stem is "." or ".."
+            || stem.Any(character => character is '/' or '\\' or '\0'
+                || char.IsControl(character)))
+        {
+            throw new InvalidOperationException($"'{name}' is not a safe file name.");
+        }
+        return stem;
+    }
+
     private static IReadOnlyList<TerrariaLocalFile> Files(string directory, string pattern)
     {
         if (!Directory.Exists(directory))

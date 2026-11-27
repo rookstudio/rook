@@ -37,7 +37,10 @@ public sealed class HorizonLocalLauncher(
                 null,
                 null,
                 0,
-                null))
+                null)
+            {
+                Kind = item.Kind,
+            })
             .ToArray();
     }
 

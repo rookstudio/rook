@@ -13,7 +13,7 @@ public sealed class PackInspectCommand(IPackOperations service)
 /// CurseForge API, so inspecting one is gated by the same source consent an install is; an offline
 /// format ignores the flag.</summary>
 public sealed record PackInspectInput(
-    [property: Argument("file", help: "Path to the modpack archive (.mrpack, CurseForge .zip or Prism).")]
+    [property: Argument("file", help: "Path to the modpack archive (.mrpack, CurseForge .zip or Prism).", Control = ParamControl.File)]
     string File,
     [property: Option("--allow-sources", help:
         "Allow the network reads a CurseForge pack needs to resolve its files, by host prefix or "
@@ -32,7 +32,7 @@ public sealed class PackImportCommand(IPackOperations service)
 
 /// <summary>Input for modpack import.</summary>
 public sealed record PackImportInput(
-    [property: Argument("file", help: "Path to the modpack archive to import.")] string File,
+    [property: Argument("file", help: "Path to the modpack archive to import.", Control = ParamControl.File)] string File,
     [property: Option("--instance", help:
         "Instance to import into (name or id); defaults to the selected instance."),
         Completer(typeof(InstanceCompleter))]
@@ -69,7 +69,7 @@ public sealed record PackExportInput(
     [property: Argument("instance", help: "The instance to export (name or id; Tab-completes)."),
         Completer(typeof(InstanceCompleter))]
     string Instance,
-    [property: Argument("file", help: "Path to write the exported modpack archive to.")] string File,
+    [property: Argument("file", help: "Path to write the exported modpack archive to.", Control = ParamControl.File)] string File,
     [property: Option("--format", help:
         "Output format: mrpack (default, most portable), prism or curseforge.")]
     PackExportFormat? Format = null);

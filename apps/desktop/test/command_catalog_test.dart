@@ -118,6 +118,22 @@ void main() {
   });
 
   catalogRequirementTests();
+
+  test('file and directory controls are parsed', () {
+    expect(
+      CatalogParam.fromJson({'name': 'file', 'kind': 'Argument', 'control': 'File'})!
+          .isFile,
+      isTrue,
+    );
+    expect(
+      CatalogParam.fromJson({
+        'name': 'output',
+        'kind': 'Option',
+        'control': 'Directory',
+      })!.isDirectory,
+      isTrue,
+    );
+  });
 }
 
 void catalogRequirementTests() {

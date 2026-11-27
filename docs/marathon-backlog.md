@@ -215,7 +215,7 @@ usable and module-neutral while the product seams are completed.
 
 ### TER-07 - Terraria product depth
 
-- **Priority:** P2. **Effort:** L. **Status:** resolved for local data; server is an accepted gap.
+- **Priority:** P2. **Effort:** L. **Status:** resolved for local data and server inspection.
 - **Scope:** worlds/players list/manage, tModLoader modpack import/export, server launch/config,
   game logs/crash diagnostics, target-specific readiness, Steam Workshop page/update hints.
 - **Guard:** none of these may add game names to core/GUI; they stay module commands and payloads.
@@ -343,7 +343,7 @@ usable and module-neutral while the product seams are completed.
 
 ### SUN-01 - Port/pack instance support
 
-- **Priority:** P2. **Effort:** L. **Status:** accepted gap.
+- **Priority:** P2. **Effort:** L. **Status:** resolved for owned local copies.
 - **Current:** `port`/`pack` records are refused with a named limitation; mod projection is not
   implemented.
 - **Work:** define ported-instance ownership, content projection and conflict rules; keep
@@ -353,7 +353,7 @@ usable and module-neutral while the product seams are completed.
 
 ### SUN-02 - Sunrise snapshots, pack browser and server
 
-- **Priority:** P2. **Effort:** L. **Status:** accepted gap; snapshot coverage is implemented.
+- **Priority:** P2. **Effort:** L. **Status:** resolved for snapshots, local packs and server preview.
 - **Current:** present/contain/mods/play; no snapshot coverage, modpack browser or server management.
 - **Work:** reuse the generic snapshot vocabulary where Sunrise has a storage boundary; add module
   commands and typed payloads for the rest.
@@ -394,7 +394,7 @@ usable and module-neutral while the product seams are completed.
 
 ### GUI-04 - Form vocabulary for non-standard games
 
-- **Priority:** P2. **Effort:** M. **Status:** accepted gap.
+- **Priority:** P2. **Effort:** M. **Status:** resolved for file/directory controls.
 - **Current:** generated forms know text/enum/flag; no file picker, world picker, suggestions,
   nested lists or repeatable values.
 - **Work:** add neutral control kinds/suggestions/validation to declarations; module-owned

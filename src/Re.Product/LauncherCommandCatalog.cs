@@ -33,4 +33,5 @@ public sealed record LauncherCommandParamView(
     string? Effect,
     IReadOnlyList<string>? Dependencies = null,
     IReadOnlyList<string>? Requires = null,
-    bool HasCompleter = false);
+    bool HasCompleter = false,
+    string Control = "Text");

@@ -95,6 +95,7 @@ class CatalogParam {
     this.dependencies = const [],
     this.requires = const [],
     this.hasCompleter = false,
+    this.control = 'Text',
   });
 
   final String name;
@@ -120,6 +121,12 @@ class CatalogParam {
 
   /// Whether the declaration has a completion provider.
   final bool hasCompleter;
+
+  /// Neutral form control: Text, Number, File or Directory.
+  final String control;
+
+  bool get isFile => control == 'File';
+  bool get isDirectory => control == 'Directory';
 
   bool get isArgument => kind == 'Argument';
   bool get isOption => kind == 'Option';
@@ -162,6 +169,7 @@ class CatalogParam {
           if (value is String) value,
       ],
       hasCompleter: boolean(json['hasCompleter']),
+      control: text(json['control'], 'Text'),
     );
   }
 }

@@ -132,12 +132,8 @@ internal sealed class HorizonLaunch(
                 $"'{instance.Name}' is a Minecraft: Java Edition instance, not a Horizon build. "
                 + "Launch it with --kind eco:minecraft/instance.");
         }
-        if (instance.Kind is "port" or "pack")
-        {
-            throw new HorizonGameException(
-                $"'{instance.Name}' is a ported modpack ({instance.Kind}); its mod projection is "
-                + "not implemented by the local installer yet. Create an 'own' instance instead.");
-        }
+        // Imported port/pack folders are local copies owned by this launcher; the source launcher
+        // was untouched, and the copy is launched exactly like an own instance.
         if (string.IsNullOrWhiteSpace(instance.Home))
         {
             throw new HorizonLauncherException(

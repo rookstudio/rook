@@ -9,12 +9,15 @@ namespace Re.Kernel;
 /// <param name="CaseSensitive">Two targets differing only in case are two targets.</param>
 /// <param name="Reserve">Space can be claimed before it is written, so a stage can refuse to begin
 /// instead of failing halfway.</param>
+/// <param name="SameVolume">The store and world are observed on one volume; false means every
+/// materialization is a copy and effect plans that write must be refused or explicitly accepted.</param>
 public readonly record struct RealmFeatures(
     bool AtomicSwap,
     bool Reflink,
     bool Hardlink,
     bool CaseSensitive,
-    bool Reserve);
+    bool Reserve,
+    bool SameVolume = true);
 
 /// <summary>How bytes were put in place; recorded in the journal because a hardlinked target is shared and a copied one is not.</summary>
 public enum Materialization

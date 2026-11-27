@@ -44,6 +44,8 @@ public sealed class ReconciliationWorkflowTests
         plan.ReachedSources.Should().ContainSingle()
             .Which.Prefix.Should().Be("https://example.test/");
         plan.NetworkBytes.Should().Be(Encoding.UTF8.GetByteCount("sourced workflow"));
+        plan.SameVolume.Should().BeTrue(
+            "a test workspace keeps its store beside the world");
     }
 
     [Fact]

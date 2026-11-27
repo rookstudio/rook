@@ -45,6 +45,7 @@ public sealed record ReconciliationPlan(
     bool Reflink,
     IReadOnlyList<ReconciliationSource> Sources,
     long NetworkBytes = 0,
+    bool SameVolume = true,
     IReadOnlyList<ReconciliationSource>? ReachedSources = null);
 
 /// <summary>One failed step and its stable diagnostic code.</summary>

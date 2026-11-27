@@ -55,7 +55,12 @@ public sealed class LocalRealm : IRealm
 
         // The probe lives in the staging area so it measures the volume the commits rename within,
         // and the world stays byte-free by construction.
-        Features = Probe(_stage);
+        Features = Probe(_stage) with
+        {
+            // Unknown is never treated as a cross-volume boundary: only an observed mismatch
+            // refuses an effect plan, so non-Linux hosts keep working.
+            SameVolume = VolumeProbe.SameVolume(_stage, store) ?? true,
+        };
         _policy = (materialization ?? MaterializationPolicy.Default).Within(Features);
     }
 

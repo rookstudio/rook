@@ -512,12 +512,14 @@ usable and module-neutral while the product seams are completed.
 
 ### KERN-07 - Cross-volume store boundary
 
-- **Priority:** P2. **Effort:** M. **Status:** accepted risk with a doctor warning; no silent guarantee.
-- **Current:** cross-volume world/store silently falls back to copies; doctor reports the boundary
-  where mount table is readable.
-- **Work:** explicit copy plan/consent or require same-volume placement; never silently degrade
-  storage guarantees.
-- **Evidence:** cross-volume fixture surfaces a typed warning and the chosen materialization method.
+- **Priority:** P2. **Effort:** M. **Status:** resolved by requiring same-volume placement.
+- **Current:** `LocalRealm.Features.SameVolume` is an observed fact; `ReconciliationPlan` carries it,
+  and an effect plan that would write refuses with `reconciliation.cross-volume` before any effect
+  when the store and world are on different volumes. Unknown (non-Linux or unreadable mount table) is
+  not treated as a mismatch. The doctor still reports the boundary for diagnosis.
+- **Evidence:** `RealmVolumeTests` observes both one-volume and `/dev/shm` cross-volume realms;
+  `ReconciliationWorkflowTests` asserts the plan exposes the feature. The refusal is fail-closed and
+  tells the operator to relocate the store.
 
 ### KERN-08 - Machine-mode failure visibility
 

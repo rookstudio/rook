@@ -387,10 +387,11 @@ not a shipping feature until production composition registers a backed operation
   added since the snapshot; it is confined to the instance's own sealed subtrees and gated by
   `--yes`. A snapshot's blobs are reachable while its manifest names them, so `store collect`
   (below) reclaims them only after the snapshot is deleted.
-- **The store must share a volume with the world for efficient materialization.** The default
-  workspace construction does so, but cross-volume worlds would silently fall back to copies. The
-  storage-capacity doctor probe now reports the boundary where the mount table can be read, so the
-  degradation is diagnosable rather than silent.
+- **The store must share a volume with the world for effect plans.** The default workspace
+  construction does so. A realm now reports the observed volume relationship, and reconciliation
+  refuses a writing plan with `reconciliation.cross-volume` before any effect when the store and world
+  differ, rather than silently copying. Unknown volume information is not treated as a mismatch; the
+  doctor still reports the boundary where the mount table is readable.
 - **Enforcement is measured on Linux.** Filesystem containment, process behavior, Secret Service,
   and release packaging are not verified as a Windows or macOS product contract.
 

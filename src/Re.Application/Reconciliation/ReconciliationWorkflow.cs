@@ -79,6 +79,7 @@ public sealed class ReconciliationWorkflow
             route.Sources.Select(source => new ReconciliationSource(
                 source.Kind, source.Prefix, source.Purpose)).ToArray(),
             netEffects.Sum(effect => effect.ExactBytes ?? 0),
+            session.Features.SameVolume,
             reached);
     }
 
@@ -258,6 +259,26 @@ public sealed class ReconciliationWorkflow
         var storage = await DescribeStorageAsync(route, ct);
         await using var session = OpenSession(
             storage, consented, fetcher, StoreGrantsOf(planned));
+        // A cross-volume store can only copy, which turns a deduplicated install into a second
+        // full tree. Refuse before any effect and name the placement fix; an unknown volume is not
+        // treated as a mismatch.
+        if (!session.Features.SameVolume
+            && planned.Any(item => item.Step.Body.Bytes.Length > 0
+                || item.Step.Effects.Any(effect => effect.Write)))
+        {
+            return Result(
+                route,
+                OperationStatus.Failed,
+                "reconciliation.cross-volume",
+                OutcomeKind.Refused,
+                applied: 0,
+                skipped: 0,
+                failed: [new ReconciliationFailure(
+                    new StepId("materialization"), "storage.cross-volume")],
+                declined: [],
+                new RecoveryReport([]),
+                withheld);
+        }
         var proposal = KernelSession.Propose(
             new OperationId($"{operation}:{route.Subject.Kind}:{route.Subject.Id}"),
             planned.Select(item => item.Step).ToArray());

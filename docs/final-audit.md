@@ -44,9 +44,8 @@ Status: Succeeded; Process: completed successfully; Exit code: 0
 - Remote creation, exact CI pin replacement, push/tag and fresh-clone reproduction.
 - KERN-05: `store collect` still recomputes the full reachable set; correctness is fail-closed, the
   durable incremental index is an accepted P2 performance gap.
-- KERN-07: a cross-volume store still degrades to a copy; the doctor reports a typed warning, but a
-  per-operation copy/materialization consent card is not implemented. No silent same-volume claim is
-  made.
+- Cross-volume materialization is refused for writing plans rather than silently copying; there is no
+  per-operation copy-consent card. Relocate the store to the world volume.
 - Real Steam Workshop download/tModLoader scan and a live Sunrise build were not exercised; their
   hermetic journeys and Steam live **read** path are green.
 - Modules remain trusted in-process code. No sandbox exists in this phase; WASM/WASI is documented as

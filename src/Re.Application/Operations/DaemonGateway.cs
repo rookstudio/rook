@@ -74,6 +74,23 @@ public sealed class DaemonGateway
     public IAsyncEnumerable<DaemonFrame> SendAsync(DaemonRequest request, CancellationToken ct) =>
         _sender(_socketPath, request, ct);
 
+    /// <summary>Asks the daemon to cancel one hosted operation. Cancellation is owned by the
+    /// operation's token, not by this connection; detaching the caller never cancels the work.</summary>
+    public async Task<bool> CancelAsync(string operationId, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
+        await foreach (var frame in _sender(
+                _socketPath, new DaemonRequest(DaemonProtocol.Cancel, Id: operationId), ct)
+            .ConfigureAwait(false))
+        {
+            if (frame.Type == DaemonFrame.Error)
+                return false;
+            if (frame.Type == DaemonFrame.Ack)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>Attaches and returns the very first frame — the earliest replayed snapshot, an error,
     /// or a terminal status — then detaches. This is the machine-readable attach: one bounded,
     /// point-in-time answer instead of a live stream that would block until the operation ends.

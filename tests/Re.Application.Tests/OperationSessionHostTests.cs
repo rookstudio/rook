@@ -82,6 +82,27 @@ public sealed class OperationSessionHostTests
     }
 
     [Fact]
+    public async Task Detaching_an_attach_view_never_cancels_the_operation()
+    {
+        var release = new TaskCompletionSource();
+        var host = new OperationSessionHost();
+        var ticket = host.Submit("op", "Install", async (progress, ct) =>
+        {
+            progress.Report(Running("op", 0.1, "prepare"));
+            await release.Task;
+            return new OperationTerminal(OperationStatus.Succeeded);
+        });
+        using var detach = new CancellationTokenSource();
+        await foreach (var _ in host.Attach("op", detach.Token))
+            break;
+        detach.Cancel();
+        release.SetResult();
+
+        (await ticket.Completion).Status.Should().Be(OperationStatus.Succeeded);
+        host.Cancel("op").Should().BeTrue("the operation exists even though the view detached");
+    }
+
+    [Fact]
     public async Task Duplicate_submit_returns_the_running_operation_without_restarting_it()
     {
         var starts = 0;

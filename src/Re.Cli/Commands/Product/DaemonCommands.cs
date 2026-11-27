@@ -47,6 +47,35 @@ public sealed class OpsListCommand(IDaemonOperations service)
 /// <summary>Input for listing hosted operations: it takes none.</summary>
 public sealed record OpsListInput();
 
+/// <summary>Requests cancellation of one hosted operation.</summary>
+[Command("re.daemon/daemon.cancel", Summary = "Cancel a hosted operation",
+    Description =
+        "Ask the daemon to cancel one operation. The operation owns its cancellation token, so "
+        + "closing this command or detaching an attach view does not stop the work.",
+    Examples = new[] { "rl daemon cancel instance:install:MyPack" })]
+public sealed class DaemonCancelCommand(IDaemonOperations service)
+    : ProductCommand<IDaemonOperations, DaemonCancelInput>(service, "daemon.cancel");
+
+/// <summary>Input for cancelling one operation.</summary>
+public sealed record DaemonCancelInput(
+    [property: Argument("operation", help: "The operation id shown by 'rl ops list'.")]
+    string Operation);
+
+/// <summary>Submits a benign operation for proving attach, detach and cancel end to end.</summary>
+[Command("re.daemon/daemon.probe", Summary = "Submit a diagnostic operation",
+    Description =
+        "Submit a short, side-effect-free operation to the daemon. It exists so attach, detach and "
+        + "cancel can be exercised against the real socket; the operation reports progress and "
+        + "finishes on its own unless it is cancelled.",
+    Examples = new[] { "rl --json daemon probe --seconds 5", "rl attach daemon:probe --follow" })]
+public sealed class DaemonProbeCommand(IDaemonOperations service)
+    : ProductCommand<IDaemonOperations, DaemonProbeInput>(service, "daemon.probe");
+
+/// <summary>Input for the diagnostic daemon operation.</summary>
+public sealed record DaemonProbeInput(
+    [property: Option("--seconds", help: "How long the probe should run (default 3, capped at 60).")]
+    int Seconds = 3);
+
 /// <summary>Re-attaches a live progress view to an operation the daemon is hosting.</summary>
 [Command("re.daemon/attach", Summary = "Attach a live view to a running operation",
     Execution = CommandExecution.LongRunning,
@@ -79,6 +108,8 @@ public static class DaemonCommandRegistration
         builder.AddCommand<DaemonStopCommand, DaemonStopInput, ProductCommandResult>();
         builder.AddCommand<DaemonStatusCommand, DaemonStatusInput, ProductCommandResult>();
         builder.AddCommand<OpsListCommand, OpsListInput, ProductCommandResult>();
+        builder.AddCommand<DaemonCancelCommand, DaemonCancelInput, ProductCommandResult>();
+        builder.AddCommand<DaemonProbeCommand, DaemonProbeInput, ProductCommandResult>();
         builder.AddCommand<AttachCommand, AttachInput, ProductCommandResult>();
     }
 }

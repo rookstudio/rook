@@ -46,6 +46,18 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
                 "daemon.start" => await StartAsync(ct),
                 "daemon.stop" => await StopAsync(ct),
                 "daemon.status" => await StatusAsync(ct),
+                "daemon.cancel" when input is DaemonCancelInput value =>
+                    await CancelAsync(value.Operation, ct),
+                "daemon.probe" when input is DaemonProbeInput value =>
+                    await DaemonBackground.SubmitAsync(
+                        daemon,
+                        machineReadable,
+                        new DaemonRequest(
+                            DaemonProtocol.Submit,
+                            Kind: "probe",
+                            Target: Math.Clamp(value.Seconds, 1, 60).ToString(
+                                System.Globalization.CultureInfo.InvariantCulture)),
+                        ct),
                 "ops.list" => await ListAsync(ct),
                 "attach" when input is AttachInput value =>
                     await AttachAsync(value.Operation, value.Follow, ct),
@@ -120,6 +132,16 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
                 status.SocketPath,
                 status.Pid,
                 status.PidAlive));
+    }
+
+    private async Task<ProductCommandResult> CancelAsync(string operation, CancellationToken ct)
+    {
+        if (!await daemon.IsRunningAsync(ct))
+            return ProductCommandResult.Failure(
+                "The daemon is not running. Start it with `rl daemon start`.");
+        if (!await daemon.CancelAsync(operation, ct))
+            return ProductCommandResult.Failure($"No operation '{operation}' is hosted.");
+        return ProductCommandResult.Success("Operation", $"{operation}: cancellation requested");
     }
 
     private async Task<ProductCommandResult> ListAsync(CancellationToken ct)

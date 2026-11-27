@@ -22,6 +22,15 @@ public sealed record TerrariaApp(
     string InstallState,
     int StateFlags);
 
+/// <summary>The host target a Steam-backed game is read on. tModLoader ships native Linux and
+/// Windows builds; the Workshop path is the same, but the Steam client that owns the download
+/// differs, so readiness is reported per target rather than as a single global flag.</summary>
+public sealed record TerrariaTarget(
+    string Runtime,
+    string SteamIntegration,
+    bool Supported,
+    string WorkshopHint);
+
 /// <summary>A local snapshot of the Steam-backed game. No network call is made to produce it.</summary>
 public sealed record TerrariaStatus(
     bool SteamFound,
@@ -44,6 +53,10 @@ public sealed record TerrariaStatus(
     /// <summary>First-launch bootstrap evidence for tModLoader.</summary>
     public TerrariaBootstrapState Bootstrap { get; init; } =
         TerrariaBootstrapState.Unknown("tModLoader is not installed.");
+
+    /// <summary>Host target and the Steam/Workshop integration that target uses.</summary>
+    public TerrariaTarget Target { get; init; } =
+        new("unknown", "unknown", false, "Unknown host target.");
 
     /// <summary>tModLoader is the default Play target because it is the editable, modded one.</summary>
     public TerrariaEdition PreferredEdition => TModLoader.Installed

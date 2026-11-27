@@ -31,6 +31,8 @@ public sealed class TerrariaGameTests : IDisposable
         pending.Bootstrap.Pending.Should().BeTrue();
         pending.TModLoaderPlayable.Should().BeFalse();
         pending.Next.Should().Contain("first launch bootstraps");
+        pending.Target.Supported.Should().BeTrue();
+        pending.Target.WorkshopHint.Should().Contain("first launch completes");
 
         var install = pending.TModLoader.InstallDirectory!;
         Directory.CreateDirectory(Path.Combine(install, "dotnet"));

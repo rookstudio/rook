@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Re.Steam;
 
 namespace Re.Eco.Terraria;
@@ -71,6 +72,7 @@ public sealed class TerrariaGame(
             Discovery = Discovery,
             ManifestIssues = Environment?.ManifestIssues ?? [],
             Bootstrap = Bootstrap,
+            Target = Target(Bootstrap, App(TerrariaEdition.TModLoader)),
         };
     }
 
@@ -192,6 +194,33 @@ public sealed class TerrariaGame(
     /// <summary>The CLI token for an edition, matching Respect's lowercase enum names.</summary>
     public static string Token(TerrariaEdition edition) =>
         edition == TerrariaEdition.Vanilla ? "vanilla" : "tmodloader";
+
+    private static TerrariaTarget Target(
+        TerrariaBootstrapState bootstrap,
+        TerrariaApp app)
+    {
+        var runtime = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+            ? "windows-x64"
+            : RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
+                ? "linux-x64"
+                : RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                    ? "macos"
+                    : RuntimeInformation.RuntimeIdentifier;
+        var supported = runtime is "windows-x64" or "linux-x64";
+        var integration = runtime switch
+        {
+            "linux-x64" => "native Steam client; Steam Linux Runtime",
+            "windows-x64" => "native Steam client; Windows service",
+            _ => "unsupported host target",
+        };
+        var hint = !app.Installed
+            ? "Install tModLoader before Workshop content can be read."
+            : bootstrap.Pending
+                ? "Steam Workshop content appears only after tModLoader's first launch completes; "
+                    + "run Play once, then refresh."
+                : "Workshop content is readable under steamapps/workshop/content/1281930.";
+        return new TerrariaTarget(runtime, integration, supported, hint);
+    }
 
     private static TerrariaBootstrapState InspectBootstrap(TerrariaApp app)
     {

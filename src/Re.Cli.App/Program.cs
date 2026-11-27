@@ -264,6 +264,33 @@ async Task<SubmitResolution> ResolveSubmit(DaemonRequest request, CancellationTo
 {
     if (string.IsNullOrWhiteSpace(request.Kind))
         return SubmitResolution.Refuse("a submit needs an operation kind");
+    if (request.Kind == "probe")
+    {
+        var seconds = int.TryParse(request.Target, out var value)
+            ? Math.Clamp(value, 1, 60)
+            : 3;
+        return SubmitResolution.Accept(new SubmitSpec(
+            "daemon:probe",
+            "Daemon attach probe",
+            async (progress, token) =>
+            {
+                for (var second = 1; second <= seconds; second++)
+                {
+                    progress.Report(new OperationProgress(
+                        "daemon:probe",
+                        OperationStatus.Running,
+                        $"probe {second}/{seconds}",
+                        $"probe {second}/{seconds}",
+                        second / (double)seconds,
+                        0,
+                        0,
+                        0,
+                        0));
+                    await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
+                }
+                return new OperationTerminal(OperationStatus.Succeeded);
+            }));
+    }
     return modules.DaemonHandlers.TryGetValue(request.Kind, out var handler)
         ? await handler(request, token)
         : SubmitResolution.Refuse($"no module provides operation kind '{request.Kind}'");

@@ -228,6 +228,9 @@ icon=$(find "$smoke_root/cache" -type f -name '*.png' -print -quit)
 [ -n "$icon" ] && [ "$(od -An -tx1 -N8 "$icon" | tr -d ' \n')" = '89504e470d0a1a0a' ] || \
   fail 'archived rl did not generate a PNG instance icon'
 
+step 'daemon attach ownership'
+./scripts/check-daemon-attach.sh "$smoke_root/artifact/rl" || fail 'daemon attach ownership'
+
 step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'
 

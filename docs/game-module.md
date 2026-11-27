@@ -204,6 +204,12 @@ dropped on a terminal too narrow to keep the boxes readable. A box grows with it
 inside a fixed maximum width, and degrades to plain text under `--no-color`. The view is never
 serialized: `--json` still reads the flat fields and the typed payload.
 
+Keep each fact on one line. The renderer pads every value to the widest label in its box, so one
+long label (`tModLoader bootstrap`) pushes every value right; prefer one or two words
+(`Bootstrap`). Print paths under the home directory as `~/...`, keep counts and build ids short,
+and leave sentences to the flat fields that `--json` prints — the page is a glance, the fields are
+the report.
+
 Every irreversible action is explicit: network effects need `--allow-sources`, process start needs
 `--allow-launch`, destruction needs `--yes`. An interactive surface may ask for the same consent,
 but `--json` and redirected input must never prompt; they fail with the exact rerun command.

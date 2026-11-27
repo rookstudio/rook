@@ -3,6 +3,7 @@ using Re.Abi;
 using Re.Application;
 using Re.Cli.Commands.Product;
 using Re.Eco.Terraria;
+using Re.Steam;
 using Re.Vocab.Core;
 
 namespace Re.Module.Terraria;
@@ -115,6 +116,13 @@ internal sealed class TerrariaOperations(
             new("tModLoader save", status.Layout.TModLoaderRoot),
             new("Next", status.Next),
         };
+        var (client, clientTone) = Client(status.SteamClient);
+        var (account, accountTone) = Account(status.SteamSession);
+        var (bootstrap, bootstrapTone) = BootstrapState(status.Bootstrap);
+        var (workshop, workshopTone) = WorkshopState(status);
+        var gamesTone = status.Vanilla.Installed && status.TModLoader.Installed
+            ? Emphasis.Neutral
+            : status.ReadyToPlay ? Emphasis.Warning : Emphasis.Muted;
         var sections = new List<FetchSection>
         {
             new(
@@ -122,51 +130,36 @@ internal sealed class TerrariaOperations(
                 [
                     ProductPresentation.Fact(
                         FetchIcon.Steam,
-                        "Steam",
-                        status.SteamFound ? status.SteamRoot ?? "found" : "not found",
+                        "Root",
+                        SteamRoot(status),
                         status.SteamFound ? Emphasis.Neutral : Emphasis.Negative),
                     ProductPresentation.Fact(
-                        FetchIcon.Info, "Discovery", status.Discovery?.Detail ?? "not inspected"),
+                        FetchIcon.State, "Client", client, clientTone),
                     ProductPresentation.Fact(
-                        FetchIcon.State, "Client", status.SteamClient.Detail),
-                    ProductPresentation.Fact(
-                        FetchIcon.Key, "Session", status.SteamSession.Detail),
-                    ProductPresentation.Fact(
-                        FetchIcon.Shield, "Ownership", status.SteamOwnership.Detail),
+                        FetchIcon.Key, "Account", account, accountTone),
                 ]),
             new(
                 "Terraria",
                 [
                     ProductPresentation.Fact(
-                        FetchIcon.Package,
-                        "Terraria",
-                        App(status.Vanilla),
-                        status.Vanilla.Installed ? Emphasis.Neutral : Emphasis.Muted),
+                        FetchIcon.Path, "Game dir", GameDir(status)),
                     ProductPresentation.Fact(
-                        FetchIcon.Package,
-                        "tModLoader",
-                        App(status.TModLoader),
-                        status.TModLoader.Installed ? Emphasis.Neutral : Emphasis.Muted),
+                        FetchIcon.Package, "Game", GameBuilds(status), gamesTone),
                     ProductPresentation.Fact(
-                        FetchIcon.Info, "tModLoader bootstrap", status.Bootstrap.Detail),
+                        FetchIcon.Info, "Bootstrap", bootstrap, bootstrapTone),
                     ProductPresentation.Fact(
                         FetchIcon.Mods,
                         "Mods",
-                        $"{status.Mods.Count} installed, {enabled} enabled"),
-                ]),
-            new(
-                "Target",
-                [
+                        $"{status.Mods.Count} installed · {enabled} enabled"),
+                    ProductPresentation.Fact(
+                        FetchIcon.Data, "Save", HomePath(status.Layout.TModLoaderRoot)),
                     ProductPresentation.Fact(
                         FetchIcon.Target,
                         "Target",
-                        $"{status.Target.Runtime} ({status.Target.SteamIntegration}) — "
-                        + (status.Target.Supported ? "supported" : "unsupported"),
+                        Target(status.Target),
                         status.Target.Supported ? Emphasis.Positive : Emphasis.Negative),
                     ProductPresentation.Fact(
-                        FetchIcon.Warning, "Workshop hint", status.Target.WorkshopHint),
-                    ProductPresentation.Fact(
-                        FetchIcon.Path, "tModLoader save", status.Layout.TModLoaderRoot),
+                        FetchIcon.Warning, "Workshop", workshop, workshopTone),
                 ]),
         };
         var persona = status.SteamSession.PersonaName is { Length: > 0 } name
@@ -659,6 +652,94 @@ internal sealed class TerrariaOperations(
         TerrariaLaunchOutcome.ManagedExit => "managed exit",
         _ => outcome,
     };
+
+    private static string SteamRoot(TerrariaStatus status)
+    {
+        if (!status.SteamFound)
+            return "not found";
+        var root = HomePath(status.SteamRoot) ?? "found";
+        var extra = Math.Max(0, (status.Discovery?.Libraries.Count ?? 1) - 1);
+        return extra == 0
+            ? root
+            : $"{root} (+{extra} librar{(extra == 1 ? "y" : "ies")})";
+    }
+
+    private static (string Text, Emphasis Tone) Client(SteamClientState client) =>
+        client.Running
+            ? (client.Pid is int running ? $"running (pid {running})" : "running",
+                Emphasis.Positive)
+            : client.Pid is int stale
+                ? ($"stale (pid {stale})", Emphasis.Warning)
+                : ("not running", Emphasis.Muted);
+
+    private static (string Text, Emphasis Tone) Account(SteamSessionState session)
+    {
+        var name = session.PersonaName is { Length: > 0 } persona
+            ? persona
+            : session.AccountName;
+        return session.Known && name is { Length: > 0 }
+            ? ($"{name} · ownership unverified", Emphasis.Neutral)
+            : ("no remembered login", Emphasis.Muted);
+    }
+
+    private static (string Text, Emphasis Tone) BootstrapState(TerrariaBootstrapState bootstrap) =>
+        !bootstrap.Known
+            ? ("—", Emphasis.Muted)
+            : bootstrap.Pending
+                ? ("pending first launch", Emphasis.Warning)
+                : ("ready", Emphasis.Positive);
+
+    private static (string Text, Emphasis Tone) WorkshopState(TerrariaStatus status) =>
+        !status.TModLoader.Installed
+            ? ("needs tModLoader", Emphasis.Muted)
+            : status.Bootstrap.Pending
+                ? ("after first launch", Emphasis.Warning)
+                : ($"readable ({TerrariaSteam.TModLoaderAppId})", Emphasis.Positive);
+
+    private static string GameDir(TerrariaStatus status)
+    {
+        var install = status.Vanilla.InstallDirectory ?? status.TModLoader.InstallDirectory;
+        if (string.IsNullOrWhiteSpace(install))
+            return "—";
+        var directory = Path.GetDirectoryName(install);
+        return HomePath(string.IsNullOrEmpty(directory) ? install : directory) ?? install;
+    }
+
+    private static string GameBuilds(TerrariaStatus status)
+    {
+        static string One(TerrariaApp app) => app.Installed
+            ? string.IsNullOrWhiteSpace(app.BuildId)
+                ? app.DisplayName
+                : $"{app.DisplayName} {app.BuildId}"
+            : $"{app.DisplayName} —";
+        return $"{One(status.Vanilla)} · {One(status.TModLoader)}";
+    }
+
+    private static string Target(TerrariaTarget target)
+    {
+        var integration = target.SteamIntegration
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .LastOrDefault();
+        return string.IsNullOrWhiteSpace(integration)
+            ? target.Runtime
+            : $"{target.Runtime} · {integration}";
+    }
+
+    private static string? HomePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return path;
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrWhiteSpace(home))
+            return path;
+        home = Path.TrimEndingDirectorySeparator(home);
+        if (path.Equals(home, StringComparison.Ordinal))
+            return "~";
+        var prefix = home + Path.DirectorySeparatorChar;
+        return path.StartsWith(prefix, StringComparison.Ordinal)
+            ? "~" + path[home.Length..]
+            : path;
+    }
 
     private static string App(TerrariaApp app) => app.Installed
         ? $"installed; {app.InstallDirectory}"

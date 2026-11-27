@@ -134,6 +134,16 @@ These are the parts of the architecture that made the integration possible and s
   a game without art keeps the abbreviated block-letter emblem. Terraria's page also lost the
   rows that only restated an install state already in the app row, so its three boxes fit beside
   the logo.
+- **2026-11-28, compact Terraria page:** the status page now keeps one line per fact. The Steam
+  box shows `Root` (`~/.steam/steam (+1 library)`), `Client` (`stale (pid N)`), and `Account`
+  (`name · ownership unverified`); the Terraria box shows `Game dir`, `Game`
+  (`Terraria 26902183 · tModLoader 26394429`), `Bootstrap`, `Mods`, `Save`, `Target`, and
+  `Workshop` (`readable (1281930)`). The old prose details (`Discovery`, `Ownership`, `Workshop
+  hint`, bootstrap sentence) remain in the flat fields and `--json`; the page derives short
+  values from the typed status instead of copying `Detail`. Home paths print as `~/...`, and the
+  longest label dropped from `tModLoader bootstrap` to `Bootstrap`, so the value column starts
+  eleven cells earlier and no row wraps at 100 columns (the two boxes are ~47 and ~58 cells, not
+  the 92-cell cap).
 
 ## Register
 

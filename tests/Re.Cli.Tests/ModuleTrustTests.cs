@@ -171,6 +171,65 @@ public sealed class ModuleTrustTests
     }
 
     [Fact]
+    public void FromEnvironment_ReadsRevocationPathAndGrace()
+    {
+        var policy = ModuleTrustPolicy.FromEnvironment(name => name switch
+        {
+            "RL_MODULE_TRUST_MODE" => "pinned",
+            "RL_MODULE_TRUST_KEY" => "/keys/modules.pem",
+            "RL_MODULE_REVOCATIONS" => "/keys/revocations.json",
+            "RL_MODULE_REVOCATION_GRACE_DAYS" => "7",
+            _ => null,
+        });
+
+        policy.RevocationPath.Should().Be("/keys/revocations.json");
+        policy.OfflineGraceDays.Should().Be(7);
+        policy.ConfigurationError.Should().BeNull();
+    }
+
+    [Fact]
+    public void FromEnvironment_InvalidGraceFallsBackToThirtyDaysWithADiagnostic()
+    {
+        var policy = ModuleTrustPolicy.FromEnvironment(name => name switch
+        {
+            "RL_MODULE_REVOCATION_GRACE_DAYS" => "not-a-number",
+            _ => null,
+        });
+
+        policy.OfflineGraceDays.Should().Be(30);
+        policy.ConfigurationError.Should().NotBeNull().And.Contain("RL_MODULE_REVOCATION_GRACE_DAYS");
+    }
+
+    [Fact]
+    public void Revocation_RejectsNegativeOfflineGrace()
+    {
+        var root = TempDirectory();
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var path = WriteRevocation(
+                root,
+                key,
+                new ModuleRevocationEntry("external-sample", Reason: "bad"));
+
+            var list = ModuleRevocationList.Load(
+                path,
+                key,
+                null,
+                TimeSpan.FromDays(-1),
+                DateTimeOffset.UtcNow,
+                out var error);
+
+            list.Should().BeNull();
+            error.Should().NotBeNull().And.Contain("negative offline grace");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public void Loader_PinnedWithKeyRefusesUnsignedModule()
     {
         var root = TempDirectory();
@@ -550,6 +609,285 @@ public sealed class ModuleTrustTests
         {
             Delete(root);
         }
+    }
+
+    [Fact]
+    public void Revocation_RefusesSignedModuleBeforeLoad()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: true, key);
+            var revocationPath = WriteRevocation(
+                root,
+                key,
+                new ModuleRevocationEntry("external-sample", "1.0.0", Reason: "bad release"));
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath)
+                {
+                    RevocationPath = revocationPath,
+                });
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error => error.Contains("is revoked")
+                && error.Contains("bad release"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Revocation_AuditReportsTheRefusalWithoutLoadingCode()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: true, key);
+            var revocationPath = WriteRevocation(
+                root,
+                key,
+                new ModuleRevocationEntry("external-sample", Reason: "withdrawn"));
+
+            var audit = ModuleTrustAudit.Inspect(
+                root,
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath)
+                {
+                    RevocationPath = revocationPath,
+                });
+
+            audit.Healthy.Should().BeFalse();
+            audit.Revocation.Should().Be("fresh");
+            audit.Modules.Should().ContainSingle()
+                .Which.Verification.Should().Be(ModuleVerification.Revoked);
+            audit.Errors.Should().Contain(error => error.Contains("is revoked"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Revocation_SparesAnotherVersion()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: true, key);
+            var revocationPath = WriteRevocation(
+                root,
+                key,
+                new ModuleRevocationEntry("external-sample", "0.9.0"));
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath)
+                {
+                    RevocationPath = revocationPath,
+                });
+
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            loaded.Modules.Should().ContainSingle()
+                .Which.Verification.Should().Be(ModuleVerification.Signed);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Revocation_ExpiredBeyondOfflineGraceRefusesPinnedModule()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: true, key);
+            var now = DateTimeOffset.UtcNow;
+            var revocationPath = WriteRevocation(
+                root,
+                key,
+                now.AddDays(-10),
+                now.AddDays(-2),
+                new ModuleRevocationEntry("other", "0.9.0", Reason: "irrelevant"));
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath)
+                {
+                    RevocationPath = revocationPath,
+                    OfflineGraceDays = 1,
+                });
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error => error.Contains("expired"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Revocation_StaleButWithinGraceLoadsAndAuditSaysStale()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: true, key);
+            var now = DateTimeOffset.UtcNow;
+            var revocationPath = WriteRevocation(
+                root,
+                key,
+                now.AddDays(-10),
+                now.AddDays(-1),
+                new ModuleRevocationEntry("other", "0.9.0", Reason: "irrelevant"));
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath)
+                {
+                    RevocationPath = revocationPath,
+                    OfflineGraceDays = 30,
+                });
+
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            loaded.Modules.Should().ContainSingle();
+            var audit = ModuleTrustAudit.Inspect(
+                root,
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath)
+                {
+                    RevocationPath = revocationPath,
+                    OfflineGraceDays = 30,
+                });
+            audit.Revocation.Should().Be("fresh");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Revocation_RejectsATamperedSignature()
+    {
+        var root = TempDirectory();
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var now = DateTimeOffset.UtcNow;
+            var document = new ModuleRevocationDocument(
+                IssuedAt: now,
+                ExpiresAt: now.AddDays(30),
+                Revoked: [new ModuleRevocationEntry("external-sample", Reason: "bad")]);
+            var signed = document with
+            {
+                Signature = Convert.ToBase64String(key.SignData(
+                    document.CanonicalBytes(),
+                    HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+            };
+            var path = Path.Combine(root, "revocations.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(signed with
+            {
+                Revoked = [new ModuleRevocationEntry("external-sample", Reason: "changed after signing")],
+            }));
+
+            var list = ModuleRevocationList.Load(
+                path,
+                key,
+                null,
+                TimeSpan.FromDays(30),
+                now,
+                out var error);
+
+            list.Should().BeNull();
+            error.Should().NotBeNull().And.Contain("signature");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Revocation_ConfiguredButMissingRefusesPinnedStartup()
+    {
+        var root = TempDirectory();
+        try
+        {
+            var keyPath = Path.Combine(root, "modules.pem");
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+            CopySampleModule(root, signed: true, key);
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath)
+                {
+                    RevocationPath = Path.Combine(root, "missing-revocations.json"),
+                });
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error => error.Contains("could not be read"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    private static string WriteRevocation(
+        string root,
+        ECDsa key,
+        params ModuleRevocationEntry[] entries) =>
+        WriteRevocation(root, key, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(30), entries);
+
+    private static string WriteRevocation(
+        string root,
+        ECDsa key,
+        DateTimeOffset issuedAt,
+        DateTimeOffset expiresAt,
+        params ModuleRevocationEntry[] entries)
+    {
+        var document = new ModuleRevocationDocument(
+            IssuedAt: issuedAt,
+            ExpiresAt: expiresAt,
+            Revoked: entries);
+        var signed = document with
+        {
+            Signature = Convert.ToBase64String(key.SignData(
+                document.CanonicalBytes(),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+        };
+        var path = Path.Combine(root, "revocations.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(signed));
+        return path;
     }
 
     private static void CopySampleModule(string root, bool signed, ECDsa? key = null)

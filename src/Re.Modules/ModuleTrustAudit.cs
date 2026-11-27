@@ -18,6 +18,9 @@ public sealed record ModuleTrustAuditEntry(
 
     /// <summary>Descriptive capability names the manifest declared.</summary>
     public IReadOnlyList<string> Capabilities { get; init; } = [];
+
+    /// <summary>The actual assembly digest, recorded for trust-history comparison.</summary>
+    public string Sha256 { get; init; } = string.Empty;
 }
 
 /// <summary>The result of auditing installed manifests without executing module code.</summary>
@@ -28,6 +31,19 @@ public sealed record ModuleTrustAuditResult(
 {
     /// <summary>True when every installed manifest passed the configured policy.</summary>
     public bool Healthy => Errors.Count == 0;
+
+    /// <summary>Freshness of the configured revocation list: <c>not-configured</c>, <c>fresh</c>,
+    /// <c>stale</c>, or <c>unusable</c>.</summary>
+    public string Revocation { get; init; } = "not-configured";
+
+    /// <summary>The local trust-history state: <c>absent</c>, <c>present</c>, or <c>unreadable</c>.</summary>
+    public string TrustStore { get; init; } = "absent";
+
+    /// <summary>The trust-history path, for diagnostics.</summary>
+    public string TrustStorePath { get; init; } = string.Empty;
+
+    /// <summary>The number of accepted package records in the history.</summary>
+    public int TrustRecords { get; init; }
 }
 
 /// <summary>Reads installed manifests and verifies their declared digest/signature without loading
@@ -66,6 +82,34 @@ public static class ModuleTrustAudit
         var trustMode = policy.Mode.ToString().ToLowerInvariant();
         if (policy.Mode == ModuleTrustMode.Pinned && key is null)
             return new ModuleTrustAuditResult(trustMode, entries, errors);
+
+        ModuleRevocationList? revocations = null;
+        var revocationState = "not-configured";
+        if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
+        {
+            revocations = ModuleRevocationList.Load(
+                policy.RevocationPath,
+                key,
+                keyError,
+                TimeSpan.FromDays(policy.OfflineGraceDays),
+                DateTimeOffset.UtcNow,
+                out var revocationError);
+            if (revocationError is not null)
+            {
+                errors.Add(revocationError);
+                revocationState = "unusable";
+            }
+            else
+            {
+                revocationState = revocations!.Stale ? "stale" : "fresh";
+                if (revocations.Stale)
+                {
+                    errors.Add(
+                        $"Module revocation list '{policy.RevocationPath}' expired more than "
+                        + $"{policy.OfflineGraceDays} days ago.");
+                }
+            }
+        }
 
         if (!Directory.Exists(root))
             return new ModuleTrustAuditResult(trustMode, entries, errors);
@@ -122,7 +166,8 @@ public static class ModuleTrustAudit
                 assemblyPath,
                 policy,
                 key,
-                keyError);
+                keyError,
+                revocations);
             entries.Add(new ModuleTrustAuditEntry(
                 manifest.Id,
                 manifest.Version,
@@ -134,12 +179,22 @@ public static class ModuleTrustAudit
             {
                 Settings = manifest.Settings?.ToArray() ?? [],
                 Capabilities = manifest.Capabilities?.ToArray() ?? [],
+                Sha256 = ModuleTrustVerifier.ComputeSha256(assemblyPath),
             });
             if (trust.Error is not null)
                 errors.Add(trust.Error);
         }
 
-        return new ModuleTrustAuditResult(trustMode, entries, errors);
+        var signer = ModuleTrustStore.ComputeSigner(policy);
+        var trustStore = ModuleTrustStore.Inspect(root, entries, signer);
+        errors.AddRange(trustStore.Findings);
+        return new ModuleTrustAuditResult(trustMode, entries, errors)
+        {
+            Revocation = revocationState,
+            TrustStore = trustStore.State,
+            TrustStorePath = trustStore.Path,
+            TrustRecords = trustStore.Records,
+        };
     }
 
     private static string? ResolveAssembly(string directory, string assembly)

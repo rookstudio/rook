@@ -1,5 +1,6 @@
 {
   "schemaVersion": 2,
+  "version": "1.0.0",
   "id": "minecraft",
   "assembly": "Re.Module.Minecraft.dll",
   "entry": "Re.Module.Minecraft.MinecraftModule",

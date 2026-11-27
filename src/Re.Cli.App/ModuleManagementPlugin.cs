@@ -32,6 +32,8 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         builder.AddCommand<ModuleUpdateCommand, ModuleUpdateInput, ProductCommandResult>();
         builder.AddCommand<ModuleRollbackCommand, ModuleRollbackInput, ProductCommandResult>();
         builder.AddCommand<ModuleVerifyCommand, ModuleVerifyInput, ProductCommandResult>();
+        builder.AddCommand<ModuleIndexVerifyCommand, ModuleIndexVerifyInput, ProductCommandResult>();
+        builder.AddCommand<ModuleIndexInstallCommand, ModuleIndexInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleRemoveCommand, ModuleRemoveInput, ProductCommandResult>();
     }
 
@@ -194,6 +196,45 @@ internal sealed record ModuleVerifyInput(
     [property: Argument("source", help: "Directory containing module.json and its assembly.")]
     string Source);
 
+/// <summary>Verifies a signed module index without installing anything.</summary>
+[Command("re.modules/module.index.verify", Summary = "Verify a signed module index",
+    Execution = CommandExecution.ReadOnly,
+    Description =
+        "Verify the index signature, freshness, package manifest digests and dependency ranges "
+        + "against the configured module trust key. It reads the package manifests but never loads "
+        + "an assembly or touches the module root.",
+    Examples = new[] { "rl module index verify ./module-index.json" })]
+internal sealed class ModuleIndexVerifyCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleIndexVerifyInput>(service, "module.index.verify");
+
+/// <summary>Input for <see cref="ModuleIndexVerifyCommand"/>.</summary>
+internal sealed record ModuleIndexVerifyInput(
+    [property: Argument("index", help: "Signed module index JSON.")] string Index);
+
+/// <summary>Installs one package and its signed-index dependencies.</summary>
+[Command("re.modules/module.index.install", Summary = "Install a module from a signed index",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Resolve the package id and its dependency ranges from a signed index, stage every package, "
+        + "validate the whole set through the production loader and trust policy, then move it into "
+        + "the module root. The highest version in each range wins; existing versions are retained "
+        + "as rollback points. Restart rl (and the GUI) to load the change.",
+    Examples = new[]
+    {
+        "rl module index install external-sample --index ./module-index.json",
+        "rl module index install game --index ./module-index.json --range '^2.0.0'",
+    })]
+internal sealed class ModuleIndexInstallCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleIndexInstallInput>(service, "module.index.install");
+
+/// <summary>Input for <see cref="ModuleIndexInstallCommand"/>.</summary>
+internal sealed record ModuleIndexInstallInput(
+    [property: Argument("id", help: "Package id to install.")] string Id,
+    [property: Option("--index", help: "Signed module index JSON.")]
+    string Index,
+    [property: Option("--range", help: "Optional version range; defaults to any version.")]
+    string? Range = null);
+
 /// <summary>Removes an installed module after explicit confirmation.</summary>
 [Command("re.modules/module.remove", Summary = "Remove an installed module",
     Execution = CommandExecution.LongRunning,
@@ -254,6 +295,10 @@ internal sealed record ModuleAuditView(
     bool Healthy,
     IReadOnlyList<ModuleAuditEntry> Modules,
     IReadOnlyList<string> Errors,
+    string Revocation,
+    string TrustStore,
+    string TrustStorePath,
+    int TrustRecords,
     string Warning);
 
 /// <summary>Implements module installation operations over one deployment root.</summary>
@@ -292,6 +337,10 @@ internal sealed class ModuleManagementOperations(
                 "module.update" when input is ModuleUpdateInput update => Update(update),
                 "module.rollback" when input is ModuleRollbackInput rollback => Rollback(rollback),
                 "module.verify" when input is ModuleVerifyInput verify => Verify(verify),
+                "module.index.verify" when input is ModuleIndexVerifyInput verifyIndex =>
+                    VerifyIndex(verifyIndex),
+                "module.index.install" when input is ModuleIndexInstallInput installIndex =>
+                    InstallIndex(installIndex),
                 "module.remove" when input is ModuleRemoveInput remove => Remove(remove),
                 _ => ProductCommandResult.Failure(
                     $"Module operation '{operation}' is not available in this build."),
@@ -387,6 +436,10 @@ internal sealed class ModuleManagementOperations(
                     : string.Join(", ", module.Permissions))
                 + $"; {capabilities}"));
         }
+        fields.Add(new ResultField("Revocation", audit.Revocation));
+        fields.Add(new ResultField(
+            "TrustStore",
+            $"{audit.TrustStore} ({audit.TrustRecords} records) {audit.TrustStorePath}"));
         foreach (var error in audit.Errors)
             fields.Add(new ResultField("Finding", error));
 
@@ -394,7 +447,9 @@ internal sealed class ModuleManagementOperations(
             audit.Healthy,
             fields,
             new ModuleAuditView(
-                audit.TrustMode, audit.Healthy, modules, audit.Errors, TrustWarning));
+                audit.TrustMode, audit.Healthy, modules, audit.Errors,
+                audit.Revocation, audit.TrustStore, audit.TrustStorePath,
+                audit.TrustRecords, TrustWarning));
     }
 
     private ProductCommandResult New(ModuleNewInput input)
@@ -433,6 +488,7 @@ internal sealed class ModuleManagementOperations(
     {
         ModuleVerification.Signed => "signed",
         ModuleVerification.DigestOnly => "digest-only",
+        ModuleVerification.Revoked => "revoked",
         _ => "unsigned",
     };
 
@@ -488,9 +544,17 @@ internal sealed class ModuleManagementOperations(
             var staged = Path.Combine(stagingRoot, manifest.Id);
             CopyPackage(source, staged);
 
-            var validationError = ValidatePackage(stagingRoot, manifest.Id);
+            var validationError = ValidatePackage(
+                stagingRoot,
+                manifest.Id,
+                InstalledModuleIds(root).Append(manifest.Id).ToHashSet(StringComparer.Ordinal));
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
+
+            var trustEntry = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy)
+                .Modules
+                .FirstOrDefault(entry => string.Equals(entry.Id, manifest.Id, StringComparison.Ordinal));
+            var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
 
             var backup = hadPrevious
                 ? MoveToBackup(root, manifest.Id, target)
@@ -509,6 +573,16 @@ internal sealed class ModuleManagementOperations(
             if (backup is not null)
                 PruneBackups(root, manifest.Id);
 
+            var trustWarning = trustEntry is null
+                ? "trust history was not updated: the installed manifest could not be audited."
+                : ModuleTrustStore.Record(
+                    root,
+                    trustEntry.Id,
+                    trustEntry.Version,
+                    trustEntry.Sha256,
+                    trustEntry.Verification,
+                    signer,
+                    source);
             return new ProductCommandResult(
                 true,
                 [
@@ -519,6 +593,9 @@ internal sealed class ModuleManagementOperations(
                     .. backup is null
                         ? Array.Empty<ResultField>()
                         : [new ResultField("Backup", backup)],
+                    .. trustWarning is null
+                        ? Array.Empty<ResultField>()
+                        : [new ResultField("TrustStore", trustWarning)],
                     new ResultField("Next", RestartAdvice),
                     new ResultField("Execution", TrustWarning),
                 ],
@@ -576,9 +653,17 @@ internal sealed class ModuleManagementOperations(
         {
             var staged = Path.Combine(temporaryRoot, input.Id);
             CopyPackage(backup, staged);
-            var validationError = ValidatePackage(temporaryRoot, input.Id);
+            var validationError = ValidatePackage(
+                temporaryRoot,
+                input.Id,
+                InstalledModuleIds(root).Append(input.Id).ToHashSet(StringComparer.Ordinal));
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
+
+            var trustEntry = ModuleTrustAudit.Inspect(temporaryRoot, deployment.TrustPolicy)
+                .Modules
+                .FirstOrDefault(entry => string.Equals(entry.Id, input.Id, StringComparison.Ordinal));
+            var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
 
             var aside = MoveToBackup(root, input.Id, target);
             try
@@ -592,6 +677,16 @@ internal sealed class ModuleManagementOperations(
             }
 
             PruneBackups(root, input.Id);
+            var trustWarning = trustEntry is null
+                ? "trust history was not updated: the restored manifest could not be audited."
+                : ModuleTrustStore.Record(
+                    root,
+                    trustEntry.Id,
+                    trustEntry.Version,
+                    trustEntry.Sha256,
+                    trustEntry.Verification,
+                    signer,
+                    backup);
             return new ProductCommandResult(
                 true,
                 [
@@ -600,6 +695,9 @@ internal sealed class ModuleManagementOperations(
                     new ResultField("Path", target),
                     new ResultField("RestoredFrom", backup),
                     new ResultField("Previous", aside),
+                    .. trustWarning is null
+                        ? Array.Empty<ResultField>()
+                        : [new ResultField("TrustStore", trustWarning)],
                     new ResultField("Next", RestartAdvice),
                 ],
                 new ModuleRollbackView(input.Id, manifest.Version, target, backup, aside));
@@ -639,7 +737,10 @@ internal sealed class ModuleManagementOperations(
             if (!TryLinkPackage(source, staged))
                 CopyPackage(source, staged);
 
-            var validationError = ValidatePackage(temporaryRoot, manifest.Id);
+            var validationError = ValidatePackage(
+                temporaryRoot,
+                manifest.Id,
+                InstalledModuleIds(root).Append(manifest.Id).ToHashSet(StringComparer.Ordinal));
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
 
@@ -657,6 +758,185 @@ internal sealed class ModuleManagementOperations(
         {
             TryDeleteDirectory(temporaryRoot);
         }
+    }
+
+    private ProductCommandResult VerifyIndex(ModuleIndexVerifyInput input)
+    {
+        var index = LoadIndex(input.Index, out var error);
+        if (index is null)
+            return ProductCommandResult.Failure(error!);
+
+        var entries = index.Document.Modules ?? [];
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Index", index.Path),
+                new ResultField("Entries", entries.Count.ToString(CultureInfo.InvariantCulture)),
+                new ResultField("Issued", index.Document.IssuedAt.ToString("u", CultureInfo.InvariantCulture)),
+                new ResultField("Expires", index.Document.ExpiresAt.ToString("u", CultureInfo.InvariantCulture)),
+                new ResultField("Freshness", index.Stale ? "stale-within-grace" : "fresh"),
+                new ResultField("Execution", TrustWarning),
+            ],
+            new ModuleIndexView(
+                index.Path,
+                entries.Count,
+                index.Document.IssuedAt,
+                index.Document.ExpiresAt,
+                index.Stale));
+    }
+
+    private ProductCommandResult InstallIndex(ModuleIndexInstallInput input)
+    {
+        if (!IsSafeModuleId(input.Id))
+        {
+            return ProductCommandResult.Failure(
+                $"'{input.Id}' is not a safe module id; nothing was installed.");
+        }
+
+        var index = LoadIndex(input.Index, out var error);
+        if (index is null)
+            return ProductCommandResult.Failure(error!);
+        var resolution = index.Resolve(input.Id, input.Range, out error);
+        if (resolution is null)
+            return ProductCommandResult.Failure(error!);
+
+        var root = RootPath();
+        var known = InstalledModuleIds(root);
+        foreach (var package in resolution.Packages)
+            known.Add(package.Id);
+        Directory.CreateDirectory(root);
+        var stagingRoot = Path.Combine(
+            root,
+            StagingDirectoryName,
+            Guid.NewGuid().ToString("N"));
+        var moved = new List<(string Id, string Target, string? Backup)>();
+        try
+        {
+            foreach (var package in resolution.Packages)
+            {
+                var staged = Path.Combine(stagingRoot, package.Id);
+                CopyPackage(package.Directory, staged);
+            }
+
+            var validationError = ValidatePackage(
+                stagingRoot,
+                resolution.Packages[^1].Id,
+                known);
+            if (validationError is not null)
+                return ProductCommandResult.Failure(validationError);
+
+            var audit = ModuleTrustAudit.Inspect(stagingRoot, deployment.TrustPolicy);
+            var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
+            var entries = resolution.Packages.ToDictionary(package => package.Id, StringComparer.Ordinal);
+
+            foreach (var package in resolution.Packages)
+            {
+                var staged = Path.Combine(stagingRoot, package.Id);
+                var target = Path.Combine(root, package.Id);
+                var backup = PathExists(target) ? MoveToBackup(root, package.Id, target) : null;
+                try
+                {
+                    Directory.Move(staged, target);
+                    moved.Add((package.Id, target, backup));
+                }
+                catch
+                {
+                    if (backup is not null)
+                        Restore(backup, target);
+                    throw;
+                }
+            }
+
+            var trustWarnings = new List<string>();
+            foreach (var package in resolution.Packages)
+            {
+                var entry = audit.Modules.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Id, package.Id, StringComparison.Ordinal));
+                if (entry is null)
+                {
+                    trustWarnings.Add(
+                        $"trust history was not updated for '{package.Id}': manifest could not be audited.");
+                    continue;
+                }
+
+                var warning = ModuleTrustStore.Record(
+                    root,
+                    entry.Id,
+                    entry.Version,
+                    entry.Sha256,
+                    entry.Verification,
+                    signer,
+                    package.Directory);
+                if (warning is not null)
+                    trustWarnings.Add(warning);
+            }
+
+            foreach (var package in resolution.Packages)
+                PruneBackups(root, package.Id);
+
+            var installed = moved.Select(item => new ModuleIndexPackageView(
+                item.Id,
+                entries[item.Id].Version,
+                item.Target,
+                item.Backup)).ToArray();
+            return new ProductCommandResult(
+                true,
+                [
+                    new ResultField("Requested", input.Id),
+                    new ResultField("Packages", installed.Length.ToString(CultureInfo.InvariantCulture)),
+                    .. installed.Select(package => new ResultField(
+                        package.Id,
+                        package.Version + (package.Backup is null ? string.Empty : "  (backup)"))),
+                    .. trustWarnings.Select(warning => new ResultField("TrustStore", warning)),
+                    new ResultField("Freshness", resolution.Stale ? "stale-within-grace" : "fresh"),
+                    new ResultField("Next", RestartAdvice),
+                    new ResultField("Execution", TrustWarning),
+                ],
+                new ModuleIndexInstallView(
+                    input.Id,
+                    resolution.Stale,
+                    installed));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            foreach (var item in moved.AsEnumerable().Reverse())
+            {
+                TryDeletePath(item.Target);
+                if (item.Backup is not null)
+                    Restore(item.Backup, item.Target);
+            }
+
+            return ProductCommandResult.Failure(exception.Message);
+        }
+        finally
+        {
+            TryDeleteDirectory(stagingRoot);
+            TryDeleteEmptyDirectory(Path.Combine(root, StagingDirectoryName));
+        }
+    }
+
+    private ModuleIndex? LoadIndex(string pathText, out string? error)
+    {
+        string path;
+        try
+        {
+            path = Path.GetFullPath(pathText);
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or NotSupportedException
+            or PathTooLongException)
+        {
+            error = $"Index '{pathText}' is not a usable path: {exception.Message}";
+            return null;
+        }
+
+        if (!File.Exists(path))
+        {
+            error = $"Module index '{path}' does not exist.";
+            return null;
+        }
+
+        return ModuleIndex.Load(path, deployment.TrustPolicy, DateTimeOffset.UtcNow, out error);
     }
 
     private ProductCommandResult Remove(ModuleRemoveInput input)
@@ -712,9 +992,16 @@ internal sealed class ModuleManagementOperations(
 
     /// <summary>Runs the production loader over a staging root. A package that produced any
     /// diagnostic, or did not load under the manifest id, never becomes an installed module.</summary>
-    private string? ValidatePackage(string stagingRoot, string id)
+    private string? ValidatePackage(
+        string stagingRoot,
+        string id,
+        IReadOnlySet<string>? availableModuleIds = null)
     {
-        var loaded = LauncherModuleLoader.Load(stagingRoot, services, deployment.TrustPolicy);
+        var loaded = LauncherModuleLoader.Load(
+            stagingRoot,
+            services,
+            deployment.TrustPolicy,
+            availableModuleIds: availableModuleIds);
         if (loaded.Errors.Count > 0)
             return string.Join(Environment.NewLine, loaded.Errors);
 
@@ -723,6 +1010,25 @@ internal sealed class ModuleManagementOperations(
             ? null
             : $"Module package '{id}' did not load as a module; the manifest and the assembly "
               + "must agree.";
+    }
+
+    /// <summary>Ids of modules already installed under the real root. A staged candidate with an
+    /// <c>after</c> edge to one of these is validated against the installation it will join, not
+    /// against the staging directory alone.</summary>
+    private static HashSet<string> InstalledModuleIds(string root)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        if (!Directory.Exists(root))
+            return ids;
+
+        foreach (var directory in Directory.EnumerateDirectories(root))
+        {
+            if (!ModuleManifestReader.TryRead(directory, out var manifest, out _))
+                continue;
+            ids.Add(manifest.Id);
+        }
+
+        return ids;
     }
 
     private string RootPath()
@@ -950,6 +1256,27 @@ internal sealed record ModuleRollbackView(
     string Path,
     string RestoredFrom,
     string Previous);
+
+/// <summary>The typed payload of a verified signed index.</summary>
+internal sealed record ModuleIndexView(
+    string Index,
+    int Entries,
+    DateTimeOffset IssuedAt,
+    DateTimeOffset ExpiresAt,
+    bool Stale);
+
+/// <summary>One package the signed index installed.</summary>
+internal sealed record ModuleIndexPackageView(
+    string Id,
+    string Version,
+    string Path,
+    string? Backup);
+
+/// <summary>The typed payload of a signed-index install.</summary>
+internal sealed record ModuleIndexInstallView(
+    string Requested,
+    bool Stale,
+    IReadOnlyList<ModuleIndexPackageView> Packages);
 
 /// <summary>The typed payload of a successful <c>module new</c>.</summary>
 internal sealed record ModuleNewView(

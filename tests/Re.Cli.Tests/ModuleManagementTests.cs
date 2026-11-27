@@ -97,6 +97,27 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task Install_WithAfterInstalledDependency_Succeeds()
+    {
+        using var layout = new Layout();
+        var accounts = layout.CreatePackage("1.0.0");
+        var accountsTarget = Path.Combine(layout.Root, "accounts");
+        CopyDirectory(accounts, accountsTarget);
+        var accountsManifest = Path.Combine(accountsTarget, "module.json");
+        File.WriteAllText(
+            accountsManifest,
+            File.ReadAllText(accountsManifest)
+                .Replace("\"id\": \"external-sample\"", "\"id\": \"accounts\""));
+        var package = layout.CreatePackage("1.0.0", after: ["accounts"]);
+        var rl = await HarnessAsync(layout.Root);
+
+        var installed = await rl.RunAsync("module", "install", package);
+
+        installed.Exit.Should().Be(0, Because(installed));
+        installed.Written.Should().Contain(SampleId);
+    }
+
+    [Fact]
     public async Task Update_RefusesWhenTheModuleIsNotInstalled()
     {
         using var layout = new Layout();
@@ -257,6 +278,94 @@ public sealed class ModuleManagementTests
             .Should().BeFalse("verify reports on a package; it does not install it");
     }
 
+    [Fact]
+    public async Task Install_RecordsTheAcceptedDigestInTheTrustHistory()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", package)).Exit.Should().Be(0);
+
+        var store = Path.Combine(layout.Root, ".trust", "modules.json");
+        File.Exists(store).Should().BeTrue("an install records the accepted package digest");
+        File.ReadAllText(store).Should().Contain(SampleId).And.Contain("1.0.0");
+
+        var audited = await rl.RunAsync("module", "audit");
+        audited.Exit.Should().Be(0, Because(audited));
+        audited.Written.Should().Contain("TrustStore").And.Contain("present (1 records)");
+    }
+
+    [Fact]
+    public async Task Audit_FlagsAHandCopiedDigestNotInTrustHistory()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", package)).Exit.Should().Be(0);
+        var target = Path.Combine(layout.Root, SampleId);
+        Directory.Delete(target, recursive: true);
+        CopyDirectory(package, target);
+        File.AppendAllText(Path.Combine(target, "Re.Sample.ExternalModule.dll"), "tampered");
+
+        var audited = await rl.RunAsync("module", "audit");
+
+        audited.Exit.Should().Be(1);
+        audited.Written.Should().Contain("Finding").And.Contain("digest is not in the local trust");
+        var listed = await rl.RunAsync("module", "list");
+        listed.Exit.Should().Be(0, "the audit finding must not hide the installed manifest");
+        listed.Written.Should().Contain(SampleId);
+    }
+
+    [Fact]
+    public async Task CorruptTrustHistory_IsReportedWithoutHidingTheModule()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", package)).Exit.Should().Be(0);
+        var store = Path.Combine(layout.Root, ".trust", "modules.json");
+        File.WriteAllText(store, "{ this is not json");
+
+        var audited = await rl.RunAsync("module", "audit");
+
+        audited.Exit.Should().Be(1);
+        audited.Written.Should().Contain("Trust store").And.Contain("could not be read");
+        var listed = await rl.RunAsync("module", "list");
+        listed.Exit.Should().Be(0);
+        listed.Written.Should().Contain(SampleId);
+    }
+
+    [Fact]
+    public async Task Rollback_RecordsTheRestoredDigest()
+    {
+        using var layout = new Layout();
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", layout.CreatePackage("1.0.0"))).Exit.Should().Be(0);
+        (await rl.RunAsync("module", "update", layout.CreatePackage("2.0.0"))).Exit.Should().Be(0);
+        (await rl.RunAsync("module", "rollback", SampleId)).Exit.Should().Be(0);
+
+        var audited = await rl.RunAsync("module", "audit");
+        audited.Exit.Should().Be(0, Because(audited));
+        audited.Written.Should().Contain("present (1 records)");
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(source))
+        {
+            var target = Path.Combine(destination, Path.GetFileName(entry));
+            if (Directory.Exists(entry))
+            {
+                CopyDirectory(entry, target);
+            }
+            else
+            {
+                File.Copy(entry, target);
+            }
+        }
+    }
+
     private static async Task<SurfaceFixture.CliHarness> HarnessAsync(
         string root,
         ModuleTrustPolicy? policy = null)
@@ -292,7 +401,10 @@ public sealed class ModuleManagementTests
 
         public string Root => Path.Combine(Base, "modules");
 
-        public string CreatePackage(string? version = null, string? entry = null)
+        public string CreatePackage(
+            string? version = null,
+            string? entry = null,
+            IReadOnlyList<string>? after = null)
         {
             var source = Path.Combine(
                 Base,
@@ -312,6 +424,14 @@ public sealed class ModuleManagementTests
                 manifest = manifest.Replace(
                     "\"entry\": \"Re.Sample.ExternalModule.ExternalModule\"",
                     "\"entry\": \"" + entry + "\"");
+            }
+            if (after is not null)
+            {
+                manifest = manifest.Replace(
+                    "\"schemaVersion\": 2,",
+                    "\"schemaVersion\": 2,\n  \"after\": ["
+                    + string.Join(",", after.Select(item => "\"" + item + "\""))
+                    + "],");
             }
             File.WriteAllText(Path.Combine(source, "module.json"), manifest);
             return source;

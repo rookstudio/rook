@@ -11,6 +11,9 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Eco.Terraria\Re.Eco.Terraria.csproj" />
     <ProjectReference Include="..\..\src\Re.Steam\Re.Steam.csproj" />
+    <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+    <ProjectReference Include="..\..\src\Re.Modules\Re.Modules.csproj" />
+    <ProjectReference Include="..\..\modules\Re.Module.Terraria\Re.Module.Terraria.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" />

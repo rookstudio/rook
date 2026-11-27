@@ -1,5 +1,6 @@
 {
   "schemaVersion": 2,
+  "version": "1.0.0",
   "id": "accounts.microsoft",
   "assembly": "Re.Module.Accounts.Microsoft.dll",
   "entry": "Re.Module.Accounts.Microsoft.MicrosoftAccountsModule",

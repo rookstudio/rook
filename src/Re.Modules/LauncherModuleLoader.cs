@@ -94,7 +94,9 @@ public static class LauncherModuleLoader
     public static LauncherModuleSet Load(
         string root,
         ModuleServices services,
-        ModuleTrustPolicy? trustPolicy = null)
+        ModuleTrustPolicy? trustPolicy = null,
+        DateTimeOffset? now = null,
+        IReadOnlySet<string>? availableModuleIds = null)
     {
         var result = new LauncherModuleSet();
         if (!Directory.Exists(root))
@@ -146,6 +148,32 @@ public static class LauncherModuleLoader
         if (policy.Mode == ModuleTrustMode.Pinned && trustKey is null)
             return result;
 
+        ModuleRevocationList? revocations = null;
+        if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
+        {
+            revocations = ModuleRevocationList.Load(
+                policy.RevocationPath,
+                trustKey,
+                trustKeyError,
+                TimeSpan.FromDays(policy.OfflineGraceDays),
+                now ?? DateTimeOffset.UtcNow,
+                out var revocationError);
+            if (revocationError is not null)
+            {
+                result.Errors.Add(revocationError);
+                if (policy.Mode == ModuleTrustMode.Pinned)
+                    return result;
+            }
+            else if (revocations!.Stale)
+            {
+                result.Errors.Add(
+                    $"Module revocation list '{policy.RevocationPath}' expired more than "
+                    + $"{policy.OfflineGraceDays} days ago; refusing modules until it is refreshed.");
+                if (policy.Mode == ModuleTrustMode.Pinned)
+                    return result;
+            }
+        }
+
         var unique = new List<ModuleManifest>(manifests.Count);
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var manifest in manifests)
@@ -157,7 +185,7 @@ public static class LauncherModuleLoader
                     $"Module '{manifest.Id}' is installed twice; the first manifest stays.");
         }
 
-        var ordered = Order(unique, result.Errors);
+        var ordered = Order(unique, result.Errors, availableModuleIds);
         var seenPluginIds = new HashSet<PluginId>();
         var seenProbeIds = new HashSet<string>(StringComparer.Ordinal);
         var seenReadinessIds = new HashSet<string>(StringComparer.Ordinal);
@@ -195,7 +223,8 @@ public static class LauncherModuleLoader
                     path,
                     policy,
                     trustKey,
-                    trustKeyError);
+                    trustKeyError,
+                    revocations);
                 if (trust.Error is not null)
                 {
                     result.Errors.Add(trust.Error);
@@ -338,7 +367,8 @@ public static class LauncherModuleLoader
     /// order among independent modules.</summary>
     private static List<ModuleManifest> Order(
         IReadOnlyList<ModuleManifest> manifests,
-        List<string> errors)
+        List<string> errors,
+        IReadOnlySet<string>? availableModuleIds = null)
     {
         var byId = manifests.ToDictionary(manifest => manifest.Id, StringComparer.Ordinal);
         var ordered = new List<ModuleManifest>(manifests.Count);
@@ -359,6 +389,8 @@ public static class LauncherModuleLoader
             {
                 if (!byId.TryGetValue(dependency, out var before))
                 {
+                    if (availableModuleIds?.Contains(dependency) == true)
+                        continue;
                     errors.Add(
                         $"Module '{manifest.Id}' requires '{dependency}', which is not installed.");
                     continue;
@@ -434,6 +466,7 @@ public static class LauncherModuleLoader
     private sealed class ModuleLoadContext : AssemblyLoadContext
     {
         private readonly AssemblyDependencyResolver[] _resolvers;
+        private readonly Dictionary<string, Assembly> _loadedModules = new(StringComparer.Ordinal);
 
         public ModuleLoadContext(IReadOnlyList<string> modulePaths)
             : base("rl.modules", isCollectible: false)
@@ -459,11 +492,21 @@ public static class LauncherModuleLoader
                 return null;
             }
 
+            // Two module folders may both carry Re.Steam (or another game library). Sharing the
+            // first loaded copy is what keeps one runtime type identity; loading the second path
+            // would put two assemblies with the same name into this context.
+            if (_loadedModules.TryGetValue(name, out var loaded))
+                return loaded;
+
             foreach (var resolver in _resolvers)
             {
                 var path = resolver.ResolveAssemblyToPath(assemblyName);
                 if (path is not null && File.Exists(path))
-                    return LoadFromAssemblyPath(path);
+                {
+                    var assembly = LoadFromAssemblyPath(path);
+                    _loadedModules[name] = assembly;
+                    return assembly;
+                }
             }
 
             return null;

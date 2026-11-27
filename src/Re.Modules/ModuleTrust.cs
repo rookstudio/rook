@@ -17,6 +17,10 @@ public enum ModuleVerification
 
     /// <summary>A declared digest matched and the manifest signature verified against the pinned key.</summary>
     Signed,
+
+    /// <summary>The manifest matched a signed revocation entry; the loader refuses it even when
+    /// its digest and signature are otherwise valid.</summary>
+    Revoked,
 }
 
 /// <summary>How the loader treats the optional digest and signature a module manifest carries.
@@ -47,6 +51,15 @@ public sealed record ModuleTrustPolicy(
     /// unknown mode is treated as pinned, which is the safe direction.</summary>
     public string? ConfigurationError { get; init; }
 
+    /// <summary>Optional signed revocation list. When configured, the file must exist, verify
+    /// against the pinned key and be fresh enough for <see cref="OfflineGraceDays"/>; otherwise
+    /// pinned startup refuses modules rather than silently skipping revocation.</summary>
+    public string? RevocationPath { get; init; }
+
+    /// <summary>How long an expired revocation list stays usable while the host is offline. A
+    /// negative value is a configuration error. Defaults to 30 days.</summary>
+    public int OfflineGraceDays { get; init; } = 30;
+
     /// <summary>Reads <c>RL_MODULE_TRUST_MODE</c> and <c>RL_MODULE_TRUST_KEY</c>. A missing mode is
     /// permissive; an unknown mode falls back to pinned with a diagnostic. <paramref name="read"/>
     /// exists so tests do not have to mutate the process environment.</summary>
@@ -69,7 +82,28 @@ public sealed record ModuleTrustPolicy(
 
         var keyPath = read("RL_MODULE_TRUST_KEY");
         keyPath = string.IsNullOrWhiteSpace(keyPath) ? null : keyPath.Trim();
-        return new ModuleTrustPolicy(mode, keyPath) { ConfigurationError = error };
+        var revocationPath = read("RL_MODULE_REVOCATIONS");
+        revocationPath = string.IsNullOrWhiteSpace(revocationPath)
+            ? null
+            : revocationPath.Trim();
+        var graceText = read("RL_MODULE_REVOCATION_GRACE_DAYS");
+        var graceDays = 30;
+        if (!string.IsNullOrWhiteSpace(graceText)
+            && (!int.TryParse(graceText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out graceDays)
+                || graceDays < 0))
+        {
+            error = (error is null ? string.Empty : error + " ")
+                + $"RL_MODULE_REVOCATION_GRACE_DAYS '{graceText.Trim()}' is not a non-negative "
+                + "integer; the default 30-day grace is used.";
+            graceDays = 30;
+        }
+
+        return new ModuleTrustPolicy(mode, keyPath)
+        {
+            ConfigurationError = error,
+            RevocationPath = revocationPath,
+            OfflineGraceDays = graceDays,
+        };
     }
 
     private static ModuleTrustMode UnknownMode(string text, ref string? error)
@@ -227,8 +261,20 @@ public static class ModuleTrustVerifier
         ModuleSignaturePayload payload,
         string? signatureBase64)
     {
-        ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(payload);
+        return VerifySignature(key, payload.CanonicalBytes(), signatureBase64);
+    }
+
+    /// <summary>Verifies a detached signature over arbitrary canonical bytes. Used by signed
+    /// metadata such as the module revocation list; the same encodings the manifest accepts are
+    /// accepted here.</summary>
+    public static string? VerifySignature(
+        ECDsa key,
+        byte[] data,
+        string? signatureBase64)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(data);
 
         byte[] signature;
         try
@@ -243,7 +289,6 @@ public static class ModuleTrustVerifier
         if (signature.Length == 0)
             return "signature is empty.";
 
-        var data = payload.CanonicalBytes();
         if (Verify(key, data, signature, DSASignatureFormat.IeeeP1363FixedFieldConcatenation)
             || Verify(key, data, signature, DSASignatureFormat.Rfc3279DerSequence))
         {
@@ -267,7 +312,8 @@ public static class ModuleTrustVerifier
         string assemblyPath,
         ModuleTrustPolicy policy,
         ECDsa? key,
-        string? keyError)
+        string? keyError,
+        ModuleRevocationList? revocations = null)
     {
         var digest = sha256?.Trim();
         var signatureText = signature?.Trim();
@@ -321,6 +367,13 @@ public static class ModuleTrustVerifier
                 return new ModuleTrustCheck(
                     $"Module '{id}' {digestError}",
                     ModuleVerification.Unsigned);
+        }
+
+        if (revocations?.Match(id, version, digest) is { } revocation)
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' version '{version}' {revocation}.",
+                ModuleVerification.Revoked);
         }
 
         return new ModuleTrustCheck(

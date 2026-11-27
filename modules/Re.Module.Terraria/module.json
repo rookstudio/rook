@@ -1,5 +1,6 @@
 {
   "schemaVersion": 2,
+  "version": "1.0.0",
   "id": "terraria",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",

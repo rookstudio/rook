@@ -1,5 +1,6 @@
 {
   "schemaVersion": 2,
+  "version": "1.0.0",
   "id": "sunrise",
   "assembly": "Re.Module.Sunrise.dll",
   "entry": "Re.Module.Sunrise.SunriseModule",

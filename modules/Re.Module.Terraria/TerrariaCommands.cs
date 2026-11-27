@@ -125,6 +125,30 @@ public sealed record TerrariaModsInstallInput(
         Effect = ParamEffect.Write)]
     bool Force = false);
 
+/// <summary>Refreshes every installed Workshop mod through Steam.</summary>
+[Command("re.product/terraria.mods.update", Summary = "Refresh installed tModLoader Workshop mods",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Asks Steam to re-download every Workshop item currently installed, waits for each item "
+        + "to settle, and re-enables the resulting mods. Downloading an item this way does not "
+        + "create a Steam subscription and does not enable Steam auto-update; run this command "
+        + "when you want a refresh.",
+    Examples = new[] { "rl terraria mods update --allow-sources --allow-launch" })]
+public sealed class TerrariaModsUpdateCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaModsUpdateInput>(
+        service, "terraria.mods.update");
+
+/// <summary>Input for updating installed Workshop mods.</summary>
+public sealed record TerrariaModsUpdateInput(
+    [property: Flag("--allow-sources", help:
+        "Allow the public mod catalog and Steam Workshop download.",
+        Effect = ParamEffect.Network)]
+    bool AllowSources = false,
+    [property: Flag("--allow-launch", help:
+        "Allow starting the Steam client to perform the download.",
+        Effect = ParamEffect.Process)]
+    bool AllowLaunch = false);
+
 /// <summary>Enables one installed mod.</summary>
 [Command("re.product/terraria.mods.enable", Summary = "Enable a tModLoader mod",
     Examples = new[] { "rl terraria mods enable CalamityMod" })]
@@ -161,6 +185,7 @@ public static class TerrariaCommandRegistration
         builder.AddCommand<TerrariaModsListCommand, TerrariaModsListInput, ProductCommandResult>();
         builder.AddCommand<TerrariaModsSearchCommand, TerrariaModsSearchInput, ProductCommandResult>();
         builder.AddCommand<TerrariaModsInstallCommand, TerrariaModsInstallInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaModsUpdateCommand, TerrariaModsUpdateInput, ProductCommandResult>();
         builder.AddCommand<TerrariaModsEnableCommand, TerrariaModsEnableInput, ProductCommandResult>();
         builder.AddCommand<TerrariaModsDisableCommand, TerrariaModsDisableInput, ProductCommandResult>();
     }

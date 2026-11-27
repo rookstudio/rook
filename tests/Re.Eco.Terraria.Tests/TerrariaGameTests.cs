@@ -22,6 +22,46 @@ public sealed class TerrariaGameTests : IDisposable
     }
 
     [Fact]
+    public async Task StatusDistinguishesInstalledFromBootstrapPending()
+    {
+        var game = Game(tmodLoader: true, terraria: true);
+        var pending = await game.StatusAsync(default);
+
+        pending.Bootstrap.Known.Should().BeTrue();
+        pending.Bootstrap.Pending.Should().BeTrue();
+        pending.TModLoaderPlayable.Should().BeFalse();
+        pending.Next.Should().Contain("first launch bootstraps");
+
+        var install = pending.TModLoader.InstallDirectory!;
+        Directory.CreateDirectory(Path.Combine(install, "dotnet"));
+        Directory.CreateDirectory(Path.Combine(install, "tModLoader-Logs"));
+        await File.WriteAllTextAsync(
+            Path.Combine(install, "tModLoader-Logs", "client.log"), "started");
+        var ready = await game.StatusAsync(default);
+
+        ready.Bootstrap.Pending.Should().BeFalse();
+        ready.TModLoaderPlayable.Should().BeTrue();
+        ready.Next.Should().Be("rl terraria play --allow-launch");
+    }
+
+    [Fact]
+    public async Task LaunchRefusesASecondTModLoaderSession()
+    {
+        var (game, runner) = GameWithRunner(
+            tmodLoader: true,
+            terraria: true,
+            isGameRunning: () => true);
+
+        var result = await game.LaunchAsync(
+            TerrariaEdition.TModLoader, allowLaunch: true, null, default);
+
+        result.Accepted.Should().BeFalse();
+        result.LaunchOutcome.Should().Be(TerrariaLaunchOutcome.Refused);
+        result.Error.Should().Contain("already running");
+        runner.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task PlayIsAPreviewUntilLaunchIsAllowed()
     {
         var game = Game(tmodLoader: true, terraria: true);
@@ -170,11 +210,15 @@ public sealed class TerrariaGameTests : IDisposable
     public async Task StatusReportsUnavailableWhenSteamIsAbsent()
     {
         var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
+        var discovery = SteamEnvironment.Describe(new SteamDiscoveryOptions(
+            Home: Path.Combine(_root, "empty-home"),
+            XdgDataHome: Path.Combine(_root, "empty-data")));
         var game = new TerrariaGame(
             layout,
             environment: null,
             steam: null,
-            mods: new TerrariaMods(layout, environment: null, steam: null, catalog: null));
+            mods: new TerrariaMods(layout, environment: null, steam: null, catalog: null),
+            discovery);
 
         var status = await game.StatusAsync(default);
 
@@ -182,6 +226,9 @@ public sealed class TerrariaGameTests : IDisposable
         status.Vanilla.InstallState.Should().Be(SteamInstallState.Unavailable);
         status.TModLoader.InstallState.Should().Be(SteamInstallState.Unavailable);
         status.ReadyToPlay.Should().BeFalse();
+        status.Discovery.Should().NotBeNull();
+        status.Discovery!.Searched.Should().NotBeEmpty();
+        status.Discovery.Detail.Should().Contain("not found");
     }
 
     private TerrariaGame Game(bool tmodLoader, bool terraria) =>
@@ -190,7 +237,8 @@ public sealed class TerrariaGameTests : IDisposable
     private (TerrariaGame Game, RecordingRunner Runner) GameWithRunner(
         bool tmodLoader,
         bool terraria,
-        RecordingRunner? runner = null)
+        RecordingRunner? runner = null,
+        Func<bool>? isGameRunning = null)
     {
         var root = Path.Combine(_root, "steam");
         Directory.CreateDirectory(Path.Combine(root, "steamapps"));
@@ -206,7 +254,12 @@ public sealed class TerrariaGameTests : IDisposable
         var mods = new TerrariaMods(
             layout, environment, new SteamClient(environment, runner), catalog: null);
         return (
-            new TerrariaGame(layout, environment, new SteamClient(environment, runner), mods),
+            new TerrariaGame(
+                layout,
+                environment,
+                new SteamClient(environment, runner),
+                mods,
+                isGameRunning: isGameRunning),
             runner);
     }
 

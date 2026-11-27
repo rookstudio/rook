@@ -14,6 +14,11 @@ public sealed class TerrariaModCatalog
     private readonly string _cacheDirectory;
     private readonly SemaphoreSlim _listGate = new(1, 1);
 
+    private string _lastSource = "none";
+    private DateTimeOffset? _lastFetchedAt;
+    private bool _lastStale;
+    private string? _lastWarning;
+
     /// <summary>Creates a catalog over the launcher's shared HTTP client.</summary>
     public TerrariaModCatalog(HttpClient http, string cacheDirectory)
     {
@@ -82,7 +87,12 @@ public sealed class TerrariaModCatalog
 
     /// <summary>Returns the full public catalog, refreshing the cache when it is older than six
     /// hours.</summary>
-    public async Task<IReadOnlyList<TerrariaModInfo>> AllAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<TerrariaModInfo>> AllAsync(CancellationToken ct) =>
+        (await AllWithMetadataAsync(ct).ConfigureAwait(false)).Mods;
+
+    /// <summary>Returns the catalog with source, age and whether a failed refresh fell back to the
+    /// previous cache.</summary>
+    public async Task<TerrariaCatalogSearch> AllWithMetadataAsync(CancellationToken ct)
     {
         await _listGate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -91,6 +101,9 @@ public sealed class TerrariaModCatalog
             var fresh = File.Exists(cache)
                 && DateTimeOffset.UtcNow - File.GetLastWriteTimeUtc(cache)
                 <= CacheLifetime;
+            _lastStale = false;
+            _lastWarning = null;
+            _lastSource = File.Exists(cache) ? "cache" : "none";
             if (!fresh)
             {
                 try
@@ -109,22 +122,34 @@ public sealed class TerrariaModCatalog
                     var temporary = cache + ".tmp";
                     await File.WriteAllBytesAsync(temporary, bytes, ct).ConfigureAwait(false);
                     File.Move(temporary, cache, overwrite: true);
+                    _lastSource = "network";
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     if (!File.Exists(cache))
                         throw;
+                    _lastStale = true;
+                    _lastWarning = "The catalog refresh was cancelled; using the previous cache.";
                 }
                 catch (Exception exception) when (exception is HttpRequestException
                     or JsonException or IOException)
                 {
                     if (!File.Exists(cache))
                         throw;
+                    _lastStale = true;
+                    _lastWarning = "The catalog refresh failed; using the previous cache: "
+                        + exception.Message;
                 }
             }
 
             if (!File.Exists(cache))
-                return [];
+            {
+                _lastFetchedAt = null;
+                return new TerrariaCatalogSearch([], _lastSource, null, _lastStale,
+                    null, _lastWarning is null ? [] : [_lastWarning]);
+            }
+
+            _lastFetchedAt = File.GetLastWriteTimeUtc(cache);
             var content = await File.ReadAllBytesAsync(cache, ct).ConfigureAwait(false);
             using var document = JsonDocument.Parse(content);
             var mods = new List<TerrariaModInfo>();
@@ -133,12 +158,67 @@ public sealed class TerrariaModCatalog
                 if (Parse(item) is { } mod)
                     mods.Add(mod);
             }
-            return mods;
+            return new TerrariaCatalogSearch(
+                mods,
+                _lastSource,
+                _lastFetchedAt,
+                _lastStale,
+                null,
+                _lastWarning is null ? [] : [_lastWarning]);
         }
         finally
         {
             _listGate.Release();
         }
+    }
+
+    /// <summary>Searches and filters versions that declare a different tModLoader version. An
+    /// item without version metadata is retained with a warning: unknown is not incompatible.</summary>
+    public async Task<TerrariaCatalogSearch> SearchCompatibleAsync(
+        string query,
+        int limit,
+        string? installedTModLoaderVersion,
+        CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(query);
+        var snapshot = await AllWithMetadataAsync(ct).ConfigureAwait(false);
+        var needle = query.Trim();
+        var warnings = new List<string>(snapshot.Warnings);
+        var selected = new List<TerrariaModInfo>();
+        foreach (var mod in snapshot.Mods
+                     .Where(mod => mod.DisplayName.Contains(needle, StringComparison.OrdinalIgnoreCase)
+                         || mod.InternalName.Contains(needle, StringComparison.OrdinalIgnoreCase))
+                     .OrderByDescending(mod =>
+                         mod.InternalName.StartsWith(needle, StringComparison.OrdinalIgnoreCase)
+                         || mod.DisplayName.StartsWith(needle, StringComparison.OrdinalIgnoreCase))
+                     .ThenBy(mod => mod.DisplayName, StringComparer.OrdinalIgnoreCase))
+        {
+            if (selected.Count >= Math.Clamp(limit, 1, 100))
+                break;
+            if (installedTModLoaderVersion is { Length: > 0 }
+                && mod.Versions.Count > 0
+                && !mod.Versions.Any(version => string.Equals(
+                    version.TModLoaderVersion,
+                    installedTModLoaderVersion,
+                    StringComparison.OrdinalIgnoreCase)))
+            {
+                warnings.Add(
+                    $"Skipped '{mod.InternalName}': its catalog versions target tModLoader "
+                    + $"{string.Join(", ", mod.Versions.Select(version => version.TModLoaderVersion).Distinct())}, "
+                    + $"not {installedTModLoaderVersion}.");
+                continue;
+            }
+
+            selected.Add(mod);
+        }
+
+        return new TerrariaCatalogSearch(
+            selected,
+            snapshot.Source,
+            snapshot.FetchedAt,
+            snapshot.Stale,
+            installedTModLoaderVersion,
+            warnings);
     }
 
     /// <summary>Resolves one item and its transitive internal-name references. Duplicate cycles
@@ -192,7 +272,25 @@ public sealed class TerrariaModCatalog
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
-        return new TerrariaModInfo(id.Value, internalName!, display, version, references);
+        var published = new List<TerrariaCatalogVersion>();
+        if (item.TryGetProperty("versions", out var versions)
+            && versions.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in versions.EnumerateArray())
+            {
+                var modVersion = String(entry, "mod_version");
+                var loaderVersion = String(entry, "tmodloader_version");
+                if (!string.IsNullOrWhiteSpace(modVersion)
+                    && !string.IsNullOrWhiteSpace(loaderVersion))
+                {
+                    published.Add(new TerrariaCatalogVersion(modVersion!, loaderVersion!));
+                }
+            }
+        }
+        return new TerrariaModInfo(id.Value, internalName!, display, version, references)
+        {
+            Versions = published,
+        };
     }
 
     private static string? VersionFromArray(JsonElement item)

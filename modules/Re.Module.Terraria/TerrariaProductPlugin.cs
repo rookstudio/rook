@@ -1,3 +1,4 @@
+using System.Globalization;
 using Re.Abi;
 using Re.Application;
 using Re.Cli.Commands.Product;
@@ -54,6 +55,8 @@ internal sealed class TerrariaOperations(
                 ("terraria.mods.search", TerrariaModsSearchInput value) => await SearchAsync(value, ct),
                 ("terraria.mods.install", TerrariaModsInstallInput value) =>
                     await InstallModsAsync(value, ct),
+                ("terraria.mods.update", TerrariaModsUpdateInput value) =>
+                    await UpdateModsAsync(value, ct),
                 ("terraria.mods.enable", TerrariaModsEnableInput value) =>
                     await ToggleAsync(value.Mod, true, ct),
                 ("terraria.mods.disable", TerrariaModsDisableInput value) =>
@@ -75,6 +78,7 @@ internal sealed class TerrariaOperations(
         var fields = new List<ResultField>
         {
             new("Steam", status.SteamFound ? status.SteamRoot ?? "found" : "not found"),
+            new("Steam discovery", status.Discovery?.Detail ?? "not inspected"),
             new("Steam client", status.SteamClient.Detail),
             new("Steam session", status.SteamSession.Detail),
             new("Ownership", status.SteamOwnership.Detail),
@@ -83,6 +87,7 @@ internal sealed class TerrariaOperations(
             new("Terraria state", status.Vanilla.InstallState),
             new("tModLoader", App(status.TModLoader)),
             new("tModLoader state", status.TModLoader.InstallState),
+            new("tModLoader bootstrap", status.Bootstrap.Detail),
             new("Mods", $"{status.Mods.Count} installed, {enabled} enabled"),
             new("tModLoader save", status.Layout.TModLoaderRoot),
             new("Next", status.Next),
@@ -172,14 +177,25 @@ internal sealed class TerrariaOperations(
 
     private async Task<ProductCommandResult> ModsAsync(CancellationToken ct)
     {
-        var list = await mods.ListAsync(ct).ConfigureAwait(false);
+        var listing = await mods.ListWithIssuesAsync(ct).ConfigureAwait(false);
+        var list = listing.Mods;
         if (list.Count == 0)
-            return ProductCommandResult.Success("Mods", "none");
+        {
+            var emptyFields = new List<ResultField> { new("Mods", "none") };
+            emptyFields.AddRange(
+                listing.Issues.Select(issue => new ResultField("Skipped", issue.File + ": " + issue.Reason)));
+            return new ProductCommandResult(
+                true,
+                emptyFields,
+                new TerrariaModsView(list) { Issues = listing.Issues });
+        }
         var fields = list
             .Select(mod => new ResultField(
                 mod.Enabled ? $"{mod.Name} (enabled)" : mod.Name,
                 $"{mod.DisplayName}; {mod.Version}; {mod.Source}"))
-            .ToArray();
+            .ToList();
+        fields.AddRange(
+            listing.Issues.Select(issue => new ResultField("Skipped", issue.File + ": " + issue.Reason)));
         var view = ProductPresentation.Table(
             "tModLoader mods",
             [" ", "Mod", "Version", "Source"],
@@ -197,22 +213,78 @@ internal sealed class TerrariaOperations(
             true,
             fields,
             view,
-            new TerrariaModsView(list));
+            new TerrariaModsView(list) { Issues = listing.Issues });
+    }
+
+    private async Task<ProductCommandResult> UpdateModsAsync(
+        TerrariaModsUpdateInput input,
+        CancellationToken ct)
+    {
+        if (!input.AllowSources)
+            throw new InvalidOperationException(
+                "Refusing Workshop refresh without --allow-sources.");
+        if (!input.AllowLaunch)
+            throw new InvalidOperationException(
+                "Refusing Workshop refresh without --allow-launch.");
+        var progress = operationProgress is null
+            ? null
+            : new CallbackProgress<TerrariaProgress>(value =>
+                operationProgress.Report(new OperationProgress(
+                    "terraria.mods.update",
+                    OperationStatus.Running,
+                    "terraria.mods",
+                    value.Stage,
+                    value.Fraction,
+                    0, 0, 0, 0)));
+        var result = await mods.UpdateAsync(progress, ct).ConfigureAwait(false);
+        var fields = new List<ResultField>
+        {
+            new("Updated", result.Requested.Count.ToString(CultureInfo.InvariantCulture)),
+            new("Steam", string.IsNullOrWhiteSpace(result.Steam.Error)
+                ? result.Steam.Output
+                : result.Steam.Error),
+            new("Next", "rl terraria mods list"),
+        };
+        return new ProductCommandResult(true, fields, result);
     }
 
     private async Task<ProductCommandResult> SearchAsync(
         TerrariaModsSearchInput input,
         CancellationToken ct)
     {
-        var results = await catalog.SearchAsync(input.Query, input.Limit ?? 20, ct)
+        var search = await catalog.SearchCompatibleAsync(
+                input.Query,
+                input.Limit ?? 20,
+                game.InstalledTModLoaderVersion,
+                ct)
             .ConfigureAwait(false);
+        var results = search.Mods;
         if (results.Count == 0)
-            return ProductCommandResult.Success("Results", "none");
+        {
+            var emptyFields = new List<ResultField>
+            {
+                new("Results", "none"),
+                new("Catalog", $"{search.Source} ({(search.Stale ? "stale" : "fresh")})"),
+            };
+            emptyFields.AddRange(
+                search.Warnings.Select(warning => new ResultField("Warning", warning)));
+            return new ProductCommandResult(
+                true,
+                emptyFields,
+                new TerrariaModSearchView([])
+                {
+                    Source = search.Source,
+                    FetchedAt = search.FetchedAt,
+                    Stale = search.Stale,
+                    InstalledTModLoaderVersion = search.InstalledTModLoaderVersion,
+                    Warnings = search.Warnings,
+                });
+        }
         var fields = results
             .Select(mod => new ResultField(
                 mod.DisplayName,
                 $"{mod.InternalName}; workshop {mod.WorkshopId}; version {mod.Version}"))
-            .ToArray();
+            .ToList();
         var view = ProductPresentation.Table(
             "tModLoader Workshop",
             ["Mod", "Internal name", "Workshop id", "Version"],
@@ -225,11 +297,22 @@ internal sealed class TerrariaOperations(
                     Emphasis.Muted),
                 ProductPresentation.Cell(mod.Version, Emphasis.Muted),
             }));
+        fields.Add(new ResultField(
+            "Catalog",
+            $"{search.Source} ({(search.Stale ? "stale" : "fresh")})"));
+        fields.AddRange(search.Warnings.Select(warning => new ResultField("Warning", warning)));
         return new RichProductResult(
             true,
             fields,
             view,
-            new TerrariaModSearchView(results));
+            new TerrariaModSearchView(results)
+            {
+                Source = search.Source,
+                FetchedAt = search.FetchedAt,
+                Stale = search.Stale,
+                InstalledTModLoaderVersion = search.InstalledTModLoaderVersion,
+                Warnings = search.Warnings,
+            });
     }
 
     private async Task<ProductCommandResult> InstallModsAsync(

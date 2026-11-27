@@ -65,6 +65,8 @@ public sealed class SteamDiscoveryTests : IDisposable
 
         environment!.FindApp(105600).Should().BeNull();
         environment.FindApp(1281930).Should().NotBeNull();
+        environment.ManifestIssues.Should().ContainSingle()
+            .Which.AppId.Should().Be(105600u);
     }
 
     [Fact]
@@ -100,6 +102,47 @@ public sealed class SteamDiscoveryTests : IDisposable
             Home: home, XdgDataHome: Path.Combine(_root, "data"))).Should()
             .Be(Path.Combine(
                 home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"));
+    }
+
+    [Fact]
+    public void FindsTheSnapSteamRoot()
+    {
+        var home = Path.Combine(_root, "home");
+        Directory.CreateDirectory(Path.Combine(
+            home, "snap", "steam", "common", ".local", "share", "Steam", "steamapps"));
+
+        SteamEnvironment.FindRoot(new SteamDiscoveryOptions(
+            Home: home, XdgDataHome: Path.Combine(_root, "data"))).Should()
+            .Be(Path.Combine(
+                home, "snap", "steam", "common", ".local", "share", "Steam"));
+    }
+
+    [Fact]
+    public void DiscoveryReport_NamesTheSearchedRootsWhenSteamIsAbsent()
+    {
+        var home = Path.Combine(_root, "empty-home");
+        var report = SteamEnvironment.Describe(new SteamDiscoveryOptions(
+            Home: home, XdgDataHome: Path.Combine(_root, "empty-data")));
+
+        report.Root.Should().BeNull();
+        report.Searched.Should().Contain(Path.Combine(home, ".steam", "steam"));
+        report.Searched.Should().Contain(Path.Combine(
+            home, "snap", "steam", "common", ".local", "share", "Steam"));
+        report.Detail.Should().Contain("not found").And.Contain("searched");
+    }
+
+    [Fact]
+    public void DiscoveryReport_NamesTheChosenRootAndLibraries()
+    {
+        var root = Path.Combine(_root, "steam");
+        Directory.CreateDirectory(Path.Combine(root, "steamapps"));
+
+        var report = SteamEnvironment.Describe(new SteamDiscoveryOptions(
+            Root: root, Home: _root));
+
+        report.Root.Should().Be(root);
+        report.Libraries.Should().Equal(root);
+        report.Detail.Should().Contain(root);
     }
 
     [Fact]

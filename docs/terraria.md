@@ -36,6 +36,7 @@ rl terraria play --edition tmodloader --allow-launch
 rl terraria mods list
 rl terraria mods search Calamity
 rl terraria mods install CalamityMod --allow-sources --allow-launch
+rl terraria mods update --allow-sources --allow-launch
 rl terraria mods disable CalamityMod
 ```
 
@@ -66,8 +67,20 @@ Installing:
 
 The download is Steam's client pipeline: no Web API key, no credentials, no third-party file
 host. Items fetched this way are not Workshop subscriptions, so Steam does not auto-update them.
-Pass `--force` to ask Steam to download the item again. Disabling a mod only edits
-`enabled.json`; Steam content is never deleted by the launcher.
+Pass `--force` to ask Steam to download the item again, or run `mods update` to refresh every
+Workshop item already installed. Disabling a mod only edits `enabled.json`; Steam content is never
+deleted by the launcher.
+
+Catalog search labels its source (`network`, `cache`, or `none`) and timestamp. When the local
+tModLoader assembly version is readable, results whose published versions target a different
+tModLoader are skipped with a warning; a result without version metadata is retained and marked
+unknown rather than silently rejected. The catalog is still a third-party mirror, so an offline
+Workshop-id install is the supported fallback.
+
+The first tModLoader launch may download its private .NET runtime. `status` and the doctor report a
+pending bootstrap instead of claiming playable; `play` still hands the launch to Steam. A second
+tModLoader launch is refused while the process is visible. The launcher never starts the game
+binary itself.
 
 tModLoader scans every directory under `workshop/content/1281930`, not only subscribed items, so
 downloaded items become available on the next tModLoader start. Restart tModLoader after changing

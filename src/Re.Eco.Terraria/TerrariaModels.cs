@@ -2,6 +2,14 @@ using Re.Steam;
 
 namespace Re.Eco.Terraria;
 
+/// <summary>Whether tModLoader has completed its first-launch bootstrap. The Steam manifest can say
+/// installed before tModLoader has downloaded its private runtime or written a log.</summary>
+public sealed record TerrariaBootstrapState(bool Known, bool Pending, string Detail)
+{
+    /// <summary>tModLoader is not installed, so bootstrap cannot be judged.</summary>
+    public static TerrariaBootstrapState Unknown(string detail) => new(false, false, detail);
+}
+
 /// <summary>One app's Steam state as the product commands report it.</summary>
 public sealed record TerrariaApp(
     TerrariaEdition Edition,
@@ -26,6 +34,17 @@ public sealed record TerrariaStatus(
     TerrariaLayout Layout,
     IReadOnlyList<TerrariaMod> Mods)
 {
+    /// <summary>The roots Steam discovery searched and the chosen result. Present even when
+    /// Steam is absent, so a missing-client report is actionable.</summary>
+    public SteamDiscoveryReport? Discovery { get; init; }
+
+    /// <summary>App manifests that could not be read or safely resolved.</summary>
+    public IReadOnlyList<SteamManifestIssue> ManifestIssues { get; init; } = [];
+
+    /// <summary>First-launch bootstrap evidence for tModLoader.</summary>
+    public TerrariaBootstrapState Bootstrap { get; init; } =
+        TerrariaBootstrapState.Unknown("tModLoader is not installed.");
+
     /// <summary>tModLoader is the default Play target because it is the editable, modded one.</summary>
     public TerrariaEdition PreferredEdition => TModLoader.Installed
         ? TerrariaEdition.TModLoader
@@ -34,8 +53,10 @@ public sealed record TerrariaStatus(
     /// <summary>At least one playable app is installed.</summary>
     public bool ReadyToPlay => Vanilla.Installed || TModLoader.Installed;
 
-    /// <summary>tModLoader needs the vanilla app files even though it is a separate Steam app.</summary>
-    public bool TModLoaderPlayable => Vanilla.Installed && TModLoader.Installed;
+    /// <summary>tModLoader needs the vanilla app files and a completed bootstrap before the
+    /// launcher calls it playable. Steam owns the actual first launch.</summary>
+    public bool TModLoaderPlayable =>
+        Vanilla.Installed && TModLoader.Installed && !Bootstrap.Pending;
 
     /// <summary>The exact next command a newcomer should run.</summary>
     public string Next
@@ -44,8 +65,10 @@ public sealed record TerrariaStatus(
         {
             if (!SteamFound)
                 return "Install Steam, then run: rl terraria status";
-            if (!TModLoaderPlayable)
+            if (!TModLoader.Installed)
                 return "rl terraria install --edition tmodloader --allow-launch";
+            if (Bootstrap.Pending)
+                return "rl terraria play --edition tmodloader --allow-launch  # first launch bootstraps";
             return "rl terraria play --allow-launch";
         }
     }
@@ -69,9 +92,25 @@ public sealed record TerrariaModInfo(
     string Version,
     IReadOnlyList<string> References)
 {
+    /// <summary>The catalog's published tModLoader/version pairs. Older catalog entries may omit
+    /// them; an empty list means compatibility is unknown, not incompatible.</summary>
+    public IReadOnlyList<TerrariaCatalogVersion> Versions { get; init; } = [];
+
     /// <summary>The exact string written to <c>enabled.json</c>.</summary>
     public string EnabledName => InternalName;
 }
+
+/// <summary>One published version pair from the tModLoader catalog.</summary>
+public sealed record TerrariaCatalogVersion(string ModVersion, string TModLoaderVersion);
+
+/// <summary>A search result plus the cache/source evidence the user needs to judge staleness.</summary>
+public sealed record TerrariaCatalogSearch(
+    IReadOnlyList<TerrariaModInfo> Mods,
+    string Source,
+    DateTimeOffset? FetchedAt,
+    bool Stale,
+    string? InstalledTModLoaderVersion,
+    IReadOnlyList<string> Warnings);
 
 /// <summary>Progress for a mod download/scan operation, independent of a terminal or GUI.</summary>
 public sealed record TerrariaProgress(string Stage, double Fraction);
@@ -79,11 +118,34 @@ public sealed record TerrariaProgress(string Stage, double Fraction);
 /// <summary>One result of a mod enable/disable request, in the same shape every surface reads.</summary>
 public sealed record TerrariaModToggle(string Mod, bool Enabled);
 
+/// <summary>A local .tmod file that was skipped or an identity collision that was observed.</summary>
+public sealed record TerrariaModIssue(string File, string Reason);
+
 /// <summary>The typed payload of a tModLoader mod listing.</summary>
-public sealed record TerrariaModsView(IReadOnlyList<TerrariaMod> Mods);
+public sealed record TerrariaModsView(IReadOnlyList<TerrariaMod> Mods)
+{
+    /// <summary>Malformed, oversized or ambiguous mod files that were not enabled.</summary>
+    public IReadOnlyList<TerrariaModIssue> Issues { get; init; } = [];
+}
 
 /// <summary>The typed payload of a Workshop catalog search.</summary>
-public sealed record TerrariaModSearchView(IReadOnlyList<TerrariaModInfo> Mods);
+public sealed record TerrariaModSearchView(IReadOnlyList<TerrariaModInfo> Mods)
+{
+    /// <summary>Where the catalog list came from: <c>network</c>, <c>cache</c>, or <c>none</c>.</summary>
+    public string Source { get; init; } = "none";
+
+    /// <summary>When the cached list was written, when one was used.</summary>
+    public DateTimeOffset? FetchedAt { get; init; }
+
+    /// <summary>Whether a failed refresh served a stale cache.</summary>
+    public bool Stale { get; init; }
+
+    /// <summary>The locally detected tModLoader version, if any.</summary>
+    public string? InstalledTModLoaderVersion { get; init; }
+
+    /// <summary>Compatibility or fallback warnings that must not be hidden in the GUI.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
 
 /// <summary>The result of asking Steam to fetch and enable a set of mods.</summary>
 public sealed record TerrariaModInstallResult(

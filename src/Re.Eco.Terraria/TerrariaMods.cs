@@ -18,11 +18,21 @@ public sealed class TerrariaMods(
 {
     private readonly TimeSpan _downloadTimeout = downloadTimeout ?? TimeSpan.FromMinutes(3);
     private readonly Func<bool> _isGameRunning = isGameRunning ?? TerrariaProcess.IsRunning;
+    private IReadOnlyList<TerrariaModIssue> _lastIssues = [];
+
+    /// <summary>Issues from the most recent listing, so a product surface can show skipped or
+    /// ambiguous files without hiding the valid mods.</summary>
+    public IReadOnlyList<TerrariaModIssue> LastIssues => _lastIssues;
 
     /// <summary>Lists one row per internal mod name, preferring the Workshop copy with the highest
     /// version and reporting whether <c>enabled.json</c> contains it.</summary>
-    public async Task<IReadOnlyList<TerrariaMod>> ListAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<TerrariaMod>> ListAsync(CancellationToken ct) =>
+        (await ListWithIssuesAsync(ct).ConfigureAwait(false)).Mods;
+
+    /// <summary>Lists valid mods and the malformed/ambiguous files that were skipped.</summary>
+    public async Task<TerrariaModsView> ListWithIssuesAsync(CancellationToken ct)
     {
+        var issues = new List<TerrariaModIssue>();
         var enabled = await ReadEnabledAsync(ct).ConfigureAwait(false);
         var discovered = new Dictionary<string, TerrariaMod>(StringComparer.OrdinalIgnoreCase);
 
@@ -39,13 +49,17 @@ public sealed class TerrariaMods(
                 foreach (var file in TmodFiles(item))
                 {
                     var name = Path.GetFileNameWithoutExtension(file);
-                    if (string.IsNullOrWhiteSpace(name))
+                    var nameError = TerrariaModName.Validate(name);
+                    if (nameError is not null)
+                    {
+                        issues.Add(new TerrariaModIssue(file, nameError));
                         continue;
+                    }
                     var version = VersionOf(file);
                     var mod = new TerrariaMod(
                         name, name, version, enabled.Contains(name), "workshop",
                         workshopId, file);
-                    AddPreferred(discovered, mod);
+                    AddPreferred(discovered, mod, issues);
                 }
             }
         }
@@ -53,15 +67,24 @@ public sealed class TerrariaMods(
         foreach (var file in TmodFiles(layout.Mods))
         {
             var name = Path.GetFileNameWithoutExtension(file);
-            if (string.IsNullOrWhiteSpace(name))
+            var nameError = TerrariaModName.Validate(name);
+            if (nameError is not null)
+            {
+                issues.Add(new TerrariaModIssue(file, nameError));
                 continue;
+            }
             AddPreferred(discovered, new TerrariaMod(
-                name, name, "local", enabled.Contains(name), "local", null, file));
+                name, name, "local", enabled.Contains(name), "local", null, file), issues);
         }
 
-        return discovered.Values
-            .OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+        _lastIssues = issues;
+        return new TerrariaModsView(
+            discovered.Values
+                .OrderBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray())
+        {
+            Issues = issues,
+        };
     }
 
     /// <summary>Enables or disables one installed mod. Returns false when no mod has that internal
@@ -69,6 +92,8 @@ public sealed class TerrariaMods(
     public async Task<bool> SetEnabledAsync(string name, bool enabled, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (TerrariaModName.Validate(name) is not null)
+            return false;
         RefuseWhileRunning();
         var mods = await ListAsync(ct).ConfigureAwait(false);
         var mod = mods.FirstOrDefault(candidate =>
@@ -214,7 +239,7 @@ public sealed class TerrariaMods(
                 foreach (var file in TmodFiles(item))
                 {
                     var name = Path.GetFileNameWithoutExtension(file);
-                    if (!string.IsNullOrWhiteSpace(name))
+                    if (TerrariaModName.Validate(name) is null)
                     {
                         requested.Add(new TerrariaModInfo(id, name, name, VersionOf(file), []));
                     }
@@ -232,6 +257,25 @@ public sealed class TerrariaMods(
         return new TerrariaModInstallResult(
             requested, dependencies, enabled.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
             warnings, steamResult);
+    }
+
+    /// <summary>Re-downloads every installed Workshop mod and enables it again. This is an
+    /// explicit refresh, not a subscription: Steam does not auto-update items downloaded through
+    /// <c>workshop_download_item</c>, so the user chooses when to refresh.</summary>
+    public async Task<TerrariaModInstallResult> UpdateAsync(
+        IProgress<TerrariaProgress>? progress,
+        CancellationToken ct)
+    {
+        var installed = await ListAsync(ct).ConfigureAwait(false);
+        var workshop = installed
+            .Where(mod => mod.WorkshopId is not null)
+            .Select(mod => mod.WorkshopId!.Value.ToString(CultureInfo.InvariantCulture))
+            .Distinct()
+            .ToArray();
+        if (workshop.Length == 0)
+            throw new InvalidOperationException(
+                "No Workshop-installed mods were found; nothing to update.");
+        return await InstallAsync(workshop, force: true, progress, ct).ConfigureAwait(false);
     }
 
     /// <summary>Refuses a mod-set edit while the game owns the same file. The caller sees an
@@ -256,7 +300,7 @@ public sealed class TerrariaMods(
             var names = await JsonSerializer.DeserializeAsync<string[]>(stream, cancellationToken: ct)
                 .ConfigureAwait(false);
             return new HashSet<string>(
-                names?.Where(name => !string.IsNullOrWhiteSpace(name)) ?? [],
+                names?.Where(name => TerrariaModName.Validate(name) is null) ?? [],
                 StringComparer.OrdinalIgnoreCase);
         }
         catch (JsonException)
@@ -272,7 +316,7 @@ public sealed class TerrariaMods(
         RefuseWhileRunning();
         Directory.CreateDirectory(layout.Mods);
         var ordered = names
-            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Where(name => TerrariaModName.Validate(name) is null)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -433,10 +477,26 @@ public sealed class TerrariaMods(
 
     private static void AddPreferred(
         Dictionary<string, TerrariaMod> mods,
-        TerrariaMod candidate)
+        TerrariaMod candidate,
+        List<TerrariaModIssue> issues)
     {
-        if (!mods.TryGetValue(candidate.Name, out var existing)
-            || CompareVersion(candidate.Version, existing.Version) > 0
+        if (!mods.TryGetValue(candidate.Name, out var existing))
+        {
+            mods[candidate.Name] = candidate;
+            return;
+        }
+
+        if (candidate.WorkshopId is not null
+            && existing.WorkshopId is not null
+            && candidate.WorkshopId != existing.WorkshopId)
+        {
+            issues.Add(new TerrariaModIssue(
+                candidate.Path,
+                $"Internal name '{candidate.Name}' is provided by Workshop items "
+                + $"{existing.WorkshopId} and {candidate.WorkshopId}; the newer copy wins."));
+        }
+
+        if (CompareVersion(candidate.Version, existing.Version) > 0
             || (candidate.Source == "workshop" && existing.Source != "workshop"))
         {
             mods[candidate.Name] = candidate;

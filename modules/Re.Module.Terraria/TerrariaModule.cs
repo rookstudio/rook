@@ -36,14 +36,22 @@ public sealed class TerrariaModule : ILauncherModule
         var environment = SteamEnvironment.Discover(
             [TerrariaSteam.VanillaAppId, TerrariaSteam.TModLoaderAppId],
             new SteamDiscoveryOptions(Root: steamRoot));
+        var discovery = environment is null
+            ? SteamEnvironment.Describe(new SteamDiscoveryOptions(Root: steamRoot))
+            : new SteamDiscoveryReport(
+                environment.Root,
+                environment.SearchedRoots,
+                environment.Libraries.Select(library => library.Root).ToArray(),
+                environment.DiscoveryDetail);
         var layout = TerrariaLayout.Discover();
         var steam = environment is null ? null : new SteamClient(environment);
         var catalog = new TerrariaModCatalog(
             http, Path.Combine(paths.Cache, "terraria"));
         var mods = new TerrariaMods(layout, environment, steam, catalog);
-        var game = new TerrariaGame(layout, environment, steam, mods);
+        var game = new TerrariaGame(layout, environment, steam, mods, discovery);
 
         builder.AddReadiness(new TerrariaReadiness(game));
+        builder.AddDoctorProbe(new TerrariaDoctorProbe(game));
         builder.AddPlugin(
             TerrariaProductPlugin.Id,
             new TerrariaProductPlugin(game, mods, catalog, options.Progress));

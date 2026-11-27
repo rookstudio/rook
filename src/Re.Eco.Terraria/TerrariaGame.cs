@@ -1,3 +1,4 @@
+using System.Reflection;
 using Re.Steam;
 
 namespace Re.Eco.Terraria;
@@ -9,13 +10,48 @@ public sealed class TerrariaGame(
     TerrariaLayout layout,
     SteamEnvironment? environment,
     SteamClient? steam,
-    TerrariaMods mods)
+    TerrariaMods mods,
+    SteamDiscoveryReport? discovery = null,
+    Func<bool>? isGameRunning = null)
 {
+    private readonly Func<bool> _isGameRunning = isGameRunning ?? TerrariaProcess.IsRunning;
     /// <summary>The save/mod layout this game reads.</summary>
     public TerrariaLayout Layout { get; } = layout;
 
     /// <summary>The Steam installation, or null when Steam is absent.</summary>
     public SteamEnvironment? Environment { get; } = environment;
+
+    /// <summary>What discovery searched, including when no Steam root exists.</summary>
+    public SteamDiscoveryReport? Discovery { get; } = discovery;
+
+    /// <summary>First-launch runtime/log evidence for tModLoader. Pending does not mean the Steam
+    /// install is broken: the first Play may download tModLoader's private runtime.</summary>
+    public TerrariaBootstrapState Bootstrap => InspectBootstrap(App(TerrariaEdition.TModLoader));
+
+    /// <summary>The installed tModLoader assembly version, or null when the app/files are absent.
+    /// This is local evidence used only to annotate catalog compatibility.</summary>
+    public string? InstalledTModLoaderVersion
+    {
+        get
+        {
+            var install = App(TerrariaEdition.TModLoader).InstallDirectory;
+            if (string.IsNullOrWhiteSpace(install))
+                return null;
+            var assembly = Path.Combine(install, "tModLoader.dll");
+            if (!File.Exists(assembly))
+                return null;
+            try
+            {
+                return AssemblyName.GetAssemblyName(assembly).Version?.ToString();
+            }
+            catch (Exception exception) when (exception is IOException
+                or BadImageFormatException
+                or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+    }
 
     /// <summary>Reads only local Steam manifests and mod files; no network and no writes.</summary>
     public async Task<TerrariaStatus> StatusAsync(CancellationToken ct)
@@ -30,7 +66,12 @@ public sealed class TerrariaGame(
             App(TerrariaEdition.Vanilla),
             App(TerrariaEdition.TModLoader),
             Layout,
-            modList);
+            modList)
+        {
+            Discovery = Discovery,
+            ManifestIssues = Environment?.ManifestIssues ?? [],
+            Bootstrap = Bootstrap,
+        };
     }
 
     /// <summary>Opens Steam's install flow. For tModLoader it also requests vanilla Terraria,
@@ -113,6 +154,12 @@ public sealed class TerrariaGame(
             return TerrariaActionResult.Describe(
                 edition, "play", PlayCommand(edition));
         }
+        if (edition == TerrariaEdition.TModLoader && _isGameRunning())
+        {
+            return TerrariaActionResult.Refuse(
+                edition, "play",
+                "tModLoader is already running. Close it before launching another session.");
+        }
 
         var result = await steam.LaunchAsync(
             TerrariaSteam.AppId(edition), arguments, ct).ConfigureAwait(false);
@@ -145,6 +192,38 @@ public sealed class TerrariaGame(
     /// <summary>The CLI token for an edition, matching Respect's lowercase enum names.</summary>
     public static string Token(TerrariaEdition edition) =>
         edition == TerrariaEdition.Vanilla ? "vanilla" : "tmodloader";
+
+    private static TerrariaBootstrapState InspectBootstrap(TerrariaApp app)
+    {
+        if (!app.Installed || string.IsNullOrWhiteSpace(app.InstallDirectory))
+            return TerrariaBootstrapState.Unknown("tModLoader is not installed.");
+
+        var install = app.InstallDirectory;
+        var runtime = Path.Combine(install, "dotnet");
+        if (!Directory.Exists(runtime))
+        {
+            return new TerrariaBootstrapState(
+                true,
+                true,
+                "tModLoader is installed but its first launch will download the private .NET "
+                + $"runtime under {runtime}.");
+        }
+
+        var logs = Path.Combine(install, "tModLoader-Logs");
+        if (!Directory.Exists(logs)
+            || !Directory.EnumerateFiles(logs, "*.log", SearchOption.TopDirectoryOnly).Any())
+        {
+            return new TerrariaBootstrapState(
+                true,
+                true,
+                "tModLoader has no launch log yet; the first Play will finish its bootstrap.");
+        }
+
+        return new TerrariaBootstrapState(
+            true,
+            false,
+            "tModLoader bootstrap runtime and launch log are present.");
+    }
 
     private TerrariaApp App(TerrariaEdition edition)
     {

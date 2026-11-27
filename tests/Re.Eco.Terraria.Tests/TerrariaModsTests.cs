@@ -81,6 +81,87 @@ public sealed class TerrariaModsTests : IDisposable
     }
 
     [Fact]
+    public async Task InvalidInternalNamesAreSkippedWithATypedIssue()
+    {
+        var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
+        Directory.CreateDirectory(layout.Mods);
+        await File.WriteAllTextAsync(Path.Combine(layout.Mods, "...tmod"), Tmod);
+        await File.WriteAllTextAsync(Path.Combine(layout.Mods, "ValidMod.tmod"), Tmod);
+        var mods = CreateMods(layout);
+
+        var listing = await mods.ListWithIssuesAsync(default);
+
+        listing.Mods.Should().ContainSingle()
+            .Which.Name.Should().Be("ValidMod");
+        listing.Issues.Should().ContainSingle()
+            .Which.Reason.Should().Contain("traversal");
+        (await mods.SetEnabledAsync("../escape", true, default)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task WriteEnabledDropsInvalidNames()
+    {
+        var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
+        var mods = CreateMods(layout);
+
+        await mods.WriteEnabledAsync(["ValidMod", "../escape", "bad/name"], default);
+
+        var names = JsonSerializer.Deserialize<string[]>(
+            await File.ReadAllTextAsync(layout.EnabledFile))!;
+        names.Should().Equal("ValidMod");
+    }
+
+    [Fact]
+    public async Task DuplicateInternalNamesFromTwoWorkshopItemsAreReported()
+    {
+        var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
+        var environment = Environment();
+        foreach (var id in new[] { "1001", "1002" })
+        {
+            var directory = Path.Combine(
+                environment.WorkshopContent(TerrariaSteam.TModLoaderAppId)!, id, "2026.6");
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(Path.Combine(directory, "SameName.tmod"), Tmod);
+        }
+        var mods = new TerrariaMods(
+            layout, environment, new SteamClient(environment, new WorkshopRunner(environment)),
+            catalog: null, isGameRunning: () => false);
+
+        var listing = await mods.ListWithIssuesAsync(default);
+
+        listing.Mods.Should().ContainSingle().Which.Name.Should().Be("SameName");
+        listing.Issues.Should().ContainSingle()
+            .Which.Reason.Should().Contain("provided by Workshop items");
+    }
+
+    [Fact]
+    public async Task UpdateRefreshesAnAlreadyDownloadedWorkshopItem()
+    {
+        var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
+        var environment = Environment();
+        var workshop = Path.Combine(
+            environment.WorkshopContent(TerrariaSteam.TModLoaderAppId)!, "1001", "2026.6");
+        Directory.CreateDirectory(workshop);
+        await File.WriteAllTextAsync(Path.Combine(workshop, "CalamityMod.tmod"), Tmod);
+        Directory.CreateDirectory(layout.Mods);
+        await File.WriteAllTextAsync(
+            layout.EnabledFile, JsonSerializer.Serialize(new[] { "CalamityMod" }));
+        var mods = new TerrariaMods(
+            layout,
+            environment,
+            new SteamClient(environment, new WorkshopRunner(environment)),
+            catalog: null,
+            isGameRunning: () => false);
+
+        var result = await mods.UpdateAsync(null, default);
+
+        result.Steam.Started.Should().BeTrue();
+        result.Steam.ExitCode.Should().Be(0);
+        result.Requested.Should().ContainSingle(mod => mod.InternalName == "CalamityMod");
+        result.Enabled.Should().Contain("CalamityMod");
+    }
+
+    [Fact]
     public async Task PartialDownloadIsNeverEnabled()
     {
         var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));

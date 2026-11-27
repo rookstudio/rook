@@ -11,6 +11,7 @@ internal sealed class TerrariaDoctorProbe(TerrariaGame game) : IDoctorProbe
     internal const string ManifestUnreadable = "terraria.manifest-unreadable";
     internal const string AppMissing = "terraria.app-missing";
     internal const string ModsDirectoryAbsent = "terraria.mods-directory-absent";
+    internal const string BootstrapPending = "terraria.bootstrap-pending";
     internal const string EnabledListUnwritable = "terraria.enabled-list-unwritable";
 
     /// <inheritdoc />
@@ -55,6 +56,14 @@ internal sealed class TerrariaDoctorProbe(TerrariaGame game) : IDoctorProbe
                 AppMissing,
                 DoctorSeverity.Warning,
                 "install-tmodloader"));
+        }
+
+        if (status.TModLoader.Installed && status.Bootstrap.Pending)
+        {
+            findings.Add(new DoctorFinding(
+                BootstrapPending,
+                DoctorSeverity.Information,
+                "launch-tmodloader-once"));
         }
 
         if (!Directory.Exists(status.Layout.Mods))

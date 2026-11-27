@@ -2,6 +2,18 @@ using System.Globalization;
 
 namespace Re.Steam;
 
+/// <summary>What discovery searched and found. Root is null when Steam is absent; the searched
+/// list is still the useful diagnostic in that case.</summary>
+public sealed record SteamDiscoveryReport(
+    string? Root,
+    IReadOnlyList<string> Searched,
+    IReadOnlyList<string> Libraries,
+    string Detail);
+
+/// <summary>One app manifest that could not be read or safely resolved. A malformed optional
+/// manifest is a diagnostic, not a reason to hide every other Steam app.</summary>
+public sealed record SteamManifestIssue(uint AppId, string Path, string Detail);
+
 /// <summary>Steam's on-disk view: the client root, every library it knows about, and the app
 /// manifests a launcher asks for. Discovery never launches Steam and never writes to it.</summary>
 public sealed class SteamEnvironment
@@ -14,7 +26,10 @@ public sealed class SteamEnvironment
         bool isFlatpak,
         string? home,
         IReadOnlyList<SteamLibrary> libraries,
-        Dictionary<uint, SteamApp> apps)
+        Dictionary<uint, SteamApp> apps,
+        IReadOnlyList<SteamManifestIssue> manifestIssues,
+        IReadOnlyList<string> searchedRoots,
+        string discoveryDetail)
     {
         Root = root;
         Executable = executable;
@@ -22,6 +37,9 @@ public sealed class SteamEnvironment
         Home = home;
         Libraries = libraries;
         _apps = apps;
+        ManifestIssues = manifestIssues;
+        SearchedRoots = searchedRoots;
+        DiscoveryDetail = discoveryDetail;
     }
 
     /// <summary>The Steam client directory that owns <c>steamapps</c>.</summary>
@@ -39,6 +57,17 @@ public sealed class SteamEnvironment
 
     /// <summary>Every library, primary root first and duplicates removed.</summary>
     public IReadOnlyList<SteamLibrary> Libraries { get; }
+
+    /// <summary>App manifests that were unreadable or resolved outside their library.</summary>
+    public IReadOnlyList<SteamManifestIssue> ManifestIssues { get; }
+
+    /// <summary>Every root shape discovery considered, in order. The chosen root is
+    /// <see cref="Root"/>; this is the evidence a missing-Steam report can show.</summary>
+    public IReadOnlyList<string> SearchedRoots { get; }
+
+    /// <summary>A one-line explanation naming the chosen root and library count, or the searched
+    /// roots when Steam was not found.</summary>
+    public string DiscoveryDetail { get; }
 
     /// <summary>The client process state, read without starting Steam.</summary>
     public SteamClientState ClientState => SteamClientProbe.Inspect(Root, home: Home);
@@ -87,21 +116,51 @@ public sealed class SteamEnvironment
         SteamDiscoveryOptions? options = null)
     {
         options ??= new SteamDiscoveryOptions();
-        var root = FindRoot(options);
-        if (root is null)
+        var report = Describe(options);
+        if (report.Root is null)
             return null;
 
+        var root = report.Root;
         var primary = new SteamLibrary(root, Path.Combine(root, "steamapps"));
         var libraries = ReadLibraries(primary);
         var executables = FindExecutables(root, options);
-        var apps = ReadApps(libraries, appIds);
+        var appRead = ReadApps(libraries, appIds);
         return new SteamEnvironment(
             root,
             executables.Program,
             executables.IsFlatpak,
             options.Home,
             libraries,
-            apps);
+            appRead.Apps,
+            appRead.Issues,
+            report.Searched,
+            report.Detail);
+    }
+
+    /// <summary>Describes discovery even when Steam is absent, so a status or doctor report can
+    /// name the roots it tried without pretending the client exists.</summary>
+    public static SteamDiscoveryReport Describe(SteamDiscoveryOptions? options = null)
+    {
+        options ??= new SteamDiscoveryOptions();
+        var searched = CandidateRoots(options);
+        var root = searched.Select(NormalizeRoot).FirstOrDefault(candidate => candidate is not null);
+        if (root is null)
+        {
+            return new SteamDiscoveryReport(
+                null,
+                searched,
+                [],
+                $"Steam was not found; searched {searched.Count} root(s): "
+                + string.Join(", ", searched));
+        }
+
+        var libraries = ReadLibraries(new SteamLibrary(root, Path.Combine(root, "steamapps")));
+        return new SteamDiscoveryReport(
+            root,
+            searched,
+            libraries.Select(library => library.Root).ToArray(),
+            $"Steam root {root}; {libraries.Count} library root(s): "
+            + string.Join(", ", libraries.Select(library => library.Root)));
     }
 
     /// <summary>Finds the Steam root without reading app manifests. Exposed for a status report
@@ -109,8 +168,18 @@ public sealed class SteamEnvironment
     public static string? FindRoot(SteamDiscoveryOptions? options = null)
     {
         options ??= new SteamDiscoveryOptions();
+        return CandidateRoots(options)
+            .Select(NormalizeRoot)
+            .FirstOrDefault(candidate => candidate is not null);
+    }
+
+    /// <summary>The ordered path shapes discovery tries. Exposed so a diagnostic can show the same
+    /// list the search used, rather than a second hand-maintained copy.</summary>
+    public static IReadOnlyList<string> CandidateRoots(SteamDiscoveryOptions? options = null)
+    {
+        options ??= new SteamDiscoveryOptions();
         if (!string.IsNullOrWhiteSpace(options.Root))
-            return NormalizeRoot(options.Root);
+            return [options.Root];
 
         var home = options.Home;
         if (string.IsNullOrWhiteSpace(home))
@@ -130,22 +199,22 @@ public sealed class SteamEnvironment
             candidates.Add(Path.Combine(home, ".steam", "steam"));
             candidates.Add(Path.Combine(home, ".steam", "root"));
             candidates.Add(Path.Combine(
+                home, "snap", "steam", "common", ".local", "share", "Steam"));
+            candidates.Add(Path.Combine(
                 home, ".var", "app", "com.valvesoftware.Steam", ".local", "share", "Steam"));
             candidates.Add(Path.Combine(
                 home, "Library", "Application Support", "Steam"));
         }
         if (!string.IsNullOrWhiteSpace(data))
             candidates.Add(Path.Combine(data, "Steam"));
-        if (!string.IsNullOrWhiteSpace(options.ProgramFiles))
-            candidates.Add(Path.Combine(options.ProgramFiles, "Steam"));
 
-        foreach (var candidate in candidates)
-        {
-            var normalized = NormalizeRoot(candidate);
-            if (normalized is not null)
-                return normalized;
-        }
-        return null;
+        var programFiles = options.ProgramFiles;
+        if (string.IsNullOrWhiteSpace(programFiles) && OperatingSystem.IsWindows())
+            programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (!string.IsNullOrWhiteSpace(programFiles))
+            candidates.Add(Path.Combine(programFiles, "Steam"));
+
+        return candidates;
     }
 
     private static string? NormalizeRoot(string? path)
@@ -216,11 +285,12 @@ public sealed class SteamEnvironment
         return libraries;
     }
 
-    private static Dictionary<uint, SteamApp> ReadApps(
+    private static AppRead ReadApps(
         IReadOnlyList<SteamLibrary> libraries,
         IReadOnlyCollection<uint> appIds)
     {
         var apps = new Dictionary<uint, SteamApp>();
+        var issues = new List<SteamManifestIssue>();
         foreach (var library in libraries)
         {
             foreach (var appId in appIds.Distinct())
@@ -248,6 +318,10 @@ public sealed class SteamEnvironment
                             Path.GetFullPath(common) + Path.DirectorySeparatorChar,
                             StringComparison.Ordinal))
                     {
+                        issues.Add(new SteamManifestIssue(
+                            appId,
+                            manifest,
+                            "install directory escapes its Steam library"));
                         install = null;
                     }
 
@@ -267,12 +341,16 @@ public sealed class SteamEnvironment
                 }
                 catch (Exception exception) when (exception is IOException or FormatException)
                 {
-                    // One unreadable manifest is a missing app, not a broken launcher.
+                    issues.Add(new SteamManifestIssue(appId, manifest, exception.Message));
                 }
             }
         }
-        return apps;
+        return new AppRead(apps, issues);
     }
+
+    private sealed record AppRead(
+        Dictionary<uint, SteamApp> Apps,
+        IReadOnlyList<SteamManifestIssue> Issues);
 
     private static ExecutableChoice FindExecutables(
         string root,

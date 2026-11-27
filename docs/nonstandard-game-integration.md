@@ -246,6 +246,8 @@ These are the parts of the architecture that made the integration possible and s
   can read the process environment or filesystem. Signatures are admission control, not isolation.
 - **Direction:** keep the trusted-extension model explicit. A real sandbox needs a separate process
   and capability RPC; do not pretend the current signature or attenuation boundary provides it.
+  This is deferred for the first product phase. If a Rust host replaces the core later, preserve the
+  command catalog, typed payloads, daemon protocol and module manifest as the language-neutral seam.
 - **Done when:** a tampered package is refused before `Register` runs (done), and the model is
   described as trusted code everywhere while accidental secret/setting sharing is attenuated
   (done).

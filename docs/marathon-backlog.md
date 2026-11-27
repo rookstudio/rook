@@ -607,6 +607,13 @@ usable and module-neutral while the product seams are completed.
 - The launcher does not become a Steam credential or store implementation.
 - Modules remain trusted startup code until a separately approved out-of-process executor exists;
   MOD-04 chose explicit attenuation and wording, not isolation.
+- **No module sandbox in the first product phase.** Out-of-process execution with capability RPC is
+  deferred because it changes the module execution contract and needs a language-agnostic worker
+  boundary. Keep the trusted-extension wording; do not add UI or docs that imply isolation.
+- **Rust is an option, not a commitment.** A future Rust host can replace the core implementation
+  behind the existing command catalog, typed payloads, daemon protocol and module manifest. Do not
+  bake Rust-specific assumptions into modules or the GUI now; the current .NET module contract is
+  the seam to preserve.
 - Permissions are advisory until SEC-02 enforces them.
 - Online authentication requires network, provider ids and Linux Secret Service; no plaintext
   fallback.

@@ -12,7 +12,7 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `983b207` on `fix/autonomous-hardening` |
+| App HEAD | `82dcce5` on `fix/autonomous-hardening` |
 | Core HEAD | `98e914f` on `master`; both trees clean |
 | App gate | `./gate.sh`: 1252 passed, 0 skipped, publish + smoke + template + package lifecycle + desktop check |
 | Core gate | 17 passed |
@@ -315,7 +315,7 @@ usable and module-neutral while the product seams are completed.
 
 ### MC-01 - Real JVM full journey in the live suite
 
-- **Priority:** P1. **Effort:** M. **Status:** partial.
+- **Priority:** P1. **Effort:** M. **Status:** blocked on a real client/display host; JVM tiers are live-tested.
 - **Current:** hermetic gate uses a stub; opt-in live suite exercises tiers against a real Java and a
   real client launch was verified by hand, but the assembled Minecraft command against a live JVM is
   not one automated test.
@@ -394,7 +394,7 @@ usable and module-neutral while the product seams are completed.
 
 ### GUI-04 - Form vocabulary for non-standard games
 
-- **Priority:** P2. **Effort:** M. **Status:** open.
+- **Priority:** P2. **Effort:** M. **Status:** accepted gap.
 - **Current:** generated forms know text/enum/flag; no file picker, world picker, suggestions,
   nested lists or repeatable values.
 - **Work:** add neutral control kinds/suggestions/validation to declarations; module-owned
@@ -498,7 +498,7 @@ usable and module-neutral while the product seams are completed.
 
 ### KERN-05 - Incremental store reachability
 
-- **Priority:** P2. **Effort:** L. **Status:** open.
+- **Priority:** P2. **Effort:** L. **Status:** accepted performance gap; correctness stays full-sweep.
 - **Current:** `store collect` recomputes the entire reachable set each run; fail-closed if any plan
   cannot resolve.
 - **Work:** durable reachability index updated by plan/manifest transitions, with a full-sweep
@@ -517,7 +517,7 @@ usable and module-neutral while the product seams are completed.
 
 ### KERN-07 - Cross-volume store boundary
 
-- **Priority:** P2. **Effort:** M. **Status:** risk.
+- **Priority:** P2. **Effort:** M. **Status:** accepted risk with a doctor warning; no silent guarantee.
 - **Current:** cross-volume world/store silently falls back to copies; doctor reports the boundary
   where mount table is readable.
 - **Work:** explicit copy plan/consent or require same-volume placement; never silently degrade

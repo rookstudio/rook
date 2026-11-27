@@ -12,7 +12,7 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `82dcce5` on `fix/autonomous-hardening` |
+| App HEAD | `b40eea6` on `fix/autonomous-hardening` |
 | Core HEAD | `98e914f` on `master`; both trees clean |
 | App gate | `./gate.sh`: 1252 passed, 0 skipped, publish + smoke + template + package lifecycle + desktop check |
 | Core gate | 17 passed |
@@ -215,7 +215,7 @@ usable and module-neutral while the product seams are completed.
 
 ### TER-07 - Terraria product depth
 
-- **Priority:** P2. **Effort:** L. **Status:** open.
+- **Priority:** P2. **Effort:** L. **Status:** resolved for local data; server is an accepted gap.
 - **Scope:** worlds/players list/manage, tModLoader modpack import/export, server launch/config,
   game logs/crash diagnostics, target-specific readiness, Steam Workshop page/update hints.
 - **Guard:** none of these may add game names to core/GUI; they stay module commands and payloads.
@@ -315,7 +315,7 @@ usable and module-neutral while the product seams are completed.
 
 ### MC-01 - Real JVM full journey in the live suite
 
-- **Priority:** P1. **Effort:** M. **Status:** blocked on a real client/display host; JVM tiers are live-tested.
+- **Priority:** P1. **Effort:** M. **Status:** accepted host blocker; JVM tiers are live-tested.
 - **Current:** hermetic gate uses a stub; opt-in live suite exercises tiers against a real Java and a
   real client launch was verified by hand, but the assembled Minecraft command against a live JVM is
   not one automated test.
@@ -325,7 +325,7 @@ usable and module-neutral while the product seams are completed.
 
 ### MC-02 - Live vendor Java fetch/project/launch
 
-- **Priority:** P2. **Effort:** M. **Status:** partial.
+- **Priority:** P2. **Effort:** M. **Status:** accepted host blocker; vendor contracts are live-tested.
 - **Current:** live tests describe Mojang/Temurin plans and prove verification/translation, but not
   the full fetch → project → launch journey against a live endpoint.
 - **Work:** add opt-in full journey with a pinned runtime description and digest; cover cancellation
@@ -335,7 +335,7 @@ usable and module-neutral while the product seams are completed.
 
 ### MC-03 - ReLib native extraction parity
 
-- **Priority:** P2. **Effort:** S. **Status:** risk.
+- **Priority:** P2. **Effort:** S. **Status:** accepted boundary; launcher handles both native forms.
 - **Current:** launcher handles LWJGL-2 and LWJGL-3 natives; ReLib's own `DescribeNatives` /
   `ExtractNativesAsync` still key on the `natives` map only.
 - **Work:** fix ReLib or document the launcher-only workaround and version boundary.
@@ -343,7 +343,7 @@ usable and module-neutral while the product seams are completed.
 
 ### SUN-01 - Port/pack instance support
 
-- **Priority:** P2. **Effort:** L. **Status:** open.
+- **Priority:** P2. **Effort:** L. **Status:** accepted gap.
 - **Current:** `port`/`pack` records are refused with a named limitation; mod projection is not
   implemented.
 - **Work:** define ported-instance ownership, content projection and conflict rules; keep
@@ -353,7 +353,7 @@ usable and module-neutral while the product seams are completed.
 
 ### SUN-02 - Sunrise snapshots, pack browser and server
 
-- **Priority:** P2. **Effort:** L. **Status:** open.
+- **Priority:** P2. **Effort:** L. **Status:** accepted gap; snapshot coverage is implemented.
 - **Current:** present/contain/mods/play; no snapshot coverage, modpack browser or server management.
 - **Work:** reuse the generic snapshot vocabulary where Sunrise has a storage boundary; add module
   commands and typed payloads for the rest.
@@ -426,7 +426,7 @@ usable and module-neutral while the product seams are completed.
 
 ### GUI-07 - Operation-owned timeout and external cancellation
 
-- **Priority:** P1. **Effort:** M. **Status:** partial.
+- **Priority:** P1. **Effort:** M. **Status:** accepted for the current external-store boundary.
 - **Current:** `RunCommand` is bounded by `RELAUNCHD_COMMAND_TIMEOUT_SECONDS` (default 180s); declared
   long commands use `StartCommand`. Workshop refresh now determines missing content from a settled
   `TMOD` fingerprint, so cancel-then-retry requeues partial content and never enables it. External
@@ -753,3 +753,5 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   Terraria-only install is covered by a widget test.
 - 2026-11-26 GUI-01 - streamed prompt bridge: JSON stderr/stdio child transport, daemon
   prompt/answer RPC, checked prompt ids, protocol v5, global Flutter prompt banner.
+
+See `docs/final-audit.md` for the definition-of-done audit and residual blockers.

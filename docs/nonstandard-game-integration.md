@@ -122,6 +122,12 @@ These are the parts of the architecture that made the integration possible and s
   catalog carries it and generated forms require a successful preview before submitting a selected
   network/process/write/delete effect. Minecraft install/repair use `instance plan`; pack import
   uses `pack inspect`.
+- **2026-11-27, one status page:** every game's `status` now renders through the core's fetch page
+  (`FetchView`, `FetchProductResult`, `Re.Cli.FetchRenderer`): an emblem, boxed sections of
+  meaning-labelled facts, the next command, and a palette. A module supplies facts and emphasis and
+  never a renderer; Minecraft's game-local `StatusRenderer` is gone, and Sunrise and Terraria no
+  longer print an undifferentiated field list. The page is dropped to plain text under `--no-color`,
+  loses its emblem on a narrow terminal, and is never serialized, so `--json` is unchanged.
 
 ## Register
 

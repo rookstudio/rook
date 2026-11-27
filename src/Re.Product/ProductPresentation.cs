@@ -34,4 +34,18 @@ public static class ProductPresentation
         PresentationView.Detail(
             title,
             fields.Select(field => PresentedField.Of(field.Label, field.Value)).ToArray());
+
+    /// <summary>One labelled fact for a <see cref="FetchView"/>; the icon names what the fact is
+    /// about so every page draws it the same way.</summary>
+    public static FetchFact Fact(
+        FetchIcon icon, string label, string? value, Emphasis emphasis = Emphasis.Neutral) =>
+        new(icon, label, value, emphasis);
+
+    /// <summary>A fetch page with its emblem and the command that moves the setup forward.</summary>
+    public static FetchView Fetch(
+        string heading,
+        FetchEmblem emblem,
+        IReadOnlyList<FetchSection> sections,
+        string? next = null) =>
+        new(heading, sections) { Emblem = emblem, Next = next };
 }

@@ -106,8 +106,47 @@ internal sealed class HorizonOperationsAdapter(
             new("Play session", playSession),
         };
         fields.Add(new ResultField("Next", next));
-        return new RichProductResult(
-            true, fields, ProductPresentation.Panel("Sunrise", fields),
+        var sections = new List<FetchSection>
+        {
+            new(
+                "Sunrise",
+                [
+                    ProductPresentation.Fact(FetchIcon.Launcher, "Launcher", status.LauncherVersion),
+                    ProductPresentation.Fact(
+                        FetchIcon.Build,
+                        "Build",
+                        tag ?? "none",
+                        tag is null ? Emphasis.Muted : Emphasis.Neutral),
+                    ProductPresentation.Fact(
+                        FetchIcon.Installed,
+                        "Prepared",
+                        tag is null ? "no build" : status.Prepared ? "yes" : "no",
+                        tag is null
+                            ? Emphasis.Muted
+                            : status.Prepared ? Emphasis.Positive : Emphasis.Warning),
+                    ProductPresentation.Fact(
+                        FetchIcon.Instances, "Instances", status.Instances.Count.ToString()),
+                    ProductPresentation.Fact(
+                        FetchIcon.Instance,
+                        "Selected instance",
+                        selected is null ? "none" : $"{selected.Name} ({selected.Id})",
+                        selected is null ? Emphasis.Muted : Emphasis.Neutral),
+                    ProductPresentation.Fact(
+                        FetchIcon.Session,
+                        "Play session",
+                        playSession,
+                        platformSession ? Emphasis.Positive : Emphasis.Warning),
+                    ProductPresentation.Fact(FetchIcon.Data, "Installation", status.LauncherPath),
+                ]),
+        };
+        return new FetchProductResult(
+            true,
+            fields,
+            ProductPresentation.Fetch(
+                selected?.Name ?? "Sunrise",
+                new FetchEmblem("Sunrise", "sunrise"),
+                sections,
+                next),
             new LauncherSunriseStatusView(
                 status.LauncherPath,
                 status.LauncherVersion,

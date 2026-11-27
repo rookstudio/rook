@@ -115,8 +115,80 @@ internal sealed class TerrariaOperations(
             new("tModLoader save", status.Layout.TModLoaderRoot),
             new("Next", status.Next),
         };
-        var view = ProductPresentation.Panel("Terraria", fields);
-        return new RichProductResult(true, fields, view, status);
+        var sections = new List<FetchSection>
+        {
+            new(
+                "Steam",
+                [
+                    ProductPresentation.Fact(
+                        FetchIcon.Steam,
+                        "Steam",
+                        status.SteamFound ? status.SteamRoot ?? "found" : "not found",
+                        status.SteamFound ? Emphasis.Neutral : Emphasis.Negative),
+                    ProductPresentation.Fact(
+                        FetchIcon.Info, "Discovery", status.Discovery?.Detail ?? "not inspected"),
+                    ProductPresentation.Fact(
+                        FetchIcon.State, "Client", status.SteamClient.Detail),
+                    ProductPresentation.Fact(
+                        FetchIcon.Key, "Session", status.SteamSession.Detail),
+                    ProductPresentation.Fact(
+                        FetchIcon.Shield, "Ownership", status.SteamOwnership.Detail),
+                    ProductPresentation.Fact(FetchIcon.Shield, "Steam required", "yes"),
+                ]),
+            new(
+                "Terraria",
+                [
+                    ProductPresentation.Fact(
+                        FetchIcon.Package,
+                        "Terraria",
+                        App(status.Vanilla),
+                        status.Vanilla.Installed ? Emphasis.Neutral : Emphasis.Muted),
+                    ProductPresentation.Fact(
+                        FetchIcon.State, "Terraria state", status.Vanilla.InstallState),
+                    ProductPresentation.Fact(
+                        FetchIcon.Package,
+                        "tModLoader",
+                        App(status.TModLoader),
+                        status.TModLoader.Installed ? Emphasis.Neutral : Emphasis.Muted),
+                    ProductPresentation.Fact(
+                        FetchIcon.State, "tModLoader state", status.TModLoader.InstallState),
+                    ProductPresentation.Fact(
+                        FetchIcon.Info, "tModLoader bootstrap", status.Bootstrap.Detail),
+                    ProductPresentation.Fact(
+                        FetchIcon.Mods,
+                        "Mods",
+                        $"{status.Mods.Count} installed, {enabled} enabled"),
+                ]),
+            new(
+                "Target",
+                [
+                    ProductPresentation.Fact(
+                        FetchIcon.Target,
+                        "Target",
+                        $"{status.Target.Runtime} ({status.Target.SteamIntegration})"),
+                    ProductPresentation.Fact(
+                        FetchIcon.Installed,
+                        "Supported",
+                        status.Target.Supported ? "yes" : "no",
+                        status.Target.Supported ? Emphasis.Positive : Emphasis.Negative),
+                    ProductPresentation.Fact(
+                        FetchIcon.Warning, "Workshop hint", status.Target.WorkshopHint),
+                    ProductPresentation.Fact(
+                        FetchIcon.Path, "tModLoader save", status.Layout.TModLoaderRoot),
+                ]),
+        };
+        var persona = status.SteamSession.PersonaName is { Length: > 0 } name
+            ? name
+            : status.SteamSession.AccountName;
+        return new FetchProductResult(
+            true,
+            fields,
+            ProductPresentation.Fetch(
+                persona is { Length: > 0 } ? $"{persona} @ Terraria" : "Terraria",
+                new FetchEmblem("Terraria", "terraria"),
+                sections,
+                status.Next),
+            status);
     }
 
     private async Task<ProductCommandResult> InstallAsync(

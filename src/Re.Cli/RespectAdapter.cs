@@ -274,6 +274,14 @@ internal static class RespectAdapter
                         JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson));
                     WriteMachineFailure(result, context.Output);
                 }
+                else if (result is IFetchPresentable fetch)
+                {
+                    // A status page names its facts and their meaning; the layout is the core's one
+                    // fetch renderer, so every game's status reads the same without a game-local
+                    // renderer (ADR 0004).
+                    ApplyColorPreference(context.Output.SupportsColor);
+                    FetchRenderer.Render(fetch.Fetch());
+                }
                 else if (result is IRichlyPresentable rich)
                 {
                     // A result that describes a rich view (cards, tables, images) is preferred over

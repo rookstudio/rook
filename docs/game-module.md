@@ -150,9 +150,46 @@ The command root is the module's `ModuleCommandGroup`; the core must not know it
 ecosystem id takes the form `eco:<root>` (for example `eco:terraria` next to the `terraria` command
 group); the GUI uses that local name to join an overview game to its declared commands and its
 account-binding consumer. A product command
-returns `ProductCommandResult` (flat fields for `--json` and plain text) or `RichProductResult`
-(the same fields plus a `PresentationView` for the terminal). A GUI consumes the flat fields and
-the `--json --help` command catalog, so keep labels stable.
+returns `ProductCommandResult` (flat fields for `--json` and plain text), `RichProductResult`
+(the same fields plus a `PresentationView` for the terminal) or `FetchProductResult` (the same
+fields plus a `FetchView`, the fetch-tool status page described below). A GUI consumes the flat
+fields and the `--json --help` command catalog, so keep labels stable.
+
+### The status page
+
+`rl <game> status` draws through one core layout, the fetch page: an emblem beside boxed sections
+of glyph-labelled facts, then the command that moves the setup forward. A game supplies facts and
+meaning, never drawing code — that is what keeps every ecosystem's status the same page and a new
+game free of a renderer. Describe the page with `FetchView` and return it in a
+`FetchProductResult` (or implement `IFetchPresentable` on the result record):
+
+```csharp
+var sections = new List<FetchSection>
+{
+    new("MyGame",
+    [
+        ProductPresentation.Fact(FetchIcon.Launcher, "Launcher", version),
+        ProductPresentation.Fact(FetchIcon.Installed, "Installed",
+            installed ? "yes" : "no",
+            installed ? Emphasis.Positive : Emphasis.Negative),
+    ]),
+};
+return new FetchProductResult(
+    true, fields,
+    ProductPresentation.Fetch(
+        heading: $"{account} @ {instance}",
+        emblem: new FetchEmblem("MyGame", "mygame"), // three letters + a stable colour seed
+        sections,
+        next: "rl mygame play --allow-launch"),
+    payload);
+```
+
+`FetchIcon` names what a fact is about, so its glyph and colour are chosen once for every page;
+`Emphasis` colours the value by meaning. The emblem is the ecosystem name's first three letters
+drawn in block type, coloured from `ColorSeed`, and is dropped on a terminal too narrow to keep the
+boxes readable. A box grows with its facts, wraps inside a fixed maximum width, and degrades to
+plain text under `--no-color`. The view is never serialized: `--json` still reads the flat fields
+and the typed payload.
 
 Every irreversible action is explicit: network effects need `--allow-sources`, process start needs
 `--allow-launch`, destruction needs `--yes`. An interactive surface may ask for the same consent,

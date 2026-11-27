@@ -40,7 +40,7 @@ internal static class RichRenderer
     // A value becomes coloured, escaped markup once, here; a null value is the dimmed dash Pairs
     // already draws for a missing value.
     private static string? Cell(PresentedValue value) =>
-        value.Text is null ? null : Theme.Current.Wrap(ToTone(value.Emphasis), value.Text);
+        value.Text is null ? null : Theme.Current.Wrap(ToneOf(value.Emphasis), value.Text);
 
     private static IRenderable RenderTable(TableSection table)
     {
@@ -84,7 +84,7 @@ internal static class RichRenderer
     {
         var detail = RenderFields(card.Fields);
         var image = RenderImage(card.Image);
-        var title = Theme.Current.Wrap(ToTone(card.TitleEmphasis), card.Title);
+        var title = Theme.Current.Wrap(ToneOf(card.TitleEmphasis), card.Title);
         if (image is not null && card.Image!.Caption is { Length: > 0 } caption)
             return Ui.Row(Ui.Frame(image, Theme.Current.Wrap(Tone.Muted, caption)), Ui.Frame(detail, title));
         var body = image is null ? detail : Ui.Row(image, detail);
@@ -112,7 +112,9 @@ internal static class RichRenderer
         return avatar ? Procedural.Avatar(seed, AvatarScale) : Procedural.Icon(seed, AvatarScale);
     }
 
-    private static Tone ToTone(Emphasis emphasis) => emphasis switch
+    /// <summary>The theme tone a semantic <see cref="Emphasis"/> draws as; the one mapping every
+    /// surface renderer shares, so a value means the same colour wherever it is drawn.</summary>
+    internal static Tone ToneOf(Emphasis emphasis) => emphasis switch
     {
         Emphasis.Positive => Tone.Positive,
         Emphasis.Accent => Tone.Accent,

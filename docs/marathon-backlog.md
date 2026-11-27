@@ -149,21 +149,26 @@ usable and module-neutral while the product seams are completed.
 
 ### TER-01 - tModLoader bootstrap and first-launch readiness
 
-- **Priority:** P2. **Effort:** M. **Status:** risk.
-- **Current:** first tModLoader launch can download .NET/runtime files after Steam reports installed;
-  readiness considers the app ready too early.
-- **Work:** detect bootstrap state from local files/process; expose "first launch may bootstrap" and
-  do not claim playable until a launch probe or explicit marker; never launch twice concurrently.
-- **Evidence:** hermetic first-launch fixture plus a real tModLoader bootstrap smoke test.
+- **Priority:** P2. **Effort:** M. **Status:** resolved for local evidence.
+- **Current:** `TerrariaBootstrapState` distinguishes pending from completed from tModLoader's
+  private `dotnet` directory and launch log. Pending reports that the first Play will bootstrap and
+  does not claim `TModLoaderPlayable`; launch is still handed to Steam. A second tModLoader launch is
+  refused while its process is visible.
+- **Remaining:** a real first-launch smoke needs a fresh tModLoader install and display; it is not
+  claimed by the hermetic gate.
+- **Evidence:** `TerrariaGameTests` covers pending → ready, readiness text and the double-launch
+  refusal; `TerrariaDoctorProbeTests` covers the bootstrap finding.
 
 ### TER-02 - Workshop subscription and update contract
 
-- **Priority:** P1. **Effort:** M. **Status:** risk.
-- **Current:** direct `workshop_download_item` does not create subscriptions; no auto-update.
-- **Work:** decide and document subscription policy; add `mods update`/`--force` behavior if feasible;
-  test that non-subscribed downloaded items load in real tModLoader.
-- **Evidence:** compatibility test fails loudly if tModLoader stops scanning downloaded items; user
-  docs state no auto-update.
+- **Priority:** P1. **Effort:** M. **Status:** resolved for the local contract.
+- **Current:** direct `workshop_download_item` remains deliberately non-subscribing; Steam does not
+  auto-update those items. `rl terraria mods update --allow-sources --allow-launch` re-downloads
+  every installed Workshop item and re-enables only settled content. User docs state the policy.
+- **Remaining:** proof that a real tModLoader build scans a non-subscribed download is a real-client
+  smoke, not a hermetic claim.
+- **Evidence:** `TerrariaModsTests.UpdateRefreshesAnAlreadyDownloadedWorkshopItem` and the settled
+  header/transient checks; `docs/terraria.md` documents no auto-update.
 
 ### TER-03 - Settled-download predicate
 
@@ -177,31 +182,34 @@ usable and module-neutral while the product seams are completed.
 
 ### TER-04 - Mod catalog compatibility and offline behavior
 
-- **Priority:** P1. **Effort:** M. **Status:** risk.
-- **Current:** third-party `tmlapis.le0n.dev/1.4`; no tModLoader-version filter; install-by-id works
-  without catalog.
-- **Work:** add a cached catalog interface with source/staleness, filter/warn by tModLoader version,
-  and never require the catalog for a Workshop-id install.
-- **Evidence:** offline id install succeeds; incompatible version warns before enable; cached stale
-  search is labeled.
+- **Priority:** P1. **Effort:** M. **Status:** resolved for cached metadata.
+- **Current:** catalog results carry source (`network`/`cache`/`none`), cache timestamp, stale
+  fallback warning and concurrency-safe refresh. `SearchCompatibleAsync` filters published versions
+  against the locally detected tModLoader assembly version and warns when metadata is unknown.
+  Workshop-id install still works with no catalog.
+- **Remaining:** the catalog is still a third-party mirror; its availability is an upstream risk.
+- **Evidence:** `TerrariaModCatalogTests` covers compatibility filtering, unknown metadata, network
+  then cache labels, and stale fallback; `TerrariaModsTests` covers install-by-id without a catalog.
 
 ### TER-05 - Mod name/path validation
 
-- **Priority:** P2. **Effort:** S. **Status:** risk.
-- **Current:** `.tmod` filenames and catalog names reach `enabled.json`; no separate grammar.
-- **Work:** validate internal names, sizes and required metadata; reject duplicate/ambiguous
-  identities; never use a mod-provided name as a traversal path.
-- **Evidence:** malformed fixtures are refused with typed diagnostics.
+- **Priority:** P2. **Effort:** S. **Status:** resolved.
+- **Current:** `TerrariaModName` defines the internal-name grammar; separators, traversal spellings,
+  control characters and overlong names are refused before `enabled.json`. Listings carry typed
+  `TerrariaModIssue` rows for skipped files and duplicate Workshop identities. Enabled reads/writes
+  filter invalid names.
+- **Evidence:** `TerrariaModsTests` covers invalid file/name refusal, dropping invalid enabled names
+  and duplicate-name diagnostics.
 
 ### TER-06 - Steam/tModLoader doctor probe
 
-- **Priority:** P2. **Effort:** S. **Status:** open.
-- **Current:** doctor does not diagnose Steam root, app manifests, Workshop directory or enabled-list
-  writeability.
-- **Work:** add module-owned read-only probes with stable codes and remediation; no network in
-  readiness/doctor.
-- **Evidence:** missing Steam, missing tModLoader, corrupt manifest and unwritable enabled list each
-  produce a distinct doctor finding.
+- **Priority:** P2. **Effort:** S. **Status:** resolved.
+- **Current:** a module-owned read-only probe reports missing Steam, malformed app manifests, missing
+  vanilla/tModLoader apps, missing mods directory, unwritable mods directory and pending tModLoader
+  bootstrap. It starts no process and makes no network call.
+- **Evidence:** `TerrariaDoctorProbeTests` covers missing Steam, both missing apps, a malformed
+  manifest that does not hide valid apps, unwritable mods and bootstrap findings; each has a stable
+  code and remediation.
 
 ### TER-07 - Terraria product depth
 
@@ -267,29 +275,30 @@ usable and module-neutral while the product seams are completed.
 
 ### MOD-05 - Local distribution lifecycle
 
-- **Priority:** P0. **Effort:** L. **Status:** partial.
-- **Current:** local directory install/verify/update/rollback/remove with staging, atomic move and
-  retained rollback directories; no dependency solver, online index, revocation list or hot unload.
-- **Work:** signed index/package format, semantic version ranges, local trust store, revocation and
-  a restart/rollback path that keeps the platform usable.
-- **Evidence:** update and rollback are tested; a failed update leaves the previous module bootable;
-  remove deletes retained rollback directories. Tampered/revoked packages are still refused by the
-  existing trust policy, but signed index/revocation metadata is not implemented.
+- **Priority:** P0. **Effort:** L. **Status:** resolved for local distribution.
+- **Current:** local directory install/verify/update/rollback/remove plus a signed local index,
+  semantic version ranges, dependency resolution, retained backups, revocation-aware validation and
+  a local trust history. There is no online registry, hot unload or remote package publication.
+- **Work completed:** a staged candidate with an `after` edge validates against the installed set it
+  will join; index install resolves dependencies first and validates the whole set before moving
+  any package. Every published module now carries a real version.
+- **Evidence:** `ModuleIndexTests` covers signature, staleness, digest tampering, diamond conflicts,
+  dependency-first resolution and CLI install of a dependency set; `ModuleManagementTests` covers
+  update/rollback, failed-update recovery, trust history and installed-`after` validation.
 
 ### MOD-06 - Shared assembly provenance
 
-- **Priority:** P1. **Effort:** M. **Status:** partial.
-- **Current:** each published module gets `provenance.json` with every retained assembly name,
-  digest and a `platform-contract`/`game-library`/`module`/`dependency` classification. The gate
-  cleans Release outputs, publishes the modules, removes platform-contract copies (the host owns
-  those), and fails if two modules still carry different bytes under one shared name. Game
-  libraries such as `Re.Steam` stay module-local and must agree; per-ecosystem libraries such as
-  `ReLib.Auth.Abstractions` may differ and are reported as warnings.
-- **Remaining:** the loader still owns the runtime shared-assembly list and there is no test that
-  two Steam-backed modules resolve the same `Re.Steam` instance; provenance is packaging evidence,
-  not a substitute for that interop test.
-- **Evidence:** `scripts/check-module-provenance.sh --strip` runs in the gate after module
-  publishing and writes `provenance.json` under every module; a shared mismatch is fatal.
+- **Priority:** P1. **Effort:** M. **Status:** resolved for packaging and runtime sharing.
+- **Current:** each published module gets `provenance.json`; the gate strips host-owned platform
+  copies and fails divergent shared bytes. The module load context now caches the first resolved
+  module dependency by simple name, so two modules that both reference `Re.Steam` share one runtime
+  identity instead of loading two copies.
+- **Remaining:** a module cannot declare a new shared platform library in its manifest; adding one
+  still requires a host change. Per-ecosystem `ReLib.Auth.Abstractions` version divergence remains
+  a warning.
+- **Evidence:** `SteamAssemblyInteropTests` loads two modules from separate folders and asserts both
+  resolve the same `SteamApp` assembly; `scripts/check-module-provenance.sh --strip` remains in the
+  gate.
 
 ### MOD-07 - Second external-store seam
 
@@ -532,10 +541,17 @@ usable and module-neutral while the product seams are completed.
 
 ### SEC-03 - Package revocation and trust store
 
-- **Priority:** P0. **Effort:** M. **Status:** open.
-- **Current:** pinned key verifies signatures; no revocation list or local trust history.
-- **Work:** signed revocation metadata, local trust store, offline grace policy and a visible audit.
-- **Evidence:** revoked module is refused before load; existing installation remains recoverable.
+- **Priority:** P0. **Effort:** M. **Status:** resolved for local pinned deployments.
+- **Current:** a signed revocation list (`RL_MODULE_REVOCATIONS`) is verified with the pinned key,
+  honors an offline grace window and is matched before assembly load. Signed revocation entries may
+  select id, version and/or assembly digest. `<module-root>/.trust/modules.json` records accepted
+  digests under a lock; `module audit` reports revoked packages, hand-copied digests and signer
+  changes. A missing or expired-beyond-grace list refuses pinned startup.
+- **Remaining:** an online revocation feed, cross-machine trust-store sync and signed publisher key
+  rotation are distribution-service work.
+- **Evidence:** `ModuleTrustTests` covers revocation, tampering, staleness, grace and missing config;
+  `ModuleManagementTests` covers trust-history recording, tamper findings, corrupt-store visibility
+  and rollback records; `module audit` exposes both states through text and payload.
 
 ## Phase 8 - Release, platform and CI
 

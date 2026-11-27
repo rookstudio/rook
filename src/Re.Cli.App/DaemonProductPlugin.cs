@@ -112,7 +112,14 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         if (status.Pid is { } pid)
             fields.Add(new ResultField(
                 "Pid", status.PidAlive ? pid.ToString() : $"{pid} (stale)"));
-        return new ProductCommandResult(status.Listening, fields);
+        return new ProductCommandResult(
+            status.Listening,
+            fields,
+            new LauncherDaemonStatusView(
+                status.Listening,
+                status.SocketPath,
+                status.Pid,
+                status.PidAlive));
     }
 
     private async Task<ProductCommandResult> ListAsync(CancellationToken ct)

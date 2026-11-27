@@ -63,6 +63,7 @@ class _AccountsPageState extends State<AccountsPage> {
       'bindings',
     ]);
     if (!mounted) return;
+    final bindingsPayload = commandPayload(bindings);
     final accounts = objectList(payload?['accounts'])
         .map(
           (account) => _AccountEntry(
@@ -80,7 +81,9 @@ class _AccountsPageState extends State<AccountsPage> {
     setState(() {
       _accounts = accounts;
       _bindings = {
-        for (final field in bindings.fields) field.label: field.value,
+        for (final binding in objectList(bindingsPayload?['bindings']))
+          text(binding['consumer']):
+              binding['accountId'] is String ? binding['accountId'] as String : 'none',
       };
       _loading = false;
     });

@@ -40,6 +40,7 @@ public static class SurfaceFixture
             builder.AddCommand<EchoCommand, EchoInput, EchoOutput>();
             builder.AddCommand<ModEnableCommand, ModEnableInput, ModEnableOutput>();
             builder.AddCommand<BoomCommand, BoomInput, BoomOutput>();
+            builder.AddCommand<FailedOutcomeCommand, FailedOutcomeInput, Re.Product.ProductCommandResult>();
             builder.AddCommand<ToolCacheClearCommand, ToolCacheClearInput, ToolCacheClearOutput>();
             builder.AddCommand<BindCommand, BindInput, BindOutput>();
         }
@@ -106,6 +107,22 @@ public static class SurfaceFixture
     public sealed record BoomInput([property: Argument("value")] string Value);
 
     public sealed record BoomOutput(string Value);
+
+    /// <summary>A command that reports a failed outcome instead of throwing, so machine mode has a
+    /// result-shaped failure to diagnose.</summary>
+    [Command("test.fail", Summary = "report a failed outcome")]
+    public sealed class FailedOutcomeCommand
+        : ICommand<FailedOutcomeInput, Re.Product.ProductCommandResult>
+    {
+        public Task<Re.Product.ProductCommandResult> HandleAsync(
+            FailedOutcomeInput input,
+            IExecutionContext context,
+            CancellationToken ct) =>
+            Task.FromResult(Re.Product.ProductCommandResult.Failure(input.Message));
+    }
+
+    public sealed record FailedOutcomeInput(
+        [property: Argument("message")] string Message);
 
     /// <summary>How a mod is picked in <see cref="BindCommand"/>.</summary>
     public enum BindMode

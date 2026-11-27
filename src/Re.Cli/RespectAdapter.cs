@@ -269,9 +269,10 @@ internal static class RespectAdapter
                 if (context.Output.IsMachineReadable)
                 {
                     // The envelope owns stdout in machine mode: the result is handed over as data
-                    // and nothing is drawn.
+                    // and nothing is drawn there.
                     context.Output.SetData(
                         JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson));
+                    WriteMachineFailure(result, context.Output);
                 }
                 else if (result is IRichlyPresentable rich)
                 {
@@ -312,6 +313,28 @@ internal static class RespectAdapter
             return result is ICommandOutcome { Succeeded: false }
                 ? CommandResult.FromExitCode(ExitCodes.Failure)
                 : CommandResult.Success;
+        }
+
+        /// <summary>Machine-readable stdout is the envelope; a failed outcome still needs one
+        /// actionable line on stderr so a script that ignores the envelope is not silent. The
+        /// message comes from the result's own fields, never from a second source that could
+        /// disagree with the JSON.</summary>
+        private static void WriteMachineFailure(object result, IOutput output)
+        {
+            if (result is not ICommandOutcome { Succeeded: false })
+                return;
+
+            var message = result is IPresentableResult presentable
+                ? presentable.Describe()
+                    .FirstOrDefault(field => field.Label is "Error" or "Finding" or "Refusal"
+                        or "Reason")
+                    .Value
+                : null;
+            output.WriteErrorLine(
+                "rl: error: "
+                + (string.IsNullOrWhiteSpace(message)
+                    ? "command reported failure; inspect the JSON envelope."
+                    : message.Trim()));
         }
 
         /// <summary>Folds Respect's colour decision onto Spectre's global console: when the

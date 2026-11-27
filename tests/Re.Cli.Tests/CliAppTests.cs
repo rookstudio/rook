@@ -178,6 +178,21 @@ public class CliAppTests
     }
 
     [Fact]
+    public async Task Json_ResultFailure_AlsoWritesAnActionableStderrLine()
+    {
+        var harness = await SurfaceFixture.BuildCliAsync(
+            SurfaceFixture.ConfigDir(),
+            (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted));
+        var captured = await harness.RunAsync(["--json", "fail", "the package was revoked"]);
+
+        captured.Exit.Should().Be(1);
+        using var doc = ParseWholeOutput(captured);
+        doc.RootElement.GetProperty("status").GetString().Should().Be("Failure");
+        captured.Error.Should().Contain("rl: error:")
+            .And.Contain("the package was revoked");
+    }
+
+    [Fact]
     public async Task Select_UnknownGame_Refused_NoPersist()
     {
         var dir = SurfaceFixture.ConfigDir();

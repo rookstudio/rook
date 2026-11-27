@@ -88,8 +88,11 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
   Future<void> _loadBinding() async {
     final result = await widget.controller.runCommand(['account', 'bindings']);
     if (!mounted) return;
-    final value = fieldMap(result.fields)[_root];
-    if (value != null && value.isNotEmpty) {
+    final binding = objectList(commandPayload(result)?['bindings'])
+        .where((entry) => text(entry['consumer']) == _root)
+        .firstOrNull;
+    final value = binding?['accountId'];
+    if (value is String && value.isNotEmpty) {
       setState(() => _bindingAccountId = value);
     }
   }

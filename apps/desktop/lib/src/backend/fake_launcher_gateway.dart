@@ -140,6 +140,28 @@ class FakeLauncherGateway implements LauncherGateway {
           for (final entry in _bindings.entries)
             CommandField(label: entry.key, value: entry.value),
         ],
+        payload: {
+          'bindings': [
+            if (_overview.selectedAccountId.isNotEmpty)
+              {'consumer': 'default', 'accountId': _overview.selectedAccountId},
+            for (final entry in _bindings.entries)
+              {'consumer': entry.key, 'accountId': entry.value},
+          ],
+        },
+      );
+    }
+    if (argv.length >= 2 && argv[0] == 'daemon' && argv[1] == 'status') {
+      return _commandSuccess(
+        fields: [
+          CommandField(label: 'Daemon', value: 'running'),
+          CommandField(label: 'Socket', value: '/tmp/relauncher-fake.sock'),
+        ],
+        payload: {
+          'listening': true,
+          'socketPath': '/tmp/relauncher-fake.sock',
+          'pid': null,
+          'pidAlive': false,
+        },
       );
     }
     if (argv.length >= 3 && argv[0] == 'account' && argv[1] == 'use') {

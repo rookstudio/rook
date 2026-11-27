@@ -45,6 +45,7 @@ class _ToolsPageState extends State<ToolsPage> {
   Future<void> _load() async {
     final doctor = await widget.controller.runCommand(['doctor']);
     final daemon = await widget.controller.runCommand(['daemon', 'status']);
+    final daemonPayload = commandPayload(daemon);
     final ops = await widget.controller.runCommand(['ops', 'list']);
     await widget.controller.loadOperations();
     if (!mounted) return;
@@ -53,7 +54,27 @@ class _ToolsPageState extends State<ToolsPage> {
           commandPayload(doctor) ??
           commandData(doctor) ??
           const <String, dynamic>{};
-      _daemon = daemon.fields;
+      _daemon = [
+        if (daemonPayload != null) ...[
+          CommandField(
+            label: 'Daemon',
+            value: boolean(daemonPayload['listening'])
+                ? 'running'
+                : 'not running',
+          ),
+          CommandField(
+            label: 'Socket',
+            value: text(daemonPayload['socketPath']),
+          ),
+          if (daemonPayload['pid'] != null)
+            CommandField(
+              label: 'Pid',
+              value: boolean(daemonPayload['pidAlive'])
+                  ? '${daemonPayload['pid']}'
+                  : '${daemonPayload['pid']} (stale)',
+            ),
+        ],
+      ];
       _operations = objectList(commandPayload(ops)?['operations']);
       _loading = false;
       if (!doctor.succeeded && commandPayload(doctor) == null) {

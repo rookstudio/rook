@@ -25,6 +25,19 @@ public sealed record LauncherAccountList(
     IReadOnlyList<LauncherAccountView> Accounts,
     string? SelectedAccountId);
 
+/// <summary>One game/consumer's selected account, or an explicit unbound state.</summary>
+public sealed record LauncherAccountBindingView(string Consumer, string? AccountId);
+
+/// <summary>The per-consumer bindings payload the accounts and workspace pages read.</summary>
+public sealed record LauncherAccountBindingsView(IReadOnlyList<LauncherAccountBindingView> Bindings);
+
+/// <summary>The daemon status payload; flat fields remain for CLI compatibility.</summary>
+public sealed record LauncherDaemonStatusView(
+    bool Listening,
+    string SocketPath,
+    int? Pid,
+    bool PidAlive);
+
 /// <summary>The result of selecting an account for one consumer.</summary>
 public sealed record LauncherAccountSelection(string AccountId, string Consumer);
 

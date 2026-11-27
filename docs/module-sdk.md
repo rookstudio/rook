@@ -230,8 +230,22 @@ is not labelled signed until its digest and signature verify.
 
 For a distributed module set, run the deployment with `RL_MODULE_TRUST_MODE=pinned` and a pinned
 public key. The default stays permissive so existing unsigned installations keep loading, but a
-pinned launcher installs and starts only signed packages. There is no revocation list, online
-registry or sandbox yet; a module is still administrator-placed trusted code once admitted.
+pinned launcher installs and starts only signed packages. A module is still administrator-placed
+trusted code once admitted; signatures are admission control, not a sandbox.
+
+A pinned deployment can point at a signed revocation list with `RL_MODULE_REVOCATIONS`. The
+document has kind `re.module-revocations`, schema 1, `issuedAt`/`expiresAt`, and entries
+`{id, version?, sha256?, reason}` signed by the same ECDSA key over its canonical text. The loader
+matches the id/version/assembly digest before `LoadFromAssemblyPath`; an id-only entry revokes every
+version. A missing, unreadable, badly signed or expired-beyond-grace list refuses pinned startup
+instead of silently skipping revocation. `RL_MODULE_REVOCATION_GRACE_DAYS` defaults to 30 and bounds
+an offline cache; a list past `expiresAt + grace` is unusable.
+
+`module install`, `update` and `rollback` append accepted manifests to
+`<module-root>/.trust/modules.json` under a file lock. This history is audit evidence, not a grant:
+a hand-copied digest or a signer change is a finding in `module audit`, but the signature is still
+what admits code. The store is intentionally not consulted by the loader so corrupt local history
+cannot brick an otherwise valid installation.
 
 ## Publishing checklist
 
@@ -266,20 +280,59 @@ rl module rollback external-sample
 rl module remove external-sample --yes
 ```
 
-`module list` reports the root, trust mode, each module's version/entry/assembly, verified trust
-evidence, declared permissions and declared settings, plus an explicit trusted-code warning.
-`module audit` verifies every installed manifest's digest/signature
-against the same trust policy without loading module code or calling `Register`; it reports the
-evidence (`unsigned`, `digest-only`, `signed`), permissions, and any finding, and exits non-zero on
-a finding. `install` stages the directory, runs the same
-`LauncherModuleLoader` and trust policy the next startup will use, and only then moves it under
-`<module root>/<id>`. An existing target requires `--replace`; removal requires `--yes`. Both print
-the restart requirement. A package that fails the manifest, contract, digest or signature checks
-leaves no installed target and cleans its staging directory.
+`module list` reports the root, trust mode, revocation freshness, trust-history state, each
+module's version/entry/assembly, verified trust evidence, declared permissions and declared
+settings, plus an explicit trusted-code warning. `module audit` verifies every installed manifest's
+digest/signature against the same trust policy without loading module code or calling `Register`;
+it reports the evidence (`unsigned`, `digest-only`, `signed`, `revoked`), permissions, revocation
+and trust-history findings, and exits non-zero on a finding. `install` stages the directory, runs
+the same `LauncherModuleLoader` and trust policy the next startup will use, and only then moves it
+under `<module root>/<id>`. An existing target requires `--replace`; removal requires `--yes`. Both
+print the restart requirement. A package that fails the manifest, contract, digest, signature or
+revocation check leaves no installed target and cleans its staging directory.
 
 `update` requires the module to be installed and atomically replaces it; a failed validation leaves
 the old directory untouched. `install --replace` and `update` retain the previous directory under
 `<module root>/.backups/<id>/<timestamp>` (the newest three are kept). `rollback` validates the
 newest retained directory with the same loader/trust policy before restoring it and retains the
-previous current directory as another rollback point. This is local distribution only: there is no
-online index, dependency resolver, revocation list or hot unload yet.
+previous current directory as another rollback point.
+
+### Signed index and dependency ranges
+
+A publisher can ship a signed local index instead of asking the user to name every package:
+
+```json
+{
+  "schemaVersion": 1,
+  "kind": "re.module-index",
+  "issuedAt": "2026-11-27T00:00:00Z",
+  "expiresAt": "2027-02-25T00:00:00Z",
+  "modules": [
+    {
+      "id": "example.game",
+      "version": "2.1.0",
+      "path": "packages/example.game-2.1.0",
+      "sha256": "<sha256 of that package's module.json>",
+      "dependencies": [{ "id": "example.core", "range": "^1.4.0" }]
+    }
+  ],
+  "signatureAlgorithm": "ecdsa-p256-sha256",
+  "signature": "<base64 over the canonical text>"
+}
+```
+
+`path` is relative to the index file. The canonical text is `kind`, schema, `issuedAt`,
+`expiresAt`, then one tab-separated line per entry ordered by id/version:
+`id	version	path	sha256	depId=range,...`. The signature uses the same pinned key as module
+manifests. `sha256` covers `module.json`; the manifest's own digest covers the assembly.
+
+`rl module index verify <index>` checks the signature, freshness, package manifest digests and every
+range without loading an assembly. `rl module index install <id> --index <index> [--range '<range>']`
+resolves the highest version in each range, stages the full dependency set, validates it through the
+production loader, then moves it into place with the same backups and trust-history recording as a
+directory install. A diamond is accepted only when one selected version satisfies every range.
+
+Supported range tokens are `*`, exact `1.2.3`, comma/space-separated comparisons (`>=1.2.3 <2.0.0`),
+`^1.2.3` (same major) and `~1.2.3` (same major/minor). Prerelease identifiers compare
+semantically. The local index is the distribution seam; an online registry and hot unload remain
+future work.

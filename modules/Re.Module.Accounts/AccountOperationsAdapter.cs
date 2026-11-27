@@ -216,14 +216,24 @@ internal sealed class AccountOperationsAdapter(
     private async Task<ProductCommandResult> BindingsAsync(CancellationToken ct)
     {
         var bindings = await accounts.ListBindingsAsync(ct);
+        var payload = new LauncherAccountBindingsView(
+            bindings.Select(binding => new LauncherAccountBindingView(
+                binding.ConsumerId,
+                binding.AccountId)).ToArray());
         if (bindings.Count == 0)
-            return ProductCommandResult.Success("Bindings", "none");
+        {
+            return new ProductCommandResult(
+                true,
+                [new ResultField("Bindings", "none")],
+                payload);
+        }
 
         return new ProductCommandResult(
             true,
             bindings.Select(binding => new ResultField(
                 binding.ConsumerId,
-                binding.AccountId ?? "none")).ToArray());
+                binding.AccountId ?? "none")).ToArray(),
+            payload);
     }
 
     private IAccountProvider? FindProvider(string id) =>

@@ -1,12 +1,12 @@
 # Final marathon audit
 
-Audited at app code `f8b02a4` and core `3744c43`; this document is the release-facing truth,
+Audited at app code `2d9530b` and core `3744c43`; this document is the release-facing truth,
 not a claim that unverified hosts work.
 
 | Definition-of-done clause | State | Evidence / blocker |
 |---|---|---|
 | Every P0/P1 shipped or explicitly accepted | **pass with accepted limits** | module lifecycle/security, Steam/Terraria truth, GUI consent/attach, packaging, Terra/Sunrise depth and Minecraft live launch are covered; remaining P2 limits are listed below |
-| App, core, daemon, Flutter, SDK and native release gates green | **partial** | `./gate.sh` 1260/0 includes core, build, tests, SDK consumer, provenance, published smoke, module template, CLI install lifecycle, real daemon attach/detach/cancel and the Linux desktop package; Windows/macOS native gates cannot run on this host |
+| App, core, daemon, Flutter, SDK and native release gates green | **partial** | `./gate.sh` 1262/0 includes core, build, tests, SDK consumer, provenance, published smoke, module template, CLI install lifecycle, real daemon attach/detach/cancel and the Linux desktop package; Windows/macOS native gates cannot run on this host |
 | Real install/launch journey per game + hermetic fake + opt-in real | **pass for executable hosts** | hermetic Minecraft/Terraria/Sunrise journeys are in the gate; `scripts/check-minecraft-live.sh` fetches Temurin 17, launches the real 1.20.1 client, reaches LWJGL and exits 0 on window close; Steam/Terraria live reads pass; Sunrise has no live build on this host |
 | Module authoring without internal references | **pass** | `Re.Module.Sdk 2.0.0` exact-version consumer, template check, public API baseline, signing recipe, signed index and revocation docs |
 | Windows/macOS/Linux artifacts built and started natively | **blocked** | Linux bundle/package is built and checked; no Windows/macOS host exists for native startup, signing, notarization or platform services |
@@ -19,7 +19,7 @@ not a claim that unverified hosts work.
 
 ```text
 ./gate.sh
-GATE GREEN — launcher: 1260 passed, 0 skipped; rl published and smoked
+GATE GREEN — launcher: 1262 passed, 0 skipped; rl published and smoked
 daemon attach check OK: detach leaves work running; cancel owns termination
 desktop package OK: 1.0.0 (daemon 1.0.0)
 linux package install/upgrade/uninstall OK

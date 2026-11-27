@@ -12,6 +12,8 @@
     <!-- Deliberately absent from launcher.slnx: live dependencies cannot make the hermetic gate
          flaky or alter its skip baseline. -->
     <ProjectReference Include="..\..\src\Re.Eco.Minecraft\Re.Eco.Minecraft.csproj" />
+    <ProjectReference Include="..\..\src\Re.Eco.Terraria\Re.Eco.Terraria.csproj" />
+    <ProjectReference Include="..\..\src\Re.Steam\Re.Steam.csproj" />
     <ProjectReference Include="..\..\src\Re.Kernel\Re.Kernel.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />

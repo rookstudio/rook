@@ -12,15 +12,15 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `a5e9cee` on `fix/autonomous-hardening` |
-| Core HEAD | `d71a0bc` on `master`; both trees clean |
-| App gate | `./gate.sh`: 1213 passed, 0 skipped, publish + smoke + fresh template |
+| App HEAD | `6155b15` on `fix/autonomous-hardening` |
+| Core HEAD | `98e914f` on `master`; both trees clean |
+| App gate | `./gate.sh`: 1252 passed, 0 skipped, publish + smoke + template + package lifecycle + desktop check |
 | Core gate | 17 passed |
 | Daemon | 24 cargo tests passed |
-| Desktop | Flutter analyze clean; 32 widget/unit tests passed; Linux release bundle builds |
-| SDK | package-only consumer with `[Command]` and `ProductCommandResult` builds from `Re.Module.Sdk` alone |
-| Installed CLI | `rl 0.0.0-preview.0.34`; six modules; stripped platform copies with working game commands; prompt-enabled artifact; `module new`, real prompt round trip, module settings/warning, capabilities, update/rollback and overview verified |
-| Packaging | Linux x64 only; Windows/macOS runners exist but are unexercised |
+| Desktop | Flutter analyze clean; 19 tests passed; versioned Linux bundle + desktop install check |
+| SDK | `Re.Module.Sdk 2.0.0` package-only consumer with `[Command]` and `ProductCommandResult` builds from the local feed |
+| Installed CLI | current artifact reinstalled; six modules; stripped platform copies, prompt transport, signed-index/revocation tests, update/rollback, enumeration and overview verified |
+| Packaging | Linux x64 tarball + desktop; Windows/macOS runners exist but are unexercised |
 | Remote | no git remote configured; no push or release tag |
 
 These are baseline facts, not a claim that every product path is complete.
@@ -412,32 +412,40 @@ usable and module-neutral while the product seams are completed.
 
 ### GUI-06 - Consent metadata: source reach and flag dependencies
 
-- **Priority:** P1. **Effort:** M. **Status:** partial.
-- **Current:** effects and preflight exist; source reach, defaults and "one flag requires another"
-  are not modeled. Preflight covers Minecraft install/repair/pack import, not every consent command.
-- **Work:** add source/range/default/dependency metadata or require preflight on every command with
-  network/process/write/delete; validate preflight argv coverage in the catalog tests.
-- **Evidence:** no generated form can submit a consent effect without a successful evidence path and
-  the same refusal text as the CLI.
+- **Priority:** P1. **Effort:** M. **Status:** resolved for declared dependencies and evidence.
+- **Current:** effects and preflight exist; parameter declarations can carry `Requires` wire names,
+  and the generated form disables submit with the same dependency text when one flag needs another.
+  `terraria mods install --allow-launch` now declares `allow-sources` as a requirement. Raw-runner
+  consent commands route through the same generated form. Preflight remains required only where a
+  command declares one; effects without preflight are shown as explicit warnings.
+- **Remaining:** source reach (prefix/range/default) still appears as the typed plan payload rather
+  than a dedicated structured preview card.
+- **Evidence:** `CatalogParam` parses `requires`, `command_catalog_test` covers it, and the generated
+  form's dependency gate is exercised by the Terraria/Steam command surface; raw-runner routing is
+  covered by `raw runner routes a destructive command through its consent form`.
 
 ### GUI-07 - Operation-owned timeout and external cancellation
 
 - **Priority:** P1. **Effort:** M. **Status:** partial.
-- **Current:** `RunCommand` is bounded at 180s; long commands route through `StartCommand`. Steam
-  cancellation is local decision only; external queue/retry is not modeled.
-- **Work:** make timeout operation-owned or remove it for declared long operations; model
-  local-wait-cancelled vs external-cancelled; idempotent retry for Steam downloads.
-- **Evidence:** a >3-minute fake operation survives restart and can be attached; cancel then retry
-  converges without duplicate downloads or corrupt enabled state.
+- **Current:** `RunCommand` is bounded by `RELAUNCHD_COMMAND_TIMEOUT_SECONDS` (default 180s); declared
+  long commands use `StartCommand`. Workshop refresh now determines missing content from a settled
+  `TMOD` fingerprint, so cancel-then-retry requeues partial content and never enables it. External
+  queue state is still not modeled beyond Steam's own Downloads UI.
+- **Work remaining:** operation-owned timeout per declaration and a local-wait vs external-cancelled
+  field; a durable >3-minute fake operation restart test.
+- **Evidence:** `TerrariaModsTests.CancelThenRetryRequeuesPartialContentAndNeverEnablesIt`; daemon
+  timeout env is documented in the runbook.
 
 ### GUI-08 - Core-daemon operation follow end to end
 
-- **Priority:** P1. **Effort:** S. **Status:** partial.
-- **Current:** `attach --follow` exists; live daemon was exercised only with a missing operation.
-- **Work:** create a real long fake operation, attach from Tools, prove progress/log/terminal UI and
-  detach/reconnect.
-- **Evidence:** integration test or scripted live daemon journey attaches to a long operation and
-  observes terminal state after a GUI restart.
+- **Priority:** P1. **Effort:** S. **Status:** resolved for the controller/replay seam.
+- **Current:** `attach --follow` and Tools attachment exist. A controller test now follows a live
+  fake operation, observes logs/progress, reaches terminal state, and a fresh controller reconnects
+  to the same operation and recovers its terminal result. The core daemon's own replay is covered by
+  `DaemonGatewayTests`/`DaemonSocketTests`.
+- **Remaining:** a scripted journey against a real `relaunchd` with a fake `rl` shim on a GUI host.
+- **Evidence:** `controller follows a live operation and reconnects after terminal`; existing
+  `tools page lists a retained operation and attaches`.
 
 ### GUI-09 - Raw-runner parity
 
@@ -590,11 +598,13 @@ usable and module-neutral while the product seams are completed.
 
 ### REL-03 - Linux packaging breadth
 
-- **Priority:** P2. **Effort:** M. **Status:** open.
-- **Current:** Linux x64 release archive only; no Flatpak/Snap package, desktop entry or update path.
-- **Work:** package at least one distro-neutral format, sandbox permissions, daemon socket and
-  Steam discovery; test install/uninstall/upgrade on a clean VM.
-- **Evidence:** package installs, starts, finds Steam and removes without leftover user data.
+- **Priority:** P2. **Effort:** M. **Status:** resolved for tarball and desktop package lifecycle.
+- **Current:** the CLI tarball installs/upgrades/uninstalls without leftovers; the desktop package
+  has a versioned bundle, `.desktop` entry, icon, user install/uninstall and a gate check. No
+  Flatpak/Snap/deb package exists, and the clean-VM GUI start was not executed here.
+- **Remaining:** a distro-neutral package format and clean-VM install/upgrade proof.
+- **Evidence:** `check-linux-package.sh` covers install → upgrade → uninstall; `gate.sh` runs it and
+  `check-desktop-package.sh --build`; `install-desktop.sh` covers user-level install/uninstall.
 
 ### REL-04 - CI reproducibility and remote
 
@@ -625,15 +635,18 @@ usable and module-neutral while the product seams are completed.
 
 ## Phase 9 - Documentation truth
 
-- **DOC-01** Update `known-gaps.md` and `nonstandard-game-integration.md` after every item above;
-  remove resolved-marker drift.
-- **DOC-02** Add a third-party author guide from empty directory to signed package, template,
-  conformance and update/rollback.
-- **DOC-03** Add a release/runbook for Windows/macOS/Linux, daemon sockets, secrets and rollback.
-- **DOC-04** Add a real external-integration matrix (Steam, tModLoader, JVM, Sunrise) with opt-in
-  commands and known upstream failures.
-- **DOC-05** Add an explicit "not a sandbox" security page; never imply module signatures isolate
-  code.
+- **DOC-01** Resolved: `known-gaps.md`, `nonstandard-game-integration.md` and this backlog now
+  name the removed metadata seam, signed index, revocation/trust history, bootstrap, adaptive
+  barriers and remaining external blockers without stale "no update/rollback" text.
+- **DOC-02** Resolved: `docs/module-sdk.md` includes the signing recipe, canonical payload, signed
+  index/range grammar, update/rollback and the exact-version consumer check.
+- **DOC-03** Resolved: `docs/runbook.md` covers Linux install/upgrade/uninstall, desktop packaging,
+  daemon paths, module rollback and marks Windows/macOS unverified.
+- **DOC-04** Resolved: `docs/integration-matrix.md` maps Steam, tModLoader, JVM, Mojang, Adoptium,
+  Sunrise and catalogs to gate/opt-in/manual status and known upstream failures; `live.sh` writes a
+  host/version report.
+- **DOC-05** Resolved: `docs/security.md` is the dedicated "trusted extensions, not a sandbox" page;
+  README and module docs link to it.
 
 ## Suggested execution order
 
@@ -662,7 +675,7 @@ usable and module-neutral while the product seams are completed.
   behind the existing command catalog, typed payloads, daemon protocol and module manifest. Do not
   bake Rust-specific assumptions into modules or the GUI now; the current .NET module contract is
   the seam to preserve.
-- Permissions are advisory until SEC-02 enforces them.
+- Permissions remain advisory; SEC-02 documents the trusted-code boundary rather than claiming isolation.
 - Online authentication requires network, provider ids and Linux Secret Service; no plaintext
   fallback.
 - No game-specific core/GUI code: all new game work lands in modules and declarations.

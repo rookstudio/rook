@@ -22,6 +22,9 @@ its scoped activation-context vault. Version 2 moved the module host contract ou
 into this SDK assembly. A module compiled against an older contract stamp is refused before its
 contract types are constructed; rebuild it against `Re.Module.Sdk` instead of copying an old binary.
 
+The manifest schema is separate from the assembly contract. `module.json` schema 2 adds declared
+capabilities and strict field parsing; schema 1 manifests without `schemaVersion` still load.
+
 ## Reference
 
 ```xml
@@ -146,7 +149,7 @@ The extended schema is optional:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "external-sample",
   "version": "1.0.0",
   "assembly": "Re.Sample.ExternalModule.dll",
@@ -155,6 +158,7 @@ The extended schema is optional:
   "minHostApi": 3,
   "permissions": ["network", "process"],
   "settings": ["RELIB_MY_CLIENT_ID"],
+  "capabilities": ["example:hello"],
   "sha256": "<64 lowercase hex chars>",
   "signature": "<base64 ECDSA signature>",
   "signatureAlgorithm": "ecdsa-p256-sha256"
@@ -166,12 +170,32 @@ diagnostic. `permissions` is currently advisory metadata: the loader records it,
 surfaces it, and a deployment can review it, but the host does not enforce it. The trust boundary
 is still "trusted startup code". Do not describe a module as sandboxed.
 
+`capabilities` is a schema-2 list of up to 32 lowercase `domain:name` tokens (for example
+`minecraft:instances` or `accounts:provider`). It is descriptive metadata for surfaces that must
+describe a module before running it: `module list` and `module audit` read it without loading the
+assembly. It is **not** a permission grant, not enforced, and not part of the signature payload.
+An invalid, duplicate or schema-1 capability declaration is refused before assembly load.
+
 `settings` is an allowlist, not a declaration of intent. The loader scopes
 `ModuleOptions.Configuration` to exactly those names before calling `Register`; absent or empty
 means the module sees no deployment settings. The module still reaches credentials only through
 its activation-context `ISecretVault`, which refuses another plugin's reference. Neither mechanism
 isolates process memory, environment reads or filesystem access; they remove accidental sharing,
 not a malicious module.
+
+## Compatibility policy
+
+- Assembly contract: exact match with `ModuleContract.Version`. A mismatch is refused before the
+  module type is constructed; rebuild the module against the current SDK.
+- Manifest schema: this host accepts schema 1 and 2. A missing `schemaVersion` means 1. An older
+  host may reject schema 2; a newer host must add a schema version rather than silently reusing an
+  existing one.
+- Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
+  `ModuleContract.Version` are refused with a named diagnostic.
+- Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
+  a schema change, not a compatibility shim.
+- Public SDK API baselines are tracked separately under MOD-01; this page does not claim an API
+  compatibility guarantee beyond the assembly stamp and the manifest rules above.
 
 ## Signing
 
@@ -203,7 +227,8 @@ registry or sandbox yet; a module is still administrator-placed trusted code onc
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` and contract version 3.
+- Build the module against `Re.Module.Sdk` and contract version 3; declare schema 2 if you use
+  `capabilities`.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.

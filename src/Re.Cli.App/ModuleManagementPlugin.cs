@@ -187,6 +187,7 @@ internal sealed record ModuleListEntry(
     string Directory,
     IReadOnlyList<string> Permissions,
     IReadOnlyList<string> Settings,
+    IReadOnlyList<string> Capabilities,
     bool Signed,
     string Verification);
 
@@ -204,7 +205,8 @@ internal sealed record ModuleListView(
 internal sealed record ModuleAuditEntry(
     string Id,
     string Verification,
-    IReadOnlyList<string> Permissions);
+    IReadOnlyList<string> Permissions,
+    IReadOnlyList<string> Capabilities);
 
 /// <summary>The typed payload of <c>module audit</c>.</summary>
 internal sealed record ModuleAuditView(
@@ -270,6 +272,7 @@ internal sealed class ModuleManagementOperations(
                 module.Directory,
                 module.Permissions,
                 module.Settings,
+                module.Capabilities,
                 module.Verification == ModuleVerification.Signed,
                 VerificationText(module.Verification)))
             .ToList();
@@ -292,10 +295,13 @@ internal sealed class ModuleManagementOperations(
             var settings = entry.Settings.Count == 0
                 ? "no declared settings"
                 : "settings: " + string.Join(", ", entry.Settings);
+            var capabilities = entry.Capabilities.Count == 0
+                ? "no declared capabilities"
+                : "capabilities: " + string.Join(", ", entry.Capabilities);
             fields.Add(new ResultField(
                 entry.Id,
                 $"{entry.Version}  {entry.Entry}  ({entry.Assembly})"
-                + $"  [{entry.Verification}; {permissions}; {settings}]"));
+                + $"  [{entry.Verification}; {permissions}; {settings}; {capabilities}]"));
         }
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
@@ -314,7 +320,8 @@ internal sealed class ModuleManagementOperations(
             .Select(module => new ModuleAuditEntry(
                 module.Id,
                 VerificationText(module.Verification),
-                module.Permissions))
+                module.Permissions,
+                module.Capabilities))
             .ToArray();
         var fields = new List<ResultField>
         {
@@ -325,12 +332,16 @@ internal sealed class ModuleManagementOperations(
         };
         foreach (var module in modules)
         {
+            var capabilities = module.Capabilities.Count == 0
+                ? "no declared capabilities"
+                : "capabilities: " + string.Join(", ", module.Capabilities);
             fields.Add(new ResultField(
                 module.Id,
                 $"{module.Verification}; "
                 + (module.Permissions.Count == 0
                     ? "no declared permissions"
-                    : string.Join(", ", module.Permissions))));
+                    : string.Join(", ", module.Permissions))
+                + $"; {capabilities}"));
         }
         foreach (var error in audit.Errors)
             fields.Add(new ResultField("Finding", error));

@@ -239,14 +239,15 @@ public static partial class ModuleTemplate
     private static string Manifest(string name, string id, string entryType) =>
         $$"""
         {
-          "schemaVersion": 1,
+          "schemaVersion": 2,
           "id": "{{id}}",
           "version": "1.0.0",
           "assembly": "{{name}}.dll",
           "entry": "{{entryType}}",
           "minHostApi": {{MinimumHostApi}},
           "permissions": [],
-          "settings": []
+          "settings": [],
+          "capabilities": ["example:hello"]
         }
         """;
 

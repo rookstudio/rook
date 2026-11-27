@@ -238,13 +238,16 @@ usable and module-neutral while the product seams are completed.
 
 ### MOD-03 - Manifest capabilities and compatibility
 
-- **Priority:** P0. **Effort:** M. **Status:** partial.
-- **Current:** schema/version/minHostApi/permissions/signature fields exist; capabilities are
-  inferred only after registration.
-- **Work:** add declared capabilities only if a surface must inspect them before executing code;
-  add an API compatibility policy and reject unknown future fields safely.
-- **Evidence:** `module list` can show declared capabilities without loading code; incompatible
-  manifests fail before assembly load with a named reason.
+- **Priority:** P0. **Effort:** M. **Status:** resolved.
+- **Current:** manifest schema 2 adds declarative `capabilities`; the shared reader accepts schema
+  1-2, rejects unknown fields, invalid/duplicate capabilities, schema-1 capabilities and a newer
+  host API before assembly load. Assembly contract version stays separate.
+- **Decision:** capabilities are descriptive `domain:name` metadata for non-executing surfaces,
+  not permission grants or runtime truth. `module list`, `module audit`, `LoadedModule` and the
+  Modules page expose them; readiness/game contributions remain the runtime evidence.
+- **Evidence:** `ModuleTrustTests` covers capability parsing, strict fields, schema gating and
+  loader preservation; module-management text/JSON and the Flutter widget assert the payload. The
+  compatibility policy is documented in `docs/module-sdk.md`.
 
 ### MOD-04 - Trust enforcement or an explicit sandbox boundary
 

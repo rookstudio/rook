@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using Re.Module.Sdk;
 
 namespace Re.Modules;
 
@@ -16,6 +15,9 @@ public sealed record ModuleTrustAuditEntry(
 {
     /// <summary>Deployment setting names the manifest allows. Empty means the module sees none.</summary>
     public IReadOnlyList<string> Settings { get; init; } = [];
+
+    /// <summary>Descriptive capability names the manifest declared.</summary>
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
 }
 
 /// <summary>The result of auditing installed manifests without executing module code.</summary>
@@ -88,22 +90,6 @@ public static class ModuleTrustAudit
                 continue;
             }
 
-            if (manifest.SchemaVersion != ModuleManifest.CurrentSchemaVersion)
-            {
-                errors.Add(
-                    $"Module '{manifest.Id}' declares manifest schema {manifest.SchemaVersion}; "
-                    + $"this host understands schema {ModuleManifest.CurrentSchemaVersion}.");
-                continue;
-            }
-
-            if (manifest.MinHostApi > ModuleContract.Version)
-            {
-                errors.Add(
-                    $"Module '{manifest.Id}' requires host API {manifest.MinHostApi}; "
-                    + $"this host provides API {ModuleContract.Version}.");
-                continue;
-            }
-
             if (!seenIds.Add(manifest.Id))
             {
                 errors.Add($"Module '{manifest.Id}' is installed twice; the first manifest stays.");
@@ -147,6 +133,7 @@ public static class ModuleTrustAudit
                 trust.Verification)
             {
                 Settings = manifest.Settings?.ToArray() ?? [],
+                Capabilities = manifest.Capabilities?.ToArray() ?? [],
             });
             if (trust.Error is not null)
                 errors.Add(trust.Error);

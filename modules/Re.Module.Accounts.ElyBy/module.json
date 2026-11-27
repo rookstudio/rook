@@ -1,7 +1,16 @@
 {
+  "schemaVersion": 2,
   "id": "accounts.elyby",
   "assembly": "Re.Module.Accounts.ElyBy.dll",
   "entry": "Re.Module.Accounts.ElyBy.ElyByAccountsModule",
-  "after": ["accounts"],
-  "settings": ["RELIB_ELYBY_CLIENT_ID"]
+  "after": [
+    "accounts"
+  ],
+  "settings": [
+    "RELIB_ELYBY_CLIENT_ID"
+  ],
+  "capabilities": [
+    "accounts:provider",
+    "minecraft:elyby-session"
+  ]
 }

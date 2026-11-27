@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Re.Module.Sdk;
 
 namespace Re.Modules;
@@ -11,8 +12,14 @@ internal sealed record ModuleManifest
     /// <summary>The manifest file name below one module directory.</summary>
     public const string FileName = "module.json";
 
-    /// <summary>The one manifest schema this host understands.</summary>
-    public const int CurrentSchemaVersion = 1;
+    /// <summary>The newest manifest schema this host understands. Schema 1 is the original
+    /// identity/trust shape; schema 2 adds declared capabilities and requires unknown fields to be
+    /// rejected instead of ignored.</summary>
+    public const int CurrentSchemaVersion = 2;
+
+    /// <summary>The oldest manifest schema this host still reads. Missing <c>schemaVersion</c>
+    /// defaults to 1 so existing installations keep loading.</summary>
+    public const int MinimumSchemaVersion = 1;
 
     public string Id { get; init; } = string.Empty;
 
@@ -22,7 +29,7 @@ internal sealed record ModuleManifest
 
     public IReadOnlyList<string>? After { get; init; }
 
-    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+    public int SchemaVersion { get; init; } = MinimumSchemaVersion;
 
     public string Version { get; init; } = "0.0.0";
 
@@ -34,24 +41,34 @@ internal sealed record ModuleManifest
     /// host exposes only keys listed here; absent or empty means none.</summary>
     public IReadOnlyList<string>? Settings { get; init; }
 
+    /// <summary>Module-owned capability names this manifest declares for non-executing surfaces
+    /// such as <c>module list</c>. Names are lowercase <c>domain:name</c> tokens; they are
+    /// descriptive, not permission grants, and the host does not enforce them.</summary>
+    public IReadOnlyList<string>? Capabilities { get; init; }
+
     public string? Sha256 { get; init; }
 
     public string? Signature { get; init; }
 
     public string SignatureAlgorithm { get; init; } = ModuleTrustVerifier.SignatureAlgorithm;
 
+    /// <summary>The directory the manifest was read from. Never accepted from the manifest file.</summary>
+    [JsonIgnore]
     public string Directory { get; init; } = string.Empty;
 }
 
-/// <summary>Reads one <c>module.json</c> with the shared completeness and exception rules. Schema
-/// and host-API compatibility stay with the caller because the loader and audit report them at
-/// different points.</summary>
+/// <summary>Reads one <c>module.json</c> with the shared completeness, schema, host-API and
+/// capability rules. Every surface uses this reader, so install cannot accept a manifest that the
+/// next startup would reject.</summary>
 internal static class ModuleManifestReader
 {
-    private static readonly JsonSerializerOptions Json =
-        new() { PropertyNameCaseInsensitive = true };
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNameCaseInsensitive = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+    };
 
-    /// <summary>Reads and minimally validates the manifest directly below <paramref name="directory"/>.</summary>
+    /// <summary>Reads and validates the manifest directly below <paramref name="directory"/>.</summary>
     public static bool TryRead(
         string directory,
         out ModuleManifest manifest,
@@ -73,6 +90,14 @@ internal static class ModuleManifestReader
                 return false;
             }
 
+            var compatibility = ModuleCompatibility.Check(parsed);
+            if (compatibility is not null)
+            {
+                manifest = new ModuleManifest();
+                error = compatibility;
+                return false;
+            }
+
             manifest = parsed with { Directory = directory };
             error = string.Empty;
             return true;
@@ -85,5 +110,116 @@ internal static class ModuleManifestReader
             error = $"Module manifest '{path}' could not be read: {exception.Message}";
             return false;
         }
+    }
+}
+
+/// <summary>The one compatibility check for a parsed manifest. The loader, audit, install, verify
+/// and list paths all reach this before any assembly is loaded.</summary>
+internal static class ModuleCompatibility
+{
+    /// <summary>Returns a named reason when this host cannot run the manifest, otherwise null.</summary>
+    public static string? Check(ModuleManifest manifest)
+    {
+        if (manifest.SchemaVersion < ModuleManifest.MinimumSchemaVersion
+            || manifest.SchemaVersion > ModuleManifest.CurrentSchemaVersion)
+        {
+            return $"Module '{manifest.Id}' declares manifest schema {manifest.SchemaVersion}; "
+                + $"this host supports schema {ModuleManifest.MinimumSchemaVersion}"
+                + $"-{ModuleManifest.CurrentSchemaVersion}.";
+        }
+
+        if (manifest.MinHostApi < 1)
+        {
+            return $"Module '{manifest.Id}' declares host API {manifest.MinHostApi}; "
+                + "the minimum supported host API is 1.";
+        }
+
+        if (manifest.MinHostApi > ModuleContract.Version)
+        {
+            return $"Module '{manifest.Id}' requires host API {manifest.MinHostApi}; "
+                + $"this host provides API {ModuleContract.Version}.";
+        }
+
+        if (manifest.Capabilities is { Count: > 0 } && manifest.SchemaVersion < 2)
+        {
+            return $"Module '{manifest.Id}' declares capabilities; manifest schema 2 is required.";
+        }
+
+        return ValidateCapabilities(manifest);
+    }
+
+    private static string? ValidateCapabilities(ModuleManifest manifest)
+    {
+        var capabilities = manifest.Capabilities;
+        if (capabilities is null || capabilities.Count == 0)
+            return null;
+
+        if (capabilities.Count > 32)
+            return $"Module '{manifest.Id}' declares {capabilities.Count} capabilities; "
+                + "the maximum is 32.";
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var capability in capabilities)
+        {
+            if (!IsCapabilityToken(capability))
+            {
+                return $"Module '{manifest.Id}' capability '{capability}' is invalid; "
+                    + "use a lowercase 'domain:name' token of at most 96 characters.";
+            }
+
+            if (!seen.Add(capability))
+            {
+                return $"Module '{manifest.Id}' declares capability '{capability}' twice.";
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsCapabilityToken(string? value)
+    {
+        if (value is null || value.Length is < 3 or > 96)
+            return false;
+
+        var separator = value.IndexOf(':');
+        if (separator <= 0
+            || separator == value.Length - 1
+            || value.IndexOf(':', separator + 1) >= 0)
+        {
+            return false;
+        }
+
+        return IsCapabilitySegment(value[..separator], 48)
+            && IsCapabilitySegment(value[(separator + 1)..], 47);
+    }
+
+    private static bool IsCapabilitySegment(string value, int maximumLength)
+    {
+        if (value.Length is 0 || value.Length > maximumLength
+            || !char.IsAsciiLetterLower(value[0]))
+        {
+            return false;
+        }
+
+        var previousWasSeparator = false;
+        foreach (var character in value)
+        {
+            if (char.IsAsciiLetterLower(character) || char.IsAsciiDigit(character))
+            {
+                previousWasSeparator = false;
+            }
+            else if (character is '.' or '-')
+            {
+                if (previousWasSeparator)
+                    return false;
+                previousWasSeparator = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return !previousWasSeparator;
     }
 }

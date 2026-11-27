@@ -375,6 +375,7 @@ void main() {
     expect(find.text('UNSIGNED'), findsOneWidget);
     expect(find.text('TRUST PERMISSIVE'), findsOneWidget);
     expect(find.textContaining('/var/lib/relauncher/modules'), findsWidgets);
+    expect(find.text('GAME:ALPHA'), findsWidgets);
     expect(find.textContaining('trusted code'), findsWidgets);
     expect(find.text('Install'), findsOneWidget);
     expect(find.text('Verify'), findsOneWidget);

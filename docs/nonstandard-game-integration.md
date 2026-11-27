@@ -284,15 +284,18 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-11 - The manifest cannot describe capabilities or API compatibility
 
-- **Status:** partially resolved. **Priority:** P0.
-- **Evidence:** `module.json` now supports `schemaVersion`, `version`, `minHostApi`, `permissions`,
-  `sha256`, `signature` and `signatureAlgorithm`; the loader rejects an unknown schema, a newer
-  host API and a missing pinned signature before assembly load. Capabilities are still inferred
-  from the readiness/game contribution rather than declared in the manifest.
-- **Direction:** add a declared capability set only if a surface must know it before running
-  module code; keep runtime truth in readiness. Do not duplicate both.
+- **Status:** resolved for declarative capabilities and pre-load compatibility. **Priority:** P0.
+- **Evidence:** `module.json` schema 2 supports `capabilities` alongside `schemaVersion`, `version`,
+  `minHostApi`, `permissions` and trust fields. The shared reader rejects an unknown schema, a
+  newer host API, an unknown field, a malformed/duplicate capability and capabilities without
+  schema 2 before any assembly load. `module list` and `module audit` report declared
+  capabilities without registering the module; `LoadedModule.Capabilities` preserves them after
+  load. Capabilities remain descriptive, not grants or runtime truth; readiness/game contributions
+  are still the runtime evidence.
+- **Direction:** keep the declared set minimal and namespaced; do not use it to gate effects. Add a
+  new manifest schema when a field is added or renamed, and keep the assembly contract separate.
 - **Done when:** an incompatible manifest is rejected before assembly load with a named reason
-  (done), and a surface can list module capabilities without registering the module (open).
+  (done), and a surface can list module capabilities without registering the module (done).
 
 #### NSG-12 - No module template or conformance harness
 

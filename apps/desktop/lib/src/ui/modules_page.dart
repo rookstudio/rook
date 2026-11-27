@@ -138,6 +138,11 @@ class _ModulesPageState extends State<ModulesPage> {
                 in (module['permissions'] as List? ?? const []))
               if (permission is String) permission,
           ],
+          capabilities: [
+            for (final capability
+                in (module['capabilities'] as List? ?? const []))
+              if (capability is String) capability,
+          ],
           signed: boolean(module['signed']),
           verification: text(module['verification']),
         ),
@@ -158,6 +163,7 @@ class _ModulesPageState extends State<ModulesPage> {
             assembly: '',
             directory: '',
             permissions: const [],
+            capabilities: const [],
             signed: false,
             verification: '',
           ),
@@ -207,6 +213,11 @@ class _ModulesPageState extends State<ModulesPage> {
             for (final permission
                 in (module['permissions'] as List? ?? const []))
               if (permission is String) permission,
+          ],
+          capabilities: [
+            for (final capability
+                in (module['capabilities'] as List? ?? const []))
+              if (capability is String) capability,
           ],
         ),
     ];
@@ -534,11 +545,13 @@ class _ModuleAuditEntry {
     required this.id,
     required this.verification,
     required this.permissions,
+    required this.capabilities,
   });
 
   final String id;
   final String verification;
   final List<String> permissions;
+  final List<String> capabilities;
 }
 
 class _ModuleAuditRow extends StatelessWidget {
@@ -579,6 +592,13 @@ class _ModuleAuditRow extends StatelessWidget {
                         .of(context)
                         .copyWith(color: scheme.onSurfaceVariant),
                   ),
+                if (module.capabilities.isNotEmpty)
+                  Text(
+                    module.capabilities.join(', '),
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.primary),
+                  ),
               ],
             ),
           ),
@@ -598,6 +618,7 @@ class _CliModule {
     required this.assembly,
     required this.directory,
     required this.permissions,
+    required this.capabilities,
     required this.signed,
     required this.verification,
   });
@@ -608,6 +629,7 @@ class _CliModule {
   final String assembly;
   final String directory;
   final List<String> permissions;
+  final List<String> capabilities;
   final bool signed;
   final String verification;
 }
@@ -700,6 +722,21 @@ class _ModuleRow extends StatelessWidget {
                           permission.toUpperCase(),
                           size: 8.5,
                           color: scheme.tertiary,
+                        ),
+                    ],
+                  ),
+                ],
+                if (module.capabilities.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      for (final capability in module.capabilities)
+                        MonoLabel(
+                          capability.toUpperCase(),
+                          size: 8.5,
+                          color: scheme.primary,
                         ),
                     ],
                   ),

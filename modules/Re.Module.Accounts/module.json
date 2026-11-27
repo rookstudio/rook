@@ -1,5 +1,9 @@
 {
+  "schemaVersion": 2,
   "id": "accounts",
   "assembly": "Re.Module.Accounts.dll",
-  "entry": "Re.Module.Accounts.AccountsModule"
+  "entry": "Re.Module.Accounts.AccountsModule",
+  "capabilities": [
+    "accounts:registry"
+  ]
 }

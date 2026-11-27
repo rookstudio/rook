@@ -1,5 +1,9 @@
 {
+  "schemaVersion": 2,
   "id": "external-sample",
   "assembly": "Re.Sample.ExternalModule.dll",
-  "entry": "Re.Sample.ExternalModule.ExternalModule"
+  "entry": "Re.Sample.ExternalModule.ExternalModule",
+  "capabilities": [
+    "example:hello"
+  ]
 }

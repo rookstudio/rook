@@ -237,13 +237,195 @@ public sealed class ModuleTrustTests
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
-                    schemaVersion = 2,
+                    schemaVersion = 3,
                 });
 
             var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
 
             loaded.Modules.Should().BeEmpty();
-            loaded.Errors.Should().Contain(error => error.Contains("manifest schema 2"));
+            loaded.Errors.Should().Contain(error => error.Contains("manifest schema 3"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Audit_AcceptsSchemaOneWithoutCapabilities()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(
+                root,
+                new
+                {
+                    schemaVersion = 1,
+                    id = "fake",
+                    assembly = "Fake.dll",
+                    entry = "Fake.Module",
+                });
+
+            var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
+
+            audit.Healthy.Should().BeTrue(string.Join("; ", audit.Errors));
+            audit.Modules.Should().ContainSingle()
+                .Which.Capabilities.Should().BeEmpty();
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Audit_ReportsDeclaredCapabilitiesWithoutLoadingCode()
+    {
+        var root = TempDirectory();
+        try
+        {
+            CopySampleModule(root, signed: false);
+
+            var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
+
+            audit.Healthy.Should().BeTrue(string.Join("; ", audit.Errors));
+            audit.Modules.Should().ContainSingle()
+                .Which.Capabilities.Should().Equal("example:hello");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Loader_RecordsDeclaredCapabilities()
+    {
+        var root = TempDirectory();
+        try
+        {
+            CopySampleModule(root, signed: false);
+
+            var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
+
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            loaded.Modules.Should().ContainSingle()
+                .Which.Capabilities.Should().Equal("example:hello");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Audit_RejectsUnknownManifestField()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(
+                root,
+                new
+                {
+                    schemaVersion = 2,
+                    id = "fake",
+                    assembly = "Fake.dll",
+                    entry = "Fake.Module",
+                    futureField = true,
+                });
+
+            var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
+
+            audit.Healthy.Should().BeFalse();
+            audit.Errors.Should().Contain(error => error.Contains("futureField"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Audit_RejectsMalformedCapability()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(
+                root,
+                new
+                {
+                    schemaVersion = 2,
+                    id = "fake",
+                    assembly = "Fake.dll",
+                    entry = "Fake.Module",
+                    capabilities = new[] { "Bad Capability" },
+                });
+
+            var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
+
+            audit.Healthy.Should().BeFalse();
+            audit.Errors.Should().Contain(error => error.Contains("capability")
+                && error.Contains("invalid"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Audit_RejectsDuplicateCapability()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(
+                root,
+                new
+                {
+                    schemaVersion = 2,
+                    id = "fake",
+                    assembly = "Fake.dll",
+                    entry = "Fake.Module",
+                    capabilities = new[] { "fake:thing", "fake:thing" },
+                });
+
+            var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
+
+            audit.Healthy.Should().BeFalse();
+            audit.Errors.Should().Contain(error => error.Contains("declares capability")
+                && error.Contains("twice"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Audit_RejectsCapabilitiesWithoutSchemaTwo()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(
+                root,
+                new
+                {
+                    schemaVersion = 1,
+                    id = "fake",
+                    assembly = "Fake.dll",
+                    entry = "Fake.Module",
+                    capabilities = new[] { "fake:thing" },
+                });
+
+            var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
+
+            audit.Healthy.Should().BeFalse();
+            audit.Errors.Should().Contain(error => error.Contains("schema 2 is required"));
         }
         finally
         {
@@ -397,12 +579,14 @@ public sealed class ModuleTrustTests
             Path.Combine(directory, "module.json"),
             JsonSerializer.Serialize(new
             {
+                schemaVersion = 2,
                 id = "external-sample",
                 version = "1.0.0",
                 assembly = assemblyName,
                 entry = "Re.Sample.ExternalModule.ExternalModule",
                 minHostApi = ModuleContract.Version,
                 permissions,
+                capabilities = new[] { "example:hello" },
                 sha256 = signed ? digest : null,
                 signature,
                 signatureAlgorithm = signed ? ModuleTrustVerifier.SignatureAlgorithm : null,

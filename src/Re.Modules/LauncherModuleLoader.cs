@@ -19,6 +19,10 @@ public sealed record LoadedModule(
     /// on them. The loader does not interpret the names; trust is still assigned, not claimed.</summary>
     public IReadOnlyList<string> Permissions { get; init; } = [];
 
+    /// <summary>The descriptive capability names the manifest declared. Not a permission grant and
+    /// not enforced by the host.</summary>
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
+
     /// <summary>What the loader actually verified before executing the module.</summary>
     public ModuleVerification Verification { get; init; } = ModuleVerification.Unsigned;
 }
@@ -106,22 +110,6 @@ public static class LauncherModuleLoader
             if (!ModuleManifestReader.TryRead(directory, out var manifest, out var error))
             {
                 result.Errors.Add(error);
-                continue;
-            }
-
-            if (manifest.SchemaVersion != ModuleManifest.CurrentSchemaVersion)
-            {
-                result.Errors.Add(
-                    $"Module '{manifest.Id}' declares manifest schema {manifest.SchemaVersion}; "
-                    + $"this host understands schema {ModuleManifest.CurrentSchemaVersion}.");
-                continue;
-            }
-
-            if (manifest.MinHostApi > ModuleContract.Version)
-            {
-                result.Errors.Add(
-                    $"Module '{manifest.Id}' requires host API {manifest.MinHostApi}; "
-                    + $"this host provides API {ModuleContract.Version}.");
                 continue;
             }
 
@@ -260,6 +248,7 @@ public static class LauncherModuleLoader
                     new LoadedModule(module, builder.Plugins)
                     {
                         Permissions = manifest.Permissions?.ToArray() ?? [],
+                        Capabilities = manifest.Capabilities?.ToArray() ?? [],
                         Verification = trust.Verification,
                     });
                 foreach (var (pluginId, plugin) in builder.Plugins)

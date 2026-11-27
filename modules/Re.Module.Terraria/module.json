@@ -1,9 +1,18 @@
 {
+  "schemaVersion": 2,
   "id": "terraria",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",
   "after": [
     "accounts"
   ],
-  "settings": ["RELIB_STEAM_ROOT", "RL_STEAM_ROOT"]
+  "settings": [
+    "RELIB_STEAM_ROOT",
+    "RL_STEAM_ROOT"
+  ],
+  "capabilities": [
+    "terraria:install",
+    "terraria:workshop",
+    "terraria:launch"
+  ]
 }

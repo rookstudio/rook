@@ -610,6 +610,11 @@ usable and module-neutral while the product seams are completed.
 - **No module sandbox in the first product phase.** Out-of-process execution with capability RPC is
   deferred because it changes the module execution contract and needs a language-agnostic worker
   boundary. Keep the trusted-extension wording; do not add UI or docs that imply isolation.
+- **WASM/WASI is a future sandbox candidate, not a retrofit.** A guest module could receive only
+  explicitly imported host functions for files, network, process launch and secret use, with the
+  host enforcing quotas and capabilities. It cannot run the existing .NET `ILauncherModule`
+  assemblies unchanged, so this would be a separate module class with its own ABI; do not present
+  it as isolating today's modules.
 - **Rust is an option, not a commitment.** A future Rust host can replace the core implementation
   behind the existing command catalog, typed payloads, daemon protocol and module manifest. Do not
   bake Rust-specific assumptions into modules or the GUI now; the current .NET module contract is

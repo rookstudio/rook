@@ -571,4 +571,9 @@ public sealed class MinecraftPlugin : IPlugin
 /// <summary>A durable accelerator for the store sweep. The key is a digest of every input the
 /// reachable plan reads; a mismatch forces a full plan, so this can only save work, never protect a
 /// blob that the full sweep would collect.</summary>
-internal sealed record MinecraftReachabilityCache(string Key, string[] Addresses);
+[Component(ComponentId, SchemaVersion)]
+internal sealed record MinecraftReachabilityCache(string Key, string[] Addresses)
+{
+    public const string ComponentId = "eco.minecraft/reachability-cache";
+    public const int SchemaVersion = 1;
+}

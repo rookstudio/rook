@@ -12,14 +12,14 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `6155b15` on `fix/autonomous-hardening` |
+| App HEAD | `983b207` on `fix/autonomous-hardening` |
 | Core HEAD | `98e914f` on `master`; both trees clean |
 | App gate | `./gate.sh`: 1252 passed, 0 skipped, publish + smoke + template + package lifecycle + desktop check |
 | Core gate | 17 passed |
 | Daemon | 24 cargo tests passed |
 | Desktop | Flutter analyze clean; 19 tests passed; versioned Linux bundle + desktop install check |
 | SDK | `Re.Module.Sdk 2.0.0` package-only consumer with `[Command]` and `ProductCommandResult` builds from the local feed |
-| Installed CLI | current artifact reinstalled; six modules; stripped platform copies, prompt transport, signed-index/revocation tests, update/rollback, enumeration and overview verified |
+| Installed CLI | `rl 0.0.0-preview.0.36`; six modules; stripped platform copies, prompt transport, signed-index/revocation tests, update/rollback, enumeration and overview verified |
 | Packaging | Linux x64 tarball + desktop; Windows/macOS runners exist but are unexercised |
 | Remote | no git remote configured; no push or release tag |
 
@@ -618,12 +618,14 @@ usable and module-neutral while the product seams are completed.
 ### REL-05 - Real external integration suite
 
 - **Priority:** P1. **Effort:** L. **Status:** partial.
-- **Current:** fake Steam journey is in the gate; real Steam/tModLoader and live endpoints are opt-in
-  or manual.
-- **Work:** documented opt-in suite for real Steam install/launch/Workshop, real tModLoader load,
-  real JVM full journey, real Mojang/Adoptium endpoints; never required for hermetic CI.
-- **Evidence:** one command runs the opt-in suite on a known Linux/Windows/macOS host and records
-  versions, exit codes and cleanup.
+- **Current:** fake Steam journey is in the gate; real Steam/tModLoader and live endpoints are opt-in.
+  `./live.sh 'Category=Live&Dependency=Steam'` discovers and reads the host Steam/Terraria manifests
+  without launching Steam and writes `artifacts/live-report.txt` with commit, filter and tool
+  versions. JVM/Mojang/Adoptium cases remain opt-in.
+- **Remaining:** real Workshop download/launch, real tModLoader mod scan and the assembled Minecraft
+  client journey; native Windows/macOS live runs.
+- **Evidence:** the Steam live filter passed on this host (2 tests); matrix in
+  `docs/integration-matrix.md`; report file is written after a successful run.
 
 ### REL-06 - GUI visual and accessibility pass
 

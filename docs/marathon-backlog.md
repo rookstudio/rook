@@ -12,14 +12,14 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `0ceca40` on `fix/autonomous-hardening` |
+| App HEAD | `a5e9cee` on `fix/autonomous-hardening` |
 | Core HEAD | `d71a0bc` on `master`; both trees clean |
 | App gate | `./gate.sh`: 1213 passed, 0 skipped, publish + smoke + fresh template |
 | Core gate | 17 passed |
 | Daemon | 24 cargo tests passed |
 | Desktop | Flutter analyze clean; 32 widget/unit tests passed; Linux release bundle builds |
 | SDK | package-only consumer with `[Command]` and `ProductCommandResult` builds from `Re.Module.Sdk` alone |
-| Installed CLI | `rl 0.0.0-preview.0.34`; six modules; prompt-enabled artifact; `module new`, real prompt round trip, module settings/warning, capabilities, update/rollback and overview verified |
+| Installed CLI | `rl 0.0.0-preview.0.34`; six modules; stripped platform copies with working game commands; prompt-enabled artifact; `module new`, real prompt round trip, module settings/warning, capabilities, update/rollback and overview verified |
 | Packaging | Linux x64 only; Windows/macOS runners exist but are unexercised |
 | Remote | no git remote configured; no push or release tag |
 
@@ -683,6 +683,10 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   (max three), validate the restored directory through the production loader/trust policy, and keep
   a failed update on the previous bootable tree. Real installed-CLI journey: install 1.0.0 → update
   2.0.0 → rollback 1.0.0 → remove, with backup cleanup; gate 1213/0.
+- 2026-11-27 MOD-06 (packaging slice) - the gate cleans Release outputs, publishes modules, strips
+  host-owned platform copies, writes `provenance.json`, and fails on divergent shared-library
+  bytes. The installed artifact keeps its game commands after stripping; gate 1213/0. Per-ecosystem
+  `ReLib.Auth.Abstractions` divergence is reported as a warning; loader-level interop remains.
 - 2026-11-26 prompt bridge verification - app gate 1186/0, daemon 24, Flutter 32; protocol v5
   handshake and prompt event/answer path are covered; prompt-enabled CLI and desktop bundle built.
   A real `rl --json` run with `RL_PROMPT_STREAM=1` emitted a loader select and download confirm;

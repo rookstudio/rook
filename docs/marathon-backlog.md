@@ -12,9 +12,9 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `fdc7f8a` on `fix/autonomous-hardening` |
+| App HEAD | `5106fb4` on `fix/autonomous-hardening` |
 | Core HEAD | `d71a0bc` on `master`; both trees clean |
-| App gate | `./gate.sh`: 1207 passed, 0 skipped, publish + smoke + fresh template |
+| App gate | `./gate.sh`: 1208 passed, 0 skipped, publish + smoke + fresh template |
 | Core gate | 17 passed |
 | Daemon | 24 cargo tests passed |
 | Desktop | Flutter analyze clean; 32 widget/unit tests passed; Linux release bundle builds |
@@ -669,6 +669,10 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   capabilities before load. `module list`/`audit`, `LoadedModule` and the Modules page expose the
   declarations; gate 1207/0, Flutter analyze clean and 32 tests passed; installed artifact reports
   the six modules' capabilities without executing them.
+- 2026-11-27 MOD-01 - the SDK consumer gate now packs the declared `1.0.0` package into
+  `artifacts/sdk-feed`, restores that exact version from a fresh cache with source mapping, and
+  builds a package-only consumer. `PublicApiTests` locks the SDK surface against a checked-in
+  baseline; gate 1208/0. A remote feed remains REL-04.
 - 2026-11-26 prompt bridge verification - app gate 1186/0, daemon 24, Flutter 32; protocol v5
   handshake and prompt event/answer path are covered; prompt-enabled CLI and desktop bundle built.
   A real `rl --json` run with `RL_PROMPT_STREAM=1` emitted a loader select and download confirm;

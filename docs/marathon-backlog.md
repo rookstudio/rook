@@ -12,14 +12,14 @@ declaration alone: the evidence column must name a test, command, artifact or re
 
 | Fact | Evidence |
 |---|---|
-| App HEAD | `5106fb4` on `fix/autonomous-hardening` |
+| App HEAD | `0ceca40` on `fix/autonomous-hardening` |
 | Core HEAD | `d71a0bc` on `master`; both trees clean |
-| App gate | `./gate.sh`: 1208 passed, 0 skipped, publish + smoke + fresh template |
+| App gate | `./gate.sh`: 1213 passed, 0 skipped, publish + smoke + fresh template |
 | Core gate | 17 passed |
 | Daemon | 24 cargo tests passed |
 | Desktop | Flutter analyze clean; 32 widget/unit tests passed; Linux release bundle builds |
 | SDK | package-only consumer with `[Command]` and `ProductCommandResult` builds from `Re.Module.Sdk` alone |
-| Installed CLI | `rl 0.0.0-preview.0.253`; six modules; prompt-enabled artifact; `module new`, real prompt round trip, module settings/warning, declared capabilities and overview verified |
+| Installed CLI | `rl 0.0.0-preview.0.34`; six modules; prompt-enabled artifact; `module new`, real prompt round trip, module settings/warning, capabilities, update/rollback and overview verified |
 | Packaging | Linux x64 only; Windows/macOS runners exist but are unexercised |
 | Remote | no git remote configured; no push or release tag |
 
@@ -674,6 +674,10 @@ YYYY-MM-DD ID status - command/test/artifact evidence
   `artifacts/sdk-feed`, restores that exact version from a fresh cache with source mapping, and
   builds a package-only consumer. `PublicApiTests` locks the SDK surface against a checked-in
   baseline; gate 1208/0. A remote feed remains REL-04.
+- 2026-11-27 MOD-05 (slice) - `module update` and `module rollback` retain `.backups/<id>/<timestamp>`
+  (max three), validate the restored directory through the production loader/trust policy, and keep
+  a failed update on the previous bootable tree. Real installed-CLI journey: install 1.0.0 → update
+  2.0.0 → rollback 1.0.0 → remove, with backup cleanup; gate 1213/0.
 - 2026-11-26 prompt bridge verification - app gate 1186/0, daemon 24, Flutter 32; protocol v5
   handshake and prompt event/answer path are covered; prompt-enabled CLI and desktop bundle built.
   A real `rl --json` run with `RL_PROMPT_STREAM=1` emitted a loader select and download confirm;

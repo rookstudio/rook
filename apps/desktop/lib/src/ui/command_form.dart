@@ -88,6 +88,29 @@ class _CommandFormState extends State<_CommandForm> {
 
   bool get _lockedPreview => _busy || _previewing;
 
+  /// A selected flag may declare another flag/option it needs. This is the
+  /// same precondition the command checks server-side; the form states it
+  /// before submit instead of surfacing a late refusal.
+  String? get _missingRequirement {
+    for (final param in widget.command.params) {
+      final selected = param.isFlag
+          ? _flags[param.name] == true
+          : (_values[param.name]?.text.trim().isNotEmpty ?? false);
+      if (!selected) continue;
+      for (final required in param.requires) {
+        final other = widget.command.params
+            .where((candidate) => candidate.name == required)
+            .firstOrNull;
+        if (other == null) continue;
+        final present = other.isFlag
+            ? _flags[other.name] == true
+            : (_values[other.name]?.text.trim().isNotEmpty ?? false);
+        if (!present) return '${param.flag} requires ${other.flag}';
+      }
+    }
+    return null;
+  }
+
   void _onValueChanged() {
     setState(() => _preflightResult = null);
   }
@@ -245,7 +268,10 @@ class _CommandFormState extends State<_CommandForm> {
     final scheme = context.colorScheme;
     final command = widget.command;
     final submitBlocked =
-        _busy || _previewing || (_requiresPreview && !_previewReady);
+        _busy ||
+        _previewing ||
+        (_requiresPreview && !_previewReady) ||
+        _missingRequirement != null;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(26, 28, 26, 26),
       child: Column(
@@ -365,6 +391,15 @@ class _CommandFormState extends State<_CommandForm> {
               ),
             ],
             const SizedBox(height: 10),
+          ],
+          if (_missingRequirement != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _missingRequirement!,
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.tertiary),
+            ),
           ],
           if (_error != null) ...[
             const SizedBox(height: 4),

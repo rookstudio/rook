@@ -179,6 +179,37 @@ public sealed class TerrariaModsTests : IDisposable
     }
 
     [Fact]
+    public async Task CancelThenRetryRequeuesPartialContentAndNeverEnablesIt()
+    {
+        var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));
+        var environment = Environment();
+        var partial = new PartialRunner(environment);
+        var first = new TerrariaMods(
+            layout,
+            environment,
+            new SteamClient(environment, partial),
+            catalog: null,
+            isGameRunning: () => false,
+            downloadTimeout: TimeSpan.FromMilliseconds(250));
+        var act = () => first.InstallAsync(["1001"], false, null, default);
+        await act.Should().ThrowAsync<TimeoutException>();
+        File.Exists(layout.EnabledFile).Should().BeFalse();
+
+        var retry = new TerrariaMods(
+            layout,
+            environment,
+            new SteamClient(environment, new WorkshopRunner(environment)),
+            catalog: null,
+            isGameRunning: () => false);
+        var result = await retry.InstallAsync(["1001"], false, null, default);
+
+        result.Enabled.Should().Contain("CalamityMod");
+        Directory.Exists(Path.Combine(
+                environment.WorkshopContent(TerrariaSteam.TModLoaderAppId)!, "1001"))
+            .Should().BeTrue();
+    }
+
+    [Fact]
     public async Task DisablingAnUnknownModIsAVisibleFailure()
     {
         var layout = TerrariaLayout.FromDataRoot(Path.Combine(_root, "save"));

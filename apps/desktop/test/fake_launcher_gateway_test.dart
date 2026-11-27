@@ -176,6 +176,36 @@ void main() {
     await gateway.dispose();
   });
 
+  test('controller follows a live operation and reconnects after terminal', () async {
+    final gateway = FakeLauncherGateway(
+      commandStep: const Duration(milliseconds: 80),
+    );
+    final id = await gateway.startCommand(['terraria', 'world', 'list']);
+    final first = LauncherController(gateway);
+    await first.attachOperation(id);
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    expect(first.logs, isNotEmpty);
+
+    for (var attempt = 0; attempt < 100; attempt++) {
+      if (!first.operationRunning) break;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(first.operationStatus, 'succeeded');
+    expect(first.lastCommand, isNotNull);
+
+    final reconnected = LauncherController(gateway);
+    await reconnected.attachOperation(id);
+    for (var attempt = 0; attempt < 100; attempt++) {
+      if (!reconnected.operationRunning) break;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(reconnected.operationStatus, 'succeeded');
+    expect(reconnected.lastCommand, isNotNull);
+    first.dispose();
+    reconnected.dispose();
+    await gateway.dispose();
+  });
+
   test(
     'controller attaches to a retained finished operation and ends terminal',
     () async {

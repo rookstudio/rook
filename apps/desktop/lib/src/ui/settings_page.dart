@@ -5,6 +5,7 @@ import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+import 'package:relauncher_desktop/src/version.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.controller});
@@ -75,6 +76,7 @@ class SettingsPage extends StatelessWidget {
                         ? 'No socket, network, disk or game process is touched. '
                               'Start relaunchd to drive real state.'
                         : 'relaunchd ${controller.daemonVersion ?? ''} · '
+                              'desktop $appVersion · '
                               'every install, launch and command call drives the real rl core.',
                     trailing: StatusPill(
                       label: controller.backendIsFake ? 'FAKE' : 'REAL',
@@ -108,7 +110,7 @@ class SettingsPage extends StatelessWidget {
                     subtitle:
                         'Flutter desktop shell · protocol-first · '
                         'Linux, macOS and Windows targets',
-                    trailing: const MonoLabel('0.1.0'),
+                    trailing: MonoLabel(appVersion),
                   ),
                 ],
               ),

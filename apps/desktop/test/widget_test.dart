@@ -297,6 +297,19 @@ void main() {
     expect(find.text('Alex'), findsWidgets);
   });
 
+  testWidgets('settings reports the desktop version and daemon status', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
+
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('0.1.0'), findsOneWidget);
+    expect(find.textContaining('Fake in-process backend'), findsOneWidget);
+  });
+
   testWidgets('tools page runs doctor and the command runner', (tester) async {
     final gateway = FakeLauncherGateway();
     await _pumpApp(tester, gateway);
@@ -314,6 +327,26 @@ void main() {
 
     expect(find.text('Command result'), findsWidgets);
     expect(find.textContaining('minecraft instance create'), findsWidgets);
+  });
+
+  testWidgets('raw runner routes a destructive command through its consent form', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
+    await tester.tap(find.text('Tools'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'module remove sample --yes',
+    );
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('module remove'), findsWidgets);
+    expect(gateway.startedCommands, isEmpty);
+    expect(gateway.runCommands.where((argv) => argv.join(' ') == 'module remove sample --yes'), isEmpty);
   });
 
   testWidgets('unhealthy doctor renders findings without a refused banner', (

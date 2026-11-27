@@ -290,3 +290,6 @@ stub processes; real JVM and publisher-endpoint checks belong to the opt-in `./l
 ordinary gate. Remote CI still needs exact published SDK and ReLib revision pins.
 See [`docs/mvp.md`](docs/mvp.md), [`docs/known-gaps.md`](docs/known-gaps.md),
 [`docs/marathon-backlog.md`](docs/marathon-backlog.md), and [`docs/canon.md`](docs/canon.md).
+
+
+Security boundary: [trusted extensions, not a sandbox](docs/security.md).

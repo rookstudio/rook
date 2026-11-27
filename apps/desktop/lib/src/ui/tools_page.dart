@@ -5,6 +5,7 @@ import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/state/command_data.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
+import 'package:relauncher_desktop/src/ui/command_form.dart';
 import 'package:relauncher_desktop/src/ui/command_panel.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
@@ -105,17 +106,27 @@ class _ToolsPageState extends State<ToolsPage> {
   Future<void> _runCommand({bool stream = false}) async {
     final raw = _command.text.trim();
     if (raw.isEmpty || _busy) return;
-    final argv = splitCommandLine(raw);
+    var argv = splitCommandLine(raw);
     if (argv.isEmpty) return;
-    if (!stream) {
-      if (widget.controller.catalog.isEmpty) {
-        await widget.controller.loadCommandCatalog();
-      }
-      final command = widget.controller.commandForArgv(argv);
-      if (command != null &&
-          (command.isLongRunning || command.isExternalHandoff)) {
-        stream = true;
-      }
+    if (widget.controller.catalog.isEmpty) {
+      await widget.controller.loadCommandCatalog();
+    }
+    final command = widget.controller.commandForArgv(argv);
+    if (command != null && command.hasConsentEffects) {
+      if (!mounted) return;
+      final consented = await showCommandForm(
+        context,
+        widget.controller,
+        command,
+        returnArgv: true,
+      );
+      if (!mounted || consented == null) return;
+      argv = consented;
+      stream = stream || command.isLongRunning || command.isExternalHandoff;
+    } else if (!stream &&
+        command != null &&
+        (command.isLongRunning || command.isExternalHandoff)) {
+      stream = true;
     }
     setState(() {
       _busy = true;
@@ -325,8 +336,10 @@ class _ToolsPageState extends State<ToolsPage> {
                 SectionHeader(
                   title: 'Command runner',
                   caption:
-                      'Every product command in the CLI is available here, including '
-                      'low-level diagnostics that have no dedicated page.',
+                      'Every product command in the CLI is available here. A command that '
+                      'declares network, process, write or delete consent opens its form '
+                      'first; undeclared argv is a low-level escape hatch with no consent '
+                      'guarantees.',
                 ),
                 const SizedBox(height: 10),
                 Card(

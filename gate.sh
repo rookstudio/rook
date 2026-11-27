@@ -231,5 +231,12 @@ icon=$(find "$smoke_root/cache" -type f -name '*.png' -print -quit)
 step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'
 
+step 'desktop package'
+if command -v flutter >/dev/null 2>&1; then
+  ./scripts/check-desktop-package.sh --build || fail 'desktop package check'
+else
+  printf 'desktop package skipped: flutter is not installed on this host\n'
+fi
+
 printf '\n\033[32mGATE GREEN\033[0m — launcher: %s passed, %s skipped; rl published and smoked\n' \
   "$passed" "$skipped"

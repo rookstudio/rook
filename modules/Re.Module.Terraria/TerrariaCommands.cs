@@ -118,7 +118,7 @@ public sealed record TerrariaModsInstallInput(
     bool AllowSources = false,
     [property: Flag("--allow-launch", help:
         "Allow starting the Steam client to perform the download.",
-        Effect = ParamEffect.Process)]
+        Effect = ParamEffect.Process, Requires = new[] { "allow-sources" })]
     bool AllowLaunch = false,
     [property: Flag("--force", help:
         "Re-download an item that is already on disk, refreshing it.",

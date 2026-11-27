@@ -232,6 +232,18 @@ public sealed class SurfacePayloadTests
 
     /// <summary>Reads <c>data.payload</c> detached from the document so the assertions outlive the
     /// parser it came from.</summary>
+    [Fact]
+    public async Task AccountBindingsAndDaemonStatusCarryTypedPayloads()
+    {
+        await using var rl = await Launcher.StartAsync();
+
+        var bindings = await rl.RunAsync("--json", "account", "bindings");
+        bindings.Exit.Should().Be(0, bindings.Output + bindings.Error);
+        Payload(bindings.Output).GetProperty("bindings").ValueKind
+            .Should().Be(JsonValueKind.Array);
+
+    }
+
     private static JsonElement Payload(string output)
     {
         using var document = JsonDocument.Parse(output.Trim());

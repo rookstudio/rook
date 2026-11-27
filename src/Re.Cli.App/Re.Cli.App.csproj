@@ -7,6 +7,10 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Re.Cli.Tests" />
+    <InternalsVisibleTo Include="Re.Acceptance.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Re.Product" />
   </ItemGroup>
   <ItemGroup>

@@ -1972,11 +1972,24 @@ impl LoaderPayload {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let listen = std::env::args()
-        .skip(1)
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|arg| arg == "--version") {
+        println!("relaunchd {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        println!("relaunchd {}", env!("CARGO_PKG_VERSION"));
+        println!("Usage: relaunchd [--listen HOST:PORT]");
+        println!("Environment: RELAUNCHD_LISTEN, RELAUNCHD_STATE_DIR, RELAUNCH_RL");
+        return Ok(());
+    }
+
+    let listen = args
+        .iter()
+        .map(String::as_str)
         .collect::<Vec<_>>()
         .windows(2)
-        .find_map(|pair| (pair[0] == "--listen").then(|| pair[1].clone()))
+        .find_map(|pair| (pair[0] == "--listen").then(|| pair[1].to_string()))
         .or_else(|| std::env::var("RELAUNCHD_LISTEN").ok())
         .unwrap_or_else(|| "127.0.0.1:47654".into());
     let address: SocketAddr = listen.parse()?;

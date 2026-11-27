@@ -336,3 +336,21 @@ Supported range tokens are `*`, exact `1.2.3`, comma/space-separated comparisons
 `^1.2.3` (same major) and `~1.2.3` (same major/minor). Prerelease identifiers compare
 semantically. The local index is the distribution seam; an online registry and hot unload remain
 future work.
+
+### Signing a package
+
+Publisher-side key generation and signing (the private key stays outside the launcher):
+
+```bash
+openssl ecparam -name prime256v1 -genkey -noout -out publisher-private.pem
+openssl ec -in publisher-private.pem -pubout -out publisher-public.pem
+scripts/sign-module.sh ./Re.Acme.Game publisher-private.pem
+RL_MODULE_TRUST_MODE=pinned RL_MODULE_TRUST_KEY=$PWD/publisher-public.pem \
+  rl module verify ./Re.Acme.Game
+```
+
+The script computes the assembly SHA-256, writes the canonical identity payload (`id`, `version`,
+`sha256`, `minHostApi`, sorted permissions) and stores a base64 ECDSA-P256/SHA-256 signature in
+`module.json`. Re-sign after changing any identity field, the assembly or the permissions. A
+checked-in private key is never acceptable; the trust history records signer fingerprints so a key
+change is visible.

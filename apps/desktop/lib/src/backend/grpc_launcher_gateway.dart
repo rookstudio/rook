@@ -5,6 +5,7 @@ import 'package:grpc/grpc.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pbgrpc.dart'
     as proto;
+import 'package:relauncher_desktop/src/version.dart';
 
 /// The real transport. It speaks loopback gRPC to `relaunchd`; widgets still
 /// only see [LauncherGateway].
@@ -44,7 +45,7 @@ class GrpcLauncherGateway implements LauncherGateway {
       () => _client.hello(
         proto.HelloRequest(
           protocolVersion: launcherProtocolVersion,
-          appVersion: 'relauncher-desktop/0.1.0',
+          appVersion: 'relauncher-desktop/$appVersion',
         ),
         options: _unaryOptions,
       ),

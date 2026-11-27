@@ -109,12 +109,22 @@ public interface IModuleBuilder
 public sealed class ModuleServices
 {
     private readonly Dictionary<Type, object> _services = new();
+    private bool _sealed;
+
+    /// <summary>Prevents modules from replacing services the host already seeded. New service
+    /// keys remain available so one trusted module can provide a service to a later module. This is
+    /// an attenuation of the shared bag, not an isolation boundary: in-process modules can still
+    /// call <see cref="System.Environment"/> directly.</summary>
+    internal void Seal() => _sealed = true;
+
+    /// <summary>Whether the host-owned service keys are sealed.</summary>
+    internal bool IsSealed => _sealed;
 
     /// <summary>Publishes a service under its declared type.</summary>
     public void Provide<T>(T value) where T : class
     {
         ArgumentNullException.ThrowIfNull(value);
-        _services[typeof(T)] = value;
+        Set(typeof(T), value);
     }
 
     /// <summary>Publishes a service under an explicit interface type.</summary>
@@ -122,6 +132,27 @@ public sealed class ModuleServices
     {
         ArgumentNullException.ThrowIfNull(serviceType);
         ArgumentNullException.ThrowIfNull(value);
+        Set(serviceType, value);
+    }
+
+    /// <summary>Host-only replacement used by the loader to hand a module its scoped options.
+    /// Modules cannot call this; it exists so the options projection is not a public override
+    /// route.</summary>
+    internal void ReplaceForHost<T>(T value) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        _services[typeof(T)] = value;
+    }
+
+    private void Set(Type serviceType, object value)
+    {
+        if (_sealed && _services.ContainsKey(serviceType))
+        {
+            throw new InvalidOperationException(
+                $"Module service '{serviceType.FullName}' is host-sealed and cannot be replaced "
+                + "by a module.");
+        }
+
         _services[serviceType] = value;
     }
 

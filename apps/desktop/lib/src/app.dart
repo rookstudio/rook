@@ -1,8 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
-import 'package:relauncher_desktop/src/backend/grpc_launcher_gateway.dart';
+import 'package:relauncher_desktop/src/backend/backend_resolver.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
@@ -49,24 +48,8 @@ class _BackendLoader extends StatefulWidget {
 }
 
 class _BackendLoaderState extends State<_BackendLoader> {
-  late final Future<LauncherGateway> _gateway = _resolve();
-
-  Future<LauncherGateway> _resolve() async {
-    const requested = String.fromEnvironment(
-      'RL_BACKEND',
-      defaultValue: 'auto',
-    );
-    if (requested == 'fake') return FakeLauncherGateway();
-
-    final grpc = GrpcLauncherGateway();
-    try {
-      await grpc.hello().timeout(const Duration(seconds: 2));
-      return grpc;
-    } catch (_) {
-      await grpc.dispose();
-      return FakeLauncherGateway();
-    }
-  }
+  late final Future<LauncherGateway> _gateway = const BackendResolver()
+      .resolve(requireDaemon: const bool.fromEnvironment('RL_REQUIRE_DAEMON'));
 
   @override
   Widget build(BuildContext context) {

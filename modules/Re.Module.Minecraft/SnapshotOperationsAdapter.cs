@@ -312,7 +312,7 @@ internal sealed class SnapshotOperationsAdapter(
     private string Physical(string target) => Path.GetFullPath(
         Path.Combine(workspace!.World, target.Replace('/', Path.DirectorySeparatorChar)));
 
-    private static string Confine(
+    internal static string Confine(
         string physical,
         IReadOnlyList<(string Prefix, string Physical)> roots)
     {

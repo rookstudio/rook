@@ -29,4 +29,7 @@ public sealed record LauncherCommandParamView(
     string? ShortName,
     string? Help,
     IReadOnlyList<string> EnumValues,
-    string? Effect);
+    string? Effect,
+    IReadOnlyList<string>? Dependencies = null,
+    IReadOnlyList<string>? Requires = null,
+    bool HasCompleter = false);

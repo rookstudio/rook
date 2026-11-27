@@ -263,15 +263,21 @@ public static class LauncherModuleLoader
                 var builder = new ModuleBuilder(services);
                 var sharedOptions = services.Find<ModuleOptions>();
                 if (sharedOptions is not null)
-                    services.Provide(sharedOptions.WithSettings(manifest.Settings));
+                    services.ReplaceForHost(sharedOptions.WithSettings(manifest.Settings));
                 try
                 {
                     module.Register(builder);
                 }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' registration failed: {exception.Message}");
+                    continue;
+                }
                 finally
                 {
                     if (sharedOptions is not null)
-                        services.Provide(sharedOptions);
+                        services.ReplaceForHost(sharedOptions);
                 }
                 result.Modules.Add(
                     new LoadedModule(module, builder.Plugins)

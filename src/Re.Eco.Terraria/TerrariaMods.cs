@@ -182,8 +182,10 @@ public sealed class TerrariaMods(
             .Distinct()
             .ToArray();
         var before = ids.ToDictionary(id => id, Fingerprint);
+        // A directory can exist while its .tmod files are partial or absent. Use the
+        // same settled fingerprint that gates enabling, so a cancel-then-retry requeues the item.
         var missing = ids
-            .Where(id => force || FindWorkshopItem(id) is null)
+            .Where(id => force || Fingerprint(id) is null)
             .ToArray();
 
         SteamCommandResult steamResult;
@@ -248,6 +250,17 @@ public sealed class TerrariaMods(
         }
 
         RefuseWhileRunning();
+        var unresolved = requested.Concat(dependencies)
+            .Where(mod => !HasSettledFile(mod))
+            .ToArray();
+        if (unresolved.Length > 0)
+        {
+            throw new InvalidOperationException(
+                "Steam did not provide settled content for: "
+                + string.Join(", ", unresolved.Select(mod => mod.InternalName))
+                + ". Nothing was enabled; retry after Steam finishes the download.");
+        }
+
         var enabled = await ReadEnabledAsync(ct).ConfigureAwait(false);
         foreach (var mod in requested.Concat(dependencies))
             enabled.Add(mod.EnabledName);
@@ -372,6 +385,16 @@ public sealed class TerrariaMods(
         throw new TimeoutException(
             $"Steam did not finish downloading Workshop item {id} within three minutes. "
             + "Check the Steam Downloads page, then run the command again.");
+    }
+
+    private bool HasSettledFile(TerrariaModInfo mod)
+    {
+        var item = FindWorkshopItem(mod.WorkshopId);
+        return item is not null
+            && TmodFiles(item).Any(file => string.Equals(
+                Path.GetFileNameWithoutExtension(file),
+                mod.InternalName,
+                StringComparison.OrdinalIgnoreCase));
     }
 
     private string? FindWorkshopItem(ulong itemId)

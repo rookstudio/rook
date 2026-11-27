@@ -36,6 +36,13 @@ class CatalogCommand {
   bool get isLongRunning => execution == 'long-running';
   bool get isExternalHandoff => execution == 'external-handoff';
 
+  /// Effects the form must make explicit before this command can be submitted.
+  Set<String> get consentEffects => {
+    for (final param in params) ...param.effects,
+  };
+
+  bool get hasConsentEffects => consentEffects.isNotEmpty;
+
   static String normalizeExecution(Object? value) {
     final raw = text(value).trim().toLowerCase();
     return switch (raw) {
@@ -85,6 +92,9 @@ class CatalogParam {
     required this.help,
     required this.enumValues,
     required this.effects,
+    this.dependencies = const [],
+    this.requires = const [],
+    this.hasCompleter = false,
   });
 
   final String name;
@@ -100,6 +110,16 @@ class CatalogParam {
   /// Effects the declaration says this parameter authorizes, such as `network`
   /// or `process`. They drive a warning, never enforcement.
   final List<String> effects;
+
+  /// Completion siblings that must be typed before this value can be suggested.
+  final List<String> dependencies;
+
+  /// Other flags/options this parameter requires; the form disables submit until
+  /// they are selected, matching the command's own refusal.
+  final List<String> requires;
+
+  /// Whether the declaration has a completion provider.
+  final bool hasCompleter;
 
   bool get isArgument => kind == 'Argument';
   bool get isOption => kind == 'Option';
@@ -133,6 +153,15 @@ class CatalogParam {
         for (final value in text(json['effect']).split(','))
           if (value.trim().isNotEmpty) value.trim().toLowerCase(),
       ],
+      dependencies: [
+        for (final value in (json['dependencies'] as List? ?? const []))
+          if (value is String) value,
+      ],
+      requires: [
+        for (final value in (json['requires'] as List? ?? const []))
+          if (value is String) value,
+      ],
+      hasCompleter: boolean(json['hasCompleter']),
     );
   }
 }

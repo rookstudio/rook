@@ -116,4 +116,19 @@ void main() {
     expect(external.isExternalHandoff, isTrue);
     expect(unknown.execution, 'standard');
   });
+
+  catalogRequirementTests();
+}
+
+void catalogRequirementTests() {
+  test('flag requirements are parsed from the catalog payload', () {
+    final param = CatalogParam.fromJson({
+      'name': 'allow-launch',
+      'kind': 'Flag',
+      'wireType': 'Boolean',
+      'requires': ['allow-sources'],
+    });
+
+    expect(param!.requires, ['allow-sources']);
+  });
 }

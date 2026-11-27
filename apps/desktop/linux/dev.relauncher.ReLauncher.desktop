@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ReLauncher
+Comment=Launch and manage installed games through modules
+Exec=relauncher-desktop
+Icon=relauncher
+Terminal=false
+Categories=Game;Utility;
+StartupWMClass=relauncher_desktop

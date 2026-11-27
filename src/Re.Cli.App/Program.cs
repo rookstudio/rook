@@ -82,6 +82,9 @@ moduleServices.Provide(
     {
         PromptBridge = promptBridge,
     });
+// Host-owned services are final before module code runs. A module may add a new key for another
+// module, but cannot replace paths, the product store, the job runner or account providers.
+moduleServices.Seal();
 
 var moduleRoot = Environment.GetEnvironmentVariable("RL_MODULES") is { Length: > 0 } configured
     ? Path.GetFullPath(configured)

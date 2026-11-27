@@ -38,6 +38,9 @@ rl sunrise play [INSTANCE] [--offline] [--username NAME] [--allow-launch]
 rl sunrise versions [--available]
 rl sunrise accounts
 rl sunrise mods [INSTANCE]
+rl sunrise packs [INSTANCE]
+rl sunrise import NAME --from PATH [--kind port|pack]
+rl sunrise server command
 ```
 
 `status` shows the local installation root, selected build, whether that build is prepared, the
@@ -71,11 +74,18 @@ makes the next `prepare` download the missing files again.
   Edition, selected through `rl account use NAME --for sunrise`. Microsoft currently supplies that
   capability; Ely.by's session flavor is Minecraft-only. Offline Play needs no account and is
   single-player only.
-- Ported modpack instances (`port`/`pack`) are not supported by the local installer yet; their mod
-  projection is not implemented.
+- Ported instances are full copies: `sunrise import` copies a source game folder into
+  `instances/<id>` and records `port` or `pack`; the source launcher's data is never linked or
+  modified. A non-empty target, duplicate id/name, reparse point or a source inside the launcher root
+  is refused. Imported copies launch like own instances; mod projection/conflict merging is not
+  attempted.
+- `sunrise packs` lists local `.smodpack`, `.pack` and `.zip` archives inside the selected instance.
+- `sunrise server command` previews the selected build's `sunrise-server` path and refuses when no
+  build or entrypoint exists; it does not start a server.
 - The installer verifies the archive's published SHA-256. Mojang files are verified against their
   SHA-1 hashes from the version JSON and asset index.
-- `rl` does not claim Sunrise snapshots, modpack porting or a graphical launcher.
+- `rl` claims local snapshots, local pack archives, server command preview and ported copies; it does
+  not claim a remote pack browser, mod projection or a supervised Sunrise server.
 
 ## What is not claimed
 

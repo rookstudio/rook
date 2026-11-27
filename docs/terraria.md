@@ -88,6 +88,22 @@ downloaded items become available on the next tModLoader start. Restart tModLoad
 the enabled set. The module refuses to rewrite `enabled.json` while a tModLoader process is
 running, because the game would overwrite the change on exit.
 
+## Local worlds, players and the server
+
+`rl terraria worlds list|rename|delete` and `rl terraria players list|rename|delete` operate only
+inside the tModLoader save root. Names are validated stems; traversal, control characters, symlinks
+and non-file entries are refused. A rename never overwrites an existing world or player.
+
+`rl terraria server config` reads `serverconfig.txt` from the tModLoader install or its data root,
+redacts `pass`/`password`, and reports a missing config or world explicitly. `rl terraria server
+command` prints the exact `start-tModLoaderServer.sh` invocation and whether a build is selected; it
+does not start the server. Starting and supervising a server is deliberately left to the operator
+until a server-owned lifecycle exists.
+
+`status` also reports the host target (`linux-x64`, `windows-x64`, ...), whether it is supported, and
+a Workshop hint. On a pending first launch the hint says Workshop content becomes visible only after
+tModLoader completes its bootstrap; after that it names `workshop/content/1281930`.
+
 ## GUI
 
 The desktop shell needs no Terraria-specific page. `rl commands` exposes the declarations and

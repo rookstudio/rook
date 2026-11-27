@@ -46,29 +46,23 @@ not a shipping feature until production composition registers a backed operation
   game, a hook is not sandboxed to the instance's storage boundary — it is the person's own
   command, run with the game's working directory and environment, and containment for `sh -c` is
   minimal (journalled, sequenced and cancelled with the launch, not confined).
-- **Managed Java is proven end to end against a canned runtime description, not a live vendor.**
+- **Managed Java is proven end to end against both the canned description and a live vendor.**
   Production registers `java list`, `java select`, `java install`, and `java doctor` over a
-  reconciliation workflow, and an acceptance journey installs a runtime on a machine that has none:
-  it fetches an archive from a declared host under the publisher's digest, projects it into a
+  reconciliation workflow, and a gated acceptance journey installs a runtime on a machine that has
+  none: it fetches an archive from a declared host under the publisher's digest, projects it into a
   confined content-addressed tree inside the instance, and launches exactly that projected
   executable. Only the network runtime description is substituted by a canned resolver in the gated
-  journey. The live-vendor path — our own engine resolving a verified runtime plan from a real
-  endpoint, with every artifact carrying the digest a promise is built from — is proven by opt-in
-  `Re.Live.Tests` cases run with `./live.sh`, outside the hermetic gate because a build machine
-  cannot be assumed to have the network: one describes the pinned 1.20.1 runtime from Mojang, and one
-  describes a current Temurin from the real Adoptium v3 API and feeds it through this ecosystem's own
-  planner, so a live plan is proven both verifiable and translatable into a confined generation, not
-  merely parseable. What is still opt-in rather than gated is the remaining half: the full journey
-  (fetch, project, launch) against a live endpoint, which needs the network a build machine lacks.
-- **The gated launch tests run a stub in place of a JVM.** Every acceptance launch drives a script
-  that records its argument vector and exits, so the suite proves the platform's half — the process
-  the kernel starts is the one ReLib assembled, at the paths the realm materialized, and its exit
-  code returns through the stack — but never that the assembled command actually starts Minecraft.
-  Two things sit outside the gate, because a real JVM and display cannot be assumed on a build
-  machine: an opt-in `Re.Live.Tests` case (`./live.sh`) launches a real non-headless JVM under Xvfb
-  through the same process boundary and proves cancellation tears down the whole wrapper/X/JVM tree;
-  and a real client launch (Vanilla 1.21.1 against a live JVM and display) has been verified by hand.
-  What no test covers is the two joined — the assembled Minecraft command driven against a live JVM.
+  journey. The opt-in `scripts/check-minecraft-live.sh` closes the live half: it fetches Temurin 17
+  from the real vendor, projects 3766 files into the confined generation, runs the projected
+  `bin/java -version`, launches the assembled 1.20.1 client, reaches LWJGL and closes the real window
+  with exit code 0. It needs network, a display and about 900 MiB, so it stays outside `gate.sh`.
+- **The gated launch tests run a stub in place of a JVM; the live client is a separate opt-in.**
+  Every acceptance launch drives a script that records its argument vector and exits, so the suite
+  proves the platform's half — the process the kernel starts is the one ReLib assembled, at the paths
+  the realm materialized, and its exit code returns through the stack. `check-minecraft-live.sh` joins
+  that half to a real JVM and display: it installs real Temurin, launches 1.20.1, observes `Setting
+  user`/`LWJGL`, sends `WM_DELETE_WINDOW`, and requires exit code 0. It stays outside the gate because
+  a build machine cannot be assumed to have network, a display, `xdotool` and a C compiler.
 - **Version catalog refresh governs a stored catalog and invalidates the engine's index cache.**
   Production now registers `version refresh` alongside read-only `version list` and `version show`.
   Refresh is gated by explicit `--allow-sources` consent, reads the metadata source live once to
@@ -232,12 +226,15 @@ not a shipping feature until production composition registers a backed operation
 - **Preparation needs Java 25+ and public Mojang files.** `rl` finds a Java 25+ home (or downloads
   one from Adoptium) and caches Mojang metadata under `cache/minecraft`. The cache is rebuildable.
   The prepare step uses about 1.2 GB of downloads and needs network.
-- **Port/pack instances and modpack porting are not implemented.** `default` and `own` instances
-  start; a `port`/`pack` record is refused with a named limitation. Sunrise's launcher remains a
-  different product; an existing installation is left untouched.
-- **No Sunrise plan, snapshot or modpack browser is claimed.** `present`/`contain` describe the
-  local instance, and `play` starts the installed game, but snapshot coverage and content
-  installation are outside this surface.
+- **Port/pack instances are owned local copies, not shared state.** `sunrise import NAME --from
+  PATH --kind port|pack` copies the source game folder into `instances/<id>`; the source launcher's
+  data is never linked or modified. Duplicate ids/names, non-empty targets, reparse points and a
+  source inside the launcher root are refused, and a failed copy rolls the target back. Imported
+  copies launch like own instances; mod projection/conflict merging is not attempted.
+- **Sunrise snapshots, local packs and server preview are claimed; a remote browser and a supervised
+  server are not.** Local `.smodpack`/`.pack`/`.zip` archives are listed by `sunrise packs`; server
+  startup is preview-only via `sunrise server command`, which names the selected build's entrypoint
+  and refuses when it is absent. `present`/`contain` still describe the local instance.
 
 ## Minecraft ecosystem
 
@@ -370,16 +367,16 @@ not a shipping feature until production composition registers a backed operation
   unload, and a provider module sees the account capability and credential interfaces. The account
   record has a primary `profileId` alongside the generic `profiles` map, and the former Minecraft
   skin preview is not part of the global account surface.
-- **Presentation and containment now have generic commands; enumeration still does not.**
+- **Presentation, containment and enumeration have generic commands.**
   Reconciliation, launch and snapshot description have generic surfaces; `rl present` drives the
-  `re.vocab/presentable@1` verb for any conforming kind, and `rl contain` drives the storage-boundary
-  port for any ecosystem that exports one. Minecraft claims both: an instance's settings are
-  described with the same fields `instance configure` writes, and its writable root and four sealed
-  user-data subtrees are visible without exposing a physical path. `rl kinds` lists every registered
-  kind, the verbs it claims, and whether its ecosystem describes storage; ambiguous verbs require an
-  explicit `--kind` rather than picking by registration order. Enumeration
-  (`re.vocab/enumerable@1`) still has no SDK verb contract, no ecosystem implementation and no
-  command; it is not claimed by Minecraft. `rl snapshot describe` drives the
+  `re.vocab/presentable@1` verb for any conforming kind, `rl contain` drives the storage-boundary
+  port for any ecosystem that exports one, and `rl list --kind KIND` drives
+  `re.vocab/enumerable@1`. Minecraft claims all three: an instance's settings are described with the
+  same fields `instance configure` writes, its writable root and four sealed user-data subtrees are
+  visible without exposing a physical path, and its named instances enumerate through the generic
+  verb. `rl kinds` lists every registered kind, the verbs it claims, and whether its ecosystem
+  describes storage; ambiguous verbs require an explicit `--kind` rather than picking by registration
+  order. `rl snapshot describe` drives the
   `re.vocab/snapshotable@1` verb for any conforming kind: Minecraft claims it and exports a
   describer, so the command and any third-party backup plugin receive the same plan — the four
   sealed user-data subtrees, a byte-exact restore promise, and the named exclusions with their

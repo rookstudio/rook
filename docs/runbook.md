@@ -31,6 +31,11 @@ User-level desktop install writes only:
 Daemon paths: socket and pid live under `$XDG_RUNTIME_DIR/relauncher`; the daemon journal lives under
 the product state directory. Stop it with `rl daemon stop`. A stale pid is reported, not signalled.
 
+`rl daemon cancel OPERATION` asks the daemon to cancel the operation's own token; closing an
+`rl attach --follow` view does not cancel work. `rl daemon probe --seconds N` submits a side-effect-free
+diagnostic operation so attach/detach/cancel can be exercised without a game. `scripts/check-daemon-attach.sh`
+runs that journey against a throwaway home and is part of `gate.sh`.
+
 Module rollback: `rl module rollback <id>` restores the newest `.backups/<id>/<timestamp>` after
 validating it with the current trust policy; the replaced tree becomes another rollback point.
 

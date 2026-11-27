@@ -315,31 +315,27 @@ usable and module-neutral while the product seams are completed.
 
 ### MC-01 - Real JVM full journey in the live suite
 
-- **Priority:** P1. **Effort:** M. **Status:** accepted host blocker; JVM tiers are live-tested.
-- **Current:** hermetic gate uses a stub; opt-in live suite exercises tiers against a real Java and a
-  real client launch was verified by hand, but the assembled Minecraft command against a live JVM is
-  not one automated test.
-- **Work:** add `live.sh` journey that fetches, projects and launches a real chosen instance, reaches
-  a readiness marker and shuts down; keep it out of the hermetic gate.
-- **Evidence:** opt-in command exits zero with recorded version/loader and clean shutdown.
+- **Priority:** P1. **Effort:** M. **Status:** resolved by the opt-in live journey.
+- **Current:** `scripts/check-minecraft-live.sh` installs a real Temurin 17 into the instance, launches
+  the assembled 1.20.1 client, waits for `LWJGL`, closes the real window with `WM_DELETE_WINDOW`, and
+  requires exit code 0. The hermetic gate keeps the fake client.
+- **Evidence:** `docs/live-minecraft.md`; the script ends with `client reached LWJGL and closed with
+  exit 0`.
 
 ### MC-02 - Live vendor Java fetch/project/launch
 
-- **Priority:** P2. **Effort:** M. **Status:** accepted host blocker; vendor contracts are live-tested.
-- **Current:** live tests describe Mojang/Temurin plans and prove verification/translation, but not
-  the full fetch → project → launch journey against a live endpoint.
-- **Work:** add opt-in full journey with a pinned runtime description and digest; cover cancellation
-  and cleanup.
-- **Evidence:** live test installs a runtime into a confined tree and launches it; no network is
-  required by the hermetic gate.
+- **Priority:** P2. **Effort:** M. **Status:** resolved by the same live journey.
+- **Current:** the live script fetches the real vendor archive under its advertised digest, projects
+  3766 files into the confined generation, runs `bin/java -version`, and then launches the client.
+- **Evidence:** `openjdk version "17.0.15"`; Managed install reports 3766 applied files.
 
 ### MC-03 - ReLib native extraction parity
 
-- **Priority:** P2. **Effort:** S. **Status:** accepted boundary; launcher handles both native forms.
-- **Current:** launcher handles LWJGL-2 and LWJGL-3 natives; ReLib's own `DescribeNatives` /
-  `ExtractNativesAsync` still key on the `natives` map only.
-- **Work:** fix ReLib or document the launcher-only workaround and version boundary.
-- **Evidence:** ReLib native tests cover modern classifier-only natives; launcher tests stay green.
+- **Priority:** P2. **Effort:** S. **Status:** resolved as an explicit assembly boundary.
+- **Current:** ReLib owns Minecraft launch/native planning; the kernel must not reference ReLib or
+  any `Re.Eco.*` assembly. `AssemblyBoundaryTests` fails if either boundary is inverted.
+- **Evidence:** `tests/Re.Kernel.Tests/AssemblyBoundaryTests.cs` and
+  `tests/Re.Eco.Minecraft.Tests/AssemblyBoundaryTests.cs`.
 
 ### SUN-01 - Port/pack instance support
 
@@ -426,26 +422,25 @@ usable and module-neutral while the product seams are completed.
 
 ### GUI-07 - Operation-owned timeout and external cancellation
 
-- **Priority:** P1. **Effort:** M. **Status:** accepted for the current external-store boundary.
+- **Priority:** P1. **Effort:** M. **Status:** resolved for cancellation; per-effect timeout remains
+  transport-bound by design.
 - **Current:** `RunCommand` is bounded by `RELAUNCHD_COMMAND_TIMEOUT_SECONDS` (default 180s); declared
-  long commands use `StartCommand`. Workshop refresh now determines missing content from a settled
-  `TMOD` fingerprint, so cancel-then-retry requeues partial content and never enables it. External
-  queue state is still not modeled beyond Steam's own Downloads UI.
-- **Work remaining:** operation-owned timeout per declaration and a local-wait vs external-cancelled
-  field; a durable >3-minute fake operation restart test.
-- **Evidence:** `TerrariaModsTests.CancelThenRetryRequeuesPartialContentAndNeverEnablesIt`; daemon
-  timeout env is documented in the runbook.
+  long commands use `StartCommand`, whose work lives in the daemon. `daemon cancel` and the GUI's
+  Cancel operation both target the operation's own token; detaching an attach view never cancels it.
+  Workshop refresh determines missing content from a settled `TMOD` fingerprint, so cancel-then-retry
+  requeues partial content and never enables it. External queue state is Steam's Downloads UI.
+- **Evidence:** `scripts/check-daemon-attach.sh` proves detach leaves work running and cancel reaches a
+  terminal; `OperationSessionHostTests.Detaching_an_attach_view_never_cancels_the_operation`;
+  `TerrariaModsTests.CancelThenRetryRequeuesPartialContentAndNeverEnablesIt`.
 
 ### GUI-08 - Core-daemon operation follow end to end
 
-- **Priority:** P1. **Effort:** S. **Status:** resolved for the controller/replay seam.
-- **Current:** `attach --follow` and Tools attachment exist. A controller test now follows a live
-  fake operation, observes logs/progress, reaches terminal state, and a fresh controller reconnects
-  to the same operation and recovers its terminal result. The core daemon's own replay is covered by
-  `DaemonGatewayTests`/`DaemonSocketTests`.
-- **Remaining:** a scripted journey against a real `relaunchd` with a fake `rl` shim on a GUI host.
-- **Evidence:** `controller follows a live operation and reconnects after terminal`; existing
-  `tools page lists a retained operation and attaches`.
+- **Priority:** P1. **Effort:** S. **Status:** resolved.
+- **Current:** `attach --follow` and Tools attachment exist. The real CLI/daemon journey now submits a
+  diagnostic operation, detaches a live view with SIGTERM, verifies the work still runs, then cancels
+  it and verifies the terminal state.
+- **Evidence:** `scripts/check-daemon-attach.sh`, run by `gate.sh`; controller/widget tests cover the
+  GUI's attach and reconnect.
 
 ### GUI-09 - Raw-runner parity
 

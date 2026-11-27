@@ -59,6 +59,7 @@ public sealed class ReCliPlugin : IPlugin
         builder.Export<LaunchWorkflow>(_ => new LaunchWorkflow(_host, _workspace));
         builder.Export<SnapshotWorkflow>(_ => new SnapshotWorkflow(_host));
         builder.Export<PresentationWorkflow>(_ => new PresentationWorkflow(_host));
+        builder.Export<EnumerationWorkflow>(_ => new EnumerationWorkflow(_host));
         builder.Export<ContainmentWorkflow>(_ => new ContainmentWorkflow(_host));
 
         // Backs the --kind completers on the kernel plan/launch surfaces: it reads the host's live
@@ -83,6 +84,7 @@ public sealed class ReCliPlugin : IPlugin
         builder.AddCommand<LaunchCommand, LaunchInput, LaunchOutput>();
         builder.AddCommand<SnapshotDescribeCommand, SnapshotDescribeInput, SnapshotDescribeOutput>();
         builder.AddCommand<PresentCommand, PresentInput, PresentOutput>();
+        builder.AddCommand<EnumerateCommand, EnumerateInput, EnumerateOutput>();
         builder.AddCommand<ContainCommand, ContainInput, ContainOutput>();
         builder.AddCommand<KindsCommand, KindsInput, KindsOutput>();
         builder.AddCommand<JournalShowCommand, JournalShowInput, JournalShowOutput>();

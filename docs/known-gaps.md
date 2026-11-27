@@ -321,23 +321,21 @@ not a shipping feature until production composition registers a backed operation
 - **Plan-time metadata access precedes kernel effect handles.** Minecraft must read publisher
   metadata before a reconciliation plan exists. The supplied transport checks declared hosts, but
   these reads and their cache are outside a plan capability and the effect journal.
-- **The generic governed-metadata transport is an unreleased seam, not active enforcement.**
-  `Re.Application.Metadata` (scope, bounded handler, audit and cache abstraction) and the body
-  read/write half of `Re.Platform.Local.Metadata.LocalMetadataCache` have no production caller;
-  production metadata reads go through ReLib's transport. They are retained as a public SDK seam
-  rather than deleted in this pass because deleting them would break the bundled `Re.Application`
-  API without a replacement. They must not be cited as a live sandbox or audit trail.
+- **The unused governed-metadata transport was removed.** `Re.Application.Metadata` and the body
+  read/write half of `LocalMetadataCache` had no production caller; production metadata reads go
+  through ReLib's transport. The cache-root `InspectHealth` probe remains for the doctor. Removing
+  the bundled API bumped `Re.Module.Sdk` to 2.0.0 rather than leaving dead enforcement-shaped code.
 - **Redirect destinations are authorized but not journalled.** Each hop is checked against granted
   source consent before it is requested. The durable outcome records the declared address, not every
   reached address.
-- **User-data seals are still selected by the surface.** The generic reconciliation commands protect
-  a conventional user-data area rather than consuming ecosystem-contributed seal declarations.
-- **Barrier concurrency is bounded but conservative.** The reconciler runs a barrier's independent
-  steps on a worker pool capped by `BarrierPolicy.MaxConcurrency` (production default 4), gating each
-  step behind the earlier same-area steps it conflicts with. Every intent is journalled before the
-  first effect, one outcome is written per step, and cancellation stops claiming new intents while
-  completed effects still close under a non-cancellable token. The default bound is a measured
-  starting point, not an adaptive or per-host-tuned degree of parallelism.
+- **User-data seals come from ecosystem declarations.** Reconciliation, launch and snapshot read
+  `IStorageBoundaryProvider.SealedSubtrees`; snapshot restore is confined to those roots. A negative
+  `SnapshotRestoreConfinementTests` fixture proves an outside target is refused.
+- **Barrier concurrency is bounded and adaptive between barriers.** The reconciler keeps the
+  conservative `BarrierPolicy.MaxConcurrency` ceiling, samples completed-step duration, and lowers
+  or raises the target within that ceiling for the next barrier. It never changes the worker count
+  of an in-flight barrier. Every intent is journalled before the first effect and cancellation
+  still stops claiming new work.
 - **The content store is collected by an over-approximating sweep.** `store collect` reclaims every
   stored blob no installed instance's plan, durable pack/mod/managed-Java desired state (both the
   Active generation and the Pending one), or snapshot still names. It is a dry run that reports what

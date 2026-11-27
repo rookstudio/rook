@@ -254,11 +254,12 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-09 - No module distribution, versioning, or rollback
 
-- **Status:** partially resolved. **Priority:** P0.
-- **Evidence:** `rl module list/verify/install/remove` now stages a local directory, validates it
-  through the real loader and trust policy, moves it under the module root and reports the required
-  restart. `module list` reports manifest trust and permissions. There is still no online index,
-  semantic-version solver, update/rollback command, revocation list or hot unload.
+- **Status:** resolved for local distribution. **Priority:** P0.
+- **Evidence:** `rl module list/verify/install/update/rollback/remove` stages a local directory or a
+  signed index, validates the whole set through the real loader and trust policy, moves it under the
+  module root, retains three rollback points and records accepted digests in a local trust history.
+  Revocation metadata can refuse an id/version/digest before load. There is still no online registry
+  or hot unload.
 - **Why it hurts:** the distribution model is still "the launcher vendor ships every game" for the
   ecosystem. A user can install a local package, but cannot discover a newer signed package or
   recover from a bad update.

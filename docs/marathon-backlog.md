@@ -471,19 +471,22 @@ usable and module-neutral while the product seams are completed.
 
 ### KERN-03 - User-data seals from ecosystem declarations
 
-- **Priority:** P2. **Effort:** M. **Status:** open.
-- **Current:** generic commands protect a conventional user-data area; seals are surface-selected.
-- **Work:** let an ecosystem contribute seal declarations consumed by reconciliation, snapshots and
-  cleanup.
-- **Evidence:** a game with a nonstandard user-data subtree keeps it sealed during repair/restore.
+- **Priority:** P2. **Effort:** M. **Status:** resolved.
+- **Current:** reconciliation, launch and snapshot consume `IStorageBoundaryProvider.SealedSubtrees`;
+  restore is confined to those roots and refuses a manifest target outside them.
+- **Evidence:** `ReconciliationWorkflowTests.RepairRestoresManagedStateWithoutChangingSealedData`,
+  `SnapshotProductTests.DescribeReportsTheSealedCoverageThroughTheGenericVerb`, and
+  `SnapshotRestoreConfinementTests` prove both the positive and negative boundary.
 
 ### KERN-04 - Enumeration vocabulary
 
-- **Priority:** P2. **Effort:** M. **Status:** open.
-- **Current:** present/contain/snapshot have verbs; enumeration has no SDK contract or command.
-- **Work:** add `re.vocab/enumerable@1`, capabilities, completion and a generic command; Minecraft
-  can claim it for instances/worlds.
-- **Evidence:** `rl` can enumerate a third-party kind without game-specific commands.
+- **Priority:** P2. **Effort:** M. **Status:** resolved for the generic contract.
+- **Current:** `re.vocab/enumerable@1` has a bounded `EnumerationRequest`/`EnumerationPage` contract;
+  `rl list --kind <kind>` routes through the kind's exported `IEnumerableSubject`. The sample
+  ecosystem proves a third-party kind works with no game-specific command. Minecraft/Terraria can
+  adopt the verb for their own subjects when their module surfaces need it.
+- **Evidence:** `SubjectInspectionCommandTests.ListRoutesThroughTheEnumerableVerb` and the sample
+  provider; `KindsCommand` continues to advertise the aspect only when claimed.
 
 ### KERN-05 - Incremental store reachability
 
@@ -497,12 +500,12 @@ usable and module-neutral while the product seams are completed.
 
 ### KERN-06 - Adaptive barrier concurrency
 
-- **Priority:** P2. **Effort:** M. **Status:** open.
-- **Current:** fixed `MaxConcurrency=4`; measured starting point, not host-tuned.
-- **Work:** bounded adaptive policy per host/operation with deterministic tests and a conservative
-  maximum.
-- **Evidence:** benchmarks show no correctness change; a slow host reduces concurrency, a fast host
-  raises it within the cap.
+- **Priority:** P2. **Effort:** M. **Status:** resolved for bounded adaptation.
+- **Current:** the fixed ceiling remains `MaxConcurrency=4`; completed-step duration lowers or raises
+  the target for the next barrier within that ceiling. The current barrier never changes worker
+  count under load, so cancellation and dependency ordering stay deterministic.
+- **Evidence:** `AdaptiveConcurrencyTests` covers slow/fast target changes and both bounds; existing
+  `BarrierConcurrencyTests`/`BarrierDependencyTests` remain green.
 
 ### KERN-07 - Cross-volume store boundary
 
@@ -515,10 +518,11 @@ usable and module-neutral while the product seams are completed.
 
 ### KERN-08 - Machine-mode failure visibility
 
-- **Priority:** P2. **Effort:** S. **Status:** open.
-- **Current:** a handler-only machine failure is in JSON diagnostics but can be silent on stderr.
-- **Work:** emit a stable stderr diagnostic line in machine mode without corrupting JSON stdout.
-- **Evidence:** redirected JSON + failure includes an actionable stderr line.
+- **Priority:** P2. **Effort:** S. **Status:** resolved.
+- **Current:** a result-shaped machine failure writes one `rl: error: ...` line to stderr while stdout
+  remains the JSON envelope; exception failures keep their existing diagnostic path.
+- **Evidence:** `CliAppTests.Json_ResultFailure_AlsoWritesAnActionableStderrLine` parses stdout and
+  asserts the stderr message.
 
 ## Phase 7 - Security, metadata and cleanup
 

@@ -126,6 +126,27 @@ public sealed class SubjectInspectionCommandTests
         output.Describe().Single().Value.Should().Contain("storage: yes");
     }
 
+    [Fact]
+    public async Task ListRoutesThroughTheEnumerableVerb()
+    {
+        var provider = new RecordingEnumeration();
+        var host = await HostAsync(new InspectionPlugin(
+            "eco:test/instance",
+            [Aspects.Enumerable],
+            null,
+            null,
+            provider));
+
+        var output = await new EnumerateCommand(new EnumerationWorkflow(host)).HandleAsync(
+            new EnumerateInput("eco:test/instance"),
+            new NoContext(),
+            CancellationToken.None);
+
+        output.Kind.Should().Be("eco:test/instance");
+        output.Entries.Should().ContainSingle().Which.Id.Should().Be("one");
+        provider.Requests.Should().ContainSingle();
+    }
+
     private static async Task<PluginHost> HostAsync(params InspectionPlugin[] ecosystems)
     {
         var plugins = new List<(PluginId Id, IPlugin Plugin, TrustLevel Trust)>
@@ -144,7 +165,8 @@ public sealed class SubjectInspectionCommandTests
         string kind,
         AspectId[] aspects,
         IPresentable? settings,
-        IStorageBoundaryProvider? boundaries) : IPlugin
+        IStorageBoundaryProvider? boundaries,
+        IEnumerableSubject? enumerable = null) : IPlugin
     {
         public void Configure(IPluginBuilder builder)
         {
@@ -155,12 +177,27 @@ public sealed class SubjectInspectionCommandTests
                 builder.Export<IPresentable>(_ => settings);
             if (boundaries is not null)
                 builder.Export<IStorageBoundaryProvider>(_ => boundaries);
+            if (enumerable is not null)
+                builder.Export<IEnumerableSubject>(_ => enumerable);
         }
 
         public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
             Task.CompletedTask;
 
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class RecordingEnumeration : IEnumerableSubject
+    {
+        public List<EnumerationRequest> Requests { get; } = [];
+
+        public Task<EnumerationPage> EnumerateAsync(EnumerationRequest request, CancellationToken ct)
+        {
+            Requests.Add(request);
+            return Task.FromResult(new EnumerationPage(
+                [new EnumerationEntry("one", "One", "detail")],
+                "next"));
+        }
     }
 
     private sealed class RecordingSettings : IPresentable

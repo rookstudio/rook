@@ -27,12 +27,14 @@ public sealed class ForeignTitlePlugin : IPlugin
                     Aspects.Launchable,
                     Aspects.Snapshotable,
                     Aspects.Presentable,
+                    Aspects.Enumerable,
                 },
                 DisplayName: "Foreign title"));
 
         builder.Export<ISnapshotable>(_ => new ForeignSnapshots());
         builder.Export<ILaunchable>(_ => new ForeignLaunch());
         builder.Export<IPresentable>(_ => new ForeignSettings());
+        builder.Export<IEnumerableSubject>(_ => new ForeignTitles());
     }
 
     /// <inheritdoc />
@@ -40,6 +42,20 @@ public sealed class ForeignTitlePlugin : IPlugin
 
     /// <inheritdoc />
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+}
+
+/// <summary>Lists the sample's own subjects through the generic enumerable verb.</summary>
+internal sealed class ForeignTitles : IEnumerableSubject
+{
+    public Task<EnumerationPage> EnumerateAsync(EnumerationRequest request, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var entries = new[]
+        {
+            new EnumerationEntry("foreign-title", "Foreign title", "sample ecosystem"),
+        };
+        return Task.FromResult(new EnumerationPage(entries));
+    }
 }
 
 /// <summary>Snapshots the overlay only and states plainly that the payload is excluded.</summary>

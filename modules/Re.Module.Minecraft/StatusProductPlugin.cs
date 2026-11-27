@@ -150,7 +150,7 @@ public sealed record StatusView(
         sections.Add(new FetchSection(title, facts));
 
         return ProductPresentation.Fetch(
-            heading, new FetchEmblem("Minecraft", "minecraft"), sections, Next);
+            heading, new FetchEmblem("Minecraft", "minecraft"), sections, Next, MinecraftLogo.Art);
     }
 }
 

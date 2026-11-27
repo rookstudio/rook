@@ -185,11 +185,24 @@ return new FetchProductResult(
 ```
 
 `FetchIcon` names what a fact is about, so its glyph and colour are chosen once for every page;
-`Emphasis` colours the value by meaning. The emblem is the ecosystem name's first three letters
-drawn in block type, coloured from `ColorSeed`, and is dropped on a terminal too narrow to keep the
-boxes readable. A box grows with its facts, wraps inside a fixed maximum width, and degrades to
-plain text under `--no-color`. The view is never serialized: `--json` still reads the flat fields
-and the typed payload.
+`Emphasis` colours the value by meaning. A game may also pass its own logo as ASCII art — lines of
+coloured runs in a `FetchArt` — the way a fetch tool draws the platform's mark:
+
+```csharp
+var logo = new FetchArt(
+[
+    new FetchArtLine("  /\\  ", "#7cb342"),
+    new FetchArtLine(" /  \\ ", "#7cb342"),
+    new FetchArtLine("/____\\", "#689f38"),
+]);
+```
+
+The art is characters and `#rgb`/`#rrggbb` colours only, so it stays surface-neutral; the surface
+escapes it, colours each run, and centres it beside the boxes. Without art the emblem is the
+ecosystem name's first three letters in block type, coloured from `ColorSeed`. Either one is
+dropped on a terminal too narrow to keep the boxes readable. A box grows with its facts, wraps
+inside a fixed maximum width, and degrades to plain text under `--no-color`. The view is never
+serialized: `--json` still reads the flat fields and the typed payload.
 
 Every irreversible action is explicit: network effects need `--allow-sources`, process start needs
 `--allow-launch`, destruction needs `--yes`. An interactive surface may ask for the same consent,

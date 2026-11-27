@@ -41,11 +41,13 @@ public static class ProductPresentation
         FetchIcon icon, string label, string? value, Emphasis emphasis = Emphasis.Neutral) =>
         new(icon, label, value, emphasis);
 
-    /// <summary>A fetch page with its emblem and the command that moves the setup forward.</summary>
+    /// <summary>A fetch page with its emblem, the command that moves the setup forward, and the
+    /// game's own logo art when it has one.</summary>
     public static FetchView Fetch(
         string heading,
         FetchEmblem emblem,
         IReadOnlyList<FetchSection> sections,
-        string? next = null) =>
-        new(heading, sections) { Emblem = emblem, Next = next };
+        string? next = null,
+        FetchArt? art = null) =>
+        new(heading, sections) { Emblem = emblem, Next = next, Art = art };
 }

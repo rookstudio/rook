@@ -146,7 +146,8 @@ internal sealed class HorizonOperationsAdapter(
                 selected?.Name ?? "Sunrise",
                 new FetchEmblem("Sunrise", "sunrise"),
                 sections,
-                next),
+                next,
+                SunriseLogo.Art),
             new LauncherSunriseStatusView(
                 status.LauncherPath,
                 status.LauncherVersion,

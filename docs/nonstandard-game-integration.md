@@ -128,6 +128,12 @@ These are the parts of the architecture that made the integration possible and s
   never a renderer; Minecraft's game-local `StatusRenderer` is gone, and Sunrise and Terraria no
   longer print an undifferentiated field list. The page is dropped to plain text under `--no-color`,
   loses its emblem on a narrow terminal, and is never serialized, so `--json` is unchanged.
+- **2026-11-27, fetch logos:** a status page may carry its own ASCII art (`FetchArt`: coloured
+  text runs, no markup, no layout) and the renderer draws it at the fetch-tool scale, centred
+  beside the boxes. Minecraft ships a creeper face, Terraria a world tree, Sunrise a rising sun;
+  a game without art keeps the abbreviated block-letter emblem. Terraria's page also lost the
+  rows that only restated an install state already in the app row, so its three boxes fit beside
+  the logo.
 
 ## Register
 

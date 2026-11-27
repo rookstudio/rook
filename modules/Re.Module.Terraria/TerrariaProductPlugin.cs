@@ -133,7 +133,6 @@ internal sealed class TerrariaOperations(
                         FetchIcon.Key, "Session", status.SteamSession.Detail),
                     ProductPresentation.Fact(
                         FetchIcon.Shield, "Ownership", status.SteamOwnership.Detail),
-                    ProductPresentation.Fact(FetchIcon.Shield, "Steam required", "yes"),
                 ]),
             new(
                 "Terraria",
@@ -144,14 +143,10 @@ internal sealed class TerrariaOperations(
                         App(status.Vanilla),
                         status.Vanilla.Installed ? Emphasis.Neutral : Emphasis.Muted),
                     ProductPresentation.Fact(
-                        FetchIcon.State, "Terraria state", status.Vanilla.InstallState),
-                    ProductPresentation.Fact(
                         FetchIcon.Package,
                         "tModLoader",
                         App(status.TModLoader),
                         status.TModLoader.Installed ? Emphasis.Neutral : Emphasis.Muted),
-                    ProductPresentation.Fact(
-                        FetchIcon.State, "tModLoader state", status.TModLoader.InstallState),
                     ProductPresentation.Fact(
                         FetchIcon.Info, "tModLoader bootstrap", status.Bootstrap.Detail),
                     ProductPresentation.Fact(
@@ -165,11 +160,8 @@ internal sealed class TerrariaOperations(
                     ProductPresentation.Fact(
                         FetchIcon.Target,
                         "Target",
-                        $"{status.Target.Runtime} ({status.Target.SteamIntegration})"),
-                    ProductPresentation.Fact(
-                        FetchIcon.Installed,
-                        "Supported",
-                        status.Target.Supported ? "yes" : "no",
+                        $"{status.Target.Runtime} ({status.Target.SteamIntegration}) — "
+                        + (status.Target.Supported ? "supported" : "unsupported"),
                         status.Target.Supported ? Emphasis.Positive : Emphasis.Negative),
                     ProductPresentation.Fact(
                         FetchIcon.Warning, "Workshop hint", status.Target.WorkshopHint),
@@ -187,7 +179,8 @@ internal sealed class TerrariaOperations(
                 persona is { Length: > 0 } ? $"{persona} @ Terraria" : "Terraria",
                 new FetchEmblem("Terraria", "terraria"),
                 sections,
-                status.Next),
+                status.Next,
+                TerrariaLogo.Art),
             status);
     }
 

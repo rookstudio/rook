@@ -38,6 +38,42 @@ public class FetchRendererTests
     }
 
     [Fact]
+    public void Render_DrawsSuppliedArtBesideTheBoxes()
+    {
+        var view = SampleView() with
+        {
+            Art = new FetchArt(
+            [
+                new FetchArtLine("  /\\  ", "#7cb342"),
+                new FetchArtLine(" /  \\ ", "#7cb342"),
+                new FetchArtLine("/____\\", "#689f38"),
+            ]),
+        };
+
+        var written = Capture(() => FetchRenderer.Render(view));
+
+        written.Should().Contain("/\\")
+            .And.Contain("/____\\")
+            .And.Contain("Minecraft");
+        // The art's colour survives to the canvas, so a game's logo is its own picture rather than
+        // a monochrome block.
+        written.Should().Contain("38;2;124;179;66");
+    }
+
+    [Fact]
+    public void Render_ArtWithAMalformedColour_FallsBackToTextWithoutThrowing()
+    {
+        var view = SampleView() with
+        {
+            Art = new FetchArt([new FetchArtLine("[red]not markup[/]", "[red]")]),
+        };
+
+        var written = Capture(() => FetchRenderer.Render(view));
+
+        written.Should().Contain("[red]not markup[/]");
+    }
+
+    [Fact]
     public void Render_KeepsEveryLineInsideANarrowTerminal()
     {
         var written = Capture(

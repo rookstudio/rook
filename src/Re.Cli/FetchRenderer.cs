@@ -251,15 +251,52 @@ internal static class FetchRenderer
             Convert.ToByte(hex[5..7], 16));
     }
 
-    /// <summary>The emblem beside the page: the abbreviated name in block letters, or null only
-    /// when there is no name to draw.</summary>
+    /// <summary>The emblem beside the page: the game's own art when it supplies one, otherwise the
+    /// abbreviated name in block letters. Null only when there is nothing to draw.</summary>
     private static Emblem? EmblemOf(FetchView view, Color accent)
     {
+        if (view.Art is { Lines.Count: > 0 } art)
+        {
+            var lines = art.Lines.Select(ArtLine).ToArray();
+            var width = art.Lines.Max(line => line.Runs.Sum(run => run.Text.GetCellWidth()));
+            return new Emblem(new Rows(lines), width);
+        }
+
         var mark = Abbreviate(view.Emblem?.Name ?? view.Heading);
         if (mark.Length == 0)
             return null;
         var figlet = new FigletText(mark).Color(accent);
         return new Emblem(figlet, WidthOf(figlet));
+    }
+
+    /// <summary>One art line as escaped, coloured markup: art characters can never be read as
+    /// markup, and a colour the game got wrong falls back to the default foreground rather than
+    /// taking the page down.</summary>
+    private static IRenderable ArtLine(FetchArtLine line)
+    {
+        var text = new StringBuilder();
+        foreach (var run in line.Runs)
+        {
+            var escaped = Markup.Escape(run.Text);
+            text.Append(IsColor(run.Color) ? $"[{run.Color}]{escaped}[/]" : escaped);
+        }
+
+        return new Markup(text.ToString());
+    }
+
+    /// <summary>A <c>#rgb</c>/<c>#rrggbb</c> literal is a colour; anything else would be read as
+    /// markup, so it is refused and the run keeps the default foreground.</summary>
+    private static bool IsColor(string? color)
+    {
+        if (color is not { Length: 4 or 7 } || color[0] != '#')
+            return false;
+        foreach (var character in color.AsSpan(1))
+        {
+            if (!char.IsAsciiHexDigit(character))
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>The shortest name that still identifies the page: its first word, three letters,

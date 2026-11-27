@@ -22,7 +22,35 @@ public sealed record FetchView(string Heading, IReadOnlyList<FetchSection> Secti
     /// <summary>The emblem drawn beside the page; null falls back to an emblem derived from the
     /// heading.</summary>
     public FetchEmblem? Emblem { get; init; }
+
+    /// <summary>ASCII art drawn in place of the generated emblem — a game's own logo, the way a
+    /// fetch tool draws the platform's mark. Null falls back to the abbreviated block letters.</summary>
+    public FetchArt? Art { get; init; }
 }
+
+/// <summary>A logo drawn beside a fetch page as lines of coloured text runs. The art is plain
+/// characters and colours — no layout, no glyph vocabulary — so a game owns its picture while the
+/// surface still owns where and how it sits.</summary>
+/// <param name="Lines">The art from top to bottom; every line is drawn as-is.</param>
+public sealed record FetchArt(IReadOnlyList<FetchArtLine> Lines);
+
+/// <summary>One art line: runs of text, each with an optional colour, concatenated left to
+/// right.</summary>
+/// <param name="Runs">The coloured pieces of the line, in order.</param>
+public sealed record FetchArtLine(IReadOnlyList<FetchArtRun> Runs)
+{
+    /// <summary>A single-colour line, the common case.</summary>
+    public FetchArtLine(string text, string? color = null)
+        : this([new FetchArtRun(text, color)])
+    {
+    }
+}
+
+/// <summary>One coloured run of art text. The colour is a <c>#rgb</c> or <c>#rrggbb</c> literal; an
+/// unset or malformed colour draws the run in the terminal's default foreground.</summary>
+/// <param name="Text">The characters to draw, spaces included.</param>
+/// <param name="Color">The run's colour, or null for the default.</param>
+public sealed record FetchArtRun(string Text, string? Color = null);
 
 /// <summary>The mark drawn beside a fetch page: the name the surface abbreviates and the seed its
 /// accent colour derives from, so the same game always keeps the same colour.</summary>

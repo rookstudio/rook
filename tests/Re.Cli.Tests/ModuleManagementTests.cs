@@ -71,6 +71,95 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task Update_ThenRollback_RestoresThePreviousModule()
+    {
+        using var layout = new Layout();
+        var version1 = layout.CreatePackage("1.0.0");
+        var version2 = layout.CreatePackage("2.0.0");
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", version1)).Exit.Should().Be(0);
+
+        var updated = await rl.RunAsync("module", "update", version2);
+
+        updated.Exit.Should().Be(0, Because(updated));
+        updated.Written.Should().Contain("2.0.0");
+        var listed = await rl.RunAsync("module", "list");
+        listed.Written.Should().Contain("2.0.0");
+
+        var rolledBack = await rl.RunAsync("module", "rollback", SampleId);
+
+        rolledBack.Exit.Should().Be(0, Because(rolledBack));
+        rolledBack.Written.Should().Contain("1.0.0");
+        File.ReadAllText(Path.Combine(layout.Root, SampleId, "module.json"))
+            .Should().Contain("\"version\": \"1.0.0\"");
+        var after = await rl.RunAsync("module", "list");
+        after.Written.Should().Contain("1.0.0");
+    }
+
+    [Fact]
+    public async Task Update_RefusesWhenTheModuleIsNotInstalled()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var rl = await HarnessAsync(layout.Root);
+
+        var updated = await rl.RunAsync("module", "update", package);
+
+        updated.Exit.Should().Be(1);
+        updated.Written.Should().Contain("is not installed");
+        Directory.Exists(Path.Combine(layout.Root, SampleId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task FailedUpdate_LeavesThePreviousModuleInstalled()
+    {
+        using var layout = new Layout();
+        var version1 = layout.CreatePackage("1.0.0");
+        var broken = layout.CreatePackage(
+            "2.0.0",
+            entry: "Re.Sample.ExternalModule.MissingModule");
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", version1)).Exit.Should().Be(0);
+
+        var updated = await rl.RunAsync("module", "update", broken);
+
+        updated.Exit.Should().Be(1);
+        File.ReadAllText(Path.Combine(layout.Root, SampleId, "module.json"))
+            .Should().Contain("\"version\": \"1.0.0\"");
+        (await rl.RunAsync("module", "list")).Written.Should().Contain("1.0.0");
+    }
+
+    [Fact]
+    public async Task Rollback_WithoutABackup_Refuses()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", package)).Exit.Should().Be(0);
+
+        var rolledBack = await rl.RunAsync("module", "rollback", SampleId);
+
+        rolledBack.Exit.Should().Be(1);
+        rolledBack.Written.Should().Contain("no retained rollback");
+        (await rl.RunAsync("module", "list")).Written.Should().Contain("1.0.0");
+    }
+
+    [Fact]
+    public async Task Remove_DeletesRetainedRollbackDirectories()
+    {
+        using var layout = new Layout();
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", layout.CreatePackage("1.0.0"))).Exit.Should().Be(0);
+        (await rl.RunAsync("module", "update", layout.CreatePackage("2.0.0"))).Exit.Should().Be(0);
+        var backups = Path.Combine(layout.Root, ".backups", SampleId);
+        Directory.Exists(backups).Should().BeTrue();
+
+        (await rl.RunAsync("module", "remove", SampleId, "--yes")).Exit.Should().Be(0);
+
+        Directory.Exists(backups).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task List_DoesNotCallADeclaredButInvalidSignatureSigned()
     {
         using var layout = new Layout();
@@ -203,13 +292,28 @@ public sealed class ModuleManagementTests
 
         public string Root => Path.Combine(Base, "modules");
 
-        public string CreatePackage()
+        public string CreatePackage(string? version = null, string? entry = null)
         {
-            var source = Path.Combine(Base, "package");
+            var source = Path.Combine(
+                Base,
+                "package-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(source);
             var assembly = typeof(Re.Sample.ExternalModule.ExternalModule).Assembly.Location;
             File.Copy(assembly, Path.Combine(source, Path.GetFileName(assembly)));
-            File.Copy(SampleManifest(), Path.Combine(source, "module.json"));
+            var manifest = File.ReadAllText(SampleManifest());
+            if (version is not null)
+            {
+                manifest = manifest.Replace(
+                    "\"schemaVersion\": 2,",
+                    "\"schemaVersion\": 2,\n  \"version\": \"" + version + "\",");
+            }
+            if (entry is not null)
+            {
+                manifest = manifest.Replace(
+                    "\"entry\": \"Re.Sample.ExternalModule.ExternalModule\"",
+                    "\"entry\": \"" + entry + "\"");
+            }
+            File.WriteAllText(Path.Combine(source, "module.json"), manifest);
             return source;
         }
 

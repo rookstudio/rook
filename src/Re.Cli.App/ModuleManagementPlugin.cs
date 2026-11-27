@@ -29,6 +29,8 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         builder.AddCommand<ModuleAuditCommand, ModuleAuditInput, ProductCommandResult>();
         builder.AddCommand<ModuleNewCommand, ModuleNewInput, ProductCommandResult>();
         builder.AddCommand<ModuleInstallCommand, ModuleInstallInput, ProductCommandResult>();
+        builder.AddCommand<ModuleUpdateCommand, ModuleUpdateInput, ProductCommandResult>();
+        builder.AddCommand<ModuleRollbackCommand, ModuleRollbackInput, ProductCommandResult>();
         builder.AddCommand<ModuleVerifyCommand, ModuleVerifyInput, ProductCommandResult>();
         builder.AddCommand<ModuleRemoveCommand, ModuleRemoveInput, ProductCommandResult>();
     }
@@ -138,6 +140,44 @@ internal sealed record ModuleInstallInput(
         "Replace an already installed module with the same id.", Effect = ParamEffect.Write)]
     bool Replace = false);
 
+/// <summary>Updates an installed module from a package directory.</summary>
+[Command("re.modules/module.update", Summary = "Update an installed module from a package",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Validate and install a package over the currently installed module with the same id. "
+        + "The previous directory is retained as a rollback point. The update is atomic: a "
+        + "package that fails the startup loader leaves the old module bootable. Restart rl (and "
+        + "the GUI) to load the change.",
+    Examples = new[]
+    {
+        "rl module update ./Re.Sample.ExternalModule",
+        "rl module rollback external-sample",
+    })]
+internal sealed class ModuleUpdateCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleUpdateInput>(service, "module.update");
+
+/// <summary>Input for <see cref="ModuleUpdateCommand"/>.</summary>
+/// <param name="Source">The package directory containing module.json and its assembly.</param>
+internal sealed record ModuleUpdateInput(
+    [property: Argument("source", help: "Directory containing module.json and its assembly.")]
+    string Source);
+
+/// <summary>Restores the most recent retained module directory.</summary>
+[Command("re.modules/module.rollback", Summary = "Roll back an installed module",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Validate and restore the most recent directory retained by update or install --replace. "
+        + "The current directory becomes a new rollback point. Restart rl (and the GUI) to load "
+        + "the restored module.",
+    Examples = new[] { "rl module rollback external-sample" })]
+internal sealed class ModuleRollbackCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleRollbackInput>(service, "module.rollback");
+
+/// <summary>Input for <see cref="ModuleRollbackCommand"/>.</summary>
+/// <param name="Id">The installed module id to restore.</param>
+internal sealed record ModuleRollbackInput(
+    [property: Argument("id", help: "The installed module id to roll back.")] string Id);
+
 /// <summary>Validates a module package without installing it.</summary>
 [Command("re.modules/module.verify", Summary = "Validate a module package without installing it",
     Execution = CommandExecution.ReadOnly,
@@ -222,6 +262,8 @@ internal sealed class ModuleManagementOperations(
     ModuleServices services) : IModuleManagement
 {
     private const string StagingDirectoryName = ".staging";
+    private const string BackupDirectoryName = ".backups";
+    private const int MaximumBackups = 3;
     private const int MaximumIdLength = 64;
 
     private const string RestartAdvice =
@@ -247,6 +289,8 @@ internal sealed class ModuleManagementOperations(
                 "module.audit" => Audit(),
                 "module.new" when input is ModuleNewInput create => New(create),
                 "module.install" when input is ModuleInstallInput install => Install(install),
+                "module.update" when input is ModuleUpdateInput update => Update(update),
+                "module.rollback" when input is ModuleRollbackInput rollback => Rollback(rollback),
                 "module.verify" when input is ModuleVerifyInput verify => Verify(verify),
                 "module.remove" when input is ModuleRemoveInput remove => Remove(remove),
                 _ => ProductCommandResult.Failure(
@@ -392,10 +436,19 @@ internal sealed class ModuleManagementOperations(
         _ => "unsigned",
     };
 
-    private ProductCommandResult Install(ModuleInstallInput input)
+    private ProductCommandResult Install(ModuleInstallInput input) =>
+        InstallPackage(input.Source, replace: input.Replace, requireInstalled: false);
+
+    private ProductCommandResult Update(ModuleUpdateInput input) =>
+        InstallPackage(input.Source, replace: true, requireInstalled: true);
+
+    private ProductCommandResult InstallPackage(
+        string sourceText,
+        bool replace,
+        bool requireInstalled)
     {
         var root = RootPath();
-        var source = ResolveSource(input.Source, root, out var sourceError);
+        var source = ResolveSource(sourceText, root, out var sourceError);
         if (source is null)
             return ProductCommandResult.Failure(sourceError!);
 
@@ -411,7 +464,14 @@ internal sealed class ModuleManagementOperations(
         }
 
         var target = Path.Combine(root, manifest.Id);
-        if (PathExists(target) && !input.Replace)
+        var hadPrevious = PathExists(target);
+        if (requireInstalled && !hadPrevious)
+        {
+            return ProductCommandResult.Failure(
+                $"Module '{manifest.Id}' is not installed at '{target}'. Use `rl module install` "
+                + "for the first installation.");
+        }
+        if (hadPrevious && !replace)
         {
             return ProductCommandResult.Failure(
                 $"Module '{manifest.Id}' is already installed at '{target}'. "
@@ -432,21 +492,22 @@ internal sealed class ModuleManagementOperations(
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
 
-            var replaced = Path.Combine(stagingRoot, "replaced");
-            var hadPrevious = PathExists(target);
-            if (hadPrevious)
-                MoveAside(target, replaced);
-
+            var backup = hadPrevious
+                ? MoveToBackup(root, manifest.Id, target)
+                : null;
             try
             {
                 Directory.Move(staged, target);
             }
             catch
             {
-                if (hadPrevious)
-                    Restore(replaced, target);
+                if (backup is not null)
+                    Restore(backup, target);
                 throw;
             }
+
+            if (backup is not null)
+                PruneBackups(root, manifest.Id);
 
             return new ProductCommandResult(
                 true,
@@ -455,15 +516,97 @@ internal sealed class ModuleManagementOperations(
                     new ResultField("Version", manifest.Version),
                     new ResultField("Path", target),
                     new ResultField("Replaced", hadPrevious ? "yes" : "no"),
+                    .. backup is null
+                        ? Array.Empty<ResultField>()
+                        : [new ResultField("Backup", backup)],
                     new ResultField("Next", RestartAdvice),
                     new ResultField("Execution", TrustWarning),
                 ],
-                new ModuleInstallView(manifest.Id, manifest.Version, target, hadPrevious));
+                new ModuleInstallView(
+                    manifest.Id, manifest.Version, target, hadPrevious, backup));
         }
         finally
         {
             TryDeleteDirectory(stagingRoot);
             TryDeleteEmptyDirectory(Path.Combine(root, StagingDirectoryName));
+        }
+    }
+
+    private ProductCommandResult Rollback(ModuleRollbackInput input)
+    {
+        if (!IsSafeModuleId(input.Id))
+        {
+            return ProductCommandResult.Failure(
+                $"'{input.Id}' is not a safe module id; nothing was restored.");
+        }
+
+        var root = RootPath();
+        var target = Path.Combine(root, input.Id);
+        if (!PathExists(target))
+        {
+            return ProductCommandResult.Failure(
+                $"Module '{input.Id}' is not installed at '{target}'; there is nothing to roll back.");
+        }
+
+        var backupRoot = Path.Combine(root, BackupDirectoryName, input.Id);
+        var backup = Directory.Exists(backupRoot)
+            ? Directory.EnumerateDirectories(backupRoot)
+                .OrderBy(path => Path.GetFileName(path), StringComparer.Ordinal)
+                .LastOrDefault()
+            : null;
+        if (backup is null)
+        {
+            return ProductCommandResult.Failure(
+                $"Module '{input.Id}' has no retained rollback directory. "
+                + "Update it or install with --replace first.");
+        }
+
+        if (!ModuleManifestReader.TryRead(backup, out var manifest, out var manifestError))
+            return ProductCommandResult.Failure(manifestError!);
+        if (!string.Equals(manifest.Id, input.Id, StringComparison.Ordinal))
+        {
+            return ProductCommandResult.Failure(
+                $"Rollback directory for '{input.Id}' declares module '{manifest.Id}'; refusing.");
+        }
+
+        var temporaryRoot = Path.Combine(
+            Path.GetTempPath(),
+            "rl-module-rollback-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var staged = Path.Combine(temporaryRoot, input.Id);
+            CopyPackage(backup, staged);
+            var validationError = ValidatePackage(temporaryRoot, input.Id);
+            if (validationError is not null)
+                return ProductCommandResult.Failure(validationError);
+
+            var aside = MoveToBackup(root, input.Id, target);
+            try
+            {
+                MoveAside(backup, target);
+            }
+            catch
+            {
+                Restore(aside, target);
+                throw;
+            }
+
+            PruneBackups(root, input.Id);
+            return new ProductCommandResult(
+                true,
+                [
+                    new ResultField("Module", input.Id),
+                    new ResultField("Version", manifest.Version),
+                    new ResultField("Path", target),
+                    new ResultField("RestoredFrom", backup),
+                    new ResultField("Previous", aside),
+                    new ResultField("Next", RestartAdvice),
+                ],
+                new ModuleRollbackView(input.Id, manifest.Version, target, backup, aside));
+        }
+        finally
+        {
+            TryDeleteDirectory(temporaryRoot);
         }
     }
 
@@ -554,6 +697,9 @@ internal sealed class ModuleManagementOperations(
             Directory.Delete(target, recursive: true);
         else
             File.Delete(target);
+
+        TryDeletePath(Path.Combine(root, BackupDirectoryName, input.Id));
+        TryDeleteEmptyDirectory(Path.Combine(root, BackupDirectoryName));
 
         return new ProductCommandResult(
             true,
@@ -695,6 +841,55 @@ internal sealed class ModuleManagementOperations(
             File.Move(aside, target);
     }
 
+    /// <summary>Moves the current module directory into the hidden rollback area and returns the
+    /// retained path. A timestamp plus a numeric suffix keeps concurrent or same-millisecond
+    /// operations distinct.</summary>
+    private static string MoveToBackup(string root, string id, string target)
+    {
+        var directory = Path.Combine(root, BackupDirectoryName, id);
+        Directory.CreateDirectory(directory);
+        var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
+        var backup = Path.Combine(directory, stamp);
+        var suffix = 1;
+        while (PathExists(backup))
+        {
+            backup = Path.Combine(directory, $"{stamp}-{suffix.ToString(CultureInfo.InvariantCulture)}");
+            suffix++;
+        }
+
+        MoveAside(target, backup);
+        return backup;
+    }
+
+    private static void PruneBackups(string root, string id)
+    {
+        var directory = Path.Combine(root, BackupDirectoryName, id);
+        if (!Directory.Exists(directory))
+            return;
+
+        var backups = Directory.EnumerateFileSystemEntries(directory)
+            .OrderBy(path => Path.GetFileName(path), StringComparer.Ordinal)
+            .ToArray();
+        foreach (var backup in backups.Take(Math.Max(0, backups.Length - MaximumBackups)))
+            TryDeletePath(backup);
+    }
+
+    private static void TryDeletePath(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+            else if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A leftover rollback directory is recoverable; it must not fail the operation that
+            // already succeeded.
+        }
+    }
+
     private static bool PathExists(string path) => Directory.Exists(path) || File.Exists(path);
 
     /// <summary>Whether <paramref name="path"/> is strictly below <paramref name="root"/>.</summary>
@@ -741,7 +936,20 @@ internal sealed class ModuleManagementOperations(
 }
 
 /// <summary>The typed payload of a successful <c>module install</c>.</summary>
-internal sealed record ModuleInstallView(string Id, string Version, string Path, bool Replaced);
+internal sealed record ModuleInstallView(
+    string Id,
+    string Version,
+    string Path,
+    bool Replaced,
+    string? Backup);
+
+/// <summary>The typed payload of a successful <c>module rollback</c>.</summary>
+internal sealed record ModuleRollbackView(
+    string Id,
+    string Version,
+    string Path,
+    string RestoredFrom,
+    string Previous);
 
 /// <summary>The typed payload of a successful <c>module new</c>.</summary>
 internal sealed record ModuleNewView(

@@ -268,12 +268,13 @@ usable and module-neutral while the product seams are completed.
 ### MOD-05 - Local distribution lifecycle
 
 - **Priority:** P0. **Effort:** L. **Status:** partial.
-- **Current:** local directory install/verify/remove with staging and atomic move; no update,
-  rollback, dependency solver, online index, revocation list or hot unload.
-- **Work:** signed index/package format, semantic version ranges, update/rollback, local trust store,
-  revocation and a restart/rollback path that keeps the platform usable.
-- **Evidence:** install → update → rollback → remove journey; a failed update leaves the previous
-  module bootable; tampered/revoked packages are refused before assembly load.
+- **Current:** local directory install/verify/update/rollback/remove with staging, atomic move and
+  retained rollback directories; no dependency solver, online index, revocation list or hot unload.
+- **Work:** signed index/package format, semantic version ranges, local trust store, revocation and
+  a restart/rollback path that keeps the platform usable.
+- **Evidence:** update and rollback are tested; a failed update leaves the previous module bootable;
+  remove deletes retained rollback directories. Tampered/revoked packages are still refused by the
+  existing trust policy, but signed index/revocation metadata is not implemented.
 
 ### MOD-06 - Shared assembly provenance
 

@@ -378,6 +378,8 @@ void main() {
     expect(find.text('GAME:ALPHA'), findsWidgets);
     expect(find.textContaining('trusted code'), findsWidgets);
     expect(find.text('Install'), findsOneWidget);
+    expect(find.text('Update'), findsOneWidget);
+    expect(find.text('Rollback'), findsOneWidget);
     expect(find.text('Verify'), findsOneWidget);
     expect(find.text('Remove'), findsOneWidget);
 

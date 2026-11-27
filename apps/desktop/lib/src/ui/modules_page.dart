@@ -71,9 +71,13 @@ class _ModulesPageState extends State<ModulesPage> {
         _busy = false;
         _result = result;
         if (succeeded) {
-          _notice = pending == 'install'
-              ? 'Module installed. Restart rl and the GUI to load it.'
-              : 'Module removed. Restart rl and the GUI to unload it.';
+          _notice = switch (pending)
+          {
+            'install' => 'Module installed. Restart rl and the GUI to load it.',
+            'update' => 'Module updated. Restart rl and the GUI to load it.',
+            'rollback' => 'Module rolled back. Restart rl and the GUI to load it.',
+            _ => 'Module removed. Restart rl and the GUI to unload it.',
+          };
           _error = null;
         } else {
           _error = result?.error.isNotEmpty == true
@@ -258,7 +262,13 @@ class _ModulesPageState extends State<ModulesPage> {
     });
     final longRunning = command.isLongRunning || command.isExternalHandoff;
     if (longRunning) {
-      _pendingModuleVerb = verb == 'install' || verb == 'remove' ? verb : null;
+      _pendingModuleVerb =
+          verb == 'install' ||
+              verb == 'remove' ||
+              verb == 'update' ||
+              verb == 'rollback'
+          ? verb
+          : null;
       await _controller.startCommand(argv, label: 'rl ${argv.join(' ')}');
       if (mounted) setState(() => _busy = false);
       return;
@@ -272,13 +282,24 @@ class _ModulesPageState extends State<ModulesPage> {
         _error = result.error.isEmpty
             ? 'The core refused ${argv.join(' ')}.'
             : result.error;
-      } else if (verb == 'install' || verb == 'remove') {
+      } else if (verb == 'install' ||
+          verb == 'remove' ||
+          verb == 'update' ||
+          verb == 'rollback') {
         _notice = verb == 'install'
             ? 'Module installed. Restart rl and the GUI to load it.'
+            : verb == 'update'
+            ? 'Module updated. Restart rl and the GUI to load it.'
+            : verb == 'rollback'
+            ? 'Module rolled back. Restart rl and the GUI to load it.'
             : 'Module removed. Restart rl and the GUI to unload it.';
       }
     });
-    if (result.succeeded && (verb == 'install' || verb == 'remove')) {
+    if (result.succeeded &&
+        (verb == 'install' ||
+            verb == 'remove' ||
+            verb == 'update' ||
+            verb == 'rollback')) {
       await _load();
     }
   }
@@ -350,6 +371,14 @@ class _ModulesPageState extends State<ModulesPage> {
                     TextButton(
                       onPressed: _locked ? null : () => _open('install'),
                       child: const Text('Install'),
+                    ),
+                    TextButton(
+                      onPressed: _locked ? null : () => _open('update'),
+                      child: const Text('Update'),
+                    ),
+                    TextButton(
+                      onPressed: _locked ? null : () => _open('rollback'),
+                      child: const Text('Rollback'),
                     ),
                     TextButton(
                       onPressed: _locked ? null : () => _open('verify'),

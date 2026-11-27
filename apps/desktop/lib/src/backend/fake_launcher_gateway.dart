@@ -731,6 +731,40 @@ class FakeLauncherGateway implements LauncherGateway {
       ],
     },
     {
+      'id': 're.product/module.update',
+      'path': ['module', 'update'],
+      'summary': 'Update an installed module from a package',
+      'description': 'Retains the previous module for rollback.',
+      'examples': ['rl module update ./module'],
+      'execution': 'long-running',
+      'params': [
+        _param(
+          'source',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'A package directory.',
+        ),
+      ],
+    },
+    {
+      'id': 're.product/module.rollback',
+      'path': ['module', 'rollback'],
+      'summary': 'Restore a retained module directory',
+      'description': 'Restores the most recent update backup.',
+      'examples': ['rl module rollback sample'],
+      'execution': 'long-running',
+      'params': [
+        _param(
+          'id',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'Installed module id.',
+        ),
+      ],
+    },
+    {
       'id': 're.product/module.verify',
       'path': ['module', 'verify'],
       'summary': 'Verify a module without loading it',

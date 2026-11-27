@@ -255,6 +255,8 @@ rl module audit
 rl module verify ./Re.Sample.ExternalModule
 rl module install ./Re.Sample.ExternalModule
 rl module install ./Re.Sample.ExternalModule --replace
+rl module update ./Re.Sample.ExternalModule
+rl module rollback external-sample
 rl module remove external-sample --yes
 ```
 
@@ -267,5 +269,11 @@ a finding. `install` stages the directory, runs the same
 `LauncherModuleLoader` and trust policy the next startup will use, and only then moves it under
 `<module root>/<id>`. An existing target requires `--replace`; removal requires `--yes`. Both print
 the restart requirement. A package that fails the manifest, contract, digest or signature checks
-leaves no installed target and cleans its staging directory. This is local distribution only:
-there is no online index, dependency resolver, rollback or hot unload yet.
+leaves no installed target and cleans its staging directory.
+
+`update` requires the module to be installed and atomically replaces it; a failed validation leaves
+the old directory untouched. `install --replace` and `update` retain the previous directory under
+`<module root>/.backups/<id>/<timestamp>` (the newest three are kept). `rollback` validates the
+newest retained directory with the same loader/trust policy before restoring it and retains the
+previous current directory as another rollback point. This is local distribution only: there is no
+online index, dependency resolver, revocation list or hot unload yet.

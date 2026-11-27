@@ -125,6 +125,65 @@ public sealed record TerrariaModsInstallInput(
         Effect = ParamEffect.Write)]
     bool Force = false);
 
+/// <summary>Lists local Terraria worlds without parsing the binary format.</summary>
+[Command("re.product/terraria.worlds.list", Summary = "List local Terraria worlds",
+    Examples = new[] { "rl terraria worlds list" })]
+public sealed class TerrariaWorldsCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaWorldsInput>(service, "terraria.worlds.list");
+
+/// <summary>Input for the world listing.</summary>
+public sealed record TerrariaWorldsInput();
+
+/// <summary>Lists local Terraria player files.</summary>
+[Command("re.product/terraria.players.list", Summary = "List local Terraria players",
+    Examples = new[] { "rl terraria players list" })]
+public sealed class TerrariaPlayersCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaPlayersInput>(service, "terraria.players.list");
+
+/// <summary>Input for the player listing.</summary>
+public sealed record TerrariaPlayersInput();
+
+/// <summary>Shows the tail of the most recent tModLoader log.</summary>
+[Command("re.product/terraria.logs", Summary = "Show recent tModLoader logs",
+    Examples = new[] { "rl terraria logs", "rl terraria logs --lines 100" })]
+public sealed class TerrariaLogsCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaLogsInput>(service, "terraria.logs");
+
+/// <summary>Input for the log tail.</summary>
+public sealed record TerrariaLogsInput(
+    [property: Option("--lines", help: "Lines to show, 1-500; defaults to 200.")]
+    int? Lines = null);
+
+/// <summary>Exports the enabled mod set as a small JSON modpack.</summary>
+[Command("re.product/terraria.mods.export", Summary = "Export enabled tModLoader mods",
+    Execution = CommandExecution.LongRunning,
+    Examples = new[] { "rl terraria mods export ./mods.tmodpack --allow-write" })]
+public sealed class TerrariaModsExportCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaModsExportInput>(
+        service, "terraria.mods.export");
+
+/// <summary>Input for modpack export.</summary>
+public sealed record TerrariaModsExportInput(
+    [property: Argument("file", help: "Destination .tmodpack file.")] string File,
+    [property: Flag("--allow-write", help: "Write the modpack file.",
+        Effect = ParamEffect.Write)]
+    bool AllowWrite = false);
+
+/// <summary>Enables mods from a modpack when their files are already installed.</summary>
+[Command("re.product/terraria.mods.import", Summary = "Import a tModLoader modpack",
+    Execution = CommandExecution.LongRunning,
+    Examples = new[] { "rl terraria mods import ./mods.tmodpack --allow-write" })]
+public sealed class TerrariaModsImportCommand(ITerrariaOperations service)
+    : ProductCommand<ITerrariaOperations, TerrariaModsImportInput>(
+        service, "terraria.mods.import");
+
+/// <summary>Input for modpack import.</summary>
+public sealed record TerrariaModsImportInput(
+    [property: Argument("file", help: "Source .tmodpack file.")] string File,
+    [property: Flag("--allow-write", help: "Rewrite enabled.json from the modpack.",
+        Effect = ParamEffect.Write)]
+    bool AllowWrite = false);
+
 /// <summary>Refreshes every installed Workshop mod through Steam.</summary>
 [Command("re.product/terraria.mods.update", Summary = "Refresh installed tModLoader Workshop mods",
     Execution = CommandExecution.LongRunning,
@@ -186,6 +245,11 @@ public static class TerrariaCommandRegistration
         builder.AddCommand<TerrariaModsSearchCommand, TerrariaModsSearchInput, ProductCommandResult>();
         builder.AddCommand<TerrariaModsInstallCommand, TerrariaModsInstallInput, ProductCommandResult>();
         builder.AddCommand<TerrariaModsUpdateCommand, TerrariaModsUpdateInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaWorldsCommand, TerrariaWorldsInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaPlayersCommand, TerrariaPlayersInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaLogsCommand, TerrariaLogsInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaModsExportCommand, TerrariaModsExportInput, ProductCommandResult>();
+        builder.AddCommand<TerrariaModsImportCommand, TerrariaModsImportInput, ProductCommandResult>();
         builder.AddCommand<TerrariaModsEnableCommand, TerrariaModsEnableInput, ProductCommandResult>();
         builder.AddCommand<TerrariaModsDisableCommand, TerrariaModsDisableInput, ProductCommandResult>();
     }

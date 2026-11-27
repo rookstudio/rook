@@ -12,8 +12,13 @@ set -euo pipefail
 
 completion=""
 archive=""
+uninstall=false
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --uninstall)
+            uninstall=true
+            shift
+            ;;
         --completion)
             [ "$#" -ge 2 ] || { printf 'install: --completion needs a shell\n' >&2; exit 2; }
             completion="$2"
@@ -44,6 +49,17 @@ case "$completion" in
     *) printf 'install: unsupported completion shell %s\n' "$completion" >&2; exit 2 ;;
 esac
 
+data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
+app_root="$data_root/relauncher"
+app="$app_root/app"
+bin_dir="$HOME/.local/bin"
+if [ "$uninstall" = true ]; then
+    rm -f "$bin_dir/rl"
+    rm -rf "$app"
+    printf 'removed rl from %s; product and game data were preserved.\n' "$app"
+    exit 0
+fi
+
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/.." && pwd)
 archive="${archive:-$repo/artifacts/rl-linux-x64.tar.gz}"
@@ -51,10 +67,6 @@ archive="${archive:-$repo/artifacts/rl-linux-x64.tar.gz}"
 [ -f "$archive" ] || { printf 'install: archive not found: %s\n' "$archive" >&2; exit 1; }
 command -v tar >/dev/null || { printf 'install: tar is required\n' >&2; exit 1; }
 
-data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
-app_root="$data_root/relauncher"
-app="$app_root/app"
-bin_dir="$HOME/.local/bin"
 staging="$app_root/.rl-install.$$"
 trap 'rm -rf "$staging"' EXIT
 

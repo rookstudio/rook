@@ -231,6 +231,9 @@ icon=$(find "$smoke_root/cache" -type f -name '*.png' -print -quit)
 step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'
 
+step 'linux package lifecycle'
+./scripts/check-linux-package.sh || fail 'linux package lifecycle'
+
 step 'desktop package'
 if command -v flutter >/dev/null 2>&1; then
   ./scripts/check-desktop-package.sh --build || fail 'desktop package check'

@@ -27,7 +27,6 @@ public sealed class ForeignTitlePlugin : IPlugin
                     Aspects.Launchable,
                     Aspects.Snapshotable,
                     Aspects.Presentable,
-                    Aspects.Enumerable,
                 },
                 DisplayName: "Foreign title"));
 

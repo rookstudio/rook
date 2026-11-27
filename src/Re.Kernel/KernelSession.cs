@@ -111,7 +111,8 @@ public sealed class KernelSession : IAsyncDisposable
         var archiveExecutor = new ArchiveProjectionExecutor(_realm, ordinaryExecutor);
         Reconciler = new Reconciler(
             _journal, Observer,
-            new ArtifactTreeProjectionExecutor(_realm, archiveExecutor), _broker);
+            new ArtifactTreeProjectionExecutor(_realm, archiveExecutor), _broker,
+            adaptive: new AdaptiveBarrierPolicy(BarrierPolicy.Default.MaxConcurrency));
         Supervisor = new ProcessSupervisor(
             _journal, _broker, secrets ?? RefusingSecretVault.Instance, _realm);
         Questions = new QuestionChannel();

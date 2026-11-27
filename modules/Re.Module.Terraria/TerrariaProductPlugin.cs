@@ -57,6 +57,16 @@ internal sealed class TerrariaOperations(
                     await InstallModsAsync(value, ct),
                 ("terraria.mods.update", TerrariaModsUpdateInput value) =>
                     await UpdateModsAsync(value, ct),
+                ("terraria.worlds.list", TerrariaWorldsInput) =>
+                    await LocalListAsync("world", TerrariaLocalData.Worlds(game.Layout)),
+                ("terraria.players.list", TerrariaPlayersInput) =>
+                    await LocalListAsync("player", TerrariaLocalData.Players(game.Layout)),
+                ("terraria.logs", TerrariaLogsInput value) =>
+                    await LogsAsync(value, ct),
+                ("terraria.mods.export", TerrariaModsExportInput value) =>
+                    await ExportModsAsync(value, ct),
+                ("terraria.mods.import", TerrariaModsImportInput value) =>
+                    await ImportModsAsync(value, ct),
                 ("terraria.mods.enable", TerrariaModsEnableInput value) =>
                     await ToggleAsync(value.Mod, true, ct),
                 ("terraria.mods.disable", TerrariaModsDisableInput value) =>
@@ -214,6 +224,84 @@ internal sealed class TerrariaOperations(
             fields,
             view,
             new TerrariaModsView(list) { Issues = listing.Issues });
+    }
+
+    private static Task<ProductCommandResult> LocalListAsync(
+        string kind,
+        IReadOnlyList<TerrariaLocalFile> files)
+    {
+        var fields = files
+            .Select(file => new ResultField(
+                file.Name,
+                $"{file.Bytes.ToString(CultureInfo.InvariantCulture)} bytes; "
+                + file.ModifiedUtc.ToString("u", CultureInfo.InvariantCulture)))
+            .ToList();
+        if (fields.Count == 0)
+            fields.Add(new ResultField("Files", "none"));
+        return Task.FromResult<ProductCommandResult>(
+            new ProductCommandResult(
+                true,
+                fields,
+                new TerrariaLocalListView(kind, files)));
+    }
+
+    private async Task<ProductCommandResult> LogsAsync(
+        TerrariaLogsInput input,
+        CancellationToken ct)
+    {
+        var install = game.Environment?.FindApp(TerrariaSteam.TModLoaderAppId)?.InstallDirectory;
+        var lines = await TerrariaLocalData.LogTailAsync(
+            game.Layout, install, input.Lines ?? 200, ct).ConfigureAwait(false);
+        var fields = lines
+            .Select((line, index) => new ResultField(
+                (index + 1).ToString(CultureInfo.InvariantCulture), line))
+            .ToList();
+        if (fields.Count == 0)
+            fields.Add(new ResultField("Logs", "none"));
+        return new ProductCommandResult(true, fields);
+    }
+
+    private async Task<ProductCommandResult> ExportModsAsync(
+        TerrariaModsExportInput input,
+        CancellationToken ct)
+    {
+        if (!input.AllowWrite)
+            return ProductCommandResult.Failure(
+                "Exporting a modpack writes a file. Re-run with --allow-write.");
+        var listing = await mods.ListWithIssuesAsync(ct).ConfigureAwait(false);
+        var pack = await TerrariaLocalData.ExportAsync(
+            game.Layout, listing.Mods, input.File, ct).ConfigureAwait(false);
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Modpack", Path.GetFullPath(input.File)),
+                new ResultField("Mods", pack.Mods.Count.ToString(CultureInfo.InvariantCulture)),
+                new ResultField("Format", pack.Format),
+            ],
+            pack);
+    }
+
+    private async Task<ProductCommandResult> ImportModsAsync(
+        TerrariaModsImportInput input,
+        CancellationToken ct)
+    {
+        if (!input.AllowWrite)
+            return ProductCommandResult.Failure(
+                "Importing a modpack rewrites enabled.json. Re-run with --allow-write.");
+        var result = await TerrariaLocalData.ImportAsync(game.Layout, input.File, ct)
+            .ConfigureAwait(false);
+        var fields = new List<ResultField>
+        {
+            new("Enabled", result.Enabled.Count == 0
+                ? "none"
+                : string.Join(", ", result.Enabled)),
+        };
+        if (result.Missing.Count > 0)
+            fields.Add(new ResultField(
+                "Missing",
+                "Not installed locally: " + string.Join(", ", result.Missing)));
+        fields.Add(new ResultField("Next", "Start tModLoader to load the enabled set."));
+        return new ProductCommandResult(true, fields, result);
     }
 
     private async Task<ProductCommandResult> UpdateModsAsync(

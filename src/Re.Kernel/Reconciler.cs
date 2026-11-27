@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -26,6 +27,7 @@ public sealed class Reconciler
     private readonly IStepExecutor _executor;
     private readonly ICapabilityBroker _broker;
     private readonly BarrierPolicy _barrier;
+    private readonly AdaptiveBarrierPolicy? _adaptive;
 
     /// <summary>Creates a reconciler over the given machinery.</summary>
     public Reconciler(
@@ -33,13 +35,15 @@ public sealed class Reconciler
         IWorldObserver observer,
         IStepExecutor executor,
         ICapabilityBroker broker,
-        BarrierPolicy? barrier = null)
+        BarrierPolicy? barrier = null,
+        AdaptiveBarrierPolicy? adaptive = null)
     {
         _journal = journal;
         _observer = observer;
         _executor = executor;
         _broker = broker;
         _barrier = barrier ?? BarrierPolicy.Default;
+        _adaptive = adaptive;
         ArgumentOutOfRangeException.ThrowIfLessThan(_barrier.Steps, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(_barrier.MaxConcurrency, 1);
     }
@@ -201,7 +205,9 @@ public sealed class Reconciler
                     }
                     else
                     {
+                        var started = Stopwatch.GetTimestamp();
                         results[index] = await ExecuteStepAsync(step, promise, ct).ConfigureAwait(false);
+                        _adaptive?.Observe(AdaptiveBarrierPolicy.Measure(started));
                     }
 
                     // The step reached a disposition; a settle report drives the caller's view and
@@ -215,7 +221,11 @@ public sealed class Reconciler
             }
         }
 
-        var workers = Enumerable.Range(0, Math.Min(_barrier.MaxConcurrency, todo.Count))
+        var target = Math.Clamp(
+            _adaptive?.Target ?? _barrier.MaxConcurrency,
+            1,
+            _barrier.MaxConcurrency);
+        var workers = Enumerable.Range(0, Math.Min(target, todo.Count))
             .Select(_ => WorkerAsync())
             .ToArray();
         await Task.WhenAll(workers).ConfigureAwait(false);

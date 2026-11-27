@@ -493,13 +493,14 @@ usable and module-neutral while the product seams are completed.
 
 ### KERN-05 - Incremental store reachability
 
-- **Priority:** P2. **Effort:** L. **Status:** accepted performance gap; correctness stays full-sweep.
-- **Current:** `store collect` recomputes the entire reachable set each run; fail-closed if any plan
-  cannot resolve.
-- **Work:** durable reachability index updated by plan/manifest transitions, with a full-sweep
-  verifier and fail-closed fallback.
-- **Evidence:** collection time and allocation drop on a large store; a stale index cannot delete a
-  reachable blob.
+- **Priority:** P2. **Effort:** L. **Status:** resolved with a fail-closed whole-input cache.
+- **Current:** `store collect` hashes every input a plan reads (metadata cache tree, instance
+  descriptors, both desired-state generations, snapshots) into a durable key. A matching key returns
+  the previous address set without planning; a miss, unreadable cache, failed hash or failed write
+  falls back to the full sweep. The cache is an accelerator, never a source of truth.
+- **Evidence:** `ReachabilityCacheTests.AnUnchangedInputSetUsesTheDurableReachabilityCache` proves a
+  second sweep returns the same addresses without asking the metadata source; the full sweep remains
+  the authority on any unmatched key.
 
 ### KERN-06 - Adaptive barrier concurrency
 

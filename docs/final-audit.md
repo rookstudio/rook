@@ -42,8 +42,6 @@ Status: Succeeded; Process: completed successfully; Exit code: 0
 
 - Native Windows/macOS build, startup, signing/notarization and platform services.
 - Remote creation, exact CI pin replacement, push/tag and fresh-clone reproduction.
-- KERN-05: `store collect` still recomputes the full reachable set; correctness is fail-closed, the
-  durable incremental index is an accepted P2 performance gap.
 - Cross-volume materialization is refused for writing plans rather than silently copying; there is no
   per-operation copy-consent card. Relocate the store to the world volume.
 - Real Steam Workshop download/tModLoader scan and a live Sunrise build were not exercised; their

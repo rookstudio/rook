@@ -333,13 +333,16 @@ not a shipping feature until production composition registers a backed operation
   or raises the target within that ceiling for the next barrier. It never changes the worker count
   of an in-flight barrier. Every intent is journalled before the first effect and cancellation
   still stops claiming new work.
-- **The content store is collected by an over-approximating sweep.** `store collect` reclaims every
-  stored blob no installed instance's plan, durable pack/mod/managed-Java desired state (both the
-  Active generation and the Pending one), or snapshot still names. It is a dry run that reports what
-  it would reclaim until `--yes`, and fail-closed: if the reachable set cannot be fully derived — a
-  cold metadata cache with no network, an instance whose plan will not resolve — it deletes nothing,
-  because a blob wrongly judged unreachable is worse than a cache that never shrinks. What is still
-  not present: the reachable set is recomputed on every run rather than tracked incrementally.
+- **The content store is collected by an over-approximating sweep with a fail-closed accelerator.**
+  `store collect` reclaims every stored blob no installed instance's plan, durable
+  pack/mod/managed-Java desired state (both the Active generation and the Pending one), or snapshot
+  still names. It is a dry run that reports what it would reclaim until `--yes`, and fail-closed: if
+  the reachable set cannot be fully derived — a cold metadata cache with no network, an instance
+  whose plan will not resolve — it deletes nothing, because a blob wrongly judged unreachable is
+  worse than a cache that never shrinks. A durable key over the metadata tree, instance descriptors,
+  desired-state generations and snapshots lets an unchanged repeat skip planning; any key mismatch,
+  unreadable cache or failed hash falls back to the full sweep, so a stale entry can never delete a
+  reachable blob.
 - **Equivalent bytes promised under different digest algorithms cost one copy where the filesystem
   can share it.** Store keys still preserve the publisher's digest currency — the same bytes named in
   sha1 and in sha256 remain two addresses, because a promise must be verifiable in the currency it

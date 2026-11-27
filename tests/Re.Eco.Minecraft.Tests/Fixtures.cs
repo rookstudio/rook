@@ -545,6 +545,19 @@ internal sealed class Ecosystem : IAsyncDisposable
         return new Ecosystem(host, plugin, transport, client, cache);
     }
 
+    /// <summary>The content address set a store sweep would protect.</summary>
+    public Task<IReadOnlyCollection<string>> ReachableAsync(CancellationToken ct = default) =>
+        _plugin.ReachableContentAddressesAsync(ct);
+
+    /// <summary>Full sweeps, so a cache hit is distinguishable from a recomputation.</summary>
+    public int ReachabilitySweeps => _plugin.ReachabilitySweeps;
+
+    /// <summary>The last reachability key, for diagnosing a cache miss.</summary>
+    public string? LastReachabilityKey => _plugin.LastReachabilityKey;
+
+    /// <summary>The metadata cache directory, for diagnosing its contents.</summary>
+    public string CachePath => _cache;
+
     /// <summary>Creates a durable descriptor in the host store.</summary>
     public Task<MinecraftInstance> CreateInstanceAsync(CreateMinecraftInstance request) =>
         _plugin.CreateInstanceAsync(request);

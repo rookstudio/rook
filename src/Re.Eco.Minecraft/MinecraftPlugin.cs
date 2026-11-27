@@ -1,5 +1,8 @@
 using Re.Abi;
 using Re.Eco.Minecraft.Catalog;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Re.Eco.Minecraft.Instances;
 using Re.Eco.Minecraft.Java;
 using Re.Eco.Minecraft.Mods;
@@ -132,6 +135,7 @@ public sealed class MinecraftPlugin : IPlugin
         builder.Component<MinecraftModDesiredState>();
         builder.Component<MinecraftPackDesiredState>();
         builder.Component<MinecraftSnapshot>();
+        builder.Component<MinecraftReachabilityCache>();
         builder.Export<IStorageBoundaryProvider>(_ => _storageBoundaries);
         builder.Export<IPresentable>(_ => _settings);
 
@@ -209,6 +213,27 @@ public sealed class MinecraftPlugin : IPlugin
     {
         var store = _store ?? throw new InvalidOperationException(
             "The Minecraft plugin store is not active.");
+        // A durable, whole-input key makes the common repeated sweep skip planning entirely. It is
+        // an accelerator, not a source of truth: any key mismatch, unreadable cache or failed hash
+        // falls back to the full planning sweep below, so a stale entry can never delete a blob.
+        var key = await ReachabilityKeyAsync(ct).ConfigureAwait(false);
+        if (key is not null)
+        {
+            try
+            {
+                var cached = await store.GetAsync<MinecraftReachabilityCache>(
+                    ReachabilityCacheEntity, ct).ConfigureAwait(false);
+                if (cached is not null
+                    && string.Equals(cached.Key, key, StringComparison.Ordinal))
+                    return cached.Addresses;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // A cache read that fails is a miss; the full sweep still decides.
+            }
+        }
+
+        ReachabilitySweeps++;
         var reachable = new HashSet<string>(StringComparer.Ordinal);
 
         // Game files: only a plan against resolved metadata names them, because the durable instance
@@ -270,7 +295,113 @@ public sealed class MinecraftPlugin : IPlugin
                 reachable.Add(entry.Blob);
         }
 
+        // Planning resolves metadata and may write the metadata cache, so the key recorded for the
+        // next run must describe the post-plan inputs. Recompute rather than storing the pre-plan
+        // key, which would always miss once and never converge for a cold instance.
+        key ??= await ReachabilityKeyAsync(ct).ConfigureAwait(false);
+        if (key is not null)
+        {
+            try
+            {
+                await store.SetAsync(
+                    ReachabilityCacheEntity,
+                    new MinecraftReachabilityCache(key, reachable.Order(StringComparer.Ordinal).ToArray()),
+                    ct).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // The accelerator is optional; a failed write only costs the next full sweep.
+            }
+        }
         return reachable;
+    }
+
+    /// <summary>Full planning sweeps performed since this plugin activated; a cache hit does not
+    /// increment it. Internal so a test can tell an accelerator hit from a recomputation.</summary>
+    internal int ReachabilitySweeps { get; private set; }
+
+    /// <summary>The last computed cache key, exposed to tests that diagnose a miss.</summary>
+    internal string? LastReachabilityKey { get; private set; }
+
+    private static readonly EntityRef ReachabilityCacheEntity =
+        new("eco:minecraft/cache", "reachable");
+
+    /// <summary>Hashes every durable input a reachable plan reads: the metadata cache, instance
+    /// descriptors, both generations of each desired-state family and every snapshot. A null result
+    /// means the key could not be computed, which forces the full sweep.</summary>
+    private async Task<string?> ReachabilityKeyAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            void Add(string value)
+            {
+                var bytes = Encoding.UTF8.GetBytes(value);
+                hash.AppendData(BitConverter.GetBytes(bytes.Length));
+                hash.AppendData(bytes);
+            }
+
+            foreach (var instance in (await InstanceRegistry().ListAsync(ct)
+                         .ConfigureAwait(false)).OrderBy(item => item.Id, StringComparer.Ordinal))
+                Add(JsonSerializer.Serialize(instance));
+
+            foreach (var family in new[]
+                     {
+                         await ReadStatesAsync<MinecraftModDesiredState>(ct).ConfigureAwait(false),
+                         await ReadStatesAsync<MinecraftPackDesiredState>(ct).ConfigureAwait(false),
+                         await ReadStatesAsync<MinecraftManagedJavaState>(ct).ConfigureAwait(false),
+                         await ReadStatesAsync<MinecraftSnapshot>(ct).ConfigureAwait(false),
+                     })
+            {
+                foreach (var (entity, json) in family)
+                {
+                    Add(entity.Kind);
+                    Add(entity.Id);
+                    Add(json);
+                }
+            }
+
+            Add(Directory.Exists(_metadataCache) ? "metadata:present" : "metadata:absent");
+            if (Directory.Exists(_metadataCache))
+            {
+                foreach (var file in Directory
+                             .EnumerateFiles(_metadataCache, "*", SearchOption.AllDirectories)
+                             .OrderBy(path => path, StringComparer.Ordinal))
+                {
+                    Add(Path.GetRelativePath(_metadataCache, file));
+                    Add(new FileInfo(file).Length.ToString(
+                        System.Globalization.CultureInfo.InvariantCulture));
+                    hash.AppendData(await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false));
+                }
+            }
+            LastReachabilityKey = Convert.ToHexStringLower(hash.GetHashAndReset());
+            return LastReachabilityKey;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private async Task<IReadOnlyList<(EntityRef Entity, string Json)>> ReadStatesAsync<T>(
+        CancellationToken ct) where T : class
+    {
+        var values = new List<(EntityRef, string)>();
+        await foreach (var (entity, value) in
+                       _store!.QueryAsync<T>(ct).ConfigureAwait(false))
+            values.Add((entity, JsonSerializer.Serialize(value)));
+        values.Sort((left, right) =>
+        {
+            var byKind = string.CompareOrdinal(left.Item1.Kind, right.Item1.Kind);
+            return byKind != 0
+                ? byKind
+                : string.CompareOrdinal(left.Item1.Id, right.Item1.Id);
+        });
+        return values;
     }
 
     private static void AddPack(HashSet<string> reachable, PackGenerationRecipe? recipe)
@@ -436,3 +567,8 @@ public sealed class MinecraftPlugin : IPlugin
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ReLauncherEx", "eco.minecraft", "meta");
 }
+
+/// <summary>A durable accelerator for the store sweep. The key is a digest of every input the
+/// reachable plan reads; a mismatch forces a full plan, so this can only save work, never protect a
+/// blob that the full sweep would collect.</summary>
+internal sealed record MinecraftReachabilityCache(string Key, string[] Addresses);

@@ -1,6 +1,7 @@
 # Desktop packaging
 
-The Linux x64 package is the only desktop package exercised by this repository's gate. The Flutter
+The Linux x64 package is built and layout-checked by `gate.sh` when Flutter is available; the
+Windows and macOS runners remain unexercised. The Flutter
 project contains `linux/`, `windows/` and `macos/` runners, but Windows and macOS have not been
 built or launched on their native runners here.
 

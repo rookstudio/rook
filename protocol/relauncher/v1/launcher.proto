@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package relauncher.v1;
 
-// The wire contract between any launcher surface and relaunchd (protocol v4).
+// The wire contract between any launcher surface and relaunchd (protocol v5).
 //
 // Rules:
 //  - field numbers are permanent; reserve them instead of reusing one;

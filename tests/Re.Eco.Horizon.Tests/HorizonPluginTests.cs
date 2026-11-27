@@ -24,7 +24,8 @@ public sealed class HorizonPluginTests
         var kind = host.ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds)
             .Contributions
             .Should().ContainSingle(item => item.Value.Kind == HorizonPlugin.Kind).Which.Value;
-        kind.Aspects.Should().BeEquivalentTo([Aspects.Presentable, Aspects.Launchable]);
+        kind.Aspects.Should().BeEquivalentTo(
+            [Aspects.Presentable, Aspects.Launchable, Aspects.Snapshotable]);
         kind.DisplayName.Should().Be("Sunrise instance");
     }
 

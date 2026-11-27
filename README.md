@@ -251,8 +251,9 @@ global accounts (offline and provider sign-in, bindings, refresh, sign-out), and
 workspace per installed game module. A workspace reads readiness and instances from the overview and
 every action from the platform command catalog (`rl commands`), so a new game module gets its own
 Minecraft-like surface without a Dart change; Minecraft and Sunrise are not special-cased in the
-shell. A basic Modules page lists manifest trust and permissions and drives
-`module new/install/verify/remove` through the declared catalog. Doctor diagnostics, daemon operations
+shell. A basic Modules page lists manifest trust, capabilities and permissions and drives
+`module install/update/rollback/verify/remove` through the declared catalog; `module new` remains a
+CLI authoring command. Doctor diagnostics, daemon operations
 and the raw product-command runner stay global. It
 talks to the Rust adapter in [`daemon`](daemon) over loopback gRPC; that adapter drives the real `rl`
 core, so the desktop and CLI share durable state, downloads and the game process. Every product command is reachable from the GUI: generated module forms cover the normal

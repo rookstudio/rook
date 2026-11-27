@@ -40,7 +40,8 @@ rl terraria mods update --allow-sources --allow-launch
 rl terraria mods disable CalamityMod
 ```
 
-`install` opens Steam's own install flow. Steam downloads in the background, so the command
+`install` opens Steam's own install flow. Steam owns update, verify and uninstall; the launcher
+does not expose fake versions of those actions. Steam downloads in the background, so the command
 returns when Steam accepts the request, not when the download finishes. `status` reads the
 manifest again and reports the truth. The readiness report maps Steam `StateFlags` to
 `not-installed`, `queued`, `installing`, `update-pending`, `installed`, `files-corrupt`, or

@@ -1,10 +1,11 @@
 # ReLauncher desktop
 
-Flutter desktop shell for the relauncher v1 wire package (protocol version 4). It talks to the local gRPC
+Flutter desktop shell for the relauncher v1 wire package (protocol version 5). It talks to the local gRPC
 daemon, which adapts the real `rl` core: overview, offline account creation,
 instance creation, install plans, downloads, cancellation and supervised launch
 all come from the same durable state as the CLI. An in-process fake remains for
-tests and for opening the UI without a daemon.
+tests and for a development launch; a packaged build requires the bundled daemon and never
+silently falls back.
 
 The visual language follows ReClash: a near-black surface ladder, mint accent,
 large soft cards and a sidebar-first desktop layout. The UI is built on

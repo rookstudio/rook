@@ -56,10 +56,11 @@ public sealed class HorizonPlugin : IPlugin
             VocabularyPoints.SubjectKinds,
             new SubjectKindDeclaration(
                 Kind,
-                [Aspects.Presentable, Aspects.Launchable],
+                [Aspects.Presentable, Aspects.Launchable, Aspects.Snapshotable],
                 DisplayName: "Sunrise instance"));
 
         builder.Export<IStorageBoundaryProvider>(_ => _storage);
+        builder.Export<ISnapshotable>(_ => new HorizonSnapshots(_storage));
         builder.Export<IPresentable>(_ => _settings);
         builder.Export<ILaunchable>(_ => _launch);
     }

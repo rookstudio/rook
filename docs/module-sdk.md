@@ -249,7 +249,7 @@ cannot brick an otherwise valid installation.
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` and contract version 3; declare schema 2 if you use
+- Build the module against `Re.Module.Sdk` and contract version 3; package 2.0; declare schema 2 if you use
   `capabilities`.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.

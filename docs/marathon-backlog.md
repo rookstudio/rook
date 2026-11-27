@@ -115,35 +115,37 @@ usable and module-neutral while the product seams are completed.
 
 ### GAME-06 - Steam platforms and discovery diagnostics
 
-- **Priority:** P1. **Effort:** M. **Status:** risk.
-- **Current:** roots cover Linux, Flatpak, macOS and ProgramFiles shapes; only fake directories are
-  tested; Snap and unusual library layouts are not.
-- **Work:** fixtures for Windows/macOS/Flatpak/Snap, multiple libraries, missing pid, stale pid,
-  unreadable manifests; status names searched paths and the chosen root.
-- **Evidence:** each fixture produces a specific diagnostic; real Windows/macOS Steam discovery is
-  exercised on native runners (see RELEASE-01/02).
+- **Priority:** P1. **Effort:** M. **Status:** resolved for local fixtures.
+- **Current:** discovery covers Linux home, XDG, Snap, Flatpak, macOS Application Support and
+  ProgramFiles; `SteamDiscoveryReport` names every searched root and the chosen root even when Steam
+  is absent. Malformed app manifests are retained as typed issues instead of disappearing.
+- **Remaining:** real Windows/macOS discovery needs native runners (REL-01/02). Snap/Flatpak shapes
+  are fixture-tested, not exercised against a live client.
+- **Evidence:** `SteamDiscoveryTests` covers Snap, missing-root diagnostics, chosen root and
+  malformed manifest issues; `TerrariaGameTests` carries the report into status.
 
 ### GAME-07 - Steam session and ownership truth
 
-- **Priority:** P1. **Effort:** M. **Status:** partial.
-- **Current:** ownership is explicitly unknown; client running/stale/missing is probed. Status now
-  reports the most recent remembered login from local `loginusers.vdf` as evidence, explicitly not
-  as the active session or ownership.
-- **Work:** add read-only client session signals where stable, without credentials; distinguish
-  installed/Steam-closed, launching, wrong account and likely not-owned. A launch refusal remains
-  authoritative.
-- **Evidence:** probe tests cover selection, missing/malformed files; product status test proves the
-  evidence renders while `SteamOwnership.Known` stays false. Real active-session/ownership proof
-  remains out of local reach.
+- **Priority:** P1. **Effort:** M. **Status:** accepted for local evidence.
+- **Current:** ownership is explicitly unknown; client running/stale/missing is probed. Status
+  reports the most recent remembered login from local `loginusers.vdf` as evidence, not as the
+  active session or ownership. An installed/Steam-closed launch is handed to Steam; a refusal stays
+  authoritative and is never converted into an exit code.
+- **Remaining:** wrong-account and likely-not-owned cannot be proven from local files without
+  credentials or the Steam Web API. Proving them would require a credential the launcher
+  deliberately does not store.
+- **Evidence:** `SteamClientStateTests`, `SteamSessionProbeTests`, `SteamOwnershipState` and
+  `TerrariaGameTests` cover selection, missing/malformed files, handoff and refusal.
 
 ### GAME-08 - External app update/verify/uninstall ownership
 
-- **Priority:** P2. **Effort:** M. **Status:** accepted, incomplete.
-- **Current:** Steam owns update/uninstall; the module exposes install/status/play/mods only.
-- **Work:** add thin, truthful actions or document Steam as the only surface; do not duplicate Steam
-  file logic. Every exposed action names its owner and consent.
-- **Evidence:** a user can reach Steam's page/verify flow or the docs explicitly say they cannot; no
-  command pretends the launcher validated Steam files.
+- **Priority:** P2. **Effort:** M. **Status:** accepted explicitly.
+- **Current:** Steam owns update, verify and uninstall; the module exposes install/status/play/mods
+  only. `docs/terraria.md` states that Steam is the only surface for those operations, and no
+  command claims the launcher validated files.
+- **Evidence:** the command catalog has no update/verify/uninstall action for Terraria;
+  documentation names Steam as owner. Revisit only when a second external store needs the same
+  seam (MOD-07).
 
 ## Phase 2 - Terraria/tModLoader depth
 
@@ -225,7 +227,7 @@ usable and module-neutral while the product seams are completed.
 ### MOD-01 - Publish and lock the public SDK
 
 - **Priority:** P0. **Effort:** M. **Status:** resolved for the local package feed.
-- **Current:** `Re.Module.Sdk` declares `1.0.0`; `check-sdk-consumer.sh` packs that exact version
+- **Current:** `Re.Module.Sdk` declares `2.0.0`; `check-sdk-consumer.sh` packs that exact version
   into `artifacts/sdk-feed`, restores it from a fresh cache with source mapping, and builds a
   package-only consumer. `PublicApiTests` compares the SDK public surface to a checked-in baseline;
   a deliberate baseline update and package version bump are required for shape changes.
@@ -522,22 +524,32 @@ usable and module-neutral while the product seams are completed.
 
 ### SEC-01 - Governed metadata decision
 
-- **Priority:** P2. **Effort:** M. **Status:** decision pending.
-- **Current:** `Re.Application.Metadata` and the body half of `LocalMetadataCache` have no production
-  caller; retained as an unreleased SDK seam.
-- **Work:** either wire the transport into production with operation scopes/audit, or remove it with
-  a versioned SDK/API plan. Do not leave it described as active enforcement.
-- **Evidence:** metadata reads have an effect journal/scope if wired; or the dead API is removed and
-  package/API approvals reflect it.
+- **Priority:** P2. **Effort:** M. **Status:** resolved by removal.
+- **Current:** the unused `Re.Application.Metadata` transport and the body half of
+  `LocalMetadataCache` were removed. The cache-root `InspectHealth` probe remains live for the doctor.
+  Production metadata reads continue through the ecosystem's own engine.
+- **Decision:** do not keep an unreleased transport that looks like enforcement. Removing it required
+  `Re.Module.Sdk` 2.0.0 because the bundled `Re.Application` surface changed; the local package
+  consumer check was updated to the exact new version.
+- **Evidence:** `MetadataCacheHealthTests` covers the remaining probe; the SDK consumer check packs
+  and restores `2.0.0`; no source reference to the removed namespace remains.
 
 ### SEC-02 - Secret attenuation for modules
 
 - **Priority:** P0 if third-party modules are supported before sandbox. **Effort:** L.
-- **Current:** modules see process environment and account capability interfaces.
-- **Work:** scoped secret handles, explicit module grants, environment allowlist and audit; pair with
-  MOD-04.
-- **Evidence:** a module cannot obtain an unrelated provider token or arbitrary `RL_*` value without
-  a declared grant.
+- **Status:** accepted for trusted in-process modules; full environment isolation is sandbox work.
+- **Current:** raw `ISecretVault` is absent from `ModuleServices`; activation gets a scoped vault;
+  manifest `settings` scopes configuration; host-owned services are sealed before `Register` so a
+  module cannot replace account providers, paths, jobs or the store. Registration failures become
+  load diagnostics. `docs/security.md` states the remaining exposure.
+- **Remaining, by construction:** in-process code can call `Environment.GetEnvironmentVariable`,
+  open files or start processes. No API-level allowlist can change that. Account binding is a
+  selection convenience, not authorization against hostile code. `KERN-02` (out-of-process executor)
+  is the only honest closure.
+- **Evidence:** `ModuleServicesTests` proves sealed services refuse replacement while allowing a
+  new key; `ScopedSecretVaultTests` proves a foreign secret reference is refused;
+  `ModuleOptionsTests` proves undeclared settings are hidden. The limitation is documented in the
+  dedicated security page, not implied away.
 
 ### SEC-03 - Package revocation and trust store
 

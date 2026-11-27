@@ -55,7 +55,16 @@ const OPERATION_EVENT_CAPACITY: usize = 2048;
 /// How many finished operations stay replayable. Running operations are never
 /// pruned, and a finish mark keeps the terminal events available.
 const COMPLETED_OPERATION_RETENTION: usize = 32;
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(180);
+const DEFAULT_COMMAND_TIMEOUT_SECONDS: u64 = 180;
+
+fn command_timeout() -> Duration {
+    std::env::var("RELAUNCHD_COMMAND_TIMEOUT_SECONDS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .map(Duration::from_secs)
+        .unwrap_or(Duration::from_secs(DEFAULT_COMMAND_TIMEOUT_SECONDS))
+}
 const EVENT_START_DELAY: Duration = Duration::from_millis(150);
 
 #[derive(Clone)]
@@ -1187,7 +1196,7 @@ impl Core {
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .env("NO_COLOR", "1");
-        let output = tokio::time::timeout(COMMAND_TIMEOUT, command.output())
+        let output = tokio::time::timeout(command_timeout(), command.output())
             .await
             .map_err(|_| Status::deadline_exceeded("the launcher core did not answer in time"))?
             .map_err(|error| {
@@ -1223,7 +1232,7 @@ impl Core {
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .env("NO_COLOR", "1");
-        let output = tokio::time::timeout(COMMAND_TIMEOUT, command.output())
+        let output = tokio::time::timeout(command_timeout(), command.output())
             .await
             .map_err(|_| Status::deadline_exceeded("the launcher core did not answer in time"))?
             .map_err(|error| {

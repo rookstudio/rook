@@ -247,5 +247,6 @@ child.
 ## Not yet covered
 
 - A reusable `Re.Host`-level GUI host library (today the composition is an executable).
-- A stable packaged GUI; the Flutter shell and Rust adapter are early but drive real operations.
+- A native Windows/macOS packaged GUI; the Linux versioned bundle, desktop entry and
+  install/uninstall path are covered by the gate. Visual redesign remains separate.
 - Windows/macOS packaging and support.

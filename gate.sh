@@ -98,6 +98,21 @@ enforce_skip_baseline "$skipped" "$EXPECTED_SKIPS"
 step 'daemon tests'
 cargo test --manifest-path daemon/Cargo.toml --quiet || fail 'daemon tests'
 
+# MinVer embeds the commit-derived package version. Incremental builds can keep an old
+# AssemblyInformationalVersion in a referenced project while another module is rebuilt at the
+# current version, which makes otherwise identical platform assemblies differ. Clean both
+# solutions before the release publish so every copied contract has one identity.
+step 'clean release outputs'
+dotnet clean launcher.slnx --configuration Release --nologo >/dev/null || \
+  fail 'clean launcher release outputs'
+dotnet clean ../launcher-core/launcher-core.slnx --configuration Release --nologo >/dev/null || \
+  fail 'clean core release outputs'
+# `dotnet clean --runtime` needs a RID-specific restore that not every project declares. Remove
+# only the RID release output trees; the next publish restores them at the current MinVer identity.
+find . ../launcher-core -type d \
+  \( -path '*/bin/Release/net10.0/linux-x64' -o -path '*/obj/Release/net10.0/linux-x64' \) \
+  -prune -exec rm -rf {} +
+
 step 'publish rl (self-contained single-file linux-x64)'
 publish_dir=artifacts/rl-publish
 archive=artifacts/rl-linux-x64.tar.gz
@@ -136,6 +151,9 @@ done
 find "$publish_dir/modules" -type f -name '*.pdb' -delete
 find "$publish_dir" -type f -name '*.pdb' -print -quit | \
   grep -q . && fail 'published modules contain debug symbols'
+
+step 'module provenance'
+./scripts/check-module-provenance.sh --strip "$publish_dir" || fail 'module provenance'
 # A module publish can leave MSBuild copy/hardlink work settling for a moment after
 # the command returns. Archive the completed tree, and retry once if a stable tree was
 # not yet observable; a second failure is real and remains fatal.
@@ -173,6 +191,7 @@ smoke_env=(
     "XDG_CACHE_HOME=$smoke_root/cache"
     "XDG_RUNTIME_DIR=$smoke_root/runtime"
     "DOTNET_BUNDLE_EXTRACT_BASE_DIR=$smoke_root/bundle"
+    "RL_MODULES=$smoke_root/artifact/modules"
     'DOTNET_ROOT=/nonexistent'
     'DOTNET_ROOT_X64=/nonexistent'
     'DOTNET_MULTILEVEL_LOOKUP=0'

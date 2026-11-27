@@ -278,13 +278,18 @@ usable and module-neutral while the product seams are completed.
 
 ### MOD-06 - Shared assembly provenance
 
-- **Priority:** P1. **Effort:** M. **Status:** risk.
-- **Current:** host maintains a hardcoded shared-assembly list; Steam-backed modules can duplicate
-  `Re.Steam`; publish output duplicates platform assemblies.
-- **Work:** distinguish stable contracts from game libraries; publish a provenance manifest with
-  versions/digests; fail a module publish that carries a mismatched platform contract.
-- **Evidence:** two Steam-backed modules share the intended contract instance or explicitly refuse
-  interoperation; packaging reports duplicated non-shared assemblies.
+- **Priority:** P1. **Effort:** M. **Status:** partial.
+- **Current:** each published module gets `provenance.json` with every retained assembly name,
+  digest and a `platform-contract`/`game-library`/`module`/`dependency` classification. The gate
+  cleans Release outputs, publishes the modules, removes platform-contract copies (the host owns
+  those), and fails if two modules still carry different bytes under one shared name. Game
+  libraries such as `Re.Steam` stay module-local and must agree; per-ecosystem libraries such as
+  `ReLib.Auth.Abstractions` may differ and are reported as warnings.
+- **Remaining:** the loader still owns the runtime shared-assembly list and there is no test that
+  two Steam-backed modules resolve the same `Re.Steam` instance; provenance is packaging evidence,
+  not a substitute for that interop test.
+- **Evidence:** `scripts/check-module-provenance.sh --strip` runs in the gate after module
+  publishing and writes `provenance.json` under every module; a shared mismatch is fatal.
 
 ### MOD-07 - Second external-store seam
 

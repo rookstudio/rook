@@ -241,6 +241,12 @@ registry or sandbox yet; a module is still administrator-placed trusted code onc
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.
 - Do not ship a second copy of a platform assembly; the host's loader shares the platform list.
+  Run `scripts/check-module-provenance.sh --strip <publish-root>` after publishing a module set:
+  it removes platform-contract copies, writes `provenance.json` beside each module and fails if two
+  modules carry different bytes under the same shared assembly name. Game libraries such as
+  `Re.Steam` stay module-local; when more than one module carries one, their bytes must agree.
+  A module package can still include a shared assembly for a self-contained deployment; the
+  provenance check makes the duplication and disagreement visible.
 - For a redeployable package, ship `sha256`, `signature` and `signatureAlgorithm` and verify under
   `RL_MODULE_TRUST_MODE=pinned` before distributing it.
 

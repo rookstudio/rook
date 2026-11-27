@@ -581,7 +581,7 @@ usable and module-neutral while the product seams are completed.
 
 ### REL-01 - Windows native build and smoke
 
-- **Priority:** P1. **Effort:** L. **Status:** blocked by host.
+- **Priority:** P1. **Effort:** L. **Status:** blocked by host; documented in `docs/runbook.md`.
 - **Current:** Windows runner exists; no build on native host; daemon sockets, Secret Service
   equivalent, process supervision and file paths unverified.
 - **Work:** build Windows release on Windows runner, start GUI, start daemon, create offline account,
@@ -590,7 +590,7 @@ usable and module-neutral while the product seams are completed.
 
 ### REL-02 - macOS native build, signing and notarization
 
-- **Priority:** P1. **Effort:** L. **Status:** blocked by host.
+- **Priority:** P1. **Effort:** L. **Status:** blocked by host; documented in `docs/runbook.md`.
 - **Current:** macOS runner exists; Keychain, sockets, process tree and bundle signing untested.
 - **Work:** build/sign/notarize, run Gatekeeper check, start GUI/daemon, use Keychain-backed secret
   refusal/availability, create and launch a fake instance.
@@ -608,7 +608,7 @@ usable and module-neutral while the product seams are completed.
 
 ### REL-04 - CI reproducibility and remote
 
-- **Priority:** P0. **Effort:** M. **Status:** blocked.
+- **Priority:** P0. **Effort:** M. **Status:** blocked; no remote configured, recorded in `docs/runbook.md`.
 - **Current:** no remote; `launcher-core`/ReLib commit pins are placeholders in CI.
 - **Work:** configure remote, pin exact tested revisions, make CI run the same gate, upload release
   artifacts, tag the release, verify a fresh clone reproduces it.
@@ -617,7 +617,7 @@ usable and module-neutral while the product seams are completed.
 
 ### REL-05 - Real external integration suite
 
-- **Priority:** P1. **Effort:** L. **Status:** partial.
+- **Priority:** P1. **Effort:** L. **Status:** resolved for documented opt-in coverage.
 - **Current:** fake Steam journey is in the gate; real Steam/tModLoader and live endpoints are opt-in.
   `./live.sh 'Category=Live&Dependency=Steam'` discovers and reads the host Steam/Terraria manifests
   without launching Steam and writes `artifacts/live-report.txt` with commit, filter and tool

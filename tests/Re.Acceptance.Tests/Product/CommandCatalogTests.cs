@@ -58,6 +58,22 @@ public sealed class CommandCatalogTests
             param.GetProperty("name").GetString() == "yes");
         yes.GetProperty("effect").GetString().Should().Contain("network").And.Contain("process");
 
+        var guiPayloads = new Dictionary<string, string>
+        {
+            ["re.accounts/account.list"] = "LauncherAccountList",
+            ["re.accounts/account.bindings"] = "LauncherAccountBindingsView",
+            ["re.product/minecraft.instance.list"] = "LauncherInstanceListView",
+            ["re.product/minecraft.java.list"] = "LauncherJavaRuntimeListView",
+        };
+        foreach (var (id, payloadType) in guiPayloads)
+        {
+            var matches = commands
+                .Where(item => item.GetProperty("id").GetString() == id)
+                .ToArray();
+            matches.Should().ContainSingle($"catalog must expose '{id}'");
+            matches[0].GetProperty("payloadType").GetString().Should().Be(payloadType);
+        }
+
         Find(commands, "account", "login");
         Find(commands, "commands");
 

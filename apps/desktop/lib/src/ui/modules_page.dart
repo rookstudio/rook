@@ -101,9 +101,7 @@ class _ModulesPageState extends State<ModulesPage> {
     final result = await _controller.runCommand(['module', 'list']);
     if (!mounted) return;
     final payload = commandPayload(result);
-    final modules = payload == null
-        ? _modulesFromFields(result.fields)
-        : _modulesFromPayload(payload);
+    final modules = payload == null ? const <_CliModule>[] : _modulesFromPayload(payload);
     setState(() {
       _loading = false;
       if (result.succeeded) {
@@ -120,6 +118,9 @@ class _ModulesPageState extends State<ModulesPage> {
         _root = text(payload?['root']);
         _trustWarning = text(payload?['warning']);
         _error = null;
+      } else if (payload == null) {
+        _modules = const [];
+        _error = 'module list returned no typed payload; this GUI does not parse flat labels.';
       } else {
         _error = result.error.isEmpty
             ? 'The core did not list its modules.'
@@ -153,26 +154,6 @@ class _ModulesPageState extends State<ModulesPage> {
     ];
   }
 
-  static List<_CliModule> _modulesFromFields(List<dynamic> fields) {
-    const metadata = {'Modules', 'Trust', 'Root', 'Warning', 'Execution'};
-    return [
-      for (final field in fields)
-        if (field is CommandField &&
-            field.label.isNotEmpty &&
-            !metadata.contains(field.label))
-          _CliModule(
-            id: field.label,
-            version: field.value,
-            entry: '',
-            assembly: '',
-            directory: '',
-            permissions: const [],
-            capabilities: const [],
-            signed: false,
-            verification: '',
-          ),
-    ];
-  }
 
   Future<void> _runAudit() async {
     if (_locked) return;

@@ -499,8 +499,8 @@ usable and module-neutral while the product seams are completed.
   the previous address set without planning; a miss, unreadable cache, failed hash or failed write
   falls back to the full sweep. The cache is an accelerator, never a source of truth.
 - **Evidence:** `ReachabilityCacheTests.AnUnchangedInputSetUsesTheDurableReachabilityCache` proves a
-  second sweep returns the same addresses without asking the metadata source; the full sweep remains
-  the authority on any unmatched key.
+  warm repeat returns the same addresses without planning (the first cold sweep may converge once as
+  it fills the metadata cache); the full sweep remains the authority on any unmatched key.
 
 ### KERN-06 - Adaptive barrier concurrency
 

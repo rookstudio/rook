@@ -216,13 +216,15 @@ usable and module-neutral while the product seams are completed.
 
 ### MOD-01 - Publish and lock the public SDK
 
-- **Priority:** P0. **Effort:** M. **Status:** partial.
-- **Current:** package builds locally; a throwaway package-only consumer compiles `[Command]` and
-  `ProductCommandResult`; no expression of package versioning/API compatibility.
-- **Work:** publish a real versioned package, add public-API baselines for SDK/contract assemblies,
-  and make the consumer test restore the exact published version from a feed.
-- **Evidence:** empty external project builds/publishes against the package; API diff fails on an
-  incompatible contract change without a deliberate version bump.
+- **Priority:** P0. **Effort:** M. **Status:** resolved for the local package feed.
+- **Current:** `Re.Module.Sdk` declares `1.0.0`; `check-sdk-consumer.sh` packs that exact version
+  into `artifacts/sdk-feed`, restores it from a fresh cache with source mapping, and builds a
+  package-only consumer. `PublicApiTests` compares the SDK public surface to a checked-in baseline;
+  a deliberate baseline update and package version bump are required for shape changes.
+- **Remaining:** a real external NuGet feed and semantic-version policy are release work
+  (`REL-04`); this local feed is reproducible but not remotely published.
+- **Evidence:** gate runs the exact-version consumer check; the API baseline test fails when the
+  public surface changes without an updated baseline.
 
 ### MOD-02 - Module template and shared test host
 

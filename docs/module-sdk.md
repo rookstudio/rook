@@ -44,6 +44,14 @@ the SDK plus the contract assemblies it exposes (`Re.Abi`, `Re.Contracts.Command
 `Re.Kernel.Contracts`, `Re.Application`, `Re.Cli.UiKit`, `Re.Product`). A consumer project needs no
 extra package references; the host still provides the same assemblies at runtime.
 
+`scripts/check-sdk-consumer.sh` publishes the exact `<Version>` declared in
+`src/Re.Module.Sdk/Re.Module.Sdk.csproj` into `artifacts/sdk-feed` and restores that version from a
+fresh package cache with source mapping. `tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Sdk.txt`
+locks the public surface; a shape change must update the baseline deliberately (set
+`RL_UPDATE_SDK_API_BASELINE=1` for one test run) and bump the package version. This is an API
+compatibility gate, not a semantic versioning oracle: runtime behavior still needs the conformance
+and acceptance suites.
+
 A module still implements `ILauncherModule`, contributes `IPlugin`s, commands, readiness and
 optional launcher games exactly as a first-party module does. The SDK exists so an author does not
 have to reference `Re.Cli.App`, `Re.Host`, `Re.Modules` implementation details or the GUI.

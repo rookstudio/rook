@@ -1,13 +1,6 @@
 <Solution>
   <Folder Name="/Modules/">
     <Project Path="modules/Re.Module.Accounts/Re.Module.Accounts.csproj" />
-    <Project Path="modules/Re.Module.Accounts.ElyBy/Re.Module.Accounts.ElyBy.csproj" />
-    <Project Path="modules/Re.Module.Accounts.Microsoft/Re.Module.Accounts.Microsoft.csproj" />
-    <Project Path="modules/Re.Module.Minecraft/Re.Module.Minecraft.csproj" />
-    <Project Path="modules/Re.Module.Sunrise/Re.Module.Sunrise.csproj" />
-    <Project Path="modules/Re.Module.Terraria/Re.Module.Terraria.csproj" />
-    <Project Path="modules/Re.Module.RimWorld/Re.Module.RimWorld.csproj" />
-    <Project Path="modules/Re.Module.Valheim/Re.Module.Valheim.csproj" />
     <Project Path="modules/Re.Module.Sharing/Re.Module.Sharing.csproj" />
   </Folder>
   <Folder Name="/Launcher/">
@@ -23,19 +16,12 @@
     <Project Path="src/Re.Application/Re.Application.csproj" />
     <Project Path="src/Re.Platform.Local/Re.Platform.Local.csproj" />
     <Project Path="src/Re.Accounts/Re.Accounts.csproj" />
-    <Project Path="src/Re.Accounts.Microsoft/Re.Accounts.Microsoft.csproj" />
-    <Project Path="src/Re.Accounts.ElyBy/Re.Accounts.ElyBy.csproj" />
     <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
     <Project Path="samples/Re.Sample.Foreign/Re.Sample.Foreign.csproj" />
     <Project Path="samples/Re.Sample.Backup/Re.Sample.Backup.csproj" />
     <Project Path="samples/Re.Sample.Managed/Re.Sample.Managed.csproj" />
     <Project Path="samples/Re.Sample.ExternalModule/Re.Sample.ExternalModule.csproj" />
     <Project Path="samples/Re.Sample.Game/Re.Sample.Game.csproj" />
-    <Project Path="src/Re.Eco.Minecraft/Re.Eco.Minecraft.csproj" />
-    <Project Path="src/Re.Eco.Sunrise/Re.Eco.Sunrise.csproj" />
-    <Project Path="src/Re.Eco.Terraria/Re.Eco.Terraria.csproj" />
-    <Project Path="src/Re.Eco.RimWorld/Re.Eco.RimWorld.csproj" />
-    <Project Path="src/Re.Eco.Valheim/Re.Eco.Valheim.csproj" />
     <Project Path="src/Re.Steam/Re.Steam.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
   </Folder>
@@ -44,13 +30,6 @@
     <Project Path="tests/Re.Cli.Tests/Re.Cli.Tests.csproj" />
     <Project Path="tests/Re.Kernel.Tests/Re.Kernel.Tests.csproj" />
     <Project Path="tests/Re.Kernel.CrashHarness/Re.Kernel.CrashHarness.csproj" />
-    <Project Path="tests/Re.Eco.Minecraft.Tests/Re.Eco.Minecraft.Tests.csproj" />
-    <Project Path="tests/Re.Eco.Sunrise.Tests/Re.Eco.Sunrise.Tests.csproj" />
-    <Project Path="tests/Re.Eco.Terraria.Tests/Re.Eco.Terraria.Tests.csproj" />
-    <Project Path="tests/Re.Eco.RimWorld.Tests/Re.Eco.RimWorld.Tests.csproj" />
-    <Project Path="tests/Re.Module.RimWorld.Tests/Re.Module.RimWorld.Tests.csproj" />
-    <Project Path="tests/Re.Eco.Valheim.Tests/Re.Eco.Valheim.Tests.csproj" />
-    <Project Path="tests/Re.Module.Valheim.Tests/Re.Module.Valheim.Tests.csproj" />
     <Project Path="tests/Re.Steam.Tests/Re.Steam.Tests.csproj" />
     <Project Path="tests/Re.Application.Tests/Re.Application.Tests.csproj" />
     <Project Path="tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj" />

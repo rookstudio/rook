@@ -115,9 +115,8 @@ find . ../launcher-core -type d \
 
 step 'publish rl (self-contained single-file linux-x64)'
 publish_dir=artifacts/rl-publish
-game_root=artifacts/game-modules
 archive=artifacts/rl-linux-x64.tar.gz
-rm -rf "$publish_dir" "$game_root" "$archive"
+rm -rf "$publish_dir" "$archive"
 mkdir -p "$publish_dir/modules"
 dotnet publish src/Re.Cli.App/Re.Cli.App.csproj \
   --configuration Release \
@@ -134,16 +133,16 @@ find "$publish_dir" -type f -name '*.cs' -print -quit | \
 strings -a "$publish_dir/rl" | grep -Eq 'Re\.Sample\.[[:alnum:]_.-]+\.pdb' && \
   fail 'sample plugin assembly was bundled into rl'
 
-step 'publish modules (base + separate game packages)'
-./scripts/publish-modules.sh "$publish_dir" "$game_root" || fail 'publish modules'
+step 'publish base modules'
+./scripts/publish-modules.sh "$publish_dir" || fail 'publish modules'
 [ -f "$publish_dir/modules/accounts/module.json" ] || fail 'base is missing accounts'
 [ -f "$publish_dir/modules/sharing/module.json" ] || fail 'base is missing sharing'
 for manifest in "$publish_dir"/modules/*/module.json; do
   [ "$(jq -r '.kind // "extension"' "$manifest")" = game ] && \
     fail "base artifact contains game module $manifest"
 done
-find "$game_root" -mindepth 1 -maxdepth 1 -name '*.tar.gz' -print -quit | grep -q . || \
-  fail 'no separately packaged game modules were produced'
+[ "$(find "$publish_dir/modules" -mindepth 1 -maxdepth 1 -type d | wc -l)" -eq 2 ] || \
+  fail 'base artifact must contain only accounts and sharing'
 
 step 'module provenance'
 ./scripts/check-module-provenance.sh "$publish_dir" || fail 'base module provenance'
@@ -197,35 +196,10 @@ help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --h
   fail 'archived rl returned unexpected help output'
 [[ "$help" == *'account'* && "$help" == *'share'* ]] || \
   fail 'archived rl did not load its platform modules'
-for package_dir in "$game_root"/*/; do
-  [ -f "$package_dir/module.json" ] || continue
-  game_id=$(jq -r '.id // empty' "$package_dir/module.json")
-  game_version=$(jq -r '.version // "0.0.0"' "$package_dir/module.json")
-  [ -n "$game_id" ] || continue
-  [[ "$help" != *"$game_id"* ]] || \
-    fail "the base archive unexpectedly advertises game module $game_id"
-  env "${smoke_env[@]}" "$smoke_root/artifact/rl" module install \
-    "$PWD/$game_root/$game_id-$game_version.tar.gz" >/dev/null || \
-    fail "archived rl could not install the separately shipped $game_id package"
-done
-help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --help) || \
-  fail 'archived rl help failed after installing game packages'
 module_listing=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color module list) || \
-  fail 'module list failed after installing separate modules'
-for package_dir in "$game_root"/*/; do
-  [ -f "$package_dir/module.json" ] || continue
-  game_id=$(jq -r '.id // empty' "$package_dir/module.json")
-  package_kind=$(jq -r '.kind // "extension"' "$package_dir/module.json")
-  if [ "$package_kind" = game ]; then
-    [[ "$help" == *"$game_id"* ]] || \
-      fail "installed game module $game_id is missing from help"
-  else
-    [[ "$module_listing" == *"$game_id"* ]] || \
-      fail "installed extension module $game_id is missing from module list"
-  fi
-done
-[[ "$module_listing" == *'user'* ]] || \
-  fail 'module list did not report the user module root'
+  fail 'module list failed after loading the base modules'
+[[ "$module_listing" == *'accounts'* && "$module_listing" == *'sharing'* ]] || \
+  fail 'base module list is missing accounts or sharing'
 version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
   fail 'archived rl did not start without an installed .NET runtime'
 [[ "$version" == "rl "* ]] || fail "archived rl returned an unexpected version: $version"
@@ -235,36 +209,12 @@ env "${smoke_env[@]}" "$smoke_root/artifact/rl" account login offline --name Smo
   >/dev/null || fail 'archived rl could not create an offline account through its account module'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" account list | grep -q 'SmokeUser' || \
   fail 'archived rl did not persist the offline account'
-env "${smoke_env[@]}" "$smoke_root/artifact/rl" minecraft instance create Smoke \
-  --game-version 1.20.1 >/dev/null || \
-  fail 'archived rl could not create a durable named instance through its module'
-env "${smoke_env[@]}" "$smoke_root/artifact/rl" minecraft instance list | grep -q 'smoke' || \
-  fail 'archived rl did not persist the named instance across processes'
-# Status renders through the loaded module's Spectre assembly, so a split copy of
-# Spectre.Console.Ansi would fail here as a MissingMethodException rather than in production.
-timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color minecraft status >/dev/null || \
-  fail 'archived rl could not render the Minecraft status overview'
-timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color rimworld status >/dev/null || \
-  fail 'archived rl could not render the RimWorld status without a game install'
-timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color valheim status >/dev/null || \
-  fail 'archived rl could not render the Valheim status without Steam'
-timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color minecraft instance show smoke >/dev/null || \
-  fail 'archived rl could not cold-extract its native raster support'
-icon=$(find "$smoke_root/cache" -type f -name '*.png' -print -quit)
-[ -n "$icon" ] && [ "$(od -An -tx1 -N8 "$icon" | tr -d ' \n')" = '89504e470d0a1a0a' ] || \
-  fail 'archived rl did not generate a PNG instance icon'
 
 step 'daemon attach ownership'
 ./scripts/check-daemon-attach.sh "$smoke_root/artifact/rl" || fail 'daemon attach ownership'
 
 step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'
-
-step 'linux package lifecycle'
-linux_game_package=$(find "$game_root" -name 'minecraft-*.tar.gz' -print -quit)
-[ -n "$linux_game_package" ] || fail 'Minecraft game package is missing'
-./scripts/check-linux-package.sh "$archive" "$linux_game_package" || \
-  fail 'linux package lifecycle'
 
 step 'desktop package'
 if command -v flutter >/dev/null 2>&1; then

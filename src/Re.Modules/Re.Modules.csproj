@@ -14,8 +14,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="rl" />
     <InternalsVisibleTo Include="Re.Acceptance.Tests" />
-    <InternalsVisibleTo Include="Re.Module.Minecraft" />
-    <InternalsVisibleTo Include="Re.Module.Sunrise" />
     <InternalsVisibleTo Include="Re.Module.Accounts" />
   </ItemGroup>
 </Project>

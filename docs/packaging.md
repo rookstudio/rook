@@ -2,18 +2,22 @@
 
 ## CLI and module artifacts
 
-`./gate.sh` produces two kinds of release output:
+`./gate.sh` produces the game-free base:
 
-- `artifacts/rl-linux-x64.tar.gz`: the game-free base — self-contained `rl` plus
-  `modules/accounts` and `modules/sharing`; optional providers and games are separate packages.
-- `artifacts/game-modules/<id>-<version>.tar.gz`: separately distributable game packages, with an
-  unpacked `<id>/` directory beside each archive for inspection.
+- `artifacts/rl-linux-x64.tar.gz`: self-contained `rl` plus `modules/accounts` and
+  `modules/sharing`; optional providers and games are separate packages.
 
-`scripts/publish-modules.sh` selects modules by the manifest's `kind`. Game modules are never
-copied into the base archive; `gate.sh` asserts that, starts the base with no games, installs every
-generated game package through `rl module install`, and only then exercises the game commands.
-Host-owned platform assemblies, native Skia/SQLite assets and XML documentation are stripped from
-every package, so a module carries only its own code and private libraries. User installs target
+Official game packages are built by the sibling
+[rook-games](https://github.com/rookstudio/rook-games) repository, not by this gate. Its
+`gate.sh` builds each game, runs its tests, creates the module archive under
+`games/<id>/artifacts/`, and regenerates the child registry. The launcher gate deliberately does
+not install games, so a green launcher result proves the base and never depends on one game being
+present.
+
+`scripts/publish-modules.sh` selects bundled modules by the manifest's `kind` and rejects game
+modules, so the base archive cannot grow a game by accident. Host-owned platform assemblies,
+native Skia/SQLite assets and XML documentation are stripped from every package, so a module
+carries only its own code and private libraries. User installs target
 `$XDG_DATA_HOME/relauncher/user-modules`, outside the launcher tree.
 
 ## Desktop packaging

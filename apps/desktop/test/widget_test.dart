@@ -449,6 +449,8 @@ void main() {
     expect(find.text('Beta provider'), findsOneWidget);
     expect(find.text('OPTIONAL'), findsOneWidget);
     expect(find.text('INSTALLED'), findsOneWidget);
+    expect(find.text('Fake game source'), findsOneWidget);
+    expect(find.text('FRESH'), findsOneWidget);
   });
 
 }

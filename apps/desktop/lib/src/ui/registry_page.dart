@@ -21,6 +21,7 @@ class RegistryPage extends StatefulWidget {
 class _RegistryPageState extends State<RegistryPage> {
   final _registry = TextEditingController();
   List<_RegistryEntry> _entries = const [];
+  List<_RegistrySource> _sources = const [];
   String _name = '';
   String _source = '';
   String _warning = '';
@@ -68,6 +69,7 @@ class _RegistryPageState extends State<RegistryPage> {
       _loading = false;
       if (!result.succeeded || payload == null) {
         _entries = const [];
+        _sources = const [];
         _error = result.error.isEmpty
             ? 'The registry command returned no typed payload.'
             : result.error;
@@ -78,6 +80,15 @@ class _RegistryPageState extends State<RegistryPage> {
       _source = text(payload['source']);
       _warning = text(payload['warning']);
       _stale = boolean(payload['stale']);
+      _sources = [
+        for (final item in objectList(payload['sources']))
+          _RegistrySource(
+            name: text(item['name']),
+            source: text(item['source']),
+            stale: boolean(item['stale']),
+            warning: text(item['warning']),
+          ),
+      ];
       _entries = [
         for (final item in objectList(payload['modules']))
           _RegistryEntry(
@@ -186,6 +197,17 @@ class _RegistryPageState extends State<RegistryPage> {
                       .copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
+              if (_sources.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final source in _sources)
+                      _RegistrySourceChip(source: source),
+                  ],
+                ),
+              ],
               if (_warning.isNotEmpty) ...[
                 const SizedBox(height: 14),
                 _Banner(message: _warning, error: false),
@@ -237,6 +259,64 @@ class _RegistryPageState extends State<RegistryPage> {
           ),
         );
       },
+    );
+  }
+}
+
+class _RegistrySource {
+  const _RegistrySource({
+    required this.name,
+    required this.source,
+    required this.stale,
+    required this.warning,
+  });
+
+  final String name;
+  final String source;
+  final bool stale;
+  final String warning;
+}
+
+class _RegistrySourceChip extends StatelessWidget {
+  const _RegistrySourceChip({required this.source});
+
+  final _RegistrySource source;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final label = source.name.isEmpty ? source.source : source.name;
+    return Tooltip(
+      message: [
+        source.source,
+        if (source.warning.isNotEmpty) source.warning,
+      ].where((part) => part.isNotEmpty).join(String.fromCharCode(10)),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: ShapeDecoration(
+          color: scheme.surfaceContainerHighest,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MonoLabel(
+              source.stale ? 'CACHED' : 'FRESH',
+              size: 8,
+              color: source.stale ? scheme.tertiary : scheme.primary,
+            ),
+            const SizedBox(width: 7),
+            Text(
+              label,
+              style: AppTextStyle.caption2
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

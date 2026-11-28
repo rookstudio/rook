@@ -304,6 +304,14 @@ class FakeLauncherGateway implements LauncherGateway {
           'expiresAt': '2027-11-28T00:00:00Z',
           'stale': false,
           'warning': '',
+          'sources': [
+            {
+              'name': 'Fake game source',
+              'source': 'fake://registry/games',
+              'stale': false,
+              'warning': '',
+            },
+          ],
           'modules': _fakeRegistryModules(),
         },
       );

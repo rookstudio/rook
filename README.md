@@ -1,6 +1,6 @@
-# ReLauncherEx — launcher
+# Rook
 
-[![CI](https://github.com/ReLauncherMC/ReLauncherEx/actions/workflows/ci.yml/badge.svg)](https://github.com/ReLauncherMC/ReLauncherEx/actions/workflows/ci.yml)
+[![CI](https://github.com/rookstudio/rook/actions/workflows/ci.yml/badge.svg)](https://github.com/rookstudio/rook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/net-10.0-512BD4.svg)](Directory.Build.props)
 
@@ -8,7 +8,7 @@ The **app** half: the extension-point broker, durable product services, the CLI 
 `rl` executable. The core contains no game. Official games are startup modules under `modules/`,
 built here but published as separate packages; the base launcher archive never carries them.
 The **SDK** half — `Re.Abi`, contract packages, and the conformance host — is
-[ReLauncherEx.Core](https://github.com/ReLauncherMC/ReLauncherEx.Core), the sibling repository
+[Rook Core](https://github.com/rookstudio/rook-core), the sibling repository
 at `../launcher-core/`; it never references anything here.
 
 | Project | Kind | Purpose |
@@ -279,7 +279,7 @@ which optional modules belong to which game. A game can move to its own reposito
 launcher change.
 
 The default source is
-`https://raw.githubusercontent.com/ReLauncherMC/ReLauncherEx.Registry/main/registry.json`; override
+`https://raw.githubusercontent.com/rookstudio/rook-registry/main/registry.json`; override
 it with `RL_REGISTRY` or `--registry` (a URL or local file):
 
 ```bash
@@ -296,7 +296,7 @@ normal staging/loader/trust gate. Optional modules are never pulled in implicitl
 them. A bundled module is never replaced by a registry package.
 
 The official registry repository is metadata-only:
-[`ReLauncherEx.Registry`](https://github.com/ReLauncherMC/ReLauncherEx.Registry). It contains module
+[`rook-registry`](https://github.com/rookstudio/rook-registry). It contains module
 entries, the canonical signing format and package-staging scripts. Games can later move to their own
 monorepos; the registry entry changes, not the launcher.
 

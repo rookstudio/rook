@@ -78,7 +78,7 @@ RUN
 chmod +x "$out/run.sh"
 
 cat >"$out/README.txt" <<'TXT'
-ReLauncher desktop (Linux x64)
+Rook desktop (Linux x64)
 
 Run ./run.sh, or install the user-level entry with:
   ./install-desktop.sh .

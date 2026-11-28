@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [main]
   pull_request:
-    branches: [master]
+    branches: [main]
 
 env:
   DOTNET_NOLOGO: true
@@ -25,9 +25,9 @@ jobs:
       # pipeline gates it in its own repository.
       - uses: actions/checkout@v4
         with:
-          repository: ReLauncherMC/ReLauncherEx.Core
+          repository: rookstudio/rook-core
           path: launcher-core
-          ref: REPLACE_WITH_CORE_COMMIT
+          ref: 3f56b2ed5463f2c5d628dea1c086b1b51678f292
 
       # Respect.CommandLine is developed alongside this repository and consumed by
       # project reference through the RespectRoot property. Keep the exact tested revision here;
@@ -42,9 +42,9 @@ jobs:
       # through ReLibRoot; the kernel and the rest of the platform do not reference it.
       - uses: actions/checkout@v4
         with:
-          repository: ReLauncherMC/ReLib
+          repository: rookstudio/ReLib
           path: relib
-          ref: REPLACE_WITH_RELIB_COMMIT
+          ref: 70ecacfb14712ab8c5639eeab62b5a84d85d7e4f
 
       - uses: actions/setup-dotnet@v4
         with:

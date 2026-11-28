@@ -375,7 +375,7 @@ internal sealed class MinecraftLaunch : ILaunchable
         },
         Launcher = new LauncherPlaceholders
         {
-            Name = "ReLauncherEx",
+            Name = "Rook",
             Version = "preview",
         },
         Runtime = new RuntimePlaceholders

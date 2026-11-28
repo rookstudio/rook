@@ -98,11 +98,11 @@ public sealed record StatusView(
     {
         var heading = Account is { } account && Instance is { } selected
             ? $"{account.Split(' ')[0]} @ {selected.Name}"
-            : "ReLauncherEx";
+            : "Rook";
         var sections = new List<FetchSection>
         {
             new(
-                "ReLauncherEx",
+                "Rook",
                 [
                     ProductPresentation.Fact(FetchIcon.Launcher, "Launcher", Version),
                     ProductPresentation.Fact(

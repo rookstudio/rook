@@ -1,6 +1,6 @@
 # Re.Sample.Game
 
-The complete, copyable example of a ReLauncher game module. Copy this directory, rename the
+The complete, copyable example of a Rook game module. Copy this directory, rename the
 project, namespace, module id and command root, and you have a working game module: it compiles
 against the SDK alone and never references the launcher app, the CLI or the GUI.
 

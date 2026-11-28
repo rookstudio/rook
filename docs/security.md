@@ -1,6 +1,6 @@
 # Trusted extensions, not a sandbox
 
-ReLauncher modules are trusted startup code. This page is the authoritative boundary; signatures,
+Rook modules are trusted startup code. This page is the authoritative boundary; signatures,
 manifests and scoped services do not add process isolation.
 
 ## What is enforced

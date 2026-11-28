@@ -5,7 +5,7 @@ import 'package:relauncher_desktop/src/version.dart';
 void main(List<String> args) {
   if (args.contains('--version')) {
     // ignore: avoid_print
-    print('ReLauncher $appVersion');
+    print('Rook $appVersion');
     return;
   }
   runApp(const ReLauncherApp());

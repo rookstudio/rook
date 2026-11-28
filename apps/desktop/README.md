@@ -1,4 +1,4 @@
-# ReLauncher desktop
+# Rook desktop
 
 Flutter desktop shell for the relauncher v1 wire package (protocol version 5). It talks to the local gRPC
 daemon, which adapts the real `rl` core: overview, offline account creation,

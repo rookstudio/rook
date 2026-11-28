@@ -19,7 +19,7 @@ class ReLauncherApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PrismApp(
-      title: 'ReLauncher',
+      title: 'Rook',
       debugShowCheckedModeBanner: false,
       themeMode: ThemeMode.dark,
       theme: buildLauncherTheme(),

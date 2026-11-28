@@ -7,7 +7,7 @@ outside `gate.sh`: it needs network access, about 900 MiB, an X11 display and `x
 ## Command
 
 ```bash
-cd /home/hoshi/Projects/ReLauncherEx/launcher
+cd launcher
 ./scripts/check-minecraft-live.sh artifacts/rl-publish/rl
 ```
 

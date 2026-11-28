@@ -348,7 +348,7 @@ public static partial class ModuleTemplate
         $$"""
         # {{name}}
 
-        Generated external module for ReLauncher. The module id is `{{id}}` and the command root is
+        Generated external module for Rook. The module id is `{{id}}` and the command root is
         `{{group}}`. It implements `ILauncherModule`, contributes readiness and one example product
         command, and has no reference to the launcher app or GUI.
 

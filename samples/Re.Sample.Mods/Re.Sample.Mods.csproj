@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Re.Sample.Mods</RootNamespace>
-    <PackageDescription>Re.Sample.Mods — a sample third-party plugin for ReLauncherEx: a mod-enable command whose argument completes against a plugin-owned catalog, whose result describes itself as fields for any surface to draw (ADR 0004). References only launcher-core contract packages and the vocabulary — no Re.Host and no surface assembly, which is the shape a real plugin must have.</PackageDescription>
+    <PackageDescription>Re.Sample.Mods — a sample third-party plugin for Rook: a mod-enable command whose argument completes against a plugin-owned catalog, whose result describes itself as fields for any surface to draw (ADR 0004). References only launcher-core contract packages and the vocabulary — no Re.Host and no surface assembly, which is the shape a real plugin must have.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />

@@ -21,13 +21,13 @@ internal static class NeoForge
     public const string MainClass = "io.github.zekerzhayard.forgewrapper.installer.Main";
 
     public static readonly byte[] LoaderJar = Encoding.UTF8.GetBytes(
-        "ReLauncherEx acceptance fixture: net.neoforged:neoforge:" + LoaderVersion);
+        "Rook acceptance fixture: net.neoforged:neoforge:" + LoaderVersion);
 
     public static readonly byte[] WrapperJar = Encoding.UTF8.GetBytes(
-        "ReLauncherEx acceptance fixture: ForgeWrapper");
+        "Rook acceptance fixture: ForgeWrapper");
 
     public static readonly byte[] InstallerJar = Encoding.UTF8.GetBytes(
-        "ReLauncherEx acceptance fixture: net.neoforged:neoforge:" + LoaderVersion + ":installer");
+        "Rook acceptance fixture: net.neoforged:neoforge:" + LoaderVersion + ":installer");
 
     private const string LoaderCoordinate = "net.neoforged:neoforge:" + LoaderVersion;
     private const string WrapperCoordinate =

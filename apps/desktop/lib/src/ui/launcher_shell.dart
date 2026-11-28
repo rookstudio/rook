@@ -341,7 +341,7 @@ class _TopBar extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'ReLauncher',
+                'Rook',
                 style: AppTextStyle.title3.of(context, emphasized: true),
               ),
               if (!compact)

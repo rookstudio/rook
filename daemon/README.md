@@ -1,6 +1,6 @@
 # relaunchd
 
-The local gRPC daemon for ReLauncher desktop surfaces (protocol v5). It adapts the
+The local gRPC daemon for Rook desktop surfaces (protocol v5). It adapts the
 existing `rl` core to the versioned protocol in `../protocol/relauncher/v1/launcher.proto`;
 durable state, downloads, the kernel journal and the game process stay in the
 core. The daemon does not invent an installed instance or a successful launch.

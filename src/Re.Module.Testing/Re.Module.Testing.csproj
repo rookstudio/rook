@@ -6,7 +6,7 @@
     <IsPackable>true</IsPackable>
     <PackageId>Re.Module.Testing</PackageId>
     <Version>1.0.0</Version>
-    <PackageDescription>Test host for ReLauncher game modules: a real host and command runner over in-memory store, jobs, events, secrets, prompt and progress, plus module declaration capture.</PackageDescription>
+    <PackageDescription>Test host for Rook game modules: a real host and command runner over in-memory store, jobs, events, secrets, prompt and progress, plus module declaration capture.</PackageDescription>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NoWarn>$(NoWarn);NU5128</NoWarn>
   </PropertyGroup>

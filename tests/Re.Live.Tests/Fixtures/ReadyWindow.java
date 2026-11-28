@@ -12,7 +12,7 @@ public final class ReadyWindow {
             throw new IllegalStateException("xvfb-run left the JVM headless");
         }
 
-        var frame = new Frame("ReLauncherEx JVM smoke");
+        var frame = new Frame("Rook JVM smoke");
         frame.setSize(320, 200);
         frame.setVisible(true);
         Toolkit.getDefaultToolkit().sync();

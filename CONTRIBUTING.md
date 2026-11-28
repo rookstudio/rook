@@ -1,6 +1,6 @@
-# Contributing to launcher
+# Contributing to Rook
 
-Thanks for wanting to help. This repository is the **app** half of ReLauncherEx: the broker,
+Thanks for wanting to help. This repository is the **app** half of Rook: the broker,
 the kernel, the CLI surface, the `rl` executable. The SDK half (`Re.Abi`, the contract
 packages, the conformance host) lives in the sibling `launcher-core` repository — a PR here
 must never be needed to unblock a plugin author, and a PR there must never reference anything
@@ -19,7 +19,7 @@ deliberate, not an oversight; please do not send multi-targeting PRs.
 
 Three source dependencies live beside this repository:
 
-- **ReLauncherEx.Core** provides `Re.Abi`, the contract packages and conformance tools at
+- **Rook Core** provides `Re.Abi`, the contract packages and conformance tools at
   `../launcher-core`;
 - **Respect.CommandLine** provides parsing, routing, help and completion through `RespectRoot`;
 - **ReLib** provides Minecraft metadata resolution and launch assembly through `ReLibRoot`.

@@ -1,4 +1,4 @@
-//! The local gRPC daemon for ReLauncher surfaces.
+//! The local gRPC daemon for Rook surfaces.
 //!
 //! The transport is intentionally thin: durable state and real effects stay in
 //! the existing `rl` core. This process adapts the core's JSON product contract

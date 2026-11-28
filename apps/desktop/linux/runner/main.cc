@@ -37,11 +37,11 @@ std::string packaged_version() {
 int main(int argc, char** argv) {
   for (int index = 1; index < argc; ++index) {
     if (strcmp(argv[index], "--version") == 0) {
-      std::printf("ReLauncher %s\n", packaged_version().c_str());
+      std::printf("Rook %s\n", packaged_version().c_str());
       return 0;
     }
     if (strcmp(argv[index], "--help") == 0 || strcmp(argv[index], "-h") == 0) {
-      std::printf("ReLauncher %s\nUsage: relauncher_desktop\n", packaged_version().c_str());
+      std::printf("Rook %s\nUsage: relauncher_desktop\n", packaged_version().c_str());
       return 0;
     }
   }

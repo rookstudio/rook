@@ -1,6 +1,6 @@
 # Full-marathon backlog
 
-This is the durable inventory for taking ReLauncher from its current Linux-first, early-GUI
+This is the durable inventory for taking Rook from its current Linux-first, early-GUI
 state to a complete, independently extensible multi-game launcher. It is intentionally broader
 than `known-gaps.md` and `nonstandard-game-integration.md`: those documents explain individual
 decisions; this one says what is still missing, in dependency order, and what evidence closes it.

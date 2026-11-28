@@ -85,7 +85,7 @@ public static class ShareCodec
         {
             throw new ShareException(
                 ShareCodes.InvalidProfile,
-                "This is not a ReLauncher share code. A code starts with 'RLSHARE1:'.");
+                "This is not a Rook share code. A code starts with 'RLSHARE1:'.");
         }
         var encoded = trimmed[Prefix.Length..].Trim();
         if (encoded.Length == 0)

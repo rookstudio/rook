@@ -37,15 +37,15 @@ internal static class Vanilla
     /// <summary>The client jar's bytes. Nothing opens them - to the platform a client jar is
     /// content named by a digest - so what they say only has to be stable.</summary>
     public static readonly byte[] ClientJar = Encoding.UTF8.GetBytes(
-        "ReLauncherEx acceptance fixture: the vanilla client jar of " + Version);
+        "Rook acceptance fixture: the vanilla client jar of " + Version);
 
     /// <summary>An ordinary library's bytes.</summary>
     public static readonly byte[] PlainJar = Encoding.UTF8.GetBytes(
-        "ReLauncherEx acceptance fixture: com.example:plain:1.0");
+        "Rook acceptance fixture: com.example:plain:1.0");
 
     /// <summary>The main artifact of the library that also publishes natives.</summary>
     public static readonly byte[] LwjglJar = Encoding.UTF8.GetBytes(
-        "ReLauncherEx acceptance fixture: org.lwjgl:lwjgl:3.3.1");
+        "Rook acceptance fixture: org.lwjgl:lwjgl:3.3.1");
 
     /// <summary>Two asset objects, the second shared by two names in the index below.</summary>
     public static readonly byte[] AssetSound = Encoding.UTF8.GetBytes("ambient.ogg");
@@ -279,7 +279,7 @@ internal static class Fabric
     public const string MainClass = "net.fabricmc.loader.impl.launch.knot.KnotClient";
 
     public static readonly byte[] LoaderJar = Encoding.UTF8.GetBytes(
-        "ReLauncherEx acceptance fixture: net.fabricmc:fabric-loader:" + LoaderVersion);
+        "Rook acceptance fixture: net.fabricmc:fabric-loader:" + LoaderVersion);
 
     public static readonly string LoaderUrl =
         "https://libraries.minecraft.net/net/fabricmc/fabric-loader/" + LoaderVersion
@@ -328,7 +328,7 @@ internal static class Sodium
     public const string FileVersionId = "AAANobbMI";
 
     public static readonly byte[] Jar = Encoding.UTF8.GetBytes(
-        "ReLauncherEx acceptance fixture: modrinth:" + ProjectId);
+        "Rook acceptance fixture: modrinth:" + ProjectId);
 
     public static readonly string Sha512 = Convert.ToHexStringLower(SHA512.HashData(Jar));
 
@@ -361,7 +361,7 @@ internal static class Sodium
     public const string NewerFileVersionId = "BBBnewer99";
 
     public static readonly byte[] NewerJar = Encoding.UTF8.GetBytes(
-        "ReLauncherEx acceptance fixture: modrinth:" + ProjectId + "@0.5.9");
+        "Rook acceptance fixture: modrinth:" + ProjectId + "@0.5.9");
 
     public static readonly string NewerSha512 = Convert.ToHexStringLower(SHA512.HashData(NewerJar));
 

@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=ReLauncher
+Name=Rook
 Comment=Launch and manage installed games through modules
 Exec=relauncher-desktop
 Icon=relauncher

@@ -377,7 +377,7 @@ rl module registry install valheim --with accounts.microsoft
 
 Each offer has a display name, summary, `kind`, dependency ranges, optional/default flags, tags and
 its own package URL plus whole-archive SHA-256. The default official source is
-`https://raw.githubusercontent.com/ReLauncherMC/ReLauncherEx.Registry/main/registry.json`; a
+`https://raw.githubusercontent.com/rookstudio/rook-registry/main/registry.json`; a
 community registry is just another URL. The registry is cached for five minutes and the last
 verified copy is used during a network outage while inside the offline grace.
 

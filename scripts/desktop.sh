@@ -55,5 +55,5 @@ if [ ! -x "$app" ]; then
   (cd "$root/apps/desktop" && flutter build linux --release)
 fi
 
-printf 'Opening ReLauncher\n'
+printf 'Opening Rook\n'
 "$app"

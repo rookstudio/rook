@@ -20,7 +20,7 @@ internal sealed class SecretToolBackend : ISecretServiceBackend
     public async Task StoreAsync(string id, string value, CancellationToken ct)
     {
         var result = await RunAsync(
-            ["store", "--label=ReLauncher credential", "application", ApplicationAttribute,
+            ["store", "--label=Rook credential", "application", ApplicationAttribute,
                 "id", id],
             value,
             ct).ConfigureAwait(false);

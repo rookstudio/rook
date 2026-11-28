@@ -1,8 +1,8 @@
-# ReLauncherEx launcher — development conventions
+# Rook launcher — development conventions
 
 ## Repo layout (sdk/app split)
 
-Two repositories in `/home/hoshi/Projects/ReLauncherEx/`:
+Two repositories in the parent workspace:
 - `launcher/` (this) — the app: `Re.Host` (the meeting broker), `Re.Kernel` (convergence
   layer: journal, plan, realms, capability broker), `Re.Cli.UiKit`, `Re.Cli`, `Re.Cli.App`
   (the `rl` binary), `Re.Modules` (startup module contract), `Re.Product` (shared product
@@ -55,7 +55,7 @@ publish. `Re.Cli.App` uses app-local in-memory services (`Re.Cli.App.InMemory`),
   gate: proofs that reach the real Mojang endpoint (metadata pin, live-vendor managed Java) and a
   real JVM under Xvfb. Run by hand before a release or when a publisher contract may have drifted;
   a missing dependency is a loud failure, never a skip, so "could not check" never reads as passed.
-- Working directory: `/home/hoshi/Projects/ReLauncherEx/launcher/`.
+- Working directory: `launcher/`.
 
 ## Git: semantic commits
 

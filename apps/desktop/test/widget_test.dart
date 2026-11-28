@@ -80,7 +80,7 @@ void main() {
     final gateway = FakeLauncherGateway();
     await _pumpApp(tester, gateway);
 
-    expect(find.text('ReLauncher'), findsOneWidget);
+    expect(find.text('Rook'), findsOneWidget);
     expect(find.text('Survival'), findsWidgets);
     expect(find.text('Steve'), findsWidgets);
     expect(find.text('FAKE BACKEND'), findsOneWidget);

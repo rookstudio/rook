@@ -39,7 +39,7 @@ public sealed class ThunderstoreClient(HttpClient http, string community = "valh
     : IThunderstoreClient
 {
     /// <summary>The User-Agent every request identifies itself with.</summary>
-    public const string UserAgent = "ReLauncherEx-Valheim/1.0";
+    public const string UserAgent = "Rook-Valheim/1.0";
 
     private static readonly Uri BaseAddress = new("https://thunderstore.io/");
 

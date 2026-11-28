@@ -15,7 +15,7 @@ if [ "${1:-}" = "--uninstall" ] || [ "${2:-}" = "--uninstall" ]; then
   rm -rf "$app"
   command -v update-desktop-database >/dev/null 2>&1 && \
     update-desktop-database "$data/applications" >/dev/null 2>&1 || true
-  printf 'Removed ReLauncher desktop entry and bundle. User game modules and data were preserved.\n'
+  printf 'Removed Rook desktop entry and bundle. User game modules and data were preserved.\n'
   exit 0
 fi
 
@@ -36,5 +36,5 @@ install -m644 "$source/relauncher.svg" "$icon"
 chmod +x "$app/run.sh" "$app/relauncher_desktop" "$app/relaunchd" "$app/rl"
 command -v update-desktop-database >/dev/null 2>&1 && \
   update-desktop-database "$(dirname "$desktop")" >/dev/null 2>&1 || true
-printf 'Installed ReLauncher %s at %s\n' "$(cat "$app/VERSION")" "$app"
+printf 'Installed Rook %s at %s\n' "$(cat "$app/VERSION")" "$app"
 printf 'Desktop entry: %s\n' "$desktop"

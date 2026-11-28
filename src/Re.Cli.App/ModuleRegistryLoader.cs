@@ -27,7 +27,7 @@ internal sealed class ModuleRegistryLoader(
     /// <summary>The official registry location. A deployment can override it with RL_REGISTRY or
     /// --registry; the repository name is the only deployment detail the core owns.</summary>
     internal const string DefaultSource =
-        "https://raw.githubusercontent.com/ReLauncherMC/ReLauncherEx.Registry/main/registry.json";
+        "https://raw.githubusercontent.com/rookstudio/rook-registry/main/registry.json";
 
     private const int MaximumRegistryBytes = 4 * 1024 * 1024;
     private const long MaximumPackageBytes = 256L * 1024 * 1024;

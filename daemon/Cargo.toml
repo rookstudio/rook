@@ -3,7 +3,7 @@ name = "relaunchd"
 version = "1.0.0"
 edition = "2021"
 license = "MIT"
-description = "Local gRPC daemon for ReLauncher desktop surfaces"
+description = "Local gRPC daemon for Rook desktop surfaces"
 
 [dependencies]
 futures-util = "0.3"

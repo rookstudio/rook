@@ -16,7 +16,7 @@
     <PackageTags>launcher;plugin;multigame;extensibility</PackageTags>
     <Authors>Hoxiee</Authors>
     <RepositoryType>git</RepositoryType>
-    <RepositoryUrl>https://github.com/ReLauncherMC/ReLauncherEx</RepositoryUrl>
+    <RepositoryUrl>https://github.com/rookstudio/rook</RepositoryUrl>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(IsPackable)' != 'false'">

@@ -670,13 +670,54 @@ These are the parts of the architecture that made the integration possible and s
   duplicated non-shared assemblies. Do not share game implementation libraries by default.
 - **Done when:** a module publish fails if it carries a mismatched platform contract.
 
+#### NSG-37 - The command catalog names typed payloads in a core switch
+
+- **Status:** open. **Priority:** P1.
+- **Evidence:** `src/Re.Cli.App/CommandCatalogPlugin.cs` maps `minecraft.*` and `terraria.*`
+  command ids to payload type names in `PayloadType`, so a new game's typed result needs an edit in
+  the core catalog. The desktop catalog (`apps/desktop/lib/src/state/command_catalog.dart`) does
+  not read `payloadType` at all, so the field is advertised to machine surfaces but unused.
+- **Why it hurts:** the "a new game edits no core" invariant breaks at the catalog, and the
+  central list can name a type no consumer renders.
+- **Direction:** declare the payload type on the command itself (attribute or declaration field)
+  and thread it into `LauncherCommandView`; delete the switch. Add a conformance check that a
+  command returning a typed payload names it.
+- **Done when:** deleting the switch leaves every installed module's catalog unchanged.
+
+#### NSG-38 - Avatar rendering is hardcoded to Minecraft skins
+
+- **Status:** open. **Priority:** P2.
+- **Evidence:** `src/Re.Cli.UiKit/Skin.cs` crops the 8×8 face at (8,8) of a 64×64 skin, and
+  `RichRenderer` uses it for every avatar image. There is no generic avatar shape, region or
+  module-supplied transform.
+- **Why it hurts:** a second game with avatars either renders a full image where a head belongs or
+  needs a shared UiKit edit, which the module boundary forbids.
+- **Direction:** let an image card declare its avatar region and scale (or accept a module-owned
+  transform); keep the Minecraft crop as one implementation of that contract.
+- **Done when:** a non-Minecraft module shows a head/avatar without editing `Re.Cli.UiKit`.
+
+#### NSG-39 - GUI discovery is not enforced by conformance
+
+- **Status:** open. **Priority:** P2.
+- **Evidence:** `OverviewProductPlugin` builds `games` only from `AddLauncherGame` snapshots and
+  `IEcosystemReadiness` reports; `ModuleConformance` checks id uniqueness and never requires
+  either. A module with commands only loads, routes, and passes conformance but never appears on
+  the home page.
+- **Why it hurts:** a hand-written game module can look complete in the CLI and be invisible in
+  the GUI, with no diagnostic.
+- **Direction:** declare the module kind in `module.json` (`"kind": "game"` or a `game`
+  capability); conformance requires readiness or a launcher game for that kind, or warns with a
+  stable code. The scaffold already emits readiness, so only hand-written modules can hit this.
+- **Done when:** a game module without readiness or a launcher-game snapshot fails (or warns)
+  during conformance instead of silently disappearing from the GUI.
+
 ## Priority map
 
 | Priority | Items | Meaning |
 |---|---|---|
 | P0 | NSG-01, NSG-07, NSG-09, NSG-11, NSG-23 | Required before claiming a third-party ecosystem or shipping long installs. |
-| P1 | NSG-02, NSG-03, NSG-05, NSG-10, NSG-14, NSG-15, NSG-16, NSG-17, NSG-18, NSG-19, NSG-20, NSG-25, NSG-29, NSG-30, NSG-31, NSG-32, NSG-35 | Required for a truthful non-standard game UX and a trustworthy integration test. |
-| P2 | NSG-04, NSG-06, NSG-13, NSG-21, NSG-22, NSG-24, NSG-26, NSG-27, NSG-28, NSG-33, NSG-34, NSG-36 | Product completeness, diagnostics, and lower-risk generalization. |
+| P1 | NSG-02, NSG-03, NSG-05, NSG-10, NSG-14, NSG-15, NSG-16, NSG-17, NSG-18, NSG-19, NSG-20, NSG-25, NSG-29, NSG-30, NSG-31, NSG-32, NSG-35, NSG-37 | Required for a truthful non-standard game UX and a trustworthy integration test. |
+| P2 | NSG-04, NSG-06, NSG-13, NSG-21, NSG-22, NSG-24, NSG-26, NSG-27, NSG-28, NSG-33, NSG-34, NSG-36, NSG-38, NSG-39 | Product completeness, diagnostics, and lower-risk generalization. |
 
 ## Recommended implementation order
 

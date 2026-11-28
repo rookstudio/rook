@@ -60,9 +60,10 @@ IAccountProvider {
 }
 ```
 
-`AccountProviderRegistry` is seeded by the composition root and filled by optional provider
-modules. `Re.Module.Accounts` always registers the offline provider; Microsoft and Ely.by are
-separate startup modules.
+`AccountProviderRegistry` is seeded by the composition root; modules contribute providers through
+`IModuleBuilder.AddAccountProvider`, and the loader applies accepted contributions after a
+successful load. `Re.Module.Accounts` always contributes the offline provider; Microsoft and Ely.by
+are separate startup modules.
 
 ### Capabilities
 

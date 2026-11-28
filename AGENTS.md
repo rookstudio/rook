@@ -74,8 +74,10 @@ One commit = one logical change; commit or leave working debris alone. Format:
   type budget since `rook-core` ADR 0006). No public API change without a deliberate decision;
   dispatcher/internals are internal Re.Host API.
 - **Contract packages**: interfaces/records/static points only, zero implementation (§12.3).
-- **`Re.Host` is invisible to plugins** (hard-lint §3). A plugin references only contract
-  packages.
+- **Product plugin code stays surface-agnostic** (hard-lint §3): samples, game plugins and shared
+  modules do not reference `Re.Host`, `Re.Cli` or GUI types. The external SDK package bundles
+  `Re.Host`/`Re.Kernel` for trusted module authors who need host workflows; that is an opt-in
+  module surface, not a product-plugin dependency.
 - Wire-first: immutable positional records, no setters, CancellationToken in async.
 - **`Re.Cli` and `Re.Cli.UiKit` are packable; Respect.CommandLine arrives through three
   `ProjectReference`s into `../../Respect.CommandLine`.** A cross-repository project

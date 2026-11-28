@@ -1,0 +1,24 @@
+type Re.Contracts.Games.GameDefinition
+  ctor(Re.Contracts.Games.GameId, System.String)
+  method Re.Contracts.Games.GameDefinition <Clone>$()
+  method System.Boolean Equals(Re.Contracts.Games.GameDefinition)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Contracts.Games.GameDefinition, Re.Contracts.Games.GameDefinition)
+  method System.Boolean op_Inequality(Re.Contracts.Games.GameDefinition, Re.Contracts.Games.GameDefinition)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Contracts.Games.GameId, ref System.String)
+  property Re.Contracts.Games.GameId Id
+  property System.String DisplayName
+type Re.Contracts.Games.GameExtensionPoints
+  field Re.Abi.ExtensionPointId Definitions
+type Re.Contracts.Games.GameId
+  ctor(System.String)
+  method System.Boolean Equals(Re.Contracts.Games.GameId)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Contracts.Games.GameId, Re.Contracts.Games.GameId)
+  method System.Boolean op_Inequality(Re.Contracts.Games.GameId, Re.Contracts.Games.GameId)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String)
+  property System.String Value

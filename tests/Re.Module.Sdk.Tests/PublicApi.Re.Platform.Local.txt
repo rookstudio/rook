@@ -1,0 +1,102 @@
+type Re.Platform.Local.Jobs.LocalJobProgress
+  ctor(System.String, System.Double, System.Int64, System.Int64, System.DateTimeOffset)
+  method Re.Platform.Local.Jobs.LocalJobProgress <Clone>$()
+  method System.Boolean Equals(Re.Platform.Local.Jobs.LocalJobProgress)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.Local.Jobs.LocalJobProgress, Re.Platform.Local.Jobs.LocalJobProgress)
+  method System.Boolean op_Inequality(Re.Platform.Local.Jobs.LocalJobProgress, Re.Platform.Local.Jobs.LocalJobProgress)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Double, ref System.Int64, ref System.Int64, ref System.DateTimeOffset)
+  property System.DateTimeOffset RecordedAt
+  property System.Double Fraction
+  property System.Int64 Done
+  property System.Int64 Total
+  property System.String Stage
+type Re.Platform.Local.Jobs.LocalJobSnapshot
+  ctor(Re.Abi.JobId, System.String, Re.Platform.Local.Jobs.LocalJobState, Re.Platform.Local.Jobs.LocalJobProgress, System.Collections.Generic.IReadOnlyList<Re.Platform.Local.Jobs.LocalJobProgress>, System.DateTimeOffset, System.Nullable<System.DateTimeOffset>, System.String)
+  method Re.Platform.Local.Jobs.LocalJobSnapshot <Clone>$()
+  method System.Boolean Equals(Re.Platform.Local.Jobs.LocalJobSnapshot)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.Local.Jobs.LocalJobSnapshot, Re.Platform.Local.Jobs.LocalJobSnapshot)
+  method System.Boolean op_Inequality(Re.Platform.Local.Jobs.LocalJobSnapshot, Re.Platform.Local.Jobs.LocalJobSnapshot)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Abi.JobId, ref System.String, ref Re.Platform.Local.Jobs.LocalJobState, ref Re.Platform.Local.Jobs.LocalJobProgress, ref System.Collections.Generic.IReadOnlyList<Re.Platform.Local.Jobs.LocalJobProgress>, ref System.DateTimeOffset, ref System.Nullable<System.DateTimeOffset>, ref System.String)
+  property Re.Abi.JobId Id
+  property Re.Platform.Local.Jobs.LocalJobProgress Progress
+  property Re.Platform.Local.Jobs.LocalJobState State
+  property System.Collections.Generic.IReadOnlyList<Re.Platform.Local.Jobs.LocalJobProgress> History
+  property System.DateTimeOffset StartedAt
+  property System.Nullable<System.DateTimeOffset> CompletedAt
+  property System.String FailureType
+  property System.String Title
+type Re.Platform.Local.Jobs.LocalJobState
+  field Re.Platform.Local.Jobs.LocalJobState Canceled = 2
+  field Re.Platform.Local.Jobs.LocalJobState Failed = 3
+  field Re.Platform.Local.Jobs.LocalJobState Running = 0
+  field Re.Platform.Local.Jobs.LocalJobState Succeeded = 1
+  field System.Int32 value__
+type Re.Platform.Local.Jobs.LocalJobs
+  ctor(System.Int32)
+  event System.EventHandler<Re.Platform.Local.Jobs.LocalJobSnapshot> SnapshotChanged
+  method System.Boolean Cancel(Re.Abi.JobId)
+  method System.Boolean TryGetSnapshot(Re.Abi.JobId, ref Re.Platform.Local.Jobs.LocalJobSnapshot)
+  method System.Collections.Generic.IReadOnlyList<Re.Platform.Local.Jobs.LocalJobSnapshot> GetSnapshots()
+  method System.Threading.Tasks.Task<T> RunAsync<T>(System.String, System.Func<Re.Abi.IJobContext, System.Threading.CancellationToken, System.Threading.Tasks.Task<T>>, System.Threading.CancellationToken)
+type Re.Platform.Local.Metadata.LocalMetadataCache
+  method Re.Platform.Local.Metadata.MetadataCacheRootHealth InspectHealth(System.String)
+type Re.Platform.Local.Metadata.MetadataCacheRootHealth
+  field Re.Platform.Local.Metadata.MetadataCacheRootHealth Absent = 1
+  field Re.Platform.Local.Metadata.MetadataCacheRootHealth Ok = 0
+  field Re.Platform.Local.Metadata.MetadataCacheRootHealth Unreadable = 2
+  field System.Int32 value__
+type Re.Platform.Local.ProductPaths
+  ctor(System.String, System.String, System.String, System.String)
+  method Re.Platform.Local.ProductPaths <Clone>$()
+  method Re.Platform.Local.ProductPaths FromEnvironment()
+  method System.Boolean Equals(Re.Platform.Local.ProductPaths)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.Local.ProductPaths, Re.Platform.Local.ProductPaths)
+  method System.Boolean op_Inequality(Re.Platform.Local.ProductPaths, Re.Platform.Local.ProductPaths)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property System.String Cache
+  property System.String Config
+  property System.String DaemonPid
+  property System.String DaemonSocket
+  property System.String Data
+  property System.String KernelWorkspace
+  property System.String RuntimeRoot
+  property System.String Store
+  property System.String UserModules
+type Re.Platform.Local.ProductStoreHealth
+  field Re.Platform.Local.ProductStoreHealth Absent = 1
+  field Re.Platform.Local.ProductStoreHealth Ok = 0
+  field Re.Platform.Local.ProductStoreHealth SchemaUnsupported = 2
+  field Re.Platform.Local.ProductStoreHealth Unreadable = 3
+  field System.Int32 value__
+type Re.Platform.Local.Secrets.SecretNotFoundException
+  ctor()
+type Re.Platform.Local.Secrets.SecretServiceVault
+  ctor()
+  method Re.Platform.Local.Secrets.VaultClientAvailability InspectAvailability()
+  method System.Threading.Tasks.Task DeleteAsync(Re.Abi.SecretRef, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Abi.SecretRef> StoreAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<T> UseAsync<T>(Re.Abi.SecretRef, System.Func<System.String, System.Threading.Tasks.Task<T>>, System.Threading.CancellationToken)
+type Re.Platform.Local.Secrets.SecretVaultLockedException
+  ctor(System.String)
+type Re.Platform.Local.Secrets.SecretVaultUnavailableException
+  ctor(System.String)
+type Re.Platform.Local.Secrets.VaultClientAvailability
+  field Re.Platform.Local.Secrets.VaultClientAvailability Available = 0
+  field Re.Platform.Local.Secrets.VaultClientAvailability Unavailable = 1
+  field Re.Platform.Local.Secrets.VaultClientAvailability Unknown = 2
+  field System.Int32 value__
+type Re.Platform.Local.SqliteAppStore
+  ctor(System.String, System.Text.Json.JsonSerializerOptions)
+  method Re.Platform.Local.ProductStoreHealth InspectHealth(System.String)
+  method System.Collections.Generic.IAsyncEnumerable<System.ValueTuple<Re.Abi.EntityRef, T>> QueryAsync<T>(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task SetAsync<T>(Re.Abi.EntityRef, T, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> DeleteAsync<T>(Re.Abi.EntityRef, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<T> GetAsync<T>(Re.Abi.EntityRef, System.Threading.CancellationToken)

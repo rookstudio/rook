@@ -1,11 +1,12 @@
 # External module SDK
 
-`Re.Module.Sdk` is the one reference an external game module needs. It now owns the module host
-contract itself (`ILauncherModule`, `IModuleBuilder`, `ModuleCommandGroup`, `ModuleServices`,
-`ModuleOptions`, `ModuleContract` and the assembly stamp) and adds a conformance check that runs
-registration and command declaration without activating a plugin or touching durable state.
-Command, product and account contracts remain the core contract assemblies, bundled in the SDK
-package so an external module still needs one reference.
+`Re.Module.Sdk` is the one reference an external game module needs. It owns the module host
+contract (`ILauncherModule`, `IModuleBuilder`, `ModuleCommandGroup`, `ModuleServices`,
+`ModuleOptions`, `ModuleContract` and the assembly stamp), a conformance check that runs
+registration and command declaration without activating a plugin, and the host services a
+first-party module uses (`PluginHost`, workflows, kernel contracts, local paths and the UI kit).
+The package bundles those contract and host assemblies with their public NuGet dependencies, so a
+module author does not assemble a private project graph.
 
 It is a **compile and shape boundary**, not a sandbox. Modules are still trusted startup code:
 permissions are advisory today, and there is no process isolation or hot unload. Signed manifests,
@@ -15,14 +16,13 @@ attenuated per plugin, but the module still runs in-process; see [`security.md`]
 
 ## Contract version
 
-`ModuleContract.Version` is **3**. Version 3 removes the raw `ISecretVault` and foreign-vault
-factory from `ModuleServices` and introduces the manifest `settings` allowlist; a plugin gets only
-its scoped activation-context vault. Version 2 moved the module host contract out of `Re.Modules`
-into this SDK assembly. A module compiled against an older contract stamp is refused before its
-contract types are constructed; rebuild it against `Re.Module.Sdk` instead of copying an old binary.
+`ModuleContract.Version` is **1**, the first stable module contract. A module compiled against a
+different stamp is refused before its contract types are constructed; rebuild it against
+`Re.Module.Sdk` instead of copying an old binary.
 
-The manifest schema is separate from the assembly contract. `module.json` schema 2 adds declared
-capabilities and strict field parsing; schema 1 manifests without `schemaVersion` still load.
+The manifest schema is separate from the assembly contract. `module.json` schema **1** is the one
+format: it carries identity, kind, distribution, permissions, settings and capabilities, and
+unknown fields are rejected. A missing `schemaVersion` means 1.
 
 ## Reference
 
@@ -34,35 +34,40 @@ capabilities and strict field parsing; schema 1 manifests without `schemaVersion
 
 The package is **not yet published to a public feed**. Use the project reference below inside the
 workspace, or the local feed produced by `scripts/check-sdk-consumer.sh`; the `PackageReference`
-form becomes usable when the SDK release workflow publishes `3.0.0`.
+form becomes usable when the SDK release workflow publishes `1.0.0`.
 
-The in-tree sample uses a project reference so the repository can build without publishing:
+The in-tree sample uses project references because a local project reference does not flow
+through the package's `PrivateAssets` boundary:
 
 ```xml
 <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+<ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+<ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
+<ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
 ```
 
+An external consumer uses the one `PackageReference` form above.
+
 `dotnet pack src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release` produces one package that bundles
-the SDK plus the contract assemblies it exposes (`Re.Abi`, `Re.Contracts.Commands`, `Re.Vocab.Core`,
-`Re.Kernel.Contracts`, `Re.Accounts`, `Re.Application`, `Re.Cli.UiKit`, `Re.Product`). Modules that
-use only these contracts need no extra package reference. Modules that call host-owned workflows
-must build against the launcher source in this workspace; the package does not ship `Re.Host` or
-`Re.Kernel`, so those workflows are first-party source references, not external SDK API today.
+the SDK plus its supported assemblies: `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`,
+`Re.Vocab.Core`, `Re.Kernel.Contracts`, `Re.Accounts`, `Re.Application`, `Re.Host`, `Re.Kernel`,
+`Re.Platform.Local`, `Re.Cli.UiKit` and `Re.Product`. Public NuGet dependencies (Spectre, Skia,
+SQLite, logging and dependency injection) are declared in the package, not assumed from the
+launcher tree. Modules need no private project graph.
 
 `scripts/check-sdk-consumer.sh` publishes the exact `<Version>` declared in
-`src/Re.Module.Sdk/Re.Module.Sdk.csproj` into `artifacts/sdk-feed` and restores that version from a
-fresh package cache with source mapping. `tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Sdk.txt`
-locks the public surface; a shape change must update the baseline deliberately (set
-`RL_UPDATE_SDK_API_BASELINE=1` for one test run) and bump the package version. This is an API
-compatibility gate, not a semantic versioning oracle: runtime behavior still needs the conformance
-and acceptance suites.
+`src/Re.Module.Sdk/Re.Module.Sdk.csproj` into `artifacts/sdk-feed`, restores it from a fresh package
+cache with source mapping, and compiles a consumer that touches account, share, application, host,
+UI, kernel and platform types. `tests/Re.Module.Sdk.Tests/PublicApi.*.txt` locks the SDK and every
+bundled contract surface; a shape change must update the baseline deliberately (set
+`RL_UPDATE_SDK_API_BASELINE=1` for one test run). This is an API compatibility gate, not a semantic
+versioning oracle: runtime behavior still needs the conformance and acceptance suites.
 
-A module still implements `ILauncherModule`, contributes `IPlugin`s, commands, readiness and
-optional launcher games exactly as a first-party module does. The SDK exists so an author does not
-have to reference `Re.Cli.App`, `Re.Host`, `Re.Modules` implementation details or the GUI. The
-bundled `Re.Product`/`Re.Application` contracts and `Re.Cli.UiKit` renderers are the supported
-surface; first-party modules may use additional host utilities that are not part of the SDK
-package, but external modules must not rely on them.
+A module still implements `ILauncherModule`, contributes `IPlugin`s, commands, readiness, optional
+launcher games, account providers and share adapters exactly as a first-party module does. The SDK
+exists so an author does not have to reference `Re.Cli.App`, `Re.Modules` loader internals or the
+GUI. Host workflows and local path services are part of the package because a first-party game
+needs them; they remain trusted in-process code with the same trust caveats.
 
 See `samples/Re.Sample.ExternalModule/` for a complete one-file module and `module.json`.
 `scripts/check-sdk-consumer.sh` packs the SDK and builds a throwaway consumer against that package
@@ -92,7 +97,8 @@ reports:
 
 - a registration or plugin-configuration exception;
 - empty or duplicate module groups;
-- duplicate plugin, readiness, game or daemon-operation ids;
+- duplicate plugin, readiness, game, account-provider, share-game or daemon-operation ids;
+- an empty account-provider or share-game id;
 - a game module that contributes neither readiness nor a launcher game (`game.no-presence`);
 - a command type without `[Command]`, an empty id, or a duplicate id;
 - a command whose `re.product/<root>.<path>` id routes through a root no module group declares.
@@ -100,6 +106,20 @@ reports:
 It does **not** prove behavior, consent correctness or isolation. Add a module-owned acceptance
 journey for those; the repository's `tests/Re.Module.Sdk.Tests` proves the external sample passes
 the shape check.
+
+### Contributions
+
+`IModuleBuilder` is the complete registration seam. A module may add:
+
+- plugins (`AddPlugin`) that declare commands, components, exports and extension points;
+- ecosystem readiness (`AddReadiness`) and an optional home-screen snapshot (`AddLauncherGame`);
+- read-only doctor probes (`AddDoctorProbe`) and daemon operation handlers (`AddDaemonHandler`);
+- account providers (`AddAccountProvider`) and shared-profile adapters (`AddShareGame`).
+
+Account and share contributions are collected during registration, then applied to the seeded
+`AccountProviderRegistry` and `ShareGameRegistry` only after the whole load succeeds. A failed
+install validation therefore never mutates the live composition. Duplicate provider or game ids are
+reported by the loader and by conformance.
 
 ## Test host
 
@@ -128,7 +148,8 @@ and a non-interactive `TestPrompt`. A test that needs answers queues them with
 never blocks.
 
 Use the host for the module's own acceptance suite as well as the generated happy path: it exposes
-the live `Host`, command declarations, readiness, games, doctor probes and claimed daemon kinds.
+the live `Host`, command declarations, readiness, games, doctor probes, claimed daemon kinds, and
+the seeded `AccountProviders` and `ShareGames` registries.
 It does not exercise durable SQLite, a real JVM, Steam, a terminal or a network.
 
 ## Scaffold
@@ -174,7 +195,7 @@ The extended schema is optional:
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 1,
   "kind": "game",
   "distribution": "bundled",
   "id": "external-sample",
@@ -182,7 +203,7 @@ The extended schema is optional:
   "assembly": "Re.Sample.ExternalModule.dll",
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "after": [],
-  "minHostApi": 3,
+  "minHostApi": 1,
   "permissions": ["network", "process"],
   "settings": ["RELIB_MY_CLIENT_ID"],
   "capabilities": ["example:hello"],
@@ -197,21 +218,21 @@ diagnostic. `permissions` is currently advisory metadata: the loader records it,
 surfaces it, and a deployment can review it, but the host does not enforce it. The trust boundary
 is still "trusted startup code". Do not describe a module as sandboxed.
 
-`capabilities` is a schema-2 list of up to 32 lowercase `domain:name` tokens (for example
+`capabilities` is a schema-1 list of up to 32 lowercase `domain:name` tokens (for example
 `minecraft:instances` or `accounts:provider`). It is descriptive metadata for surfaces that must
 describe a module before running it: `module list` and `module audit` read it without loading the
 assembly. It is **not** a permission grant, not enforced, and not part of the signature payload.
-An invalid, duplicate or schema-1 capability declaration is refused before assembly load.
+An invalid or duplicate capability declaration is refused before assembly load.
 
 `distribution` is `bundled` (the launcher archive) or `registry` (published separately through the
 official registry); absent means bundled. It is descriptive packaging policy, not a trust level.
 `kind` is `game` for a playable ecosystem and `extension` (or absent) for account providers, tools
 and shared services. A game module must contribute `AddReadiness(...)` or `AddLauncherGame(...)` so
 the overview can list it; the loader reports a startup diagnostic when it does not, and
-`ModuleConformance.Inspect(module, kind: ModuleKind.Game)` fails with `game.no-presence`. `kind`
-requires schema 2, and an unknown token is refused before assembly load. It is a routing hint for
-surfaces, not a trust level: official and community modules declare the same field, and
-`module list`/`module audit` report it as `kind` so a surface can label a game without a game list.
+`ModuleConformance.Inspect(module, kind: ModuleKind.Game)` fails with `game.no-presence`. An unknown
+kind is refused before assembly load. It is a routing hint for surfaces, not a trust level: official
+and community modules declare the same field, and `module list`/`module audit` report it as `kind`
+so a surface can label a game without a game list.
 
 `settings` is an allowlist, not a declaration of intent. The loader scopes
 `ModuleOptions.Configuration` to exactly those names before calling `Register`; absent or empty
@@ -224,15 +245,14 @@ not a malicious module.
 
 - Assembly contract: exact match with `ModuleContract.Version`. A mismatch is refused before the
   module type is constructed; rebuild the module against the current SDK.
-- Manifest schema: this host accepts schema 1 and 2. A missing `schemaVersion` means 1. An older
-  host may reject schema 2; a newer host must add a schema version rather than silently reusing an
-  existing one.
+- Manifest schema: this host accepts schema 1 only. A missing `schemaVersion` means 1. A future
+  format must add a new schema version rather than silently reusing this one.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
   `ModuleContract.Version` are refused with a named diagnostic.
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
-- Public SDK API baselines cover the `Re.Module.Sdk` assembly; this page does not claim an API
-  compatibility guarantee beyond the assembly stamp and the manifest rules above.
+- Public API baselines cover `Re.Module.Sdk` and every bundled contract/host assembly; this page
+  does not claim a compatibility guarantee beyond the assembly stamp and the manifest rules above.
 
 ## Signing
 
@@ -278,8 +298,8 @@ cannot brick an otherwise valid installation.
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` and contract version 3; publish package version `3.0.0`;
-  declare schema 2 if you use `capabilities`.
+- Build the module against `Re.Module.Sdk` contract version 1; publish package version `1.0.0`;
+  declare manifest schema 1 if you use `capabilities`.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.

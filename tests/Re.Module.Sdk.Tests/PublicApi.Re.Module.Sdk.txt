@@ -3,11 +3,13 @@ type Re.Module.Sdk.ILauncherModule
   property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleCommandGroup> Groups
   property System.String Id
 type Re.Module.Sdk.IModuleBuilder
+  method System.Void AddAccountProvider(Re.Accounts.IAccountProvider)
   method System.Void AddDaemonHandler(System.String, System.Func<Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken, System.Threading.Tasks.Task<Re.Application.Operations.SubmitResolution>>)
   method System.Void AddDoctorProbe(Re.Application.Doctor.IDoctorProbe)
   method System.Void AddLauncherGame(Re.Product.ILauncherGame)
   method System.Void AddPlugin(Re.Abi.PluginId, Re.Abi.IPlugin)
   method System.Void AddReadiness(Re.Product.IEcosystemReadiness)
+  method System.Void AddShareGame(Re.Product.Sharing.IShareGame)
   property Re.Module.Sdk.ModuleServices Services
 type Re.Module.Sdk.LauncherModuleContractAttribute
   ctor(System.Int32)
@@ -51,10 +53,12 @@ type Re.Module.Sdk.ModuleConformanceReport
   method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.Type>, ref System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleConformanceIssue>)
   property System.Boolean IsValid
   property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleConformanceIssue> Issues
+  property System.Collections.Generic.IReadOnlyList<System.String> AccountProviders
+  property System.Collections.Generic.IReadOnlyList<System.String> ShareGames
   property System.Collections.Generic.IReadOnlyList<System.Type> Commands
   property System.String ModuleId
 type Re.Module.Sdk.ModuleContract
-  field System.Int32 Version = 3
+  field System.Int32 Version = 1
 type Re.Module.Sdk.ModuleKind
   field Re.Module.Sdk.ModuleKind Extension = 0
   field Re.Module.Sdk.ModuleKind Game = 1

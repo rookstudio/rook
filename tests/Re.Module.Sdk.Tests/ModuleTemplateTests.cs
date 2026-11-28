@@ -40,13 +40,16 @@ public sealed class ModuleTemplateTests
             manifest.GetProperty("entry").GetString().Should().Be("Acme.Game.GameModule");
             manifest.GetProperty("minHostApi").GetInt32()
                 .Should().Be(ModuleTemplate.MinimumHostApi);
-            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(2);
+            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(1);
             manifest.GetProperty("capabilities").EnumerateArray()
                 .Select(item => item.GetString())
                 .Should().Contain("example:hello");
 
             var project = File.ReadAllText(result.Project);
             project.Should().Contain("Re.Module.Sdk.csproj");
+            project.Should().Contain("Re.Abi.csproj");
+            project.Should().Contain("Re.Contracts.Commands.csproj");
+            project.Should().Contain("Re.Product.csproj");
             project.Should().Contain("<Compile Remove=\"tests/**/*.cs\" />");
             File.ReadAllText(result.TestProject)
                 .Should().Contain("Re.Module.Testing.csproj");

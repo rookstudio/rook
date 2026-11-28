@@ -98,17 +98,15 @@ enforce_skip_baseline "$skipped" "$EXPECTED_SKIPS"
 step 'daemon tests'
 cargo test --manifest-path daemon/Cargo.toml --quiet || fail 'daemon tests'
 
-# MinVer embeds the commit-derived package version. Incremental builds can keep an old
-# AssemblyInformationalVersion in a referenced project while another module is rebuilt at the
-# current version, which makes otherwise identical platform assemblies differ. Clean both
-# solutions before the release publish so every copied contract has one identity.
+# Every assembly carries the same fixed 1.0.0 identity. Clean both solutions before the release
+# publish so no stale copied contract or incremental output can disagree with it.
 step 'clean release outputs'
 dotnet clean rook.slnx --configuration Release --nologo >/dev/null || \
   fail 'clean launcher release outputs'
 dotnet clean ../rook-core/rook-core.slnx --configuration Release --nologo >/dev/null || \
   fail 'clean core release outputs'
 # `dotnet clean --runtime` needs a RID-specific restore that not every project declares. Remove
-# only the RID release output trees; the next publish restores them at the current MinVer identity.
+# only the RID release output trees; the next publish restores them at the fixed 1.0.0 identity.
 find . ../rook-core -type d \
   \( -path '*/bin/Release/net10.0/linux-x64' -o -path '*/obj/Release/net10.0/linux-x64' \) \
   -prune -exec rm -rf {} +

@@ -15,7 +15,7 @@ roadmap; unimplemented behavior belongs in [`known-gaps.md`](known-gaps.md).
 | 6 | A plugin has no channel to a person other than the prompt contract | `SurfaceContractTests` |
 | 7 | An operation is addressable, outlives the process, and is observable from any surface | `RecoveryHarnessTests`, daemon attach tests |
 | 8 | A surface cannot change the world except through propose/approve | `SurfaceContractTests` |
-| 8b | Contributed code references no surface assembly | `ContributedCodeIsSurfaceAgnosticTests` |
+| 8b | Product-plugin code references no surface assembly | `ContributedCodeIsSurfaceAgnosticTests` |
 | 9 | Any refusal is machine-attributable down to package, version and contribution | `KernelInvariants` |
 | 10 | The kernel stores and interprets no domain word | `KernelInvariants`, contract approval locks |
 

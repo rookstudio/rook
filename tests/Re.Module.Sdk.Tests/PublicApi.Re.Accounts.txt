@@ -1,0 +1,176 @@
+type Re.Accounts.Account
+  ctor()
+  field System.Int32 CurrentSchemaVersion = 1
+  method Re.Accounts.Account <Clone>$()
+  method System.Boolean Equals(Re.Accounts.Account)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Accounts.Account, Re.Accounts.Account)
+  method System.Boolean op_Inequality(Re.Accounts.Account, Re.Accounts.Account)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property System.Boolean IsOffline
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Profiles
+  property System.Int32 SchemaVersion
+  property System.Nullable<System.DateTimeOffset> ExpiryUtc
+  property System.String CredentialHandle
+  property System.String Id
+  property System.String ProfileId
+  property System.String Provider
+  property System.String Username
+type Re.Accounts.AccountBinding
+  ctor(System.String, System.String)
+  field System.Int32 CurrentSchemaVersion = 1
+  method Re.Accounts.AccountBinding <Clone>$()
+  method System.Boolean Equals(Re.Accounts.AccountBinding)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Accounts.AccountBinding, Re.Accounts.AccountBinding)
+  method System.Boolean op_Inequality(Re.Accounts.AccountBinding, Re.Accounts.AccountBinding)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.Int32 SchemaVersion
+  property System.String AccountId
+  property System.String ConsumerId
+type Re.Accounts.AccountChallengePresenter
+  ctor(System.Object, System.IntPtr)
+  method System.IAsyncResult BeginInvoke(System.String, System.String, System.Threading.CancellationToken, System.AsyncCallback, System.Object)
+  method System.Threading.Tasks.Task EndInvoke(System.IAsyncResult)
+  method System.Threading.Tasks.Task Invoke(System.String, System.String, System.Threading.CancellationToken)
+type Re.Accounts.AccountCredential
+  ctor()
+  field System.Int32 CurrentSchemaVersion = 1
+  method Re.Accounts.AccountCredential <Clone>$()
+  method System.Boolean Equals(Re.Accounts.AccountCredential)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Accounts.AccountCredential, Re.Accounts.AccountCredential)
+  method System.Boolean op_Inequality(Re.Accounts.AccountCredential, Re.Accounts.AccountCredential)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property System.Int32 SchemaVersion
+  property System.String AccessToken
+  property System.String RefreshToken
+type Re.Accounts.AccountCredentialCodec
+  method Re.Accounts.AccountCredential Deserialize(System.String)
+  method Re.Accounts.AccountCredentialProjection ProjectAccessToken(Re.Abi.ISecretVault, Re.Abi.SecretRef)
+  method System.String Serialize(Re.Accounts.AccountCredential)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountCredential> ReadAsync(Re.Abi.ISecretVault, Re.Abi.SecretRef, System.Threading.CancellationToken)
+type Re.Accounts.AccountCredentialProjection
+  method System.Threading.Tasks.Task DeleteAsync(Re.Abi.SecretRef, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Abi.SecretRef> StoreAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<T> UseAsync<T>(Re.Abi.SecretRef, System.Func<System.String, System.Threading.Tasks.Task<T>>, System.Threading.CancellationToken)
+  property Re.Abi.SecretRef Reference
+type Re.Accounts.AccountDraft
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Nullable<System.DateTimeOffset>)
+  method Re.Accounts.AccountDraft <Clone>$()
+  method System.Boolean Equals(Re.Accounts.AccountDraft)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Accounts.AccountDraft, Re.Accounts.AccountDraft)
+  method System.Boolean op_Inequality(Re.Accounts.AccountDraft, Re.Accounts.AccountDraft)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Nullable<System.DateTimeOffset>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Profiles
+  property System.Nullable<System.DateTimeOffset> ExpiryUtc
+  property System.String DisplayName
+  property System.String ProfileId
+  property System.String ProviderAccountId
+type Re.Accounts.AccountLoginRequest
+  ctor(Re.Accounts.AccountChallengePresenter, System.String)
+  method Re.Accounts.AccountLoginRequest <Clone>$()
+  method System.Boolean Equals(Re.Accounts.AccountLoginRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Accounts.AccountLoginRequest, Re.Accounts.AccountLoginRequest)
+  method System.Boolean op_Inequality(Re.Accounts.AccountLoginRequest, Re.Accounts.AccountLoginRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Accounts.AccountChallengePresenter, ref System.String)
+  property Re.Accounts.AccountChallengePresenter PresentChallenge
+  property System.String Name
+type Re.Accounts.AccountLoginResult
+  ctor(Re.Accounts.AccountDraft, Re.Accounts.AccountCredential)
+  method Re.Accounts.AccountLoginResult <Clone>$()
+  method System.Boolean Equals(Re.Accounts.AccountLoginResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Accounts.AccountLoginResult, Re.Accounts.AccountLoginResult)
+  method System.Boolean op_Inequality(Re.Accounts.AccountLoginResult, Re.Accounts.AccountLoginResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Accounts.AccountDraft, ref Re.Accounts.AccountCredential)
+  property Re.Accounts.AccountCredential Credential
+  property Re.Accounts.AccountDraft Draft
+type Re.Accounts.AccountProviderException
+  ctor(System.String, System.String, System.Exception)
+  property System.String Code
+type Re.Accounts.AccountProviderRegistry
+  ctor()
+  method Re.Accounts.IAccountProvider Find(System.String)
+  method Re.Accounts.IAccountProvider Require(System.String)
+  method System.Collections.Generic.IReadOnlyList<Re.Accounts.IAccountProvider> List()
+  method System.Void Register(Re.Accounts.IAccountProvider)
+type Re.Accounts.AccountProviders
+  field System.String ElyBy = elyby
+  field System.String Microsoft = microsoft
+  field System.String Offline = offline
+type Re.Accounts.AccountRefreshResult
+  ctor(Re.Accounts.Account, System.Boolean)
+  method Re.Accounts.AccountRefreshResult <Clone>$()
+  method System.Boolean Equals(Re.Accounts.AccountRefreshResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Accounts.AccountRefreshResult, Re.Accounts.AccountRefreshResult)
+  method System.Boolean op_Inequality(Re.Accounts.AccountRefreshResult, Re.Accounts.AccountRefreshResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Accounts.Account, ref System.Boolean)
+  property Re.Accounts.Account Account
+  property System.Boolean CredentialsRotated
+  property System.Boolean OldCredentialCleanupPending
+type Re.Accounts.AccountRepository
+  ctor(Re.Abi.IStore)
+  method System.Threading.Tasks.Task SaveAsync(Re.Accounts.Account, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task SelectAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.Account> GetAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.Account> GetSelectedAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.Account> ResolveAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountBinding> GetBindingAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> DeleteAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Accounts.Account>> ListAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Accounts.AccountBinding>> ListBindingsAsync(System.Threading.CancellationToken)
+type Re.Accounts.AccountService
+  ctor(Re.Accounts.AccountRepository, Re.Accounts.AccountProviderRegistry, System.Func<Re.Abi.ISecretVault>)
+  method System.Boolean Supports(Re.Accounts.Account, System.String)
+  method System.Threading.Tasks.Task LogoutAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.Account> AddAsync(System.String, Re.Accounts.AccountLoginResult, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountRefreshResult> RefreshAsync(Re.Accounts.Account, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountRefreshResult> RefreshAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountSession> AcquireAsync(Re.Accounts.Account, System.Collections.Generic.IReadOnlyCollection<System.String>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountSession> AcquireAsync(Re.Accounts.Account, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> ReadAccessTokenAsync(Re.Accounts.AccountSession, System.Threading.CancellationToken)
+type Re.Accounts.AccountSession
+  method Re.Accounts.AccountCredentialProjection ProjectCredential()
+  property Re.Accounts.Account Account
+  property System.Boolean HasCredential
+  property System.Nullable<System.DateTimeOffset> ExpiryUtc
+  property System.String Capability
+  property System.String Provider
+type Re.Accounts.IAccountDirectory
+  method System.Threading.Tasks.Task SelectAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.Account> GetAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.Account> GetSelectedAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.Account> ResolveAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountBinding> GetBindingAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Accounts.Account>> ListAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Accounts.AccountBinding>> ListBindingsAsync(System.Threading.CancellationToken)
+type Re.Accounts.IAccountProvider
+  method System.Threading.Tasks.Task<Re.Accounts.AccountLoginResult> LoginAsync(Re.Accounts.AccountLoginRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountLoginResult> RefreshAsync(Re.Accounts.Account, Re.Accounts.AccountCredential, System.Threading.CancellationToken)
+  property System.Collections.Generic.IReadOnlyCollection<System.String> Capabilities
+  property System.String DisplayName
+  property System.String Id
+type Re.Accounts.IAccountSessionBroker
+  method System.Boolean Supports(Re.Accounts.Account, System.String)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountSession> AcquireAsync(Re.Accounts.Account, System.Collections.Generic.IReadOnlyCollection<System.String>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountSession> AcquireAsync(Re.Accounts.Account, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> ReadAccessTokenAsync(Re.Accounts.AccountSession, System.Threading.CancellationToken)
+type Re.Accounts.IOfflineAccounts
+  method System.Boolean IsValidName(System.String)
+  method System.Threading.Tasks.Task<Re.Accounts.Account> EnsureAsync(System.String, System.String, System.Threading.CancellationToken)

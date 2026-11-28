@@ -1,3 +1,4 @@
+using Re.Accounts;
 using Re.Application;
 using Re.Application.Doctor;
 using Re.Application.Operations;
@@ -7,6 +8,7 @@ using Re.Cli;
 using Re.Host;
 using Re.Module.Sdk;
 using Re.Product;
+using Re.Product.Sharing;
 using Re.Testing;
 using Respect.CommandLine;
 using Spectre.Console;
@@ -234,7 +236,9 @@ public sealed class ModuleTestHost : IAsyncDisposable
         IReadOnlyList<IEcosystemReadiness> readiness,
         IReadOnlyList<ILauncherGame> games,
         IReadOnlyList<IDoctorProbe> doctorProbes,
-        IReadOnlyList<string> daemonKinds)
+        IReadOnlyList<string> daemonKinds,
+        AccountProviderRegistry accountProviders,
+        ShareGameRegistry shareGames)
     {
         _host = host;
         _application = application;
@@ -252,6 +256,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         Games = games;
         DoctorProbes = doctorProbes;
         DaemonKinds = daemonKinds;
+        AccountProviders = accountProviders;
+        ShareGames = shareGames;
     }
 
     /// <summary>The live plugin host. Useful for diagnostics and direct dispatch assertions.</summary>
@@ -293,6 +299,12 @@ public sealed class ModuleTestHost : IAsyncDisposable
     /// <summary>Daemon operation kinds the module claimed.</summary>
     public IReadOnlyList<string> DaemonKinds { get; }
 
+    /// <summary>The account-provider registry exposed to the module and seeded by the host.</summary>
+    public AccountProviderRegistry AccountProviders { get; }
+
+    /// <summary>The shared-profile adapter registry exposed to the module and seeded by the host.</summary>
+    public ShareGameRegistry ShareGames { get; }
+
     /// <summary>Loads one module through the real host and builds the real CLI surface.</summary>
     public static async Task<ModuleTestHost> StartAsync(
         ILauncherModule module,
@@ -309,9 +321,16 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var secrets = options.Secrets ?? new InMemorySecretVault();
         var prompt = options.Prompt ?? new TestPrompt();
         var progress = options.Progress ?? new RecordingProgress();
+        var accountProviders = services.Find<AccountProviderRegistry>()
+            ?? new AccountProviderRegistry();
+        var shareGames = services.Find<ShareGameRegistry>() ?? new ShareGameRegistry();
 
         if (services.Find<IStore>() is null)
             services.Provide<IStore>(store);
+        if (services.Find<AccountProviderRegistry>() is null)
+            services.Provide(accountProviders);
+        if (services.Find<ShareGameRegistry>() is null)
+            services.Provide(shareGames);
         if (services.Find<IEvents>() is null)
             services.Provide<IEvents>(events);
         if (services.Find<IJobs>() is null)
@@ -329,6 +348,10 @@ public sealed class ModuleTestHost : IAsyncDisposable
 
         var builder = new TestModuleBuilder(services);
         module.Register(builder);
+        foreach (var provider in builder.AccountProviders)
+            accountProviders.Register(provider);
+        foreach (var game in builder.ShareGames)
+            shareGames.Add(game);
 
         var host = new PluginHost(store, events, jobs, secrets, prompt: prompt);
         foreach (var (id, plugin) in builder.Plugins)
@@ -376,7 +399,9 @@ public sealed class ModuleTestHost : IAsyncDisposable
             builder.Readiness,
             builder.LauncherGames,
             builder.DoctorProbes,
-            builder.DaemonKinds);
+            builder.DaemonKinds,
+            accountProviders,
+            shareGames);
     }
 
     /// <summary>Runs one command line exactly as a shell would, through the real parser and
@@ -418,6 +443,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         public List<IDoctorProbe> DoctorProbes { get; } = [];
         public List<IEcosystemReadiness> Readiness { get; } = [];
         public List<ILauncherGame> LauncherGames { get; } = [];
+        public List<IAccountProvider> AccountProviders { get; } = [];
+        public List<IShareGame> ShareGames { get; } = [];
         public List<string> DaemonKinds { get; } = [];
 
         public void AddPlugin(PluginId id, IPlugin plugin)
@@ -442,6 +469,18 @@ public sealed class ModuleTestHost : IAsyncDisposable
         {
             ArgumentNullException.ThrowIfNull(game);
             LauncherGames.Add(game);
+        }
+
+        public void AddAccountProvider(IAccountProvider provider)
+        {
+            ArgumentNullException.ThrowIfNull(provider);
+            AccountProviders.Add(provider);
+        }
+
+        public void AddShareGame(IShareGame game)
+        {
+            ArgumentNullException.ThrowIfNull(game);
+            ShareGames.Add(game);
         }
 
         public void AddDaemonHandler(

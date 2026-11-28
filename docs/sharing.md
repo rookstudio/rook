@@ -9,7 +9,7 @@ Nothing in this feature names a game. A game opts in by implementing `IShareGame
 `Re.Product.Sharing` and adding it in `Register`:
 
 ```csharp
-services.Find<ShareGameRegistry>()?.Add(new AcmeShareGame(/* the module's own services */));
+builder.AddShareGame(new AcmeShareGame(/* the module's own services */));
 ```
 
 The rest of the surface appears automatically under `rl share`, and the desktop shell renders it

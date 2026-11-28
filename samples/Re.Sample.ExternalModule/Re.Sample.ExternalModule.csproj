@@ -7,6 +7,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
+    <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="module.json" CopyToOutputDirectory="PreserveNewest" />

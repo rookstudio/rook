@@ -22,7 +22,6 @@ mkdir -p "$feed" "$consumer"
 dotnet pack src/Re.Module.Sdk/Re.Module.Sdk.csproj \
   --configuration Release \
   --output "$feed" \
-  -p:MinVerSkip=true \
   -p:Version="$version" \
   -p:PackageVersion="$version" \
   --nologo >/dev/null
@@ -66,9 +65,19 @@ EOF
 
 cat >"$consumer/ConsumerModule.cs" <<'EOF'
 using Re.Abi;
+using Re.Accounts;
+using Re.Application;
+using Re.Application.Launching;
+using Re.Application.Operations;
+using Re.Cli.UiKit;
 using Re.Contracts.Commands;
+using Re.Contracts.Games;
+using Re.Host;
+using Re.Kernel.Contracts;
 using Re.Module.Sdk;
+using Re.Platform.Local;
 using Re.Product;
+using Re.Product.Sharing;
 
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 
@@ -83,8 +92,56 @@ public sealed class ConsumerModule : ILauncherModule
         new("consumer", "SDK consumer", 500),
     ];
 
-    public void Register(IModuleBuilder builder) =>
+    public void Register(IModuleBuilder builder)
+    {
         builder.AddPlugin(new PluginId("sdk.consumer"), new ConsumerPlugin());
+        builder.AddAccountProvider(new ConsumerProvider());
+        builder.AddShareGame(new ConsumerShareGame());
+    }
+}
+
+/// <summary>Compile-time proof that the package exposes the whole supported surface.</summary>
+internal static class SurfaceProbe
+{
+    internal static void Touch(
+        ProductPaths paths,
+        ModuleOptions options,
+        OperationProgress progress,
+        Theme theme,
+        PluginHost host,
+        LaunchWorkflow launch,
+        Account account,
+        Effect effect,
+        GameDefinition game,
+        DaemonRequest request) =>
+        _ = (paths, options, progress, theme, host, launch, account, effect, game, request);
+}
+
+internal sealed class ConsumerProvider : IAccountProvider
+{
+    public string Id => "consumer-provider";
+    public string DisplayName => "Consumer provider";
+    public IReadOnlyCollection<string> Capabilities => ["consumer:login"];
+    public Task<AccountLoginResult> LoginAsync(AccountLoginRequest request, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+    public Task<AccountLoginResult> RefreshAsync(Account account, AccountCredential current, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+}
+
+internal sealed class ConsumerShareGame : IShareGame
+{
+    public string GameId => "consumer-game";
+    public string DisplayName => "Consumer game";
+    public Task<IReadOnlyList<ShareLocalTarget>> ListTargetsAsync(CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<ShareLocalTarget>>([]);
+    public Task<ShareCapture> CaptureAsync(ShareCaptureRequest request, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+    public Task<SharePreview> PreviewAsync(SharePreviewRequest request, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+    public Task<ShareApplyResult> ApplyAsync(ShareApplyRequest request, CancellationToken ct = default) =>
+        throw new NotSupportedException();
+    public Task<string?> FingerprintAsync(string localTargetId, CancellationToken ct = default) =>
+        Task.FromResult<string?>(null);
 }
 
 [Command("re.product/consumer.hello", Summary = "Prove the bundled command contracts")]

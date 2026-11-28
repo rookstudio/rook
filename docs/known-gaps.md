@@ -18,9 +18,9 @@ production composition registers a backed operation and a test exercises it.
 
 - Modules are trusted startup code in the launcher process. Signatures are admission control, not
   a sandbox. A module can read the launcher's filesystem, environment and network.
-- `Re.Module.Sdk` bundles the module-facing contracts, but host-owned workflows that take
-  `PluginHost`/`KernelWorkspace` still require a launcher source reference. The package is not a
-  complete standalone host runtime yet.
+- `Re.Module.Sdk` bundles the module-facing contracts and host services, including
+  `PluginHost`/`KernelWorkspace` workflows, with their public NuGet dependencies. It is still a
+  compile and conformance boundary, not a sandbox or a separately deployable launcher process.
 - `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package;
   external scaffolds use conformance unless they add that project reference.
 - The `rl game select/show` context commands have no production game-definition contributor yet;

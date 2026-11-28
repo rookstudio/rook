@@ -30,5 +30,5 @@ does not exist.
 
 ## Supported versions
 
-Only the latest published release receives security fixes. Pre-release (`-preview`) versions
-are not supported.
+Only the latest published release receives security fixes. This tree is the first stable `1.0.0`
+line; a later release becomes supported when published.

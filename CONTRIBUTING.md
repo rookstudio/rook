@@ -61,9 +61,10 @@ update the skip baseline only if a skip turned green on its own.
 - **Repository content is English.** Docs, comments, commit messages, test names: no Cyrillic
   in any tracked file. The gate greps for it, mechanically.
 - Immutable positional records, no setters, `CancellationToken` in async signatures.
-- `Re.Host` is invisible to plugins: a plugin references only contract packages plus
-  `Re.Cli.UiKit`, and the hard-lint test enforces the shape. Do not add a `Re.Host` reference
-  to a sample or a plugin.
+- Product plugin code stays surface-agnostic: samples, game plugins and shared modules do not
+  reference `Re.Host`, `Re.Cli` or GUI types, and the hard-lint test enforces that shape. The
+  external SDK package bundles `Re.Host`/`Re.Kernel` for trusted module authors who need host
+  workflows; that is an opt-in module surface, not a product-plugin dependency.
 - One commit = one logical change, `type(scope): imperative description` (see `AGENTS.md` for
   the full convention). No "wip", no "fix test".
 - Main branch is `main`; slice work on short kebab-case branches, merged after a green gate.

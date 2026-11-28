@@ -14,6 +14,12 @@ public sealed record ModuleConformanceReport(
     IReadOnlyList<Type> Commands,
     IReadOnlyList<ModuleConformanceIssue> Issues)
 {
+    /// <summary>Account provider ids registered through <see cref="IModuleBuilder"/>.</summary>
+    public IReadOnlyList<string> AccountProviders { get; init; } = [];
+
+    /// <summary>Shared-profile game ids registered through <see cref="IModuleBuilder"/>.</summary>
+    public IReadOnlyList<string> ShareGames { get; init; } = [];
+
     /// <summary>True when registration, plugin configuration and declaration checks all passed.</summary>
     public bool IsValid => Issues.Count == 0;
 }
@@ -66,8 +72,16 @@ public static class ModuleConformance
             value => $"Readiness '{value}' is added twice.", issues);
         CheckUnique(moduleBuilder.GameIds, "game.duplicate",
             value => $"Launcher game '{value}' is added twice.", issues);
+        CheckUnique(moduleBuilder.AccountProviderIds, "account-provider.duplicate",
+            value => $"Account provider '{value}' is added twice.", issues);
+        CheckUnique(moduleBuilder.ShareGameIds, "share-game.duplicate",
+            value => $"Share adapter for game '{value}' is added twice.", issues);
         CheckUnique(moduleBuilder.DaemonKinds, "daemon-kind.duplicate",
             value => $"Daemon operation kind '{value}' is declared twice.", issues);
+        CheckRequired(moduleBuilder.AccountProviderIds, "account-provider.id-empty",
+            "An account provider has an empty id.", issues);
+        CheckRequired(moduleBuilder.ShareGameIds, "share-game.id-empty",
+            "A share adapter has an empty game id.", issues);
         if (kind == ModuleKind.Game
             && moduleBuilder.GameIds.Count == 0
             && moduleBuilder.ReadinessIds.Count == 0)
@@ -135,7 +149,11 @@ public static class ModuleConformance
             }
         }
 
-        return new ModuleConformanceReport(SafeId(module), commands, issues);
+        return new ModuleConformanceReport(SafeId(module), commands, issues)
+        {
+            AccountProviders = moduleBuilder.AccountProviderIds,
+            ShareGames = moduleBuilder.ShareGameIds,
+        };
     }
 
     private static string SafeId(ILauncherModule module)
@@ -164,6 +182,16 @@ public static class ModuleConformance
         }
     }
 
+    private static void CheckRequired(
+        IReadOnlyList<string> values,
+        string code,
+        string message,
+        List<ModuleConformanceIssue> issues)
+    {
+        if (values.Any(string.IsNullOrWhiteSpace))
+            issues.Add(new ModuleConformanceIssue(code, message));
+    }
+
     /// <summary>Mirrors the catalog's routing rule: the part after the last slash is split on dots,
     /// and its first segment is the game command root.</summary>
     private static string? RouteRoot(string id)
@@ -182,6 +210,8 @@ public static class ModuleConformance
         public List<string> PluginIds { get; } = [];
         public List<string> ReadinessIds { get; } = [];
         public List<string> GameIds { get; } = [];
+        public List<string> AccountProviderIds { get; } = [];
+        public List<string> ShareGameIds { get; } = [];
         public List<string> DaemonKinds { get; } = [];
 
         public void AddPlugin(PluginId id, IPlugin plugin)
@@ -196,6 +226,12 @@ public static class ModuleConformance
             ReadinessIds.Add(readiness.Id);
 
         public void AddLauncherGame(ILauncherGame game) => GameIds.Add(game.Id);
+
+        public void AddAccountProvider(Re.Accounts.IAccountProvider provider) =>
+            AccountProviderIds.Add(provider.Id);
+
+        public void AddShareGame(Re.Product.Sharing.IShareGame game) =>
+            ShareGameIds.Add(game.GameId);
 
         public void AddDaemonHandler(
             string kind,

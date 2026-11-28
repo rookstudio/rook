@@ -13,17 +13,17 @@ startup modules. The **SDK** half — `Re.Abi`, contract packages, and the confo
 
 | Project | Kind | Purpose |
 |---|---|---|
-| `src/Re.Host` | internal | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry, and dispatcher. Invisible to plugins. |
+| `src/Re.Host` | internal, bundled in SDK | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry, and dispatcher. Product plugins do not reference it; trusted module authors get host workflows through the SDK package. |
 | `src/Re.Cli.UiKit` | packable | Composable Spectre primitives, bounded raster previews, renderers, fallback presentation, and theme tokens. |
 | `src/Re.Cli` | packable | Dynamic `Respect.CommandLine` surface over a live host, including platform and diagnostic command declarations; game declarations arrive from modules. |
 | `src/Re.Cli.App` | exe (`rl`) | Platform-only composition root. Wires durable state, jobs, credentials, workflows, the daemon and module discovery; it references no game. |
 | `src/Re.Modules` | internal | Host-side module loader, manifest trust verification and local deployment; the module contract itself lives in `Re.Module.Sdk`. |
 | `src/Re.Module.Sdk` | packable | One-reference external module contract, conformance check and manifest stamp. |
-| `src/Re.Product` | internal | Surface-neutral product command contracts, presentation helpers and daemon-submit helpers shared by modules. |
+| `src/Re.Product` | internal, bundled in SDK | Surface-neutral product command contracts, presentation helpers and daemon-submit helpers shared by modules. |
 | `src/Re.Sharing` | internal | Game-neutral shared profiles: portable codes, revisions, attachment custody, durable follows, feeds and synchronisation. |
-| `src/Re.Application` | internal | Product workflows for reconciliation, supervised launch, background operations, progress models, and diagnostics. |
-| `src/Re.Platform.Local` | internal | XDG-aware SQLite state, local jobs, and Linux Secret Service credentials. |
-| `src/Re.Kernel` | internal | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection, and process supervision. |
+| `src/Re.Application` | internal, bundled in SDK | Product workflows for reconciliation, supervised launch, background operations, progress models, and diagnostics. |
+| `src/Re.Platform.Local` | internal, bundled in SDK | XDG-aware SQLite state, local jobs, and Linux Secret Service credentials. |
+| `src/Re.Kernel` | internal, bundled in SDK | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection, and process supervision. |
 | `src/Re.Steam` | internal | Game-neutral Steam discovery: libraries, app manifests, Workshop content and client commands. |
 | `src/Re.Accounts` | internal | Provider-neutral account records, capabilities, credential bundles, selectors and session broker. |
 | `modules/Re.Module.Accounts` | module | Offline identity, durable account storage, per-consumer selection and the global `rl account` surface. |

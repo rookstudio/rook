@@ -7,7 +7,7 @@ namespace Re.Product;
 public static class LauncherContract
 {
     /// <summary>Version of the typed payload shapes. Bump only for an incompatible change.</summary>
-    public const int Version = 2;
+    public const int Version = 1;
 }
 
 /// <summary>One account a surface can list or select, with no credential material.</summary>

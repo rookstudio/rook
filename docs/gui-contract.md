@@ -14,7 +14,7 @@ typed payload lives at `data.payload`:
 {
   "data": {
     "succeeded": true,
-    "schemaVersion": 2,
+    "schemaVersion": 1,
     "fields": [
       { "label": "Instances", "value": "main" }
     ],
@@ -176,8 +176,8 @@ but must not invent progress for an external store.
 
 ## Run every product command
 
-The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 5
-because this surface requires the generic command RPCs, the command event, the
+The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 1.
+This is the first stable surface: generic command RPCs, the command event, the
 module-neutral overview, game capabilities, and the prompt bridge. The legacy
 game-specific RPCs remain removed rather than kept as a second path. A client
 that does not match the daemon's protocol version refuses to drive it.

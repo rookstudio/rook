@@ -354,8 +354,8 @@ public sealed class ModuleRegistryTests
             var assembly = typeof(Re.Sample.ExternalModule.ExternalModule).Assembly.Location;
             File.Copy(assembly, Path.Combine(source, Path.GetFileName(assembly)));
             var manifest = File.ReadAllText(SampleManifest())
-                .Replace("\"schemaVersion\": 2,",
-                    "\"schemaVersion\": 2,\n  \"version\": \"" + version + "\",");
+                .Replace("\"schemaVersion\": 1,",
+                    "\"schemaVersion\": 1,\n  \"version\": \"" + version + "\",");
             File.WriteAllText(Path.Combine(source, "module.json"), manifest);
 
             var archive = Path.Combine(Packages, $"{id}-{version}.tar.gz");

@@ -108,6 +108,28 @@ var modules = LauncherModuleLoader.Load(
     moduleTrust);
 foreach (var error in modules.Errors)
     Console.Error.WriteLine($"module: {error}");
+try
+{
+    var accountProviders = moduleServices.Require<AccountProviderRegistry>();
+    foreach (var provider in modules.AccountProviders)
+        accountProviders.Register(provider);
+}
+catch (Exception exception) when (exception is InvalidOperationException
+    or ArgumentException)
+{
+    Console.Error.WriteLine($"module: account provider rejected: {exception.Message}");
+}
+try
+{
+    var shareGames = moduleServices.Require<ShareGameRegistry>();
+    foreach (var game in modules.ShareGames)
+        shareGames.Add(game);
+}
+catch (Exception exception) when (exception is InvalidOperationException
+    or ArgumentException)
+{
+    Console.Error.WriteLine($"module: share adapter rejected: {exception.Message}");
+}
 foreach (var (id, plugin) in modules.Plugins)
     Add(id, plugin, TrustLevel.Signed);
 

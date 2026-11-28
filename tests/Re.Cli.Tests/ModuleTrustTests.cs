@@ -346,7 +346,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     kind = "plugin",
                     id = "fake",
                     assembly = "Fake.dll",
@@ -365,34 +365,6 @@ public sealed class ModuleTrustTests
     }
 
     [Fact]
-    public void Loader_RequiresSchemaTwoForModuleKind()
-    {
-        var root = TempDirectory();
-        try
-        {
-            WriteModule(
-                root,
-                new
-                {
-                    schemaVersion = 1,
-                    kind = "game",
-                    id = "fake",
-                    assembly = "Fake.dll",
-                    entry = "Fake.Module",
-                });
-
-            var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
-
-            loaded.Modules.Should().BeEmpty();
-            loaded.Errors.Should().Contain(error => error.Contains("schema 2 is required"));
-        }
-        finally
-        {
-            Delete(root);
-        }
-    }
-
-    [Fact]
     public void Audit_ReportsDeclaredKind()
     {
         var root = TempDirectory();
@@ -402,7 +374,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     kind = "game",
                     id = "fake",
                     assembly = "Fake.dll",
@@ -498,7 +470,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
@@ -526,7 +498,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
@@ -555,7 +527,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
@@ -567,34 +539,6 @@ public sealed class ModuleTrustTests
             audit.Healthy.Should().BeFalse();
             audit.Errors.Should().Contain(error => error.Contains("declares capability")
                 && error.Contains("twice"));
-        }
-        finally
-        {
-            Delete(root);
-        }
-    }
-
-    [Fact]
-    public void Audit_RejectsCapabilitiesWithoutSchemaTwo()
-    {
-        var root = TempDirectory();
-        try
-        {
-            WriteModule(
-                root,
-                new
-                {
-                    schemaVersion = 1,
-                    id = "fake",
-                    assembly = "Fake.dll",
-                    entry = "Fake.Module",
-                    capabilities = new[] { "fake:thing" },
-                });
-
-            var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
-
-            audit.Healthy.Should().BeFalse();
-            audit.Errors.Should().Contain(error => error.Contains("schema 2 is required"));
         }
         finally
         {
@@ -1027,7 +971,7 @@ public sealed class ModuleTrustTests
             Path.Combine(directory, "module.json"),
             JsonSerializer.Serialize(new
             {
-                schemaVersion = 2,
+                schemaVersion = 1,
                 id = "external-sample",
                 version = "1.0.0",
                 assembly = assemblyName,

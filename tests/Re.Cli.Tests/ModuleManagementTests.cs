@@ -516,8 +516,8 @@ public sealed class ModuleManagementTests
             if (version is not null)
             {
                 manifest = manifest.Replace(
-                    "\"schemaVersion\": 2,",
-                    "\"schemaVersion\": 2,\n  \"version\": \"" + version + "\",");
+                    "\"schemaVersion\": 1,",
+                    "\"schemaVersion\": 1,\n  \"version\": \"" + version + "\",");
             }
             if (entry is not null)
             {
@@ -528,8 +528,8 @@ public sealed class ModuleManagementTests
             if (after is not null)
             {
                 manifest = manifest.Replace(
-                    "\"schemaVersion\": 2,",
-                    "\"schemaVersion\": 2,\n  \"after\": ["
+                    "\"schemaVersion\": 1,",
+                    "\"schemaVersion\": 1,\n  \"after\": ["
                     + string.Join(",", after.Select(item => "\"" + item + "\""))
                     + "],");
             }

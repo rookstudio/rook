@@ -18,7 +18,7 @@ class LauncherException implements Exception {
 
 /// The surface-facing seam. Every game action goes through the declared product
 /// command surface; the shell never has a typed RPC for one game.
-const int launcherProtocolVersion = 5;
+const int launcherProtocolVersion = 1;
 
 abstract interface class LauncherGateway {
   /// What the top bar and Settings call this transport.

@@ -260,7 +260,7 @@ public sealed class ModuleIndexTests
                 Path.Combine(directory, "module.json"),
                 JsonSerializer.Serialize(new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     id,
                     version,
                     assembly = Path.GetFileName(assembly),
@@ -285,7 +285,7 @@ public sealed class ModuleIndexTests
                 Path.Combine(directory, "module.json"),
                 JsonSerializer.Serialize(new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     id,
                     version,
                     assembly = Path.GetFileName(assembly),

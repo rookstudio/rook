@@ -46,7 +46,7 @@ use pb::{
     StartCommandRequest, StartOperationResponse, Step, WatchEventsRequest, WindowSettings,
 };
 
-const PROTOCOL_VERSION: i32 = 5;
+const PROTOCOL_VERSION: i32 = 1;
 const SCHEMA_VERSION: i32 = 1;
 const EVENT_CAPACITY: usize = 512;
 /// Bounded per-operation replay history. The newest events are kept; the oldest

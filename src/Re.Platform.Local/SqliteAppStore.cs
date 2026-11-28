@@ -8,7 +8,7 @@ namespace Re.Platform.Local;
 /// <summary>A durable SQLite component store isolated from the kernel effect journal.</summary>
 public sealed class SqliteAppStore : IStore
 {
-    private const int SchemaVersion = 2;
+    private const int SchemaVersion = 1;
     private const int BusyTimeoutMilliseconds = 5_000;
     private readonly string _connectionString;
     private readonly JsonSerializerOptions _json;
@@ -176,8 +176,6 @@ public sealed class SqliteAppStore : IStore
         }
 
         ValidateSchema(connection);
-        if (version < SchemaVersion)
-            MigrateTypeNames(connection);
     }
 
     private static void CreateSchema(SqliteConnection connection)
@@ -196,25 +194,6 @@ public sealed class SqliteAppStore : IStore
                 PRIMARY KEY(kind, id)) WITHOUT ROWID;
             CREATE INDEX components_type ON components(type, kind, id);
             PRAGMA user_version=1;
-            """;
-        command.ExecuteNonQuery();
-        transaction.Commit();
-    }
-
-    /// <summary>Schema 2 replaced assembly-qualified type keys with the stable full name. A key
-    /// carrying an assembly version makes every stored account and instance invisible after an
-    /// upgrade, so an old row is rewritten before the database is used.</summary>
-    private static void MigrateTypeNames(SqliteConnection connection)
-    {
-        using var transaction = connection.BeginTransaction();
-        using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText =
-            """
-            UPDATE components
-            SET type = substr(type, 1, instr(type, ', ') - 1)
-            WHERE instr(type, ', Version=') > 0 AND instr(type, ', ') > 0;
-            PRAGMA user_version=2;
             """;
         command.ExecuteNonQuery();
         transaction.Commit();
@@ -297,7 +276,7 @@ public sealed class SqliteAppStore : IStore
         return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    // A stable key: the full type name does not change when MinVer raises the assembly version.
+    // A stable key: the full type name does not change when the assembly version changes.
     // An assembly-qualified name embeds Version/Culture/PublicKeyToken, so an upgraded binary reads
     // its own rows as a different component and every account or instance appears to vanish.
     private static string TypeName(Type type) =>

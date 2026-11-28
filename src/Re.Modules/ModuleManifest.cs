@@ -12,14 +12,9 @@ internal sealed record ModuleManifest
     /// <summary>The manifest file name below one module directory.</summary>
     public const string FileName = "module.json";
 
-    /// <summary>The newest manifest schema this host understands. Schema 1 is the original
-    /// identity/trust shape; schema 2 adds declared capabilities and requires unknown fields to be
-    /// rejected instead of ignored.</summary>
-    public const int CurrentSchemaVersion = 2;
-
-    /// <summary>The oldest manifest schema this host still reads. Missing <c>schemaVersion</c>
-    /// defaults to 1 so existing installations keep loading.</summary>
-    public const int MinimumSchemaVersion = 1;
+    /// <summary>The one manifest schema this host understands. The reset schema carries identity,
+    /// trust, kind, distribution, settings and capabilities; unknown fields are refused.</summary>
+    public const int CurrentSchemaVersion = 1;
 
     public string Id { get; init; } = string.Empty;
 
@@ -29,7 +24,7 @@ internal sealed record ModuleManifest
 
     public IReadOnlyList<string>? After { get; init; }
 
-    public int SchemaVersion { get; init; } = MinimumSchemaVersion;
+    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
     /// <summary>What the module is for: <c>"game"</c> for a playable ecosystem, <c>"extension"</c>
     /// or absent for account providers, tools and shared services. A game module must contribute
@@ -51,7 +46,7 @@ internal sealed record ModuleManifest
     public bool IsRegistryOnly => string.Equals(
         Distribution, ModuleDistributions.Registry, StringComparison.OrdinalIgnoreCase);
 
-    public string Version { get; init; } = "0.0.0";
+    public string Version { get; init; } = "1.0.0";
 
     public int MinHostApi { get; init; } = 1;
 
@@ -147,12 +142,10 @@ internal static class ModuleCompatibility
     /// <summary>Returns a named reason when this host cannot run the manifest, otherwise null.</summary>
     public static string? Check(ModuleManifest manifest)
     {
-        if (manifest.SchemaVersion < ModuleManifest.MinimumSchemaVersion
-            || manifest.SchemaVersion > ModuleManifest.CurrentSchemaVersion)
+        if (manifest.SchemaVersion != ModuleManifest.CurrentSchemaVersion)
         {
             return $"Module '{manifest.Id}' declares manifest schema {manifest.SchemaVersion}; "
-                + $"this host supports schema {ModuleManifest.MinimumSchemaVersion}"
-                + $"-{ModuleManifest.CurrentSchemaVersion}.";
+                + $"this host supports schema {ModuleManifest.CurrentSchemaVersion}.";
         }
 
         if (manifest.MinHostApi < 1)
@@ -167,23 +160,11 @@ internal static class ModuleCompatibility
                 + $"this host provides API {ModuleContract.Version}.";
         }
 
-        if (manifest.Capabilities is { Count: > 0 } && manifest.SchemaVersion < 2)
+        if (!string.IsNullOrWhiteSpace(manifest.Kind)
+            && !ModuleKinds.IsKnown(manifest.Kind))
         {
-            return $"Module '{manifest.Id}' declares capabilities; manifest schema 2 is required.";
-        }
-
-        if (!string.IsNullOrWhiteSpace(manifest.Kind))
-        {
-            if (!ModuleKinds.IsKnown(manifest.Kind))
-            {
-                return $"Module '{manifest.Id}' declares kind '{manifest.Kind}'; supported kinds "
-                    + $"are '{ModuleKinds.Game}' and '{ModuleKinds.Extension}'.";
-            }
-
-            if (manifest.SchemaVersion < 2)
-            {
-                return $"Module '{manifest.Id}' declares a kind; manifest schema 2 is required.";
-            }
+            return $"Module '{manifest.Id}' declares kind '{manifest.Kind}'; supported kinds "
+                + $"are '{ModuleKinds.Game}' and '{ModuleKinds.Extension}'.";
         }
 
         if (!string.IsNullOrWhiteSpace(manifest.Distribution)

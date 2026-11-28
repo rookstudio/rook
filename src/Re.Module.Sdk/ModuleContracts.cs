@@ -1,19 +1,20 @@
 using Re.Abi;
+using Re.Accounts;
 using Re.Application;
 using Re.Application.Doctor;
 using Re.Application.Operations;
 using Re.Product;
+using Re.Product.Sharing;
 
 namespace Re.Module.Sdk;
 
-/// <summary>The current module contract version. A module that speaks another version is refused
-/// before any of its types are constructed. Version 3 removes the raw secret vault and foreign
-/// vault factory from <see cref="ModuleServices"/> and adds the scoped-settings allowlist; binaries
-/// built against version 2 are intentionally refused until rebuilt.</summary>
+/// <summary>The module contract version. This is the first stable module contract; a module built
+/// against another version is refused before any of its types are constructed. The SDK is a
+/// compile and registration boundary, not a sandbox: modules are trusted startup code.</summary>
 public static class ModuleContract
 {
     /// <summary>The only contract version this host understands.</summary>
-    public const int Version = 3;
+    public const int Version = 1;
 }
 
 /// <summary>What a module contributes to the launcher. A <see cref="Game"/> module must give the
@@ -133,6 +134,19 @@ public interface IModuleBuilder
     /// that only knows readiness still contributes that through
     /// <see cref="AddReadiness"/>.</summary>
     void AddLauncherGame(ILauncherGame game);
+
+    /// <summary>Registers one account provider. The loader seeds the
+    /// <see cref="AccountProviderRegistry"/> before modules register and applies accepted
+    /// contributions after the whole load succeeds; a provider manifest declares
+    /// <c>after: ["accounts"]</c>. A duplicate provider id is a load error.</summary>
+    void AddAccountProvider(IAccountProvider provider);
+
+    /// <summary>Registers one shared-profile adapter for a game. The loader seeds the
+    /// <see cref="ShareGameRegistry"/> and applies accepted contributions after the whole load
+    /// succeeds. A duplicate game id is a load error. The contribution is independent of whether
+    /// the sharing module is installed: without it, the adapter is registered but no share command
+    /// exists.</summary>
+    void AddShareGame(IShareGame game);
 
     /// <summary>Registers one plugin under an explicit identity.</summary>
     void AddPlugin(PluginId id, IPlugin plugin);

@@ -47,14 +47,14 @@ void main() {
 
   test('handshake states the protocol and data schema', () {
     final hello = HelloResponse(
-      protocolVersion: 3,
+      protocolVersion: 1,
       daemonVersion: 'fake-0.1.0',
       schemaVersion: 1,
     );
 
     final decoded = HelloResponse.fromBuffer(hello.writeToBuffer());
 
-    expect(decoded.protocolVersion, 3);
+    expect(decoded.protocolVersion, 1);
     expect(decoded.schemaVersion, 1);
     expect(decoded.daemonVersion, 'fake-0.1.0');
   });

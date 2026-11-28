@@ -8,10 +8,8 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <MinVerTagPrefix>v</MinVerTagPrefix>
-    <MinVerDefaultPreReleaseIdentifiers>preview.0</MinVerDefaultPreReleaseIdentifiers>
-    <!-- Fresh repositories have no v-prefixed tag yet; keep the zero-warning invariant. -->
-    <NoWarn>$(NoWarn);MINVER1001</NoWarn>
+    <Version>1.0.0</Version>
+    <PackageVersion>1.0.0</PackageVersion>
 
     <!-- Respect.CommandLine is developed alongside this repo, not consumed as a package yet, so the
          app project-references it. The path lives HERE, once, instead of being repeated in every
@@ -20,7 +18,4 @@
     <RespectRoot Condition="'$(RespectRoot)' == ''">$(MSBuildThisFileDirectory)..\..\Respect.CommandLine</RespectRoot>
 
   </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="MinVer" PrivateAssets="all" />
-  </ItemGroup>
 </Project>

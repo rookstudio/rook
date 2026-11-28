@@ -2,9 +2,11 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using Re.Abi;
+using Re.Accounts;
 using Re.Application.Doctor;
 using Re.Application.Operations;
 using Re.Product;
+using Re.Product.Sharing;
 using Re.Module.Sdk;
 using Re.Modules;
 
@@ -52,6 +54,14 @@ public sealed class LauncherModuleSet
 
     /// <summary>Game snapshots contributed by modules, in load order.</summary>
     public List<ILauncherGame> LauncherGames { get; } = [];
+
+    /// <summary>Account providers contributed by modules, in load order. The composition applies
+    /// them to the seeded registry after the load succeeds; validation loads never mutate it.</summary>
+    public List<IAccountProvider> AccountProviders { get; } = [];
+
+    /// <summary>Shared-profile adapters contributed by modules, in load order. The composition
+    /// applies them to the seeded registry after the load succeeds.</summary>
+    public List<IShareGame> ShareGames { get; } = [];
 
     /// <summary>Human-readable load failures, surfaced as startup diagnostics.</summary>
     public List<string> Errors { get; } = [];
@@ -109,6 +119,11 @@ public static class LauncherModuleLoader
         DateTimeOffset? now = null,
         IReadOnlySet<string>? availableModuleIds = null)
     {
+        if (services.Find<AccountProviderRegistry>() is null)
+            services.Provide(new AccountProviderRegistry());
+        if (services.Find<ShareGameRegistry>() is null)
+            services.Provide(new ShareGameRegistry());
+
         var result = new LauncherModuleSet();
         var manifests = new List<ModuleManifest>();
         foreach (var root in roots)
@@ -204,6 +219,8 @@ public static class LauncherModuleLoader
         var seenProbeIds = new HashSet<string>(StringComparer.Ordinal);
         var seenReadinessIds = new HashSet<string>(StringComparer.Ordinal);
         var seenGameIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenAccountProviderIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenShareGameIds = new HashSet<string>(StringComparer.Ordinal);
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var manifest in ordered)
         {
@@ -354,6 +371,40 @@ public static class LauncherModuleLoader
                     }
                     result.LauncherGames.Add(game);
                 }
+                foreach (var provider in builder.AccountProviders)
+                {
+                    if (string.IsNullOrWhiteSpace(provider.Id))
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' registers an account provider with an empty id.");
+                        continue;
+                    }
+                    if (!seenAccountProviderIds.Add(provider.Id))
+                    {
+                        result.Errors.Add(
+                            $"Account provider '{provider.Id}' is declared twice; the later "
+                            + "declaration is ignored.");
+                        continue;
+                    }
+                    result.AccountProviders.Add(provider);
+                }
+                foreach (var game in builder.ShareGames)
+                {
+                    if (string.IsNullOrWhiteSpace(game.GameId))
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' registers a share adapter with an empty game id.");
+                        continue;
+                    }
+                    if (!seenShareGameIds.Add(game.GameId))
+                    {
+                        result.Errors.Add(
+                            $"Share adapter for game '{game.GameId}' is declared twice; the later "
+                            + "declaration is ignored.");
+                        continue;
+                    }
+                    result.ShareGames.Add(game);
+                }
                 foreach (var (kind, handler) in builder.DaemonHandlers)
                 {
                     if (!result.DaemonHandlers.TryAdd(kind, handler))
@@ -451,6 +502,10 @@ public static class LauncherModuleLoader
 
         public List<ILauncherGame> LauncherGames { get; } = [];
 
+        public List<IAccountProvider> AccountProviders { get; } = [];
+
+        public List<IShareGame> ShareGames { get; } = [];
+
         public Dictionary<string, Func<DaemonRequest, CancellationToken, Task<SubmitResolution>>>
             DaemonHandlers { get; } = new(StringComparer.Ordinal);
 
@@ -476,6 +531,18 @@ public static class LauncherModuleLoader
         {
             ArgumentNullException.ThrowIfNull(game);
             LauncherGames.Add(game);
+        }
+
+        public void AddAccountProvider(IAccountProvider provider)
+        {
+            ArgumentNullException.ThrowIfNull(provider);
+            AccountProviders.Add(provider);
+        }
+
+        public void AddShareGame(IShareGame game)
+        {
+            ArgumentNullException.ThrowIfNull(game);
+            ShareGames.Add(game);
         }
 
         public void AddDaemonHandler(

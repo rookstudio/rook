@@ -9,7 +9,7 @@ published separately from the launcher archive and installed into
 This is the checklist for the next game. Minecraft, Sunrise, Terraria, RimWorld and Valheim are
 the shipping examples: a launcher-managed ecosystem, a direct-download ecosystem, a Steam-only
 game, a store-less game with game-owned mods, and a Steam game with a third-party mod host.
-An external author should start with `docs/module-sdk.md` and the one-reference sample under
+An external author should start with `docs/module-sdk.md` and the minimal sample under
 `samples/Re.Sample.ExternalModule/`; the SDK also exposes `ModuleConformance.Inspect`. For a
 complete game-shaped example, copy `samples/Re.Sample.Game/`.
 Before adding a game that does not look like Minecraft (an external store, no launcher-managed
@@ -18,24 +18,21 @@ instances, game-owned mods), read the shipped game READMEs under
 
 ## 1. Project and manifest
 
-Create `modules/Re.Module.<Game>/Re.Module.<Game>.csproj`, target `net10.0`, and reference the
-contracts the module actually uses: `Re.Module.Sdk`, `Re.Product`, `Re.Application`, `Re.Kernel`,
-`Re.Platform.Local`, and the module's own ecosystem project. Do not reference `Re.Cli.App` or
-`Re.Host`: the command surface is generated from declarations, and the host implementation is not
-module API. `Re.Cli.UiKit` is bundled by the SDK for rich renderers; use it only if the module truly
-needs those primitives. `Re.Module.Sdk` owns `ILauncherModule`, `IModuleBuilder`, groups, services and the
-contract stamp; `Re.Modules` owns only the host loader/deployment/trust and should not be a module
-author's compile dependency.
+Create `modules/Re.Module.<Game>/Re.Module.<Game>.csproj`, target `net10.0`, and reference
+`Re.Module.Sdk` plus the module's own ecosystem project. The SDK package carries the product,
+application, host, kernel-contract, platform-path and UI contracts a module uses. Do not reference
+`Re.Cli.App` or `Re.Modules`: the command surface is generated from declarations, and the loader
+implementation is not module API.
 
 Add `module.json` next to the project and copy it to the output:
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 1,
   "kind": "game",
   "id": "terraria",
   "version": "1.0.0",
-  "minHostApi": 3,
+  "minHostApi": 1,
   "distribution": "registry",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",
@@ -61,8 +58,8 @@ using Re.Module.Sdk;
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 ```
 
-Contract version 3 keeps the host types in `Re.Module.Sdk` and scopes raw secrets/configuration;
-version 2 binaries are refused and must be rebuilt.
+Contract version 1 is the first stable module contract; a binary built against another stamp is
+refused before its types are constructed.
 
 ## 2. Module entry
 
@@ -97,6 +94,9 @@ public sealed class TerrariaModule : ILauncherModule
 
         // Claim daemon operation kinds only if the game has background work.
         builder.AddDaemonHandler("terraria-install", SubmitAsync);
+
+        // Optional global contributions: the loader applies these after a successful load.
+        builder.AddShareGame(new TerrariaShareGame(/* the module's own services */));
     }
 }
 ```
@@ -134,8 +134,8 @@ the module identity and contract stamp, and add acceptance tests for real instal
 The repository keeps one complete game-shaped sample at `samples/Re.Sample.Game/`: manifest
 `kind: "game"`, readiness, a command that declares its typed payload, a fetch status page and its
 own ASCII art, plus a `ModuleTestHost` suite. Copy it when the scaffold's hello command is not
-enough of a starting point. `samples/Re.Sample.ExternalModule/` stays the one-reference minimal
-module for an external author.
+enough of a starting point. `samples/Re.Sample.ExternalModule/` stays the minimal module for an
+external author; its `PackageReference` form is the one the SDK consumer check compiles.
 
 ## 4. Ecosystem plugin
 
@@ -351,15 +351,13 @@ A game becomes exportable by implementing `IShareGame` from `Re.Product.Sharing`
 `Register`:
 
 ```csharp
-var sharing = services.Find<ShareGameRegistry>();
-if (sharing is not null && sharing.Find(AcmeShareGame.GameIdentifier) is null)
-    sharing.Add(new AcmeShareGame(/* module services */));
+builder.AddShareGame(new AcmeShareGame(/* module services */));
 ```
 
-Registration must be replay-safe: `module install`/`update` validates a package by calling
-`Register` in the running process, where the previous version of the same module may already have
-contributed an adapter. Check for your own stable game id before adding; do not rely on a duplicate
-exception to distinguish a genuinely conflicting module from a replacement.
+The loader collects the adapter and applies it to the seeded registry only after the whole load
+succeeds. `module install`/`update` can therefore validate a package in the running process without
+mutating the live share or account registries; the loader reports a duplicate game id instead of
+letting the later declaration win.
 
 The adapter reads local targets, captures one into a game payload plus optional attachments, previews
 an import without writing, applies one generation through the game's existing installer, and

@@ -410,7 +410,7 @@ void main() {
     expect(find.textContaining('/var/lib/relauncher/modules'), findsWidgets);
     expect(find.text('GAME:ALPHA'), findsWidgets);
     expect(find.textContaining('trusted code'), findsWidgets);
-    expect(find.text('Install'), findsOneWidget);
+    expect(find.text('Install package'), findsOneWidget);
     expect(find.text('Update'), findsOneWidget);
     expect(find.text('Rollback'), findsOneWidget);
     expect(find.text('Verify'), findsOneWidget);
@@ -437,4 +437,18 @@ void main() {
     expect(find.text('Saved accounts'), findsOneWidget);
     expect(find.text('Create an offline player'), findsOneWidget);
   });
+  testWidgets('discover page lists registry offers and optional modules', (tester) async {
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
+
+    await tester.tap(find.text('Discover'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Discover'), findsWidgets);
+    expect(find.text('Alpha'), findsOneWidget);
+    expect(find.text('Beta provider'), findsOneWidget);
+    expect(find.text('OPTIONAL'), findsOneWidget);
+    expect(find.text('INSTALLED'), findsOneWidget);
+  });
+
 }

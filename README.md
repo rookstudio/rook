@@ -56,9 +56,9 @@ Release artifact:
 ```
 
 The distributable is `artifacts/rl-linux-x64.tar.gz`. It contains a self-contained, single-file
-Linux x86-64 `rl` executable plus the platform modules (`accounts`, the optional sign-in providers
-and `sharing`) under `modules/`. It does not require a system .NET runtime and it does not contain
-a game.
+Linux x86-64 `rl` executable plus the platform modules `accounts` and `sharing` under `modules/`.
+Optional sign-in providers and games are separate registry packages; the base archive does not
+require a system .NET runtime and contains no game.
 
 Game modules are separate artifacts under `artifacts/game-modules/<id>-<version>.tar.gz` (and an
 unpacked `<id>/` directory for inspection). Install one into the user module root:
@@ -263,13 +263,46 @@ adapters, doctor probes and daemon operation kinds. This is why the surface read
 
 Accounts are the same kind of module, but their root is global: `modules/accounts` owns durable
 identity and `rl account`, while `modules/accounts.microsoft` and `modules/accounts.elyby` are
-optional providers. A game asks the shared broker for a capability, never for a provider type.
+optional providers published as registry packages. A game asks the shared broker for a capability, never for a provider type.
 Removing a provider removes its sign-in path; offline accounts and unrelated games keep working.
 Adding a game or provider means adding a module assembly and manifest, not editing `Re.Cli.App`,
 `Re.Cli`, `Re.Application` or the kernel. Module loading is startup-only and in-process; there is no
 hot unload or sandbox yet. Optional signed manifests verify the assembly digest and an ECDSA
 P-256/SHA-256 signature before load, and a pinned deployment refuses unsigned packages; permissions
 remain advisory. The exact limits live in [`docs/known-gaps.md`](docs/known-gaps.md).
+
+## Official module registry
+
+The launcher discovers games through a signed registry that lives in its own repository. The core
+does not contain a game list; the registry says which games exist, where each package lives, and
+which optional modules belong to which game. A game can move to its own repository without a
+launcher change.
+
+The default source is
+`https://raw.githubusercontent.com/ReLauncherMC/ReLauncherEx.Registry/main/registry.json`; override
+it with `RL_REGISTRY` or `--registry` (a URL or local file):
+
+```bash
+rl module registry list
+rl module registry install minecraft
+rl module registry install valheim --with accounts.microsoft
+rl module registry verify --registry ./registry.json
+```
+
+Each offer carries its own archive URL and whole-archive SHA-256, so official games can be published
+from different repositories or static hosts. The launcher verifies the registry signature (under
+pinned trust), downloads only the selected package, verifies the archive digest, and then runs the
+normal staging/loader/trust gate. Optional modules are never pulled in implicitly; `--with` selects
+them. A bundled module is never replaced by a registry package.
+
+The official registry repository is metadata-only:
+[`ReLauncherEx.Registry`](https://github.com/ReLauncherMC/ReLauncherEx.Registry). It contains module
+entries, the canonical signing format and package-staging scripts. Games can later move to their own
+monorepos; the registry entry changes, not the launcher.
+
+Third-party modules stay manual: `rl module install <directory|archive>` accepts a local package and
+applies the same trust policy. A community registry is just another signed document readable with
+`--registry`.
 
 Sunrise (formerly Horizon) is the second module. `rl` owns its installation: it downloads the
 published game archive, prepares resources from Mojang's public files, manages local instances and

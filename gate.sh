@@ -169,10 +169,10 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
   fail 'the archive must contain rl and modules/'
 [ -f "$smoke_root/artifact/modules/accounts/module.json" ] || \
   fail 'the archive is missing the accounts module manifest'
-[ -f "$smoke_root/artifact/modules/accounts.microsoft/module.json" ] || \
-  fail 'the archive is missing the Microsoft provider manifest'
-[ -f "$smoke_root/artifact/modules/accounts.elyby/module.json" ] || \
-  fail 'the archive is missing the Ely.by provider manifest'
+[ ! -e "$smoke_root/artifact/modules/accounts.microsoft" ] || \
+  fail 'the base archive must not bundle the Microsoft provider'
+[ ! -e "$smoke_root/artifact/modules/accounts.elyby" ] || \
+  fail 'the base archive must not bundle the Ely.by provider'
 [ -f "$smoke_root/artifact/modules/sharing/module.json" ] || \
   fail 'the archive is missing the sharing module manifest'
 [ ! -e "$smoke_root/artifact/modules/minecraft" ] || \
@@ -210,13 +210,21 @@ for package_dir in "$game_root"/*/; do
 done
 help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --help) || \
   fail 'archived rl help failed after installing game packages'
+module_listing=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color module list) || \
+  fail 'module list failed after installing separate modules'
 for package_dir in "$game_root"/*/; do
   [ -f "$package_dir/module.json" ] || continue
   game_id=$(jq -r '.id // empty' "$package_dir/module.json")
-  [[ "$help" == *"$game_id"* ]] || \
-    fail "installed game module $game_id is missing from help"
+  package_kind=$(jq -r '.kind // "extension"' "$package_dir/module.json")
+  if [ "$package_kind" = game ]; then
+    [[ "$help" == *"$game_id"* ]] || \
+      fail "installed game module $game_id is missing from help"
+  else
+    [[ "$module_listing" == *"$game_id"* ]] || \
+      fail "installed extension module $game_id is missing from module list"
+  fi
 done
-env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color module list | grep -q 'user' || \
+[[ "$module_listing" == *'user'* ]] || \
   fail 'module list did not report the user module root'
 version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
   fail 'archived rl did not start without an installed .NET runtime'

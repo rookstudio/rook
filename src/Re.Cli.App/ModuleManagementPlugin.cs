@@ -36,6 +36,9 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         builder.AddCommand<ModuleVerifyCommand, ModuleVerifyInput, ProductCommandResult>();
         builder.AddCommand<ModuleIndexVerifyCommand, ModuleIndexVerifyInput, ProductCommandResult>();
         builder.AddCommand<ModuleIndexInstallCommand, ModuleIndexInstallInput, ProductCommandResult>();
+        builder.AddCommand<ModuleRegistryListCommand, ModuleRegistryListInput, ProductCommandResult>();
+        builder.AddCommand<ModuleRegistryVerifyCommand, ModuleRegistryVerifyInput, ProductCommandResult>();
+        builder.AddCommand<ModuleRegistryInstallCommand, ModuleRegistryInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleRemoveCommand, ModuleRemoveInput, ProductCommandResult>();
     }
 
@@ -249,6 +252,84 @@ internal sealed record ModuleIndexInstallInput(
     [property: Option("--range", help: "Optional version range; defaults to any version.")]
     string? Range = null);
 
+/// <summary>Lists official and community modules offered by a signed registry.</summary>
+[Command("re.modules/module.registry.list", Summary = "List modules offered by a registry",
+    Execution = CommandExecution.ReadOnly,
+    PayloadType = "ModuleRegistryView",
+    Description =
+        "Fetch and verify a signed module registry, then list every offered module with its "
+        + "display metadata, optional/default flags, dependencies and installed state. The source "
+        + "is --registry, RL_REGISTRY, or a cached copy when the network is unavailable.",
+    Examples = new[]
+    {
+        "rl module registry list --registry https://example.invalid/registry.json",
+        "RL_REGISTRY=./registry.json rl module registry list",
+    })]
+internal sealed class ModuleRegistryListCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleRegistryListInput>(service, "module.registry.list");
+
+/// <summary>Input for <see cref="ModuleRegistryListCommand"/>.</summary>
+internal sealed record ModuleRegistryListInput(
+    [property: Option("--registry", help: "Registry file or HTTP(S) URL.")]
+    string? Registry = null,
+    [property: Flag("--refresh", help: "Ignore the cached registry.")]
+    bool Refresh = false);
+
+/// <summary>Verifies a registry signature and every offer without installing anything.</summary>
+[Command("re.modules/module.registry.verify", Summary = "Verify a signed module registry",
+    Execution = CommandExecution.ReadOnly,
+    PayloadType = "ModuleRegistryView",
+    Description =
+        "Verify the registry signature, freshness, package URLs and dependency ranges. No package "
+        + "is downloaded and no assembly is loaded.",
+    Examples = new[]
+    {
+        "rl module registry verify --registry https://example.invalid/registry.json",
+    })]
+internal sealed class ModuleRegistryVerifyCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleRegistryVerifyInput>(service, "module.registry.verify");
+
+/// <summary>Input for <see cref="ModuleRegistryVerifyCommand"/>.</summary>
+internal sealed record ModuleRegistryVerifyInput(
+    [property: Option("--registry", help: "Registry file or HTTP(S) URL.")]
+    string? Registry = null,
+    [property: Flag("--refresh", help: "Ignore the cached registry.")]
+    bool Refresh = false);
+
+/// <summary>Installs one registry offer plus required dependencies.</summary>
+[Command("re.modules/module.registry.install", Summary = "Install a module from a signed registry",
+    Execution = CommandExecution.LongRunning,
+    PayloadType = "ModuleRegistryInstallView",
+    Description =
+        "Resolve the requested module and its required dependencies from a signed registry, "
+        + "download each package, verify the whole-archive sha256, and run it through the same "
+        + "staging, loader and trust gate as a local install. Optional modules are selected only "
+        + "with --with; a bundled module is never replaced.",
+    Examples = new[]
+    {
+        "rl module registry install minecraft --registry https://example.invalid/registry.json",
+        "rl module registry install minecraft --with accounts.microsoft",
+    })]
+internal sealed class ModuleRegistryInstallCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleRegistryInstallInput>(
+        service, "module.registry.install");
+
+/// <summary>Input for <see cref="ModuleRegistryInstallCommand"/>.</summary>
+internal sealed record ModuleRegistryInstallInput(
+    [property: Argument("id", help: "Registry module id to install.")] string Id,
+    [property: Option("--registry", help: "Registry file or HTTP(S) URL.")]
+    string? Registry = null,
+    [property: Option("--range", help: "Optional version range; defaults to any version.")]
+    string? Range = null,
+    [property: Option("--with", help:
+        "Comma-separated optional module ids to install with the requested module.")]
+    string? With = null,
+    [property: Flag("--replace", help:
+        "Replace an already installed module with the same id.", Effect = ParamEffect.Write)]
+    bool Replace = false,
+    [property: Flag("--refresh", help: "Ignore the cached registry.")]
+    bool Refresh = false);
+
 /// <summary>Removes an installed module after explicit confirmation.</summary>
 [Command("re.modules/module.remove", Summary = "Remove an installed module",
     Execution = CommandExecution.LongRunning,
@@ -296,6 +377,9 @@ internal sealed record ModuleListEntry(
     /// <summary><c>bundled</c> when the module shipped with the launcher, <c>user</c> when it was
     /// installed into the writable root.</summary>
     public string Origin { get; init; } = "user";
+
+    /// <summary>How the module is published: <c>bundled</c> or <c>registry</c>.</summary>
+    public string Distribution { get; init; } = ModuleDistributions.Bundled;
 }
 
 /// <summary>The typed payload of <c>module list</c>. <c>verification</c> is the evidence the
@@ -324,6 +408,9 @@ internal sealed record ModuleAuditEntry(
 
     /// <summary><c>bundled</c> or <c>user</c>, matching the root that supplied the module.</summary>
     public string Origin { get; init; } = "user";
+
+    /// <summary>How the module is published: <c>bundled</c> or <c>registry</c>.</summary>
+    public string Distribution { get; init; } = ModuleDistributions.Bundled;
 }
 
 /// <summary>The typed payload of <c>module audit</c>.</summary>
@@ -363,7 +450,7 @@ internal sealed class ModuleManagementOperations(
         + "not a sandbox; a module can reach the launcher's filesystem and environment.";
 
     /// <inheritdoc />
-    public Task<ProductCommandResult> ExecuteAsync(
+    public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
         object input,
         IExecutionContext context,
@@ -372,7 +459,7 @@ internal sealed class ModuleManagementOperations(
         try
         {
             ct.ThrowIfCancellationRequested();
-            return Task.FromResult(operation switch
+            return operation switch
             {
                 "module.list" => List(),
                 "module.audit" => Audit(),
@@ -385,14 +472,20 @@ internal sealed class ModuleManagementOperations(
                     VerifyIndex(verifyIndex),
                 "module.index.install" when input is ModuleIndexInstallInput installIndex =>
                     InstallIndex(installIndex),
+                "module.registry.list" when input is ModuleRegistryListInput list =>
+                    await RegistryListAsync(list, ct).ConfigureAwait(false),
+                "module.registry.verify" when input is ModuleRegistryVerifyInput verifyRegistry =>
+                    await RegistryVerifyAsync(verifyRegistry, ct).ConfigureAwait(false),
+                "module.registry.install" when input is ModuleRegistryInstallInput installRegistry =>
+                    await RegistryInstallAsync(installRegistry, ct).ConfigureAwait(false),
                 "module.remove" when input is ModuleRemoveInput remove => Remove(remove),
                 _ => ProductCommandResult.Failure(
                     $"Module operation '{operation}' is not available in this build."),
-            });
+            };
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return Task.FromResult(ProductCommandResult.Failure(exception.Message));
+            return ProductCommandResult.Failure(exception.Message);
         }
     }
 
@@ -417,6 +510,7 @@ internal sealed class ModuleManagementOperations(
                 Kind = module.Kind,
                 Root = audit.Root,
                 Origin = audit.Origin,
+                Distribution = module.Distribution,
             }))
             .ToList();
         var diagnostics = audits
@@ -449,8 +543,8 @@ internal sealed class ModuleManagementOperations(
             fields.Add(new ResultField(
                 entry.Id,
                 $"{entry.Version}  {entry.Entry}  ({entry.Assembly})"
-                + $"  [{entry.Kind}; {entry.Origin}; {entry.Verification}; {permissions}; "
-                + $"{settings}; {capabilities}]"));
+                + $"  [{entry.Kind}; {entry.Distribution}; {entry.Origin}; {entry.Verification}; "
+                + $"{permissions}; {settings}; {capabilities}]"));
         }
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
@@ -478,6 +572,7 @@ internal sealed class ModuleManagementOperations(
             {
                 Kind = module.Kind,
                 Origin = audit.Origin,
+                Distribution = module.Distribution,
             }))
             .ToArray();
         var errors = audits
@@ -500,7 +595,7 @@ internal sealed class ModuleManagementOperations(
                 : "capabilities: " + string.Join(", ", module.Capabilities);
             fields.Add(new ResultField(
                 module.Id,
-                $"{module.Kind}; {module.Origin}; {module.Verification}; "
+                $"{module.Kind}; {module.Distribution}; {module.Origin}; {module.Verification}; "
                 + (module.Permissions.Count == 0
                     ? "no declared permissions"
                     : string.Join(", ", module.Permissions))
@@ -950,6 +1045,251 @@ internal sealed class ModuleManagementOperations(
                 index.Document.IssuedAt,
                 index.Document.ExpiresAt,
                 index.Stale));
+    }
+
+    private async Task<ProductCommandResult> RegistryListAsync(
+        ModuleRegistryListInput input,
+        CancellationToken ct)
+    {
+        var load = await new ModuleRegistryLoader(deployment, services)
+            .LoadAsync(input.Registry, input.Refresh, ct)
+            .ConfigureAwait(false);
+        return BuildRegistryResult(load, includeInstalled: true);
+    }
+
+    private async Task<ProductCommandResult> RegistryVerifyAsync(
+        ModuleRegistryVerifyInput input,
+        CancellationToken ct)
+    {
+        var load = await new ModuleRegistryLoader(deployment, services)
+            .LoadAsync(input.Registry, input.Refresh, ct)
+            .ConfigureAwait(false);
+        return BuildRegistryResult(load, includeInstalled: false);
+    }
+
+    private ProductCommandResult BuildRegistryResult(
+        ModuleRegistryLoad load,
+        bool includeInstalled)
+    {
+        if (load.Registry is null)
+            return ProductCommandResult.Failure(load.Error ?? "The module registry could not be loaded.");
+
+        var registry = load.Registry;
+        var installed = includeInstalled ? InstalledVersions() : new Dictionary<string, string>();
+        var entries = (registry.Document.Modules ?? [])
+            .Select(entry => RegistryEntryView(registry, entry, installed))
+            .OrderBy(entry => entry.Kind == ModuleKinds.Game ? 0 : 1)
+            .ThenBy(entry => entry.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var fields = new List<ResultField>
+        {
+            new("Registry", registry.Document.Name),
+            new("Source", load.Source),
+            new("Entries", entries.Length.ToString(CultureInfo.InvariantCulture)),
+            new("Issued", registry.Document.IssuedAt.ToString("u", CultureInfo.InvariantCulture)),
+            new("Expires", registry.Document.ExpiresAt.ToString("u", CultureInfo.InvariantCulture)),
+            new("Freshness", registry.Stale ? "stale-within-grace" : "fresh"),
+        };
+        if (load.Warning is not null)
+            fields.Add(new ResultField("Warning", load.Warning));
+        foreach (var entry in entries)
+        {
+            var state = !entry.Installed
+                ? "not-installed"
+                : entry.UpdateAvailable
+                    ? "update-available"
+                    : "installed";
+            fields.Add(new ResultField(
+                entry.Id,
+                $"{entry.DisplayName} {entry.Version}  [{entry.Kind}; {state}"
+                + (entry.Optional ? "; optional" : string.Empty)
+                + (entry.Default ? "; default" : string.Empty)
+                + $"; sha256 {entry.Sha256[..12]}…]"));
+        }
+
+        var view = new ModuleRegistryView(
+            load.Source,
+            registry.Document.Name,
+            registry.Document.IssuedAt,
+            registry.Document.ExpiresAt,
+            registry.Stale,
+            load.Warning,
+            entries);
+        return new ProductCommandResult(true, fields, view);
+    }
+
+    private async Task<ProductCommandResult> RegistryInstallAsync(
+        ModuleRegistryInstallInput input,
+        CancellationToken ct)
+    {
+        var loader = new ModuleRegistryLoader(deployment, services);
+        var load = await loader.LoadAsync(input.Registry, input.Refresh, ct).ConfigureAwait(false);
+        if (load.Registry is null)
+            return ProductCommandResult.Failure(load.Error ?? "The module registry could not be loaded.");
+
+        var optional = ParseOptionalIds(input.With);
+        var resolution = load.Registry.Resolve(input.Id, input.Range, optional, out var error);
+        if (resolution is null)
+            return ProductCommandResult.Failure(error!);
+
+        var installed = InstalledVersions();
+        var packages = new List<ModuleRegistryInstalledView>();
+        var skipped = new List<string>();
+        foreach (var selection in resolution.Packages)
+        {
+            if (BundledModulePath(selection.Id) is { } bundled)
+            {
+                skipped.Add($"{selection.Id}: bundled at {bundled}");
+                continue;
+            }
+
+            if (installed.TryGetValue(selection.Id, out var installedVersion)
+                && string.Equals(installedVersion, selection.Version, StringComparison.Ordinal)
+                && !input.Replace)
+            {
+                skipped.Add($"{selection.Id}: already installed at {installedVersion}");
+                continue;
+            }
+
+            var download = await loader.DownloadAsync(load.Registry, selection.Entry, ct)
+                .ConfigureAwait(false);
+            if (download.Path is null)
+                return ProductCommandResult.Failure(download.Error!);
+
+            var extractionRoot = Path.Combine(
+                Path.GetTempPath(),
+                "rl-registry-install-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var packageDirectory = PreparePackageSource(
+                    download.Path,
+                    extractionRoot,
+                    out var packageError);
+                if (packageDirectory is null)
+                    return ProductCommandResult.Failure(packageError!);
+                if (!ModuleManifestReader.TryRead(
+                        packageDirectory,
+                        out var manifest,
+                        out var manifestError))
+                {
+                    return ProductCommandResult.Failure(manifestError!);
+                }
+                if (!string.Equals(manifest.Id, selection.Id, StringComparison.Ordinal)
+                    || !string.Equals(manifest.Version, selection.Version, StringComparison.Ordinal))
+                {
+                    return ProductCommandResult.Failure(
+                        $"Registry entry '{selection.Id}' {selection.Version} contains manifest "
+                        + $"'{manifest.Id}' {manifest.Version}; refusing the package.");
+                }
+
+                var installedResult = InstallPackage(
+                    packageDirectory,
+                    replace: input.Replace
+                        || (installed.TryGetValue(selection.Id, out var current)
+                            && !string.Equals(current, selection.Version, StringComparison.Ordinal)),
+                    requireInstalled: false);
+                if (!installedResult.Succeeded)
+                    return installedResult;
+
+                var view = installedResult.Payload as ModuleInstallView;
+                packages.Add(new ModuleRegistryInstalledView(
+                    selection.Id,
+                    selection.Version,
+                    view?.Path ?? Path.Combine(RootPath(), selection.Id),
+                    view?.Replaced ?? false,
+                    view?.Backup));
+            }
+            finally
+            {
+                TryDeleteDirectory(extractionRoot);
+            }
+        }
+
+        if (packages.Count == 0)
+        {
+            return new ProductCommandResult(
+                true,
+                [
+                    new ResultField("Registry", load.Registry.Document.Name),
+                    new ResultField("Requested", input.Id),
+                    new ResultField("Installed", "none"),
+                    .. skipped.Select(note => new ResultField("Skipped", note)),
+                    new ResultField("Next", RestartAdvice),
+                ],
+                new ModuleRegistryInstallView(input.Id, load.Source, resolution.Stale, []));
+        }
+
+        return new ProductCommandResult(
+            true,
+            [
+                new ResultField("Registry", load.Registry.Document.Name),
+                new ResultField("Requested", input.Id),
+                new ResultField("Installed", packages.Count.ToString(CultureInfo.InvariantCulture)),
+                .. packages.Select(package => new ResultField(
+                    package.Id,
+                    package.Version
+                    + (package.Replaced ? "  (replaced)" : string.Empty))),
+                .. skipped.Select(note => new ResultField("Skipped", note)),
+                new ResultField("Freshness", resolution.Stale ? "stale-within-grace" : "fresh"),
+                new ResultField("Next", RestartAdvice),
+            ],
+            new ModuleRegistryInstallView(input.Id, load.Source, resolution.Stale, packages));
+    }
+
+    private static string[] ParseOptionalIds(string? text) =>
+        string.IsNullOrWhiteSpace(text)
+            ? []
+            : text.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+    private Dictionary<string, string> InstalledVersions()
+    {
+        var versions = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var root in deployment.LoadRoots)
+        {
+            foreach (var module in ModuleTrustAudit.Inspect(root, deployment.TrustPolicy).Modules)
+                versions.TryAdd(module.Id, module.Version);
+        }
+
+        return versions;
+    }
+
+    private static ModuleRegistryEntryView RegistryEntryView(
+        ModuleRegistry registry,
+        ModuleRegistryEntry entry,
+        IReadOnlyDictionary<string, string> installed)
+    {
+        installed.TryGetValue(entry.Id, out var installedVersion);
+        var update = installedVersion is null;
+        if (installedVersion is not null
+            && ModuleVersion.TryParse(installedVersion, out var installedValue, out _)
+            && ModuleVersion.TryParse(entry.Version, out var offeredValue, out _))
+        {
+            update = offeredValue.CompareTo(installedValue) > 0;
+        }
+
+        return new ModuleRegistryEntryView(
+            entry.Id,
+            entry.Version,
+            entry.Kind,
+            entry.DisplayName,
+            entry.Summary,
+            entry.Optional,
+            entry.Default,
+            entry.Group,
+            entry.Tags?.ToArray() ?? [],
+            (entry.Dependencies ?? [])
+                .Select(dependency => $"{dependency.Id} {dependency.Range}")
+                .ToArray(),
+            registry.ResolvePackageUrl(entry),
+            entry.Package.Sha256,
+            entry.License,
+            entry.Homepage,
+            entry.Source,
+            installedVersion is not null,
+            installedVersion,
+            update);
     }
 
     private ProductCommandResult InstallIndex(ModuleIndexInstallInput input)
@@ -1661,6 +2001,53 @@ internal sealed record ModuleIndexInstallView(
     string Requested,
     bool Stale,
     IReadOnlyList<ModuleIndexPackageView> Packages);
+
+/// <summary>One offer from the signed registry as a discover surface renders it.</summary>
+internal sealed record ModuleRegistryEntryView(
+    string Id,
+    string Version,
+    string Kind,
+    string DisplayName,
+    string Summary,
+    bool Optional,
+    bool Default,
+    string? Group,
+    IReadOnlyList<string> Tags,
+    IReadOnlyList<string> Dependencies,
+    string PackageUrl,
+    string Sha256,
+    string? License,
+    string? Homepage,
+    string? Source,
+    bool Installed,
+    string? InstalledVersion,
+    bool UpdateAvailable);
+
+/// <summary>The typed payload of <c>module registry list/verify</c>.</summary>
+internal sealed record ModuleRegistryView(
+    string Source,
+    string Name,
+    DateTimeOffset IssuedAt,
+    DateTimeOffset ExpiresAt,
+    bool Stale,
+    string? Warning,
+    IReadOnlyList<ModuleRegistryEntryView> Modules);
+
+/// <summary>One package a registry install wrote to the user module root.</summary>
+internal sealed record ModuleRegistryInstalledView(
+    string Id,
+    string Version,
+    string Path,
+    bool Replaced,
+    string? Backup);
+
+/// <summary>The typed payload of a registry install. <c>Packages</c> may be empty when every
+/// selected module was already installed or bundled.</summary>
+internal sealed record ModuleRegistryInstallView(
+    string Requested,
+    string Source,
+    bool Stale,
+    IReadOnlyList<ModuleRegistryInstalledView> Packages);
 
 /// <summary>The typed payload of a successful <c>module new</c>.</summary>
 internal sealed record ModuleNewView(

@@ -40,6 +40,17 @@ internal sealed record ModuleManifest
     [JsonIgnore]
     public bool IsGame => string.Equals(Kind, ModuleKinds.Game, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>How this module ships: <c>bundled</c> beside the launcher, or <c>registry</c> as a
+    /// separate package discovered through the official registry. Missing means bundled, so every
+    /// existing manifest keeps its current distribution.</summary>
+    public string? Distribution { get; init; }
+
+    /// <summary>True when the module is published separately rather than included with the base
+    /// launcher.</summary>
+    [JsonIgnore]
+    public bool IsRegistryOnly => string.Equals(
+        Distribution, ModuleDistributions.Registry, StringComparison.OrdinalIgnoreCase);
+
     public string Version { get; init; } = "0.0.0";
 
     public int MinHostApi { get; init; } = 1;
@@ -122,6 +133,13 @@ internal static class ModuleManifestReader
     }
 }
 
+/// <summary>The distribution values a manifest can declare.</summary>
+internal static class ModuleDistributions
+{
+    public const string Bundled = "bundled";
+    public const string Registry = "registry";
+}
+
 /// <summary>The one compatibility check for a parsed manifest. The loader, audit, install, verify
 /// and list paths all reach this before any assembly is loaded.</summary>
 internal static class ModuleCompatibility
@@ -166,6 +184,14 @@ internal static class ModuleCompatibility
             {
                 return $"Module '{manifest.Id}' declares a kind; manifest schema 2 is required.";
             }
+        }
+
+        if (!string.IsNullOrWhiteSpace(manifest.Distribution)
+            && !string.Equals(manifest.Distribution, ModuleDistributions.Bundled, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(manifest.Distribution, ModuleDistributions.Registry, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Module '{manifest.Id}' declares distribution '{manifest.Distribution}'; supported "
+                + $"values are '{ModuleDistributions.Bundled}' and '{ModuleDistributions.Registry}'.";
         }
 
         return ValidateCapabilities(manifest);

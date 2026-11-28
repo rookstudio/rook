@@ -166,6 +166,7 @@ The extended schema is optional:
 {
   "schemaVersion": 2,
   "kind": "game",
+  "distribution": "bundled",
   "id": "external-sample",
   "version": "1.0.0",
   "assembly": "Re.Sample.ExternalModule.dll",
@@ -192,6 +193,8 @@ describe a module before running it: `module list` and `module audit` read it wi
 assembly. It is **not** a permission grant, not enforced, and not part of the signature payload.
 An invalid, duplicate or schema-1 capability declaration is refused before assembly load.
 
+`distribution` is `bundled` (the launcher archive) or `registry` (published separately through the
+official registry); absent means bundled. It is descriptive packaging policy, not a trust level.
 `kind` is `game` for a playable ecosystem and `extension` (or absent) for account providers, tools
 and shared services. A game module must contribute `AddReadiness(...)` or `AddLauncherGame(...)` so
 the overview can list it; the loader reports a startup diagnostic when it does not, and
@@ -358,8 +361,31 @@ directory install. A diamond is accepted only when one selected version satisfie
 
 Supported range tokens are `*`, exact `1.2.3`, comma/space-separated comparisons (`>=1.2.3 <2.0.0`),
 `^1.2.3` (same major) and `~1.2.3` (same major/minor). Prerelease identifiers compare
-semantically. The local index is the distribution seam; an online registry and hot unload remain
-future work.
+semantically.
+
+### Official registry
+
+`rl module registry` is the discovery layer above the local package/index paths. It reads a signed
+`re.module-registry` document from the official URL, `RL_REGISTRY`, or `--registry`:
+
+```bash
+rl module registry list
+rl module registry verify --registry ./registry.json
+rl module registry install minecraft
+rl module registry install valheim --with accounts.microsoft
+```
+
+Each offer has a display name, summary, `kind`, dependency ranges, optional/default flags, tags and
+its own package URL plus whole-archive SHA-256. The default official source is
+`https://raw.githubusercontent.com/ReLauncherMC/ReLauncherEx.Registry/main/registry.json`; a
+community registry is just another URL. The registry is cached for five minutes and the last
+verified copy is used during a network outage while inside the offline grace.
+
+Optional modules are never selected implicitly. A user who only needs one game installs only that
+game; a licensed user can skip provider modules they do not use. Bundled modules are skipped, not
+replaced. The package archive digest covers private game libraries as well as the manifest, and the
+manifest is still checked by the normal loader and trust policy. A third-party module can bypass
+discovery entirely with `rl module install <directory|archive>`.
 
 ### Signing a package
 

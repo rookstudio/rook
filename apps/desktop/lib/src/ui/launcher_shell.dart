@@ -13,6 +13,7 @@ import 'package:relauncher_desktop/src/ui/library_page.dart';
 import 'package:relauncher_desktop/src/ui/game_workspace_page.dart';
 import 'package:relauncher_desktop/src/ui/modules_page.dart';
 import 'package:relauncher_desktop/src/ui/prompt_banner.dart';
+import 'package:relauncher_desktop/src/ui/registry_page.dart';
 import 'package:relauncher_desktop/src/ui/settings_page.dart';
 import 'package:relauncher_desktop/src/ui/sharing_page.dart';
 import 'package:relauncher_desktop/src/ui/tools_page.dart';
@@ -20,6 +21,7 @@ import 'package:relauncher_desktop/src/ui/tools_page.dart';
 enum LauncherSection {
   home,
   library,
+  discover,
   sharing,
   accounts,
   activity,
@@ -85,6 +87,9 @@ class _LauncherShellState extends State<LauncherShell> {
                         controller: controller,
                         onOpenGame: _openGame,
                       ),
+                      LauncherSection.discover => RegistryPage(
+                        controller: controller,
+                      ),
                       LauncherSection.sharing => SharingPage(
                         controller: controller,
                       ),
@@ -118,6 +123,11 @@ class _LauncherShellState extends State<LauncherShell> {
                           id: 'library',
                           glyph: LauncherGlyphs.library,
                           label: 'Library',
+                        ),
+                        SidebarDestination(
+                          id: 'discover',
+                          glyph: LauncherGlyphs.download,
+                          label: 'Discover',
                         ),
                         SidebarDestination(
                           id: 'sharing',
@@ -223,6 +233,11 @@ class _LauncherShellState extends State<LauncherShell> {
                                 label: 'Library',
                               ),
                               NavigationDockDestination(
+                                id: 'discover',
+                                glyph: LauncherGlyphs.download,
+                                label: 'Discover',
+                              ),
+                              NavigationDockDestination(
                                 id: 'sharing',
                                 glyph: LauncherGlyphs.library,
                                 label: 'Sharing',
@@ -294,6 +309,7 @@ class _TopBar extends StatelessWidget {
         switch (section) {
           LauncherSection.home => 'Home',
           LauncherSection.library => 'Library',
+          LauncherSection.discover => 'Discover',
           LauncherSection.sharing => 'Sharing',
           LauncherSection.accounts => 'Accounts',
           LauncherSection.activity => 'Activity',

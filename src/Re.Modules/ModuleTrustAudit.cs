@@ -26,6 +26,9 @@ public sealed record ModuleTrustAuditEntry(
     /// <summary>What the manifest declares the module is: <c>game</c> or <c>extension</c>. A
     /// missing kind reads as an extension, matching the loader.</summary>
     public string Kind { get; init; } = ModuleKinds.Extension;
+
+    /// <summary>How the module ships: <c>bundled</c> or <c>registry</c>.</summary>
+    public string Distribution { get; init; } = ModuleDistributions.Bundled;
 }
 
 /// <summary>The result of auditing installed manifests without executing module code.</summary>
@@ -186,6 +189,9 @@ public static class ModuleTrustAudit
                 Capabilities = manifest.Capabilities?.ToArray() ?? [],
                 Sha256 = ModuleTrustVerifier.ComputeSha256(assemblyPath),
                 Kind = manifest.IsGame ? ModuleKinds.Game : ModuleKinds.Extension,
+                Distribution = manifest.IsRegistryOnly
+                    ? ModuleDistributions.Registry
+                    : ModuleDistributions.Bundled,
             });
             if (trust.Error is not null)
                 errors.Add(trust.Error);

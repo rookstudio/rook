@@ -314,11 +314,15 @@ These are the parts of the architecture that made the integration possible and s
   and trust policy, moves it under the writable user root, retains three rollback points and records
   accepted digests in a local trust history. Bundled modules load first and cannot be shadowed.
   Revocation metadata can refuse an id/version/digest before load. The base release is game-free;
-  game packages are separate artifacts. There is still no online discovery registry or hot unload.
-- **Why it hurts:** a user can install a known package, but cannot discover a newer signed package
-  or recover from a bad update without an out-of-band download.
-- **Direction:** keep the loader's staging + validation path as the single install gate; add a
-  signed online index with whole-package digests when a hosting endpoint exists.
+  game packages are separate artifacts. The signed `re.module-registry` document adds online
+  discovery: `module registry list/verify/install` fetches it from the official URL, `RL_REGISTRY`
+  or `--registry`, verifies the offering signature and whole-archive digest, and stages the selected
+  package. Optional modules are never pulled in implicitly. Hot unload remains future work.
+- **Why it hurts:** the official registry is a static signed document, so there is no search
+  ranking, review system or automatic server-side update channel yet.
+- **Direction:** keep the loader's staging + validation path as the single install gate; publish
+  per-game entries from independent repositories; add a signed index only when a hosting endpoint
+  and moderation policy exist.
 - **Done when:** a module can be discovered, installed from a file or signed index, updated
   independently, and removed or rolled back without leaving the platform unusable.
 

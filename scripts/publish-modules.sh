@@ -25,13 +25,14 @@ for module_dir in modules/*/; do
     id=$(jq -r '.id // empty' "$manifest")
     version=$(jq -r '.version // "0.0.0"' "$manifest")
     kind=$(jq -r '.kind // "extension"' "$manifest")
+    distribution=$(jq -r '.distribution // "bundled"' "$manifest")
     [ -n "$id" ] || {
         printf 'publish-modules: %s has no id\n' "$manifest" >&2
         exit 1
     }
     [ -n "$version" ] || version=0.0.0
 
-    if [ "$kind" = game ]; then
+    if [ "$kind" = game ] || [ "$distribution" = registry ]; then
         output="$game_root/staging/modules/$id"
     else
         output="$publish_dir/modules/$id"

@@ -288,6 +288,26 @@ class FakeLauncherGateway implements LauncherGateway {
         },
       );
     }
+    if (argv.length >= 3 &&
+        argv[0] == 'module' &&
+        argv[1] == 'registry' &&
+        argv[2] == 'list') {
+      return _commandSuccess(
+        fields: [
+          CommandField(label: 'Registry', value: 'Fake official registry'),
+          CommandField(label: 'Entries', value: '3'),
+        ],
+        payload: {
+          'source': 'fake://registry',
+          'name': 'Fake official registry',
+          'issuedAt': '2026-11-28T00:00:00Z',
+          'expiresAt': '2027-11-28T00:00:00Z',
+          'stale': false,
+          'warning': '',
+          'modules': _fakeRegistryModules(),
+        },
+      );
+    }
     if (argv.length >= 2 && argv[0] == 'module' && argv[1] == 'verify') {
       final source = argv.length >= 3 ? argv[2] : '';
       return _commandSuccess(
@@ -828,7 +848,71 @@ class FakeLauncherGateway implements LauncherGateway {
     },
   ];
 
+  List<Map<String, Object?>> _fakeRegistryModules() => [
+        {
+          'id': 'eco.alpha',
+          'version': '1.2.0',
+          'kind': 'game',
+          'displayName': 'Alpha',
+          'summary': 'A game that ships as a separate module.',
+          'optional': false,
+          'default': true,
+          'group': 'games',
+          'tags': ['sample'],
+          'dependencies': <String>[],
+          'packageUrl': 'fake://alpha-1.2.0.tar.gz',
+          'sha256': '0000000000000000000000000000000000000000000000000000000000000000',
+          'license': 'MIT',
+          'homepage': '',
+          'source': 'fake://alpha',
+          'installed': false,
+          'installedVersion': '',
+          'updateAvailable': true,
+        },
+        {
+          'id': 'eco.beta',
+          'version': '1.0.0',
+          'kind': 'extension',
+          'displayName': 'Beta provider',
+          'summary': 'An optional provider for Alpha.',
+          'optional': true,
+          'default': false,
+          'group': 'providers',
+          'tags': ['sample'],
+          'dependencies': <String>['eco.alpha *'],
+          'packageUrl': 'fake://beta-1.0.0.tar.gz',
+          'sha256': '0000000000000000000000000000000000000000000000000000000000000000',
+          'license': 'MIT',
+          'homepage': '',
+          'source': 'fake://beta',
+          'installed': false,
+          'installedVersion': '',
+          'updateAvailable': true,
+        },
+        {
+          'id': 're.core',
+          'version': '1.0.0',
+          'kind': 'extension',
+          'displayName': 'Launcher core',
+          'summary': 'Bundled platform support.',
+          'optional': false,
+          'default': true,
+          'group': 'platform',
+          'tags': <String>[],
+          'dependencies': <String>[],
+          'packageUrl': 'fake://core-1.0.0.tar.gz',
+          'sha256': '0000000000000000000000000000000000000000000000000000000000000000',
+          'license': 'MIT',
+          'homepage': '',
+          'source': 'fake://core',
+          'installed': true,
+          'installedVersion': '1.0.0',
+          'updateAvailable': false,
+        },
+      ];
+
   List<Map<String, Object?>> _fakeModules() => [
+
     {
       'id': 're:core',
       'version': '1.4.0',

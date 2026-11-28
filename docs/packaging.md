@@ -5,7 +5,7 @@
 `./gate.sh` produces two kinds of release output:
 
 - `artifacts/rl-linux-x64.tar.gz`: the game-free base — self-contained `rl` plus
-  `modules/accounts`, the optional account providers and `modules/sharing`.
+  `modules/accounts` and `modules/sharing`; optional providers and games are separate packages.
 - `artifacts/game-modules/<id>-<version>.tar.gz`: separately distributable game packages, with an
   unpacked `<id>/` directory beside each archive for inspection.
 

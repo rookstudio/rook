@@ -105,7 +105,8 @@ the same catalog for `module install`, `verify`, `update` and `remove`, and runs
 plain read-only command. A module package argument declares `File`, so the generated form offers a
 browse control; the backend accepts either that archive or a directory. After a successful change
 the page refreshes the overview and the command catalog, because a separately installed game adds
-a new workspace and command root.
+a new workspace and command root. The Discover page renders `module registry list`; its install
+control runs `module registry install <id>` and refreshes the same overview/catalog.
 
 ### Payload-bearing commands
 
@@ -147,6 +148,8 @@ a new workspace and command root.
 | `rl doctor` | `LauncherDoctorView` | Health verdict and every probe finding |
 | `rl module list` | `ModuleListView` | Installed modules with kind and origin (`bundled`/`user`), the writable root and bundled roots, verified trust evidence, permissions, declared capabilities, diagnostics and the trusted-code warning |
 | `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit across bundled and user roots, with module origin and the trusted-code warning |
+| `rl module registry list` / `verify` | `ModuleRegistryView` | Signed registry offers, display metadata, optional/default flags, dependencies, installed state and the trusted-code warning |
+| `rl module registry install` | `ModuleRegistryInstallView` | Packages written by a registry install, with source, freshness and skipped/bundled notes in the flat fields |
 | `rl module new` | `ModuleNewView` | Generated module root, project, tests, entry and group |
 | `rl share list` | `LauncherShareProfileList` | Every owned and followed shared profile |
 | `rl share targets` | `LauncherShareTargetList` | Local targets the installed games can export |

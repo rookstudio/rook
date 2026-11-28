@@ -13,5 +13,6 @@
   "capabilities": [
     "accounts:provider",
     "minecraft:java-session"
-  ]
+  ],
+  "distribution": "registry"
 }

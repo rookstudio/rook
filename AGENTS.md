@@ -11,6 +11,8 @@ Two repositories in `/home/hoshi/Projects/ReLauncherEx/`:
   base artifact game-free and smoke a package installed into `$XDG_DATA_HOME/relauncher/user-modules`.
 - `launcher-core/` — the SDK: `Re.Abi`, `Re.Kernel.Contracts`, `Re.Contracts.Commands`,
   `Re.Contracts.Games`, `Re.Vocab.Core`, `Re.Testing` (conformance stub-host).
+- `registry/` — metadata-only official registry: module entries, canonical registry signing and
+  package staging. It references launcher release artifacts and never ships launcher code.
 
 Samples: `Re.Sample.Mods` is an ordinary plugin, `Re.Sample.Managed` owns its bytes and is
 reconcilable, `Re.Sample.Foreign` claims no `reconcilable` (payload behind DRM),

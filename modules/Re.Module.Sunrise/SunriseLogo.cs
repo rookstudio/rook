@@ -2,31 +2,45 @@ using Re.Product;
 
 namespace Re.Cli.App;
 
-/// <summary>Sunrise's fetch-page logo: a sun rising over water, drawn in rays and block arcs. Plain
-/// characters and colours only; the surface places it.</summary>
+/// <summary>Sunrise brand mark (sunrise-org/sunrise, docs/media/brand/mark.svg), sampled on the shared fetch canvas.</summary>
 internal static class SunriseLogo
 {
-    private const string Ray = "#ffb74d";
-    private const string Sun = "#ffd54f";
-    private const string Horizon = "#4fc3f7";
-    private const string Water = "#4dd0e1";
-
-    /// <summary>Rows top to bottom, 30 cells wide by 12 lines.</summary>
-    public static FetchArt Art { get; } = new(
+    public static FetchArt Art { get; } = FetchArt.FromPixels(
     [
-        Row("            \\    |    //            ", Ray),
-        Row("             \\   |   //             ", Ray),
-        Row("              \\  |  //              ", Ray),
-        Row("               \\ | //               ", Ray),
-        Row("                \\|//                ", Ray),
-        Row("           ▄▄▄▄▄▄▄▄▄▄▄▄▄            ", Sun),
-        Row("         ▄███████████████▄          ", Sun),
-        Row("       ▄███████████████████▄        ", Sun),
-        Row("      ███████████████████████       ", Sun),
-        Row("     █████████████████████████      ", Sun),
-        Row("  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ", Horizon),
-        Row("   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~    ", Water),
+        "#ffe39a", "#ffcf5c", "#ffb48a", "#6f58d9",
+    ],
+    [
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        "..............AAAA..............",
+        "..............AAAA..............",
+        "..............AAAA..............",
+        "..............AAAA..............",
+        "....AAAA................AAAA....",
+        "....AAAA................AAAA....",
+        "....AAAA................AAAA....",
+        "....AAAA................AAAA....",
+        "............BBBBBBBB............",
+        "............BBBBBBBB............",
+        "........BBBBBBBBBBBBBBBB........",
+        "........BBBBBBBBBBBBBBBB........",
+        "......BBBBBBBBBBBBBBBBBBBB......",
+        "......BBBBBBBBBBBBBBBBBBBB......",
+        "......CCCCCCCCCCCCCCCCCCCC......",
+        "......CCCCCCCCCCCCCCCCCCCC......",
+        "................................",
+        "................................",
+        "..DDDDDDDDDDDDDDDDDDDDDDDDDDDD..",
+        "..DDDDDDDDDDDDDDDDDDDDDDDDDDDD..",
+        "..DDDDDDDDDDDDDDDDDDDDDDDDDDDD..",
+        "..DDDDDDDDDDDDDDDDDDDDDDDDDDDD..",
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        "................................",
     ]);
-
-    private static FetchArtLine Row(string text, string color) => new(text, color);
 }

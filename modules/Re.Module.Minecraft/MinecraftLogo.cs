@@ -2,37 +2,48 @@ using Re.Product;
 
 namespace Re.Cli.App;
 
-/// <summary>Minecraft's fetch-page logo: the creeper face, drawn as a green block field with the
-/// eyes and mouth cut out, so it reads on any terminal background. Three shades top to bottom keep
-/// the flat game texture from looking like a filled rectangle. The picture is data — the surface
-/// still owns where the logo sits and how it is centred.</summary>
+/// <summary>Java Edition window icon (icons/icon_32x32.png), sampled on the shared fetch canvas.</summary>
 internal static class MinecraftLogo
 {
-    private const string Crown = "#8bc34a";
-    private const string Face = "#7cb342";
-    private const string Jaw = "#689f38";
-
-    /// <summary>Rows top to bottom, 32 cells by 16 lines: an 8×8 creeper texture with every
-    /// texture pixel drawn four cells wide and two lines tall, so the face reads square.</summary>
-    public static FetchArt Art { get; } = new(
+    public static FetchArt Art { get; } = FetchArt.FromPixels(
     [
-        Row("████████████████████████████████", Crown),
-        Row("████████████████████████████████", Crown),
-        Row("████        ████████        ████", Face),
-        Row("████        ████████        ████", Face),
-        Row("████        ████████        ████", Face),
-        Row("████        ████████        ████", Face),
-        Row("████████████████████████████████", Face),
-        Row("████████████████████████████████", Face),
-        Row("████                        ████", Jaw),
-        Row("████                        ████", Jaw),
-        Row("████████                ████████", Jaw),
-        Row("████████                ████████", Jaw),
-        Row("████████    ████████    ████████", Jaw),
-        Row("████████    ████████    ████████", Jaw),
-        Row("████████    ████████    ████████", Jaw),
-        Row("████████    ████████    ████████", Jaw),
+        "#5faa40", "#437f2a", "#91e267", "#76c553", "#96e66b", "#9cea70",
+        "#a3ec77", "#88dd5e", "#a9ee7e", "#266115", "#1a450d", "#6f4931",
+        "#593f2b", "#29150b", "#997358", "#80563a", "#2d180c", "#8e6143",
+        "#341b0e", "#282115", "#3a1f10", "#0f0906",
+    ],
+    [
+        "...............AA...............",
+        ".............BCCCCB.............",
+        "............DEECCFED............",
+        "..........DECFGCCECHED..........",
+        "........AIFCHFIGFFGIGFIA........",
+        "......BEIICHHHFFFFGIECIIEB......",
+        ".....DCFFECEIGFCCFGIECEFFCD.....",
+        "...DGCHHCFFGIGECCIIIECEGIFCGD...",
+        "..DIIFHHHCEGIGFFGIGFCCEGIGFICB..",
+        "..DHDFCHHCIIIFCECHHFIIFECCCAJK..",
+        "..BDAAHCEGIIFCCECHHFIIFEHAJJJK..",
+        "..BALADHFGIIFGIGGIGFIIGDJJJKJJ..",
+        "..MBLLADHHIIFGIHHIGFIEBJJJKNJK..",
+        "..MLOPAADDDDFCHHHHCEAJJJJJKQKK..",
+        "..LPOOBBBAAAAHCGGCAJJJKJJKQQKN..",
+        "..PRROLMBAAAADDEHBJJJKKJKNQSNN..",
+        "..LRPPPLLAADAAAAJJKKJKTJKNSUNN..",
+        "..LPLPROPAAPBLAAJKNKTNNKQQSNNN..",
+        "..RRLLPOOPALLLADJKTTNNUNNUQNNN..",
+        "..ROLLLPOLLLLPAAKTTTSUUNSUSSQN..",
+        "..LOPLLPRPLPRRAANTTSUUUQSSSUSQ..",
+        "..LPRPLLPPRORRLBQSQSQSUTTQSSUQ..",
+        "..MPRPLLLORORPLLUSNNNQQTTUSQUS..",
+        "..MLPPLRPOORPLLLSQNNNNNTUUSNUS..",
+        "...MPROROOOPRPLLQQNNNQUUUUQNQ...",
+        ".....POOORRORRPLSUQNNUUSSUN.....",
+        "......MRPPRORRPPUUSQNUSQQV......",
+        "........MPPRRPRPUSUSTSQN........",
+        "..........LRPLRRQSSTTN..........",
+        "............LLRONNQT............",
+        ".............URONNV.............",
+        "...............LV...............",
     ]);
-
-    private static FetchArtLine Row(string text, string color) => new(text, color);
 }

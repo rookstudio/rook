@@ -32,7 +32,48 @@ public sealed record FetchView(string Heading, IReadOnlyList<FetchSection> Secti
 /// characters and colours — no layout, no glyph vocabulary — so a game owns its picture while the
 /// surface still owns where and how it sits.</summary>
 /// <param name="Lines">The art from top to bottom; every line is drawn as-is.</param>
-public sealed record FetchArt(IReadOnlyList<FetchArtLine> Lines);
+public sealed record FetchArt(IReadOnlyList<FetchArtLine> Lines)
+{
+    /// <summary>Builds a 32 by 16 cell emblem from a 32 by 32 indexed sprite.
+    /// A dot is transparent and letters A through Z select palette entries.</summary>
+    public static FetchArt FromPixels(IReadOnlyList<string> palette, string[] pixels)
+    {
+        if (pixels.Length != 32 || pixels.Any(row => row.Length != 32))
+            throw new ArgumentException("A fetch sprite must be 32 by 32 pixels.", nameof(pixels));
+
+        string? Ink(char pixel) => pixel == '.' ? null
+            : pixel >= 'A' && pixel <= 'Z' && pixel - 'A' < palette.Count ? palette[pixel - 'A']
+            : throw new ArgumentException($"Unknown sprite colour '{pixel}'.", nameof(pixels));
+
+        var lines = new List<FetchArtLine>();
+        for (var y = 0; y < pixels.Length; y += 2)
+        {
+            var runs = new List<FetchArtRun>();
+            for (var x = 0; x < pixels[y].Length; x++)
+            {
+                var top = Ink(pixels[y][x]);
+                var bottom = Ink(pixels[y + 1][x]);
+                var cell = (top, bottom) switch
+                {
+                    (null, null) => new FetchArtRun(" "),
+                    (null, _) => new FetchArtRun("▄", bottom),
+                    (_, null) => new FetchArtRun("▀", top),
+                    _ when top == bottom => new FetchArtRun("█", top),
+                    _ => new FetchArtRun("▀", top) { Background = bottom },
+                };
+                if (runs.Count > 0 && runs[^1].Color == cell.Color
+                    && runs[^1].Background == cell.Background)
+                    runs[^1] = runs[^1] with { Text = runs[^1].Text + cell.Text };
+                else
+                    runs.Add(cell);
+            }
+
+            lines.Add(new FetchArtLine(runs));
+        }
+
+        return new FetchArt(lines);
+    }
+}
 
 /// <summary>One art line: runs of text, each with an optional colour, concatenated left to
 /// right.</summary>
@@ -50,7 +91,11 @@ public sealed record FetchArtLine(IReadOnlyList<FetchArtRun> Runs)
 /// unset or malformed colour draws the run in the terminal's default foreground.</summary>
 /// <param name="Text">The characters to draw, spaces included.</param>
 /// <param name="Color">The run's colour, or null for the default.</param>
-public sealed record FetchArtRun(string Text, string? Color = null);
+public sealed record FetchArtRun(string Text, string? Color = null)
+{
+    /// <summary>Optional lower pixel colour for a two-colour half block.</summary>
+    public string? Background { get; init; }
+}
 
 /// <summary>The mark drawn beside a fetch page: the name the surface abbreviates and the seed its
 /// accent colour derives from, so the same game always keeps the same colour.</summary>

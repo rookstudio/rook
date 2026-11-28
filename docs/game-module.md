@@ -214,7 +214,7 @@ var logo = new FetchArt(
 ```
 
 The art is characters and `#rgb`/`#rrggbb` colours only, so it stays surface-neutral; the surface
-escapes it, colours each run, and centres it beside the boxes. Without art the emblem is the
+escapes it, colours each run, and aligns its top edge with the page heading. Without art the emblem is the
 ecosystem name's first three letters in block type, coloured from `ColorSeed`. Either one is
 dropped on a terminal too narrow to keep the boxes readable. A box grows with its facts, wraps
 inside a fixed maximum width, and degrades to plain text under `--no-color`. The view is never

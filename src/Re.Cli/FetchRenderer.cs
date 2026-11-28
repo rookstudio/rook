@@ -54,13 +54,7 @@ internal static class FetchRenderer
             var row = new Table().Border(TableBorder.None).HideHeaders();
             row.AddColumn(new TableColumn(string.Empty).PadRight(LogoGap));
             row.AddColumn(new TableColumn(string.Empty));
-            row.AddRow(
-                new Align(emblem!.Graphic, HorizontalAlignment.Left, VerticalAlignment.Middle)
-                {
-                    Width = emblem.Width,
-                    Height = HeightOf(body),
-                },
-                body);
+            row.AddRow(emblem!.Graphic, body);
             page = row;
         }
 
@@ -277,12 +271,30 @@ internal static class FetchRenderer
         var text = new StringBuilder();
         foreach (var run in line.Runs)
         {
+            if (AnsiConsole.Profile.Capabilities.ColorSystem == ColorSystem.NoColors
+                && run.Color is { Length: 7 } ink && IsColor(ink)
+                && (run.Text.All(character => character == '█')
+                    || (IsColor(run.Background) && run.Text.All(character => character == '▀'))))
+            {
+                var foreground = Color.FromHex(ink);
+                var background = run.Background is { } other && IsColor(other)
+                    ? Color.FromHex(other) : foreground;
+                var brightness = (Luminance(foreground) + Luminance(background)) / 2;
+                text.Append("░▒▓█"[brightness / 64], run.Text.Length);
+                continue;
+            }
+
             var escaped = Markup.Escape(run.Text);
-            text.Append(IsColor(run.Color) ? $"[{run.Color}]{escaped}[/]" : escaped);
+            if (IsColor(run.Color) && IsColor(run.Background))
+                text.Append($"[{run.Color} on {run.Background}]{escaped}[/]");
+            else
+                text.Append(IsColor(run.Color) ? $"[{run.Color}]{escaped}[/]" : escaped);
         }
 
         return new Markup(text.ToString());
     }
+
+    private static int Luminance(Color color) => (299 * color.R + 587 * color.G + 114 * color.B) / 1000;
 
     /// <summary>A <c>#rgb</c>/<c>#rrggbb</c> literal is a colour; anything else would be read as
     /// markup, so it is refused and the run keeps the default foreground.</summary>
@@ -329,19 +341,6 @@ internal static class FetchRenderer
         }
 
         return Math.Max(widest, line);
-    }
-
-    /// <summary>How many lines a renderable occupies, so the emblem can centre against it.</summary>
-    private static int HeightOf(IRenderable renderable)
-    {
-        var lines = 0;
-        foreach (var segment in Segments(renderable))
-        {
-            if (segment.IsLineBreak)
-                lines++;
-        }
-
-        return Math.Max(1, lines);
     }
 
     private static IEnumerable<Segment> Segments(IRenderable renderable)

@@ -52,6 +52,8 @@ public class FetchRendererTests
 
         var written = Capture(() => FetchRenderer.Render(view));
 
+        written.Split('\n').Single(line => line.Contains("Hoxiee @ fab"))
+            .Should().Contain("/\\");
         written.Should().Contain("/\\")
             .And.Contain("/____\\")
             .And.Contain("Minecraft");
@@ -98,6 +100,21 @@ public class FetchRendererTests
 
         written.Should().NotContain("| \\/  |")
             .And.Contain("Instances").And.Contain("Minecraft");
+    }
+
+    [Fact]
+    public void ShippingGameArt_FitsTheSameCanvasBesideTheStatusBoxes()
+    {
+        foreach (var art in new[] { App.MinecraftLogo.Art, App.SunriseLogo.Art, Re.Module.Terraria.TerrariaLogo.Art })
+        {
+            art.Lines.Should().HaveCount(16);
+            art.Lines.Should().OnlyContain(line => line.Runs.Sum(run => run.Text.GetCellWidth()) == 32);
+
+            var written = Capture(() => FetchRenderer.Render(SampleView() with { Art = art }),
+                width: 104, color: false);
+            written.Should().Contain("▀").And.Contain("Minecraft").And.Contain("╭").And.Contain("Next");
+            written.Split('\n').Should().OnlyContain(line => line.TrimEnd('\r').GetCellWidth() <= 104);
+        }
     }
 
     [Fact]

@@ -1,0 +1,266 @@
+using System.Text.Json.Serialization;
+
+namespace Re.Product.Sharing;
+
+/// <summary>One file that travels inside a shared profile. <see cref="Data"/> is base64 when the
+/// document is in transit; a persisted record keeps the bytes in the launcher's blob store and
+/// leaves <see cref="Data"/> null. <see cref="Sha256"/> and <see cref="Size"/> are the promise the
+/// importer verifies before the game adapter ever sees the file.</summary>
+public sealed record ShareAttachment(
+    string Path,
+    string Sha256,
+    long Size,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Data = null);
+
+/// <summary>One outside source a shared profile may reach when its content is materialized. The
+/// core shows these before consent; the game adapter performs the actual fetch through its own
+/// existing, bounded paths.</summary>
+public sealed record ShareSource(string Kind, string Prefix, string Purpose);
+
+/// <summary>Game-owned payload inside a shared profile. The core never interprets
+/// <see cref="Json"/>; <see cref="Kind"/> is the adapter's schema name, so a future game format is
+/// a new string rather than a core change.</summary>
+public sealed record ShareGamePayload(string Kind, string Json);
+
+/// <summary>The portable profile document every surface and transport carries. It contains no
+/// credentials, no machine paths and no provider tokens: game adapters strip those at capture
+/// time. <see cref="RevisionId"/> is a SHA-256 over the canonical content and is re-derived on
+/// every decode, so a truncated or edited code is refused rather than half-applied.</summary>
+public sealed record ShareProfileDocument(
+    int SchemaVersion,
+    string ProfileId,
+    string Name,
+    string? Description,
+    string? Author,
+    string GameId,
+    string GameName,
+    int Revision,
+    string RevisionId,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    ShareGamePayload Payload,
+    IReadOnlyList<ShareAttachment> Attachments,
+    IReadOnlyList<ShareSource> Sources,
+    long ApproximateBytes);
+
+/// <summary>One local instance, profile or load order a game module can export.</summary>
+public sealed record ShareLocalTarget(
+    string GameId,
+    string GameName,
+    string Id,
+    string Name,
+    string? Version,
+    string Detail,
+    int ContentCount);
+
+/// <summary>What to capture from one local target. <see cref="IncludeUserFiles"/> is explicit:
+/// configs and other user-owned files are never exported silently.</summary>
+public sealed record ShareCaptureRequest(
+    ShareLocalTarget Target,
+    string Name,
+    string? Description,
+    string? Author,
+    bool IncludeUserFiles);
+
+/// <summary>A game module's capture result. The core supplies identity, revision and durable
+/// state; the adapter supplies only what belongs to the game.</summary>
+public sealed record ShareCapture(
+    ShareGamePayload Payload,
+    IReadOnlyList<ShareAttachment> Attachments,
+    IReadOnlyList<ShareSource> Sources,
+    long ApproximateBytes,
+    string? Warning = null);
+
+/// <summary>Read-only preview of importing one profile onto this machine.</summary>
+public sealed record SharePreviewRequest(
+    ShareProfileDocument Profile,
+    string? LocalTargetId,
+    bool Replace);
+
+/// <summary>What an import would do, before any byte or durable record is written.</summary>
+public sealed record SharePreview(
+    bool CanApply,
+    string Summary,
+    IReadOnlyList<string> Steps,
+    IReadOnlyList<ShareSource> Sources,
+    long DownloadBytes,
+    IReadOnlyList<string> Conflicts,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>The consent a caller grants to one import or update. A game adapter must not fetch
+/// or write outside what these flags permit.</summary>
+public sealed record ShareApplyRequest(
+    ShareProfileDocument Profile,
+    string? LocalTargetId,
+    bool AllowNetwork,
+    bool AllowWrite,
+    bool AllowUserData,
+    bool Replace,
+    bool Force,
+    string? LocalTargetName);
+
+/// <summary>One materialized profile generation. <see cref="LocalTargetId"/> is the game-owned id
+/// (instance id, profile name) the next play command uses.</summary>
+public sealed record ShareApplyResult(
+    bool Succeeded,
+    string? LocalTargetId,
+    string Detail,
+    IReadOnlyList<string> Applied,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>A game's contribution to shared profiles. A module implements this over its existing
+/// instance/profile machinery; the core owns transport, revisions, subscriptions and the durable
+/// record. Implementations are trusted startup code, exactly like every other module extension.</summary>
+public interface IShareGame
+{
+    /// <summary>Stable ecosystem id, shared with the overview's game id.</summary>
+    string GameId { get; }
+
+    /// <summary>Human name shown in target and profile lists.</summary>
+    string DisplayName { get; }
+
+    /// <summary>Reads local, exportable targets without mutating anything.</summary>
+    Task<IReadOnlyList<ShareLocalTarget>> ListTargetsAsync(CancellationToken ct = default);
+
+    /// <summary>Captures one target into a portable payload. No network and no durable write.</summary>
+    Task<ShareCapture> CaptureAsync(ShareCaptureRequest request, CancellationToken ct = default);
+
+    /// <summary>Inspects an import without downloading or writing anything.</summary>
+    Task<SharePreview> PreviewAsync(SharePreviewRequest request, CancellationToken ct = default);
+
+    /// <summary>Materializes and activates one profile generation. Called only after the core has
+    /// checked the declared consent; the adapter must still honour each flag.</summary>
+    Task<ShareApplyResult> ApplyAsync(ShareApplyRequest request, CancellationToken ct = default);
+
+    /// <summary>Hashes the adapter's managed desired state for one local target, or null when the
+    /// target no longer exists. The core uses it to detect local edits before an automatic update.</summary>
+    Task<string?> FingerprintAsync(string localTargetId, CancellationToken ct = default);
+}
+
+/// <summary>The per-composition registry game modules add their <see cref="IShareGame"/> to. The
+/// sharing module resolves it after every module has registered, so registration order does not
+/// matter. A game id may have exactly one adapter.</summary>
+public sealed class ShareGameRegistry
+{
+    private readonly List<IShareGame> _games = [];
+
+    /// <summary>Registers one adapter; a duplicate game id is a composition error.</summary>
+    public void Add(IShareGame game)
+    {
+        ArgumentNullException.ThrowIfNull(game);
+        ArgumentException.ThrowIfNullOrWhiteSpace(game.GameId);
+        if (_games.Any(existing => string.Equals(
+                existing.GameId, game.GameId, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                $"A share adapter for game '{game.GameId}' is already registered.");
+        }
+        _games.Add(game);
+    }
+
+    /// <summary>Every registered adapter, in load order.</summary>
+    public IReadOnlyList<IShareGame> Games => _games;
+
+    /// <summary>Finds one adapter by its stable game id.</summary>
+    public IShareGame? Find(string gameId) =>
+        _games.FirstOrDefault(game => string.Equals(
+            game.GameId, gameId, StringComparison.Ordinal));
+
+    /// <summary>Finds the adapter that owns a local target id, or null when none or several do.</summary>
+    public async Task<IShareGame?> FindByTargetAsync(
+        string targetId, CancellationToken ct = default)
+    {
+        var matches = new List<IShareGame>();
+        foreach (var game in _games)
+        {
+            var targets = await game.ListTargetsAsync(ct).ConfigureAwait(false);
+            if (targets.Any(target => string.Equals(
+                    target.Id, targetId, StringComparison.OrdinalIgnoreCase)))
+            {
+                matches.Add(game);
+            }
+        }
+        return matches.Count == 1 ? matches[0] : null;
+    }
+}
+
+/// <summary>Stable codes for the sharing surface. A refusal names one of these so a GUI or script
+/// can branch without parsing prose.</summary>
+public static class ShareCodes
+{
+    /// <summary>The reference named no known profile.</summary>
+    public const string ProfileNotFound = "share.profile-not-found";
+
+    /// <summary>The profile's game has no installed adapter.</summary>
+    public const string GameUnsupported = "share.game-unsupported";
+
+    /// <summary>A code, file or feed is malformed, truncated or tampered with.</summary>
+    public const string InvalidProfile = "share.invalid-profile";
+
+    /// <summary>The caller did not grant the declared network reach.</summary>
+    public const string SourcesNotAllowed = "share.sources-not-allowed";
+
+    /// <summary>The caller did not grant local writes.</summary>
+    public const string WriteNotAllowed = "share.write-not-allowed";
+
+    /// <summary>The import would overwrite local edits and was not forced.</summary>
+    public const string LocalChanges = "share.local-changes";
+
+    /// <summary>The feed is older than the applied revision.</summary>
+    public const string FeedOlder = "share.feed-older";
+
+    /// <summary>The feed reused an applied revision number with different content.</summary>
+    public const string RevisionConflict = "share.revision-conflict";
+
+    /// <summary>The feed could not be read.</summary>
+    public const string FeedUnreachable = "share.feed-unreachable";
+
+    /// <summary>The profile has no feed to poll.</summary>
+    public const string NoFeed = "share.no-feed";
+
+    /// <summary>The game adapter refused or failed to materialize the profile.</summary>
+    public const string ApplyFailed = "share.apply-failed";
+}
+
+/// <summary>The exception every sharing refusal uses so a command can return a stable code and an
+/// actionable sentence without inventing text at each call site.</summary>
+public sealed class ShareException(string code, string message) : Exception(message)
+{
+    /// <summary>The stable <see cref="ShareCodes"/> token.</summary>
+    public string Code { get; } = code;
+}
+
+/// <summary>Progress reported by an adapter while it materializes a profile. Fraction is null when
+/// the work cannot be measured; the core never invents one.</summary>
+public sealed record ShareProgress(string Stage, string Detail, double? Fraction = null);
+
+/// <summary>The state tokens a share read returns; stable so a GUI branches without prose.</summary>
+public static class ShareStatuses
+{
+    /// <summary>The applied revision is the feed's revision.</summary>
+    public const string Current = "current";
+
+    /// <summary>The feed has a newer revision.</summary>
+    public const string UpdateAvailable = "update-available";
+
+    /// <summary>A newer revision was applied.</summary>
+    public const string Updated = "updated";
+
+    /// <summary>The record is pinned and never polls.</summary>
+    public const string Pinned = "pinned";
+
+    /// <summary>A check-only run found nothing to write.</summary>
+    public const string CheckOnly = "check-only";
+
+    /// <summary>The local target was edited since the last apply.</summary>
+    public const string LocalChanges = "local-changes";
+
+    /// <summary>The feed declares an older revision than the one applied.</summary>
+    public const string FeedOlder = "feed-older";
+
+    /// <summary>The feed reused a revision number with different content.</summary>
+    public const string RevisionConflict = "revision-conflict";
+
+    /// <summary>The update failed; the previous generation remains active.</summary>
+    public const string Failed = "failed";
+}

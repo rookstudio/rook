@@ -14,11 +14,13 @@ import 'package:relauncher_desktop/src/ui/game_workspace_page.dart';
 import 'package:relauncher_desktop/src/ui/modules_page.dart';
 import 'package:relauncher_desktop/src/ui/prompt_banner.dart';
 import 'package:relauncher_desktop/src/ui/settings_page.dart';
+import 'package:relauncher_desktop/src/ui/sharing_page.dart';
 import 'package:relauncher_desktop/src/ui/tools_page.dart';
 
 enum LauncherSection {
   home,
   library,
+  sharing,
   accounts,
   activity,
   modules,
@@ -83,6 +85,9 @@ class _LauncherShellState extends State<LauncherShell> {
                         controller: controller,
                         onOpenGame: _openGame,
                       ),
+                      LauncherSection.sharing => SharingPage(
+                        controller: controller,
+                      ),
                       LauncherSection.accounts => AccountsPage(
                         controller: controller,
                       ),
@@ -113,6 +118,11 @@ class _LauncherShellState extends State<LauncherShell> {
                           id: 'library',
                           glyph: LauncherGlyphs.library,
                           label: 'Library',
+                        ),
+                        SidebarDestination(
+                          id: 'sharing',
+                          glyph: LauncherGlyphs.library,
+                          label: 'Sharing',
                         ),
                         SidebarDestination(
                           id: 'accounts',
@@ -213,6 +223,11 @@ class _LauncherShellState extends State<LauncherShell> {
                                 label: 'Library',
                               ),
                               NavigationDockDestination(
+                                id: 'sharing',
+                                glyph: LauncherGlyphs.library,
+                                label: 'Sharing',
+                              ),
+                              NavigationDockDestination(
                                 id: 'accounts',
                                 glyph: LauncherGlyphs.person,
                                 label: 'Accounts',
@@ -279,6 +294,7 @@ class _TopBar extends StatelessWidget {
         switch (section) {
           LauncherSection.home => 'Home',
           LauncherSection.library => 'Library',
+          LauncherSection.sharing => 'Sharing',
           LauncherSection.accounts => 'Accounts',
           LauncherSection.activity => 'Activity',
           LauncherSection.modules => 'Modules',

@@ -1,0 +1,392 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Re.Product.Sharing;
+
+namespace Re.Sharing;
+
+/// <summary>The portable codec for a shared profile. The wire form is
+/// <c>RLSHARE1:&lt;base64url(gzip(canonical JSON))&gt;</c>: one line a person can send through
+/// chat, a ticket or a file. A code is self-contained and immutable; the feed transport only
+/// replaces one code line with a newer one. Every decode re-derives the revision hash, verifies
+/// each attachment digest and bounds both compressed and expanded sizes before allocating.</summary>
+public static class ShareCodec
+{
+    /// <summary>The only wire prefix this build writes or accepts.</summary>
+    public const string Prefix = "RLSHARE1:";
+
+    /// <summary>The only document schema this build writes or accepts.</summary>
+    public const int SchemaVersion = 1;
+
+    /// <summary>Largest code text accepted, before base64url decoding.</summary>
+    public const int MaximumCodeCharacters = 48 * 1024 * 1024;
+
+    /// <summary>Largest expanded JSON accepted, which also bounds a decompression bomb.</summary>
+    public const int MaximumDocumentBytes = 32 * 1024 * 1024;
+
+    /// <summary>Largest single attachment accepted.</summary>
+    public const long MaximumAttachmentBytes = 16 * 1024 * 1024;
+
+    /// <summary>Largest total attachment payload accepted.</summary>
+    public const long MaximumAttachmentsBytes = 24 * 1024 * 1024;
+
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = false,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>Serializes a fully hydrated document into one share code.</summary>
+    public static string Encode(ShareProfileDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        Validate(document, requireAttachmentData: true);
+        var expectedRevision = ComputeRevisionId(document);
+        if (!string.Equals(
+                expectedRevision, document.RevisionId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "The profile's stored revision does not match its content. Refresh and publish it "
+                + "again before sharing.");
+        }
+        var canonical = Sort(document);
+        var json = JsonSerializer.SerializeToUtf8Bytes(canonical, Json);
+        if (json.Length > MaximumDocumentBytes)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The profile expands to {json.Length} bytes, over the {MaximumDocumentBytes} byte "
+                + "code limit. Remove large user files or send the profile as a smaller build.");
+        }
+
+        using var buffer = new MemoryStream();
+        using (var gzip = new GZipStream(buffer, CompressionLevel.SmallestSize, leaveOpen: true))
+            gzip.Write(json);
+        var code = Prefix + Base64UrlEncode(buffer.ToArray());
+        if (code.Length > MaximumCodeCharacters)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The encoded profile is {code.Length} characters, over the "
+                + $"{MaximumCodeCharacters} character code limit.");
+        }
+        return code;
+    }
+
+    /// <summary>Decodes and verifies one share code.</summary>
+    public static ShareProfileDocument Decode(string code)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        var trimmed = code.Trim();
+        if (!trimmed.StartsWith(Prefix, StringComparison.Ordinal))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "This is not a ReLauncher share code. A code starts with 'RLSHARE1:'.");
+        }
+        var encoded = trimmed[Prefix.Length..].Trim();
+        if (encoded.Length == 0)
+        {
+            throw new ShareException(ShareCodes.InvalidProfile, "The share code is empty.");
+        }
+        if (encoded.Length > MaximumCodeCharacters)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The share code is over the {MaximumCodeCharacters} character limit.");
+        }
+
+        byte[] compressed;
+        try
+        {
+            compressed = Base64UrlDecode(encoded);
+        }
+        catch (FormatException exception)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "The share code is not valid base64url; it was probably truncated when copied. "
+                + exception.Message);
+        }
+
+        var json = Decompress(compressed);
+        ShareProfileDocument document;
+        try
+        {
+            document = JsonSerializer.Deserialize<ShareProfileDocument>(json, Json)
+                ?? throw new ShareException(ShareCodes.InvalidProfile, "The share code is empty.");
+        }
+        catch (JsonException exception)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "The share code does not contain a readable profile: " + exception.Message);
+        }
+
+        Validate(document, requireAttachmentData: true);
+        var expected = ComputeRevisionId(document);
+        if (!string.Equals(expected, document.RevisionId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "The share code was edited or corrupted: its content does not match the revision "
+                + "hash it declares. Ask for the code again.");
+        }
+        return Sort(document);
+    }
+
+    /// <summary>Computes the canonical content hash a document declares. Attachment bytes are
+    /// covered by their SHA-256, so a persisted record with no bytes in memory hashes identically
+    /// to the code that produced it.</summary>
+    public static string ComputeRevisionId(ShareProfileDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var canonical = Sort(document with
+        {
+            RevisionId = string.Empty,
+            Attachments = document.Attachments
+                .Select(attachment => attachment with { Data = null })
+                .ToArray(),
+        });
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(canonical, Json);
+        return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
+    }
+
+    /// <summary>Validates a document without serializing it. <paramref name="requireAttachmentData"/>
+    /// is false for a persisted record, whose bytes live in the blob store.</summary>
+    public static void Validate(ShareProfileDocument document, bool requireAttachmentData)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (document.SchemaVersion != SchemaVersion)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"Share profile schema {document.SchemaVersion} is not supported; this build "
+                + $"understands {SchemaVersion}.");
+        }
+        Require(document.ProfileId, "profile id", 128);
+        Require(document.Name, "name", 160);
+        Require(document.GameId, "game id", 96);
+        Require(document.GameName, "game name", 96);
+        Require(document.Payload.Kind, "payload kind", 96);
+        Require(document.Payload.Json, "payload");
+        RequireOptional(document.Description, "description", 4096);
+        RequireOptional(document.Author, "author", 160);
+        if (document.Revision < 1)
+        {
+            throw new ShareException(ShareCodes.InvalidProfile, "A share revision must be positive.");
+        }
+
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        long total = 0;
+        foreach (var attachment in document.Attachments)
+        {
+            ValidatePath(attachment.Path);
+            if (!paths.Add(attachment.Path))
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    $"The profile contains '{attachment.Path}' twice.");
+            }
+            if (attachment.Size < 0 || attachment.Size > MaximumAttachmentBytes)
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    $"Attachment '{attachment.Path}' has an invalid size.");
+            }
+            total = checked(total + attachment.Size);
+            var hash = Hex(attachment.Sha256);
+            if (attachment.Data is null)
+            {
+                if (requireAttachmentData)
+                {
+                    throw new ShareException(
+                        ShareCodes.InvalidProfile,
+                        $"Attachment '{attachment.Path}' has no bytes in this code.");
+                }
+                continue;
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(attachment.Data);
+            }
+            catch (FormatException)
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    $"Attachment '{attachment.Path}' is not valid base64.");
+            }
+            if (bytes.LongLength != attachment.Size)
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    $"Attachment '{attachment.Path}' is {bytes.LongLength} bytes but declares "
+                    + $"{attachment.Size}.");
+            }
+            var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            if (!string.Equals(actual, hash, StringComparison.Ordinal))
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    $"Attachment '{attachment.Path}' does not match its SHA-256; the profile is "
+                    + "corrupt.");
+            }
+        }
+        if (total > MaximumAttachmentsBytes)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The profile carries {total} attachment bytes, over the "
+                + $"{MaximumAttachmentsBytes} byte limit.");
+        }
+        if (document.ApproximateBytes < 0)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "The profile declares a negative download size.");
+        }
+        foreach (var source in document.Sources)
+        {
+            Require(source.Kind, "source kind", 32);
+            Require(source.Prefix, "source prefix", 512);
+            Require(source.Purpose, "source purpose", 512);
+        }
+    }
+
+    /// <summary>Sorts the collections that enter the canonical hash, so adapter declaration order
+    /// never changes a revision id. Returns a new document.</summary>
+    public static ShareProfileDocument Sort(ShareProfileDocument document) =>
+        document with
+        {
+            Attachments = document.Attachments
+                .OrderBy(attachment => attachment.Path, StringComparer.Ordinal)
+                .ToArray(),
+            Sources = document.Sources
+                .OrderBy(source => source.Kind, StringComparer.Ordinal)
+                .ThenBy(source => source.Prefix, StringComparer.Ordinal)
+                .ThenBy(source => source.Purpose, StringComparer.Ordinal)
+                .ToArray(),
+        };
+
+    /// <summary>Normalizes one attachment path into the `/` form used on the wire and refuses an
+    /// absolute, traversing or otherwise unportable name.</summary>
+    public static string ValidatePath(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var normalized = path.Replace('\\', '/');
+        if (normalized.Length > 512)
+        {
+            throw new ShareException(ShareCodes.InvalidProfile, "An attachment path is too long.");
+        }
+        if (normalized.StartsWith('/') || normalized.Contains(':', StringComparison.Ordinal))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"Attachment path '{path}' must be relative and portable.");
+        }
+        var segments = normalized.Split('/', StringSplitOptions.None);
+        if (segments.Any(segment =>
+                segment.Length == 0 || segment is "." or ".."
+                || segment.Contains('\0')))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"Attachment path '{path}' contains an empty, dot or reserved segment.");
+        }
+        return normalized;
+    }
+
+    private static byte[] Decompress(byte[] compressed)
+    {
+        try
+        {
+            using var input = new MemoryStream(compressed, writable: false);
+            using var gzip = new GZipStream(input, CompressionMode.Decompress);
+            using var output = new MemoryStream();
+            var buffer = new byte[64 * 1024];
+            while (true)
+            {
+                var read = gzip.Read(buffer, 0, buffer.Length);
+                if (read == 0)
+                    break;
+                if (output.Length + read > MaximumDocumentBytes)
+                {
+                    throw new ShareException(
+                        ShareCodes.InvalidProfile,
+                        $"The share code expands over the {MaximumDocumentBytes} byte limit.");
+                }
+                output.Write(buffer, 0, read);
+            }
+            return output.ToArray();
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "The share code is corrupt or truncated: " + exception.Message);
+        }
+    }
+
+    private static string Base64UrlEncode(byte[] bytes) =>
+        Convert.ToBase64String(bytes)
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+
+    private static byte[] Base64UrlDecode(string value)
+    {
+        var padded = value.Replace('-', '+').Replace('_', '/');
+        padded += (padded.Length % 4) switch
+        {
+            2 => "==",
+            3 => "=",
+            0 => string.Empty,
+            _ => throw new FormatException("Invalid base64url length."),
+        };
+        return Convert.FromBase64String(padded);
+    }
+
+    private static string Hex(string value)
+    {
+        var normalized = value.Trim().ToLowerInvariant();
+        if (normalized.Length != 64 || !normalized.All(character =>
+                character is >= '0' and <= '9' or >= 'a' and <= 'f'))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"'{value}' is not a SHA-256 digest.");
+        }
+        return normalized;
+    }
+
+    private static void Require(string? value, string label, int maximumLength = int.MaxValue)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"A share profile requires a non-empty {label}.");
+        }
+        if (value.Length > maximumLength)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The profile's {label} is longer than {maximumLength} characters.");
+        }
+    }
+
+    private static void RequireOptional(string? value, string label, int maximumLength)
+    {
+        if (value is not null && value.Length > maximumLength)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The profile's {label} is longer than {maximumLength} characters.");
+        }
+    }
+}

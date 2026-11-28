@@ -8,6 +8,7 @@
     <Project Path="modules/Re.Module.Terraria/Re.Module.Terraria.csproj" />
     <Project Path="modules/Re.Module.RimWorld/Re.Module.RimWorld.csproj" />
     <Project Path="modules/Re.Module.Valheim/Re.Module.Valheim.csproj" />
+    <Project Path="modules/Re.Module.Sharing/Re.Module.Sharing.csproj" />
   </Folder>
   <Folder Name="/Launcher/">
     <Project Path="src/Re.Host/Re.Host.csproj" />
@@ -17,6 +18,7 @@
     <Project Path="src/Re.Module.Sdk/Re.Module.Sdk.csproj" />
     <Project Path="src/Re.Module.Testing/Re.Module.Testing.csproj" />
     <Project Path="src/Re.Product/Re.Product.csproj" />
+    <Project Path="src/Re.Sharing/Re.Sharing.csproj" />
     <Project Path="src/Re.Cli/Re.Cli.csproj" />
     <Project Path="src/Re.Application/Re.Application.csproj" />
     <Project Path="src/Re.Platform.Local/Re.Platform.Local.csproj" />
@@ -54,6 +56,7 @@
     <Project Path="tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj" />
     <Project Path="tests/Re.Acceptance.Tests/Re.Acceptance.Tests.csproj" />
     <Project Path="tests/Re.Module.Sdk.Tests/Re.Module.Sdk.Tests.csproj" />
+    <Project Path="tests/Re.Sharing.Tests/Re.Sharing.Tests.csproj" />
     <Project Path="tests/Re.Module.Testing.Tests/Re.Module.Testing.Tests.csproj" />
     <Project Path="tests/Re.Sample.Game.Tests/Re.Sample.Game.Tests.csproj" />
   </Folder>

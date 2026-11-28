@@ -1,6 +1,7 @@
 using Re.Eco.RimWorld;
 using Re.Module.Sdk;
 using Re.Platform.Local;
+using Re.Product.Sharing;
 using Re.Steam;
 
 [assembly: LauncherModuleContract(ModuleContract.Version)]
@@ -45,5 +46,6 @@ public sealed class RimWorldModule : ILauncherModule
         builder.AddPlugin(
             RimWorldProductPlugin.Id,
             new RimWorldProductPlugin(workspace));
+        services.Find<ShareGameRegistry>()?.Add(new RimWorldShareGame(workspace));
     }
 }

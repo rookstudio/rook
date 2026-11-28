@@ -145,6 +145,15 @@ read-only command.
 | `rl module list` | `ModuleListView` | Installed modules, verified trust evidence, permissions, declared capabilities, diagnostics and the trusted-code warning |
 | `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit and the trusted-code warning |
 | `rl module new` | `ModuleNewView` | Generated module root, project, tests, entry and group |
+| `rl share list` | `LauncherShareProfileList` | Every owned and followed shared profile |
+| `rl share targets` | `LauncherShareTargetList` | Local targets the installed games can export |
+| `rl share create` / `show` / `refresh` | `LauncherShareProfileView` | Captured or refreshed profile detail |
+| `rl share code` | `LauncherShareCodeView` | One-line code for clipboard or file output |
+| `rl share preview` | `LauncherSharePreviewView` | Consent dialog: steps, sources, bytes, conflicts |
+| `rl share import` | `LauncherShareImportView` | Materialized profile and local target |
+| `rl share update` | `LauncherShareCheckView` | One profile's feed state or applied update |
+| `rl share sync` | `LauncherShareSyncView` | Per-profile results of a tracked run |
+| `rl share publish` | `LauncherSharePublishView` | Published file and feed path |
 
 The payload records live in `src/Re.Product/LauncherContract.cs` and
 `src/Re.Product/LauncherSurfacePayloads.cs`; the command catalog lives in

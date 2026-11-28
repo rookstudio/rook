@@ -188,6 +188,8 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
   fail 'the archive is missing the RimWorld module manifest'
 [ -f "$smoke_root/artifact/modules/valheim/module.json" ] || \
   fail 'the archive is missing the Valheim module manifest'
+[ -f "$smoke_root/artifact/modules/sharing/module.json" ] || \
+  fail 'the archive is missing the sharing module manifest'
 smoke_env=(
     "HOME=$smoke_root/home"
     "XDG_DATA_HOME=$smoke_root/data"
@@ -207,7 +209,7 @@ help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --h
 [[ "$help" == *'USAGE'* && "$help" == *'COMMANDS'* ]] || \
   fail 'archived rl returned unexpected help output'
 [[ "$help" == *'account'* && "$help" == *'minecraft'* && "$help" == *'sunrise'* \
-    && "$help" == *'rimworld'* && "$help" == *'valheim'* ]] || \
+    && "$help" == *'rimworld'* && "$help" == *'valheim'* && "$help" == *'share'* ]] || \
   fail 'archived rl did not load its account and game modules'
 version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
   fail 'archived rl did not start without an installed .NET runtime'

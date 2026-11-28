@@ -80,6 +80,11 @@ public sealed record ModuleOptions(
     /// rather than only redirected standard input.</summary>
     public bool PromptBridge { get; init; }
 
+    /// <summary>True in the long-lived daemon process, so a module with periodic work can run it
+    /// there instead of starting a timer in every one-shot command. False in a normal CLI run and
+    /// in tests.</summary>
+    public bool IsDaemon { get; init; }
+
     /// <summary>Returns a view that exposes only the named settings. A null or empty list exposes
     /// none, so a legacy manifest that declares no settings cannot read configuration implicitly.</summary>
     public ModuleOptions WithSettings(IEnumerable<string>? settings)

@@ -338,7 +338,27 @@ external request that was merely accepted is not `installed`, and a missing clie
 on its `LauncherGameState`; forgetting them defaults to a readiness-only surface, never to a fake
 instance list or an account chooser.
 
-## 7. Build, publish, tests
+## 7. Shared profiles
+
+A game becomes exportable by implementing `IShareGame` from `Re.Product.Sharing` and adding it in
+`Register`:
+
+```csharp
+services.Find<ShareGameRegistry>()?.Add(new AcmeShareGame(/* module services */));
+```
+
+The adapter reads local targets, captures one into a game payload plus optional attachments, previews
+an import without writing, applies one generation through the game's existing installer, and
+fingerprints its managed state so local edits are detected before an automatic update. The core's
+`sharing` extension owns the code format, revisions, blob custody, durable follow records, feeds and
+the `rl share` surface; the game module never names a terminal or the sharing manager.
+
+Reuse the game's existing install path. A generation that can be created atomically should be a new
+local instance/profile, so the previous target remains the rollback. Never put sessions, tokens or
+machine paths in the payload, and confine every attachment path under the adapter's own target root.
+See [`sharing.md`](sharing.md) for the contract and the consent rules.
+
+## 8. Build, publish, tests
 
 - Add the project to `launcher.slnx`.
 - `gate.sh` discovers `modules/*/module.json` for publishing; a new module does not require editing
@@ -353,7 +373,7 @@ instance list or an account chooser.
 - `Re.Steam` and Steam install-state tokens are available for external-store games. They read the
   client's manifests and launch requests; they never download a game or own its process.
 
-## 8. Definition of done
+## 9. Definition of done
 
 A new game is done when a person who has never seen it can run `rl status`, follow the printed next
 command, and reach a launched game without reading this document; when `rl <game> --help` names the

@@ -1,0 +1,163 @@
+using Re.Abi;
+using Re.Product.Sharing;
+
+namespace Re.Sharing;
+
+/// <summary>Whether a durable share record is one this machine publishes or one it follows.</summary>
+public enum ShareRole
+{
+    /// <summary>Captured from a local target and published by this launcher.</summary>
+    Owned,
+
+    /// <summary>Imported from a code or feed and materialized locally.</summary>
+    Followed,
+}
+
+/// <summary>One applied generation, retained for an audit trail and a later rollback decision.
+/// The adapter keeps the local generation; this record only remembers what was applied.</summary>
+public sealed record ShareAppliedRevision(
+    int Revision,
+    string RevisionId,
+    string? LocalTarget,
+    DateTimeOffset AppliedAt);
+
+/// <summary>The durable record behind one shared profile. It stores the canonical document with
+/// attachment bytes stripped (the blob store owns those), plus the linkage to the local instance
+/// and the consent a follow granted so an automatic update does not re-ask on every check.</summary>
+[Component(ComponentId, SchemaVersion)]
+public sealed record ShareRecord
+{
+    /// <summary>The component kind the host registers.</summary>
+    public const string ComponentId = "re.sharing/profile";
+
+    /// <summary>The schema this build writes.</summary>
+    public const int SchemaVersion = 1;
+
+    /// <summary>The profile id, also the store entity id.</summary>
+    public required string Id { get; init; }
+
+    /// <summary>The name this machine shows and resolves; an import may rename it without touching
+    /// the published document's own name.</summary>
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>Owned or followed.</summary>
+    public required ShareRole Role { get; init; }
+
+    /// <summary>The canonical profile document with attachment data omitted.</summary>
+    public required ShareProfileDocument Document { get; init; }
+
+    /// <summary>The game-owned local target the profile is materialized into, or null for an
+    /// owned record that was never applied (capture only reads the source target).</summary>
+    public string? LocalTarget { get; init; }
+
+    /// <summary>The local target's display name at the last apply.</summary>
+    public string? LocalTargetName { get; init; }
+
+    /// <summary>A file path or http(s) URL that serves the newest code for this profile, or null
+    /// when the profile is a one-shot snapshot.</summary>
+    public string? Feed { get; init; }
+
+    /// <summary><c>pinned</c> never auto-updates; <c>track</c> follows <see cref="Feed"/>.</summary>
+    public string Policy { get; init; } = PolicyNames.Pinned;
+
+    /// <summary>The adapter fingerprint of managed state at the last apply, used to detect local
+    /// edits before an automatic update.</summary>
+    public string? Fingerprint { get; init; }
+
+    /// <summary><c>code</c>, <c>file</c> or <c>url</c>.</summary>
+    public string SourceKind { get; init; } = "code";
+
+    /// <summary>Whether the follow already consented to the profile's declared sources.</summary>
+    public bool ConsentSources { get; init; }
+
+    /// <summary>Whether the follow already consented to local writes.</summary>
+    public bool ConsentWrite { get; init; }
+
+    /// <summary>Whether the follow already consented to user-owned files.</summary>
+    public bool ConsentUserData { get; init; }
+
+    /// <summary>Whether the follow already consented to replacing existing files.</summary>
+    public bool ConsentReplace { get; init; }
+
+    /// <summary>Whether an automatic update may overwrite local edits.</summary>
+    public bool ConsentLocalChanges { get; init; }
+
+    /// <summary>Whether an owner capture included user-owned files; a refresh repeats the same
+    /// choice rather than silently adding or dropping configs.</summary>
+    public bool IncludeUserFiles { get; init; }
+
+    /// <summary>A non-fatal warning from the most recent capture, such as missing local mods or
+    /// user files the adapter deliberately could not include.</summary>
+    public string? CaptureWarning { get; init; }
+
+    /// <summary>When this machine first recorded the profile.</summary>
+    public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>When the record last changed.</summary>
+    public DateTimeOffset UpdatedAt { get; init; }
+
+    /// <summary>The last time a feed check ran, or null when it never did.</summary>
+    public DateTimeOffset? LastCheckedAt { get; init; }
+
+    /// <summary>The last feed or apply failure, cleared by a successful apply.</summary>
+    public string? LastError { get; init; }
+
+    /// <summary>The revision id written to <see cref="PublishedPath"/> most recently.</summary>
+    public string? PublishedRevisionId { get; init; }
+
+    /// <summary>The file an owner last published to, or null.</summary>
+    public string? PublishedPath { get; init; }
+
+    /// <summary>The applied generations, newest last, bounded to the last twenty.</summary>
+    public IReadOnlyList<ShareAppliedRevision> History { get; init; } = [];
+}
+
+/// <summary>The two update policies a record can carry.</summary>
+public static class PolicyNames
+{
+    /// <summary>Reproduce the exact imported revision; never poll a feed.</summary>
+    public const string Pinned = "pinned";
+
+    /// <summary>Poll the feed and apply newer revisions under the consent recorded at follow time.</summary>
+    public const string Track = "track";
+}
+
+/// <summary>The durable side of sharing. Reads are sorted by name so lists are deterministic; the
+/// profile id is the entity id, so importing the same profile twice updates one record rather than
+/// creating a second local twin.</summary>
+public sealed class ShareStore(IStore store)
+{
+    private readonly IStore _store = store ?? throw new ArgumentNullException(nameof(store));
+
+    /// <summary>Reads one record by profile id.</summary>
+    public Task<ShareRecord?> GetAsync(string profileId, CancellationToken ct = default) =>
+        _store.GetAsync<ShareRecord>(Entity(profileId), ct);
+
+    /// <summary>Reads every record, ordered by display name.</summary>
+    public async Task<IReadOnlyList<ShareRecord>> ListAsync(CancellationToken ct = default)
+    {
+        var records = new List<ShareRecord>();
+        await foreach (var (_, record) in _store.QueryAsync<ShareRecord>(ct).ConfigureAwait(false))
+            records.Add(record);
+        return records
+            .OrderBy(record => string.IsNullOrEmpty(record.Name)
+                ? record.Document.Name
+                : record.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(record => record.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    /// <summary>Writes one record atomically through the host's component store.</summary>
+    public Task SaveAsync(ShareRecord record, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        return _store.SetAsync(Entity(record.Id), record, ct);
+    }
+
+    /// <summary>Deletes one record; the local instance or profile is deliberately untouched.</summary>
+    public Task<bool> DeleteAsync(string profileId, CancellationToken ct = default) =>
+        _store.DeleteAsync<ShareRecord>(Entity(profileId), ct);
+
+    private static EntityRef Entity(string profileId) =>
+        new(ShareRecord.ComponentId, profileId);
+}

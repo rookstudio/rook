@@ -18,7 +18,8 @@ at `../launcher-core/`; it never references anything here.
 | `src/Re.Cli.App` | exe (`rl`) | Platform-only composition root. Wires durable state, jobs, credentials, workflows, the daemon and module discovery; it references no game. |
 | `src/Re.Modules` | internal | Host-side module loader, manifest trust verification and local deployment; the module contract itself lives in `Re.Module.Sdk`. |
 | `src/Re.Module.Sdk` | packable | One-reference external module contract, conformance check and manifest stamp. |
-| `src/Re.Product` | internal | Surface-neutral product command contracts, presentation helpers and daemon-submit helpers shared by modules. |
+| `src/Re.Product` | internal | Surface-neutral product command contracts, presentation helpers and daemon-submit helpers shared by modules. Games contribute shared-profile adapters here. |
+| `src/Re.Sharing` | internal | Game-neutral shared profiles: portable codes, revisions, attachment custody, durable follows, feeds and synchronisation. |
 | `src/Re.Application` | internal | Product workflows for reconciliation, supervised launch, background operations, progress models, and diagnostics. |
 | `src/Re.Platform.Local` | internal | XDG-aware SQLite state, local jobs, and Linux Secret Service credentials. |
 | `src/Re.Kernel` | internal | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection, and process supervision. |
@@ -39,6 +40,7 @@ at `../launcher-core/`; it never references anything here.
 | `modules/Re.Module.Terraria` | module | Steam-only Terraria/tModLoader commands, readiness and Workshop mod management. |
 | `modules/Re.Module.RimWorld` | module | RimWorld status, local setup, load-order sorting, profiles and mod import without requiring Steam. |
 | `modules/Re.Module.Valheim` | module | Valheim Steam status, BepInEx loader, Thunderstore mods and profile switching. |
+| `modules/Re.Module.Sharing` | module | The global `rl share` surface: shared game profiles, codes, feeds and synchronisation. |
 
 Build with `dotnet build`; warnings are errors. Test with `dotnet test`. The single authority on
 green is `./gate.sh`: it gates launcher-core first, builds and tests the launcher, enforces the
@@ -276,6 +278,31 @@ rl completion bash|zsh|fish|powershell
 The module-owned product commands are the intended product path and the GUI's declaration catalog.
 The legacy subject-oriented commands remain useful for diagnostics and compatibility; they are not
 the named-instance UX.
+
+## Shared game profiles
+
+Any installed game with a share adapter can be captured into a shared profile and sent as one
+self-contained code, a `.rlshare` file, or a feed the owner republishes. The core owns the code
+format, revision integrity, attachment custody, durable follow records and synchronisation; each
+game adapter reuses that game's own installer. There is no launcher server: a feed is a file,
+folder or static `http(s)` URL, so Syncthing, Dropbox, Nextcloud or any web host is enough.
+
+```bash
+rl share targets
+rl share create "My Fabric Pack" --game eco:minecraft --name "Friday Coop"
+rl share code "Friday Coop" --out FridayCoop.rlshare
+rl share publish "Friday Coop" --to "$HOME/Sync/rl-profiles"
+
+rl share preview FridayCoop.rlshare
+rl share import FridayCoop.rlshare --yes --allow-sources all --follow
+rl share sync
+```
+
+A followed profile applies only newer revisions; local edits stop an automatic update until
+`--force`, and a failed apply keeps the previous generation. See
+[`docs/sharing.md`](docs/sharing.md) for the wire format, consent model, feed transport and adapter
+contract.
+
 The Flutter desktop shell lives in [`apps/desktop`](apps/desktop). It renders the typed overview,
 global accounts (offline and provider sign-in, bindings, refresh, sign-out), and one generated
 workspace per installed game module. A workspace reads readiness and instances from the overview and

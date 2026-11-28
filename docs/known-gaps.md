@@ -5,6 +5,20 @@ not a shipping feature until production composition registers a backed operation
 
 ## Product experience
 
+- **Shared profiles transfer by code, file or feed, not by a launcher service.** The codec is
+  self-contained, and a feed is a file/folder/static URL the owner republishes; there is no
+  discovery directory, account system or hosted backend by design. A follower therefore needs the
+  owner to publish or send each new revision, or the owner needs a cloud-synced folder/static host.
+  `rl share sync` is the automatic path: the desktop shell's daemon runs a tracked-profile check
+  every fifteen minutes and applies newer revisions under the consent recorded at follow time. A
+  one-shot CLI process does not schedule work; run `rl share sync` or keep the daemon running for
+  unattended updates. Local edits stop an automatic apply unless the profile was followed with
+  `--force`; there is no interactive per-file merge. `rl share refresh` recaptures the whole target
+  rather than accepting a partial patch. Attachment bytes are capped at 24 MiB total, so worlds and
+  large custom asset packs stay outside the feature. A game adapter may be unable to fetch missing
+  content (RimWorld reports missing mods instead of downloading them), and user-owned configs travel
+  only when the capture opted in.
+
 - **Terminal image previews are bounded, optional decoration.** PNG, JPEG, WebP and the other
   formats supported by SkiaSharp render from their first frame. Files over 4 MiB or dimensions
   over 4096 pixels per side are refused before allocating a pixel buffer; malformed or unsupported

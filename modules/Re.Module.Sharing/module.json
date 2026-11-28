@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 2,
+  "kind": "extension",
+  "id": "sharing",
+  "assembly": "Re.Module.Sharing.dll",
+  "entry": "Re.Module.Sharing.SharingModule"
+}

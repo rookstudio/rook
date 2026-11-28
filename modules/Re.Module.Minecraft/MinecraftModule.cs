@@ -17,6 +17,7 @@ using Re.Host;
 using Re.Kernel;
 using Re.Module.Sdk;
 using Re.Platform.Local;
+using Re.Product.Sharing;
 using Re.Vocab.Core;
 using ReLib.Meta.Abstractions;
 
@@ -105,6 +106,9 @@ public sealed class MinecraftModule : ILauncherModule
         builder.AddPlugin(
             StoreProductPlugin.Id,
             new StoreProductPlugin(minecraft, workspace));
+
+        services.Find<ShareGameRegistry>()?.Add(
+            new MinecraftShareGame(store, minecraft, workspace, reconciliation));
 
         var inventory = new MinecraftInstanceInventoryInspection(store);
         builder.AddDoctorProbe(

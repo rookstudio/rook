@@ -17,6 +17,7 @@ using Re.Platform.Local;
 using Re.Platform.Local.Jobs;
 using Re.Platform.Local.Secrets;
 using Re.Product;
+using Re.Product.Sharing;
 using Respect.CommandLine;
 using System.Runtime.InteropServices;
 
@@ -68,6 +69,7 @@ var daemonGateway = new DaemonGateway(
 
 var moduleServices = new ModuleServices();
 moduleServices.Provide(new AccountProviderRegistry());
+moduleServices.Provide(new ShareGameRegistry());
 moduleServices.Provide(paths);
 moduleServices.Provide(workspace);
 moduleServices.Provide<IStore>(host.Store);
@@ -81,6 +83,7 @@ moduleServices.Provide(
     new ModuleOptions(machineReadable, operationProgress, ModuleConfiguration())
     {
         PromptBridge = promptBridge,
+        IsDaemon = args is ["daemon", "run", ..],
     });
 // Host-owned services are final before module code runs. A module may add a new key for another
 // module, but cannot replace paths, the product store, the job runner or account providers.

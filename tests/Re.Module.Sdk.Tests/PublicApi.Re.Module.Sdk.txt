@@ -76,6 +76,7 @@ type Re.Module.Sdk.ModuleOptions
   method System.String Setting(System.String)
   method System.String ToString()
   method System.Void Deconstruct(ref System.Boolean, ref System.IProgress<Re.Application.OperationProgress>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Boolean IsDaemon
   property System.Boolean MachineReadable
   property System.Boolean PromptBridge
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Configuration

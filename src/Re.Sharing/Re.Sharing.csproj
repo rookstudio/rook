@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Re.Sharing</AssemblyName>
+    <RootNamespace>Re.Sharing</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <PackageDescription>Game-neutral shared game profiles: portable codes, revisions, durable subscriptions and feed synchronisation.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Re.Sharing.Tests" />
+    <InternalsVisibleTo Include="Re.Module.Sharing" />
+  </ItemGroup>
+</Project>

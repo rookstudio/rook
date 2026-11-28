@@ -2,6 +2,7 @@ using System.Net.Http;
 using Re.Eco.Terraria;
 using Re.Module.Sdk;
 using Re.Platform.Local;
+using Re.Product.Sharing;
 using Re.Steam;
 
 [assembly: LauncherModuleContract(ModuleContract.Version)]
@@ -49,6 +50,8 @@ public sealed class TerrariaModule : ILauncherModule
             http, Path.Combine(paths.Cache, "terraria"));
         var mods = new TerrariaMods(layout, environment, steam, catalog);
         var game = new TerrariaGame(layout, environment, steam, mods, discovery);
+
+        services.Find<ShareGameRegistry>()?.Add(new TerrariaShareGame(mods));
 
         builder.AddReadiness(new TerrariaReadiness(game));
         builder.AddDoctorProbe(new TerrariaDoctorProbe(game));

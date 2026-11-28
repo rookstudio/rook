@@ -2,6 +2,7 @@ using System.Net.Http;
 using Re.Eco.Valheim;
 using Re.Module.Sdk;
 using Re.Platform.Local;
+using Re.Product.Sharing;
 using Re.Steam;
 
 [assembly: LauncherModuleContract(ModuleContract.Version)]
@@ -52,6 +53,9 @@ public sealed class ValheimModule : ILauncherModule
         var game = new ValheimGame(layout, environment, discovery, loader, profiles);
         var launcher = new ValheimLauncher(
             game, environment is null ? null : new SteamClient(environment));
+
+        services.Find<ShareGameRegistry>()?.Add(
+            new ValheimShareGame(profiles, mods, layout, loader));
 
         builder.AddReadiness(new ValheimReadiness(game));
         builder.AddPlugin(

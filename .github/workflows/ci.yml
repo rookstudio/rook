@@ -42,6 +42,9 @@ jobs:
         with:
           global-json-file: launcher/global.json
 
+      # The desktop daemon builds its protobuf bindings during the gate.
+      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
       # The gate is the single authority on green: the SDK gate first, then build with
       # warnings as errors, every hermetic suite, the skip baseline in both directions,
       # the English-only content check, and the published executable smoke test.

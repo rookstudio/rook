@@ -367,6 +367,34 @@ public sealed class ModuleTrustTests
     }
 
     [Fact]
+    public void Audit_ReportsDeclaredKind()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(
+                root,
+                new
+                {
+                    schemaVersion = 2,
+                    kind = "game",
+                    id = "fake",
+                    assembly = "Fake.dll",
+                    entry = "Fake.Module",
+                });
+
+            var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
+
+            audit.Modules.Should().ContainSingle()
+                .Which.Kind.Should().Be("game");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public void Audit_AcceptsSchemaOneWithoutCapabilities()
     {
         var root = TempDirectory();

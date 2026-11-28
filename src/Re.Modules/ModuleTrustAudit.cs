@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Re.Module.Sdk;
 
 namespace Re.Modules;
 
@@ -21,6 +22,10 @@ public sealed record ModuleTrustAuditEntry(
 
     /// <summary>The actual assembly digest, recorded for trust-history comparison.</summary>
     public string Sha256 { get; init; } = string.Empty;
+
+    /// <summary>What the manifest declares the module is: <c>game</c> or <c>extension</c>. A
+    /// missing kind reads as an extension, matching the loader.</summary>
+    public string Kind { get; init; } = ModuleKinds.Extension;
 }
 
 /// <summary>The result of auditing installed manifests without executing module code.</summary>
@@ -180,6 +185,7 @@ public static class ModuleTrustAudit
                 Settings = manifest.Settings?.ToArray() ?? [],
                 Capabilities = manifest.Capabilities?.ToArray() ?? [],
                 Sha256 = ModuleTrustVerifier.ComputeSha256(assemblyPath),
+                Kind = manifest.IsGame ? ModuleKinds.Game : ModuleKinds.Extension,
             });
             if (trust.Error is not null)
                 errors.Add(trust.Error);

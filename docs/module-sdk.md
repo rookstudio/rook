@@ -197,7 +197,8 @@ and shared services. A game module must contribute `AddReadiness(...)` or `AddLa
 the overview can list it; the loader reports a startup diagnostic when it does not, and
 `ModuleConformance.Inspect(module, kind: ModuleKind.Game)` fails with `game.no-presence`. `kind`
 requires schema 2, and an unknown token is refused before assembly load. It is a routing hint for
-surfaces, not a trust level: official and community modules declare the same field.
+surfaces, not a trust level: official and community modules declare the same field, and
+`module list`/`module audit` report it as `kind` so a surface can label a game without a game list.
 
 `settings` is an allowlist, not a declaration of intent. The loader scopes
 `ModuleOptions.Configuration` to exactly those names before calling `Register`; absent or empty

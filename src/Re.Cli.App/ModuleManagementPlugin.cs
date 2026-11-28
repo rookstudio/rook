@@ -272,7 +272,12 @@ internal sealed record ModuleListEntry(
     IReadOnlyList<string> Settings,
     IReadOnlyList<string> Capabilities,
     bool Signed,
-    string Verification);
+    string Verification)
+{
+    /// <summary>What the module is: <c>game</c> or <c>extension</c>. A surface uses it to label a
+    /// game without knowing any game id.</summary>
+    public string Kind { get; init; } = ModuleKinds.Extension;
+}
 
 /// <summary>The typed payload of <c>module list</c>. <c>verification</c> is the evidence the
 /// non-executing manifest audit actually established; <c>diagnostics</c> carries manifests the
@@ -289,7 +294,11 @@ internal sealed record ModuleAuditEntry(
     string Id,
     string Verification,
     IReadOnlyList<string> Permissions,
-    IReadOnlyList<string> Capabilities);
+    IReadOnlyList<string> Capabilities)
+{
+    /// <summary>What the module is: <c>game</c> or <c>extension</c>.</summary>
+    public string Kind { get; init; } = ModuleKinds.Extension;
+}
 
 /// <summary>The typed payload of <c>module audit</c>.</summary>
 internal sealed record ModuleAuditView(
@@ -369,7 +378,10 @@ internal sealed class ModuleManagementOperations(
                 module.Settings,
                 module.Capabilities,
                 module.Verification == ModuleVerification.Signed,
-                VerificationText(module.Verification)))
+                VerificationText(module.Verification))
+            {
+                Kind = module.Kind,
+            })
             .ToList();
         var diagnostics = audit.Errors.ToList();
 
@@ -396,7 +408,8 @@ internal sealed class ModuleManagementOperations(
             fields.Add(new ResultField(
                 entry.Id,
                 $"{entry.Version}  {entry.Entry}  ({entry.Assembly})"
-                + $"  [{entry.Verification}; {permissions}; {settings}; {capabilities}]"));
+                + $"  [{entry.Kind}; {entry.Verification}; {permissions}; {settings}; "
+                + $"{capabilities}]"));
         }
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
@@ -416,7 +429,10 @@ internal sealed class ModuleManagementOperations(
                 module.Id,
                 VerificationText(module.Verification),
                 module.Permissions,
-                module.Capabilities))
+                module.Capabilities)
+            {
+                Kind = module.Kind,
+            })
             .ToArray();
         var fields = new List<ResultField>
         {
@@ -432,7 +448,7 @@ internal sealed class ModuleManagementOperations(
                 : "capabilities: " + string.Join(", ", module.Capabilities);
             fields.Add(new ResultField(
                 module.Id,
-                $"{module.Verification}; "
+                $"{module.Kind}; {module.Verification}; "
                 + (module.Permissions.Count == 0
                     ? "no declared permissions"
                     : string.Join(", ", module.Permissions))

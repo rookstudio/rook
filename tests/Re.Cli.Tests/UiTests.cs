@@ -66,7 +66,7 @@ public class UiTests
                 encoded.SaveTo(output);
             }
 
-            var canvas = Skin.Head(path, scale: 2);
+            var canvas = Pixels.From(path, cells: 16, new PixelCrop(8, 8, 8, 8));
             canvas.Should().NotBeNull();
             canvas!.Width.Should().Be(16); // 8 * 2
             canvas.Height.Should().Be(16);
@@ -78,9 +78,9 @@ public class UiTests
     }
 
     [Fact]
-    public void SkinHead_MissingFile_ReturnsNull()
+    public void CropMissingFile_ReturnsNull()
     {
-        Skin.Head("/does/not/exist.png").Should().BeNull();
+        Pixels.From("/does/not/exist.png", 16, new PixelCrop(8, 8, 8, 8)).Should().BeNull();
     }
 
     [Fact]

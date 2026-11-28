@@ -92,7 +92,7 @@ public sealed class RasterImageTests : IDisposable
     [Theory]
     [InlineData(32)]
     [InlineData(64)]
-    public void SkinCropsOnlyTheHeadAndReplicatesItsPixels(int height)
+    public void CropReplicatesOnlyItsPixels(int height)
     {
         using var image = new SKBitmap(64, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
         image.Erase(new SKColor(0, 0, 0, 0));
@@ -105,7 +105,7 @@ public sealed class RasterImageTests : IDisposable
         for (var x = 0; x < 2; x++)
             expected.SetPixel(x, y, new Spectre.Console.Color(20, 140, 240));
 
-        var canvas = Skin.Head(path, scale: 2);
+        var canvas = Pixels.From(path, cells: 16, new PixelCrop(8, 8, 8, 8));
 
         canvas.Should().NotBeNull();
         Render(canvas!).Should().Be(Render(expected));
@@ -120,7 +120,7 @@ public sealed class RasterImageTests : IDisposable
         var path = Save(image);
 
         Pixels.From(path).Should().BeNull();
-        Skin.Head(path).Should().BeNull();
+        Pixels.From(path, 16, new PixelCrop(8, 8, 8, 8)).Should().BeNull();
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class RasterImageTests : IDisposable
             file.SetLength(4 * 1024 * 1024 + 1);
 
         Pixels.From(path).Should().BeNull();
-        Skin.Head(path).Should().BeNull();
+        Pixels.From(path, 16, new PixelCrop(8, 8, 8, 8)).Should().BeNull();
     }
 
     [Fact]
@@ -142,16 +142,16 @@ public sealed class RasterImageTests : IDisposable
         File.WriteAllText(path, "not an image");
 
         Pixels.From(path).Should().BeNull();
-        Skin.Head(path).Should().BeNull();
+        Pixels.From(path, 16, new PixelCrop(8, 8, 8, 8)).Should().BeNull();
     }
 
     [Fact]
-    public void SkinRejectsAnImageTooSmallToContainAHead()
+    public void CropLargerThanTheImageIsUnreadable()
     {
         using var image = new SKBitmap(15, 15);
         var path = Save(image);
 
-        Skin.Head(path).Should().BeNull();
+        Pixels.From(path, 16, new PixelCrop(8, 8, 8, 8)).Should().BeNull();
     }
 
     [Theory]
@@ -164,7 +164,7 @@ public sealed class RasterImageTests : IDisposable
         var path = Save(image);
 
         Pixels.From(path, size).Should().BeNull();
-        Skin.Head(path, size).Should().BeNull();
+        Pixels.From(path, size, new PixelCrop(8, 8, 8, 8)).Should().BeNull();
     }
 
     private string Save(SKBitmap bitmap, SKEncodedImageFormat format = SKEncodedImageFormat.Png)

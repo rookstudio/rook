@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <PackageDescription>Re.Cli.UiKit — the unified CLI visual language of ReLauncherEx: composable Spectre primitives (Frame/Row/Stack/Pairs), a skin-head renderer, the shared renderer registry a plugin registers its TOut renderers into, the property-table fallback, and the Theme visual tokens. A clean packable toolkit (no Re.Host, no contract packages) so third-party plugins can reference it and render their output in the same style.</PackageDescription>
+    <PackageDescription>Re.Cli.UiKit — the unified CLI visual language of ReLauncherEx: composable Spectre primitives (Frame/Row/Stack/Pairs), a format-neutral raster/avatar renderer, the shared renderer registry a plugin registers its TOut renderers into, the property-table fallback, and the Theme visual tokens. A clean packable toolkit (no Re.Host, no contract packages) so third-party plugins can reference it and render their output in the same style.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Spectre.Console" />

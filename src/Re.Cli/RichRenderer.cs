@@ -78,8 +78,8 @@ internal static class RichRenderer
 
     // A card frames its detail beside its image when one renders, or on its own when the image is
     // absent or unreadable — the title always shows. When the image carries its own caption it reads
-    // as a labelled panel of its own beside the detail (a "Skin" frame next to the account's fields),
-    // two frames side by side rather than one frame around both.
+    // as a labelled panel of its own beside the detail (a "Portrait" frame next to the account's
+    // fields), two frames side by side rather than one frame around both.
     private static IRenderable RenderCard(PresentedCard card)
     {
         var detail = RenderFields(card.Fields);
@@ -91,10 +91,11 @@ internal static class RichRenderer
         return Ui.Frame(body, title);
     }
 
-    // An avatar is a provider-supplied portrait, head-cropped; every other role is drawn whole. When
-    // the source is missing or unreadable a deterministic placeholder is synthesized from the seed, so
-    // a card stays illustrated offline; only a card with neither source nor seed degrades to text.
-    // Avatars render small so a gallery of accounts stays compact beside its detail.
+    // An avatar is a provider-supplied portrait drawn from its declared crop (or a centred square
+    // when it gives none); every other role is drawn whole with its crop when one is given. When
+    // the source is missing or unreadable a deterministic placeholder is synthesized from the seed,
+    // so a card stays illustrated offline; only a card with neither source nor seed degrades to
+    // text. Avatars render small so a gallery of accounts stays compact beside its detail.
     private const int AvatarScale = 2;
 
     private static IRenderable? RenderImage(ImageRef? image)
@@ -102,7 +103,12 @@ internal static class RichRenderer
         if (image is null)
             return null;
         var avatar = image.Role == ImageRole.Avatar;
-        var drawn = avatar ? Skin.Head(image.Source, AvatarScale) : Pixels.From(image.Source);
+        var crop = image.Crop is { } region
+            ? new PixelCrop(region.X, region.Y, region.Width, region.Height)
+            : (PixelCrop?)null;
+        var drawn = avatar
+            ? Pixels.From(image.Source, AvatarScale * 8, crop, square: true)
+            : Pixels.From(image.Source, crop: crop);
         if (drawn is not null)
             return drawn;
         if (image.FallbackSeed is not { Length: > 0 } seed)

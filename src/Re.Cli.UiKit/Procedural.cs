@@ -7,7 +7,7 @@ namespace Re.Cli.UiKit;
 /// <summary>Synthesizes a deterministic placeholder image when a real one is missing, so a card is
 /// never blank. Everything here is a pure function of a seed string: the same id always draws the
 /// same tile, offline and without a byte of network or a bundled asset. This is the general
-/// counterpart to <see cref="Skin"/> and <see cref="Pixels"/>, which draw real bytes.</summary>
+/// counterpart to <see cref="Pixels"/>, which draws real bytes.</summary>
 public static class Procedural
 {
     private const int Cells = 8;

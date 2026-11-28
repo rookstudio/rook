@@ -152,6 +152,12 @@ These are the parts of the architecture that made the integration possible and s
   commands-only game cannot disappear from the GUI silently. The scaffold stamps the kind, and the
   three first-party games declare it. Official and community modules use the same field; neither
   carries a core list entry.
+- **2026-11-28, format-neutral images:** `ImageRef` carries an optional `ImageCrop` (a pixel
+  rectangle), and `Pixels.From` samples it when it fits the image; an out-of-bounds crop falls back
+  instead of showing a partial face, and avatars centre-crop when a producer gives no region. The
+  Minecraft skin crop (`Skin.cs`, 8×8 at offset 8,8 in a 64×64 atlas) is deleted from the shared
+  UiKit. A game that knows its own atlas supplies the crop; the CLI and any other surface stay
+  format-neutral, and the procedural placeholder still fills a missing portrait.
 
 ## Register
 
@@ -701,7 +707,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-38 - Avatar rendering is hardcoded to Minecraft skins
 
-- **Status:** open. **Priority:** P2.
+- **Status:** resolved. **Priority:** P2.
 - **Evidence:** `src/Re.Cli.UiKit/Skin.cs` crops the 8×8 face at (8,8) of a 64×64 skin, and
   `RichRenderer` uses it for every avatar image. There is no generic avatar shape, region or
   module-supplied transform.
@@ -710,6 +716,12 @@ These are the parts of the architecture that made the integration possible and s
 - **Direction:** let an image card declare its avatar region and scale (or accept a module-owned
   transform); keep the Minecraft crop as one implementation of that contract.
 - **Done when:** a non-Minecraft module shows a head/avatar without editing `Re.Cli.UiKit`.
+- **Resolution:** the vocabulary carries a neutral `ImageRef.Crop` (`ImageCrop`: x, y, width,
+  height in image pixels). `Pixels.From` samples the region only when it fits the image; an
+  out-of-bounds or empty crop degrades to the placeholder. Avatars centre-crop when no region is
+  given, and `Skin.cs` is deleted. A game that knows its atlas sets `Crop` on the `ImageRef` it
+  produces; the surface never learns a game's skin layout. Existing fallback avatars keep their
+  procedural placeholders.
 
 #### NSG-39 - GUI discovery is not enforced by conformance
 

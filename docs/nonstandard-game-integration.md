@@ -144,6 +144,14 @@ These are the parts of the architecture that made the integration possible and s
   longest label dropped from `tModLoader bootstrap` to `Bootstrap`, so the value column starts
   eleven cells earlier and no row wraps at 100 columns (the two boxes are ~47 and ~58 cells, not
   the 92-cell cap).
+- **2026-11-28, module-owned surface metadata:** a command now declares the typed payload it
+  returns (`[Command(PayloadType = "…")]`), and the catalog carries it without a core switch; the
+  old id map is gone, and the desktop catalog parses the name so a surface can choose a renderer
+  locally. `module.json` gained `kind: game | extension`; a game module must contribute readiness
+  or a launcher game, checked by conformance (`game.no-presence`) and by a loader diagnostic, so a
+  commands-only game cannot disappear from the GUI silently. The scaffold stamps the kind, and the
+  three first-party games declare it. Official and community modules use the same field; neither
+  carries a core list entry.
 
 ## Register
 
@@ -672,7 +680,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-37 - The command catalog names typed payloads in a core switch
 
-- **Status:** open. **Priority:** P1.
+- **Status:** resolved. **Priority:** P1.
 - **Evidence:** `src/Re.Cli.App/CommandCatalogPlugin.cs` maps `minecraft.*` and `terraria.*`
   command ids to payload type names in `PayloadType`, so a new game's typed result needs an edit in
   the core catalog. The desktop catalog (`apps/desktop/lib/src/state/command_catalog.dart`) does
@@ -683,6 +691,13 @@ These are the parts of the architecture that made the integration possible and s
   and thread it into `LauncherCommandView`; delete the switch. Add a conformance check that a
   command returning a typed payload names it.
 - **Done when:** deleting the switch leaves every installed module's catalog unchanged.
+- **Resolution:** `[Command(PayloadType = "…")]` now feeds `CommandDeclaration.PayloadType` and
+  `LauncherCommandView.PayloadType`; the core switch is deleted and every formerly mapped command
+  declares its own name. Modules own the value, so a community game needs no catalog edit. The
+  desktop `CatalogCommand` now parses and exposes `payloadType` for a local renderer choice. The
+  switch also carried a typo (`re.daemon.daemon.status` with a dot) that had silently dropped the
+  daemon status payload; declaration fixes it. No conformance check was added: a payload name is a
+  rendering hint, not a shape the core can verify.
 
 #### NSG-38 - Avatar rendering is hardcoded to Minecraft skins
 
@@ -698,7 +713,7 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-39 - GUI discovery is not enforced by conformance
 
-- **Status:** open. **Priority:** P2.
+- **Status:** resolved. **Priority:** P2.
 - **Evidence:** `OverviewProductPlugin` builds `games` only from `AddLauncherGame` snapshots and
   `IEcosystemReadiness` reports; `ModuleConformance` checks id uniqueness and never requires
   either. A module with commands only loads, routes, and passes conformance but never appears on
@@ -710,6 +725,12 @@ These are the parts of the architecture that made the integration possible and s
   stable code. The scaffold already emits readiness, so only hand-written modules can hit this.
 - **Done when:** a game module without readiness or a launcher-game snapshot fails (or warns)
   during conformance instead of silently disappearing from the GUI.
+- **Resolution:** `module.json` schema 2 accepts `"kind": "game" | "extension"`, with an unknown
+  token refused before assembly load. `ModuleConformance.Inspect(module, kind: ModuleKind.Game)`
+  reports `game.no-presence`, and the loader adds a startup diagnostic for the same condition while
+  still loading the module, so the CLI stays usable. The `rl module new` scaffold stamps
+  `"kind": "game"` and passes the kind in its conformance test; Minecraft, Sunrise and Terraria
+  declare it. Official and community modules go through the same field.
 
 ## Priority map
 

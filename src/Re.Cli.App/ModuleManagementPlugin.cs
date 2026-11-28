@@ -48,6 +48,7 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
 /// <summary>Lists every installed module manifest without loading module code.</summary>
 [Command("re.modules/module.list", Summary = "List installed launcher modules",
     Execution = CommandExecution.ReadOnly,
+    PayloadType = "ModuleListView",
     Description =
         "Read each installed module.json under the module root and report its id, version, entry "
         + "type and assembly. No module code is loaded; use --json for the typed payload.",
@@ -61,6 +62,7 @@ internal sealed record ModuleListInput();
 /// <summary>Verifies every installed module against the deployment trust policy.</summary>
 [Command("re.modules/module.audit", Summary = "Verify installed modules against the trust policy",
     Execution = CommandExecution.ReadOnly,
+    PayloadType = "ModuleAuditView",
     Description =
         "Verify every installed module's manifest digest and signature against the deployment "
         + "trust policy without loading module code or calling Register. Report the evidence "

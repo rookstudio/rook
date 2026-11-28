@@ -311,6 +311,62 @@ public sealed class ModuleTrustTests
     }
 
     [Fact]
+    public void Loader_RejectsUnknownModuleKind()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(
+                root,
+                new
+                {
+                    schemaVersion = 2,
+                    kind = "plugin",
+                    id = "fake",
+                    assembly = "Fake.dll",
+                    entry = "Fake.Module",
+                });
+
+            var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error => error.Contains("supported kinds"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Loader_RequiresSchemaTwoForModuleKind()
+    {
+        var root = TempDirectory();
+        try
+        {
+            WriteModule(
+                root,
+                new
+                {
+                    schemaVersion = 1,
+                    kind = "game",
+                    id = "fake",
+                    assembly = "Fake.dll",
+                    entry = "Fake.Module",
+                });
+
+            var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
+
+            loaded.Modules.Should().BeEmpty();
+            loaded.Errors.Should().Contain(error => error.Contains("schema 2 is required"));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public void Audit_AcceptsSchemaOneWithoutCapabilities()
     {
         var root = TempDirectory();

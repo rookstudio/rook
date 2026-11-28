@@ -31,6 +31,7 @@ public sealed record DaemonStopInput();
 
 /// <summary>Reports whether the daemon is running.</summary>
 [Command("re.daemon/daemon.status", Summary = "Show the background daemon's status",
+    PayloadType = "LauncherDaemonStatusView",
     Examples = new[] { "rl daemon status" })]
 public sealed class DaemonStatusCommand(IDaemonOperations service)
     : ProductCommand<IDaemonOperations, DaemonStatusInput>(service, "daemon.status");

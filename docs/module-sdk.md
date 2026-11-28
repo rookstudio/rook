@@ -73,12 +73,19 @@ if (!report.IsValid)
 }
 ```
 
+A game module passes its manifest kind so the check covers the overview contract:
+
+```csharp
+var report = ModuleConformance.Inspect(new AcmeModule(), kind: ModuleKind.Game);
+```
+
 The check runs `Register` with a capture builder and `Configure` on every contributed plugin. It
 reports:
 
 - a registration or plugin-configuration exception;
 - empty or duplicate module groups;
 - duplicate plugin, readiness, game or daemon-operation ids;
+- a game module that contributes neither readiness nor a launcher game (`game.no-presence`);
 - a command type without `[Command]`, an empty id, or a duplicate id;
 - a command whose `re.product/<root>.<path>` id routes through a root no module group declares.
 
@@ -158,6 +165,7 @@ The extended schema is optional:
 ```json
 {
   "schemaVersion": 2,
+  "kind": "game",
   "id": "external-sample",
   "version": "1.0.0",
   "assembly": "Re.Sample.ExternalModule.dll",
@@ -183,6 +191,13 @@ is still "trusted startup code". Do not describe a module as sandboxed.
 describe a module before running it: `module list` and `module audit` read it without loading the
 assembly. It is **not** a permission grant, not enforced, and not part of the signature payload.
 An invalid, duplicate or schema-1 capability declaration is refused before assembly load.
+
+`kind` is `game` for a playable ecosystem and `extension` (or absent) for account providers, tools
+and shared services. A game module must contribute `AddReadiness(...)` or `AddLauncherGame(...)` so
+the overview can list it; the loader reports a startup diagnostic when it does not, and
+`ModuleConformance.Inspect(module, kind: ModuleKind.Game)` fails with `game.no-presence`. `kind`
+requires schema 2, and an unknown token is refused before assembly load. It is a routing hint for
+surfaces, not a trust level: official and community modules declare the same field.
 
 `settings` is an allowlist, not a declaration of intent. The loader scopes
 `ModuleOptions.Configuration` to exactly those names before calling `Register`; absent or empty

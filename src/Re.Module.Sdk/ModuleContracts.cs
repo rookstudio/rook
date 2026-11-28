@@ -16,6 +16,43 @@ public static class ModuleContract
     public const int Version = 3;
 }
 
+/// <summary>What a module contributes to the launcher. A <see cref="Game"/> module must give the
+/// overview something to show — ecosystem readiness or a launcher-game snapshot — so it cannot
+/// load as a set of commands that no surface lists; an <see cref="Extension"/> module (accounts,
+/// tools) may add commands without a game page.</summary>
+public enum ModuleKind
+{
+    /// <summary>A non-game extension: account providers, tools, shared services.</summary>
+    Extension,
+
+    /// <summary>A playable ecosystem; the manifest declares <c>"kind": "game"</c>.</summary>
+    Game,
+}
+
+/// <summary>The manifest tokens for <see cref="ModuleKind"/>. A missing kind reads as an
+/// extension so schema-1 manifests keep loading.</summary>
+public static class ModuleKinds
+{
+    /// <summary>The manifest token for a playable ecosystem.</summary>
+    public const string Game = "game";
+
+    /// <summary>The manifest token for a non-game extension.</summary>
+    public const string Extension = "extension";
+
+    /// <summary>True when <paramref name="kind"/> is null, empty or a known token.</summary>
+    public static bool IsKnown(string? kind) =>
+        string.IsNullOrWhiteSpace(kind)
+        || kind.Equals(Game, StringComparison.OrdinalIgnoreCase)
+        || kind.Equals(Extension, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Maps a manifest token to the SDK kind; unknown tokens are the caller's error to
+    /// report before this is reached.</summary>
+    public static ModuleKind Parse(string? kind) =>
+        string.Equals(kind, Game, StringComparison.OrdinalIgnoreCase)
+            ? ModuleKind.Game
+            : ModuleKind.Extension;
+}
+
 /// <summary>Stamped on a module assembly so the loader can reject an incompatible contract before
 /// it enumerates or constructs any module type.</summary>
 [AttributeUsage(AttributeTargets.Assembly)]

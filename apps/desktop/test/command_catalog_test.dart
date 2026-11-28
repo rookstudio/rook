@@ -134,6 +134,21 @@ void main() {
       isTrue,
     );
   });
+
+  test('declared payload type is carried and absent means flat fields', () {
+    final typed = CatalogCommand.fromJson({
+      'id': 're.product/terraria.status',
+      'path': ['terraria', 'status'],
+      'payloadType': 'TerrariaStatus',
+    })!;
+    final plain = CatalogCommand.fromJson({
+      'id': 're.product/terraria.play',
+      'path': ['terraria', 'play'],
+    })!;
+
+    expect(typed.payloadType, 'TerrariaStatus');
+    expect(plain.payloadType, isEmpty);
+  });
 }
 
 void catalogRequirementTests() {

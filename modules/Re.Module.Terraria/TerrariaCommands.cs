@@ -10,6 +10,7 @@ public interface ITerrariaOperations : IProductOperations;
 
 /// <summary>Shows Steam, app and mod readiness.</summary>
 [Command("re.product/terraria.status", Summary = "Show Terraria and tModLoader status",
+    PayloadType = "TerrariaStatus",
     Examples = new[] { "rl terraria status" })]
 public sealed class TerrariaStatusCommand(ITerrariaOperations service)
     : ProductCommand<ITerrariaOperations, TerrariaStatusInput>(service, "terraria.status");
@@ -68,6 +69,7 @@ public sealed record TerrariaPlayInput(
 
 /// <summary>Lists Workshop and locally installed tModLoader mods and their enabled state.</summary>
 [Command("re.product/terraria.mods.list", Summary = "List tModLoader mods",
+    PayloadType = "TerrariaModsView",
     Examples = new[] { "rl terraria mods list" })]
 public sealed class TerrariaModsListCommand(ITerrariaOperations service)
     : ProductCommand<ITerrariaOperations, TerrariaModsListInput>(service, "terraria.mods.list");
@@ -127,6 +129,7 @@ public sealed record TerrariaModsInstallInput(
 
 /// <summary>Lists local Terraria worlds without parsing the binary format.</summary>
 [Command("re.product/terraria.worlds.list", Summary = "List local Terraria worlds",
+    PayloadType = "TerrariaLocalListView",
     Examples = new[] { "rl terraria worlds list" })]
 public sealed class TerrariaWorldsCommand(ITerrariaOperations service)
     : ProductCommand<ITerrariaOperations, TerrariaWorldsInput>(service, "terraria.worlds.list");
@@ -160,6 +163,7 @@ public sealed record TerrariaWorldDeleteInput(
 
 /// <summary>Lists local Terraria player files.</summary>
 [Command("re.product/terraria.players.list", Summary = "List local Terraria players",
+    PayloadType = "TerrariaLocalListView",
     Examples = new[] { "rl terraria players list" })]
 public sealed class TerrariaPlayersCommand(ITerrariaOperations service)
     : ProductCommand<ITerrariaOperations, TerrariaPlayersInput>(service, "terraria.players.list");

@@ -29,7 +29,8 @@ public static class ModuleConformance
     /// when a module's registration needs them.</summary>
     public static ModuleConformanceReport Inspect(
         ILauncherModule module,
-        ModuleServices? services = null)
+        ModuleServices? services = null,
+        ModuleKind kind = ModuleKind.Extension)
     {
         ArgumentNullException.ThrowIfNull(module);
         var issues = new List<ModuleConformanceIssue>();
@@ -67,6 +68,16 @@ public static class ModuleConformance
             value => $"Launcher game '{value}' is added twice.", issues);
         CheckUnique(moduleBuilder.DaemonKinds, "daemon-kind.duplicate",
             value => $"Daemon operation kind '{value}' is declared twice.", issues);
+        if (kind == ModuleKind.Game
+            && moduleBuilder.GameIds.Count == 0
+            && moduleBuilder.ReadinessIds.Count == 0)
+        {
+            issues.Add(new ModuleConformanceIssue(
+                "game.no-presence",
+                $"Game module '{SafeId(module)}' contributes neither ecosystem readiness nor a "
+                + "launcher game; the GUI will not list it. Add AddReadiness(...) or "
+                + "AddLauncherGame(...)."));
+        }
 
         var commands = new List<Type>();
         var commandIds = new HashSet<string>(StringComparer.Ordinal);

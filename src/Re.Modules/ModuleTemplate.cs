@@ -240,6 +240,7 @@ public static partial class ModuleTemplate
         $$"""
         {
           "schemaVersion": 2,
+          "kind": "game",
           "id": "{{id}}",
           "version": "1.0.0",
           "assembly": "{{name}}.dll",
@@ -397,7 +398,7 @@ public static partial class ModuleTemplate
             [Fact]
             public void ModulePassesConformance()
             {
-                var report = ModuleConformance.Inspect(new {{className}}());
+                var report = ModuleConformance.Inspect(new {{className}}(), kind: ModuleKind.Game);
 
                 report.IsValid.Should().BeTrue(
                     string.Join("; ", report.Issues.Select(issue => issue.Message)));

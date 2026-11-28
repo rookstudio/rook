@@ -279,6 +279,15 @@ public static class LauncherModuleLoader
                     if (sharedOptions is not null)
                         services.ReplaceForHost(sharedOptions);
                 }
+                if (manifest.IsGame
+                    && builder.Readiness.Count == 0
+                    && builder.LauncherGames.Count == 0)
+                {
+                    result.Errors.Add(
+                        $"Game module '{manifest.Id}' declares kind 'game' but contributes no "
+                        + "ecosystem readiness or launcher game; the GUI cannot list it. Add "
+                        + "AddReadiness(...) or AddLauncherGame(...).");
+                }
                 result.Modules.Add(
                     new LoadedModule(module, builder.Plugins)
                     {

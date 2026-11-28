@@ -28,6 +28,7 @@ public sealed record InstanceCreateInput(
 
 /// <summary>Lists named instances.</summary>
 [Command("re.product/minecraft.instance.list", Summary = "List Minecraft instances",
+    PayloadType = "LauncherInstanceListView",
     Examples = new[] { "rl minecraft instance list" })]
 public sealed class InstanceListCommand(IInstanceOperations service)
     : ProductCommand<IInstanceOperations, InstanceListInput>(service, "instance.list");

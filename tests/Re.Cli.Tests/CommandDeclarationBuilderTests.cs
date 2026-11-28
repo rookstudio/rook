@@ -85,6 +85,18 @@ public class CommandDeclarationBuilderTests
     }
 
     [Fact]
+    public void PayloadType_ComesFromTheCommandAttribute()
+    {
+        var declared = CommandDeclarationBuilder.Build<SampleInput>(
+            new CommandAttribute("test.sample") { PayloadType = "SampleView" });
+        var absent = CommandDeclarationBuilder.Build<SampleInput>(
+            new CommandAttribute("test.sample"));
+
+        declared.PayloadType.Should().Be("SampleView");
+        absent.PayloadType.Should().BeNull();
+    }
+
+    [Fact]
     public void IdType_DetectedAsWireId()
     {
         var declaration = CommandDeclarationBuilder.Build<SampleInput>(new CommandAttribute("test.sample") { Summary = "sample" });

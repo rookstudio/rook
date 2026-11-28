@@ -31,6 +31,15 @@ internal sealed record ModuleManifest
 
     public int SchemaVersion { get; init; } = MinimumSchemaVersion;
 
+    /// <summary>What the module is for: <c>"game"</c> for a playable ecosystem, <c>"extension"</c>
+    /// or absent for account providers, tools and shared services. A game module must contribute
+    /// readiness or a launcher game, so no surface can silently omit it.</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>True when the manifest declares a playable ecosystem.</summary>
+    [JsonIgnore]
+    public bool IsGame => string.Equals(Kind, ModuleKinds.Game, StringComparison.OrdinalIgnoreCase);
+
     public string Version { get; init; } = "0.0.0";
 
     public int MinHostApi { get; init; } = 1;
@@ -143,6 +152,20 @@ internal static class ModuleCompatibility
         if (manifest.Capabilities is { Count: > 0 } && manifest.SchemaVersion < 2)
         {
             return $"Module '{manifest.Id}' declares capabilities; manifest schema 2 is required.";
+        }
+
+        if (!string.IsNullOrWhiteSpace(manifest.Kind))
+        {
+            if (!ModuleKinds.IsKnown(manifest.Kind))
+            {
+                return $"Module '{manifest.Id}' declares kind '{manifest.Kind}'; supported kinds "
+                    + $"are '{ModuleKinds.Game}' and '{ModuleKinds.Extension}'.";
+            }
+
+            if (manifest.SchemaVersion < 2)
+            {
+                return $"Module '{manifest.Id}' declares a kind; manifest schema 2 is required.";
+            }
         }
 
         return ValidateCapabilities(manifest);

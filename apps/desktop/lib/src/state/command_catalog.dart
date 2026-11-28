@@ -13,6 +13,7 @@ class CatalogCommand {
     required this.params,
     this.execution = 'standard',
     this.preflight = '',
+    this.payloadType = '',
   });
 
   final String id;
@@ -28,6 +29,11 @@ class CatalogCommand {
 
   /// Declared command id that can show effects or a plan before consent, or empty.
   final String preflight;
+
+  /// Name the module gave its typed payload, or empty when the command returns only flat
+  /// fields. The shell may switch its own renderer on this name; the core never maps command
+  /// ids to game-specific shapes.
+  final String payloadType;
 
   String get label => path.join(' ');
   String get root => path.isEmpty ? '' : path.first;
@@ -76,6 +82,7 @@ class CatalogCommand {
       ],
       execution: normalizeExecution(json['execution']),
       preflight: text(json['preflight']),
+      payloadType: text(json['payloadType']).trim(),
     );
   }
 }

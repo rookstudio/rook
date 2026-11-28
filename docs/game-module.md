@@ -24,6 +24,8 @@ Add `module.json` next to the project and copy it to the output:
 
 ```json
 {
+  "schemaVersion": 2,
+  "kind": "game",
   "id": "terraria",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",
@@ -32,10 +34,14 @@ Add `module.json` next to the project and copy it to the output:
 ```
 
 `id` is the stable module identity; `assembly` is relative to the module directory; `entry` is the
-`ILauncherModule` type; `after` is an optional topological dependency list. The loader refuses a
-manifest that escapes its directory, a mismatched entry type, a contract-version mismatch, or a
-dependency cycle, and surfaces the failure as a startup diagnostic without taking the platform
-down.
+`ILauncherModule` type; `after` is an optional topological dependency list. `kind` is `game` for a
+playable ecosystem and `extension` (or absent) for account providers, tools and shared services. A
+`game` module must contribute `AddReadiness(...)` or `AddLauncherGame(...)`: the loader adds a
+startup diagnostic when it does not, and `ModuleConformance.Inspect(module, kind: ModuleKind.Game)`
+fails with `game.no-presence`. That is what keeps a game from loading as commands no GUI lists.
+The loader refuses a manifest that escapes its directory, a mismatched entry type, a
+contract-version mismatch, an unknown `kind`, or a dependency cycle, and surfaces the failure as a
+startup diagnostic without taking the platform down.
 
 Stamp the assembly so the loader can reject an incompatible contract before constructing anything:
 
@@ -74,9 +80,10 @@ public sealed class TerrariaModule : ILauncherModule
         // The product plugin owns commands and durable product use cases.
         builder.AddPlugin(TerrariaProductPlugin.Id, new TerrariaProductPlugin(/* ... */));
 
-        // Optional but expected for a full product: health and first-run readiness.
-        builder.AddDoctorProbe(new TerrariaStorageDoctorProbe(/* ... */));
+        // Required for kind "game": the overview must have something to list.
         builder.AddReadiness(new TerrariaReadiness(/* ... */));
+        // Optional: module-owned diagnostics.
+        builder.AddDoctorProbe(new TerrariaStorageDoctorProbe(/* ... */));
 
         // Claim daemon operation kinds only if the game has background work.
         builder.AddDaemonHandler("terraria-install", SubmitAsync);
@@ -251,6 +258,19 @@ Declare a read-only preflight command when a consent flag needs evidence before 
 The catalog carries the id as `preflight`; the generated form maps matching parameter names (then
 positional arguments) into the preflight argv, shows the result, and disables the consent-bearing
 submit until it succeeds. The preflight is evidence, not authorization.
+
+Declare the typed payload a command returns, so a surface can pick its own renderer without the
+core knowing any game:
+
+```csharp
+[Command("re.product/mygame.instance.list", Summary = "List MyGame instances",
+    PayloadType = "MyGameInstanceListView")]
+```
+
+The catalog carries the name as `payloadType`, empty when the command returns only flat fields.
+The core never maps command ids to payload shapes: the module owns the name, and a surface may
+switch on it in its own code or ignore it. `--json` keeps the typed payload in `payload`; the name
+is a rendering hint, not a new wire contract.
 
 ## 6. First-run readiness
 

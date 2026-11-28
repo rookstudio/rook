@@ -42,7 +42,7 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
                     declaration.Params.Select(ToParamView).ToArray(),
                     ExecutionText(declaration.Execution),
                     declaration.Preflight,
-                    PayloadType(declaration.Id.Value)));
+                    declaration.PayloadType));
             }
         }
 
@@ -74,24 +74,6 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
         var byLength = left.Path.Count.CompareTo(right.Path.Count);
         return byLength != 0 ? byLength : string.CompareOrdinal(left.Id, right.Id);
     }
-
-    /// <summary>The typed payload a GUI surface is expected to consume. Flat fields remain for the
-    /// terminal; these IDs are the surfaces that render data rather than another command.</summary>
-    private static string? PayloadType(string id) => id switch
-    {
-        "re.modules/module.list" => "ModuleListView",
-        "re.modules/module.audit" => "ModuleAuditView",
-        "re.accounts/account.list" => "LauncherAccountList",
-        "re.accounts/account.bindings" => "LauncherAccountBindingsView",
-        "re.daemon.daemon.status" => "LauncherDaemonStatusView",
-        "re.product/minecraft.instance.list" => "LauncherInstanceListView",
-        "re.product/minecraft.java.list" => "LauncherJavaRuntimeListView",
-        "re.product/terraria.status" => "TerrariaStatus",
-        "re.product/terraria.mods.list" => "TerrariaModsView",
-        "re.product/terraria.worlds.list" => "TerrariaLocalListView",
-        "re.product/terraria.players.list" => "TerrariaLocalListView",
-        _ => null,
-    };
 
     private static string ExecutionText(CommandExecution execution) => execution switch
     {

@@ -122,7 +122,7 @@ scope.
 
 Minecraft consumes `IAccountDirectory` and `IAccountSessionBroker`; `Re.Module.Minecraft` no longer
 owns account commands or credential storage. Sunrise does the same through
-`HorizonPlatformSessions`.
+`SunrisePlatformSessions`.
 
 ## Commands
 

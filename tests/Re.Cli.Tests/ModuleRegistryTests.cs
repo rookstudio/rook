@@ -153,6 +153,115 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public void SignedIndex_RejectsATamperedRegistryUrl()
+    {
+        using var fixture = new RegistryFixture();
+        var document = fixture.IndexDocument(
+            "https://example.invalid/registries/minecraft/registry.json");
+        var json = JsonSerializer.Serialize(document with
+        {
+            Signature = fixture.SignIndex(document),
+        });
+
+        var valid = ModuleRegistryIndex.Load(
+            json,
+            fixture.Base + "/index.json",
+            fixture.Key,
+            allowUnsigned: false,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out var validError);
+        var tampered = ModuleRegistryIndex.Load(
+            json.Replace(
+                "https://example.invalid/registries/minecraft/registry.json",
+                "https://evil.invalid/registry.json",
+                StringComparison.Ordinal),
+            fixture.Base + "/index.json",
+            fixture.Key,
+            allowUnsigned: false,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out var tamperedError);
+
+        validError.Should().BeNull();
+        valid.Should().NotBeNull();
+        tampered.Should().BeNull();
+        tamperedError.Should().Contain("signature");
+    }
+
+    [Fact]
+    public void Catalog_ResolvesEachPackageAgainstItsOwnChildRegistry()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("alpha", "1.0.0");
+        fixture.WritePackage("beta", "1.0.0");
+        var alpha = fixture.WriteRegistryAt(
+            "alpha",
+            signed: false,
+            fixture.Entry("alpha", "1.0.0", packageId: "alpha"));
+        var beta = fixture.WriteRegistryAt(
+            "beta",
+            signed: false,
+            fixture.Entry("beta", "1.0.0", packageId: "beta"));
+        var alphaRegistry = ModuleRegistry.LoadFile(
+            alpha,
+            null,
+            allowUnsigned: true,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out _)!;
+        var betaRegistry = ModuleRegistry.LoadFile(
+            beta,
+            null,
+            allowUnsigned: true,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out _)!;
+
+        var catalog = ModuleRegistry.Combine(
+            [alphaRegistry, betaRegistry],
+            fixture.Base + "/index.json",
+            out var error);
+
+        error.Should().BeNull();
+        catalog!.Document.Modules!.Select(entry => entry.Id)
+            .Should().BeEquivalentTo("alpha", "beta");
+        catalog.ResolvePackageUrl(catalog.Document.Modules!.Single(entry => entry.Id == "alpha"))
+            .Should().Contain(Path.Combine("alpha", "packages", "alpha-1.0.0.tar.gz"));
+        catalog.ResolvePackageUrl(catalog.Document.Modules!.Single(entry => entry.Id == "beta"))
+            .Should().Contain(Path.Combine("beta", "packages", "beta-1.0.0.tar.gz"));
+    }
+
+    [Fact]
+    public async Task IndexCatalog_ListsEntriesFromEveryChildRegistry()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("alpha", "1.0.0");
+        fixture.WritePackage("beta", "1.0.0");
+        var alpha = fixture.WriteRegistryAt(
+            "alpha",
+            signed: false,
+            fixture.Entry("alpha", "1.0.0"));
+        var beta = fixture.WriteRegistryAt(
+            "beta",
+            signed: false,
+            fixture.Entry("beta", "1.0.0"));
+        var index = fixture.WriteIndex(
+            ("alpha", "Alpha registry", alpha),
+            ("beta", "Beta registry", beta));
+        var rl = await fixture.HarnessAsync(index);
+
+        var listed = await rl.RunAsync(
+            "module", "registry", "list", "--registry", index);
+
+        listed.Exit.Should().Be(0, Because(listed));
+        listed.Written.Should().Contain("Alpha")
+            .And.Contain("Beta")
+            .And.Contain("Registries:")
+            .And.Contain("2");
+    }
+
+    [Fact]
     public void Registry_RefusesAnUnsafeModuleId()
     {
         using var fixture = new RegistryFixture();
@@ -243,11 +352,14 @@ public sealed class ModuleRegistryTests
                 Packages,
                 $"{packageId ?? id}-{version}.tar.gz");
             var sha = sha256Override ?? ModuleTrustVerifier.ComputeSha256(package);
+            var display = id == "external-sample"
+                ? "External Sample"
+                : char.ToUpperInvariant(id[0]) + id[1..];
             return new ModuleRegistryEntry(
                 id,
                 version,
                 ModuleKinds.Extension,
-                id == "external-sample" ? "External Sample" : id,
+                display,
                 "A test package.",
                 new ModuleRegistryPackage($"packages/{Path.GetFileName(package)}", sha),
                 Optional: optional,
@@ -259,11 +371,79 @@ public sealed class ModuleRegistryTests
 
         public string WriteRegistry(
             bool signed,
+            params ModuleRegistryEntry[] entries) =>
+            WriteDocument(Base, "Test registry", signed, entries);
+
+        public string WriteRegistryAt(
+            string directory,
+            bool signed,
+            params ModuleRegistryEntry[] entries)
+        {
+            var root = Path.Combine(Base, directory);
+            Directory.CreateDirectory(root);
+            return WriteDocument(root, "Test registry " + directory, signed, entries);
+        }
+
+        public ModuleRegistryIndexDocument IndexDocument(string url) =>
+            IndexDocument(("test", "Test registry", url));
+
+        public string SignIndex(ModuleRegistryIndexDocument document) =>
+            Convert.ToBase64String(Key.SignData(
+                document.CanonicalBytes(),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+
+        public ModuleRegistryIndexDocument IndexDocument(
+            params (string Id, string Name, string Url)[] registries)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return new ModuleRegistryIndexDocument(
+                Name: "Test index",
+                IssuedAt: now,
+                ExpiresAt: now.AddDays(30),
+                Registries: registries
+                    .Select(registry => new ModuleRegistryIndexEntry(
+                        registry.Id,
+                        registry.Name,
+                        registry.Url,
+                        "Test publisher",
+                        Sha256: new string('a', 64)))
+                    .ToArray());
+        }
+
+        public string WriteIndex(
+            params (string Id, string Name, string RegistryPath)[] registries)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var entries = registries
+                .Select(registry => new ModuleRegistryIndexEntry(
+                    registry.Id,
+                    registry.Name,
+                    Path.GetRelativePath(Base, registry.RegistryPath)
+                        .Replace(Path.DirectorySeparatorChar, '/'),
+                    "Test publisher",
+                    Sha256: Convert.ToHexStringLower(
+                        SHA256.HashData(File.ReadAllBytes(registry.RegistryPath)))))
+                .ToArray();
+            var document = new ModuleRegistryIndexDocument(
+                Name: "Test index",
+                IssuedAt: now,
+                ExpiresAt: now.AddDays(30),
+                Registries: entries);
+            var path = Path.Combine(Base, "index.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(document));
+            return path;
+        }
+
+        private string WriteDocument(
+            string directory,
+            string name,
+            bool signed,
             params ModuleRegistryEntry[] entries)
         {
             var now = DateTimeOffset.UtcNow;
             var document = new ModuleRegistryDocument(
-                Name: "Test registry",
+                Name: name,
                 IssuedAt: now,
                 ExpiresAt: now.AddDays(30),
                 Modules: entries);
@@ -278,7 +458,7 @@ public sealed class ModuleRegistryTests
                 };
             }
 
-            var path = Path.Combine(Base, "registry.json");
+            var path = Path.Combine(directory, "registry.json");
             File.WriteAllText(path, JsonSerializer.Serialize(document));
             return path;
         }

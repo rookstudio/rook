@@ -80,7 +80,7 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Platform | Self-contained Linux x86-64 release artifact | Windows, macOS, Linux ARM, or portable Secret Service substitutes |
 | Accounts | Provider-neutral account store and session broker; always-available offline identity; optional Microsoft and Ely.by provider modules; per-consumer bindings, logout, explicit refresh, and credential refresh when an approved online launch needs it | Silent refresh merely on startup, plaintext credential fallback, online login without network and Secret Service, or a provider-specific account type leaking into a game |
 | Instances | Durable named Vanilla, Fabric, Quilt, Forge, NeoForge and LiteLoader instances; configurable launch settings; multiple instances may use one game version | A claim that every historical or snapshot metadata shape and publisher endpoint works |
-| Sunrise (`rl sunrise`) | A separate `eco:horizon/instance` ecosystem and `Re.Module.Sunrise` module: `rl sunrise setup` (or `install` + `prepare`) downloads the public game archive and Mojang files, local instances are managed by `rl`, and `play` starts `sunrise-client` directly; `--offline` uses a local profile | A Sunrise plan or snapshot; ported modpack instances; modpack browsing |
+| Sunrise (`rl sunrise`) | A separate `eco:sunrise/instance` ecosystem and `Re.Module.Sunrise` module: `rl sunrise setup` (or `install` + `prepare`) downloads the public game archive and Mojang files, local instances are managed by `rl`, and `play` starts `sunrise-client` directly; `--offline` uses a local profile | A Sunrise plan or snapshot; ported modpack instances; modpack browsing |
 | Installation | Plan, install, and repair with explicit source consent and protected user data | A repository browser or unconstrained network access |
 | Launch | Account-aware ReLib assembly handed to the supervised neutral process boundary; declared pre-launch and post-exit hooks | Sandboxed plugin execution or confinement of a person's shell hook to instance storage |
 | Java | `java list`, `java select`, `java install`, and `java doctor`; a hermetic clean-machine managed-runtime journey | A hermetic gate proving live-vendor provisioning or a real Minecraft JVM start |
@@ -92,13 +92,13 @@ and command assembly; the kernel owns the final supervised process boundary and 
 | Inspection | `present` describes settings through the presentable verb, `contain` shows writable roots and sealed subtrees through the storage-boundary port, and `kinds` lists the declarations behind opaque `--kind` values | A generic enumeration verb, or a settings writer for every ecosystem |
 | Store | Fail-closed, dry-run-first collection over plans, active/pending desired state and snapshots; best-effort sharing of equivalent bytes across digest algorithms | Incremental reachability tracking or guaranteed physical deduplication on every filesystem |
 
-Sunrise (formerly Horizon) is the second real ecosystem, not a rename of Minecraft, and ships as
+Sunrise is the second real ecosystem, not a rename of Minecraft, and ships as
 the independent `Re.Module.Sunrise` module. It is Rust-native, has no JVM and
 owns `.smod` content. `rl` also owns its installation: it downloads the published game archive,
 prepares resources from Mojang's public files, manages local instances, projects the selected
 account's `minecraft:java-session` (or an offline profile), and starts the installed
 `sunrise-client` directly. The
-Sunrise launcher is neither installed nor invoked. See [`horizon.md`](horizon.md).
+Sunrise launcher is neither installed nor invoked. See [`sunrise.md`](sunrise.md).
 
 The tests use pinned fixtures such as Minecraft 1.20.1 for deterministic proof. The CLI accepts a
 version requested for an instance, but this does not generalize fixture coverage into a promise that

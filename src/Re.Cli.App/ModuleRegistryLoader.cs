@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Re.Module.Sdk;
 using Re.Modules;
 using Re.Platform.Local;
@@ -17,6 +18,9 @@ internal sealed record ModuleRegistryLoad(
 /// <summary>A verified package archive on disk, or the reason it could not be obtained.</summary>
 internal sealed record ModulePackageDownload(string? Path, string? Error);
 
+/// <summary>One registry/index document read from a file or HTTP cache.</summary>
+internal sealed record DocumentRead(string? Json, string? Error, bool FromCache);
+
 /// <summary>Fetches a signed registry from a file or HTTP(S), caches the last successful document,
 /// and falls back to that cache when the network is unavailable. Verification uses the deployment
 /// trust key; an unsigned registry is accepted only when trust is permissive.</summary>
@@ -27,7 +31,7 @@ internal sealed class ModuleRegistryLoader(
     /// <summary>The official registry location. A deployment can override it with RL_REGISTRY or
     /// --registry; the repository name is the only deployment detail the core owns.</summary>
     internal const string DefaultSource =
-        "https://raw.githubusercontent.com/rookstudio/rook-registry/main/registry.json";
+        "https://raw.githubusercontent.com/rookstudio/rook-registry/main/index.json";
 
     private const int MaximumRegistryBytes = 4 * 1024 * 1024;
     private const long MaximumPackageBytes = 256L * 1024 * 1024;
@@ -51,36 +55,109 @@ internal sealed class ModuleRegistryLoader(
                 "No module registry is configured. Pass --registry <path|url> or set RL_REGISTRY.");
         }
 
-        var isHttp = Uri.TryCreate(source, UriKind.Absolute, out var sourceUri)
-            && sourceUri.Scheme is "http" or "https";
-        var cacheRoot = CacheRoot();
-        var cacheFile = Path.Combine(cacheRoot, CacheKey(source) + ".json");
+        var read = await ReadDocumentAsync(source, refresh, ct).ConfigureAwait(false);
+        if (read.Json is null)
+            return new ModuleRegistryLoad(null, source, null, read.Error);
 
-        if (!isHttp)
-            return LoadLocal(source);
+        var kind = PeekKind(read.Json);
+        if (string.Equals(kind, ModuleRegistryIndex.Kind, StringComparison.Ordinal))
+            return await LoadIndexAsync(source, read, refresh, ct).ConfigureAwait(false);
 
-        if (!refresh && CacheIsFresh(cacheFile))
+        var registry = LoadRegistryJson(read.Json, source, out var registryError);
+        if (registry is null)
+            return new ModuleRegistryLoad(null, source, null, registryError);
+        var warning = read.FromCache && read.Error is not null
+            ? $"{read.Error} Using the cached registry."
+            : UnsignedWarning(registry);
+        return new ModuleRegistryLoad(registry, source, warning, null);
+    }
+
+    private async Task<ModuleRegistryLoad> LoadIndexAsync(
+        string source,
+        DocumentRead read,
+        bool refresh,
+        CancellationToken ct)
+    {
+        using var key = TrustKey();
+        var index = ModuleRegistryIndex.Load(
+            read.Json!,
+            source,
+            key,
+            AllowUnsigned(),
+            deployment.TrustPolicy.OfflineGraceDays,
+            DateTimeOffset.UtcNow,
+            out var indexError);
+        if (index is null)
+            return new ModuleRegistryLoad(null, source, null, indexError);
+
+        var registries = new List<ModuleRegistry>();
+        var warnings = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in index.Document.Registries ?? [])
         {
-            var fresh = ReadCache(cacheFile, source);
-            if (fresh is not null)
-                return new ModuleRegistryLoad(fresh, source, UnsignedWarning(fresh), null);
+            var registryUrl = index.ResolveRegistryUrl(entry);
+            if (!seen.Add(registryUrl))
+                continue;
+
+            var registryRead = await ReadDocumentAsync(registryUrl, refresh, ct).ConfigureAwait(false);
+            if (registryRead.Json is null)
+            {
+                warnings.Add($"Registry '{entry.DisplayName}' was skipped: {registryRead.Error}");
+                continue;
+            }
+
+            if (entry.Sha256 is { Length: 64 }
+                && !string.Equals(
+                    Convert.ToHexStringLower(SHA256.HashData(
+                        Encoding.UTF8.GetBytes(registryRead.Json))),
+                    entry.Sha256,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                warnings.Add(
+                    $"Registry '{entry.DisplayName}' was skipped: its document sha256 does not "
+                    + "match the signed index.");
+                continue;
+            }
+
+            var registry = LoadRegistryJson(registryRead.Json, registryUrl, out var registryError);
+            if (registry is null)
+            {
+                warnings.Add(
+                    $"Registry '{entry.DisplayName}' was skipped: {registryError}");
+                continue;
+            }
+
+            registries.Add(registry);
+            if (string.IsNullOrWhiteSpace(registry.Document.Signature))
+            {
+                warnings.Add(
+                    $"Registry '{entry.DisplayName}' is unsigned and was accepted only because "
+                    + "module trust is permissive.");
+            }
         }
 
-        var fetched = await FetchAsync(source, ct).ConfigureAwait(false);
-        if (fetched.Error is not null)
+        var combined = ModuleRegistry.Combine(registries, source, out var combineError);
+        if (combined is null)
         {
-            var fallback = ReadCache(cacheFile, source);
-            return fallback is null
-                ? new ModuleRegistryLoad(null, source, null, fetched.Error)
-                : new ModuleRegistryLoad(
-                    fallback,
-                    source,
-                    $"{fetched.Error} Using the cached registry.",
-                    null);
+            var detail = string.Join(" ", warnings);
+            return new ModuleRegistryLoad(
+                null,
+                source,
+                null,
+                (combineError ?? "The registry index has no readable registries.")
+                + (detail.Length == 0 ? string.Empty : " " + detail));
         }
 
-        TryWriteCache(cacheFile, fetched.Json!);
-        return LoadJson(fetched.Json!, source);
+        if (string.IsNullOrWhiteSpace(index.Document.Signature))
+        {
+            warnings.Insert(
+                0,
+                "The registry index is unsigned and was accepted only because module trust is "
+                + "permissive.");
+        }
+
+        var warning = warnings.Count == 0 ? null : string.Join(" ", warnings);
+        return new ModuleRegistryLoad(combined, source, warning, null);
     }
 
     /// <summary>Downloads one registry package, verifying its whole-archive digest before returning
@@ -214,37 +291,7 @@ internal sealed class ModuleRegistryLoader(
         }
     }
 
-    private ModuleRegistryLoad LoadLocal(string source)
-    {
-        string json;
-        try
-        {
-            json = File.ReadAllText(source);
-        }
-        catch (Exception exception) when (exception is IOException
-            or UnauthorizedAccessException
-            or ArgumentException
-            or NotSupportedException)
-        {
-            return new ModuleRegistryLoad(
-                null,
-                source,
-                null,
-                $"Module registry '{source}' could not be read: {exception.Message}");
-        }
-
-        return LoadJson(json, source);
-    }
-
-    private ModuleRegistryLoad LoadJson(string json, string source)
-    {
-        var registry = LoadVerified(json, source, out var error);
-        return registry is null
-            ? new ModuleRegistryLoad(null, source, null, error)
-            : new ModuleRegistryLoad(registry, source, UnsignedWarning(registry), null);
-    }
-
-    private ModuleRegistry? LoadVerified(string json, string source, out string? error)
+    private ModuleRegistry? LoadRegistryJson(string json, string source, out string? error)
     {
         using var key = TrustKey();
         return ModuleRegistry.Load(
@@ -257,14 +304,79 @@ internal sealed class ModuleRegistryLoader(
             out error);
     }
 
-    private ModuleRegistry? ReadCache(string cacheFile, string source)
+    /// <summary>Reads a registry or index document from HTTP or disk. HTTP documents are cached by
+    /// URL; a failed refresh falls back to the cached document with a warning.</summary>
+    private async Task<DocumentRead> ReadDocumentAsync(
+        string source,
+        bool refresh,
+        CancellationToken ct)
     {
-        if (!File.Exists(cacheFile))
-            return null;
+        var sourceUri = Uri.TryCreate(source, UriKind.Absolute, out var absoluteSource)
+            ? absoluteSource
+            : null;
+        var isHttp = sourceUri?.Scheme is "http" or "https";
+        if (!isHttp)
+        {
+            var path = sourceUri?.IsFile == true ? sourceUri.LocalPath : source;
+            try
+            {
+                return new DocumentRead(File.ReadAllText(path), null, false);
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException
+                or ArgumentException
+                or NotSupportedException)
+            {
+                return new DocumentRead(
+                    null,
+                    $"Registry document '{source}' could not be read: {exception.Message}",
+                    false);
+            }
+        }
 
+        var cacheFile = Path.Combine(CacheRoot(), CacheKey(source) + ".json");
+        if (!refresh && CacheIsFresh(cacheFile) && TryReadText(cacheFile) is { } fresh)
+            return new DocumentRead(fresh, null, false);
+
+        var fetched = await FetchAsync(source, ct).ConfigureAwait(false);
+        if (fetched.Error is not null)
+        {
+            return TryReadText(cacheFile) is { } fallback
+                ? new DocumentRead(fallback, fetched.Error, true)
+                : new DocumentRead(null, fetched.Error, false);
+        }
+
+        TryWriteCache(cacheFile, fetched.Json!);
+        return new DocumentRead(fetched.Json, null, false);
+    }
+
+    private static string? PeekKind(string json)
+    {
         try
         {
-            return LoadVerified(File.ReadAllText(cacheFile), source, out _);
+            using var document = JsonDocument.Parse(json);
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (string.Equals(property.Name, "kind", StringComparison.OrdinalIgnoreCase)
+                    && property.Value.ValueKind == JsonValueKind.String)
+                {
+                    return property.Value.GetString();
+                }
+            }
+
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? TryReadText(string path)
+    {
+        try
+        {
+            return File.Exists(path) ? File.ReadAllText(path) : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

@@ -214,11 +214,11 @@ public sealed class ProcessSupervisorTests
     [Fact]
     public async Task AnExternalWorkingDirectoryIsPassedThroughOnlyWhenTheStepAuthorizesIt()
     {
-        // Horizon's launcher owns a game folder outside the kernel realm. The working directory is
+        // Sunrise's launcher owns a game folder outside the kernel realm. The working directory is
         // where the child starts, not a realm write; the step still has to declare it as an fs read
         // and the broker still has to grant it before Process.Start.
         var root = Path.Combine(Path.GetTempPath(), $"re-proc-external-{Guid.NewGuid():N}");
-        var external = Path.Combine(root, "horizon-home");
+        var external = Path.Combine(root, "sunrise-home");
         Directory.CreateDirectory(external);
         try
         {

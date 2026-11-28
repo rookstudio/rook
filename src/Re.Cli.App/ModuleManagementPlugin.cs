@@ -1085,11 +1085,19 @@ internal sealed class ModuleManagementOperations(
         {
             new("Registry", registry.Document.Name),
             new("Source", load.Source),
+            new("Registries", registry.Sources.Count.ToString(CultureInfo.InvariantCulture)),
             new("Entries", entries.Length.ToString(CultureInfo.InvariantCulture)),
             new("Issued", registry.Document.IssuedAt.ToString("u", CultureInfo.InvariantCulture)),
             new("Expires", registry.Document.ExpiresAt.ToString("u", CultureInfo.InvariantCulture)),
             new("Freshness", registry.Stale ? "stale-within-grace" : "fresh"),
         };
+        foreach (var source in registry.Sources)
+        {
+            fields.Add(new ResultField(
+                "Registry source",
+                $"{source.Name}  [{source.Source}; "
+                + (source.Stale ? "stale-within-grace" : "fresh") + "]"));
+        }
         if (load.Warning is not null)
             fields.Add(new ResultField("Warning", load.Warning));
         foreach (var entry in entries)
@@ -1114,7 +1122,14 @@ internal sealed class ModuleManagementOperations(
             registry.Document.ExpiresAt,
             registry.Stale,
             load.Warning,
-            entries);
+            entries,
+            registry.Sources
+                .Select(source => new ModuleRegistrySourceView(
+                    source.Name,
+                    source.Source,
+                    source.Stale,
+                    source.Warning))
+                .ToArray());
         return new ProductCommandResult(true, fields, view);
     }
 
@@ -2023,6 +2038,13 @@ internal sealed record ModuleRegistryEntryView(
     string? InstalledVersion,
     bool UpdateAvailable);
 
+/// <summary>One child registry behind the signed root index.</summary>
+internal sealed record ModuleRegistrySourceView(
+    string Name,
+    string Source,
+    bool Stale,
+    string? Warning);
+
 /// <summary>The typed payload of <c>module registry list/verify</c>.</summary>
 internal sealed record ModuleRegistryView(
     string Source,
@@ -2031,7 +2053,8 @@ internal sealed record ModuleRegistryView(
     DateTimeOffset ExpiresAt,
     bool Stale,
     string? Warning,
-    IReadOnlyList<ModuleRegistryEntryView> Modules);
+    IReadOnlyList<ModuleRegistryEntryView> Modules,
+    IReadOnlyList<ModuleRegistrySourceView> Sources);
 
 /// <summary>One package a registry install wrote to the user module root.</summary>
 internal sealed record ModuleRegistryInstalledView(

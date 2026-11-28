@@ -162,7 +162,7 @@ class _RegistryPageState extends State<RegistryPage> {
                 eyebrow: 'RELAUNCHER // DISCOVER',
                 title: 'Discover',
                 subtitle:
-                    'Games and optional modules offered by a signed registry. '
+                    'Games and optional modules offered by the signed registry index. '
                     'Install only what you need; third-party modules can still be installed manually.',
                 trailing: TextButton(
                   onPressed: _locked ? null : _load,
@@ -173,7 +173,7 @@ class _RegistryPageState extends State<RegistryPage> {
               TextField(
                 controller: _registry,
                 decoration: const InputDecoration(
-                  hintText: 'Registry file or URL; leave empty to use RL_REGISTRY',
+                  hintText: 'Registry index or child URL; leave empty for the official source',
                 ),
                 onSubmitted: (_) => _load(),
               ),

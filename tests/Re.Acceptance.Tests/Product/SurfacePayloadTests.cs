@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
-using Re.Eco.Horizon;
+using Re.Eco.Sunrise;
 
 namespace Re.Acceptance.Tests.Product;
 
@@ -155,7 +155,7 @@ public sealed class SurfacePayloadTests
     {
         await using var rl = await Launcher.StartAsync(
             Vanilla.Transport(), [Vanilla.Component()],
-            horizon: new FakeSunrise(), horizonSessions: new FakeSunrise());
+            sunrise: new FakeSunrise(), sunriseSessions: new FakeSunrise());
 
         var status = await rl.RunAsync("--json", "sunrise", "status");
         status.Exit.Should().Be(0, status.Output + status.Error);
@@ -226,7 +226,7 @@ public sealed class SurfacePayloadTests
         mod.GetProperty("title").GetString().Should().Be("Zoom");
         mod.GetProperty("slug").GetString().Should().Be("zoom");
         mod.GetProperty("version").GetString().Should().Be("1.2.0");
-        mod.GetProperty("source").GetString().Should().Be("horizon");
+        mod.GetProperty("source").GetString().Should().Be("sunrise");
         mod.GetProperty("file").GetString().Should().Be("zoom.hmod");
     }
 
@@ -295,54 +295,54 @@ public sealed class SurfacePayloadTests
     }
 
     /// <summary>A read-only Sunrise installation with one Java instance and one mod file.</summary>
-    private sealed class FakeSunrise : IHorizonLauncher, IHorizonSessionSource
+    private sealed class FakeSunrise : ISunriseLauncher, ISunriseSessionSource
     {
         public string Executable => "/bin/true";
 
-        public Task<HorizonStatus> StatusAsync(CancellationToken ct) =>
-            Task.FromResult(new HorizonStatus(
+        public Task<SunriseStatus> StatusAsync(CancellationToken ct) =>
+            Task.FromResult(new SunriseStatus(
                 "/opt/sunrise", "test-1.0", Instances, Versions, Accounts));
 
-        public Task<IReadOnlyList<HorizonInstance>> InstancesAsync(CancellationToken ct) =>
+        public Task<IReadOnlyList<SunriseInstance>> InstancesAsync(CancellationToken ct) =>
             Task.FromResult(Instances);
 
-        public Task<HorizonVersions> VersionsAsync(bool includeAvailable, CancellationToken ct) =>
+        public Task<SunriseVersions> VersionsAsync(bool includeAvailable, CancellationToken ct) =>
             Task.FromResult(Versions);
 
-        public Task<HorizonAccounts> AccountsAsync(CancellationToken ct) =>
+        public Task<SunriseAccounts> AccountsAsync(CancellationToken ct) =>
             Task.FromResult(Accounts);
 
-        public Task<IReadOnlyList<HorizonMod>> ModsAsync(
+        public Task<IReadOnlyList<SunriseMod>> ModsAsync(
             string instanceId, CancellationToken ct) => Task.FromResult(Mods);
 
         public Task<bool> CanProvideAsync(CancellationToken ct) => Task.FromResult(true);
 
-        public Task<HorizonSession?> GetAsync(CancellationToken ct) =>
-            Task.FromResult<HorizonSession?>(null);
+        public Task<SunriseSession?> GetAsync(CancellationToken ct) =>
+            Task.FromResult<SunriseSession?>(null);
 
-        private static readonly IReadOnlyList<HorizonInstance> Instances =
+        private static readonly IReadOnlyList<SunriseInstance> Instances =
         [
             new(
                 "demo", "Demo", "own", "/tmp/demo-sunrise",
                 "zoom", "Favourites", true, "v2026.11.01", "Sunrise 2026.11",
-                new HorizonJava(
+                new SunriseJava(
                     "1.21.1", "/usr/lib/jvm/temurin-21", 2048,
                     "-Xmx2G -XX:+UseG1GC", "1280x720", "fabric", "0.15.11"),
                 3600, 1_700_000_000_000),
         ];
 
-        private static readonly HorizonVersions Versions = new(
-            [new HorizonVersion("v2026.11.01", "Wave 1", "2026-11-01", true, true, false)],
+        private static readonly SunriseVersions Versions = new(
+            [new SunriseVersion("v2026.11.01", "Wave 1", "2026-11-01", true, true, false)],
             "v2026.11.01");
 
-        private static readonly HorizonAccounts Accounts = new(
-            [new HorizonAccount("Alex", "uuid-alex", true, "ready", null)],
+        private static readonly SunriseAccounts Accounts = new(
+            [new SunriseAccount("Alex", "uuid-alex", true, "ready", null)],
             true,
             true);
 
-        private static readonly IReadOnlyList<HorizonMod> Mods =
+        private static readonly IReadOnlyList<SunriseMod> Mods =
         [
-            new("Zoom", "1.2.0", "horizon", "zoom", "zoom.hmod", null, "mod"),
+            new("Zoom", "1.2.0", "sunrise", "zoom", "zoom.hmod", null, "mod"),
         ];
     }
 }

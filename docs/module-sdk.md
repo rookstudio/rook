@@ -366,20 +366,22 @@ semantically.
 ### Official registry
 
 `rl module registry` is the discovery layer above the local package/index paths. It reads a signed
-`re.module-registry` document from the official URL, `RL_REGISTRY`, or `--registry`:
+`re.module-registry-index` from the official URL, `RL_REGISTRY`, or `--registry`. The index routes
+to independently published `re.module-registry` child documents:
 
 ```bash
 rl module registry list
-rl module registry verify --registry ./registry.json
+rl module registry verify --registry ./index.json
 rl module registry install minecraft
 rl module registry install valheim --with accounts.microsoft
 ```
 
 Each offer has a display name, summary, `kind`, dependency ranges, optional/default flags, tags and
 its own package URL plus whole-archive SHA-256. The default official source is
-`https://raw.githubusercontent.com/rookstudio/rook-registry/main/registry.json`; a
-community registry is just another URL. The registry is cached for five minutes and the last
-verified copy is used during a network outage while inside the offline grace.
+`https://raw.githubusercontent.com/rookstudio/rook-registry/main/index.json`; a community index or
+child registry is just another URL. Each index and child document is cached separately for five
+minutes, and the last verified copies are used during a network outage while inside the offline
+grace. A broken child is reported and skipped without taking the whole catalog down.
 
 Optional modules are never selected implicitly. A user who only needs one game installs only that
 game; a licensed user can skip provider modules they do not use. Bundled modules are skipped, not

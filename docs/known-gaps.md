@@ -212,13 +212,13 @@ not a shipping feature until production composition registers a backed operation
   provider rejects the refresh, the launch falls back to the plain refusal telling the user to sign
   in again — an unrefreshable or still-dead credential is never launched with.
 
-## Sunrise (formerly Horizon) ecosystem
+## Sunrise ecosystem
 
-- **rl owns install and prepare; horizon-launcher is not part of the product.** `rl sunrise install`
+- **rl owns install and prepare; sunrise-launcher is not part of the product.** `rl sunrise install`
   downloads the public release archive directly, checks its published SHA-256 and extracts it under
   `relauncher/sunrise/versions`. `rl sunrise prepare` downloads the matching Minecraft version
   JSON, client/server jars, libraries and asset objects from Mojang, then runs the archive's
-  `sunrise-prepare` tool. No `horizon-launcher` executable, JSON contract or account store is read
+  `sunrise-prepare` tool. No `sunrise-launcher` executable, JSON contract or account store is read
   or invoked.
 - **The game is started directly.** `rl sunrise play` resolves
   `versions/<tag>/sunrise-client`, passes the prepared `--resources` folder and starts it only with

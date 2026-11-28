@@ -25,7 +25,7 @@ at `../launcher-core/`; it never references anything here.
 | `src/Re.Platform.Local` | internal | XDG-aware SQLite state, local jobs, and Linux Secret Service credentials. |
 | `src/Re.Kernel` | internal | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection, and process supervision. |
 | `src/Re.Eco.Minecraft` | internal | Minecraft ecosystem logic: plans, metadata, layout and launch assembly; no CLI or host references. |
-| `src/Re.Eco.Horizon` | internal | Sunrise ecosystem logic: direct download/install, preparation, local instances and direct launch; no CLI or host references. |
+| `src/Re.Eco.Sunrise` | internal | Sunrise ecosystem logic: direct download/install, preparation, local instances and direct launch; no CLI or host references. |
 | `src/Re.Steam` | internal | Game-neutral Steam discovery: libraries, app manifests, Workshop content and client commands. |
 | `src/Re.Eco.Terraria` | internal | Terraria/tModLoader Steam apps, tModLoader layout, Workshop mods and enabled state. |
 | `src/Re.Eco.RimWorld` | internal | RimWorld local/GOG/Steam install discovery, About.xml and ModsConfig, load-order solver, profiles and safe mod import. |
@@ -273,43 +273,47 @@ remain advisory. The exact limits live in [`docs/known-gaps.md`](docs/known-gaps
 
 ## Official module registry
 
-The launcher discovers games through a signed registry that lives in its own repository. The core
-does not contain a game list; the registry says which games exist, where each package lives, and
-which optional modules belong to which game. A game can move to its own repository without a
-launcher change.
+The launcher discovers games through a signed **registry index** that lives in its own repository.
+The core does not contain a game list; the index routes to independently published child registries,
+and each child says which modules it offers, where each package lives and which dependencies it
+needs. A game can move to its own repository without a launcher change.
 
 The default source is
-`https://raw.githubusercontent.com/rookstudio/rook-registry/main/registry.json`; override
-it with `RL_REGISTRY` or `--registry` (a URL or local file):
+`https://raw.githubusercontent.com/rookstudio/rook-registry/main/index.json`; override it with
+`RL_REGISTRY` or `--registry` (an index, a child registry, or a local file):
 
 ```bash
 rl module registry list
 rl module registry install minecraft
 rl module registry install valheim --with accounts.microsoft
-rl module registry verify --registry ./registry.json
+rl module registry verify --registry ./index.json
 ```
 
-Each offer carries its own archive URL and whole-archive SHA-256, so official games can be published
-from different repositories or static hosts. The launcher verifies the registry signature (under
-pinned trust), downloads only the selected package, verifies the archive digest, and then runs the
-normal staging/loader/trust gate. Optional modules are never pulled in implicitly; `--with` selects
+Each index entry pins a child registry URL and whole-document SHA-256; each offer then carries its
+own archive URL and whole-archive SHA-256, so official games can be published from different
+repositories or static hosts. The launcher verifies the index and child signatures (under pinned
+trust), downloads only the selected package, verifies the archive digest, and then runs the normal
+staging/loader/trust gate. Optional modules are never pulled in implicitly; `--with` selects
 them. A bundled module is never replaced by a registry package.
 
 The official registry repository is metadata-only:
-[`rook-registry`](https://github.com/rookstudio/rook-registry). It contains module
-entries, the canonical signing format and package-staging scripts. Games can later move to their own
-monorepos; the registry entry changes, not the launcher.
+[`rook-registry`](https://github.com/rookstudio/rook-registry). It contains the signed root index,
+per-publisher child registries, the canonical signing format and package-staging scripts. Game code
+lives in its own repositories (`rook-minecraft`, `rook-sunrise`, `rook-terraria`, `rook-rimworld`,
+`rook-valheim`); each publishes a module package and its own registry. Official non-game modules live
+in `rook-modules`; community modules such as Ely.by live in `rook-community` and are never part of the
+official index.
 
 Third-party modules stay manual: `rl module install <directory|archive>` accepts a local package and
 applies the same trust policy. A community registry is just another signed document readable with
 `--registry`.
 
-Sunrise (formerly Horizon) is the second module. `rl` owns its installation: it downloads the
+Sunrise is the second module. `rl` owns its installation: it downloads the
 published game archive, prepares resources from Mojang's public files, manages local instances and
 starts `sunrise-client` through the consented, journalled process boundary. A selected online
 account in `rl` supplies a read-once session through the shared `minecraft:java-session`
 capability; `--offline` uses a local player name without one. The Sunrise launcher is neither
-installed nor invoked. See [`docs/horizon.md`](docs/horizon.md) for the data layout and
+installed nor invoked. See [`docs/sunrise.md`](docs/sunrise.md) for the data layout and
 requirements.
 
 The executable also retains the lower-level diagnostic and compatibility surface:

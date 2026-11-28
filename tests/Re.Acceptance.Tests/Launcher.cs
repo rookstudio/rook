@@ -4,7 +4,7 @@ using Re.Accounts;
 using Re.Application.Launching;
 using Re.Application.Reconciliation;
 using Re.Cli;
-using Re.Eco.Horizon;
+using Re.Eco.Sunrise;
 using Re.Eco.Minecraft;
 using Re.Eco.Minecraft.Instances;
 using Re.Host;
@@ -109,9 +109,9 @@ internal sealed class Launcher : IAsyncDisposable
         IReadOnlyList<MetaComponent> components,
         Re.Eco.Minecraft.Java.IManagedJavaResolver? managedResolver = null,
         string? curseForgeApiKey = null,
-        IHorizonLauncher? horizon = null,
-        IHorizonGames? horizonGames = null,
-        IHorizonSessionSource? horizonSessions = null,
+        ISunriseLauncher? sunrise = null,
+        ISunriseGames? sunriseGames = null,
+        ISunriseSessionSource? sunriseSessions = null,
         IPrompt? prompt = null)
     {
         var root = Path.Combine(
@@ -121,7 +121,7 @@ internal sealed class Launcher : IAsyncDisposable
         var javaLocator = new FixedJavaLocator(java.Path, 17);
         return await StartAsync(
             transport, components, new InMemoryStore(), javaLocator, java, root, managedResolver,
-            curseForgeApiKey, horizon, horizonGames, horizonSessions, prompt);
+            curseForgeApiKey, sunrise, sunriseGames, sunriseSessions, prompt);
     }
 
     private static async Task<Launcher> StartAsync(
@@ -133,9 +133,9 @@ internal sealed class Launcher : IAsyncDisposable
         string root,
         Re.Eco.Minecraft.Java.IManagedJavaResolver? managedResolver = null,
         string? curseForgeApiKey = null,
-        IHorizonLauncher? horizon = null,
-        IHorizonGames? horizonGames = null,
-        IHorizonSessionSource? horizonSessions = null,
+        ISunriseLauncher? sunrise = null,
+        ISunriseGames? sunriseGames = null,
+        ISunriseSessionSource? sunriseSessions = null,
         IPrompt? prompt = null)
     {
         var workspace = new KernelWorkspace(Path.Combine(root, "kernel"));
@@ -173,14 +173,14 @@ internal sealed class Launcher : IAsyncDisposable
             new TestAccountProvider("minecraft:java-session", "minecraft:elyby-session"));
         var reconciliation = new ReconciliationWorkflow(host, workspace, new HttpFetcher(client));
         var launch = new LaunchWorkflow(host, workspace, reconciliation);
-        if (horizon is not null)
+        if (sunrise is not null)
         {
-            var horizonEcosystem = new HorizonPlugin(horizon, horizonGames, horizonSessions);
-            Add(HorizonPlugin.Id, horizonEcosystem, TrustLevel.Signed);
+            var sunriseEcosystem = new SunrisePlugin(sunrise, sunriseGames, sunriseSessions);
+            Add(SunrisePlugin.Id, sunriseEcosystem, TrustLevel.Signed);
             Add(
-                Re.Cli.App.HorizonProductPlugin.Id,
-                new Re.Cli.App.HorizonProductPlugin(
-                    horizonEcosystem.Launcher, launch, horizonSessions),
+                Re.Cli.App.SunriseProductPlugin.Id,
+                new Re.Cli.App.SunriseProductPlugin(
+                    sunriseEcosystem.Launcher, launch, sunriseSessions),
                 TrustLevel.Signed);
         }
         Add(

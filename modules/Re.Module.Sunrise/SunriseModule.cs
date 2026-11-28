@@ -2,7 +2,7 @@ using System.Net.Http;
 using Re.Accounts;
 using Re.Application.Launching;
 using Re.Cli.App;
-using Re.Eco.Horizon;
+using Re.Eco.Sunrise;
 using Re.Module.Sdk;
 using Re.Platform.Local;
 
@@ -36,23 +36,23 @@ public sealed class SunriseModule : ILauncherModule
         var accounts = services.Require<IAccountDirectory>();
         var accountSessions = services.Require<IAccountSessionBroker>();
 
-        var layout = new HorizonLayout(Path.Combine(paths.Data, "sunrise"));
-        var state = new HorizonState(layout);
-        var installer = new HorizonInstaller(layout, http);
-        var preparation = new HorizonPreparation(layout, http);
-        var launcher = new HorizonLocalLauncher(layout, state, installer);
-        var sessions = new HorizonPlatformSessions(accounts, accountSessions);
+        var layout = new SunriseLayout(Path.Combine(paths.Data, "sunrise"));
+        var state = new SunriseState(layout);
+        var installer = new SunriseInstaller(layout, http);
+        var preparation = new SunrisePreparation(layout, http);
+        var launcher = new SunriseLocalLauncher(layout, state, installer);
+        var sessions = new SunrisePlatformSessions(accounts, accountSessions);
 
-        builder.AddReadiness(new HorizonReadiness(launcher, sessions));
+        builder.AddReadiness(new SunriseReadiness(launcher, sessions));
         builder.AddPlugin(
-            HorizonPlugin.Id,
-            new HorizonPlugin(
+            SunrisePlugin.Id,
+            new SunrisePlugin(
                 launcher,
-                new HorizonGameLocator(layout.Root, layout.GameHome),
+                new SunriseGameLocator(layout.Root, layout.GameHome),
                 sessions));
         builder.AddPlugin(
-            HorizonProductPlugin.Id,
-            new HorizonProductPlugin(
+            SunriseProductPlugin.Id,
+            new SunriseProductPlugin(
                 launcher,
                 launch,
                 sessions,

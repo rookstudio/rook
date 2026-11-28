@@ -34,7 +34,13 @@ public sealed record ModuleRegistryEntry(
     string? License = null,
     string? Homepage = null,
     string? Source = null,
-    int MinHostApi = 1);
+    int MinHostApi = 1)
+{
+    /// <summary>The registry document the entry came from; relative package URLs resolve against
+    /// it. This is transport metadata, not signed registry content.</summary>
+    [JsonIgnore]
+    public string? Origin { get; init; }
+}
 
 /// <summary>The signed registry document. Its canonical text covers every offer, package digest,
 /// dependency range and optional/default flag.</summary>
@@ -102,6 +108,13 @@ public sealed record ModuleRegistryDocument(
     public byte[] CanonicalBytes() => Encoding.UTF8.GetBytes(Canonical());
 }
 
+/// <summary>One registry document included in a catalog, and why it may be stale or unusable.</summary>
+public sealed record ModuleRegistrySource(
+    string Name,
+    string Source,
+    bool Stale,
+    string? Warning);
+
 /// <summary>One resolved registry offer, in dependency-first order.</summary>
 public sealed record ModuleRegistrySelection(string Id, string Version, ModuleRegistryEntry Entry);
 
@@ -131,11 +144,84 @@ public sealed class ModuleRegistry
     /// <summary>True when the document is past its expiry but still inside the configured grace.</summary>
     public bool Stale { get; }
 
-    private ModuleRegistry(ModuleRegistryDocument document, string source, bool stale)
+    /// <summary>The individual registries this catalog was assembled from. A single direct
+    /// registry has one source; a federated index has one per child registry.</summary>
+    public IReadOnlyList<ModuleRegistrySource> Sources { get; }
+
+    private ModuleRegistry(
+        ModuleRegistryDocument document,
+        string source,
+        bool stale,
+        IReadOnlyList<ModuleRegistrySource>? sources = null)
     {
         Document = document;
         Source = source;
         Stale = stale;
+        Sources = sources ?? [new ModuleRegistrySource(document.Name, source, stale, null)];
+    }
+
+    /// <summary>Merges verified registries into one catalog. The index is the trust boundary:
+    /// enabled sources are ordered by the caller, duplicate id/version offers must agree on the
+    /// archive digest, and every relative package URL keeps its own registry origin.</summary>
+    public static ModuleRegistry? Combine(
+        IReadOnlyList<ModuleRegistry> registries,
+        string source,
+        out string? error)
+    {
+        error = null;
+        if (registries.Count == 0)
+        {
+            error = $"Registry catalog '{source}' has no readable registries.";
+            return null;
+        }
+
+        var entries = new List<ModuleRegistryEntry>();
+        var seen = new Dictionary<string, ModuleRegistryEntry>(StringComparer.Ordinal);
+        var sources = new List<ModuleRegistrySource>();
+        foreach (var registry in registries)
+        {
+            sources.Add(new ModuleRegistrySource(
+                registry.Document.Name,
+                registry.Source,
+                registry.Stale,
+                null));
+            foreach (var entry in registry.Document.Modules ?? [])
+            {
+                var key = entry.Id + "\n" + entry.Version;
+                if (seen.TryGetValue(key, out var existing))
+                {
+                    if (!string.Equals(
+                            existing.Package.Sha256,
+                            entry.Package.Sha256,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        error = $"Registry catalog '{source}' offers '{entry.Id}' "
+                            + $"{entry.Version} from both '{existing.Origin}' and "
+                            + $"'{registry.Source}' with different package digests.";
+                        return null;
+                    }
+
+                    continue;
+                }
+
+                var attributed = entry with { Origin = registry.Source };
+                seen.Add(key, attributed);
+                entries.Add(attributed);
+            }
+        }
+
+        var issued = registries.Min(registry => registry.Document.IssuedAt);
+        var expires = registries.Min(registry => registry.Document.ExpiresAt);
+        var stale = registries.Any(registry => registry.Stale);
+        var name = registries.Count == 1
+            ? registries[0].Document.Name
+            : "Federated module registry";
+        var document = new ModuleRegistryDocument(
+            Name: name,
+            IssuedAt: issued,
+            ExpiresAt: expires,
+            Modules: entries);
+        return new ModuleRegistry(document, source, stale, sources);
     }
 
     /// <summary>Loads a registry from a file. The source path is retained for relative package URLs.</summary>
@@ -417,13 +503,14 @@ public sealed class ModuleRegistry
             return absolute.ToString();
         }
 
-        if (Uri.TryCreate(Source, UriKind.Absolute, out var sourceUri)
+        var origin = entry.Origin ?? Source;
+        if (Uri.TryCreate(origin, UriKind.Absolute, out var sourceUri)
             && sourceUri.Scheme is "https" or "http" or "file")
         {
             return new Uri(sourceUri, url).ToString();
         }
 
-        var directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Source))
+        var directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(origin))
             ?? Directory.GetCurrentDirectory();
         return System.IO.Path.GetFullPath(
             System.IO.Path.Combine(directory, url.Replace('/', System.IO.Path.DirectorySeparatorChar)));

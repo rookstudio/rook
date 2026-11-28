@@ -32,7 +32,7 @@
     <Project Path="samples/Re.Sample.ExternalModule/Re.Sample.ExternalModule.csproj" />
     <Project Path="samples/Re.Sample.Game/Re.Sample.Game.csproj" />
     <Project Path="src/Re.Eco.Minecraft/Re.Eco.Minecraft.csproj" />
-    <Project Path="src/Re.Eco.Horizon/Re.Eco.Horizon.csproj" />
+    <Project Path="src/Re.Eco.Sunrise/Re.Eco.Sunrise.csproj" />
     <Project Path="src/Re.Eco.Terraria/Re.Eco.Terraria.csproj" />
     <Project Path="src/Re.Eco.RimWorld/Re.Eco.RimWorld.csproj" />
     <Project Path="src/Re.Eco.Valheim/Re.Eco.Valheim.csproj" />
@@ -45,7 +45,7 @@
     <Project Path="tests/Re.Kernel.Tests/Re.Kernel.Tests.csproj" />
     <Project Path="tests/Re.Kernel.CrashHarness/Re.Kernel.CrashHarness.csproj" />
     <Project Path="tests/Re.Eco.Minecraft.Tests/Re.Eco.Minecraft.Tests.csproj" />
-    <Project Path="tests/Re.Eco.Horizon.Tests/Re.Eco.Horizon.Tests.csproj" />
+    <Project Path="tests/Re.Eco.Sunrise.Tests/Re.Eco.Sunrise.Tests.csproj" />
     <Project Path="tests/Re.Eco.Terraria.Tests/Re.Eco.Terraria.Tests.csproj" />
     <Project Path="tests/Re.Eco.RimWorld.Tests/Re.Eco.RimWorld.Tests.csproj" />
     <Project Path="tests/Re.Module.RimWorld.Tests/Re.Module.RimWorld.Tests.csproj" />

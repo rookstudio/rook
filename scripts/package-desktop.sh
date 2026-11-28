@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build a self-contained Linux desktop directory and archive. The package
-# carries the gRPC daemon, the Flutter bundle and the same rl artifact/modules
-# the CLI ships, so the desktop never depends on a separately installed rl.
+# carries the gRPC daemon, the Flutter bundle and the same game-free rl core and
+# platform modules the CLI ships. Game modules are installed separately into
+# the shared user-modules root.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -83,11 +84,15 @@ Run ./run.sh, or install the user-level entry with:
   ./install-desktop.sh .
 
 Run starts the bundled relaunchd, opens the window, and stops the daemon when
-the window closes. The package contains its own rl core and modules; no system
-.NET runtime or separate rl installation is required.
+the window closes. The package contains its own rl core and platform modules;
+no system .NET runtime or separate rl installation is required. Games are
+separate packages: install one from the Modules page or with
+`rl module install <package>`.
 
 The daemon listens only on loopback. Accounts, instances, mods and game files
-live in the normal XDG product directories, shared with the CLI.
+live in the normal XDG product directories, shared with the CLI. User-installed
+game modules live in $XDG_DATA_HOME/relauncher/user-modules and survive a
+launcher upgrade.
 TXT
 
 tar -C "$root/artifacts" -czf "$archive" "$name"

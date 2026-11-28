@@ -255,6 +255,32 @@ public sealed class ModuleTrustTests
     }
 
     [Fact]
+    public void Loader_LoadsBundledRootBeforeUserRootAndKeepsOneCopy()
+    {
+        var bundled = TempDirectory();
+        var user = TempDirectory();
+        try
+        {
+            CopySampleModule(bundled, signed: false);
+            CopySampleModule(user, signed: false);
+
+            var loaded = LauncherModuleLoader.Load(
+                [bundled, user],
+                new ModuleServices());
+
+            loaded.Modules.Should().ContainSingle(
+                "a duplicate id keeps the first, bundled manifest");
+            loaded.Errors.Should().Contain(
+                error => error.Contains("installed twice"));
+        }
+        finally
+        {
+            Delete(bundled);
+            Delete(user);
+        }
+    }
+
+    [Fact]
     public void Loader_RejectsTooNewMinHostApi()
     {
         var root = TempDirectory();

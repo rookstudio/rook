@@ -46,6 +46,10 @@ public sealed class RimWorldModule : ILauncherModule
         builder.AddPlugin(
             RimWorldProductPlugin.Id,
             new RimWorldProductPlugin(workspace));
-        services.Find<ShareGameRegistry>()?.Add(new RimWorldShareGame(workspace));
+        if (services.Find<ShareGameRegistry>() is { } sharing
+            && sharing.Find(RimWorldShareGame.GameIdentifier) is null)
+        {
+            sharing.Add(new RimWorldShareGame(workspace));
+        }
     }
 }

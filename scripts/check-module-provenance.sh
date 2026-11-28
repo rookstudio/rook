@@ -30,9 +30,10 @@ stripped=0
 
 classify() {
     case "$1" in
-        Re.Abi|Re.Application|Re.Cli|Re.Cli.UiKit|Re.Host|Re.Kernel|Re.Kernel.Contracts|\
-        Re.Modules|Re.Module.Sdk|Re.Platform.Local|Re.Product|Re.Vocab.Core|\
-        Re.Contracts.*|Respect.*|Spectre.*|Microsoft.Extensions.*)
+        Re.Abi|Re.Accounts|Re.Application|Re.Cli|Re.Cli.UiKit|Re.Host|Re.Kernel|\
+        Re.Kernel.Contracts|Re.Modules|Re.Module.Sdk|Re.Platform.Local|Re.Product|Re.Vocab.Core|\
+        Re.Contracts.*|Respect.*|Spectre.*|Microsoft.Extensions.*|SkiaSharp|\
+        Microsoft.Data.Sqlite|SQLitePCLRaw.*)
             printf 'platform-contract'
             ;;
         Re.Steam)
@@ -60,6 +61,14 @@ for module in "$publish_dir"/modules/*; do
 
     entries="$tmp.$module_count"
     : >"$entries"
+    if [ "$strip" = true ]; then
+        for asset in libSkiaSharp.so libe_sqlite3.so; do
+            if [ -f "$module/$asset" ]; then
+                rm -f "$module/$asset"
+                stripped=$((stripped + 1))
+            fi
+        done
+    fi
     for assembly in "$module"/*.dll; do
         [ -f "$assembly" ] || continue
         name=$(basename "$assembly")

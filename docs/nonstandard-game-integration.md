@@ -32,7 +32,8 @@ These are the parts of the architecture that made the integration possible and s
   enum selector, the mods form, and the consent checkboxes from declarations.
 - Readiness-only games are representable. `TracksInstances=false` avoided inventing fake instances.
 - Module publish is filesystem-discovered from `modules/*/module.json`; adding a game did not edit
-  `gate.sh`.
+  `gate.sh`. The release gate now publishes game modules as separate packages, starts the base
+  game-free, and installs those packages into the user module root.
 - Product results and progress frames are surface-neutral. The same command works in plain text,
   `--json`, the daemon live log, and the GUI result card.
 - An external-platform layer can be added without changing the host. `Re.Steam` is a separate
@@ -307,19 +308,19 @@ These are the parts of the architecture that made the integration possible and s
 
 #### NSG-09 - No module distribution, versioning, or rollback
 
-- **Status:** resolved for local distribution. **Priority:** P0.
-- **Evidence:** `rl module list/verify/install/update/rollback/remove` stages a local directory or a
-  signed index, validates the whole set through the real loader and trust policy, moves it under the
-  module root, retains three rollback points and records accepted digests in a local trust history.
-  Revocation metadata can refuse an id/version/digest before load. There is still no online registry
-  or hot unload.
-- **Why it hurts:** the distribution model is still "the launcher vendor ships every game" for the
-  ecosystem. A user can install a local package, but cannot discover a newer signed package or
-  recover from a bad update.
-- **Direction:** define a signed package/index format, version ranges, update/rollback and a local
-  trust store. Keep the loader's staging + validation path as the single install gate.
-- **Done when:** a module can be installed from a file or signed index, updated independently, and
-  removed or rolled back without leaving the platform unusable.
+- **Status:** resolved for local and separately shipped packages. **Priority:** P0.
+- **Evidence:** `rl module list/verify/install/update/rollback/remove` accepts a directory or a
+  `.zip`/`.tar`/`.tar.gz`/`.tgz` package, stages it, validates the whole set through the real loader
+  and trust policy, moves it under the writable user root, retains three rollback points and records
+  accepted digests in a local trust history. Bundled modules load first and cannot be shadowed.
+  Revocation metadata can refuse an id/version/digest before load. The base release is game-free;
+  game packages are separate artifacts. There is still no online discovery registry or hot unload.
+- **Why it hurts:** a user can install a known package, but cannot discover a newer signed package
+  or recover from a bad update without an out-of-band download.
+- **Direction:** keep the loader's staging + validation path as the single install gate; add a
+  signed online index with whole-package digests when a hosting endpoint exists.
+- **Done when:** a module can be discovered, installed from a file or signed index, updated
+  independently, and removed or rolled back without leaving the platform unusable.
 
 #### NSG-10 - Shared assembly policy is a static host list
 

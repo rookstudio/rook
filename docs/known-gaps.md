@@ -369,10 +369,11 @@ not a shipping feature until production composition registers a backed operation
   `IProcessStarter` boundary; reconciliation steps and plugin code still execute in the host process.
   Launch supervision must not be presented as plugin isolation.
 - **Game modules are startup-loaded, not sandboxed or hot-swapped.** `Re.Cli.App` discovers
-  `modules/<id>/module.json` at startup and loads the listed assemblies into one in-process load
-  context that shares the platform contracts. Optional signed manifests verify the assembly digest
-  and ECDSA signature before load, and a pinned deployment refuses unsigned packages; there is no
-  out-of-process isolation, repository installation or hot unload. A module is still trusted code
+  bundled modules beside the executable and user-installed modules under
+  `$XDG_DATA_HOME/relauncher/user-modules`, then loads the listed assemblies into one in-process
+  load context that shares the platform contracts. Optional signed manifests verify the entry
+  assembly digest and ECDSA signature before load, and a pinned deployment refuses unsigned
+  packages; there is no out-of-process isolation, online repository or hot unload. A module is still trusted code
   with the launcher's permissions, and its declared permissions are advisory. The composition
   does not publish the raw secret vault or a per-plugin vault factory through `ModuleServices`; a
   plugin reaches only its scoped activation-context view. Manifest `settings` scopes the
@@ -448,12 +449,23 @@ recovery, and typed closure under process death; it is not a power-loss durabili
 cited as one. Online credentials live in Linux Secret Service behind opaque references, not in the
 product database.
 
-The release archive contains a self-contained single-file Linux x86-64 `rl` plus external
-`modules/<id>/` directories. The smoke test loads the account and game modules, creates an offline
-account, cold-opens SQLite and verifies named-instance persistence across processes; removing a
-module removes its commands without changing the core binary. Packable libraries remain separate: cross-repository
-Respect.CommandLine project references must become package references before publishing `Re.Cli`
-as a library.
+The base release archive contains a self-contained single-file Linux x86-64 `rl` plus the platform
+`modules/` directory. Game modules are separate `artifacts/game-modules/<id>-<version>.tar.gz`
+packages; the smoke test starts the base without games, installs every generated game package into
+the user module root, creates an offline account, cold-opens SQLite and verifies named-instance
+persistence across processes. Removing a module removes its commands without changing the core
+binary. Packable libraries remain separate: cross-repository Respect.CommandLine project references
+must become package references before publishing `Re.Cli` as a library.
+
+- **A module manifest signs its entry assembly, not every private dependency.** Platform contracts
+  are stripped from packages and come from the host, but game-private libraries such as `Re.Steam`,
+  `Re.Eco.*` and `ReLib*` are loaded from the package without an individual digest check. The signed
+  index binds only `module.json`. A deployment that accepts untrusted packages should use a pinned
+  trust key and verify the whole package archive out of band until a per-file manifest is added.
+- **Module install validates in the running process.** Replacing a game module while its previous
+  version is loaded relies on idempotent contribution registration (shared-profile adapters and
+  similar registries). A module that mutates host state directly during `Register` can make its own
+  replacement fail validation; such a module must make registration replay-safe.
 
 ## CI reproducibility
 

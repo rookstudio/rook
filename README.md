@@ -5,7 +5,8 @@
 [![.NET](https://img.shields.io/badge/net-10.0-512BD4.svg)](Directory.Build.props)
 
 The **app** half: the extension-point broker, durable product services, the CLI surface, and the
-`rl` executable. It contains no game: Minecraft and Sunrise are startup modules under `modules/`.
+`rl` executable. The core contains no game. Official games are startup modules under `modules/`,
+built here but published as separate packages; the base launcher archive never carries them.
 The **SDK** half — `Re.Abi`, contract packages, and the conformance host — is
 [ReLauncherEx.Core](https://github.com/ReLauncherMC/ReLauncherEx.Core), the sibling repository
 at `../launcher-core/`; it never references anything here.
@@ -55,11 +56,24 @@ Release artifact:
 ```
 
 The distributable is `artifacts/rl-linux-x64.tar.gz`. It contains a self-contained, single-file
-Linux x86-64 `rl` executable plus `modules/`, one directory per installed module. The core does
-not reference or bundle a game; removing a module removes its commands and ecosystems. It does not
-require a system .NET runtime. The publish smoke loads the account and game modules, creates an
-offline account, cold-starts embedded native SQLite and raster support, verifies that a named
-Minecraft instance survives across processes, and generates its PNG icon.
+Linux x86-64 `rl` executable plus the platform modules (`accounts`, the optional sign-in providers
+and `sharing`) under `modules/`. It does not require a system .NET runtime and it does not contain
+a game.
+
+Game modules are separate artifacts under `artifacts/game-modules/<id>-<version>.tar.gz` (and an
+unpacked `<id>/` directory for inspection). Install one into the user module root:
+
+```bash
+rl module list
+rl module install artifacts/game-modules/minecraft-1.0.0.tar.gz
+rl status
+```
+
+The user module root is `$XDG_DATA_HOME/relauncher/user-modules` by default; replacing the
+launcher bundle on upgrade leaves it untouched. The publish smoke starts the base without games,
+installs every generated game package through the real package path, then creates an offline
+account, cold-starts embedded native SQLite and raster support, verifies a named Minecraft instance
+across processes, and generates its PNG icon.
 
 The desktop shell and its daemon start together with one command:
 
@@ -237,10 +251,14 @@ order.
 
 ## Game modules
 
-Games are not compiled into the launcher. `rl` starts with platform commands only, then discovers
-trusted startup modules under `<rl directory>/modules` (or `RL_MODULES` in development). A module
-manifest names its assembly and entry point; the module owns its command root, ecosystem plugins,
-product adapters, doctor probes and daemon operation kinds. This is why the surface reads
+Games are not compiled into the launcher and are not in its archive. `rl` starts with platform
+commands only, then discovers trusted startup modules from two roots: the immutable modules that
+ship beside the executable, then the writable
+`$XDG_DATA_HOME/relauncher/user-modules` root where separate game packages are installed.
+`RL_MODULES` replaces both roots for development. Bundled modules load first; a user package with
+the same id is refused by `module install` and the bundled copy wins at startup. A module manifest
+names its assembly and entry point; the module owns its command root, ecosystem plugins, product
+adapters, doctor probes and daemon operation kinds. This is why the surface reads
 `rl minecraft ...` and `rl sunrise ...` rather than sharing a global `rl instance` namespace.
 
 Accounts are the same kind of module, but their root is global: `modules/accounts` owns durable

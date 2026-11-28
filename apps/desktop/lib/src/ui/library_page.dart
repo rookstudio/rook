@@ -62,8 +62,9 @@ class LibraryPage extends StatelessWidget {
                 EmptyState(
                   title: 'Nothing in the library',
                   body:
-                      'Install a game module assembly and manifest under modules/ '
-                      'and refresh. The launcher never ships a game in its core.',
+                      'Games ship separately. Install a game package on the '
+                      'Modules page (or with `rl module install <package>`), '
+                      'then refresh. The launcher never bundles a game.',
                   icon: LauncherGlyphs.library,
                   action: FilledButton(
                     onPressed: controller.refresh,

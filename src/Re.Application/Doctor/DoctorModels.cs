@@ -61,6 +61,8 @@ public static class DoctorCodes
     public const string ContentGenerationPending = "content-generation-pending";
     /// <summary>Every installed ecosystem module loaded cleanly.</summary>
     public const string ModuleLoadOk = "platform.module-load-ok";
+    /// <summary>No startup module is installed; the base launcher is healthy but game-less.</summary>
+    public const string ModuleLoadNone = "platform.module-load-none";
     /// <summary>At least one ecosystem module failed to load or was refused.</summary>
     public const string ModuleLoadFailed = "platform.module-load-failed";
 }

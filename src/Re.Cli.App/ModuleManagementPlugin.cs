@@ -1,4 +1,6 @@
+using System.Formats.Tar;
 using System.Globalization;
+using System.IO.Compression;
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Modules;
@@ -50,8 +52,9 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
     Execution = CommandExecution.ReadOnly,
     PayloadType = "ModuleListView",
     Description =
-        "Read each installed module.json under the module root and report its id, version, entry "
-        + "type and assembly. No module code is loaded; use --json for the typed payload.",
+        "Read each installed module.json under the bundled and user module roots and report its "
+        + "id, version, entry type, assembly and origin. No module code is loaded; use --json for "
+        + "the typed payload.",
     Examples = new[] { "rl module list", "rl --json module list" })]
 internal sealed class ModuleListCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleListInput>(service, "module.list");
@@ -120,15 +123,17 @@ internal sealed record ModuleNewInput(
     string? TestingVersion = null);
 
 /// <summary>Installs a module package from a directory and validates it with the startup loader.</summary>
-[Command("re.modules/module.install", Summary = "Install a module package from a directory",
+[Command("re.modules/module.install", Summary = "Install a module package",
     Execution = CommandExecution.LongRunning,
     Description =
-        "Copy a directory containing module.json into the module root. The package is staged and "
-        + "validated by the same loader and trust policy startup uses; only a package that loads "
-        + "becomes an installed module. Restart rl (and the GUI) to load it.",
+        "Install a directory or .zip/.tar/.tar.gz/.tgz package containing module.json into the "
+        + "writable user module root. The package is staged and validated by the same loader and "
+        + "trust policy startup uses; only a package that loads becomes an installed module. "
+        + "Bundled modules cannot be replaced this way. Restart rl (and the GUI) to load it.",
     Examples = new[]
     {
         "rl module install ./Re.Sample.ExternalModule",
+        "rl module install minecraft-1.0.0.tar.gz",
         "rl module install ./my-module --replace",
     })]
 internal sealed class ModuleInstallCommand(IModuleManagement service)
@@ -138,7 +143,8 @@ internal sealed class ModuleInstallCommand(IModuleManagement service)
 /// <param name="Source">The package directory containing module.json and its assembly.</param>
 /// <param name="Replace">Whether an already installed module with the same id may be replaced.</param>
 internal sealed record ModuleInstallInput(
-    [property: Argument("source", help: "Directory containing module.json and its assembly.")]
+    [property: Argument("source", help: "Module directory or package archive.",
+        Control = ParamControl.File)]
     string Source,
     [property: Flag("--replace", help:
         "Replace an already installed module with the same id.", Effect = ParamEffect.Write)]
@@ -163,7 +169,8 @@ internal sealed class ModuleUpdateCommand(IModuleManagement service)
 /// <summary>Input for <see cref="ModuleUpdateCommand"/>.</summary>
 /// <param name="Source">The package directory containing module.json and its assembly.</param>
 internal sealed record ModuleUpdateInput(
-    [property: Argument("source", help: "Directory containing module.json and its assembly.")]
+    [property: Argument("source", help: "Module directory or package archive.",
+        Control = ParamControl.File)]
     string Source);
 
 /// <summary>Restores the most recent retained module directory.</summary>
@@ -186,16 +193,21 @@ internal sealed record ModuleRollbackInput(
 [Command("re.modules/module.verify", Summary = "Validate a module package without installing it",
     Execution = CommandExecution.ReadOnly,
     Description =
-        "Run a package through the startup loader and trust policy exactly as install would, then "
-        + "leave the module root untouched.",
-    Examples = new[] { "rl module verify ./Re.Sample.ExternalModule" })]
+        "Run a directory or archive through the startup loader and trust policy exactly as install "
+        + "would, then leave the module root untouched.",
+    Examples = new[]
+    {
+        "rl module verify ./Re.Sample.ExternalModule",
+        "rl module verify minecraft-1.0.0.tar.gz",
+    })]
 internal sealed class ModuleVerifyCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleVerifyInput>(service, "module.verify");
 
 /// <summary>Input for <see cref="ModuleVerifyCommand"/>.</summary>
 /// <param name="Source">The package directory containing module.json and its assembly.</param>
 internal sealed record ModuleVerifyInput(
-    [property: Argument("source", help: "Directory containing module.json and its assembly.")]
+    [property: Argument("source", help: "Module directory or package archive.",
+        Control = ParamControl.File)]
     string Source);
 
 /// <summary>Verifies a signed module index without installing anything.</summary>
@@ -277,6 +289,13 @@ internal sealed record ModuleListEntry(
     /// <summary>What the module is: <c>game</c> or <c>extension</c>. A surface uses it to label a
     /// game without knowing any game id.</summary>
     public string Kind { get; init; } = ModuleKinds.Extension;
+
+    /// <summary>The root that supplied this module.</summary>
+    public string Root { get; init; } = string.Empty;
+
+    /// <summary><c>bundled</c> when the module shipped with the launcher, <c>user</c> when it was
+    /// installed into the writable root.</summary>
+    public string Origin { get; init; } = "user";
 }
 
 /// <summary>The typed payload of <c>module list</c>. <c>verification</c> is the evidence the
@@ -287,7 +306,11 @@ internal sealed record ModuleListView(
     string TrustMode,
     string Root,
     IReadOnlyList<string> Diagnostics,
-    string Warning);
+    string Warning)
+{
+    /// <summary>Read-only roots that ship with the launcher.</summary>
+    public IReadOnlyList<string> BundledRoots { get; init; } = [];
+}
 
 /// <summary>One module as the trust audit loaded it.</summary>
 internal sealed record ModuleAuditEntry(
@@ -298,6 +321,9 @@ internal sealed record ModuleAuditEntry(
 {
     /// <summary>What the module is: <c>game</c> or <c>extension</c>.</summary>
     public string Kind { get; init; } = ModuleKinds.Extension;
+
+    /// <summary><c>bundled</c> or <c>user</c>, matching the root that supplied the module.</summary>
+    public string Origin { get; init; } = "user";
 }
 
 /// <summary>The typed payload of <c>module audit</c>.</summary>
@@ -310,7 +336,11 @@ internal sealed record ModuleAuditView(
     string TrustStore,
     string TrustStorePath,
     int TrustRecords,
-    string Warning);
+    string Warning)
+{
+    /// <summary>Read-only roots that ship with the launcher.</summary>
+    public IReadOnlyList<string> BundledRoots { get; init; } = [];
+}
 
 /// <summary>Implements module installation operations over one deployment root.</summary>
 internal sealed class ModuleManagementOperations(
@@ -321,9 +351,12 @@ internal sealed class ModuleManagementOperations(
     private const string BackupDirectoryName = ".backups";
     private const int MaximumBackups = 3;
     private const int MaximumIdLength = 64;
+    private const int MaximumArchiveEntries = 4096;
+    private const long MaximumArchiveBytes = 256L * 1024 * 1024;
 
     private const string RestartAdvice =
-        "Restart rl (and the GUI) to load the change; modules are never hot-loaded.";
+        "New rl processes see the change immediately; restart a running daemon or GUI to reload "
+        + "its module set. Modules are never hot-loaded.";
 
     internal const string TrustWarning =
         "Modules run as trusted code in the launcher process. Signatures are admission control, "
@@ -366,9 +399,10 @@ internal sealed class ModuleManagementOperations(
     private ProductCommandResult List()
     {
         var root = RootPath();
-        var audit = ModuleTrustAudit.Inspect(root, deployment.TrustPolicy);
-        var entries = audit.Modules
-            .Select(module => new ModuleListEntry(
+        var audits = InspectRoots();
+        var primary = Primary(audits);
+        var entries = audits
+            .SelectMany(audit => audit.Audit.Modules.Select(module => new ModuleListEntry(
                 module.Id,
                 module.Version,
                 module.Entry,
@@ -381,19 +415,26 @@ internal sealed class ModuleManagementOperations(
                 VerificationText(module.Verification))
             {
                 Kind = module.Kind,
-            })
+                Root = audit.Root,
+                Origin = audit.Origin,
+            }))
             .ToList();
-        var diagnostics = audit.Errors.ToList();
+        var diagnostics = audits
+            .SelectMany(audit => audit.Audit.Errors)
+            .Concat(CrossRootDuplicateErrors(entries.Select(entry => (entry.Id, entry.Root))))
+            .ToList();
 
         var fields = new List<ResultField>
         {
             new("Modules", entries.Count == 0
                 ? "none"
                 : entries.Count.ToString(CultureInfo.InvariantCulture)),
-            new("Trust", audit.TrustMode),
+            new("Trust", primary.TrustMode),
             new("Root", root),
             new("Execution", TrustWarning),
         };
+        foreach (var bundledRoot in deployment.BundledRoots ?? [])
+            fields.Insert(fields.Count - 1, new ResultField("Bundled", bundledRoot));
         foreach (var entry in entries)
         {
             var permissions = entry.Permissions.Count == 0
@@ -408,8 +449,8 @@ internal sealed class ModuleManagementOperations(
             fields.Add(new ResultField(
                 entry.Id,
                 $"{entry.Version}  {entry.Entry}  ({entry.Assembly})"
-                + $"  [{entry.Kind}; {entry.Verification}; {permissions}; {settings}; "
-                + $"{capabilities}]"));
+                + $"  [{entry.Kind}; {entry.Origin}; {entry.Verification}; {permissions}; "
+                + $"{settings}; {capabilities}]"));
         }
         foreach (var diagnostic in diagnostics)
             fields.Add(new ResultField("Warning", diagnostic));
@@ -417,30 +458,41 @@ internal sealed class ModuleManagementOperations(
         return new ProductCommandResult(
             true,
             fields,
-            new ModuleListView(entries, audit.TrustMode, root, diagnostics, TrustWarning));
+            new ModuleListView(entries, primary.TrustMode, root, diagnostics, TrustWarning)
+            {
+                BundledRoots = deployment.BundledRoots?.ToArray() ?? [],
+            });
     }
 
     private ProductCommandResult Audit()
     {
         var root = RootPath();
-        var audit = ModuleTrustAudit.Inspect(root, deployment.TrustPolicy);
-        var modules = audit.Modules
-            .Select(module => new ModuleAuditEntry(
+        var audits = InspectRoots();
+        var primary = Primary(audits);
+        var modules = audits
+            .SelectMany(audit => audit.Audit.Modules.Select(module => new ModuleAuditEntry(
                 module.Id,
                 VerificationText(module.Verification),
                 module.Permissions,
                 module.Capabilities)
             {
                 Kind = module.Kind,
-            })
+                Origin = audit.Origin,
+            }))
+            .ToArray();
+        var errors = audits
+            .SelectMany(audit => audit.Audit.Errors)
+            .Concat(CrossRootDuplicateErrors(modules.Select(module => (module.Id, module.Origin))))
             .ToArray();
         var fields = new List<ResultField>
         {
-            new("Trust", audit.TrustMode),
+            new("Trust", primary.TrustMode),
             new("Modules", modules.Length.ToString(CultureInfo.InvariantCulture)),
-            new("Healthy", audit.Healthy ? "yes" : "no"),
+            new("Healthy", errors.Length == 0 ? "yes" : "no"),
             new("Execution", TrustWarning),
         };
+        foreach (var bundledRoot in deployment.BundledRoots ?? [])
+            fields.Insert(fields.Count - 1, new ResultField("Bundled", bundledRoot));
         foreach (var module in modules)
         {
             var capabilities = module.Capabilities.Count == 0
@@ -448,26 +500,68 @@ internal sealed class ModuleManagementOperations(
                 : "capabilities: " + string.Join(", ", module.Capabilities);
             fields.Add(new ResultField(
                 module.Id,
-                $"{module.Kind}; {module.Verification}; "
+                $"{module.Kind}; {module.Origin}; {module.Verification}; "
                 + (module.Permissions.Count == 0
                     ? "no declared permissions"
                     : string.Join(", ", module.Permissions))
                 + $"; {capabilities}"));
         }
-        fields.Add(new ResultField("Revocation", audit.Revocation));
+        fields.Add(new ResultField("Revocation", primary.Revocation));
         fields.Add(new ResultField(
             "TrustStore",
-            $"{audit.TrustStore} ({audit.TrustRecords} records) {audit.TrustStorePath}"));
-        foreach (var error in audit.Errors)
+            $"{primary.TrustStore} ({primary.TrustRecords} records) {primary.TrustStorePath}"));
+        foreach (var error in errors)
             fields.Add(new ResultField("Finding", error));
 
         return new ProductCommandResult(
-            audit.Healthy,
+            errors.Length == 0,
             fields,
             new ModuleAuditView(
-                audit.TrustMode, audit.Healthy, modules, audit.Errors,
-                audit.Revocation, audit.TrustStore, audit.TrustStorePath,
-                audit.TrustRecords, TrustWarning));
+                primary.TrustMode, errors.Length == 0, modules, errors,
+                primary.Revocation, primary.TrustStore, primary.TrustStorePath,
+                primary.TrustRecords, TrustWarning)
+            {
+                BundledRoots = deployment.BundledRoots?.ToArray() ?? [],
+            });
+    }
+
+    private readonly record struct AuditRoot(
+        string Root,
+        string Origin,
+        ModuleTrustAuditResult Audit);
+
+    private IReadOnlyList<AuditRoot> InspectRoots()
+    {
+        var userRoot = RootPath();
+        return deployment.LoadRoots
+            .Select(root => new AuditRoot(
+                root,
+                string.Equals(root, userRoot, StringComparison.Ordinal) ? "user" : "bundled",
+                ModuleTrustAudit.Inspect(root, deployment.TrustPolicy)))
+            .ToArray();
+    }
+
+    private static ModuleTrustAuditResult Primary(IReadOnlyList<AuditRoot> audits)
+    {
+        for (var index = 0; index < audits.Count; index++)
+        {
+            if (audits[index].Origin == "user")
+                return audits[index].Audit;
+        }
+
+        return audits[^1].Audit;
+    }
+
+    private static IEnumerable<string> CrossRootDuplicateErrors(
+        IEnumerable<(string Id, string Origin)> modules)
+    {
+        foreach (var duplicate in modules
+                     .GroupBy(module => module.Id, StringComparer.Ordinal)
+                     .Where(group => group.Count() > 1))
+        {
+            yield return $"Module '{duplicate.Key}' is installed in more than one root; "
+                + "the bundled copy loads and the user copy is ignored.";
+        }
     }
 
     private ProductCommandResult New(ModuleNewInput input)
@@ -526,8 +620,23 @@ internal sealed class ModuleManagementOperations(
         if (source is null)
             return ProductCommandResult.Failure(sourceError!);
 
-        if (!ModuleManifestReader.TryRead(source, out var manifest, out var manifestError))
-            return ProductCommandResult.Failure(manifestError!);
+        var extractionRoot = Path.Combine(
+            Path.GetTempPath(),
+            "rl-module-source-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var packageDirectory = PreparePackageSource(
+                source,
+                extractionRoot,
+                out var packageError);
+            if (packageDirectory is null)
+                return ProductCommandResult.Failure(packageError!);
+
+            if (!ModuleManifestReader.TryRead(
+                    packageDirectory,
+                    out var manifest,
+                    out var manifestError))
+                return ProductCommandResult.Failure(manifestError!);
 
         if (!IsSafeModuleId(manifest.Id))
         {
@@ -535,6 +644,14 @@ internal sealed class ModuleManagementOperations(
                 $"Module manifest declares id '{manifest.Id}', which is not a safe module id "
                 + $"(1-{MaximumIdLength} ASCII letters, digits, '-', '_' or '.', starting with a "
                 + "letter or digit).");
+        }
+
+        if (BundledModulePath(manifest.Id) is { } bundled)
+        {
+            return ProductCommandResult.Failure(
+                $"Module '{manifest.Id}' is bundled with the launcher at '{bundled}'. "
+                + "Install a launcher update for it; the writable module root cannot shadow a "
+                + "bundled module.");
         }
 
         var target = Path.Combine(root, manifest.Id);
@@ -560,12 +677,12 @@ internal sealed class ModuleManagementOperations(
         try
         {
             var staged = Path.Combine(stagingRoot, manifest.Id);
-            CopyPackage(source, staged);
+            CopyPackage(packageDirectory, staged);
 
             var validationError = ValidatePackage(
                 stagingRoot,
                 manifest.Id,
-                InstalledModuleIds(root).Append(manifest.Id).ToHashSet(StringComparer.Ordinal));
+                InstalledModuleIds().Append(manifest.Id).ToHashSet(StringComparer.Ordinal));
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
 
@@ -625,6 +742,11 @@ internal sealed class ModuleManagementOperations(
             TryDeleteDirectory(stagingRoot);
             TryDeleteEmptyDirectory(Path.Combine(root, StagingDirectoryName));
         }
+        }
+        finally
+        {
+            TryDeleteDirectory(extractionRoot);
+        }
     }
 
     private ProductCommandResult Rollback(ModuleRollbackInput input)
@@ -633,6 +755,13 @@ internal sealed class ModuleManagementOperations(
         {
             return ProductCommandResult.Failure(
                 $"'{input.Id}' is not a safe module id; nothing was restored.");
+        }
+
+        if (BundledModulePath(input.Id) is { } bundled)
+        {
+            return ProductCommandResult.Failure(
+                $"Module '{input.Id}' is bundled with the launcher at '{bundled}'; "
+                + "roll back the launcher itself, not a user-installed copy.");
         }
 
         var root = RootPath();
@@ -674,7 +803,7 @@ internal sealed class ModuleManagementOperations(
             var validationError = ValidatePackage(
                 temporaryRoot,
                 input.Id,
-                InstalledModuleIds(root).Append(input.Id).ToHashSet(StringComparer.Ordinal));
+                InstalledModuleIds().Append(input.Id).ToHashSet(StringComparer.Ordinal));
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
 
@@ -733,14 +862,29 @@ internal sealed class ModuleManagementOperations(
         if (source is null)
             return ProductCommandResult.Failure(sourceError!);
 
-        if (!ModuleManifestReader.TryRead(source, out var manifest, out var manifestError))
-            return ProductCommandResult.Failure(manifestError!);
-
-        if (!IsSafeModuleId(manifest.Id))
+        var extractionRoot = Path.Combine(
+            Path.GetTempPath(),
+            "rl-module-verify-source-" + Guid.NewGuid().ToString("N"));
+        try
         {
-            return ProductCommandResult.Failure(
-                $"Module manifest declares id '{manifest.Id}', which is not a safe module id.");
-        }
+            var packageDirectory = PreparePackageSource(
+                source,
+                extractionRoot,
+                out var packageError);
+            if (packageDirectory is null)
+                return ProductCommandResult.Failure(packageError!);
+
+            if (!ModuleManifestReader.TryRead(
+                    packageDirectory,
+                    out var manifest,
+                    out var manifestError))
+                return ProductCommandResult.Failure(manifestError!);
+
+            if (!IsSafeModuleId(manifest.Id))
+            {
+                return ProductCommandResult.Failure(
+                    $"Module manifest declares id '{manifest.Id}', which is not a safe module id.");
+            }
 
         // A temporary root outside the deployment: the loader scans child directories, so a link
         // (or, where links are unavailable, a copy) presents the package as one without touching
@@ -752,13 +896,13 @@ internal sealed class ModuleManagementOperations(
         {
             Directory.CreateDirectory(temporaryRoot);
             var staged = Path.Combine(temporaryRoot, manifest.Id);
-            if (!TryLinkPackage(source, staged))
-                CopyPackage(source, staged);
+            if (!TryLinkPackage(packageDirectory, staged))
+                CopyPackage(packageDirectory, staged);
 
             var validationError = ValidatePackage(
                 temporaryRoot,
                 manifest.Id,
-                InstalledModuleIds(root).Append(manifest.Id).ToHashSet(StringComparer.Ordinal));
+                InstalledModuleIds().Append(manifest.Id).ToHashSet(StringComparer.Ordinal));
             if (validationError is not null)
                 return ProductCommandResult.Failure(validationError);
 
@@ -775,6 +919,11 @@ internal sealed class ModuleManagementOperations(
         finally
         {
             TryDeleteDirectory(temporaryRoot);
+        }
+        }
+        finally
+        {
+            TryDeleteDirectory(extractionRoot);
         }
     }
 
@@ -818,8 +967,18 @@ internal sealed class ModuleManagementOperations(
         if (resolution is null)
             return ProductCommandResult.Failure(error!);
 
+        foreach (var package in resolution.Packages)
+        {
+            if (BundledModulePath(package.Id) is { } bundled)
+            {
+                return ProductCommandResult.Failure(
+                    $"Module '{package.Id}' is bundled with the launcher at '{bundled}'. "
+                    + "Install a launcher update for it; the signed index cannot shadow it.");
+            }
+        }
+
         var root = RootPath();
-        var known = InstalledModuleIds(root);
+        var known = InstalledModuleIds();
         foreach (var package in resolution.Packages)
             known.Add(package.Id);
         Directory.CreateDirectory(root);
@@ -965,6 +1124,13 @@ internal sealed class ModuleManagementOperations(
                 $"'{input.Id}' is not a safe module id; nothing was deleted.");
         }
 
+        if (BundledModulePath(input.Id) is { } bundled)
+        {
+            return ProductCommandResult.Failure(
+                $"Module '{input.Id}' is bundled with the launcher at '{bundled}' and cannot be "
+                + "removed from the user module root. Launcher updates manage it.");
+        }
+
         var root = RootPath();
         var target = Path.Combine(root, input.Id);
         if (!IsUnder(root, target))
@@ -1030,23 +1196,39 @@ internal sealed class ModuleManagementOperations(
               + "must agree.";
     }
 
-    /// <summary>Ids of modules already installed under the real root. A staged candidate with an
+    /// <summary>Ids of modules already installed under every load root. A staged candidate with an
     /// <c>after</c> edge to one of these is validated against the installation it will join, not
     /// against the staging directory alone.</summary>
-    private static HashSet<string> InstalledModuleIds(string root)
+    private HashSet<string> InstalledModuleIds()
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        if (!Directory.Exists(root))
-            return ids;
-
-        foreach (var directory in Directory.EnumerateDirectories(root))
+        foreach (var root in deployment.LoadRoots)
         {
-            if (!ModuleManifestReader.TryRead(directory, out var manifest, out _))
+            if (!Directory.Exists(root))
                 continue;
-            ids.Add(manifest.Id);
+
+            foreach (var directory in Directory.EnumerateDirectories(root))
+            {
+                if (!ModuleManifestReader.TryRead(directory, out var manifest, out _))
+                    continue;
+                ids.Add(manifest.Id);
+            }
         }
 
         return ids;
+    }
+
+    /// <summary>The directory of a bundled module with this id, or null when it is not bundled.</summary>
+    private string? BundledModulePath(string id)
+    {
+        foreach (var root in deployment.BundledRoots ?? [])
+        {
+            var candidate = Path.Combine(root, id);
+            if (PathExists(candidate))
+                return candidate;
+        }
+
+        return null;
     }
 
     private string RootPath()
@@ -1074,8 +1256,18 @@ internal sealed class ModuleManagementOperations(
 
         if (!Directory.Exists(source))
         {
-            error = $"Source directory '{source}' does not exist.";
-            return null;
+            if (!File.Exists(source))
+            {
+                error = $"Source '{source}' does not exist.";
+                return null;
+            }
+
+            if (!IsPackageArchive(source))
+            {
+                error = $"Source '{source}' is neither a module directory nor a supported package "
+                    + "archive (.zip, .tar, .tar.gz, .tgz).";
+                return null;
+            }
         }
 
         if (string.Equals(source, root, StringComparison.Ordinal))
@@ -1111,8 +1303,182 @@ internal sealed class ModuleManagementOperations(
         && id.All(character => char.IsAsciiLetterOrDigit(character)
             || character is '-' or '_' or '.');
 
+    private static bool IsPackageArchive(string path)
+    {
+        var name = path.ToLowerInvariant();
+        return name.EndsWith(".zip", StringComparison.Ordinal)
+            || name.EndsWith(".tar", StringComparison.Ordinal)
+            || name.EndsWith(".tar.gz", StringComparison.Ordinal)
+            || name.EndsWith(".tgz", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns a directory containing module.json. A package archive is extracted into
+    /// <paramref name="temporaryRoot"/>; a directory source is used in place.</summary>
+    private static string? PreparePackageSource(
+        string source,
+        string temporaryRoot,
+        out string? error)
+    {
+        error = null;
+        if (Directory.Exists(source))
+            return source;
+
+        try
+        {
+            Directory.CreateDirectory(temporaryRoot);
+            ExtractPackageArchive(source, temporaryRoot);
+            return FindPackageRoot(temporaryRoot);
+        }
+        catch (Exception exception) when (exception is IOException
+            or InvalidDataException
+            or UnauthorizedAccessException
+            or ArgumentException
+            or NotSupportedException)
+        {
+            error = $"Package '{source}' could not be read: {exception.Message}";
+            return null;
+        }
+    }
+
+    private static string FindPackageRoot(string directory)
+    {
+        if (File.Exists(Path.Combine(directory, ModuleManifest.FileName)))
+            return directory;
+
+        var children = Directory.EnumerateDirectories(directory).ToArray();
+        if (children.Length == 1
+            && File.Exists(Path.Combine(children[0], ModuleManifest.FileName)))
+            return children[0];
+
+        throw new InvalidDataException(
+            "the archive must contain module.json at its root or inside one top-level directory.");
+    }
+
+    private static void ExtractPackageArchive(string archive, string destination)
+    {
+        if (archive.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            ExtractZip(archive, destination);
+            return;
+        }
+
+        ExtractTar(archive, destination);
+    }
+
+    private static void ExtractZip(string archive, string destination)
+    {
+        using var package = ZipFile.OpenRead(archive);
+        var entries = 0;
+        long total = 0;
+        foreach (var entry in package.Entries)
+        {
+            if (++entries > MaximumArchiveEntries)
+                throw new InvalidDataException(
+                    $"archive has more than {MaximumArchiveEntries} entries.");
+
+            var target = SafeArchivePath(destination, entry.FullName);
+            if (entry.FullName.EndsWith("/", StringComparison.Ordinal))
+            {
+                Directory.CreateDirectory(target);
+                continue;
+            }
+
+            using var input = entry.Open();
+            CopyArchiveEntry(input, target, ref total);
+        }
+    }
+
+    private static void ExtractTar(string archive, string destination)
+    {
+        using var file = File.OpenRead(archive);
+        using var decompressed = archive.EndsWith(".gz", StringComparison.OrdinalIgnoreCase)
+            || archive.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase)
+            ? new GZipStream(file, CompressionMode.Decompress)
+            : null;
+        Stream content = decompressed is null ? file : decompressed;
+        using var reader = new TarReader(content);
+        var entries = 0;
+        long total = 0;
+        while (reader.GetNextEntry() is { } entry)
+        {
+            if (++entries > MaximumArchiveEntries)
+                throw new InvalidDataException(
+                    $"archive has more than {MaximumArchiveEntries} entries.");
+
+            if (entry.EntryType is TarEntryType.GlobalExtendedAttributes
+                or TarEntryType.ExtendedAttributes)
+            {
+                continue;
+            }
+
+            var target = SafeArchivePath(destination, entry.Name);
+            if (entry.EntryType == TarEntryType.Directory)
+            {
+                Directory.CreateDirectory(target);
+                continue;
+            }
+
+            if (entry.EntryType is not (TarEntryType.RegularFile
+                or TarEntryType.V7RegularFile
+                or TarEntryType.ContiguousFile)
+                || entry.DataStream is null)
+            {
+                throw new InvalidDataException(
+                    $"archive entry '{entry.Name}' is not a regular file or directory.");
+            }
+
+            CopyArchiveEntry(entry.DataStream, target, ref total);
+        }
+    }
+
+    private static string SafeArchivePath(string destination, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Contains('\0'))
+            throw new InvalidDataException($"archive contains an invalid path '{name}'.");
+
+        var normalized = name.Replace('\\', '/');
+        if (normalized.StartsWith("/", StringComparison.Ordinal))
+            throw new InvalidDataException($"archive contains an absolute path '{name}'.");
+
+        var fullDestination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
+        var target = Path.GetFullPath(Path.Combine(fullDestination, normalized));
+        var prefix = fullDestination + Path.DirectorySeparatorChar;
+        if (!target.StartsWith(prefix, StringComparison.Ordinal))
+            throw new InvalidDataException($"archive path '{name}' escapes its destination.");
+        return target;
+    }
+
+    private static void CopyArchiveEntry(Stream input, string target, ref long total)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        using var output = new FileStream(
+            target,
+            FileMode.CreateNew,
+            FileAccess.Write,
+            FileShare.None);
+        var buffer = new byte[81920];
+        int read;
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            total += read;
+            if (total > MaximumArchiveBytes)
+                throw new InvalidDataException(
+                    $"archive expands beyond {MaximumArchiveBytes / (1024 * 1024)} MiB.");
+
+            output.Write(buffer, 0, read);
+        }
+    }
+
     private static void CopyPackage(string source, string destination)
     {
+        var sourceAttributes = File.GetAttributes(source);
+        if ((sourceAttributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidOperationException(
+                $"Package root '{source}' is a symbolic link or junction; module packages must "
+                + "carry their own files.");
+        }
+
         Directory.CreateDirectory(destination);
         foreach (var entry in Directory.EnumerateFileSystemEntries(source))
         {

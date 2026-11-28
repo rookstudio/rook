@@ -7,6 +7,8 @@ Two repositories in `/home/hoshi/Projects/ReLauncherEx/`:
   layer: journal, plan, realms, capability broker), `Re.Cli.UiKit`, `Re.Cli`, `Re.Cli.App`
   (the `rl` binary), `Re.Modules` (startup module contract), `Re.Product` (shared product
   contracts), four sample plugins under `samples/`, and shipping game modules under `modules/`.
+  Game modules are published separately from the launcher archive; the release gate must keep the
+  base artifact game-free and smoke a package installed into `$XDG_DATA_HOME/relauncher/user-modules`.
 - `launcher-core/` — the SDK: `Re.Abi`, `Re.Kernel.Contracts`, `Re.Contracts.Commands`,
   `Re.Contracts.Games`, `Re.Vocab.Core`, `Re.Testing` (conformance stub-host).
 

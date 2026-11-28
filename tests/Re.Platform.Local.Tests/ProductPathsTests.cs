@@ -19,6 +19,8 @@ public sealed class ProductPathsTests
         paths.Store.Should().Be(Path.Combine(root, "data", "relauncher", "product.db"));
         paths.KernelWorkspace.Should().Be(
             Path.Combine(root, "data", "relauncher", "kernel"));
+        paths.UserModules.Should().Be(
+            Path.Combine(root, "data", "relauncher", "user-modules"));
     }
 
     [Fact]

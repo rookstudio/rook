@@ -1,4 +1,22 @@
-# Desktop packaging
+# Packaging
+
+## CLI and module artifacts
+
+`./gate.sh` produces two kinds of release output:
+
+- `artifacts/rl-linux-x64.tar.gz`: the game-free base — self-contained `rl` plus
+  `modules/accounts`, the optional account providers and `modules/sharing`.
+- `artifacts/game-modules/<id>-<version>.tar.gz`: separately distributable game packages, with an
+  unpacked `<id>/` directory beside each archive for inspection.
+
+`scripts/publish-modules.sh` selects modules by the manifest's `kind`. Game modules are never
+copied into the base archive; `gate.sh` asserts that, starts the base with no games, installs every
+generated game package through `rl module install`, and only then exercises the game commands.
+Host-owned platform assemblies, native Skia/SQLite assets and XML documentation are stripped from
+every package, so a module carries only its own code and private libraries. User installs target
+`$XDG_DATA_HOME/relauncher/user-modules`, outside the launcher tree.
+
+## Desktop packaging
 
 The Linux x64 package is built and layout-checked by `gate.sh` when Flutter is available; the
 Windows and macOS runners remain unexercised. The Flutter

@@ -115,8 +115,9 @@ find . ../launcher-core -type d \
 
 step 'publish rl (self-contained single-file linux-x64)'
 publish_dir=artifacts/rl-publish
+game_root=artifacts/game-modules
 archive=artifacts/rl-linux-x64.tar.gz
-rm -rf "$publish_dir" "$archive"
+rm -rf "$publish_dir" "$game_root" "$archive"
 mkdir -p "$publish_dir/modules"
 dotnet publish src/Re.Cli.App/Re.Cli.App.csproj \
   --configuration Release \
@@ -132,28 +133,20 @@ find "$publish_dir" -type f -name '*.cs' -print -quit | \
   grep -q . && fail 'publish output contains source files'
 strings -a "$publish_dir/rl" | grep -Eq 'Re\.Sample\.[[:alnum:]_.-]+\.pdb' && \
   fail 'sample plugin assembly was bundled into rl'
-# Every module is discovered from its manifest: adding a game must not require editing the gate.
-for module_dir in modules/*/; do
-  module_dir=${module_dir%/}
-  [ -f "$module_dir/module.json" ] || continue
-  module_name=$(basename "$module_dir" | sed 's/^Re\.Module\.//' | tr '[:upper:]' '[:lower:]')
-  dotnet publish "$module_dir" \
-    --configuration Release \
-    --runtime linux-x64 \
-    --self-contained false \
-    -p:DebugType=None \
-    -p:DebugSymbols=false \
-    --output "$publish_dir/modules/$module_name" \
-    --nologo || fail "publish module $module_name"
-  [ -f "$publish_dir/modules/$module_name/module.json" ] || \
-    fail "published module $module_name is missing module.json"
+
+step 'publish modules (base + separate game packages)'
+./scripts/publish-modules.sh "$publish_dir" "$game_root" || fail 'publish modules'
+[ -f "$publish_dir/modules/accounts/module.json" ] || fail 'base is missing accounts'
+[ -f "$publish_dir/modules/sharing/module.json" ] || fail 'base is missing sharing'
+for manifest in "$publish_dir"/modules/*/module.json; do
+  [ "$(jq -r '.kind // "extension"' "$manifest")" = game ] && \
+    fail "base artifact contains game module $manifest"
 done
-find "$publish_dir/modules" -type f -name '*.pdb' -delete
-find "$publish_dir" -type f -name '*.pdb' -print -quit | \
-  grep -q . && fail 'published modules contain debug symbols'
+find "$game_root" -mindepth 1 -maxdepth 1 -name '*.tar.gz' -print -quit | grep -q . || \
+  fail 'no separately packaged game modules were produced'
 
 step 'module provenance'
-./scripts/check-module-provenance.sh --strip "$publish_dir" || fail 'module provenance'
+./scripts/check-module-provenance.sh "$publish_dir" || fail 'base module provenance'
 # A module publish can leave MSBuild copy/hardlink work settling for a moment after
 # the command returns. Archive the completed tree, and retry once if a stable tree was
 # not yet observable; a second failure is real and remains fatal.
@@ -180,16 +173,10 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
   fail 'the archive is missing the Microsoft provider manifest'
 [ -f "$smoke_root/artifact/modules/accounts.elyby/module.json" ] || \
   fail 'the archive is missing the Ely.by provider manifest'
-[ -f "$smoke_root/artifact/modules/minecraft/module.json" ] || \
-  fail 'the archive is missing the Minecraft module manifest'
-[ -f "$smoke_root/artifact/modules/sunrise/module.json" ] || \
-  fail 'the archive is missing the Sunrise module manifest'
-[ -f "$smoke_root/artifact/modules/rimworld/module.json" ] || \
-  fail 'the archive is missing the RimWorld module manifest'
-[ -f "$smoke_root/artifact/modules/valheim/module.json" ] || \
-  fail 'the archive is missing the Valheim module manifest'
 [ -f "$smoke_root/artifact/modules/sharing/module.json" ] || \
   fail 'the archive is missing the sharing module manifest'
+[ ! -e "$smoke_root/artifact/modules/minecraft" ] || \
+  fail 'the base archive must not contain a game module'
 smoke_env=(
     "HOME=$smoke_root/home"
     "XDG_DATA_HOME=$smoke_root/data"
@@ -197,7 +184,7 @@ smoke_env=(
     "XDG_CACHE_HOME=$smoke_root/cache"
     "XDG_RUNTIME_DIR=$smoke_root/runtime"
     "DOTNET_BUNDLE_EXTRACT_BASE_DIR=$smoke_root/bundle"
-    "RL_MODULES=$smoke_root/artifact/modules"
+    'RL_MODULES='
     'DOTNET_ROOT=/nonexistent'
     'DOTNET_ROOT_X64=/nonexistent'
     'DOTNET_MULTILEVEL_LOOKUP=0'
@@ -208,9 +195,29 @@ help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --h
   fail 'archived rl help required a runtime service, network, or system .NET'
 [[ "$help" == *'USAGE'* && "$help" == *'COMMANDS'* ]] || \
   fail 'archived rl returned unexpected help output'
-[[ "$help" == *'account'* && "$help" == *'minecraft'* && "$help" == *'sunrise'* \
-    && "$help" == *'rimworld'* && "$help" == *'valheim'* && "$help" == *'share'* ]] || \
-  fail 'archived rl did not load its account and game modules'
+[[ "$help" == *'account'* && "$help" == *'share'* ]] || \
+  fail 'archived rl did not load its platform modules'
+for package_dir in "$game_root"/*/; do
+  [ -f "$package_dir/module.json" ] || continue
+  game_id=$(jq -r '.id // empty' "$package_dir/module.json")
+  game_version=$(jq -r '.version // "0.0.0"' "$package_dir/module.json")
+  [ -n "$game_id" ] || continue
+  [[ "$help" != *"$game_id"* ]] || \
+    fail "the base archive unexpectedly advertises game module $game_id"
+  env "${smoke_env[@]}" "$smoke_root/artifact/rl" module install \
+    "$PWD/$game_root/$game_id-$game_version.tar.gz" >/dev/null || \
+    fail "archived rl could not install the separately shipped $game_id package"
+done
+help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --help) || \
+  fail 'archived rl help failed after installing game packages'
+for package_dir in "$game_root"/*/; do
+  [ -f "$package_dir/module.json" ] || continue
+  game_id=$(jq -r '.id // empty' "$package_dir/module.json")
+  [[ "$help" == *"$game_id"* ]] || \
+    fail "installed game module $game_id is missing from help"
+done
+env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color module list | grep -q 'user' || \
+  fail 'module list did not report the user module root'
 version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
   fail 'archived rl did not start without an installed .NET runtime'
 [[ "$version" == "rl "* ]] || fail "archived rl returned an unexpected version: $version"
@@ -246,7 +253,10 @@ step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'
 
 step 'linux package lifecycle'
-./scripts/check-linux-package.sh || fail 'linux package lifecycle'
+linux_game_package=$(find "$game_root" -name 'minecraft-*.tar.gz' -print -quit)
+[ -n "$linux_game_package" ] || fail 'Minecraft game package is missing'
+./scripts/check-linux-package.sh "$archive" "$linux_game_package" || \
+  fail 'linux package lifecycle'
 
 step 'desktop package'
 if command -v flutter >/dev/null 2>&1; then

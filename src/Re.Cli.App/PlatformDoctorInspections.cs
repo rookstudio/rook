@@ -50,7 +50,8 @@ internal sealed class SecretVaultInspection : ISecretVaultInspection
 
 /// <summary>Reports startup module load failures through the doctor, so a module that did not load
 /// is visible in <c>rl doctor --json</c> instead of only on stderr. A clean load is informational.</summary>
-internal sealed class ModuleLoadDoctorProbe(IReadOnlyList<string> errors) : IDoctorProbe
+internal sealed class ModuleLoadDoctorProbe(IReadOnlyList<string> errors, int moduleCount = 1)
+    : IDoctorProbe
 {
     /// <inheritdoc />
     public string Id => "module-load";
@@ -62,12 +63,24 @@ internal sealed class ModuleLoadDoctorProbe(IReadOnlyList<string> errors) : IDoc
     public Task<IReadOnlyList<DoctorFinding>> InspectAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        IReadOnlyList<DoctorFinding> findings = errors.Count == 0
-            ? [new DoctorFinding(DoctorCodes.ModuleLoadOk, DoctorSeverity.Information)]
-            : errors.Select(error => new DoctorFinding(
-                DoctorCodes.ModuleLoadFailed,
-                DoctorSeverity.Warning,
-                error)).ToArray();
-        return Task.FromResult(findings);
+        if (errors.Count > 0)
+        {
+            return Task.FromResult<IReadOnlyList<DoctorFinding>>(
+                errors.Select(error => new DoctorFinding(
+                    DoctorCodes.ModuleLoadFailed,
+                    DoctorSeverity.Warning,
+                    error)).ToArray());
+        }
+
+        return Task.FromResult<IReadOnlyList<DoctorFinding>>(
+        [
+            moduleCount == 0
+                ? new DoctorFinding(
+                    DoctorCodes.ModuleLoadNone,
+                    DoctorSeverity.Information,
+                    "No startup modules are installed. Install a game package with "
+                    + "`rl module install <package>`.")
+                : new DoctorFinding(DoctorCodes.ModuleLoadOk, DoctorSeverity.Information),
+        ]);
     }
 }

@@ -20,6 +20,14 @@ for file in VERSION run.sh relaunchd rl relauncher_desktop relauncher.desktop re
     exit 1
   }
 done
+[ -f "$package/modules/accounts/module.json" ] || {
+  printf 'Desktop package is missing the platform account module\n' >&2
+  exit 1
+}
+[ ! -e "$package/modules/minecraft" ] || {
+  printf 'Desktop package must not bundle a game module\n' >&2
+  exit 1
+}
 version="$(cat "$package/VERSION")"
 daemon_version="$("$package/relaunchd" --version | awk '{print $2}')"
 [ "$daemon_version" = "$version" ] || {

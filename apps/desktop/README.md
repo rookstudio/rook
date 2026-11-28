@@ -85,16 +85,18 @@ workspace and forms automatically.
 
 1. Start `relaunchd` (above).
 2. Run the app; the badge reads `GRPC DAEMON`.
-3. Accounts: create an offline player or start a provider device-code sign-in.
-4. Open a game module card. Its workspace shows readiness, instances, account
+3. Modules → Install package: choose a separately shipped game archive
+   (`.tar.gz`, `.zip`) or directory. The base launcher contains no game.
+4. Accounts: create an offline player or start a provider device-code sign-in.
+5. Open a game module card. Its workspace shows readiness, instances, account
    binding and every command the module declares.
-5. Run `create`, `install`/`setup`, `play` or any other module command through
+6. Run `create`, `install`/`setup`, `play` or any other module command through
    the generated form. Commands that need consent expose their
    `--allow-sources`/`--allow-launch` options like the CLI; long commands stream
    progress and logs into the operation dock and Activity.
-6. Accounts binds one account per game consumer; the workspace shows which
+7. Accounts binds one account per game consumer; the workspace shows which
    account the selected module resolves.
-7. Tools runs doctor, manages the operation daemon and exposes the raw runner
+8. Tools runs doctor, manages the operation daemon and exposes the raw runner
    for low-level diagnostics such as `plan`, `plugin`, `journal`, `kernel`,
    `present`, `contain`, `kinds`, `completion` and `attach`.
 

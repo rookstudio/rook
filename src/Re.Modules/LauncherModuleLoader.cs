@@ -81,6 +81,7 @@ public static class LauncherModuleLoader
         "Re.Platform.Local",
         "Re.Product",
         "Re.Vocab.Core",
+        "SkiaSharp",
         "Respect.CommandLine",
         "Respect.CommandLine.Abstractions",
         "Respect.CommandLine.Completion",
@@ -96,26 +97,39 @@ public static class LauncherModuleLoader
         ModuleServices services,
         ModuleTrustPolicy? trustPolicy = null,
         DateTimeOffset? now = null,
+        IReadOnlySet<string>? availableModuleIds = null) =>
+        Load([root], services, trustPolicy, now, availableModuleIds);
+
+    /// <summary>Loads every module under each root in order. Bundled roots belong before the
+    /// writable user root; a duplicate id keeps the first manifest and reports the later one.</summary>
+    public static LauncherModuleSet Load(
+        IReadOnlyList<string> roots,
+        ModuleServices services,
+        ModuleTrustPolicy? trustPolicy = null,
+        DateTimeOffset? now = null,
         IReadOnlySet<string>? availableModuleIds = null)
     {
         var result = new LauncherModuleSet();
-        if (!Directory.Exists(root))
-            return result;
-
         var manifests = new List<ModuleManifest>();
-        foreach (var directory in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
+        foreach (var root in roots)
         {
-            var manifestPath = Path.Combine(directory, ModuleManifest.FileName);
-            if (!File.Exists(manifestPath))
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
                 continue;
 
-            if (!ModuleManifestReader.TryRead(directory, out var manifest, out var error))
+            foreach (var directory in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
             {
-                result.Errors.Add(error);
-                continue;
-            }
+                var manifestPath = Path.Combine(directory, ModuleManifest.FileName);
+                if (!File.Exists(manifestPath))
+                    continue;
 
-            manifests.Add(manifest);
+                if (!ModuleManifestReader.TryRead(directory, out var manifest, out var error))
+                {
+                    result.Errors.Add(error);
+                    continue;
+                }
+
+                manifests.Add(manifest);
+            }
         }
 
         if (manifests.Count == 0)
@@ -500,7 +514,8 @@ public static class LauncherModuleLoader
 
             if (SharedAssemblies.Contains(name)
                 || name.StartsWith("System.", StringComparison.Ordinal)
-                || name.StartsWith("Microsoft.", StringComparison.Ordinal))
+                || name.StartsWith("Microsoft.", StringComparison.Ordinal)
+                || name.StartsWith("SQLitePCLRaw.", StringComparison.Ordinal))
             {
                 // Defer to the default context: this is what preserves type identity between the
                 // host's interfaces and a module's implementations.

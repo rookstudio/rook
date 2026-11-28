@@ -75,7 +75,13 @@ internal sealed class OverviewCommand(OverviewSource source)
 
         var fields = new List<ResultField>();
         if (games.Length == 0)
+        {
             fields.Add(new ResultField("Games", "no game modules installed"));
+            fields.Add(new ResultField(
+                "Next",
+                "install a game package with 'rl module install <package>', then run "
+                + "'rl overview' again"));
+        }
         foreach (var game in games)
         {
             fields.Add(new ResultField("Game", $"{game.DisplayName} ({game.Id})"));

@@ -73,10 +73,10 @@ class _ModulesPageState extends State<ModulesPage> {
         if (succeeded) {
           _notice = switch (pending)
           {
-            'install' => 'Module installed. Restart rl and the GUI to load it.',
-            'update' => 'Module updated. Restart rl and the GUI to load it.',
-            'rollback' => 'Module rolled back. Restart rl and the GUI to load it.',
-            _ => 'Module removed. Restart rl and the GUI to unload it.',
+            'install' => 'Module installed. New commands see it after the next reload.',
+            'update' => 'Module updated. New commands see it after the next reload.',
+            'rollback' => 'Module rolled back. New commands see it after the next reload.',
+            _ => 'Module removed. New commands see the change after the next reload.',
           };
           _error = null;
         } else {
@@ -94,6 +94,8 @@ class _ModulesPageState extends State<ModulesPage> {
 
   Future<void> _reloadAfterChange() async {
     await _load();
+    await _controller.refresh();
+    if (mounted) await _controller.loadCommandCatalog(force: true);
     if (mounted) await _runAudit();
   }
 
@@ -150,6 +152,8 @@ class _ModulesPageState extends State<ModulesPage> {
           ],
           signed: boolean(module['signed']),
           verification: text(module['verification']),
+          kind: text(module['kind']),
+          origin: text(module['origin']),
         ),
     ];
   }
@@ -268,12 +272,12 @@ class _ModulesPageState extends State<ModulesPage> {
           verb == 'update' ||
           verb == 'rollback') {
         _notice = verb == 'install'
-            ? 'Module installed. Restart rl and the GUI to load it.'
+            ? 'Module installed. New commands see it after the next reload.'
             : verb == 'update'
-            ? 'Module updated. Restart rl and the GUI to load it.'
+            ? 'Module updated. New commands see it after the next reload.'
             : verb == 'rollback'
-            ? 'Module rolled back. Restart rl and the GUI to load it.'
-            : 'Module removed. Restart rl and the GUI to unload it.';
+            ? 'Module rolled back. New commands see it after the next reload.'
+            : 'Module removed. New commands see the change after the next reload.';
       }
     });
     if (result.succeeded &&
@@ -351,7 +355,7 @@ class _ModulesPageState extends State<ModulesPage> {
                     ),
                     TextButton(
                       onPressed: _locked ? null : () => _open('install'),
-                      child: const Text('Install'),
+                      child: const Text('Install package'),
                     ),
                     TextButton(
                       onPressed: _locked ? null : () => _open('update'),
@@ -631,6 +635,8 @@ class _CliModule {
     required this.capabilities,
     required this.signed,
     required this.verification,
+    required this.kind,
+    required this.origin,
   });
 
   final String id;
@@ -642,6 +648,8 @@ class _CliModule {
   final List<String> capabilities;
   final bool signed;
   final String verification;
+  final String kind;
+  final String origin;
 }
 
 class _ModuleRow extends StatelessWidget {
@@ -717,6 +725,18 @@ class _ModuleRow extends StatelessWidget {
                   Text(
                     source,
                     style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ],
+                if (module.kind.isNotEmpty || module.origin.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    [
+                      if (module.kind.isNotEmpty) module.kind,
+                      if (module.origin.isNotEmpty) module.origin,
+                    ].join(' · '),
+                    style: AppTextStyle.caption2
                         .of(context)
                         .copyWith(color: scheme.onSurfaceVariant),
                   ),

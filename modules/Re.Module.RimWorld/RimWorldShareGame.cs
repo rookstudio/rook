@@ -28,8 +28,10 @@ internal sealed class RimWorldShareGame(RimWorldWorkspace workspace) : IShareGam
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    internal const string GameIdentifier = "eco:rimworld";
+
     /// <inheritdoc />
-    public string GameId => "eco:rimworld";
+    public string GameId => GameIdentifier;
 
     /// <inheritdoc />
     public string DisplayName => "RimWorld";

@@ -37,8 +37,10 @@ public sealed class ValheimShareGame(
             "Thunderstore's content CDN that serves package zip files."),
     ];
 
+    internal const string GameIdentifier = "eco:valheim";
+
     /// <inheritdoc />
-    public string GameId => "eco:valheim";
+    public string GameId => GameIdentifier;
 
     /// <inheritdoc />
     public string DisplayName => "Valheim";

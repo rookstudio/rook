@@ -37,6 +37,10 @@ public sealed record ProductPaths
     /// <summary>Durable kernel workspace containing the journal and converged content.</summary>
     public string KernelWorkspace => Path.Combine(Data, "kernel");
 
+    /// <summary>User-installed startup modules. This deliberately lives outside the launcher
+    /// bundle so replacing the application tree never deletes a separately shipped game.</summary>
+    public string UserModules => Path.Combine(Data, "user-modules");
+
     /// <summary>Ephemeral per-user runtime root holding the daemon socket and pid. Lives under
     /// <c>XDG_RUNTIME_DIR</c> when one exists (tmpfs, cleared on logout); otherwise falls back under
     /// durable data so a headless box without a runtime dir still has a stable location.</summary>

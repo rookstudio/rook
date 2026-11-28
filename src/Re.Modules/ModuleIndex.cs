@@ -211,7 +211,7 @@ public sealed class ModuleIndex
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
-            if (string.IsNullOrWhiteSpace(entry.Id)
+            if (!IsSafeModuleId(entry.Id)
                 || string.IsNullOrWhiteSpace(entry.Version)
                 || string.IsNullOrWhiteSpace(entry.Path)
                 || string.IsNullOrWhiteSpace(entry.Sha256)
@@ -379,6 +379,12 @@ public sealed class ModuleIndex
             return null;
         }
 
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+        {
+            error = $"Index entry '{entry.Id}' package directory is a symbolic link.";
+            return null;
+        }
+
         var manifestPath = System.IO.Path.Combine(directory, ModuleManifest.FileName);
         if (!File.Exists(manifestPath))
         {
@@ -417,6 +423,14 @@ public sealed class ModuleIndex
 
     private static ModuleVersion? Parse(string text) =>
         ModuleVersion.TryParse(text, out var version, out _) ? version : null;
+
+    /// <summary>The id becomes a directory name during install; separators and traversal
+    /// spellings are refused before resolution reaches the filesystem.</summary>
+    private static bool IsSafeModuleId(string? id) =>
+        id is { Length: > 0 and <= 64 }
+        && char.IsAsciiLetterOrDigit(id[0])
+        && id.All(character => char.IsAsciiLetterOrDigit(character)
+            || character is '-' or '_' or '.');
 
     private sealed record Selected(ModuleVersion Version, ModuleIndexPackage Package);
 }

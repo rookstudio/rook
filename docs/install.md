@@ -1,7 +1,8 @@
 # Install and first launch on Linux
 
-The supported product is a self-contained Linux x86-64 tarball containing `rl` and its `modules/`
-directory. No system .NET runtime is required.
+The supported product is a self-contained Linux x86-64 tarball containing `rl` and its platform
+`modules/` directory. Games are separate module packages and are not in the launcher archive. No
+system .NET runtime is required.
 
 ## Requirements
 
@@ -40,8 +41,15 @@ tar -xzf rl-linux-x64.tar.gz -C ~/.local/opt/relauncher
 ln -sfn ~/.local/opt/relauncher/rl ~/.local/bin/rl
 ```
 
-Keep `modules/` beside the executable. `rl` discovers `modules/*/module.json` relative to the
+Keep the bundled `modules/` beside the executable. `rl` discovers those modules relative to the
 executable's real path, so a symlink is safe but a copied lone binary is not a complete install.
+Game modules are installed separately into `$XDG_DATA_HOME/relauncher/user-modules`; that directory
+is deliberately outside the launcher tree and survives reinstall and upgrade.
+
+```bash
+rl module install path/to/minecraft-1.0.0.tar.gz
+rl status
+```
 
 ## First launch
 

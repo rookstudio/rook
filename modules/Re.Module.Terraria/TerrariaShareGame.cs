@@ -35,8 +35,10 @@ public sealed class TerrariaShareGame(TerrariaMods mods) : IShareGame
             "Steam client Workshop downloads; content is fetched by Steam, not HTTP."),
     ];
 
+    internal const string GameIdentifier = "eco:terraria";
+
     /// <inheritdoc />
-    public string GameId => "eco:terraria";
+    public string GameId => GameIdentifier;
 
     /// <inheritdoc />
     public string DisplayName => "Terraria";

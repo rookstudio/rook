@@ -101,8 +101,11 @@ submit a consent-bearing command until the preview succeeds. None of these field
 the command still refuses without its flags.
 
 The GUI derives its paths and forms from it; it never names a game command. The Modules page uses
-the same catalog for `module install`, `verify` and `remove`, and runs `module audit` as a plain
-read-only command.
+the same catalog for `module install`, `verify`, `update` and `remove`, and runs `module audit` as a
+plain read-only command. A module package argument declares `File`, so the generated form offers a
+browse control; the backend accepts either that archive or a directory. After a successful change
+the page refreshes the overview and the command catalog, because a separately installed game adds
+a new workspace and command root.
 
 ### Payload-bearing commands
 
@@ -142,8 +145,8 @@ read-only command.
 | `rl sunrise install` / `prepare` / `setup` | `LauncherSunriseResultView` | Setup outcome and next command |
 | `rl ops list` | `LauncherOperationListView` | Operations the daemon hosts |
 | `rl doctor` | `LauncherDoctorView` | Health verdict and every probe finding |
-| `rl module list` | `ModuleListView` | Installed modules, verified trust evidence, permissions, declared capabilities, diagnostics and the trusted-code warning |
-| `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit and the trusted-code warning |
+| `rl module list` | `ModuleListView` | Installed modules with kind and origin (`bundled`/`user`), the writable root and bundled roots, verified trust evidence, permissions, declared capabilities, diagnostics and the trusted-code warning |
+| `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit across bundled and user roots, with module origin and the trusted-code warning |
 | `rl module new` | `ModuleNewView` | Generated module root, project, tests, entry and group |
 | `rl share list` | `LauncherShareProfileList` | Every owned and followed shared profile |
 | `rl share targets` | `LauncherShareTargetList` | Local targets the installed games can export |

@@ -33,8 +33,8 @@ class HomePage extends StatelessWidget {
     Widget noGame() => EmptyState(
       title: 'No game is installed',
       body:
-          'Install a game module under modules/ and refresh. The '
-          'launcher discovers each module at startup.',
+          'Games ship separately from the launcher. Install a game package on '
+          'the Modules page (or run `rl module install <package>`), then refresh.',
       icon: LauncherGlyphs.gamepad,
       action: FilledButton(
         onPressed: controller.refresh,
@@ -138,8 +138,8 @@ class HomePage extends StatelessWidget {
                 EmptyState(
                   title: 'No modules discovered',
                   body:
-                      'A game module is a separate assembly and manifest under '
-                      'modules/. Adding one adds its workspace here.',
+                      'Games ship as separate packages. Install one on the '
+                      'Modules page; its workspace appears here after a restart.',
                   icon: LauncherGlyphs.library,
                 )
               else

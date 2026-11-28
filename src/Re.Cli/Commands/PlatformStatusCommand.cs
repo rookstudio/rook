@@ -56,7 +56,10 @@ public sealed class PlatformStatusCommand(IReadOnlyList<IEcosystemReadiness> rea
                 true,
                 [
                     new ResultField("Games", "no game modules installed"),
-                    new ResultField("Next", "install a game module, then run 'rl status' again"),
+                    new ResultField(
+                        "Next",
+                        "install a game package with 'rl module install <package>', then run "
+                        + "'rl status' again"),
                 ],
                 new LauncherGameList([]));
         }

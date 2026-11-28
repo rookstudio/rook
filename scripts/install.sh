@@ -71,6 +71,10 @@ staging="$app_root/.rl-install.$$"
 trap 'rm -rf "$staging"' EXIT
 
 mkdir -p "$staging" "$bin_dir"
+if tar -tzf "$archive" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+    printf 'install: archive contains an unsafe path\n' >&2
+    exit 1
+fi
 tar -xzf "$archive" -C "$staging"
 [ -x "$staging/rl" ] || { printf 'install: archive has no executable rl\n' >&2; exit 1; }
 [ -d "$staging/modules" ] || { printf 'install: archive has no modules directory\n' >&2; exit 1; }

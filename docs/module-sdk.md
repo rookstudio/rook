@@ -289,23 +289,31 @@ rl module list
 rl --json module list
 rl module audit
 rl module verify ./Re.Sample.ExternalModule
+rl module verify game-1.0.0.tar.gz
 rl module install ./Re.Sample.ExternalModule
+rl module install game-1.0.0.tar.gz
 rl module install ./Re.Sample.ExternalModule --replace
-rl module update ./Re.Sample.ExternalModule
+rl module update game-1.0.0.tar.gz
 rl module rollback external-sample
 rl module remove external-sample --yes
 ```
 
-`module list` reports the root, trust mode, revocation freshness, trust-history state, each
-module's version/entry/assembly, verified trust evidence, declared permissions and declared
-settings, plus an explicit trusted-code warning. `module audit` verifies every installed manifest's
-digest/signature against the same trust policy without loading module code or calling `Register`;
-it reports the evidence (`unsigned`, `digest-only`, `signed`, `revoked`), permissions, revocation
-and trust-history findings, and exits non-zero on a finding. `install` stages the directory, runs
+`module list` reports the writable root, the bundled roots, trust mode, revocation freshness,
+trust-history state, each module's version/entry/assembly, verified trust evidence, declared
+permissions and settings, origin (`bundled` or `user`), plus an explicit trusted-code warning.
+`module audit` verifies every installed manifest's digest/signature against the same trust policy
+without loading module code or calling `Register`; it reports the evidence (`unsigned`,
+`digest-only`, `signed`, `revoked`), permissions, revocation and trust-history findings, and exits
+non-zero on a finding. `install` accepts a directory or a `.zip`/`.tar`/`.tar.gz`/`.tgz` package
+containing `module.json` at its root or inside one top-level directory. It stages the package, runs
 the same `LauncherModuleLoader` and trust policy the next startup will use, and only then moves it
-under `<module root>/<id>`. An existing target requires `--replace`; removal requires `--yes`. Both
-print the restart requirement. A package that fails the manifest, contract, digest, signature or
-revocation check leaves no installed target and cleans its staging directory.
+under `<writable module root>/<id>`. An existing target requires `--replace`; removal requires
+`--yes`. Both print the restart requirement. A package that fails the manifest, contract, digest,
+signature or revocation check leaves no installed target and cleans its staging directory.
+
+The writable root defaults to `$XDG_DATA_HOME/relauncher/user-modules` (or
+`$RL_MODULES` when set for development). Bundled modules load first and cannot be shadowed by a
+user package: install/update/remove report that the launcher update owns them.
 
 `update` requires the module to be installed and atomically replaces it; a failed validation leaves
 the old directory untouched. `install --replace` and `update` retain the previous directory under

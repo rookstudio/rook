@@ -1,3 +1,5 @@
+using System.Formats.Tar;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using FluentAssertions;
@@ -279,6 +281,86 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task Install_FromATarGzArchive_ExtractsAndValidatesThePackage()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var archive = Path.Combine(layout.Base, "external-sample-1.0.0.tar.gz");
+        CreateTarGz(package, archive, includeBaseDirectory: true);
+        var rl = await HarnessAsync(layout.Root);
+
+        var installed = await rl.RunAsync("module", "install", archive);
+
+        installed.Exit.Should().Be(0, Because(installed));
+        File.Exists(Path.Combine(layout.Root, SampleId, "module.json"))
+            .Should().BeTrue("the archive becomes a normal installed module");
+        (await rl.RunAsync("module", "list")).Written.Should().Contain(SampleId);
+    }
+
+    [Fact]
+    public async Task Install_FromAFlatArchive_ReadsModuleJsonAtTheRoot()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var archive = Path.Combine(layout.Base, "flat-package.tar.gz");
+        CreateTarGz(package, archive, includeBaseDirectory: false);
+        var rl = await HarnessAsync(layout.Root);
+
+        var installed = await rl.RunAsync("module", "install", archive);
+
+        installed.Exit.Should().Be(0, Because(installed));
+        File.Exists(Path.Combine(layout.Root, SampleId, "module.json")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Install_RejectsAnArchivePathTraversal()
+    {
+        using var layout = new Layout();
+        var archive = Path.Combine(layout.Base, "evil.zip");
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        {
+            using var writer = new StreamWriter(
+                zip.CreateEntry("../escaped.txt").Open());
+            writer.Write("escape");
+        }
+
+        var rl = await HarnessAsync(layout.Root);
+        var installed = await rl.RunAsync("module", "install", archive);
+
+        installed.Exit.Should().Be(1);
+        installed.Written.Should().Contain("escapes");
+        File.Exists(Path.Combine(layout.Base, "escaped.txt")).Should().BeFalse();
+        Directory.Exists(Path.Combine(layout.Root, SampleId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task List_ShowsABundledModuleAndInstallRefusesToShadowIt()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var bundledRoot = Path.Combine(layout.Base, "bundled");
+        var bundledPackage = Path.Combine(bundledRoot, SampleId);
+        CopyDirectory(package, bundledPackage);
+        var rl = await HarnessAsync(layout.Root, bundledRoot: bundledRoot);
+
+        var listed = await rl.RunAsync("module", "list");
+
+        listed.Exit.Should().Be(0, Because(listed));
+        listed.Written.Should().Contain("bundled");
+        listed.Written.Should().Contain(SampleId);
+
+        var installed = await rl.RunAsync("module", "install", package);
+        installed.Exit.Should().Be(1);
+        installed.Written.Should().Contain("bundled");
+        Directory.Exists(Path.Combine(layout.Root, SampleId)).Should().BeFalse();
+
+        var removed = await rl.RunAsync("module", "remove", SampleId, "--yes");
+        removed.Exit.Should().Be(1);
+        removed.Written.Should().Contain("bundled");
+        Directory.Exists(bundledPackage).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Install_RecordsTheAcceptedDigestInTheTrustHistory()
     {
         using var layout = new Layout();
@@ -349,6 +431,20 @@ public sealed class ModuleManagementTests
         audited.Written.Should().Contain("present (1 records)");
     }
 
+    private static void CreateTarGz(
+        string source,
+        string destination,
+        bool includeBaseDirectory)
+    {
+        var tar = destination + ".tar";
+        TarFile.CreateFromDirectory(source, tar, includeBaseDirectory);
+        using var input = File.OpenRead(tar);
+        using var output = File.Create(destination);
+        using var gzip = new GZipStream(output, CompressionLevel.SmallestSize);
+        input.CopyTo(gzip);
+        File.Delete(tar);
+    }
+
     private static void CopyDirectory(string source, string destination)
     {
         Directory.CreateDirectory(destination);
@@ -368,10 +464,14 @@ public sealed class ModuleManagementTests
 
     private static async Task<SurfaceFixture.CliHarness> HarnessAsync(
         string root,
-        ModuleTrustPolicy? policy = null)
+        ModuleTrustPolicy? policy = null,
+        string? bundledRoot = null)
     {
         var plugin = new ModuleManagementPlugin(
-            new ModuleDeployment(root, policy ?? ModuleTrustPolicy.Permissive),
+            new ModuleDeployment(
+                root,
+                policy ?? ModuleTrustPolicy.Permissive,
+                bundledRoot is null ? null : [bundledRoot]),
             new ModuleServices());
         return await SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),

@@ -89,13 +89,21 @@ moduleServices.Provide(
 // module, but cannot replace paths, the product store, the job runner or account providers.
 moduleServices.Seal();
 
-var moduleRoot = Environment.GetEnvironmentVariable("RL_MODULES") is { Length: > 0 } configured
-    ? Path.GetFullPath(configured)
-    : Path.Combine(AppContext.BaseDirectory, "modules");
+// Bundled modules ride with the executable; user-installed modules live under durable data and
+// survive a launcher upgrade. RL_MODULES remains a single-root development override.
+var configuredModuleRoot = Environment.GetEnvironmentVariable("RL_MODULES");
+var hasConfiguredModuleRoot = !string.IsNullOrWhiteSpace(configuredModuleRoot);
+var moduleRoot = hasConfiguredModuleRoot
+    ? Path.GetFullPath(configuredModuleRoot!)
+    : paths.UserModules;
+var bundledModuleRoot = Path.Combine(AppContext.BaseDirectory, "modules");
 var moduleTrust = ModuleTrustPolicy.FromEnvironment();
-var moduleDeployment = new ModuleDeployment(moduleRoot, moduleTrust);
-var modules = LauncherModuleLoader.Load(
+var moduleDeployment = new ModuleDeployment(
     moduleRoot,
+    moduleTrust,
+    hasConfiguredModuleRoot ? [] : [bundledModuleRoot]);
+var modules = LauncherModuleLoader.Load(
+    moduleDeployment.LoadRoots,
     moduleServices,
     moduleTrust);
 foreach (var error in modules.Errors)
@@ -123,7 +131,8 @@ Add(
         workspace,
         paths.Store,
         modules.DoctorProbes,
-        modules.Errors),
+        modules.Errors,
+        modules.Modules.Count),
     TrustLevel.Signed);
 Add(
     DaemonProductPlugin.Id,

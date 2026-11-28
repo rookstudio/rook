@@ -4,7 +4,9 @@
 set -euo pipefail
 
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-app="$data/relauncher"
+# The immutable bundle lives one level below the product data root. User-installed game modules
+# live in `$data/relauncher/user-modules`, so replacing this directory never deletes them.
+app="$data/relauncher/app"
 desktop="$data/applications/relauncher.desktop"
 icon="$data/icons/hicolor/scalable/apps/relauncher.svg"
 
@@ -13,7 +15,7 @@ if [ "${1:-}" = "--uninstall" ] || [ "${2:-}" = "--uninstall" ]; then
   rm -rf "$app"
   command -v update-desktop-database >/dev/null 2>&1 && \
     update-desktop-database "$data/applications" >/dev/null 2>&1 || true
-  printf 'Removed ReLauncher desktop entry and bundle. User game data was preserved.\n'
+  printf 'Removed ReLauncher desktop entry and bundle. User game modules and data were preserved.\n'
   exit 0
 fi
 

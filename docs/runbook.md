@@ -21,11 +21,13 @@ handshake is an error, never a silent fake backend.
 
 User-level desktop install writes only:
 
-- `$XDG_DATA_HOME/relauncher/` — the bundle;
+- `$XDG_DATA_HOME/relauncher/app/` — the bundle;
 - `$XDG_DATA_HOME/applications/relauncher.desktop`;
 - `$XDG_DATA_HOME/icons/hicolor/scalable/apps/relauncher.svg`.
 
-`install-desktop.sh --uninstall` removes those and preserves game/product data. The CLI tarball's
+Separately installed games live in `$XDG_DATA_HOME/relauncher/user-modules/`, outside the bundle,
+so an upgrade or uninstall never deletes them. `install-desktop.sh --uninstall` removes the bundle,
+desktop entry and icon, and preserves game modules and product data. The CLI tarball's
 `scripts/install.sh` remains separate; `--uninstall` removes only its `rl` install.
 
 Daemon paths: socket and pid live under `$XDG_RUNTIME_DIR/relauncher`; the daemon journal lives under

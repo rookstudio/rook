@@ -173,6 +173,29 @@ public sealed class ModuleIndexTests
     }
 
     [Fact]
+    public void SignedIndex_RefusesAModuleIdThatCouldEscapeTheModuleRoot()
+    {
+        using var fixture = new IndexFixture();
+        fixture.WritePackage("external-sample", "1.0.0");
+        fixture.WriteIndex(
+            new ModuleIndexEntry(
+                "../../escape",
+                "1.0.0",
+                "packages/external-sample-1.0.0",
+                fixture.Digest("external-sample", "1.0.0")));
+
+        var index = ModuleIndex.Load(
+            Path.Combine(fixture.Base, "index.json"),
+            fixture.Key,
+            30,
+            DateTimeOffset.UtcNow,
+            out var error);
+
+        index.Should().BeNull("an index id becomes a directory name");
+        error.Should().NotBeNull().And.Contain("safe id");
+    }
+
+    [Fact]
     public void SignedIndex_RefusesATamperedSignature()
     {
         using var fixture = new IndexFixture();

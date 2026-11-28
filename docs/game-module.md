@@ -2,7 +2,9 @@
 
 The core is a launcher with no game words in it. A game arrives as a startup module under
 `modules/`: one project, one manifest, one `ILauncherModule` implementation. The core discovers it
-from `modules/<id>/module.json` at startup; it never references the module project.
+from `modules/<id>/module.json` at startup; it never references the module project. Game modules are
+published separately from the launcher archive and installed into
+`$XDG_DATA_HOME/relauncher/user-modules`, so a launcher upgrade never removes a game.
 
 This is the checklist for the next game. Minecraft, Sunrise, Terraria, RimWorld and Valheim are
 the shipping examples: a launcher-managed ecosystem, a direct-download ecosystem, a Steam-only
@@ -344,8 +346,15 @@ A game becomes exportable by implementing `IShareGame` from `Re.Product.Sharing`
 `Register`:
 
 ```csharp
-services.Find<ShareGameRegistry>()?.Add(new AcmeShareGame(/* module services */));
+var sharing = services.Find<ShareGameRegistry>();
+if (sharing is not null && sharing.Find(AcmeShareGame.GameIdentifier) is null)
+    sharing.Add(new AcmeShareGame(/* module services */));
 ```
+
+Registration must be replay-safe: `module install`/`update` validates a package by calling
+`Register` in the running process, where the previous version of the same module may already have
+contributed an adapter. Check for your own stable game id before adding; do not rely on a duplicate
+exception to distinguish a genuinely conflicting module from a replacement.
 
 The adapter reads local targets, captures one into a game payload plus optional attachments, previews
 an import without writing, applies one generation through the game's existing installer, and

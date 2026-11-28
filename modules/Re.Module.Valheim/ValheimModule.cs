@@ -54,8 +54,11 @@ public sealed class ValheimModule : ILauncherModule
         var launcher = new ValheimLauncher(
             game, environment is null ? null : new SteamClient(environment));
 
-        services.Find<ShareGameRegistry>()?.Add(
-            new ValheimShareGame(profiles, mods, layout, loader));
+        if (services.Find<ShareGameRegistry>() is { } sharing
+            && sharing.Find(ValheimShareGame.GameIdentifier) is null)
+        {
+            sharing.Add(new ValheimShareGame(profiles, mods, layout, loader));
+        }
 
         builder.AddReadiness(new ValheimReadiness(game));
         builder.AddPlugin(

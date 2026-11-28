@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 2,
+  "kind": "game",
+  "id": "sample-game",
+  "version": "1.0.0",
+  "assembly": "Re.Sample.Game.dll",
+  "entry": "Re.Sample.Game.GameModule",
+  "minHostApi": 3,
+  "permissions": [],
+  "settings": [],
+  "capabilities": [
+    "sample:status"
+  ]
+}

@@ -6,8 +6,8 @@ using RespectDescriptor = Respect.CommandLine.CommandDescriptor;
 
 namespace Re.Cli;
 
-/// <summary>A root command group described by the composition that owns it, not by the CLI. A game
-/// module can therefore add <c>minecraft</c> or <c>sunrise</c> without editing the surface.</summary>
+/// <summary>A root command group described by the composition that owns it, not by the CLI. An
+/// installed game module can therefore add its own root without editing the surface.</summary>
 public sealed record ReCliGroup(string Name, string Summary, int Rank = 0);
 
 /// <summary>Builds a Respect.CommandLine application over a live <see cref="PluginHost"/>: the one

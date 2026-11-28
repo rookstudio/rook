@@ -3,7 +3,7 @@
 ## Linux x64 (verified on this host)
 
 ```bash
-cd launcher
+cd rook
 ./gate.sh                         # core gate, build, tests, publish, smoke, desktop package
 ./scripts/install.sh artifacts/rl-linux-x64.tar.gz
 rl --version
@@ -55,17 +55,18 @@ release until a native runner records the artifact and startup log.
    they describe the same product line; component-specific versions are labelled.
 3. `check-desktop-package.sh`, module provenance, SDK package consumer and module template checks
    pass.
-4. No tag or push is claimed without a configured remote and reproduced CI run. This checkout has
-   neither, so release publication remains blocked (`REL-04`).
+4. No tag or push is claimed without a reproduced CI run. The `origin` remote is configured, but
+   the registry index and production signing key are not published, so release publication remains
+   blocked.
 
 ## Native and remote gate status
 
 | Gate | Evidence here | What is missing |
 |---|---|---|
-| Linux x64 CLI | gate + install/upgrade/uninstall + smoke | none for the tarball |
+| Linux x64 CLI | gate + `scripts/check-linux-package.sh` install/upgrade/uninstall + smoke | none for the tarball |
 | Linux x64 desktop | versioned bundle, `.desktop`, package check | clean-VM window start / screenshot |
 | Windows x64 | workflow exists | no Windows host; cannot claim build, sockets, service or start |
 | macOS | workflow exists | no macOS host; cannot claim Keychain, signing, notarization or Gatekeeper |
-| Remote/CI | CI workflow exists with placeholder core/ReLib refs | no git remote; no push/tag/fresh-clone reproduction |
+| Remote/CI | CI workflow exists with pinned core and ReLib revisions | no verified push/tag/fresh-clone run; registry index unpublished |
 
 These rows are blockers, not flaky checks. They must not be marked green from a Linux checkout.

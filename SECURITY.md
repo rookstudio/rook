@@ -23,8 +23,10 @@ refusal and containment, secrets scoping, and the launch path. The kernel enforc
 invariants by test (`docs/canon.md` §7.1) — a report that an invariant does not hold is a
 kernel bug regardless of which plugin exercised it.
 
-Third-party plugin loading is not implemented yet (see `docs/known-gaps.md`); reports that
-assume unvetted plugin code runs are about a mechanism that does not exist.
+Third-party modules can be installed and loaded. They are trusted in-process code: manifest
+signatures and digests are admission control, but there is no sandbox or hot unload (see
+`docs/known-gaps.md`). Reports that assume an isolated plugin runtime are about a mechanism that
+does not exist.
 
 ## Supported versions
 

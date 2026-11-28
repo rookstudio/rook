@@ -10,7 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Kernel\Re.Kernel.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
     <!-- Referenced so the crash target is always built before the harness test runs. -->
     <ProjectReference Include="..\Re.Kernel.CrashHarness\Re.Kernel.CrashHarness.csproj" />
   </ItemGroup>

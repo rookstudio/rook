@@ -11,8 +11,7 @@ It is a **compile and shape boundary**, not a sandbox. Modules are still trusted
 permissions are advisory today, and there is no process isolation or hot unload. Signed manifests,
 digest verification and local distribution are implemented; those decide which bytes the host
 agrees to execute, not what an executing module is allowed to do. Secrets and configuration are
-attenuated per plugin, but the module still runs in-process; see NSG-07/08/09 in
-`docs/nonstandard-game-integration.md`.
+attenuated per plugin, but the module still runs in-process; see [`security.md`](security.md).
 
 ## Contract version
 
@@ -33,6 +32,10 @@ capabilities and strict field parsing; schema 1 manifests without `schemaVersion
 </ItemGroup>
 ```
 
+The package is **not yet published to a public feed**. Use the project reference below inside the
+workspace, or the local feed produced by `scripts/check-sdk-consumer.sh`; the `PackageReference`
+form becomes usable when the SDK release workflow publishes `3.0.0`.
+
 The in-tree sample uses a project reference so the repository can build without publishing:
 
 ```xml
@@ -41,8 +44,10 @@ The in-tree sample uses a project reference so the repository can build without 
 
 `dotnet pack src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release` produces one package that bundles
 the SDK plus the contract assemblies it exposes (`Re.Abi`, `Re.Contracts.Commands`, `Re.Vocab.Core`,
-`Re.Kernel.Contracts`, `Re.Application`, `Re.Cli.UiKit`, `Re.Product`). A consumer project needs no
-extra package references; the host still provides the same assemblies at runtime.
+`Re.Kernel.Contracts`, `Re.Accounts`, `Re.Application`, `Re.Cli.UiKit`, `Re.Product`). Modules that
+use only these contracts need no extra package reference. Modules that call host-owned workflows
+must build against the launcher source in this workspace; the package does not ship `Re.Host` or
+`Re.Kernel`, so those workflows are first-party source references, not external SDK API today.
 
 `scripts/check-sdk-consumer.sh` publishes the exact `<Version>` declared in
 `src/Re.Module.Sdk/Re.Module.Sdk.csproj` into `artifacts/sdk-feed` and restores that version from a
@@ -54,7 +59,10 @@ and acceptance suites.
 
 A module still implements `ILauncherModule`, contributes `IPlugin`s, commands, readiness and
 optional launcher games exactly as a first-party module does. The SDK exists so an author does not
-have to reference `Re.Cli.App`, `Re.Host`, `Re.Modules` implementation details or the GUI.
+have to reference `Re.Cli.App`, `Re.Host`, `Re.Modules` implementation details or the GUI. The
+bundled `Re.Product`/`Re.Application` contracts and `Re.Cli.UiKit` renderers are the supported
+surface; first-party modules may use additional host utilities that are not part of the SDK
+package, but external modules must not rely on them.
 
 See `samples/Re.Sample.ExternalModule/` for a complete one-file module and `module.json`.
 `scripts/check-sdk-consumer.sh` packs the SDK and builds a throwaway consumer against that package
@@ -97,7 +105,8 @@ the shape check.
 
 `Re.Module.Testing` is the canonical test host for a module. It builds the real `PluginHost`, the
 real `ReCliApplication` parser/dispatcher, and an in-memory platform boundary. It is not a second
-launcher and it is not a sandbox.
+launcher and it is not a sandbox. It is **project-reference only** today: the project is not
+packable because its host closure is not a standalone NuGet contract.
 
 ```csharp
 using Re.Module.Testing;
@@ -129,12 +138,13 @@ rl module new Acme.Game --output ~/src
 ```
 
 The command writes `<Name>.csproj`, `module.json`, the module class, a README and a test project
-under `tests/<Name>.Tests`. The generated tests run `ModuleConformance.Inspect` and the real
-`ModuleTestHost` through load, command listing, readiness and one command run. The command refuses
-an existing target instead of merging into it.
+under `tests/<Name>.Tests`. The generated tests start with `ModuleConformance.Inspect`; when a
+`Re.Module.Testing` project reference is supplied, they also load the module through the real test
+host and run one command. The command refuses an existing target instead of merging into it.
 
-By default the generated project references the `Re.Module.Sdk` and `Re.Module.Testing` packages.
-For development inside this checkout, point at the source projects instead:
+By default the generated project references the `Re.Module.Sdk` package and the generated tests use
+conformance only. `Re.Module.Testing` is project-reference only (it is not a standalone package).
+For development inside this checkout, point at both source projects instead:
 
 ```bash
 rl module new Acme.Game --output /tmp \
@@ -221,7 +231,7 @@ not a malicious module.
   `ModuleContract.Version` are refused with a named diagnostic.
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
-- Public SDK API baselines are tracked separately under MOD-01; this page does not claim an API
+- Public SDK API baselines cover the `Re.Module.Sdk` assembly; this page does not claim an API
   compatibility guarantee beyond the assembly stamp and the manifest rules above.
 
 ## Signing
@@ -268,8 +278,8 @@ cannot brick an otherwise valid installation.
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` and contract version 3; package 2.0; declare schema 2 if you use
-  `capabilities`.
+- Build the module against `Re.Module.Sdk` and contract version 3; publish package version `3.0.0`;
+  declare schema 2 if you use `capabilities`.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.
@@ -366,22 +376,22 @@ semantically.
 ### Official registry
 
 `rl module registry` is the discovery layer above the local package/index paths. It reads a signed
-`re.module-registry-index` from the official URL, `RL_REGISTRY`, or `--registry`. The index routes
-to independently published `re.module-registry` child documents:
+`re.module-registry-index` from `RL_REGISTRY`, `--registry`, or the configured default. The index
+routes to independently published `re.module-registry` child documents:
 
 ```bash
-rl module registry list
+rl module registry list --registry ./index.json
 rl module registry verify --registry ./index.json
-rl module registry install minecraft
-rl module registry install valheim --with accounts.microsoft
+rl module registry install <game> --registry ./index.json
+rl module registry install <game> --with <provider> --registry ./index.json
 ```
 
-Each offer has a display name, summary, `kind`, dependency ranges, optional/default flags, tags and
-its own package URL plus whole-archive SHA-256. The default official source is
-`https://raw.githubusercontent.com/rookstudio/rook-registry/main/index.json`; a community index or
-child registry is just another URL. Each index and child document is cached separately for five
-minutes, and the last verified copies are used during a network outage while inside the offline
-grace. A broken child is reported and skipped without taking the whole catalog down.
+The intended default source is
+`https://raw.githubusercontent.com/rookstudio/rook-registry/main/index.json`, but it is **not
+published yet**. Until the release workflow is live, registry commands need an explicit local or
+community index. Each index and child document is cached separately for five minutes, and the last
+verified copies are used during a network outage while inside the offline grace. A broken child is
+reported and skipped without taking the whole catalog down.
 
 Optional modules are never selected implicitly. A user who only needs one game installs only that
 game; a licensed user can skip provider modules they do not use. Bundled modules are skipped, not

@@ -2,14 +2,6 @@ using Re.Abi;
 
 namespace Re.Host;
 
-/// <summary>Host-side launch secret description kept out of plugin and SDK contracts.</summary>
-public sealed record LaunchSecretMaterial(
-    PluginId Provider,
-    ISecretVault Source,
-    SecretRef Reference,
-    string Placeholder,
-    DateTimeOffset? ExpiryUtc = null);
-
 /// <summary>Mints operation-scoped launch aliases without exposing the security broker itself.</summary>
 public sealed class LaunchSecretBroker
 {
@@ -21,19 +13,22 @@ public sealed class LaunchSecretBroker
 
     /// <summary>Creates a single-use, consumer-bound alias for one launch operation.</summary>
     public LaunchSecretLease Mint(
-        LaunchSecretMaterial material,
+        PluginId provider,
+        ISecretVault source,
+        SecretRef reference,
+        string placeholder,
         PluginId consumer,
         string operationId,
         TimeSpan lifetime)
     {
-        ArgumentNullException.ThrowIfNull(material);
+        ArgumentNullException.ThrowIfNull(source);
         var lease = _aliases.Mint(
-            material.Provider,
+            provider,
             consumer,
             operationId,
-            material.Placeholder,
-            material.Source,
-            material.Reference,
+            placeholder,
+            source,
+            reference,
             lifetime);
         return new LaunchSecretLease(
             lease,

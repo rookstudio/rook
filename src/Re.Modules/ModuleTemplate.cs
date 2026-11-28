@@ -35,10 +35,7 @@ public static partial class ModuleTemplate
     public const int MinimumHostApi = 3;
 
     /// <summary>The default SDK package version written when no project reference is supplied.</summary>
-    public const string DefaultSdkVersion = "1.0.0";
-
-    /// <summary>The default testing package version written when no project reference is supplied.</summary>
-    public const string DefaultTestingVersion = "1.0.0";
+    public const string DefaultSdkVersion = "3.0.0";
 
     /// <summary>Creates the scaffold. A non-empty target directory is an error rather than a
     /// merge, so a typo cannot overwrite a module.</summary>
@@ -76,11 +73,15 @@ public static partial class ModuleTemplate
             request.SdkProject,
             request.SdkVersion ?? DefaultSdkVersion,
             root);
-        var testingReference = Reference(
-            "Re.Module.Testing",
-            request.TestingProject,
-            request.TestingVersion ?? DefaultTestingVersion,
-            Path.Combine(root, "tests", $"{name}.Tests"));
+        var includeHostTests = !string.IsNullOrWhiteSpace(request.TestingProject)
+            || !string.IsNullOrWhiteSpace(request.TestingVersion);
+        var testingReference = includeHostTests
+            ? Reference(
+                "Re.Module.Testing",
+                request.TestingProject,
+                request.TestingVersion!,
+                Path.Combine(root, "tests", $"{name}.Tests"))
+            : string.Empty;
 
         var files = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -96,6 +97,11 @@ public static partial class ModuleTemplate
             [Path.Combine(root, "tests", $"{name}.Tests", "ModuleTests.cs")] =
                 TestSource(name, className, id, group),
         };
+        if (includeHostTests)
+        {
+            files[Path.Combine(root, "tests", $"{name}.Tests", "ModuleHostTests.cs")] =
+                HostTestSource(name, className, id, group);
+        }
 
         Directory.CreateDirectory(root);
         try
@@ -359,8 +365,9 @@ public static partial class ModuleTemplate
         dotnet test tests/{{name}}.Tests/{{name}}.Tests.csproj
         ```
 
-        The test project runs `ModuleConformance.Inspect` and the real `ModuleTestHost`, including
-        load, command listing, readiness and an end-to-end command run.
+        The test project starts with `ModuleConformance.Inspect`. When the scaffold is created with
+        a `Re.Module.Testing` project reference, it also adds a host test that loads the module,
+        lists commands and runs the example end to end.
 
         ## Publish and install
 
@@ -388,7 +395,6 @@ public static partial class ModuleTemplate
         using FluentAssertions;
         using Re.Module.Sdk;
         using Xunit;
-        using Re.Module.Testing;
         using {{name}};
 
         namespace {{name}}.Tests;
@@ -405,7 +411,20 @@ public static partial class ModuleTemplate
                 report.ModuleId.Should().Be("{{id}}");
                 report.Commands.Should().ContainSingle();
             }
+        }
+        """;
 
+    private static string HostTestSource(string name, string className, string id, string group) =>
+        $$"""
+        using FluentAssertions;
+        using Re.Module.Testing;
+        using Xunit;
+        using {{name}};
+
+        namespace {{name}}.Tests;
+
+        public sealed class ModuleHostTests
+        {
             [Fact]
             public async Task ModuleLoadsRunsAndReportsReadiness()
             {

@@ -1541,10 +1541,10 @@ fn rl_binary() -> PathBuf {
     }
     for candidate in [
         "artifacts/rl-publish/rl",
-        "launcher/artifacts/rl-publish/rl",
-        "../launcher/artifacts/rl-publish/rl",
         "../artifacts/rl-publish/rl",
         "../../artifacts/rl-publish/rl",
+        "rook/artifacts/rl-publish/rl",
+        "../rook/artifacts/rl-publish/rl",
     ] {
         let path = PathBuf::from(candidate);
         if path.is_file() {

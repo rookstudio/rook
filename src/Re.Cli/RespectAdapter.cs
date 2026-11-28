@@ -301,12 +301,6 @@ internal static class RespectAdapter
                         presentable.Describe().Select(f => (f.Label, f.Value)).ToList(),
                         succeeded: result is not ICommandOutcome { Succeeded: false });
                 }
-                else if (RendererRegistry.Default.TryGet(result.GetType()) is { } renderer)
-                {
-                    // Legacy typed-renderer path; binds the plugin to this surface (ADR 0004, Inv08b).
-                    ApplyColorPreference(context.Output.SupportsColor);
-                    await renderer(result, cancellationToken);
-                }
                 else
                 {
                     ApplyColorPreference(context.Output.SupportsColor);

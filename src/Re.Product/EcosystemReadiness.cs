@@ -4,7 +4,7 @@ namespace Re.Product;
 /// these through <c>rl status</c>; it never knows which game produced a report.</summary>
 public interface IEcosystemReadiness
 {
-    /// <summary>Stable ecosystem identity, for example <c>eco:minecraft</c>.</summary>
+    /// <summary>Stable ecosystem identity, for example <c>eco:example</c>.</summary>
     string Id { get; }
 
     /// <summary>Human name shown in the platform status.</summary>

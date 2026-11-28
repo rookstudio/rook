@@ -388,6 +388,16 @@ public sealed class ModuleRegistry
         string id,
         string? versionRange,
         IEnumerable<string>? optionalIds,
+        out string? error) =>
+        Resolve(id, versionRange, optionalIds, provided: null, out error);
+
+    /// <summary>Resolves with already installed or bundled module versions treated as present; a
+    /// dependency is satisfied by the provided version and is not downloaded again.</summary>
+    public ModuleRegistryResolution? Resolve(
+        string id,
+        string? versionRange,
+        IEnumerable<string>? optionalIds,
+        IReadOnlyDictionary<string, string>? provided,
         out string? error)
     {
         error = null;
@@ -397,6 +407,8 @@ public sealed class ModuleRegistry
             error = rangeError;
             return null;
         }
+
+        provided ??= new Dictionary<string, string>(StringComparer.Ordinal);
 
         var roots = new List<string> { id };
         roots.AddRange(optionalIds ?? []);
@@ -412,6 +424,25 @@ public sealed class ModuleRegistry
 
         bool Visit(string moduleId, ModuleVersionRange range, string requiredBy)
         {
+            if (provided.TryGetValue(moduleId, out var providedVersion))
+            {
+                if (!ModuleVersion.TryParse(providedVersion, out var installed, out var versionError))
+                {
+                    failure = $"{requiredBy} needs '{moduleId}', but the provided version "
+                        + $"'{providedVersion}' is invalid: {versionError}";
+                    return false;
+                }
+
+                if (!range.Contains(installed))
+                {
+                    failure = $"{requiredBy} requires module '{moduleId}' matching '{range}', but "
+                        + $"{providedVersion} is already present and does not satisfy it.";
+                    return false;
+                }
+
+                return true;
+            }
+
             var candidates = (Document.Modules ?? [])
                 .Where(entry => string.Equals(entry.Id, moduleId, StringComparison.Ordinal))
                 .Select(entry => new

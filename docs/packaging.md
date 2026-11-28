@@ -29,12 +29,12 @@ built or launched on their native runners here.
 
 `.github/workflows/desktop-packaging.yml` is a manual workflow that builds the Windows and macOS
 bundles on their native GitHub runners and uploads them. It is not part of the Linux gate and has
-not been run from this workstation; a push to a configured remote is required to execute it.
+not been run from this workstation; a push to the configured remote is required to execute it.
 
 ## Linux x64 (verified)
 
 ```bash
-cd launcher/apps/desktop
+cd rook/apps/desktop
 flutter build linux --release
 ```
 
@@ -46,7 +46,7 @@ daemon and the published `rl` modules.
 Run on a Windows host with the Visual Studio C++ workload:
 
 ```powershell
-cd launcher\apps\desktop
+cd rook\apps\desktop
 flutter config --enable-windows-desktop
 flutter build windows --release
 ```
@@ -61,7 +61,7 @@ behavior.
 Run on a macOS host with Xcode command-line tools:
 
 ```bash
-cd launcher/apps/desktop
+cd rook/apps/desktop
 flutter config --enable-macos-desktop
 flutter build macos --release
 ```

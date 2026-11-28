@@ -5,8 +5,8 @@
     <PackageDescription>Trusted launcher module contract: startup composition for game-owned commands, ecosystems, daemon handlers and doctor probes.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />

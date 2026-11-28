@@ -1,8 +1,8 @@
 # Add a game module
 
-The core is a launcher with no game words in it. A game arrives as a startup module under
-`modules/`: one project, one manifest, one `ILauncherModule` implementation. The core discovers it
-from `modules/<id>/module.json` at startup; it never references the module project. Game modules are
+The base artifact has no game module. A game arrives as a startup module under `modules/`: one
+project, one manifest, one `ILauncherModule` implementation. The core discovers it from
+`modules/<id>/module.json` at startup; it never references the module project. Game modules are
 published separately from the launcher archive and installed into
 `$XDG_DATA_HOME/relauncher/user-modules`, so a launcher upgrade never removes a game.
 
@@ -13,17 +13,19 @@ An external author should start with `docs/module-sdk.md` and the one-reference 
 `samples/Re.Sample.ExternalModule/`; the SDK also exposes `ModuleConformance.Inspect`. For a
 complete game-shaped example, copy `samples/Re.Sample.Game/`.
 Before adding a game that does not look like Minecraft (an external store, no launcher-managed
-instances, game-owned mods), read `docs/nonstandard-game-integration.md` first.
+instances, game-owned mods), read the shipped game READMEs under
+`../../rook-games/games/<id>/README.md` and keep the new adapter's differences local to its module.
 
 ## 1. Project and manifest
 
 Create `modules/Re.Module.<Game>/Re.Module.<Game>.csproj`, target `net10.0`, and reference the
-contracts the module actually uses: `Re.Module.Sdk`, `Re.Abi`, `Re.Product`, `Re.Cli`,
-`Re.Application`, `Re.Kernel`, `Re.Platform.Local`, and the module's own ecosystem project.
-`Re.Module.Sdk` owns `ILauncherModule`, `IModuleBuilder`, groups, services and the contract stamp;
-`Re.Modules` owns only the host loader/deployment/trust and should not be a module author's
-compile dependency. Reference `Respect.CommandLine` only through `Re.Cli` project references, as
-the shipping modules do.
+contracts the module actually uses: `Re.Module.Sdk`, `Re.Product`, `Re.Application`, `Re.Kernel`,
+`Re.Platform.Local`, and the module's own ecosystem project. Do not reference `Re.Cli.App` or
+`Re.Host`: the command surface is generated from declarations, and the host implementation is not
+module API. `Re.Cli.UiKit` is bundled by the SDK for rich renderers; use it only if the module truly
+needs those primitives. `Re.Module.Sdk` owns `ILauncherModule`, `IModuleBuilder`, groups, services and the
+contract stamp; `Re.Modules` owns only the host loader/deployment/trust and should not be a module
+author's compile dependency.
 
 Add `module.json` next to the project and copy it to the output:
 
@@ -32,6 +34,9 @@ Add `module.json` next to the project and copy it to the output:
   "schemaVersion": 2,
   "kind": "game",
   "id": "terraria",
+  "version": "1.0.0",
+  "minHostApi": 3,
+  "distribution": "registry",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",
   "after": ["accounts"]
@@ -369,7 +374,7 @@ See [`sharing.md`](sharing.md) for the contract and the consent rules.
 
 ## 8. Build, publish, tests
 
-- Add the project to `launcher.slnx`.
+- Add the project to `rook.slnx`.
 - `gate.sh` discovers `modules/*/module.json` for publishing; a new module does not require editing
   the gate. The publish smoke asserts the core modules only; a full acceptance journey should be
   added under `tests/`.

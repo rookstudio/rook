@@ -2,7 +2,7 @@
 # The single authority on whether the app is green. Run it before every push and after every slice;
 # CI, when a remote exists, runs exactly this and nothing of its own.
 #
-# It gates the SDK first: the app consumes launcher-core by project reference, so a green app over a
+# It gates the SDK first: the app consumes rook-core by project reference, so a green app over a
 # red core measures nothing. Pass --app-only to skip that (for iterating on the app alone; the full
 # gate is what counts before a push).
 #
@@ -51,9 +51,9 @@ case "${1:-}" in
 esac
 
 if [ "${app_only:-false}" != true ]; then
-    [ -x ../launcher-core/gate.sh ] || fail 'launcher-core gate is missing or not executable'
-    step 'gating the SDK first (launcher-core)'
-    ../launcher-core/gate.sh || fail 'launcher-core is red; the app cannot be green over it'
+    [ -x ../rook-core/gate.sh ] || fail 'rook-core gate is missing or not executable'
+    step 'gating the SDK first (rook-core)'
+    ../rook-core/gate.sh || fail 'rook-core is red; the app cannot be green over it'
 fi
 
 step 'english-only content'
@@ -103,13 +103,13 @@ cargo test --manifest-path daemon/Cargo.toml --quiet || fail 'daemon tests'
 # current version, which makes otherwise identical platform assemblies differ. Clean both
 # solutions before the release publish so every copied contract has one identity.
 step 'clean release outputs'
-dotnet clean launcher.slnx --configuration Release --nologo >/dev/null || \
+dotnet clean rook.slnx --configuration Release --nologo >/dev/null || \
   fail 'clean launcher release outputs'
-dotnet clean ../launcher-core/launcher-core.slnx --configuration Release --nologo >/dev/null || \
+dotnet clean ../rook-core/rook-core.slnx --configuration Release --nologo >/dev/null || \
   fail 'clean core release outputs'
 # `dotnet clean --runtime` needs a RID-specific restore that not every project declares. Remove
 # only the RID release output trees; the next publish restores them at the current MinVer identity.
-find . ../launcher-core -type d \
+find . ../rook-core -type d \
   \( -path '*/bin/Release/net10.0/linux-x64' -o -path '*/obj/Release/net10.0/linux-x64' \) \
   -prune -exec rm -rf {} +
 

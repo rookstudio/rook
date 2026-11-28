@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <PackageDescription>Re.Cli — the command-line layer of Rook: orchestration via Respect.CommandLine, the built-in re.cli plugin, game-context resolver, the typed-render hook (RendererRegistry) and the Spectre-based result renderers. Respect.CommandLine handles parsing, routing, help and completion; Spectre.Console renders the result surface.</PackageDescription>
+    <PackageDescription>Re.Cli — the command-line layer of Rook: orchestration via Respect.CommandLine, the built-in re.cli plugin, game-context resolver and the Spectre-based result renderers. Respect.CommandLine handles parsing, routing, help and completion; Spectre.Console renders the result surface.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Cli.Tests" />
@@ -10,16 +10,16 @@
     <Using Include="Re.Product" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Contracts.Games\Re.Contracts.Games.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Games\Re.Contracts.Games.csproj" />
     <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" />
     <ProjectReference Include="..\Re.Kernel\Re.Kernel.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="$(RespectRoot)\src\Respect.CommandLine.Abstractions\Respect.CommandLine.Abstractions.csproj" />

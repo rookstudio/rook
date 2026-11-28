@@ -1,6 +1,6 @@
 namespace Re.Product;
 
-/// <summary>The Java runtime one Minecraft instance resolves to, as the Java list shows one row per
+/// <summary>The Java runtime one game instance resolves to, as the Java list shows one row per
 /// instance. A row whose inspection failed carries its error instead of a runtime.</summary>
 public sealed record LauncherJavaRuntimeView(
     string InstanceId,
@@ -96,87 +96,6 @@ public sealed record LauncherStoreCollectionView(
     int Collected,
     long ReclaimedBytes,
     bool NothingToCollect);
-
-/// <summary>One Sunrise instance as its list, detail and status panels read it.</summary>
-public sealed record LauncherSunriseInstanceView(
-    string Id,
-    string Name,
-    string Kind,
-    string Home,
-    string? Icon,
-    string? Group,
-    bool Selected,
-    string Version,
-    string? VersionLabel,
-    string? Minecraft,
-    string? Loader,
-    string? JavaHome,
-    int? MemoryMiB,
-    string? JvmArguments,
-    string? Window,
-    long PlayedSeconds,
-    long? LastPlayedMilliseconds);
-
-/// <summary>Every Sunrise instance, the instance list's typed read.</summary>
-public sealed record LauncherSunriseInstanceList(
-    IReadOnlyList<LauncherSunriseInstanceView> Instances);
-
-/// <summary>The whole Sunrise readiness snapshot: installation, build, prepared state, selected
-/// instance, Play session availability and the next command.</summary>
-public sealed record LauncherSunriseStatusView(
-    string Installation,
-    string LauncherVersion,
-    string? Build,
-    bool Prepared,
-    string? SelectedInstanceId,
-    string PlaySession,
-    string? Next,
-    IReadOnlyList<LauncherSunriseInstanceView> Instances);
-
-/// <summary>One Sunrise release and how it relates to this installation.</summary>
-public sealed record LauncherSunriseVersionView(
-    string Tag,
-    string? Name,
-    string? Date,
-    bool Installed,
-    bool AvailableHere,
-    bool Prerelease,
-    bool Selected);
-
-/// <summary>The releases a Sunrise version picker offers, plus the selected one.</summary>
-public sealed record LauncherSunriseVersionList(
-    IReadOnlyList<LauncherSunriseVersionView> Versions,
-    string? Selected);
-
-/// <summary>Whether Sunrise Play can use an online session, and which account it would use. The
-/// id is null when the adapter can prove session availability without resolving the account.</summary>
-public sealed record LauncherSunriseAccountView(
-    bool OnlineReady,
-    string? AccountId,
-    string Message);
-
-/// <summary>One mod file installed in a Sunrise instance.</summary>
-public sealed record LauncherSunriseModView(
-    string Title,
-    string Slug,
-    string Version,
-    string Source,
-    string File);
-
-/// <summary>The mod files of one Sunrise instance.</summary>
-public sealed record LauncherSunriseModList(
-    string InstanceId,
-    IReadOnlyList<LauncherSunriseModView> Mods);
-
-/// <summary>The outcome of a Sunrise install, prepare or setup, with whichever paths and follow-up
-/// command that operation produced.</summary>
-public sealed record LauncherSunriseResultView(
-    string Operation,
-    string Tag,
-    string? Minecraft,
-    string? Directory,
-    string? Resources,
-    string? Next);
 
 /// <summary>One background operation the daemon hosts, as <c>rl ops list</c> reads it.</summary>
 public sealed record LauncherOperationSummaryView(

@@ -7,9 +7,9 @@ public static class AccountProviders
 {
     /// <summary>A local identity with no remote credential.</summary>
     public const string Offline = "offline";
-    /// <summary>Microsoft/Xbox identity that can issue a Minecraft Java session.</summary>
+    /// <summary>Microsoft/Xbox identity that can issue a game session.</summary>
     public const string Microsoft = "microsoft";
-    /// <summary>Ely.by identity that can issue a Minecraft Java session.</summary>
+    /// <summary>Ely.by identity that can issue a game session.</summary>
     public const string ElyBy = "elyby";
 }
 
@@ -41,10 +41,6 @@ public sealed record Account
     /// <summary>Whether this identity intentionally has no online credentials.</summary>
     [JsonIgnore]
     public bool IsOffline => string.Equals(Provider, AccountProviders.Offline, StringComparison.Ordinal);
-
-    /// <summary>Provider-neutral display-name spelling for new code.</summary>
-    [JsonIgnore]
-    public string DisplayName => Username;
 }
 
 /// <summary>Persisted selector for one consumer. The default consumer is the launcher-wide

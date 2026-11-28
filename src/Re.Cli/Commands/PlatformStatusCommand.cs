@@ -15,7 +15,9 @@ namespace Re.Cli.Commands;
         + "newcomer can start without knowing which game is installed. Use --json for "
         + "machine-readable results.",
     Examples = new[] { "rl status" })]
-public sealed class PlatformStatusCommand(IReadOnlyList<IEcosystemReadiness> readiness)
+public sealed class PlatformStatusCommand(
+    IReadOnlyList<IEcosystemReadiness> readiness,
+    IReadOnlyList<ILauncherGame> games)
     : ICommand<PlatformStatusInput, ProductCommandResult>
 {
     /// <summary>Root-help one-line summary: a newcomer-facing description that names no game.</summary>
@@ -33,23 +35,18 @@ public sealed class PlatformStatusCommand(IReadOnlyList<IEcosystemReadiness> rea
         PlatformStatusInput input, IExecutionContext context, CancellationToken ct)
     {
         // One broken module must not hide every other game's next step. A failed inspection is a
-        // typed "unknown" row for that ecosystem, not a failed platform command.
-        var reports = await Task.WhenAll(readiness.Select(async item =>
-        {
-            try
-            {
-                return await item.InspectAsync(ct);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                return new EcosystemReadinessReport(
-                    item.Id,
-                    item.DisplayName,
-                    Ready: false,
-                    Summary: $"inspection failed: {exception.Message}",
-                    Steps: []);
-            }
-        }));
+        // typed "unknown" row for that ecosystem, not a failed platform command. A module may
+        // contribute readiness directly, a launcher game, or both; a game-only contribution is
+        // inspected here instead of disappearing from `rl status`.
+        var readinessIds = readiness
+            .Select(item => item.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var inspections = readiness
+            .Select(item => InspectReadinessAsync(item, ct))
+            .Concat(games
+                .Where(game => !readinessIds.Contains(game.Id))
+                .Select(game => InspectGameAsync(game, ct)));
+        var reports = await Task.WhenAll(inspections).ConfigureAwait(false);
         if (reports.Length == 0)
         {
             return new ProductCommandResult(
@@ -66,11 +63,11 @@ public sealed class PlatformStatusCommand(IReadOnlyList<IEcosystemReadiness> rea
 
         var fields = new List<ResultField>(reports.Length * 4);
         var rows = new List<IReadOnlyList<PresentedValue>>(reports.Length);
-        var games = new List<LauncherGameView>(reports.Length);
+        var gameViews = new List<LauncherGameView>(reports.Length);
         foreach (var report in reports)
         {
             var next = Next(report);
-            games.Add(new LauncherGameView(
+            gameViews.Add(new LauncherGameView(
                 report.EcosystemId,
                 report.DisplayName,
                 report.Ready,
@@ -105,11 +102,63 @@ public sealed class PlatformStatusCommand(IReadOnlyList<IEcosystemReadiness> rea
                     Title = "What to do next",
                 },
             ]),
-            new LauncherGameList(games));
+            new LauncherGameList(gameViews));
     }
 
     /// <summary>The word shown when nothing is left to do.</summary>
     private const string Ready = "ready";
+
+    private static async Task<EcosystemReadinessReport> InspectReadinessAsync(
+        IEcosystemReadiness item,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await item.InspectAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return new EcosystemReadinessReport(
+                item.Id,
+                item.DisplayName,
+                Ready: false,
+                Summary: $"inspection failed: {exception.Message}",
+                Steps: []);
+        }
+    }
+
+    private static async Task<EcosystemReadinessReport> InspectGameAsync(
+        ILauncherGame game,
+        CancellationToken ct)
+    {
+        try
+        {
+            var state = await game.InspectGameAsync(ct).ConfigureAwait(false);
+            return new EcosystemReadinessReport(
+                state.Id,
+                state.DisplayName,
+                state.Ready,
+                state.Summary,
+                state.Steps.Select(step => new ReadinessStep(step.Label, step.Done, step.Command))
+                    .ToArray(),
+                state.Next)
+            {
+                Capabilities = state.Capabilities,
+                InstallState = state.InstallState,
+                InstallDetail = state.InstallDetail,
+                InstallEvidence = state.InstallEvidence,
+            };
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return new EcosystemReadinessReport(
+                game.Id,
+                game.DisplayName,
+                Ready: false,
+                Summary: $"inspection failed: {exception.Message}",
+                Steps: []);
+        }
+    }
 
     /// <summary>The next thing a person should run: the first undone step that names a command,
     /// otherwise the last step that names one, otherwise <c>ready</c>.</summary>

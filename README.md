@@ -5,11 +5,11 @@
 [![.NET](https://img.shields.io/badge/net-10.0-512BD4.svg)](Directory.Build.props)
 
 The **app** half: the extension-point broker, durable product services, the CLI surface, and the
-`rl` executable. The base launcher contains no game. Official games live in
+`rl` executable. The base artifact contains no game module. Official games live in
 [rook-games](https://github.com/rookstudio/rook-games), one directory per game, and ship as separate
 startup modules. The **SDK** half — `Re.Abi`, contract packages, and the conformance host — is
 [Rook Core](https://github.com/rookstudio/rook-core), the sibling repository at
-`../launcher-core/`; it never references anything here.
+`../rook-core/`; it never references anything here.
 
 | Project | Kind | Purpose |
 |---|---|---|
@@ -30,7 +30,7 @@ startup modules. The **SDK** half — `Re.Abi`, contract packages, and the confo
 | `modules/Re.Module.Sharing` | module | The global `rl share` surface: shared game profiles, codes, feeds and synchronisation. |
 
 Build with `dotnet build`; warnings are errors. Test with `dotnet test`. The single authority on
-green is `./gate.sh`: it gates launcher-core first, builds and tests the launcher, enforces the
+green is `./gate.sh`: it gates Rook Core first, builds and tests the launcher, enforces the
 zero-skip and English-only baselines, publishes the release executable, and smoke-tests it without
 a system .NET runtime. The gate computes the current test totals from the runner output; a result
 from an earlier source state is not a substitute for checking the current one.
@@ -44,7 +44,8 @@ from an earlier source state is not a substitute for checking the current one.
 The distributable is `artifacts/rl-linux-x64.tar.gz`. It contains a self-contained, single-file
 Linux x86-64 `rl` executable plus the platform modules `accounts` and `sharing` under `modules/`.
 It requires no system .NET runtime and contains no game. Optional sign-in providers and games are
-separate signed registry packages.
+separate startup packages; release signing is available but the official registry is not published
+yet.
 
 ```bash
 scripts/install.sh artifacts/rl-linux-x64.tar.gz
@@ -52,14 +53,17 @@ rl status
 ```
 
 The user module root is `$XDG_DATA_HOME/relauncher/user-modules` by default; replacing the launcher
-bundle on upgrade leaves it untouched. Packages from the registry can be installed with:
+bundle on upgrade leaves it untouched. Packages from a registry can be installed with:
 
 ```bash
 rl module list
-rl module registry list
-rl module registry install <id>
+rl module registry list --registry <index.json|URL>
+rl module registry install <id> --registry <index.json|URL>
 rl status
 ```
+
+The official registry index is not published yet; pass a local or community index explicitly until
+it is. See [`docs/known-gaps.md`](docs/known-gaps.md).
 
 ## Desktop
 
@@ -82,19 +86,22 @@ The result is `artifacts/relauncher-desktop-linux-x64/` and its `.tar.gz`; run i
 
 ## Games
 
-Games are discovered as signed startup modules. A game package declares its own commands, product
-plugins, readiness probes and share adapter; the base binary never contains a game name, command
-group or launch branch. Install a game package and its commands appear under `rl <id>` dynamically:
+Games are discovered as startup modules. A game package declares its own commands, product plugins,
+readiness probes and share adapter; the base binary contains no game command group or launch
+branch. Install a game package and its commands appear under `rl <id>` dynamically:
 
 ```bash
-rl module install /path/to/minecraft-1.0.0.tar.gz
+rl module install /path/to/<game>-1.0.0.tar.gz
 rl status
-rl minecraft play
+rl <game> play
 ```
 
 Official game packages are built from [rook-games](https://github.com/rookstudio/rook-games).
-The official optional account providers — Microsoft and Ely.by — live in
+Signature and digest verification are implemented; pinned deployments require signed packages,
+while the default permissive trust mode accepts unsigned local packages. The official registry is
+not published yet, so registry commands need an explicit local or community source. The official
+optional account providers — Microsoft and Ely.by — live in
 [rook-modules](https://github.com/rookstudio/rook-modules); neither is required by this
-repository. Community publishers can offer their own registries separately. See `docs/module-sdk.md` for the external module contract, package verification
-and conformance check, and `docs/nonstandard-game-integration.md` for the integration seams recorded
-while adding games that differ substantially from Minecraft.
+repository. Community publishers can offer their own registries separately. See `docs/module-sdk.md`
+for the external module contract, package verification and conformance check, and
+`../rook-games/games/<id>/README.md` for the integration seams of each shipped game.

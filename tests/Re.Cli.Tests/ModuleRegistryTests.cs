@@ -111,6 +111,38 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public void Resolve_TreatsInstalledOrBundledModulesAsPresent()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("provider", "1.0.0");
+        fixture.WritePackage("accounts", "1.0.0");
+        var path = fixture.WriteRegistry(
+            signed: false,
+            fixture.Entry("provider", "1.0.0") with
+            {
+                Dependencies = [new ModuleRegistryDependency("accounts", ">=1.0.0")],
+            });
+
+        var registry = ModuleRegistry.LoadFile(
+            path,
+            key: null,
+            allowUnsigned: true,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out _)!;
+
+        var resolution = registry.Resolve(
+            "provider",
+            null,
+            null,
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["accounts"] = "1.0.0" },
+            out var error);
+
+        error.Should().BeNull();
+        resolution!.Packages.Select(package => package.Id).Should().Equal("provider");
+    }
+
+    [Fact]
     public async Task RegistryInstall_DownloadsAndInstallsTheVerifiedArchive()
     {
         using var fixture = new RegistryFixture();

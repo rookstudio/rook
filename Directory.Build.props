@@ -17,7 +17,7 @@
          app project-references it. The path lives HERE, once, instead of being repeated in every
          csproj: a sibling checkout moves, and three copies of its path silently rot. Override per
          machine with `dotnet build -p:RespectRoot=/your/path` or a Directory.Build.props.user. -->
-    <RespectRoot Condition="'$(RespectRoot)' == ''">$(MSBuildThisFileDirectory)..\..\_NEW_NEW_NEW_\dev\Respect.CommandLine</RespectRoot>
+    <RespectRoot Condition="'$(RespectRoot)' == ''">$(MSBuildThisFileDirectory)..\..\Respect.CommandLine</RespectRoot>
 
   </PropertyGroup>
   <ItemGroup>

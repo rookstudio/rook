@@ -103,6 +103,17 @@ public sealed class PlatformStatusCommandTests
     }
 
     [Fact]
+    public async Task Status_IncludesLauncherGamesWithoutReadiness()
+    {
+        var harness = await BuildAsync([], [new FakeLauncherGame()]);
+
+        var run = await harness.RunAsync(["status"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Alone").And.Contain("rl alone setup");
+    }
+
+    [Fact]
     public async Task Status_OneBrokenReadinessDoesNotHideTheOthers()
     {
         var harness = await BuildAsync(
@@ -237,21 +248,25 @@ public sealed class PlatformStatusCommandTests
         new(id, displayName, ready, summary, steps);
 
     private static Task<SurfaceFixture.CliHarness> BuildAsync(
-        IReadOnlyList<IEcosystemReadiness> readiness)
+        IReadOnlyList<IEcosystemReadiness> readiness,
+        IReadOnlyList<ILauncherGame>? games = null)
     {
-        var plugin = new StatusPlugin(readiness);
+        var plugin = new StatusPlugin(readiness, games ?? []);
         return SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),
             (StatusPlugin.Id, plugin, TrustLevel.Trusted));
     }
 
-    private sealed class StatusPlugin(IReadOnlyList<IEcosystemReadiness> readiness) : IPlugin
+    private sealed class StatusPlugin(
+        IReadOnlyList<IEcosystemReadiness> readiness,
+        IReadOnlyList<ILauncherGame> games) : IPlugin
     {
         public static readonly PluginId Id = new("test.platform.status");
 
         public void Configure(IPluginBuilder builder)
         {
             builder.Export<IReadOnlyList<IEcosystemReadiness>>(_ => readiness);
+            builder.Export<IReadOnlyList<ILauncherGame>>(_ => games);
             builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, ProductCommandResult>();
         }
 
@@ -259,6 +274,25 @@ public sealed class PlatformStatusCommandTests
             Task.CompletedTask;
 
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class FakeLauncherGame : ILauncherGame
+    {
+        public string Id => "eco:alone";
+
+        public string DisplayName => "Alone";
+
+        public Task<LauncherGameState> InspectGameAsync(CancellationToken ct = default) =>
+            Task.FromResult(new LauncherGameState(
+                Id,
+                DisplayName,
+                Ready: false,
+                "needs setup",
+                "rl alone setup",
+                [new LauncherStepView("Setup", false, "rl alone setup")],
+                SelectedAccountId: null,
+                SelectedInstanceId: null,
+                Instances: []));
     }
 
     private sealed class ThrowingReadiness(string id, string displayName) : IEcosystemReadiness

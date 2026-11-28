@@ -52,5 +52,5 @@ internal sealed class UnavailablePrompt : IPrompt
         => throw NewUnavailable();
 
     private static NotSupportedException NewUnavailable()
-        => new("prompt is not available in v0.2: no interactive UI layer is wired (IPrompt stub, see PendingInvariants).");
+        => new("The prompt is not available: this host has no interactive prompt configured.");
 }

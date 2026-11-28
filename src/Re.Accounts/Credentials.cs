@@ -69,6 +69,9 @@ public sealed class AccountCredentialProjection : ISecretVault
         _expected = expected;
     }
 
+    /// <summary>The account credential reference this projection is bound to.</summary>
+    public SecretRef Reference => _expected;
+
     /// <inheritdoc />
     public Task<SecretRef> StoreAsync(string value, CancellationToken ct = default) =>
         Task.FromException<SecretRef>(Refused());

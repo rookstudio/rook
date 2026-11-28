@@ -28,7 +28,8 @@ public sealed class ModuleTemplateTests
             result.ModuleId.Should().Be("acme-game");
             result.Group.Should().Be("game");
             result.EntryType.Should().Be("Acme.Game.GameModule");
-            result.Files.Should().HaveCount(6);
+            result.Files.Should().HaveCount(7);
+            result.Files.Should().Contain(path => path.EndsWith("ModuleHostTests.cs", StringComparison.Ordinal));
             File.Exists(result.Project).Should().BeTrue();
             File.Exists(result.TestProject).Should().BeTrue();
 
@@ -56,6 +57,32 @@ public sealed class ModuleTemplateTests
                 SdkProject: sdk,
                 TestingProject: testing));
             duplicate.Should().Throw<IOException>();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void DefaultScaffoldUsesConformanceOnly()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        try
+        {
+            var sdk = Path.GetFullPath(
+                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Sdk"));
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Game",
+                OutputDirectory: root,
+                SdkProject: sdk));
+
+            result.Files.Should().NotContain(path => path.EndsWith("ModuleHostTests.cs", StringComparison.Ordinal));
+            File.ReadAllText(result.TestProject).Should().NotContain("Re.Module.Testing");
+            File.ReadAllText(Path.Combine(result.Root, "tests", "Acme.Game.Tests", "ModuleTests.cs"))
+                .Should().Contain("ModuleConformance.Inspect");
         }
         finally
         {

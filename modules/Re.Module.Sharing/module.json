@@ -1,8 +1,10 @@
 {
   "schemaVersion": 2,
   "kind": "extension",
+  "distribution": "bundled",
   "version": "1.0.0",
   "id": "sharing",
   "assembly": "Re.Module.Sharing.dll",
-  "entry": "Re.Module.Sharing.SharingModule"
+  "entry": "Re.Module.Sharing.SharingModule",
+  "minHostApi": 3
 }

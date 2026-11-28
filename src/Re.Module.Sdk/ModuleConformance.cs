@@ -228,9 +228,6 @@ public static class ModuleConformance
         public void AddCommand<TCommand, TIn, TOut>() where TCommand : ICommand<TIn, TOut> =>
             Commands.Add(typeof(TCommand));
 
-        public void AddService<TService, TImplementation>() where TImplementation : class, TService =>
-            _ = typeof(TImplementation);
-
         public IComponentBuilder<TComponent> Component<TComponent>() where TComponent : class =>
             new ComponentBuilder<TComponent>();
     }

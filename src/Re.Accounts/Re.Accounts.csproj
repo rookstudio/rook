@@ -5,6 +5,6 @@
     <PackageDescription>Provider-neutral account records, capabilities, credentials and selection.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
   </ItemGroup>
 </Project>

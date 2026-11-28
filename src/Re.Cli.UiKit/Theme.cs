@@ -4,7 +4,7 @@ namespace Re.Cli.UiKit;
 
 /// <summary>The unified visual language: named tokens every surface and plugin draw from.
 /// <see cref="Current"/> is process-wide and mutable; primitives consult it for their defaults.
-/// Colours are a Minecraft-flavoured palette — grass green for the positive/selected voice, gold
+/// Colours are a game-flavoured palette — green for the positive/selected voice, gold
 /// for recommendations, aqua for informational notes, a warm red for failure — chosen to read on
 /// both light and dark terminals.</summary>
 public sealed class Theme

@@ -5,9 +5,10 @@ existing `rl` core to the versioned protocol in `../protocol/relauncher/v1/launc
 durable state, downloads, the kernel journal and the game process stay in the
 core. The daemon does not invent an installed instance or a successful launch.
 
-It knows no game. The surface reads `GetOverview` for accounts and every installed
-module's readiness/instances, then executes whatever product commands the modules
-declare through `RunCommand` and `StartCommand`.
+It carries no game logic. The surface reads `GetOverview` for accounts and every installed
+module's readiness/instances, then executes whatever product commands the modules declare through
+`RunCommand` and `StartCommand`. Test fixtures and the desktop fake backend do name sample games;
+production daemon code branches only on module declarations.
 
 ## Run
 
@@ -27,7 +28,7 @@ cargo run --manifest-path daemon/Cargo.toml -- --listen 127.0.0.1:50051
 The adapter finds the core in this order:
 
 1. `RELAUNCH_RL=/absolute/path/to/rl`;
-2. a development build at `artifacts/rl-publish/rl` (also under `launcher/`);
+2. a development build at `artifacts/rl-publish/rl` (also under `rook/`);
 3. `rl` on `PATH`.
 
 The Flutter app tries this address first and falls back to its in-process fake

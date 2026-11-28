@@ -136,7 +136,7 @@ internal sealed record ModuleNewInput(
     Examples = new[]
     {
         "rl module install ./Re.Sample.ExternalModule",
-        "rl module install minecraft-1.0.0.tar.gz",
+        "rl module install example-game-1.0.0.tar.gz",
         "rl module install ./my-module --replace",
     })]
 internal sealed class ModuleInstallCommand(IModuleManagement service)
@@ -201,7 +201,7 @@ internal sealed record ModuleRollbackInput(
     Examples = new[]
     {
         "rl module verify ./Re.Sample.ExternalModule",
-        "rl module verify minecraft-1.0.0.tar.gz",
+        "rl module verify example-game-1.0.0.tar.gz",
     })]
 internal sealed class ModuleVerifyCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleVerifyInput>(service, "module.verify");
@@ -307,8 +307,8 @@ internal sealed record ModuleRegistryVerifyInput(
         + "with --with; a bundled module is never replaced.",
     Examples = new[]
     {
-        "rl module registry install minecraft --registry https://example.invalid/registry.json",
-        "rl module registry install minecraft --with accounts.microsoft",
+        "rl module registry install game-id --registry https://example.invalid/registry.json",
+        "rl module registry install game-id --with account-provider",
     })]
 internal sealed class ModuleRegistryInstallCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleRegistryInstallInput>(
@@ -1143,7 +1143,14 @@ internal sealed class ModuleManagementOperations(
             return ProductCommandResult.Failure(load.Error ?? "The module registry could not be loaded.");
 
         var optional = ParseOptionalIds(input.With);
-        var resolution = load.Registry.Resolve(input.Id, input.Range, optional, out var error);
+        var provided = InstalledVersions();
+        provided.Remove(input.Id);
+        var resolution = load.Registry.Resolve(
+            input.Id,
+            input.Range,
+            optional,
+            provided,
+            out var error);
         if (resolution is null)
             return ProductCommandResult.Failure(error!);
 

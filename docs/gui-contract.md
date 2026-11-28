@@ -14,7 +14,7 @@ typed payload lives at `data.payload`:
 {
   "data": {
     "succeeded": true,
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "fields": [
       { "label": "Instances", "value": "main" }
     ],
@@ -137,13 +137,13 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl minecraft snapshot restore` | `LauncherSnapshotRestoreView` | Restore outcome with its safety snapshot |
 | `rl minecraft snapshot delete` | `LauncherSnapshotDeleteView` | Deletion confirmation |
 | `rl minecraft store collect` | `LauncherStoreCollectionView` | Dry run or sweep in one shape, numbers not phrasing |
-| `rl sunrise status` | `LauncherSunriseStatusView` | Sunrise home: build, prepared state, session, instances |
-| `rl sunrise instances` | `LauncherSunriseInstanceList` | Sunrise instance list |
-| `rl sunrise show` | `LauncherSunriseInstanceView` | Sunrise instance detail |
-| `rl sunrise versions` | `LauncherSunriseVersionList` | Sunrise release picker |
-| `rl sunrise accounts` | `LauncherSunriseAccountView` | Whether Play can use an online session |
-| `rl sunrise mods` | `LauncherSunriseModList` | Installed Sunrise mod files |
-| `rl sunrise install` / `prepare` / `setup` | `LauncherSunriseResultView` | Setup outcome and next command |
+| `rl sunrise status` | `SunriseStatusView` | Sunrise home: build, prepared state, session, instances |
+| `rl sunrise instances` | `SunriseInstanceList` | Sunrise instance list |
+| `rl sunrise show` | `SunriseInstanceView` | Sunrise instance detail |
+| `rl sunrise versions` | `SunriseVersionList` | Sunrise release picker |
+| `rl sunrise accounts` | `SunriseAccountView` | Whether Play can use an online session |
+| `rl sunrise mods` | `SunriseModList` | Installed Sunrise mod files |
+| `rl sunrise install` / `prepare` / `setup` | `SunriseResultView` | Setup outcome and next command |
 | `rl ops list` | `LauncherOperationListView` | Operations the daemon hosts |
 | `rl doctor` | `LauncherDoctorView` | Health verdict and every probe finding |
 | `rl module list` | `ModuleListView` | Installed modules with kind and origin (`bundled`/`user`), the writable root and bundled roots, verified trust evidence, permissions, declared capabilities, diagnostics and the trusted-code warning |

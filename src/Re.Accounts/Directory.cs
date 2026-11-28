@@ -31,17 +31,51 @@ public interface IAccountDirectory
     Task<IReadOnlyList<AccountBinding>> ListBindingsAsync(CancellationToken ct = default);
 }
 
-/// <summary>Receives credentials for one account using a capability the provider advertised.</summary>
-public sealed record AccountSession(
-    Account Account,
-    string Capability,
-    string Provider,
-    SecretRef Credential,
-    DateTimeOffset? ExpiryUtc,
-    ISecretVault Vault)
+/// <summary>Receives credentials for one account using a capability the provider advertised.
+/// Instances are broker-issued: the credential reference and source vault stay private so a
+/// consumer can only read a projection of its own session.</summary>
+public sealed class AccountSession
 {
+    private readonly ISecretVault _source;
+    private readonly SecretRef _credential;
+
+    internal AccountSession(
+        Account account,
+        string capability,
+        string provider,
+        SecretRef credential,
+        DateTimeOffset? expiryUtc,
+        ISecretVault source)
+    {
+        Account = account;
+        Capability = capability;
+        Provider = provider;
+        _credential = credential;
+        ExpiryUtc = expiryUtc;
+        _source = source;
+    }
+
+    /// <summary>The account this session belongs to.</summary>
+    public Account Account { get; }
+
+    /// <summary>The capability the provider admitted.</summary>
+    public string Capability { get; }
+
+    /// <summary>The account provider id.</summary>
+    public string Provider { get; }
+
+    /// <summary>Access credential expiry, when known.</summary>
+    public DateTimeOffset? ExpiryUtc { get; }
+
     /// <summary>Whether this session carries a stored credential.</summary>
-    public bool HasCredential => !string.IsNullOrWhiteSpace(Credential.Value);
+    public bool HasCredential => !string.IsNullOrWhiteSpace(_credential.Value);
+
+    /// <summary>Projects only this session's access token into a read-only, account-bound vault.
+    /// The caller cannot use the projection to read another account's credential.</summary>
+    public AccountCredentialProjection ProjectCredential() =>
+        AccountCredentialCodec.ProjectAccessToken(_source, _credential);
+
+    internal SecretRef Credential => _credential;
 }
 
 /// <summary>Acquires and refreshes capability sessions without exposing provider types to a game.</summary>

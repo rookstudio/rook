@@ -1,5 +1,4 @@
 using Re.Abi;
-using Re.Cli.Commands.Product;
 using Re.Contracts.Commands;
 
 namespace Re.Module.Sharing;
@@ -50,9 +49,9 @@ public sealed record ShareShowInput(
         + "'rl share publish'. User-owned configs are included only with --include-user-files.",
     Examples = new[]
     {
-        "rl share create MyInstance --game eco:minecraft --name Coop",
+        "rl share create MyInstance --game eco:example --name Coop",
         "rl share targets",
-        "rl share create default --game eco:valheim --name Vikings --include-user-files",
+        "rl share create default --game eco:example --name Vikings --include-user-files",
     })]
 public sealed class ShareCreateCommand(IShareOperations service)
     : ProductCommand<IShareOperations, ShareCreateInput>(service, "share.create");
@@ -63,7 +62,7 @@ public sealed record ShareCreateInput(
         "Local instance id, profile name or load-order name; see 'rl share targets'.")]
     string Target,
     [property: Option("--game", help:
-        "Game module id, e.g. eco:minecraft. Omit when the target id is unique across games.")]
+        "Game module id, e.g. eco:example. Omit when the target id is unique across games.")]
     string? Game = null,
     [property: Option("--name", help: "Profile name shown to other players.")]
     string? Name = null,

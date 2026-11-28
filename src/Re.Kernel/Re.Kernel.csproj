@@ -4,8 +4,8 @@
     <PackageDescription>Re.Kernel — the convergence engine: the write-ahead journal, the barrier-batched apply loop, the step cycle that is the one place an external effect happens, and recovery that gives every interrupted operation exactly one typed outcome. Sibling to Re.Host, which brokers the meeting of plugins.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Prefix containment and the authorizing-handle interface are kernel internals, not API: they

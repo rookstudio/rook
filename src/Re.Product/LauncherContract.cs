@@ -7,7 +7,7 @@ namespace Re.Product;
 public static class LauncherContract
 {
     /// <summary>Version of the typed payload shapes. Bump only for an incompatible change.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 }
 
 /// <summary>One account a surface can list or select, with no credential material.</summary>
@@ -115,7 +115,7 @@ public sealed record LauncherInstanceList(
     IReadOnlyList<LauncherInstanceView> Instances,
     string? SelectedInstanceId);
 
-/// <summary>One Minecraft release from the catalog, with support and recommendation flags.</summary>
+/// <summary>One game release from the catalog, with support and recommendation flags.</summary>
 public sealed record LauncherVersionView(
     string Version,
     string? Name,
@@ -127,7 +127,7 @@ public sealed record LauncherVersionView(
 /// <summary>The vanilla releases a version picker offers.</summary>
 public sealed record LauncherVersionList(IReadOnlyList<LauncherVersionView> Versions);
 
-/// <summary>One loader build compatible with a Minecraft version.</summary>
+/// <summary>One loader build compatible with a game version.</summary>
 public sealed record LauncherLoaderVersionView(
     string Loader,
     string Uid,
@@ -135,14 +135,14 @@ public sealed record LauncherLoaderVersionView(
     string? Name,
     string? ReleaseType,
     string? ReleaseTime,
-    string MinecraftCompatibility,
+    string Compatibility,
     bool Recommended,
     bool Supported);
 
 /// <summary>The loader builds a loader-version picker offers.</summary>
 public sealed record LauncherLoaderVersionList(
     string Loader,
-    string? Minecraft,
+    string? GameVersion,
     IReadOnlyList<LauncherLoaderVersionView> Versions);
 
 /// <summary>The typed outcome of one supervised launch, with no credential material.</summary>
@@ -169,7 +169,7 @@ public sealed record LauncherPlayView(
     string Username,
     string Provider,
     string InstanceId,
-    string MinecraftVersion,
+    string GameVersion,
     LauncherLoaderView? Loader)
 {
     /// <summary><c>not-needed</c>, <c>already-installed</c>, <c>installed</c> or <c>failed</c>.</summary>

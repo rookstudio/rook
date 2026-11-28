@@ -115,7 +115,7 @@ foreach (var (id, plugin) in modules.Plugins)
 // so its table can tell a newcomer what to run next without the core naming a game.
 Add(
     PlatformStatusPlugin.Id,
-    new PlatformStatusPlugin(modules.Readiness),
+    new PlatformStatusPlugin(modules.Readiness, modules.LauncherGames),
     TrustLevel.Signed);
 
 Add(

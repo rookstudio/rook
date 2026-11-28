@@ -13,17 +13,24 @@ internal sealed class PlatformStatusPlugin : IPlugin
     internal static readonly PluginId Id = new("re.platform");
 
     private readonly IReadOnlyList<IEcosystemReadiness> _readiness;
+    private readonly IReadOnlyList<ILauncherGame> _games;
 
-    /// <summary>Creates the status surface over every readiness report the loaded modules
-    /// contributed, in load order.</summary>
-    internal PlatformStatusPlugin(IReadOnlyList<IEcosystemReadiness> readiness) =>
+    /// <summary>Creates the status surface over every readiness and launcher-game contribution the
+    /// loaded modules supplied, in load order.</summary>
+    internal PlatformStatusPlugin(
+        IReadOnlyList<IEcosystemReadiness> readiness,
+        IReadOnlyList<ILauncherGame> games)
+    {
         _readiness = readiness ?? throw new ArgumentNullException(nameof(readiness));
+        _games = games ?? throw new ArgumentNullException(nameof(games));
+    }
 
     public void Configure(IPluginBuilder builder)
     {
         // The command is resolved from this plugin's own container, so its constructor dependence
         // is the same object the loader collected — no second registration path.
         builder.Export<IReadOnlyList<IEcosystemReadiness>>(_ => _readiness);
+        builder.Export<IReadOnlyList<ILauncherGame>>(_ => _games);
         builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, ProductCommandResult>();
     }
 

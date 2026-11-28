@@ -3,17 +3,17 @@
 ## Repo layout (sdk/app split)
 
 Two repositories in the parent workspace:
-- `launcher/` (this) — the app: `Re.Host` (the meeting broker), `Re.Kernel` (convergence
+- `rook/` (this) — the app: `Re.Host` (the meeting broker), `Re.Kernel` (convergence
   layer: journal, plan, realms, capability broker), `Re.Cli.UiKit`, `Re.Cli`, `Re.Cli.App`
   (the `rl` binary), `Re.Modules` (startup module contract), `Re.Product` (shared product
-  contracts), four sample plugins under `samples/`, and the platform modules under `modules/`.
+  contracts), six sample plugins under `samples/`, and the platform modules under `modules/`.
   Games are not part of this repository. Official games live in the sibling `rook-games`
   workspace; the release gate must keep the base artifact game-free and smoke the base without
   games.
-- `launcher-core/` — the SDK: `Re.Abi`, `Re.Kernel.Contracts`, `Re.Contracts.Commands`,
+- `rook-core/` — the SDK: `Re.Abi`, `Re.Kernel.Contracts`, `Re.Contracts.Commands`,
   `Re.Contracts.Games`, `Re.Vocab.Core`, `Re.Testing` (conformance stub-host).
-- `registry/` — metadata-only official registry: module entries, canonical registry signing and
-  package staging. It references launcher release artifacts and never ships launcher code.
+- `rook-registry/` — metadata-only official registry: module entries, canonical registry signing
+  and package staging. It references launcher release artifacts and never ships launcher code.
 
 Samples: `Re.Sample.Mods` is an ordinary plugin, `Re.Sample.Managed` owns its bytes and is
 reconcilable, `Re.Sample.Foreign` claims no `reconcilable` (payload behind DRM),
@@ -33,25 +33,26 @@ separately from `rook-modules`. Games consume
 module or a provider-specific account type. The account contract is `src/Re.Accounts`, not a game
 module. See [`docs/accounts.md`](docs/accounts.md).
 
-Modules are trusted startup code; signature verification, sandboxing and hot unload are not
-implemented.
+Modules are trusted startup code. Manifest signatures and digests are verified for admission, but
+there is no sandbox or hot unload; an admitted module runs in-process with the host.
 
 Dependency rule: **SDK never references the app. App references SDK** — by project-ref at
-`../../../launcher-core/src/...` (relative to `src/<proj>/`) in development, by nupkg on
+`../../../rook-core/src/...` (relative to `src/<proj>/`) in development, by nupkg on
 publish. `Re.Cli.App` uses app-local in-memory services (`Re.Cli.App.InMemory`), never
 `Re.Testing`. The gated app tests are `Re.Host.Tests`, `Re.Cli.Tests`, `Re.Kernel.Tests`,
-`Re.Platform.Local.Tests`, `Re.Sharing.Tests`, `Re.Steam.Tests`, and `Re.Acceptance.Tests`.
+`Re.Platform.Local.Tests`, `Re.Sharing.Tests`, `Re.Steam.Tests`, `Re.Application.Tests`,
+`Re.Module.Sdk.Tests`, `Re.Module.Testing.Tests`, `Re.Sample.Game.Tests` and
+`Re.Acceptance.Tests`.
 
 ## Build and test
 
 - `./gate.sh` — the single authority on green: the SDK's gate first
-  (`../launcher-core/gate.sh`), then this build with warnings as errors, every hermetic suite
-  including the crash harness and vertical acceptance proof, the zero-skip baseline in both
-  directions, and the published `linux-x64` executable smoke. `--app-only` skips the SDK when
-  the SDK is known green and only app code changed.
+  (`../rook-core/gate.sh`), then this build with warnings as errors, every hermetic suite,
+  the zero-skip baseline in both directions, and the published `linux-x64` executable smoke.
+  `--app-only` skips the SDK when the SDK is known green and only app code changed.
 - `dotnet build` — 0 warning / 0 error (`TreatWarningsAsErrors`).
 - `dotnet test` — no regressions; approval tests must not turn red without an ABI change.
-- Working directory: `launcher/`.
+- Working directory: `rook/`.
 
 ## Git: semantic commits
 
@@ -65,12 +66,12 @@ One commit = one logical change; commit or leave working debris alone. Format:
 - `scope`: `abi`, `host`, `cli`, `testing`, `contracts.games`, `approval`, `repo`.
 - Body only when it adds context: resolution, gate, reason.
 - Description: imperative, single, concrete. No "wip", "fix test", "oops".
-- Main branch `master`; feature work on short kebab-case branches, merged after green gates.
+- Main branch `main`; feature work on short kebab-case branches, merged after green gates.
 
 ## Hard boundaries
 
 - **`Re.Abi` public surface is locked by checks** (approved API file + domain-grep; no numeric
-  type budget since `launcher-core` ADR 0006). No public API change without a deliberate decision;
+  type budget since `rook-core` ADR 0006). No public API change without a deliberate decision;
   dispatcher/internals are internal Re.Host API.
 - **Contract packages**: interfaces/records/static points only, zero implementation (§12.3).
 - **`Re.Host` is invisible to plugins** (hard-lint §3). A plugin references only contract

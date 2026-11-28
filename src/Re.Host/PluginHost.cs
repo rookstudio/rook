@@ -206,7 +206,8 @@ public sealed class PluginHost
         PluginId source, CommandId id, TIn input, CancellationToken ct = default)
         => _dispatcher.DispatchAsync<TIn, TOut>(source, id, input, ct);
 
-    /// <summary>Verdicts for a plugin's contributions. Basis for <c>rl plugins doctor</c>.</summary>
+    /// <summary>Verdicts for a plugin's contributions. Basis for <c>rl plugin list</c> and
+    /// <c>rl doctor</c>.</summary>
     public IReadOnlyList<ContributionStatus> Diagnostics(PluginId id) => _diagnostics[id];
 
     /// <summary>Records a user-granted permission; only a user decision reaches here — a right is

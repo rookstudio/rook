@@ -3,15 +3,13 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>Re.Module.Testing</AssemblyName>
     <RootNamespace>Re.Module.Testing</RootNamespace>
-    <IsPackable>true</IsPackable>
+    <IsPackable>false</IsPackable>
     <PackageId>Re.Module.Testing</PackageId>
     <Version>1.0.0</Version>
-    <PackageDescription>Test host for Rook game modules: a real host and command runner over in-memory store, jobs, events, secrets, prompt and progress, plus module declaration capture.</PackageDescription>
-    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
-    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <PackageDescription>Test host for Rook game modules: a real host and command runner over in-memory store, jobs, events, secrets, prompt and progress, plus module declaration capture. Project-reference only; not a standalone package.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Testing\Re.Testing.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Testing\Re.Testing.csproj" />
     <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
     <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" />

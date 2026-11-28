@@ -69,9 +69,6 @@ internal sealed class PluginBuilder : IPluginBuilder
         Commands[new CommandId(attribute.Id)] = registration;
     }
 
-    public void AddService<TService, TImplementation>() where TImplementation : class, TService
-        => Services.AddTransient(typeof(TService), typeof(TImplementation));
-
     public IComponentBuilder<TComponent> Component<TComponent>() where TComponent : class
     {
         var impl = new ComponentBuilderImpl<TComponent>();

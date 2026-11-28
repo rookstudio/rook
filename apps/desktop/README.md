@@ -77,18 +77,20 @@ parity with the CLI without reimplementing product rules in Dart.
 
 `rl commands` is the module-neutral discovery seam. The shell reads every
 declared command with its path, summary, examples and parameter declarations,
-then draws one game workspace per installed module from `rl overview`. Minecraft
-and Sunrise are not named anywhere in the UI code; adding a module adds its
-workspace and forms automatically. Discover reads the signed official registry;
-a registry offer installs through the same module command path as a local package.
+then draws one game workspace per installed module from `rl overview`. Production
+UI code does not branch on game names; the test/fake backend seeds demos with
+Minecraft, Sunrise and Terraria so that neutrality is exercised. Discover reads
+a configured registry (the official index is not published yet); a registry offer
+installs through the same module command path as a local package.
 
 ## First-run path
 
 1. Start `relaunchd` (above).
 2. Run the app; the badge reads `GRPC DAEMON`.
-3. Discover: review the signed registry, then install only the games and
+3. Discover: review a configured registry (the official index is not published
+   yet; use a local or community index), then install only the games and
    optional modules you want. Modules → Install package remains available for
-   a third-party archive or directory. The base launcher contains no game.
+   a third-party archive or directory. The base launcher contains no game module.
 4. Accounts: create an offline player or start a provider device-code sign-in.
 5. Open a game module card. Its workspace shows readiness, instances, account
    binding and every command the module declares.

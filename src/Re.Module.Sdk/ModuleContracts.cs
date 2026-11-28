@@ -63,7 +63,7 @@ public sealed class LauncherModuleContractAttribute(int version) : Attribute
 }
 
 /// <summary>A command group whose help text and ordering are owned by the module, not by the CLI
-/// framework. A module declares a root such as <c>minecraft</c>; the surface only renders it.</summary>
+/// framework. A module declares a root such as <c>example-game</c>; the surface only renders it.</summary>
 public sealed record ModuleCommandGroup(string Name, string Summary, int Rank = 0);
 
 /// <summary>Host-owned options a module needs but cannot reach through a plugin activation context.

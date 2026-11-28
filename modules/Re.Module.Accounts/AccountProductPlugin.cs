@@ -1,6 +1,5 @@
 using Re.Abi;
 using Re.Accounts;
-using Re.Cli.Commands.Product;
 using Re.Product;
 
 namespace Re.Module.Accounts;

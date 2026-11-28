@@ -2,26 +2,47 @@ using Re.Product;
 
 namespace Re.Module.RimWorld;
 
-/// <summary>RimWorld's own small mark, drawn beside the fetch-style status page. Every line stays
-/// within 28 columns so the shared renderer can place it without measurement surprises.</summary>
 internal static class RimWorldLogo
 {
-    public static FetchArt Art { get; } = new(
+    public static FetchArt Art { get; } = FetchArt.FromPixels(
     [
-        new FetchArtLine("         .-''''''-.        ", "#8bc34a"),
-        new FetchArtLine("      .'            '.     ", "#7cb342"),
-        new FetchArtLine("     /    .------.    \\    ", "#7cb342"),
-        new FetchArtLine("    |    /  .--.  \\    |   ", "#689f38"),
-        new FetchArtLine("    |   |  /    \\  |   |   ", "#689f38"),
-        new FetchArtLine("    |   |  \\    /  |   |   ", "#558b2f"),
-        new FetchArtLine("     \\   \\  '--'  /   /    ", "#558b2f"),
-        new FetchArtLine("      '.  '------'  .'     ", "#33691e"),
-        new FetchArtLine("        '-._____.-'        ", "#33691e"),
-        new FetchArtLine("  .--..--'         '--..--.", "#aed581"),
-        new FetchArtLine(" /________________________\\", "#8bc34a"),
-        new FetchArtLine("  '--'--.           .--'--' ", "#aed581"),
-        new FetchArtLine("         '-.___.-'         ", "#7cb342"),
-        new FetchArtLine("            | |            ", "#558b2f"),
-        new FetchArtLine("           /   \\           ", "#33691e"),
+        "#220c0a", "#7a2a14", "#aa3f1a", "#d66026", "#f58d3b", "#8f5428",
+        "#c07f3e", "#e6aa5d", "#386024", "#58902f", "#86bc48", "#58b4ea",
+        "#b6e4ff", "#59697a", "#9fb0c0", "#e1eaf1", "#ff4a1a", "#ffae24",
+        "#fff6d8",
+    ],
+    [
+        ".........S......................",
+        "........SSS........S............",
+        "...S.....S..................A...",
+        "..........................AARA..",
+        ".........................AQRRA..",
+        "........................ANNNQA..",
+        ".......................APNNNNA..",
+        "..........AAAAAA.......APONNNA..",
+        ".......AAAMLLLLLAAA...APOLNNA...",
+        ".S....AMMMEEEEEELLLA..APONNA....",
+        ".....AMEEEEEEEEEDDDLA.AONNA.....",
+        "....AMEEEEEDEEEHHHDDLAANNA......",
+        "...AMEEEEEEEEEHHHHGGCLAAA.....S.",
+        "..AMCCCEEEEEEHHHHHGGCCBA........",
+        "..AMCCCHHHHHEEHHHHGDCCBBA.......",
+        ".AMECCCHHHHHHHEEDDDDCCBBA.......",
+        ".ALEDHHHHHHHHHECDDDDCCBBA.......",
+        ".ALEEEHHHHHHHHEDDDCCCCBBBA......",
+        ".ALEEEHHHHHHHEDDDJDCCBBBBA......",
+        ".ALEEEEEEEEECCCBJJJJIIBBBA......",
+        ".ALEEDEEEEECCCBBJJJIIIBBBA......",
+        ".ALDEEEEDDDCCBBBJJIIIIBBBA......",
+        ".ALDKKKKKKDCDDDJJIIIIBBBA....S..",
+        ".ALCJKKKJJDDDDCCCIIIBBBBA.......",
+        "..ALJJJJGGGGGGGCCBBBBBBBA.......",
+        "..ALCDDJGGGGGFFFBBBBBBBA........",
+        "...ALCCGGGGFFFFFFBBBBBA.........",
+        "....ACCCFFFFFFFBBBBBBBA.........",
+        ".....ABBBBBFFBBBBBBBBA..........",
+        "......ABBBBBBBBBBBBAA...........",
+        ".......AABBBBBBBBAA.............",
+        ".........AAAAAAAA...............",
     ]);
 }

@@ -286,11 +286,11 @@ public sealed class ValheimModuleTests
     }
 
     [Fact]
-    public void LogoStaysWithinTheNarrowFetchWidth()
+    public void LogoFillsTheFetchCanvasWithoutExceedingIt()
     {
         ValheimLogo.Art.Lines.Should().HaveCountLessThanOrEqualTo(20);
         ValheimLogo.Art.Lines.Should().OnlyContain(line =>
-            line.Runs.Sum(run => run.Text.Length) <= 28);
+            line.Runs.Sum(run => run.Text.Length) <= 32);
     }
 
     private static JsonElement Payload(string output)

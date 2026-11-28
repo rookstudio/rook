@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "kind": "game",
+  "version": "1.0.0",
+  "id": "valheim",
+  "assembly": "Re.Module.Valheim.dll",
+  "entry": "Re.Module.Valheim.ValheimModule",
+  "settings": [
+    "RELIB_STEAM_ROOT",
+    "RL_STEAM_ROOT"
+  ],
+  "capabilities": [
+    "valheim:loader",
+    "valheim:mods",
+    "valheim:launch"
+  ]
+}

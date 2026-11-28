@@ -4,9 +4,12 @@ The core is a launcher with no game words in it. A game arrives as a startup mod
 `modules/`: one project, one manifest, one `ILauncherModule` implementation. The core discovers it
 from `modules/<id>/module.json` at startup; it never references the module project.
 
-This is the checklist for the next game. Minecraft and Sunrise are the two shipping examples.
+This is the checklist for the next game. Minecraft, Sunrise, Terraria, RimWorld and Valheim are
+the shipping examples: a launcher-managed ecosystem, a direct-download ecosystem, a Steam-only
+game, a store-less game with game-owned mods, and a Steam game with a third-party mod host.
 An external author should start with `docs/module-sdk.md` and the one-reference sample under
-`samples/Re.Sample.ExternalModule/`; the SDK also exposes `ModuleConformance.Inspect`.
+`samples/Re.Sample.ExternalModule/`; the SDK also exposes `ModuleConformance.Inspect`. For a
+complete game-shaped example, copy `samples/Re.Sample.Game/`.
 Before adding a game that does not look like Minecraft (an external store, no launcher-managed
 instances, game-owned mods), read `docs/nonstandard-game-integration.md` first.
 
@@ -120,6 +123,12 @@ command and `tests/Acme.Game.Tests`. That test project runs `ModuleConformance.I
 `--sdk-project ./src/Re.Module.Sdk --testing-project ./src/Re.Module.Testing` to build against the
 source projects; the command never overwrites an existing target. Replace the example command, keep
 the module identity and contract stamp, and add acceptance tests for real install/launch behavior.
+
+The repository keeps one complete game-shaped sample at `samples/Re.Sample.Game/`: manifest
+`kind: "game"`, readiness, a command that declares its typed payload, a fetch status page and its
+own ASCII art, plus a `ModuleTestHost` suite. Copy it when the scaffold's hello command is not
+enough of a starting point. `samples/Re.Sample.ExternalModule/` stays the one-reference minimal
+module for an external author.
 
 ## 4. Ecosystem plugin
 

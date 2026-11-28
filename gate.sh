@@ -184,6 +184,10 @@ tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
   fail 'the archive is missing the Minecraft module manifest'
 [ -f "$smoke_root/artifact/modules/sunrise/module.json" ] || \
   fail 'the archive is missing the Sunrise module manifest'
+[ -f "$smoke_root/artifact/modules/rimworld/module.json" ] || \
+  fail 'the archive is missing the RimWorld module manifest'
+[ -f "$smoke_root/artifact/modules/valheim/module.json" ] || \
+  fail 'the archive is missing the Valheim module manifest'
 smoke_env=(
     "HOME=$smoke_root/home"
     "XDG_DATA_HOME=$smoke_root/data"
@@ -202,7 +206,8 @@ help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --h
   fail 'archived rl help required a runtime service, network, or system .NET'
 [[ "$help" == *'USAGE'* && "$help" == *'COMMANDS'* ]] || \
   fail 'archived rl returned unexpected help output'
-[[ "$help" == *'account'* && "$help" == *'minecraft'* && "$help" == *'sunrise'* ]] || \
+[[ "$help" == *'account'* && "$help" == *'minecraft'* && "$help" == *'sunrise'* \
+    && "$help" == *'rimworld'* && "$help" == *'valheim'* ]] || \
   fail 'archived rl did not load its account and game modules'
 version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
   fail 'archived rl did not start without an installed .NET runtime'
@@ -222,6 +227,10 @@ env "${smoke_env[@]}" "$smoke_root/artifact/rl" minecraft instance list | grep -
 # Spectre.Console.Ansi would fail here as a MissingMethodException rather than in production.
 timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color minecraft status >/dev/null || \
   fail 'archived rl could not render the Minecraft status overview'
+timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color rimworld status >/dev/null || \
+  fail 'archived rl could not render the RimWorld status without a game install'
+timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color valheim status >/dev/null || \
+  fail 'archived rl could not render the Valheim status without Steam'
 timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color minecraft instance show smoke >/dev/null || \
   fail 'archived rl could not cold-extract its native raster support'
 icon=$(find "$smoke_root/cache" -type f -name '*.png' -print -quit)

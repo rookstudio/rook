@@ -26,6 +26,8 @@ at `../launcher-core/`; it never references anything here.
 | `src/Re.Eco.Horizon` | internal | Sunrise ecosystem logic: direct download/install, preparation, local instances and direct launch; no CLI or host references. |
 | `src/Re.Steam` | internal | Game-neutral Steam discovery: libraries, app manifests, Workshop content and client commands. |
 | `src/Re.Eco.Terraria` | internal | Terraria/tModLoader Steam apps, tModLoader layout, Workshop mods and enabled state. |
+| `src/Re.Eco.RimWorld` | internal | RimWorld local/GOG/Steam install discovery, About.xml and ModsConfig, load-order solver, profiles and safe mod import. |
+| `src/Re.Eco.Valheim` | internal | Valheim Steam app, BepInEx loader, Thunderstore client, BepInEx profile links and mod resolution. |
 | `src/Re.Accounts` | internal | Provider-neutral account records, capabilities, credential bundles, selectors and session broker. |
 | `src/Re.Accounts.Microsoft` | internal | Microsoft/Xbox provider that advertises the Minecraft Java session capability. |
 | `src/Re.Accounts.ElyBy` | internal | Ely.by provider that advertises the `minecraft:elyby-session` flavor. |
@@ -35,6 +37,8 @@ at `../launcher-core/`; it never references anything here.
 | `modules/Re.Module.Minecraft` | module | Minecraft commands and product plugins: instances, Java, mods, packs, snapshots, status, doctor probes and daemon submits. |
 | `modules/Re.Module.Sunrise` | module | Sunrise commands and product plugins: install, prepare, local instances and Play. |
 | `modules/Re.Module.Terraria` | module | Steam-only Terraria/tModLoader commands, readiness and Workshop mod management. |
+| `modules/Re.Module.RimWorld` | module | RimWorld status, local setup, load-order sorting, profiles and mod import without requiring Steam. |
+| `modules/Re.Module.Valheim` | module | Valheim Steam status, BepInEx loader, Thunderstore mods and profile switching. |
 
 Build with `dotnet build`; warnings are errors. Test with `dotnet test`. The single authority on
 green is `./gate.sh`: it gates launcher-core first, builds and tests the launcher, enforces the
@@ -89,8 +93,34 @@ rl terraria mods install CalamityMod --allow-sources --allow-launch
 ```
 
 See `docs/terraria.md` for the Steam discovery and mod rules, and `docs/module-sdk.md` for the
-external module reference and conformance check. The platform seams exposed by that
-integration are tracked in `docs/nonstandard-game-integration.md`.
+external module reference and conformance check.
+
+RimWorld works without a store: point it at a GOG or unpacked install, then sort and play.
+
+```bash
+rl rimworld setup --game-dir "$HOME/GOG Games/RimWorld"
+rl rimworld status
+rl rimworld mods list --all
+rl rimworld mods sort --apply
+rl rimworld play --allow-launch
+```
+
+See `docs/rimworld.md` for `ModsConfig.xml` preservation, profiles, local mod import and the
+load-order rules.
+
+Valheim is Steam-backed and uses the Thunderstore ecosystem with a BepInEx profile:
+
+```bash
+rl valheim status
+rl valheim mods install Jotunn --allow-network --allow-write
+rl valheim mods outdated --allow-network
+rl valheim play --allow-launch
+```
+
+The first package install bootstraps the BepInEx loader; profiles are optional and one `rl valheim
+profiles use` command switches them. See `docs/valheim.md` for the profile-link model, package
+mapping and r2modman differences. The platform seams exposed by these integrations are tracked in
+`docs/nonstandard-game-integration.md`.
 
 `rl status` reports what is ready and prints the exact next command for every installed game;
 `rl overview` returns accounts and every game in one snapshot (the preferred GUI first read);

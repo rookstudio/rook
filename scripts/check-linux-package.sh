@@ -13,6 +13,7 @@ run() {
     XDG_CACHE_HOME="$tmp/cache" XDG_RUNTIME_DIR="$tmp/runtime" \
     DOTNET_ROOT=/nonexistent DOTNET_ROOT_X64=/nonexistent DOTNET_MULTILEVEL_LOOKUP=0 \
     DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent RELIB_MICROSOFT_CLIENT_ID= \
+    RL_MODULES= \
     PATH="$tmp/home/.local/bin:$PATH" "$@"
 }
 run "$root/scripts/install.sh" "$archive" >/dev/null

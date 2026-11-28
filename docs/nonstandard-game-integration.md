@@ -158,6 +158,23 @@ These are the parts of the architecture that made the integration possible and s
   Minecraft skin crop (`Skin.cs`, 8×8 at offset 8,8 in a 64×64 atlas) is deleted from the shared
   UiKit. A game that knows its own atlas supplies the crop; the CLI and any other surface stay
   format-neutral, and the procedural placeholder still fills a missing portrait.
+- **2026-11-28, complete game sample:** `samples/Re.Sample.Game/` is a copyable in-tree game
+  module with manifest `kind: game`, readiness, a payload-declaring command, a fetch status page,
+  its own art and a `ModuleTestHost` suite. It is wired into the solution and the gate; adding a
+  game still needs no core or gate edit.
+- **2026-11-28, store-less game:** RimWorld joins as a GOG/direct install. `rl rimworld setup`
+  persists explicit game/configuration directories, `RL_RIMWORLD_DIR`/`RL_RIMWORLD_CONFIG` remain
+  deployment overrides, and Steam app `294100` is only a last discovery source. The ecosystem owns
+  `ModsConfig.xml` preservation, atomic writes with timestamped backups and a running-game refusal,
+  a dependency/load-after sorter with cycles and version diagnostics, profiles, and directory/zip
+  import with zip-slip rejection. Status points at `mods sort --apply` while the active order
+  differs, instead of claiming the game is ready.
+- **2026-11-28, Thunderstore host:** Valheim joins with its own `Re.Eco.Valheim` Thunderstore
+  client, a singleton BepInEx loader (a pinned old pack never downgrades an installed one), safe
+  package extraction, dependency-closure installation, and BepInEx directory links per profile.
+  A `default` profile exists on first run, so the first `mods install` is the whole setup, without
+  r2modman's separate manager, profile ceremony or browser round trip. Status is read-only against
+  the real Steam install; the module constructs without Steam or the game.
 
 ## Register
 
@@ -744,13 +761,69 @@ These are the parts of the architecture that made the integration possible and s
   `"kind": "game"` and passes the kind in its conformance test; Minecraft, Sunrise and Terraria
   declare it. Official and community modules go through the same field.
 
+#### NSG-40 - A game without a store is not a first-class install
+
+- **Status:** resolved. **Priority:** P1.
+- **Evidence:** Terraria and Valheim are discoverable only through Steam; a game that a person
+  owns on GOG or unpacks by hand has no setup path, and the platform's install language assumed a
+  store manifest.
+- **Why it hurts:** a player who owns the game outside Steam cannot use the launcher at all, and a
+  module author is pushed into inventing a second, game-specific settings surface.
+- **Direction:** let a game module persist explicit game/configuration roots, keep deployment
+  variables as read-only overrides, and use a store only as one discovery source. Status must
+  succeed with no store and name the setup command.
+- **Done when:** a game with no store manifest is listed, configured, modded and launched through
+  the same commands and status page as a store-backed game.
+- **Resolution:** `rl rimworld setup --game-dir/--config-dir/--clear` persists explicit roots in
+  `<ProductPaths.Data>/rimworld/settings.json`; `RL_RIMWORLD_DIR`/`RL_RIMWORLD_CONFIG` remain
+  deployment overrides, known GOG/direct paths are searched, and Steam app `294100` is the last
+  source. Readiness and status work with no Steam; launch is the native executable, with Steam only
+  as a fallback for a Steam install.
+
+#### NSG-41 - Mod-manager safety is re-implemented per ecosystem
+
+- **Status:** partially resolved. **Priority:** P2.
+- **Evidence:** RimWorld writes an XML active list with atomic replacement, backups and a
+  running-game check; Valheim writes profile JSON, SHA-256 file ownership and directory links, and
+  refuses writes while the game runs. Both are correct, but the platform offers no shared
+  contract for "a game-owned mod file I may rewrite" or "a profile I may switch".
+- **Why it hurts:** each new moddable game repeats the same safety review and can get one detail
+  wrong (backup, unchanged-hash deletion, symlink escaping, running-process race).
+- **Direction:** keep the write shapes game-owned, but factor the invariants into a small neutral
+  helper or checklist (atomic replace, timestamped backup, unchanged-hash deletion, link/real-path
+  separation, running-game refusal) before a third game repeats them. Do not invent a universal
+  mod format.
+- **Done when:** two ecosystems share the safety primitives and their tests, without sharing game
+  metadata or load-order rules.
+- **Resolution so far:** RimWorld's `RimWorldModsConfigFile` and installer, and Valheim's
+  `BepInExLoader`, `ValheimProfiles` and `SafeZip`, implement and test those invariants locally.
+  The shared helper is deliberately deferred until a third moddable game proves the same shape.
+
+#### NSG-42 - Third-party mod hosts need a game-owned client
+
+- **Status:** resolved for Thunderstore/Valheim. **Priority:** P2.
+- **Evidence:** Thunderstore is not a generic store like Steam; package metadata, dependency
+  strings, zip layout and the BepInEx loader are specific to the Valheim community. Putting a
+  Thunderstore client in the core would add a second store by accident.
+- **Why it hurts:** a naive shared client hardcodes one community's API and loader, or leaks
+  package names into the core.
+- **Direction:** keep the HTTP client, package-spec parser and archive mapping inside the game's
+  ecosystem; the module owns commands and consent. Share only generic HTTP/zip safety helpers.
+  Treat a pinned loader dependency as a minimum, never as a downgrade of an installed singleton.
+- **Done when:** a Valheim package install resolves dependencies, installs the loader on demand,
+  rejects unsafe archives and never names Thunderstore in the core or GUI.
+- **Resolution:** `Re.Eco.Valheim` owns `ThunderstoreClient`, `ThunderstorePackageSpec`,
+  `SafeZip`, the singleton `BepInExLoader` and profile links. The module declares its commands and
+  payloads; the core, CLI app and Dart GUI contain no Thunderstore or Valheim names. Tests inject
+  HTTP and zip fixtures, and the live client was probed against the public API.
+
 ## Priority map
 
 | Priority | Items | Meaning |
 |---|---|---|
 | P0 | NSG-01, NSG-07, NSG-09, NSG-11, NSG-23 | Required before claiming a third-party ecosystem or shipping long installs. |
-| P1 | NSG-02, NSG-03, NSG-05, NSG-10, NSG-14, NSG-15, NSG-16, NSG-17, NSG-18, NSG-19, NSG-20, NSG-25, NSG-29, NSG-30, NSG-31, NSG-32, NSG-35, NSG-37 | Required for a truthful non-standard game UX and a trustworthy integration test. |
-| P2 | NSG-04, NSG-06, NSG-13, NSG-21, NSG-22, NSG-24, NSG-26, NSG-27, NSG-28, NSG-33, NSG-34, NSG-36, NSG-38, NSG-39 | Product completeness, diagnostics, and lower-risk generalization. |
+| P1 | NSG-02, NSG-03, NSG-05, NSG-10, NSG-14, NSG-15, NSG-16, NSG-17, NSG-18, NSG-19, NSG-20, NSG-25, NSG-29, NSG-30, NSG-31, NSG-32, NSG-35, NSG-37, NSG-40 | Required for a truthful non-standard game UX and a trustworthy integration test. |
+| P2 | NSG-04, NSG-06, NSG-13, NSG-21, NSG-22, NSG-24, NSG-26, NSG-27, NSG-28, NSG-33, NSG-34, NSG-36, NSG-38, NSG-39, NSG-41, NSG-42 | Product completeness, diagnostics, and lower-risk generalization. |
 
 ## Recommended implementation order
 

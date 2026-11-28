@@ -102,10 +102,11 @@ Sunrise or future Terraria binding.
 
 ```text
 src/Re.Accounts/                  records, repository, credentials, providers, broker
-src/Re.Accounts.Microsoft/        Microsoft/Xbox login and refresh
-src/Re.Accounts.ElyBy/            Ely.by login and refresh
 modules/Re.Module.Accounts/       store, vault, offline provider, rl account commands
+# in rook-modules, shipped as optional registry packages:
+src/Re.Accounts.Microsoft/        Microsoft/Xbox login and refresh
 modules/Re.Module.Accounts.Microsoft/
+src/Re.Accounts.ElyBy/            Ely.by login and refresh
 modules/Re.Module.Accounts.ElyBy/
 ```
 

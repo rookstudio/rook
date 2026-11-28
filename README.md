@@ -92,10 +92,9 @@ rl status
 rl minecraft play
 ```
 
-Official game packages are built from [rook-games](https://github.com/rookstudio/rook-games). The
-official optional providers live in
-[rook-modules](https://github.com/rookstudio/rook-modules), and community modules such as Ely.by
-live in [rook-community](https://github.com/rookstudio/rook-community); none of them are required
-by this repository. See `docs/module-sdk.md` for the external module contract, package verification
+Official game packages are built from [rook-games](https://github.com/rookstudio/rook-games).
+The official optional account providers — Microsoft and Ely.by — live in
+[rook-modules](https://github.com/rookstudio/rook-modules); neither is required by this
+repository. Community publishers can offer their own registries separately. See `docs/module-sdk.md` for the external module contract, package verification
 and conformance check, and `docs/nonstandard-game-integration.md` for the integration seams recorded
 while adding games that differ substantially from Minecraft.

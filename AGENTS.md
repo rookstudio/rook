@@ -28,7 +28,7 @@ core edit.
 
 Account modules are separate from games: `Re.Module.Accounts` owns the global `account` root,
 offline identity, durable store and per-consumer bindings. Microsoft and Ely.by providers ship
-separately from `rook-modules` and `rook-community`. Games consume
+separately from `rook-modules`. Games consume
 `Re.Accounts.IAccountDirectory` and `IAccountSessionBroker`; they must not reference a provider
 module or a provider-specific account type. The account contract is `src/Re.Accounts`, not a game
 module. See [`docs/accounts.md`](docs/accounts.md).

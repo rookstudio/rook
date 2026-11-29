@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 

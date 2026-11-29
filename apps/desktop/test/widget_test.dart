@@ -3,11 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/app.dart';
 import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/command_panel.dart';
 import 'package:relauncher_desktop/src/ui/prompt_banner.dart';
 import 'package:relauncher_desktop/src/ui/theme.dart';
+import 'package:relauncher_desktop/src/version.dart';
 
 Future<void> _pumpApp(WidgetTester tester, FakeLauncherGateway gateway) async {
   tester.view.physicalSize = const Size(1440, 1000);
@@ -306,7 +308,7 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
-    expect(find.text('0.1.0'), findsOneWidget);
+    expect(find.text(appVersion), findsOneWidget);
     expect(find.textContaining('Fake in-process backend'), findsOneWidget);
   });
 

@@ -47,23 +47,33 @@ public sealed class DaemonAlreadyRunningException : Exception
 }
 
 /// <summary>Listens on a Unix domain socket and answers one request per connection from an
-/// <see cref="OperationSessionHost"/>. A submit or attach streams progress frames until the
-/// operation ends; the connection closing does not stop the operation, which is the whole point —
-/// a client can detach and re-attach a live view later.</summary>
+/// <see cref="OperationSessionHost"/> and a <see cref="CommandSessionHost"/>. A submit or attach
+/// streams progress frames until the operation ends; a command selection streams its own
+/// sequence-numbered events. The connection closing does not stop the operation, which is the whole
+/// point — a client can detach and re-attach a live view later.</summary>
 public sealed class DaemonServer
 {
     private readonly OperationSessionHost _host;
     private readonly DaemonSubmitResolver _resolve;
+    private readonly OperationEventHub _events;
+    private readonly CommandSessionHost? _commands;
     private readonly CancellationTokenSource _stopping = new();
 
     /// <summary>Creates a server that hosts submitted work in <paramref name="host"/> and turns
-    /// submit requests into work through <paramref name="resolve"/>.</summary>
-    public DaemonServer(OperationSessionHost host, DaemonSubmitResolver resolve)
+    /// submit requests into work through <paramref name="resolve"/>. Without a command host the
+    /// daemon still hosts kernel operations but refuses <see cref="DaemonProtocol.Command"/>.</summary>
+    public DaemonServer(
+        OperationSessionHost host,
+        DaemonSubmitResolver resolve,
+        OperationEventHub? events = null,
+        CommandSessionHost? commands = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(resolve);
         _host = host;
         _resolve = resolve;
+        _events = events ?? new OperationEventHub();
+        _commands = commands;
     }
 
     /// <summary>Verifies that no other launcher owns the endpoint, throwing
@@ -135,6 +145,8 @@ public sealed class DaemonServer
                 File.Delete(socketPath);
             if (pidPath is not null)
                 DaemonPidFile.DeleteIfOwned(pidPath, Environment.ProcessId);
+            if (_commands is not null)
+                await _commands.ShutdownAsync().ConfigureAwait(false);
         }
     }
 
@@ -165,9 +177,8 @@ public sealed class DaemonServer
         {
             case DaemonProtocol.List:
                 await DaemonProtocol.WriteAsync(
-                    stream,
-                    new DaemonFrame(DaemonFrame.OpsKind, Ops: _host.List().Select(ToSummary).ToArray()),
-                    ct).ConfigureAwait(false);
+                    stream, new DaemonFrame(DaemonFrame.OpsKind, Ops: List()), ct)
+                    .ConfigureAwait(false);
                 break;
 
             case DaemonProtocol.Submit:
@@ -190,20 +201,39 @@ public sealed class DaemonServer
 
             case DaemonProtocol.Attach:
                 if (string.IsNullOrWhiteSpace(request.Id))
-                    await DaemonProtocol.WriteAsync(
-                        stream, new DaemonFrame(DaemonFrame.Error, Message: "attach needs an operation id"),
-                        ct).ConfigureAwait(false);
+                    await WriteErrorAsync(
+                        stream, DaemonErrorCode.InvalidArgument,
+                        "attach needs an operation id", ct).ConfigureAwait(false);
+                else if (_commands?.Contains(request.Id) == true)
+                    await StreamCommandAsync(stream, request.Id, ct).ConfigureAwait(false);
                 else
                     await StreamAsync(stream, request.Id, ct).ConfigureAwait(false);
                 break;
 
+            case DaemonProtocol.Command:
+                await DispatchCommandAsync(stream, request, ct).ConfigureAwait(false);
+                break;
+
+            case DaemonProtocol.Watch:
+                await DispatchWatchAsync(stream, request, ct).ConfigureAwait(false);
+                break;
+
+            case DaemonProtocol.Answer:
+                await DispatchAnswerAsync(stream, request, ct).ConfigureAwait(false);
+                break;
+
             case DaemonProtocol.Cancel:
-                var canceled = !string.IsNullOrWhiteSpace(request.Id) && _host.Cancel(request.Id);
+                var canceled = !string.IsNullOrWhiteSpace(request.Id)
+                    && (_host.Cancel(request.Id)
+                        || (_commands?.Cancel(request.Id) ?? false));
                 await DaemonProtocol.WriteAsync(
                     stream,
                     canceled
                         ? new DaemonFrame(DaemonFrame.Ack, OperationId: request.Id)
-                        : new DaemonFrame(DaemonFrame.Error, Message: "no such operation"),
+                        : new DaemonFrame(
+                            DaemonFrame.Error,
+                            Message: "no such operation",
+                            Code: DaemonErrorCode.NotFound),
                     ct).ConfigureAwait(false);
                 break;
 
@@ -219,11 +249,150 @@ public sealed class DaemonServer
                 break;
 
             default:
-                await DaemonProtocol.WriteAsync(
-                    stream, new DaemonFrame(DaemonFrame.Error, Message: $"unknown op '{request.Op}'"),
-                    ct).ConfigureAwait(false);
+                await WriteErrorAsync(
+                    stream, DaemonErrorCode.InvalidArgument,
+                    $"unknown op '{request.Op}'", ct).ConfigureAwait(false);
                 break;
         }
+    }
+
+    private async Task DispatchCommandAsync(
+        Stream stream, DaemonRequest request, CancellationToken ct)
+    {
+        if (_commands is null)
+        {
+            await WriteErrorAsync(
+                stream, DaemonErrorCode.Unsupported,
+                "this daemon does not host command sessions", ct).ConfigureAwait(false);
+            return;
+        }
+        if (request.Argv is not { Count: > 0 } argv)
+        {
+            await WriteErrorAsync(
+                stream, DaemonErrorCode.InvalidArgument,
+                "a command argv is required", ct).ConfigureAwait(false);
+            return;
+        }
+        var oneShot = request.Wait == true;
+        var timeout = TimeSpan.FromSeconds(
+            Math.Clamp(request.TimeoutSeconds ?? (oneShot ? 180 : 1800), 1, 24 * 60 * 60));
+        if (oneShot)
+        {
+            try
+            {
+                var outcome = await _commands.RunAsync(argv, timeout, ct).ConfigureAwait(false);
+                var result = CommandEnvelope.Parse(
+                    outcome.Stdout, outcome.Stderr, outcome.ExitCode);
+                await DaemonProtocol.WriteAsync(
+                    stream, new DaemonFrame(DaemonFrame.ResultKind, Command: result), ct)
+                    .ConfigureAwait(false);
+                await DaemonProtocol.WriteAsync(
+                    stream,
+                    new DaemonFrame(
+                        DaemonFrame.FinishedKind,
+                        Status: result.Succeeded ? "succeeded" : "failed",
+                        ErrorText: result.Error,
+                        ExitCode: result.Succeeded ? 0 : result.ExitCode),
+                    ct).ConfigureAwait(false);
+            }
+            catch (CommandDeadlineException exception)
+            {
+                await WriteErrorAsync(
+                    stream, DaemonErrorCode.DeadlineExceeded, exception.Message, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (CommandStartException exception)
+            {
+                await WriteErrorAsync(
+                    stream, DaemonErrorCode.Unavailable, exception.Message, ct)
+                    .ConfigureAwait(false);
+            }
+            return;
+        }
+
+        var operationId = string.IsNullOrWhiteSpace(request.OperationId)
+            ? $"command-{Guid.NewGuid():N}"
+            : request.OperationId;
+        try
+        {
+            _commands.Start(operationId, argv, timeout);
+        }
+        catch (CommandLimitExceededException exception)
+        {
+            await WriteErrorAsync(
+                stream, DaemonErrorCode.ResourceExhausted, exception.Message, ct)
+                .ConfigureAwait(false);
+            return;
+        }
+        catch (CommandStartException exception)
+        {
+            await WriteErrorAsync(
+                stream, DaemonErrorCode.Unavailable, exception.Message, ct)
+                .ConfigureAwait(false);
+            return;
+        }
+        await DaemonProtocol.WriteAsync(
+            stream, new DaemonFrame(DaemonFrame.Ack, OperationId: operationId), ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task DispatchWatchAsync(
+        Stream stream, DaemonRequest request, CancellationToken ct)
+    {
+        var operationId = request.Id ?? string.Empty;
+        if (string.IsNullOrEmpty(operationId))
+        {
+            await DaemonProtocol.WriteAsync(
+                stream, new DaemonFrame(DaemonFrame.Ack), ct).ConfigureAwait(false);
+            var after = request.AfterSequence ?? 0;
+            await foreach (var frame in _events.SubscribeAll(ct).ConfigureAwait(false))
+                // The unfiltered tail is live-only; a caller's checkpoint still suppresses events
+                // it already saw, matching the stream the edge has always offered.
+                if (frame.Sequence > after)
+                    await DaemonProtocol.WriteAsync(stream, frame, ct).ConfigureAwait(false);
+            return;
+        }
+        if (!(_commands?.Contains(operationId) ?? false) && !_host.Contains(operationId))
+        {
+            await WriteErrorAsync(
+                stream, DaemonErrorCode.NotFound,
+                $"unknown operation '{operationId}'", ct).ConfigureAwait(false);
+            return;
+        }
+        await DaemonProtocol.WriteAsync(
+            stream, new DaemonFrame(DaemonFrame.Ack, OperationId: operationId), ct)
+            .ConfigureAwait(false);
+        await foreach (var frame in _events
+            .Subscribe(operationId, request.AfterSequence ?? 0, ct)
+            .ConfigureAwait(false))
+            await DaemonProtocol.WriteAsync(stream, frame, ct).ConfigureAwait(false);
+    }
+
+    private async Task DispatchAnswerAsync(
+        Stream stream, DaemonRequest request, CancellationToken ct)
+    {
+        var operationId = request.Id ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(operationId)
+            || _commands?.Contains(operationId) != true)
+        {
+            await WriteErrorAsync(
+                stream, DaemonErrorCode.NotFound,
+                $"unknown operation '{operationId}'", ct).ConfigureAwait(false);
+            return;
+        }
+        var accepted = await _commands.AnswerAsync(
+            operationId,
+            new CommandSessionHost.PromptAnswer(
+                request.PromptId ?? string.Empty,
+                request.Confirmed ?? false,
+                request.Text ?? string.Empty,
+                request.HasSelection ?? false,
+                request.SelectedIndex ?? 0),
+            ct).ConfigureAwait(false);
+        await DaemonProtocol.WriteAsync(
+            stream,
+            new DaemonFrame(DaemonFrame.Ack, OperationId: operationId, Accepted: accepted),
+            ct).ConfigureAwait(false);
     }
 
     private async Task StreamAsync(Stream stream, string operationId, CancellationToken ct)
@@ -234,7 +403,111 @@ public sealed class DaemonServer
                 .ConfigureAwait(false);
     }
 
-    private static DaemonOpSummary ToSummary(OperationSessionSnapshot snapshot) =>
-        new(snapshot.OperationId, snapshot.Title, snapshot.Status.ToString(), snapshot.Fraction,
-            snapshot.Stage, snapshot.StartedAt, snapshot.CompletedAt);
+    /// <summary>Adapts a command session to the surface-neutral progress shape <c>attach</c> has
+    /// always streamed: one current snapshot, then a snapshot per live progress frame, then the
+    /// terminal one. Log and prompt frames stay available through <c>watch</c>.</summary>
+    private async Task StreamCommandAsync(
+        Stream stream, string operationId, CancellationToken ct)
+    {
+        if (_commands?.Snapshot(operationId) is not { } current)
+            return;
+        await DaemonProtocol.WriteAsync(
+            stream,
+            new DaemonFrame(DaemonFrame.ProgressKind, Progress: ToProgress(current)),
+            ct).ConfigureAwait(false);
+        if (_commands.IsFinished(operationId))
+            return;
+        var after = _events.LastSequence(operationId);
+        await foreach (var frame in _events.Subscribe(operationId, after, ct)
+            .ConfigureAwait(false))
+        {
+            if (frame.Type == DaemonFrame.ProgressKind
+                && frame.CommandProgress is { } progress)
+            {
+                await DaemonProtocol.WriteAsync(
+                    stream,
+                    new DaemonFrame(
+                        DaemonFrame.ProgressKind,
+                        Progress: new OperationProgress(
+                            operationId,
+                            OperationStatus.Running,
+                            progress.StageKey,
+                            progress.Stage,
+                            progress.Fraction,
+                            progress.CompletedFiles,
+                            progress.TotalFiles,
+                            progress.CompletedBytes,
+                            progress.TotalBytes,
+                            progress.CurrentItem)),
+                    ct).ConfigureAwait(false);
+            }
+            else if (frame.Type == DaemonFrame.FinishedKind
+                && _commands.Snapshot(operationId) is { } terminal)
+            {
+                await DaemonProtocol.WriteAsync(
+                    stream,
+                    new DaemonFrame(DaemonFrame.ProgressKind, Progress: ToProgress(terminal)),
+                    ct).ConfigureAwait(false);
+                return;
+            }
+        }
+        // The finish can race the subscription: the terminal frame may already be behind the
+        // resume point. Emit the current snapshot so the view still ends on the real status.
+        if (_commands.Snapshot(operationId) is { } settled)
+            await DaemonProtocol.WriteAsync(
+                stream,
+                new DaemonFrame(DaemonFrame.ProgressKind, Progress: ToProgress(settled)),
+                ct).ConfigureAwait(false);
+    }
+
+    private IReadOnlyList<DaemonOpSummary> List()
+    {
+        var operations = _host.List()
+            .Select(snapshot => new DaemonOpSummary(
+                snapshot.OperationId,
+                snapshot.Title,
+                OperationEventHub.StatusText(snapshot.Status),
+                snapshot.Fraction,
+                snapshot.Stage,
+                snapshot.StartedAt,
+                snapshot.CompletedAt,
+                _events.LastSequence(snapshot.OperationId),
+                snapshot.StartedAt.ToUnixTimeMilliseconds(),
+                snapshot.CompletedAt?.ToUnixTimeMilliseconds() ?? 0))
+            .ToList();
+        if (_commands is not null)
+            operations.AddRange(_commands.List().Select(snapshot => new DaemonOpSummary(
+                snapshot.OperationId,
+                snapshot.Label,
+                OperationEventHub.StatusText(snapshot.Status),
+                snapshot.Fraction,
+                snapshot.Stage,
+                snapshot.StartedAt,
+                snapshot.CompletedAt,
+                _events.LastSequence(snapshot.OperationId),
+                snapshot.StartedAt.ToUnixTimeMilliseconds(),
+                snapshot.CompletedAt?.ToUnixTimeMilliseconds() ?? 0)));
+        // Newest started first, the order every surface already expects.
+        operations.Sort((left, right) => right.StartedAt.CompareTo(left.StartedAt));
+        return operations;
+    }
+
+    private static OperationProgress ToProgress(CommandSessionSnapshot snapshot) =>
+        new(
+            snapshot.OperationId,
+            snapshot.Status,
+            snapshot.Stage,
+            snapshot.Stage,
+            snapshot.Fraction,
+            0,
+            0,
+            0,
+            0);
+
+    private static Task WriteErrorAsync(
+        Stream stream, string code, string message, CancellationToken ct) =>
+        DaemonProtocol.WriteAsync(
+            stream,
+            new DaemonFrame(DaemonFrame.Error, Message: message, Code: code),
+            ct);
 }

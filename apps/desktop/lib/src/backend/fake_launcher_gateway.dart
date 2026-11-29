@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:fixnum/fixnum.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 
 /// An in-process fake of the v2 protocol. It exercises the same overview ->
@@ -59,7 +60,7 @@ class FakeLauncherGateway implements LauncherGateway {
   @override
   Future<Overview> getOverview() async {
     await Future<void>.delayed(const Duration(milliseconds: 220));
-    return Overview.fromBuffer(_overview.writeToBuffer());
+    return _overview.copy();
   }
 
   @override

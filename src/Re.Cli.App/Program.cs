@@ -12,6 +12,7 @@ using Re.Cli.Commands;
 using Re.Host;
 using Re.Kernel;
 using Re.Modules;
+using Re.Modules.Management;
 using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Platform.Local.Jobs;
@@ -26,10 +27,33 @@ using System.Runtime.InteropServices;
 // `modules/`, or through RL_MODULES for a development build.
 var paths = ProductPaths.FromEnvironment();
 var workspace = new KernelWorkspace(paths.KernelWorkspace);
-var store = new SqliteAppStore(paths.Store);
+SqliteAppStore store;
+try
+{
+    store = new SqliteAppStore(paths.Store);
+}
+catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+    or Microsoft.Data.Sqlite.SqliteException)
+{
+    // A read-only probe still answers when the store cannot be opened: schema version, integrity
+    // and the next action. The refusal must never read as data loss when the bytes are intact.
+    var inspection = SqliteAppStore.Inspect(paths.Store);
+    var diagnostic = Diagnostic.Error(
+        "RL1001",
+        $"Could not open '{paths.Store}': {ex.Message} {inspection.Message} "
+        + "The database was not modified. To use a separate profile, point XDG_DATA_HOME at an "
+        + "empty directory.");
+    var failed = new CommandLineApplication(new CommandRegistry(), new ApplicationOptions
+    {
+        Name = "rl",
+        InitialDiagnostics = [diagnostic],
+        FailOnCatalogErrors = true,
+    });
+    return await failed.RunAsync(args);
+}
 var jobs = new LocalJobs();
 var secrets = new SecretServiceVault();
-var promptBridge = args.Contains("--json", StringComparer.Ordinal)
+var promptBridge = HasFlag(args, "--json")
     && Environment.GetEnvironmentVariable("RL_PROMPT_STREAM") == "1";
 var host = new PluginHost(
     store,
@@ -38,17 +62,21 @@ var host = new PluginHost(
     secrets,
     prompt: promptBridge
         ? new JsonPrompt(Console.In, Console.Error)
-        : new TerminalPrompt(Console.In, Console.Error));
-var context = new GameContextResolver(store, paths.Config);
+        : TerminalPrompt.OnStandardError(args.TakeWhile(arg => arg != "--").Contains("--no-color")));
 using var fetcher = new HttpFetcher();
 var reconciliation = new ReconciliationWorkflow(host, workspace, fetcher);
 var launch = new LaunchWorkflow(host, workspace, reconciliation);
 using var http = new HttpClient();
 
-var machineReadable = args.Contains("--json", StringComparer.Ordinal);
-var progressStream = Environment.GetEnvironmentVariable("RL_PROGRESS_STREAM") == "1";
+var machineReadable = HasFlag(args, "--json");
+// Machine progress goes to stderr. A pipeline (`rl --json ... | jq`) keeps stderr on the terminal,
+// so silence there is a hang; emit by default when stdout is redirected, let RL_PROGRESS_STREAM
+// choose explicitly in either direction.
+var progressSetting = Environment.GetEnvironmentVariable("RL_PROGRESS_STREAM");
+var progressStream = progressSetting == "1"
+    || (progressSetting is null && Console.IsOutputRedirected);
 IProgress<OperationProgress>? operationProgress = machineReadable
-    ? progressStream ? new Re.Product.JsonOperationProgress(Console.Error) : null
+    ? progressStream ? new JsonOperationProgress(Console.Error) : null
     : new ConsoleOperationProgress(Console.Error);
 
 void Add(PluginId id, IPlugin plugin, TrustLevel claimed)
@@ -57,7 +85,7 @@ void Add(PluginId id, IPlugin plugin, TrustLevel claimed)
 Add(PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
 Add(
     ReCliPlugin.PluginId,
-    new ReCliPlugin(host, context, workspace, fetcher),
+    new ReCliPlugin(host, workspace, fetcher),
     TrustLevel.Trusted);
 
 var daemonGateway = new DaemonGateway(
@@ -98,6 +126,8 @@ var moduleRoot = hasConfiguredModuleRoot
     : paths.UserModules;
 var bundledModuleRoot = Path.Combine(AppContext.BaseDirectory, "modules");
 var moduleTrust = ModuleTrustPolicy.FromEnvironment();
+if (moduleTrust.PublicKeyPath is null)
+    moduleTrust = moduleTrust with { PublicKeyPem = OfficialTrust.PublicKeyPem };
 var moduleDeployment = new ModuleDeployment(
     moduleRoot,
     moduleTrust,
@@ -131,7 +161,7 @@ catch (Exception exception) when (exception is InvalidOperationException
     Console.Error.WriteLine($"module: share adapter rejected: {exception.Message}");
 }
 foreach (var (id, plugin) in modules.Plugins)
-    Add(id, plugin, TrustLevel.Signed);
+    Add(id, plugin, modules.TrustLevelOf(id));
 
 // The platform-wide first-run surface: it reads every readiness report the modules contributed,
 // so its table can tell a newcomer what to run next without the core naming a game.
@@ -187,10 +217,20 @@ var app = ReCliApplication.Create(
         Name = "rl",
         Summary = PlatformStatusCommand.ApplicationSummary,
         Description = PlatformStatusCommand.ApplicationDescription,
-        Help = HelpOptions.Compact,
+        Help = HelpOptions.Compact with
+        {
+            Theme = new HelpTheme { Heading = "\u001b[1m", Term = "\u001b[1;34m", ShortForm = "\u001b[34m" },
+        },
     },
     groups);
-return await app.RunAsync(args);
+if (LauncherGuide.IsHome(args))
+    return await LauncherGuide.ShowAsync(app, args, modules.GameCommandRoots, modules.Modules.Count);
+return await CommandManual.RunAsync(app, args);
+
+// The framework's prescan stops at `--`; the composition must agree, or a token after `--`
+// changes machine side effects without producing an envelope.
+static bool HasFlag(string[] arguments, string flag) =>
+    arguments.TakeWhile(arg => arg != "--").Contains(flag, StringComparer.Ordinal);
 
 // A module reads its own deployment key from this bag; the composition root does not enumerate
 // ecosystem names. Only launcher-owned prefixes are exposed, so unrelated shell secrets stay out.
@@ -218,10 +258,10 @@ static IEnumerable<ReCliGroup> PlatformGroups() =>
     new("ops", "List the operations running in the daemon", 210),
     new("attach", "Follow a running background operation", 220),
     new("module", "List, install, verify, and remove launcher modules", 230),
-    new("plan", "Low-level: inspect and apply a raw plan (diagnostic)", 300),
-    new("plugin", "Low-level: list loaded plugins (diagnostic)", 310),
-    new("journal", "Low-level: read the effect journal (diagnostic)", 320),
-    new("kernel", "Low-level: kernel workspace tools (diagnostic)", 330),
+    new("plan", "Inspect and apply a raw plan", 300),
+    new("plugin", "Inspect loaded plugins", 310),
+    new("journal", "Read the effect journal", 320),
+    new("kernel", "Inspect the kernel workspace", 330),
 ];
 
 async Task<int> RunDaemonAsync()
@@ -258,7 +298,12 @@ async Task<int> RunDaemonAsync()
     }
 
     var ledger = new StoreOperationLedger(host.Store);
-    var sessionHost = new OperationSessionHost(ledger: ledger);
+    var operations = new OperationEventHub();
+    var sessionHost = new OperationSessionHost(ledger: ledger, events: operations);
+    // Command execution lives here, in the one daemon that owns long work. The gRPC edge above only
+    // forwards; it keeps no ledger and no child of its own.
+    var commandHost = new CommandSessionHost(
+        ResolveCommandExecutable(), operations);
 
     await DaemonRecovery.RunAsync(
         ledger,
@@ -276,7 +321,7 @@ async Task<int> RunDaemonAsync()
         },
         daemonCts.Token);
 
-    var server = new DaemonServer(sessionHost, ResolveSubmit);
+    var server = new DaemonServer(sessionHost, ResolveSubmit, operations, commandHost);
     try
     {
         await server.RunAsync(paths.DaemonSocket, daemonCts.Token, paths.DaemonPid);
@@ -292,6 +337,22 @@ async Task<int> RunDaemonAsync()
         return 1;
     }
     return 0;
+}
+
+// The daemon re-enters itself for every command, exactly as the CLI invocation a person would type.
+// RELAUNCH_RL wins so a development build can point at a published binary; otherwise the running
+// executable is the launcher core, except under `dotnet run`, where it is the host and not `rl`.
+string ResolveCommandExecutable()
+{
+    var configured = Environment.GetEnvironmentVariable("RELAUNCH_RL");
+    if (!string.IsNullOrWhiteSpace(configured))
+        return configured!;
+    var process = Environment.ProcessPath;
+    if (process is not null
+        && !string.Equals(
+            Path.GetFileNameWithoutExtension(process), "dotnet", StringComparison.OrdinalIgnoreCase))
+        return process;
+    return "rl";
 }
 
 async Task<SubmitResolution> ResolveSubmit(DaemonRequest request, CancellationToken token)

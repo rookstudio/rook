@@ -33,8 +33,18 @@ The app tries loopback gRPC at `127.0.0.1:47654` first. Start the daemon from
 the repository root with:
 
 ```bash
-cargo run --manifest-path ../../daemon/Cargo.toml
+cargo run --manifest-path daemon/Cargo.toml
 ```
+
+On every start the daemon writes a per-run token to the first of
+`RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
+`$XDG_STATE_HOME/relauncher/daemon.token` and
+`$HOME/.local/state/relauncher/daemon.token` (mode `0600`, directory `0700`), with
+`daemon.pid` beside it. Every client RPC must send it in the `x-relauncher-token`
+metadata header; this client reads the same search order and reports
+`DAEMON_TOKEN_MISSING` when it finds no readable file. Start the daemon before
+the app, or set `RELAUNCHD_TOKEN_FILE` for both when the runtime directory
+differs. A token from a previous daemon run is invalid.
 
 If nothing is listening, it falls back to `FakeLauncherGateway`. Force the fake
 with `--dart-define=RL_BACKEND=fake`; otherwise the app tries gRPC first. The top
@@ -80,16 +90,15 @@ declared command with its path, summary, examples and parameter declarations,
 then draws one game workspace per installed module from `rl overview`. Production
 UI code does not branch on game names; the test/fake backend seeds demos with
 Minecraft, Sunrise and Terraria so that neutrality is exercised. Discover reads
-a configured registry (the official index is not published yet); a registry offer
-installs through the same module command path as a local package.
+the published official registry by default, or a configured local/community index;
+a registry offer installs through the same module command path as a local package.
 
 ## First-run path
 
 1. Start `relaunchd` (above).
 2. Run the app; the badge reads `GRPC DAEMON`.
-3. Discover: review a configured registry (the official index is not published
-   yet; use a local or community index), then install only the games and
-   optional modules you want. Modules → Install package remains available for
+3. Discover: review the published signed registry (or pass a local/community
+   index), then install only the games and optional modules you want. Modules → Install package remains available for
    a third-party archive or directory. The base launcher contains no game module.
 4. Accounts: create an offline player or start a provider device-code sign-in.
 5. Open a game module card. Its workspace shows readiness, instances, account

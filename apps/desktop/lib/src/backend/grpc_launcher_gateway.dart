@@ -1,11 +1,82 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:fixnum/fixnum.dart';
 import 'package:grpc/grpc.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pbgrpc.dart'
     as proto;
 import 'package:relauncher_desktop/src/version.dart';
+
+/// Header relaunchd checks on every RPC. It is loopback-only auth: the token
+/// keeps other local processes from driving the daemon.
+const String daemonTokenHeader = 'x-relauncher-token';
+
+final RegExp _daemonTokenPattern = RegExp(r'^[0-9a-fA-F]{64}$');
+
+/// Reads the token relaunchd wrote at startup. The search order mirrors the
+/// daemon: explicit override, runtime dir, then the persistent state dirs.
+String readDaemonToken({Map<String, String>? environment}) {
+  final env = environment ?? Platform.environment;
+  String? nonEmpty(String name) {
+    final value = env[name]?.trim();
+    return value == null || value.isEmpty ? null : value;
+  }
+
+  final candidates = <String>[
+    ?nonEmpty('RELAUNCHD_TOKEN_FILE'),
+    if (nonEmpty('XDG_RUNTIME_DIR') case final dir?)
+      '$dir/relauncher/daemon.token',
+    if (nonEmpty('XDG_STATE_HOME') case final dir?)
+      '$dir/relauncher/daemon.token',
+    if (nonEmpty('HOME') case final dir?)
+      '$dir/.local/state/relauncher/daemon.token',
+  ];
+
+  for (final path in candidates) {
+    final String contents;
+    try {
+      contents = File(path).readAsStringSync().trim();
+    } on FileSystemException {
+      continue;
+    }
+    if (_daemonTokenPattern.hasMatch(contents)) return contents;
+  }
+  throw const LauncherException(
+    'DAEMON_TOKEN_MISSING',
+    'launcher daemon token not found; '
+        'start it with scripts/desktop.sh',
+  );
+}
+
+/// Attaches [daemonTokenHeader] to every call, streams included.
+class _DaemonTokenInterceptor implements ClientInterceptor {
+  _DaemonTokenInterceptor(this._token);
+
+  final String Function() _token;
+
+  CallOptions _stamp(CallOptions options) => options.mergedWith(
+    CallOptions(metadata: {daemonTokenHeader: _token()}),
+  );
+
+  @override
+  ResponseFuture<R> interceptUnary<Q, R>(
+    ClientMethod<Q, R> method,
+    Q request,
+    CallOptions options,
+    ClientUnaryInvoker<Q, R> invoker,
+  ) => invoker(method, request, _stamp(options));
+
+  @override
+  ResponseStream<R> interceptStreaming<Q, R>(
+    ClientMethod<Q, R> method,
+    Stream<Q> requests,
+    CallOptions options,
+    ClientStreamingInvoker<Q, R> invoker,
+  ) => invoker(method, requests, _stamp(options));
+}
 
 /// The real transport. It speaks loopback gRPC to `relaunchd`; widgets still
 /// only see [LauncherGateway].
@@ -24,11 +95,15 @@ class GrpcLauncherGateway implements LauncherGateway {
                idleTimeout: Duration(minutes: 5),
              ),
            ) {
-    _client = proto.LauncherServiceClient(_channel);
+    _client = proto.LauncherServiceClient(
+      _channel,
+      interceptors: [_DaemonTokenInterceptor(() => _token)],
+    );
   }
 
   final ClientChannel _channel;
   late final proto.LauncherServiceClient _client;
+  late final String _token = readDaemonToken();
 
   static const _unaryTimeout = Duration(seconds: 60);
   static const _commandTimeout = Duration(minutes: 5);
@@ -53,13 +128,26 @@ class GrpcLauncherGateway implements LauncherGateway {
   }
 
   @override
-  Future<proto.Overview> getOverview() {
-    return _call(
-      () => _client.getOverview(
-        proto.GetOverviewRequest(),
-        options: _unaryOptions,
-      ),
-    );
+  Future<Overview> getOverview() async {
+    final result = await runCommand(const ['overview']);
+    if (!result.succeeded) {
+      throw LauncherException(
+        'OVERVIEW_FAILED',
+        result.error.trim().isEmpty
+            ? 'The launcher core refused the overview read.'
+            : result.error,
+      );
+    }
+    final String raw = result.dataJson;
+    if (raw.trim().isEmpty) return Overview();
+    try {
+      return Overview.fromJson(jsonDecode(raw));
+    } on FormatException catch (error) {
+      throw LauncherException(
+        'OVERVIEW_INVALID',
+        'The launcher core returned unreadable overview data: ${error.message}',
+      );
+    }
   }
 
   @override
@@ -162,6 +250,7 @@ class GrpcLauncherGateway implements LauncherGateway {
   }
 
   static LauncherException _translate(Object error) {
+    if (error is LauncherException) return error;
     if (error is GrpcError) {
       final message = error.message?.trim();
       return LauncherException(

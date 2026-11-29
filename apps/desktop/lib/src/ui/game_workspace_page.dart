@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/state/command_data.dart';
@@ -399,7 +400,7 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
         ? '$store · $state'
         : store;
     final build = game.hasInstallEvidence()
-        ? game.installEvidence.buildId.trim()
+        ? game.installEvidence!.buildId.trim()
         : '';
     return build.isEmpty ? fact : '$fact · build $build';
   }

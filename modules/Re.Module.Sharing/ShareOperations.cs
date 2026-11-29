@@ -11,7 +11,11 @@ namespace Re.Module.Sharing;
 /// this plugin only maps inputs to calls and results to the shared product shape. In the long-lived
 /// daemon it also owns the tracked-feed timer, so a followed profile stays current without a person
 /// running a command.</summary>
-internal sealed class ShareProductPlugin(ShareManager manager, bool isDaemon) : IPlugin
+internal sealed class ShareProductPlugin(
+    ShareManager manager,
+    bool isDaemon,
+    bool machineReadable,
+    IShareConsole console) : IPlugin
 {
     internal static readonly PluginId Id = new("re.product.sharing");
     private CancellationTokenSource? _timer;
@@ -21,7 +25,7 @@ internal sealed class ShareProductPlugin(ShareManager manager, bool isDaemon) : 
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.Component<ShareRecord>();
-        builder.Export<IShareOperations>(_ => new ShareOperations(manager));
+        builder.Export<IShareOperations>(_ => new ShareOperations(manager, machineReadable, console));
         builder.AddShareCommands();
     }
 
@@ -103,7 +107,10 @@ internal sealed class ShareProductPlugin(ShareManager manager, bool isDaemon) : 
 }
 
 /// <summary>Turns shared-profile facts into the flat fields and typed payloads every surface reads.</summary>
-internal sealed class ShareOperations(ShareManager manager) : IShareOperations
+internal sealed class ShareOperations(
+    ShareManager manager,
+    bool machineReadable,
+    IShareConsole console) : IShareOperations
 {
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
@@ -279,7 +286,8 @@ internal sealed class ShareOperations(ShareManager manager) : IShareOperations
             new("Revision", result.Record.Document.Revision.ToString(CultureInfo.InvariantCulture)),
             new("Code length", result.Code.Length.ToString(CultureInfo.InvariantCulture)),
         };
-        if (!string.IsNullOrWhiteSpace(input.Out))
+        var toStdout = string.Equals(input.Out, "-", StringComparison.Ordinal);
+        if (!string.IsNullOrWhiteSpace(input.Out) && !toStdout)
         {
             var path = Path.GetFullPath(input.Out);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -293,6 +301,22 @@ internal sealed class ShareOperations(ShareManager manager) : IShareOperations
             fields.Add(new("Code", result.Code));
             fields.Add(new("Next", "send the code; 'rl share code --out FILE' writes a file"));
         }
+
+        // A pipeline wants the code alone, so redirecting stdout switches this command to a
+        // bare line and moves the panel facts to stderr. --out - asks for that on a terminal
+        // too. The machine-readable envelope owns stdout, so --json always keeps the result.
+        var bare = !machineReadable
+            && (toStdout || (input.Out is null && console.IsStdoutRedirected));
+        if (bare)
+        {
+            foreach (var field in fields.Where(field => field.Label != "Code"))
+                console.WriteStderr($"{field.Label}: {field.Value}{Environment.NewLine}");
+            console.WriteStdout(result.Code + Environment.NewLine);
+            // Null is the one result the CLI surface does not render, so the bare code above is
+            // the entire stdout. Success is implied because nothing failed on the way here.
+            return null!;
+        }
+
         return new RichProductResult(
             true,
             fields,
@@ -413,7 +437,7 @@ internal sealed class ShareOperations(ShareManager manager) : IShareOperations
                 new("Detail", check.Detail ?? "—"),
             };
             return new RichProductResult(
-                true,
+                CheckCompleted(check.Status),
                 checkFields,
                 ProductPresentation.Panel(check.Record.Name, checkFields),
                 new LauncherShareCheckView(
@@ -468,9 +492,18 @@ internal sealed class ShareOperations(ShareManager manager) : IShareOperations
         }
         if (fields.Count == 0)
             fields.Add(new ResultField("Tracked profiles", "none"));
-        fields.Add(new ResultField("Result", result.Succeeded ? "current" : "attention needed"));
+        // A check that read every feed completed, whatever the relative state says; only a feed
+        // that could not be read (or parsed) is a failure. The apply path keeps its own rule.
+        var succeeded = input.Check
+            ? CheckCompleted(result.Items.Select(item => item.Status).ToArray())
+            : result.Succeeded;
+        fields.Add(new ResultField(
+            "Result",
+            input.Check
+                ? succeeded ? "checked" : "check failed"
+                : result.Succeeded ? "current" : "attention needed"));
         return new RichProductResult(
-            result.Succeeded,
+            succeeded,
             fields,
             ProductPresentation.Table(
                 "Shared profiles",
@@ -618,6 +651,12 @@ internal sealed class ShareOperations(ShareManager manager) : IShareOperations
 
     private static string Policy(ShareRecord record) =>
         record.Policy == PolicyNames.Track ? "track" : "pinned";
+
+    /// <summary>The one rule both check paths use: a check succeeds once every feed was read and
+    /// parsed, regardless of the relative revision state it reported. A profile that failed to read
+    /// its feed is the only non-completion.</summary>
+    private static bool CheckCompleted(params string[] statuses) =>
+        statuses.All(status => status != ShareStatuses.Failed);
 
     private static string Short(string revisionId) =>
         revisionId.Length <= 19 ? revisionId : revisionId[..19] + "…";

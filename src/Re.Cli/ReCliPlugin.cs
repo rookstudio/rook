@@ -18,14 +18,13 @@ public sealed class ReCliPlugin : IPlugin
     public static readonly PluginId PluginId = new("re.cli");
 
     private readonly PluginHost _host;
-    private readonly GameContextResolver _context;
     private readonly KernelWorkspace? _workspace;
     private readonly IFetcher? _fetcher;
 
-    /// <summary>Creates the plugin over the given host and context resolver, with the kernel
-    /// commands finding their own workspace and transport.</summary>
-    public ReCliPlugin(PluginHost host, GameContextResolver context)
-        : this(host, context, null, null)
+    /// <summary>Creates the plugin with the kernel commands finding their own workspace and
+    /// transport.</summary>
+    public ReCliPlugin(PluginHost host)
+        : this(host, null, null)
     {
     }
 
@@ -34,17 +33,14 @@ public sealed class ReCliPlugin : IPlugin
     /// reaches for <see cref="KernelWorkspace.Default"/> on its own can only ever be run against
     /// this machine's real data directory.</summary>
     /// <param name="host">The host the commands dispatch through.</param>
-    /// <param name="context">The game-context resolver.</param>
     /// <param name="workspace">Where the journal, world and store live; null uses the default.</param>
     /// <param name="fetcher">How bytes come from outside; null lets each command own one.</param>
     public ReCliPlugin(
         PluginHost host,
-        GameContextResolver context,
         KernelWorkspace? workspace,
         IFetcher? fetcher)
     {
         _host = host;
-        _context = context;
         _workspace = workspace;
         _fetcher = fetcher;
     }
@@ -52,7 +48,6 @@ public sealed class ReCliPlugin : IPlugin
     /// <inheritdoc />
     public void Configure(IPluginBuilder builder)
     {
-        builder.Export<GameContextResolver>(_ => _context);
         builder.Export<PluginHost>(_ => _host);
         builder.Export<ReconciliationWorkflow>(_ =>
             new ReconciliationWorkflow(_host, _workspace, _fetcher));
@@ -73,8 +68,6 @@ public sealed class ReCliPlugin : IPlugin
         if (_fetcher is not null)
             builder.Export<IFetcher>(_ => _fetcher);
 
-        builder.AddCommand<GameShowCommand, GameShowInput, GameShowOutput>();
-        builder.AddCommand<GameSelectCommand, GameSelectInput, GameSelectOutput>();
         builder.AddCommand<PluginListCommand, PluginListInput, PluginListOutput>();
 
         // The kernel commands ride the same dispatcher as every other command — no private route to

@@ -5,6 +5,7 @@ using Re.Abi;
 using Re.Cli.App;
 using Re.Module.Sdk;
 using Re.Modules;
+using Re.Modules.Management;
 using Re.Sample.ExternalModule;
 
 namespace Re.Cli.Tests;

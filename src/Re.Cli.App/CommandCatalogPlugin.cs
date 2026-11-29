@@ -12,6 +12,7 @@ namespace Re.Cli.App;
 /// build its menus from whatever modules happen to be installed.</summary>
 [Command("re.platform/commands", Summary = "List every command the installed plugins declare",
     Execution = CommandExecution.ReadOnly,
+    PayloadType = "LauncherCommandCatalog",
     Description =
         "Enumerates the command declarations of every installed plugin, derived from the same "
         + "declarations the terminal routes from. Each command carries its argv path, summary, "

@@ -43,7 +43,12 @@ public static class ReCliApplication
         var declaredGroups = (groups ?? [])
             .GroupBy(group => group.Name, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        var app = new CommandLineApplication(new CommandRegistry(), options);
+        var app = new CommandLineApplication(
+            new CommandRegistry(),
+            options is null ? null : options with
+            {
+                StandardError = new DuplicateDiagnosticWriter(options.StandardError ?? Console.Error),
+            });
         var providers = new List<ICompletionProvider>();
         var routes = new List<RespectAdapter.CommandRoute>();
         var occupied = new HashSet<string>(StringComparer.Ordinal);

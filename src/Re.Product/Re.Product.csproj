@@ -8,6 +8,5 @@
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
-    <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" />
   </ItemGroup>
 </Project>

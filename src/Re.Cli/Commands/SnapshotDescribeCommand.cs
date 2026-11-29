@@ -8,9 +8,9 @@ namespace Re.Cli.Commands;
 /// <summary>Shows what a snapshot of a subject would cover, for any ecosystem that claims the
 /// snapshotable verb: the targets, the deliberate exclusions with their reasons, and an honest
 /// promise about whether a restore can put the bytes back.</summary>
-[Command("re.cli/snapshot.describe",
+[Command("re.cli/kernel.snapshot",
     Summary = "Show what a snapshot of a subject would cover",
-    Examples = new[] { "rl snapshot describe SUBJECT --kind KIND" })]
+    Examples = new[] { "rl kernel snapshot SUBJECT --kind KIND" })]
 public sealed class SnapshotDescribeCommand : ICommand<SnapshotDescribeInput, SnapshotDescribeOutput>
 {
     private readonly SnapshotWorkflow _workflow;

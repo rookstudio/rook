@@ -6,6 +6,7 @@ using FluentAssertions;
 using Re.Abi;
 using Re.Cli.App;
 using Re.Modules;
+using Re.Modules.Management;
 using Re.Module.Sdk;
 
 namespace Re.Cli.Tests;
@@ -295,6 +296,23 @@ public sealed class ModuleManagementTests
         File.Exists(Path.Combine(layout.Root, SampleId, "module.json"))
             .Should().BeTrue("the archive becomes a normal installed module");
         (await rl.RunAsync("module", "list")).Written.Should().Contain(SampleId);
+    }
+
+    [Fact]
+    public void Extraction_DetectsGzipWhenTheCacheNameHasNoArchiveSuffix()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var archive = Path.Combine(layout.Base, "external-sample-1.0.0.tar.gz");
+        CreateTarGz(package, archive, includeBaseDirectory: true);
+        var cached = Path.Combine(layout.Base, "digest.pkg");
+        File.Copy(archive, cached);
+        var destination = Path.Combine(layout.Base, "extracted");
+
+        ModuleManagementOperations.ExtractPackageArchive(cached, destination);
+
+        Directory.GetFiles(destination, "module.json", SearchOption.AllDirectories)
+            .Should().ContainSingle("the digest-named registry cache still holds a gzip tar");
     }
 
     [Fact]

@@ -6,6 +6,9 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Re.Sharing.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Re.Product" />
     <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
     <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />

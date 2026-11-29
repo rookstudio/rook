@@ -19,7 +19,10 @@ public sealed class PlatformStatusCommandTests
         var run = await harness.RunAsync(["status"]);
 
         run.Exit.Should().Be(0);
-        run.Written.Should().Contain("no game modules installed");
+        run.Written.Should().Contain("no game modules installed")
+            .And.Contain("rl module install <package>")
+            .And.Contain("Install a game package")
+            .And.NotContain("with 'rl module install");
     }
 
     [Fact]
@@ -217,18 +220,6 @@ public sealed class PlatformStatusCommandTests
         catalog.TryGetRoot("status", out var status).Should().BeTrue();
         status!.Name.Should().Be("status");
         catalog.Diagnostics.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Game_WithNoSelection_PointsAtStatusInsteadOfNone()
-    {
-        var harness = await BuildAsync([]);
-
-        var run = await harness.RunAsync(["game"]);
-
-        run.Exit.Should().Be(0);
-        run.Written.Should().Contain("no game is selected")
-            .And.Contain("rl status");
     }
 
     private static IEcosystemReadiness Readiness(

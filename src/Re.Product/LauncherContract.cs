@@ -36,7 +36,12 @@ public sealed record LauncherDaemonStatusView(
     bool Listening,
     string SocketPath,
     int? Pid,
-    bool PidAlive);
+    bool PidAlive)
+{
+    /// <summary>The same state as <see cref="Listening"/>, named for a script that asks whether
+    /// the daemon is running rather than whether a socket is listening.</summary>
+    public bool Running => Listening;
+}
 
 /// <summary>The result of selecting an account for one consumer.</summary>
 public sealed record LauncherAccountSelection(string AccountId, string Consumer);

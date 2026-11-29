@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Re.Application;
 
-namespace Re.Product;
+namespace Re.Cli;
 
 /// <summary>Writes operation progress as one newline-delimited JSON frame on the error stream. It is
 /// the machine-readable counterpart to <see cref="ConsoleOperationProgress"/>: a GUI adapter reads

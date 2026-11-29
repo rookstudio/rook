@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Re.Cli.App;
 using Re.Modules;
 using Re.Module.Sdk;
 using Re.Sample.ExternalModule;
@@ -146,6 +148,45 @@ public sealed class ModuleTrustTests
         policy.Mode.Should().Be(ModuleTrustMode.Pinned);
         policy.PublicKeyPath.Should().Be("/keys/modules.pem");
         policy.ConfigurationError.Should().BeNull();
+    }
+
+    [Fact]
+    public void OfficialTrustKey_MatchesItsPublishedFingerprint()
+    {
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(OfficialTrust.PublicKeyPem)))
+            .Should().Be(OfficialTrust.PublicKeySha256);
+        ModuleTrustVerifier.TryImportPublicKey(
+            OfficialTrust.PublicKeyPem,
+            out var key,
+            out var error).Should().BeTrue(error ?? "official key should import");
+        using var imported = key;
+        imported!.KeySize.Should().Be(256);
+    }
+
+    [Fact]
+    public void Loader_PinnedWithEmbeddedKeyLoadsSignedModule()
+    {
+        var root = TempDirectory();
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            CopySampleModule(root, signed: true, key);
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+                {
+                    PublicKeyPem = key.ExportSubjectPublicKeyInfoPem(),
+                });
+
+            loaded.Errors.Should().BeEmpty();
+            loaded.Modules.Should().ContainSingle(module => module.Module.Id == "external-sample");
+        }
+        finally
+        {
+            Delete(root);
+        }
     }
 
     [Fact]

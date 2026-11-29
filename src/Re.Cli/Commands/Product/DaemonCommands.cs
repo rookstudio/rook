@@ -41,6 +41,7 @@ public sealed record DaemonStatusInput();
 
 /// <summary>Lists the operations a running daemon is hosting.</summary>
 [Command("re.daemon/ops.list", Summary = "List operations the daemon is hosting",
+    PayloadType = "LauncherOperationListView",
     Examples = new[] { "rl ops list" })]
 public sealed class OpsListCommand(IDaemonOperations service)
     : ProductCommand<IDaemonOperations, OpsListInput>(service, "ops.list");

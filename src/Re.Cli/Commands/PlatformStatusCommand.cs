@@ -10,6 +10,7 @@ namespace Re.Cli.Commands;
 [Command(
     "re.platform/status",
     Summary = "Show what to do next across installed games",
+    PayloadType = "LauncherGameList",
     Description =
         "Inspect every installed game's first-run setup and name the next command for each, so a "
         + "newcomer can start without knowing which game is installed. Use --json for "
@@ -53,11 +54,13 @@ public sealed class PlatformStatusCommand(
                 true,
                 [
                     new ResultField("Games", "no game modules installed"),
+                    new ResultField("Next", "rl module install <package>"),
                     new ResultField(
-                        "Next",
-                        "install a game package with 'rl module install <package>', then run "
-                        + "'rl status' again"),
+                        "Advice",
+                        "Install a game package, then run 'rl status' again."),
                 ],
+                    PresentedField.Of("Advice", "Install a game package, then run 'rl status' again.",
+                        Emphasis.Muted),
                 new LauncherGameList([]));
         }
 

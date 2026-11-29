@@ -11,6 +11,7 @@ namespace Re.Cli.App;
 /// the aggregation; a game supplies its <see cref="ILauncherGame"/> snapshot and never names a
 /// terminal.</summary>
 [Command("re.platform/overview", Summary = "Show accounts and every game in one snapshot",
+    PayloadType = "LauncherOverview",
     Description =
         "Read every installed game's readiness, selected account and instances, plus the account "
         + "list, in one command. It reads local durable state only. This is the single read a "
@@ -77,10 +78,10 @@ internal sealed class OverviewCommand(OverviewSource source)
         if (games.Length == 0)
         {
             fields.Add(new ResultField("Games", "no game modules installed"));
+            fields.Add(new ResultField("Next", "rl module install <package>"));
             fields.Add(new ResultField(
-                "Next",
-                "install a game package with 'rl module install <package>', then run "
-                + "'rl overview' again"));
+                "Advice",
+                "Install a game package, then run 'rl overview' again."));
         }
         foreach (var game in games)
         {
@@ -116,6 +117,8 @@ internal sealed class OverviewCommand(OverviewSource source)
                 Title = "What to do next",
             });
         }
+                PresentedField.Of("Advice", "Install a game package, then run 'rl overview' again.",
+                    Emphasis.Muted),
         if (accountList.Views.Count > 0)
         {
             sections.Add(new TableSection(

@@ -44,8 +44,7 @@ from an earlier source state is not a substitute for checking the current one.
 The distributable is `artifacts/rl-linux-x64.tar.gz`. It contains a self-contained, single-file
 Linux x86-64 `rl` executable plus the platform modules `accounts` and `sharing` under `modules/`.
 It requires no system .NET runtime and contains no game. Optional sign-in providers and games are
-separate startup packages; release signing is available but the official registry is not published
-yet.
+separate startup packages published through the official registry.
 
 ```bash
 scripts/install.sh artifacts/rl-linux-x64.tar.gz
@@ -57,13 +56,22 @@ bundle on upgrade leaves it untouched. Packages from a registry can be installed
 
 ```bash
 rl module list
-rl module registry list --registry <index.json|URL>
-rl module registry install <id> --registry <index.json|URL>
+rl module registry list
+rl module registry install minecraft
 rl status
 ```
 
-The official registry index is not published yet; pass a local or community index explicitly until
-it is. See [`docs/known-gaps.md`](docs/known-gaps.md).
+The default index is served as a static file from
+`https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`, with a jsDelivr
+mirror when that host fails. Neither endpoint uses the GitHub REST API, so discovery consumes no
+API quota. Pass `--registry <index.json|URL>` or set `RL_REGISTRY` for a local or community source.
+
+The official index, child registries and module manifests are signed with an ECDSA P-256 key. Its
+public half is embedded in `rl` (SHA-256
+`f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`), so default permissive trust
+verifies the official release and `RL_MODULE_TRUST_MODE=pinned` accepts it without an extra key
+file. `RL_REGISTRY_TRUST_KEY` and `RL_MODULE_TRUST_KEY` replace the anchor for a deployment that
+signs its own release. See [`docs/known-gaps.md`](docs/known-gaps.md).
 
 ## Desktop
 
@@ -97,9 +105,10 @@ rl <game> play
 ```
 
 Official game packages are built from [rook-games](https://github.com/rookstudio/rook-games).
-Signature and digest verification are implemented; pinned deployments require signed packages,
-while the default permissive trust mode accepts unsigned local packages. The official registry is
-not published yet, so registry commands need an explicit local or community source. The official
+Signature and digest verification is implemented; the official release is signed with the embedded
+key, while `RL_MODULE_TRUST_MODE=pinned` refuses third-party packages that are not signed by the
+configured anchor. The official registry is published from a generated static branch; `rl module
+registry install <game>` works without an explicit source. The official
 optional account providers — Microsoft and Ely.by — live in
 [rook-modules](https://github.com/rookstudio/rook-modules); neither is required by this
 repository. Community publishers can offer their own registries separately. See `docs/module-sdk.md`

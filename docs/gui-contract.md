@@ -190,6 +190,9 @@ reimplement a product rule or parse terminal text:
   `data_json` (the whole `data` object, including legacy root properties kept
   beside the typed payload). A command-level refusal is a normal result with
   `succeeded=false` and `error`; only a transport failure is a gRPC error.
+  `RunCommand(['overview'])` is the home-screen read: the decoded `payload`
+  inside `data_json` is `LauncherOverview`, with accounts plus every game's
+  readiness, instances, capabilities and install evidence.
 - `StartCommand(argv)` runs a command whose standard error matters while it
   works (provider sign-in, setup, a foreground repair). Each stderr line arrives
   as a `log` event, the parsed terminal result arrives as a `command` event,

@@ -10,6 +10,11 @@
 # BOTH directions. A new skip means a promise was parked without a decision; a vanished skip means a
 # parked promise was deleted rather than kept, which is the one edit the invariant files forbid.
 # Changing the baseline is therefore a commit, reviewable on its own.
+#
+# It also holds the PER-ASSEMBLY TEST BASELINE in tests/test-baseline.txt: each assembly records
+# passed+skipped, and the gate fails when an assembly's total drops. Deleting tests to make a red
+# suite green therefore cannot pass silently; regenerate the file deliberately with
+# scripts/update-test-baseline.sh and review it as its own commit.
 set -euo pipefail
 
 # Node reuse leaves nproc-1 MSBuild workers resident for 15 minutes after every build. In a
@@ -19,10 +24,11 @@ export MSBUILDDISABLENODEREUSE=1
 cd "$(dirname "$0")"
 
 # Deliberate, not incidental: raise it only together with the Skip that justifies it, and lower it
-# only when the mechanism arrived and the test turned green on its own. The ten invariants live in
+# only when the mechanism arrived and the test turned green on its own. The eleven invariants live in
 # this suite (Re.Host.Tests/KernelInvariants.cs), which is why a silent skip here is the most
 # expensive one in the project.
 EXPECTED_SKIPS=0
+TEST_BASELINE=tests/test-baseline.txt
 
 fail() { printf '\n\033[31mGATE FAILED\033[0m — %s\n' "$1" >&2; exit 1; }
 step() { printf '\n\033[1m» %s\033[0m\n' "$1"; }
@@ -30,6 +36,34 @@ enforce_skip_baseline() {
     [ "$1" -eq "$2" ] || fail \
       "skip count is $1, baseline is $2. A new skip needs a recorded reason; a
       missing one needs proof the mechanism arrived. Change EXPECTED_SKIPS in its own commit."
+}
+
+# Compare the current per-assembly totals with the checked-in baseline. Both sides are
+# passed+skipped. A missing assembly counts as zero, so deleting a project is also a drop.
+# Prints the offending assemblies and returns non-zero; `--probe-test-baseline` reuses it.
+compare_test_baseline() {
+    actual_file=$1
+    baseline_file=$2
+    dropped=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in ''|'#'*) continue ;; esac
+        assembly=${line%%=*}
+        counts=${line#*=}
+        case "$counts" in
+            *+*) ;;
+            *) fail "test baseline entry is not passed+skipped: $line" ;;
+        esac
+        expected=$(( ${counts%%+*} + ${counts##*+} ))
+        current=$(awk -F= -v assembly="$assembly" \
+          '$1 == assembly { print $2 }' "$actual_file")
+        current=${current:-0}
+        if [ "$current" -lt "$expected" ]; then
+            printf '  %s total dropped: %s now, %s baselined\n' \
+              "$assembly" "$current" "$expected" >&2
+            dropped=1
+        fi
+    done <"$baseline_file"
+    return "$dropped"
 }
 
 case "${1:-}" in
@@ -41,6 +75,23 @@ case "${1:-}" in
             fail 'skip-baseline self-check accepted unequal counts'
         fi
         printf 'skip-baseline self-check rejected unequal counts\n'
+        exit 0
+        ;;
+    --probe-test-baseline)
+        probe_dir=$(mktemp -d)
+        trap 'rm -rf "$probe_dir"' EXIT
+        printf 'Sample.Tests=10+0\n' >"$probe_dir/baseline"
+        printf 'Sample.Tests=10\n' >"$probe_dir/actual"
+        if ! (compare_test_baseline "$probe_dir/actual" "$probe_dir/baseline") \
+          >/dev/null 2>&1; then
+            fail 'test-baseline self-check rejected an unchanged count'
+        fi
+        printf 'Sample.Tests=9\n' >"$probe_dir/actual"
+        if (compare_test_baseline "$probe_dir/actual" "$probe_dir/baseline") \
+          >/dev/null 2>&1; then
+            fail 'test-baseline self-check accepted a dropped count'
+        fi
+        printf 'test-baseline self-check accepted an unchanged count and rejected a dropped count\n'
         exit 0
         ;;
     '')
@@ -77,7 +128,7 @@ step 'SDK package consumer'
 
 step 'test'
 log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+trap 'rm -f "$log" "${actual_totals:-}"' EXIT
 # One project at a time: the crash harness, Skia and the full acceptance suite together exceed
 # the memory available to a constrained CI box; serial execution keeps the gate deterministic.
 dotnet test --nologo --no-build -m:1 2>&1 | tee "$log" || fail 'tests'
@@ -95,8 +146,21 @@ passed=$(sum Passed)
 step "result: ${passed} passed, ${skipped} skipped (baseline ${EXPECTED_SKIPS})"
 enforce_skip_baseline "$skipped" "$EXPECTED_SKIPS"
 
+step 'per-assembly test baseline'
+[ -f "$TEST_BASELINE" ] || \
+  fail "missing $TEST_BASELINE — generate it with scripts/update-test-baseline.sh"
+actual_totals=$(mktemp)
+awk -f scripts/test-baseline.awk "$log" >"$actual_totals"
+[ -s "$actual_totals" ] || \
+  fail 'could not read per-assembly test totals from the runner output'
+compare_test_baseline "$actual_totals" "$TEST_BASELINE" || \
+  fail "an assembly's test total dropped below $TEST_BASELINE. Restore the tests, or change the
+  baseline deliberately with scripts/update-test-baseline.sh in its own commit."
+rm -f "$actual_totals"
+printf 'test baseline holds for %s assemblies\n' "$(grep -vc '^#\|^$' "$TEST_BASELINE")"
+
 step 'daemon tests'
-cargo test --manifest-path daemon/Cargo.toml --quiet || fail 'daemon tests'
+cargo test --locked --manifest-path daemon/Cargo.toml --quiet || fail 'daemon tests'
 
 # Every assembly carries the same fixed 1.0.0 identity. Clean both solutions before the release
 # publish so no stale copied contract or incremental output can disagree with it.
@@ -114,7 +178,7 @@ find . ../rook-core -type d \
 step 'publish rl (self-contained single-file linux-x64)'
 publish_dir=artifacts/rl-publish
 archive=artifacts/rl-linux-x64.tar.gz
-rm -rf "$publish_dir" "$archive"
+rm -rf "$publish_dir" "$archive" "$archive.sha256"
 mkdir -p "$publish_dir/modules"
 dotnet publish src/Re.Cli.App/Re.Cli.App.csproj \
   --configuration Release \
@@ -154,12 +218,14 @@ if [ "$archived" != true ]; then
   tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
     -C "$publish_dir" -czf "$archive" rl modules || fail 'archive rl and modules'
 fi
+sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
+[ -s "$archive.sha256" ] || fail 'archive checksum is empty'
 
 step 'smoke published rl'
 smoke_root=$(mktemp -d)
 mkdir -p "$smoke_root/home" "$smoke_root/data" "$smoke_root/config" \
   "$smoke_root/cache" "$smoke_root/runtime" "$smoke_root/bundle" "$smoke_root/artifact"
-trap 'rm -f "$log"; rm -rf "$smoke_root"' EXIT
+trap 'rm -f "$log" "${actual_totals:-}"; rm -rf "$smoke_root"' EXIT
 tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
 [ -x "$smoke_root/artifact/rl" ] || fail 'archived rl lost its executable mode'
 [ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 2 ] || \
@@ -219,6 +285,16 @@ if command -v flutter >/dev/null 2>&1; then
   ./scripts/check-desktop-package.sh --build || fail 'desktop package check'
 else
   printf 'desktop package skipped: flutter is not installed on this host\n'
+fi
+
+# Runs after every step that can write a release archive, so the sums describe exactly what this
+# run published. Signing is opt-in: a normal gate must never need the private release key.
+step 'release checksums'
+./scripts/release-checksums.sh artifacts || fail 'release checksums'
+if [ -n "${RL_RELEASE_SIGNING_KEY:-}" ]; then
+  ./scripts/sign-release.sh artifacts "$RL_RELEASE_SIGNING_KEY" || fail 'sign release checksums'
+else
+  printf 'release checksums left unsigned: RL_RELEASE_SIGNING_KEY is not set\n'
 fi
 
 printf '\n\033[32mGATE GREEN\033[0m — launcher: %s passed, %s skipped; rl published and smoked\n' \

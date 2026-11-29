@@ -7,6 +7,10 @@
 - `artifacts/rl-linux-x64.tar.gz`: self-contained `rl` plus `modules/accounts` and
   `modules/sharing`; optional providers and games are separate packages.
 
+The gate needs the .NET 10 SDK, the Rust toolchain (`cargo`), `jq`, `bc`, `strings` (binutils),
+`tar`, `sha256sum` (coreutils) and, on a first run, network access for the SDK package consumer
+check. `protobuf-compiler` is required for the daemon.
+
 Official game packages are built by the sibling
 [rook-games](https://github.com/rookstudio/rook-games) repository, not by this gate. Its
 `gate.sh` builds each game, runs its tests, creates the module archive under
@@ -17,8 +21,52 @@ present.
 `scripts/publish-modules.sh` selects bundled modules by the manifest's `kind` and rejects game
 modules, so the base archive cannot grow a game by accident. Host-owned platform assemblies,
 native Skia/SQLite assets and XML documentation are stripped from every package, so a module
-carries only its own code and private libraries. User installs target
-`$XDG_DATA_HOME/relauncher/user-modules`, outside the launcher tree.
+carries only its own code and private libraries. With `RL_REQUIRE_SIGNED_MODULES=1` it refuses to
+publish unless `RL_MODULE_SIGNING_KEY` is set; the gate sets neither. User installs target
+`$XDG_DATA_HOME/relauncher/user-modules`, outside both the CLI and desktop install roots.
+
+## Release checksums and signature
+
+`scripts/release-checksums.sh artifacts` writes `SHA256SUMS` in `sha256sum` format, sorted by
+filename, for whichever of the two release archives exist. It is idempotent, and rewriting the file
+drops a stale `SHA256SUMS.sig` because the signature covers the file bytes. `./gate.sh` runs it after
+the last artifact-producing step, so the list always describes what that run published.
+
+`scripts/sign-release.sh artifacts <ec-private-key.pem>` signs `SHA256SUMS` with
+`openssl dgst -sha256 -sign` and writes raw DER to `SHA256SUMS.sig`. It refuses a missing sums file
+and a non-P-256 key. The private key stays on the publisher's machine: the gate reads it from
+`RL_RELEASE_SIGNING_KEY` only when that variable is set, and never copies it into `artifacts/`.
+Signing is optional, so an ordinary gate run never depends on the key.
+
+The installers verify `SHA256SUMS.sig` against the official public key embedded in
+`scripts/install.sh` and `scripts/install-desktop.sh` (the same bytes as
+`rook-registry/keys/official-registry-public.pem`) before trusting any digest in `SHA256SUMS`, and
+then hash the archive itself. A bad signature or an archive missing from the list is fatal. That
+proves the digest came from the release key rather than from the download host; it does not prove
+who wrote the installer, since the embedded key is the anchor. Verify or rebuild the installer
+through a separate channel when that matters, and rotate the key only by shipping a new installer
+that embeds the replacement. `RL_RELEASE_TRUST_KEY=<public.pem>` swaps the anchor for a deployment
+that publishes its own release (and for the package check's throwaway key); it is separate from
+`RL_REGISTRY_TRUST_KEY` and `RL_MODULE_TRUST_KEY`.
+
+`scripts/check-linux-package.sh` covers the path: it generates a throwaway P-256 key in its temp
+directory, signs a copy's `SHA256SUMS`, installs against that key through `RL_RELEASE_TRUST_KEY`,
+and requires a modified archive to be rejected before anything is written.
+
+## Install layout
+
+```text
+$XDG_DATA_HOME/relauncher/
+  cli/        # CLI binary + bundled modules (install.sh)
+  app/        # desktop bundle (install-desktop.sh)
+  user-modules/
+```
+
+`scripts/install.sh` replaces `cli` by staging and rename and links `~/.local/bin/rl`; a previous
+CLI tree at `app` (contains `rl`, no `run.sh`) is migrated to `cli` first. `install-desktop.sh`
+does the same staging+rename for `app`, verifies signed `SHA256SUMS` or an archive's sibling
+`.sha256` when one is given, and refuses while the installed desktop process is running. Neither
+uninstall touches the other root or `user-modules`.
 
 ## Desktop packaging
 
@@ -27,9 +75,10 @@ Windows and macOS runners remain unexercised. The Flutter
 project contains `linux/`, `windows/` and `macos/` runners, but Windows and macOS have not been
 built or launched on their native runners here.
 
-`.github/workflows/desktop-packaging.yml` is a manual workflow that builds the Windows and macOS
-bundles on their native GitHub runners and uploads them. It is not part of the Linux gate and has
-not been run from this workstation; a push to the configured remote is required to execute it.
+`.github/workflows/desktop-packaging.yml` is a manual workflow that checks out submodules, builds
+the Windows and macOS bundles on their native GitHub runners and uploads them. It is not part of
+the Linux gate and has not been run from this workstation; a push to the configured remote is
+required to execute it.
 
 ## Linux x64 (verified)
 

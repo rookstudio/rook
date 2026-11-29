@@ -27,7 +27,7 @@ jobs:
         with:
           repository: rookstudio/rook-core
           path: rook-core
-          ref: 3f56b2ed5463f2c5d628dea1c086b1b51678f292
+          ref: af35177
 
       # Respect.CommandLine is developed alongside this repository and consumed by
       # project reference through the RespectRoot property. Keep the exact tested revision here;
@@ -46,20 +46,24 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
 
       # The gate is the single authority on green: the SDK gate first, then build with
-      # warnings as errors, every hermetic suite, the skip baseline in both directions,
-      # the English-only content check, and the published executable smoke test.
+      # warnings as errors, every hermetic suite, the zero-skip and per-assembly test
+      # baselines, the English-only content check, and the published executable smoke test.
       - run: ./gate.sh
         working-directory: rook
         env:
           RespectRoot: ${{ github.workspace }}/respect
 
       - name: Verify the gate can fail
-        run: ./gate.sh --probe-skip-baseline
+        run: |
+          ./gate.sh --probe-skip-baseline
+          ./gate.sh --probe-test-baseline
         working-directory: rook
 
       - name: Upload rl for linux-x64
         uses: actions/upload-artifact@v4
         with:
           name: rl-linux-x64
-          path: rook/artifacts/rl-linux-x64.tar.gz
+          path: |
+            rook/artifacts/rl-linux-x64.tar.gz
+            rook/artifacts/rl-linux-x64.tar.gz.sha256
           if-no-files-found: error

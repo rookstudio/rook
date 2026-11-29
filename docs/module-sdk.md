@@ -209,7 +209,11 @@ The extended schema is optional:
   "capabilities": ["example:hello"],
   "sha256": "<64 lowercase hex chars>",
   "signature": "<base64 ECDSA signature>",
-  "signatureAlgorithm": "ecdsa-p256-sha256"
+  "signatureAlgorithm": "ecdsa-p256-sha256",
+  "signatureVersion": 2,
+  "files": [
+    { "path": "Re.Sample.ExternalModule.dll", "sha256": "<64 lowercase hex chars>" }
+  ]
 }
 ```
 
@@ -263,8 +267,12 @@ The loader can verify an assembly digest and an ECDSA P-256/SHA-256 signature be
   is still checked, so a tampered claim fails closed.
 - `RL_MODULE_TRUST_MODE=pinned` requires every module to carry a matching digest and signature.
 - `RL_MODULE_TRUST_KEY=/path/to/public.pem` supplies the trust anchor. A private-key PEM is refused.
+- The launcher embeds the official release key, so a default installation verifies the official
+  registry and its packages. The fingerprint is in
+  [`README.md`](../README.md); a custom key file replaces the embedded anchor.
 
-The signature covers this exact UTF-8 text, with permissions sorted ordinally:
+The signature covers this exact UTF-8 text, with permissions sorted ordinally. Version 1 (or an
+absent `signatureVersion`):
 
 ```text
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n
@@ -289,6 +297,39 @@ matches the id/version/assembly digest before `LoadFromAssemblyPath`; an id-only
 version. A missing, unreadable, badly signed or expired-beyond-grace list refuses pinned startup
 instead of silently skipping revocation. `RL_MODULE_REVOCATION_GRACE_DAYS` defaults to 30 and bounds
 an offline cache; a list past `expiresAt + grace` is unusable.
+
+### Revocation feed
+
+Without a hand-configured file, `rl module audit`, `rl module verify` and `module registry install`
+fetch the official signed list from
+`https://raw.githubusercontent.com/rookstudio/rook-registry/registry/revocations.json`, with the
+jsDelivr mirror of the same branch as fallback. `RL_MODULE_REVOCATIONS` still wins as a local path;
+`RL_MODULE_REVOCATIONS_URL` replaces the default URL without adding a mirror. Startup and module
+load never fetch the feed: a start that cannot reach the network keeps loading its installed
+modules under the existing trust policy.
+
+Transport is the registry transport: https-only, a bounded document size, and manual redirects with
+a scheme re-check on every hop. The document must verify against the same module trust anchor as a
+module manifest before its entries are used; a tampered or unsigned feed is refused, never accepted
+as "nothing revoked". The last verified document is cached at
+`$XDG_CACHE_HOME/relauncher/revocations.json` for fifteen minutes, so repeated commands do not hit
+the network. During an outage the cached copy is reused inside the offline grace; a 404 or an
+unreachable host is a warning, not a failure, unless the trust mode is pinned and
+`RL_MODULE_REVOCATIONS_URL` was set explicitly, in which case the command refuses when the list
+cannot be verified or is stale beyond the grace.
+
+The registry publishes the document from `rook-registry`:
+
+```bash
+cd rook-registry
+./scripts/build-revocations.sh --key /secure/registry-private.pem
+./scripts/release-registry.sh registry-2026-11-29.1 --key /secure/registry-private.pem
+```
+
+`build-revocations.sh` writes an empty, signed `revocations.json` with `issuedAt`, `expiresAt` and
+`revoked: []`; adding a withdrawal is a deliberate edit to the builder followed by re-signing.
+`release-registry.sh` publishes the file to the registry branch when it exists. The private key
+never enters this repository, and the publish gate performs no network fetch of its own.
 
 `module install`, `update` and `rollback` append accepted manifests to
 `<module-root>/.trust/modules.json` under a file lock. This history is audit evidence, not a grant:
@@ -400,10 +441,10 @@ semantically.
 routes to independently published `re.module-registry` child documents:
 
 ```bash
-rl module registry list --registry ./index.json
+rl module registry list
+rl module registry install <game>
+rl module registry install <game> --with <provider>
 rl module registry verify --registry ./index.json
-rl module registry install <game> --registry ./index.json
-rl module registry install <game> --with <provider> --registry ./index.json
 ```
 
 The intended default source is
@@ -431,8 +472,11 @@ RL_MODULE_TRUST_MODE=pinned RL_MODULE_TRUST_KEY=$PWD/publisher-public.pem \
   rl module verify ./Re.Acme.Game
 ```
 
-The script computes the assembly SHA-256, writes the canonical identity payload (`id`, `version`,
-`sha256`, `minHostApi`, sorted permissions) and stores a base64 ECDSA-P256/SHA-256 signature in
-`module.json`. Re-sign after changing any identity field, the assembly or the permissions. A
-checked-in private key is never acceptable; the trust history records signer fingerprints so a key
-change is visible.
+The script lists every regular file below the package directory except `module.json` itself (all
+DLLs, the entry assembly, PDBs and data files; the strict list, not only `*.dll`), sorts them by
+ordinal path, computes each SHA-256, writes `signatureVersion: 2` and `files`, then signs the
+version-2 canonical text and stores a base64 ECDSA-P256/SHA-256 signature in `module.json`. Pass
+`--v1` to keep the legacy entry-assembly-only payload (no `files`, no `signatureVersion`).
+Re-sign after changing any identity field, any listed file or the permissions. A checked-in
+private key is never acceptable; the trust history records signer fingerprints so a key change is
+visible.

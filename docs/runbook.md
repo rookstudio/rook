@@ -8,27 +8,40 @@ cd rook
 ./scripts/install.sh artifacts/rl-linux-x64.tar.gz
 rl --version
 rl module audit
+./scripts/check-linux-package.sh artifacts/rl-linux-x64.tar.gz
 ./scripts/package-desktop.sh
 ./scripts/check-desktop-package.sh
 XDG_DATA_HOME=/tmp/relauncher-desktop-test \
   ./scripts/install-desktop.sh artifacts/relauncher-desktop-linux-x64
 ```
 
+`gate.sh` writes `artifacts/rl-linux-x64.tar.gz.sha256`; the installer verifies that sibling file
+when it is present and fails closed on a mismatch. Publish or distribute the archive and its
+checksum together.
+
+Install roots are separate:
+
+- `${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/cli` — the CLI binary and bundled modules,
+  exposed as `~/.local/bin/rl`; a pre-split install at `relauncher/app` is migrated here by rename.
+- `${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/app` — the desktop bundle.
+
+`scripts/install.sh --uninstall` removes only the CLI tree and its symlink.
+`scripts/install-desktop.sh --uninstall` removes only `app`, the desktop entry and the icon. Both
+preserve product data and `relauncher/user-modules`.
+
 The desktop package carries `relaunchd`, `rl`, the modules and a `VERSION` file. `run.sh` requires
 the bundled daemon (`RL_REQUIRE_DAEMON=1`), refuses a version mismatch between `VERSION` and
 `relaunchd`, starts the daemon on loopback `47654`, and stops it when the window closes. A failed
 handshake is an error, never a silent fake backend.
 
-User-level desktop install writes only:
-
 - `$XDG_DATA_HOME/relauncher/app/` — the bundle;
 - `$XDG_DATA_HOME/applications/relauncher.desktop`;
 - `$XDG_DATA_HOME/icons/hicolor/scalable/apps/relauncher.svg`.
 
-Separately installed games live in `$XDG_DATA_HOME/relauncher/user-modules/`, outside the bundle,
-so an upgrade or uninstall never deletes them. `install-desktop.sh --uninstall` removes the bundle,
-desktop entry and icon, and preserves game modules and product data. The CLI tarball's
-`scripts/install.sh` remains separate; `--uninstall` removes only its `rl` install.
+It stages a new bundle and replaces the old tree by rename, and refuses to run while
+`$XDG_DATA_HOME/relauncher/app/relauncher_desktop` is running. Pass an archive instead of a
+directory to verify its sibling `.sha256` (or `--sha256 HEX`); `--no-verify` is the explicit
+opt-out.
 
 Daemon paths: socket and pid live under `$XDG_RUNTIME_DIR/relauncher`; the daemon journal lives under
 the product state directory. Stop it with `rl daemon stop`. A stale pid is reported, not signalled.
@@ -40,6 +53,25 @@ runs that journey against a throwaway home and is part of `gate.sh`.
 
 Module rollback: `rl module rollback <id>` restores the newest `.backups/<id>/<timestamp>` after
 validating it with the current trust policy; the replaced tree becomes another rollback point.
+
+## Test and skip baselines
+
+`gate.sh` compares every test assembly's passed+skipped total against `tests/test-baseline.txt` and
+fails when one drops (a deleted test, or a whole assembly disappearing). It also keeps
+`EXPECTED_SKIPS=0` in both directions. After deliberately adding or removing tests:
+
+```bash
+dotnet build --nologo
+./scripts/update-test-baseline.sh
+git diff tests/test-baseline.txt   # review, then commit it on its own
+```
+
+The gate proves both mechanisms can fail with `./gate.sh --probe-skip-baseline` and
+`./gate.sh --probe-test-baseline`; CI runs both. Never hand-edit counts to make a red suite green.
+
+Publishing can require signed base modules: with `RL_REQUIRE_SIGNED_MODULES=1`,
+`scripts/publish-modules.sh` refuses to run unless `RL_MODULE_SIGNING_KEY` is set. The gate does
+not set either variable, so the release archive remains reproducible without a signing key.
 
 ## Windows and macOS (workflow present, not executed here)
 

@@ -9,7 +9,7 @@ roadmap; unimplemented behavior belongs in [`known-gaps.md`](known-gaps.md).
 |---|---|---|
 | 1 | No path to an outside effect exists except through a handle the kernel issued | `EnforcementTests`, `FetchTests`, `ProcessSupervisorTests` |
 | 2 | No effect runs before its read/write set is declared and checked | `EnforcementTests`, `FetchTests`, `ProcessSupervisorTests` |
-| 3 | Nothing is written to the outside world before the intent is journalled | `RecoveryHarnessTests` (ordering; media durability is explicitly not claimed) |
+| 3 | Nothing is written to the outside world before the intent is journalled | `ProcessSupervisorTests` (the `intent, spawn, outcome` ordering), `RecoveryHarnessTests` (media durability is explicitly not claimed) |
 | 4 | An unclosed operation is found at startup and has exactly one typed outcome | `RecoveryHarnessTests`, `JournalClosureTests`, `ReconcilerOutcomeTests`, `ProcessSupervisorTests` |
 | 5 | A right is revocable, attenuable, and derived from neither name, signature, nor history | `EnforcementTests`, `KernelInvariants` |
 | 6 | A plugin has no channel to a person other than the prompt contract | `SurfaceContractTests` |

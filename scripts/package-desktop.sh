@@ -97,3 +97,9 @@ TXT
 
 tar -C "$root/artifacts" -czf "$archive" "$name"
 printf 'Package: %s\nArchive: %s\n' "$out" "$archive"
+
+# A rebuilt archive invalidates release checksums beside it. Refresh the list when this directory
+# already carries one; the gate signs afterwards, and standalone use simply leaves it unsigned.
+if [ -f "$root/artifacts/SHA256SUMS" ]; then
+  "$root/scripts/release-checksums.sh" "$root/artifacts"
+fi

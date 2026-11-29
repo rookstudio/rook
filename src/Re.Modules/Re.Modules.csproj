@@ -11,10 +11,13 @@
     <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+    <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="rl" />
+    <InternalsVisibleTo Include="Re.Cli.Tests" />
     <InternalsVisibleTo Include="Re.Acceptance.Tests" />
     <InternalsVisibleTo Include="Re.Module.Accounts" />
+    <InternalsVisibleTo Include="Re.Module.Sdk.Tests" />
   </ItemGroup>
 </Project>

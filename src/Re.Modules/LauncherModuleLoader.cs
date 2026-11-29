@@ -107,8 +107,9 @@ public static class LauncherModuleLoader
         ModuleServices services,
         ModuleTrustPolicy? trustPolicy = null,
         DateTimeOffset? now = null,
-        IReadOnlySet<string>? availableModuleIds = null) =>
-        Load([root], services, trustPolicy, now, availableModuleIds);
+        IReadOnlySet<string>? availableModuleIds = null,
+        ModuleRevocationList? revocations = null) =>
+        Load([root], services, trustPolicy, now, availableModuleIds, revocations);
 
     /// <summary>Loads every module under each root in order. Bundled roots belong before the
     /// writable user root; a duplicate id keeps the first manifest and reports the later one.</summary>
@@ -117,7 +118,8 @@ public static class LauncherModuleLoader
         ModuleServices services,
         ModuleTrustPolicy? trustPolicy = null,
         DateTimeOffset? now = null,
-        IReadOnlySet<string>? availableModuleIds = null)
+        IReadOnlySet<string>? availableModuleIds = null,
+        ModuleRevocationList? revocations = null)
     {
         if (services.Find<AccountProviderRegistry>() is null)
             services.Provide(new AccountProviderRegistry());
@@ -154,31 +156,30 @@ public static class LauncherModuleLoader
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
             result.Errors.Add(policy.ConfigurationError);
 
-        ECDsa? trustKey = null;
-        string? trustKeyError = null;
-        if (!string.IsNullOrWhiteSpace(policy.PublicKeyPath))
-        {
-            if (!ModuleTrustVerifier.TryLoadPublicKey(
-                    policy.PublicKeyPath,
-                    out trustKey,
-                    out trustKeyError))
-            {
-                result.Errors.Add(trustKeyError!);
-            }
-        }
-        else
-        {
-            trustKeyError = "no module trust public key is configured (RL_MODULE_TRUST_KEY).";
-            if (policy.Mode == ModuleTrustMode.Pinned)
-                result.Errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
-        }
+        ECDsa? trustKey = ModuleTrustVerifier.LoadPolicyKey(policy, out var trustKeyError);
+        var keyConfigured = !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
+            || !string.IsNullOrWhiteSpace(policy.PublicKeyPem);
+        if (trustKeyError is not null && (keyConfigured || policy.Mode == ModuleTrustMode.Pinned))
+            result.Errors.Add(trustKeyError);
+        if (policy.Mode == ModuleTrustMode.Pinned && !keyConfigured)
+            result.Errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
 
         using var trustKeyLifetime = trustKey;
         if (policy.Mode == ModuleTrustMode.Pinned && trustKey is null)
             return result;
 
-        ModuleRevocationList? revocations = null;
-        if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
+        if (revocations is not null)
+        {
+            if (revocations.Stale)
+            {
+                result.Errors.Add(
+                    $"Module revocation list '{revocations.Source}' expired more than "
+                    + $"{policy.OfflineGraceDays} days ago; refusing modules until it is refreshed.");
+                if (policy.Mode == ModuleTrustMode.Pinned)
+                    return result;
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
             revocations = ModuleRevocationList.Load(
                 policy.RevocationPath,
@@ -246,15 +247,18 @@ public static class LauncherModuleLoader
                 var trust = ModuleTrustVerifier.VerifyManifest(
                     manifest.Id,
                     manifest.Version,
+                    manifest.Assembly,
                     manifest.Sha256,
                     manifest.Signature,
                     manifest.SignatureAlgorithm,
                     manifest.MinHostApi,
                     manifest.Permissions,
-                    path,
+                    manifest.Directory,
                     policy,
                     trustKey,
                     trustKeyError,
+                    manifest.SignatureVersion,
+                    manifest.Files,
                     revocations);
                 if (trust.Error is not null)
                 {
@@ -335,6 +339,7 @@ public static class LauncherModuleLoader
                             + "is ignored.");
                         continue;
                     }
+                    result.RecordPluginVerification(pluginId, trust.Verification);
                     result.Plugins.Add((pluginId, plugin));
                 }
                 result.Groups.AddRange(module.Groups);
@@ -444,7 +449,9 @@ public static class LauncherModuleLoader
     }
 
     /// <summary>Topologically sorts modules by their <c>after</c> declarations, preserving manifest
-    /// order among independent modules.</summary>
+    /// order among independent modules. A module whose declared dependency is neither installed nor
+    /// provided by the caller is reported and skipped, never loaded; dependents of a skipped module
+    /// are skipped for the same reason.</summary>
     private static List<ModuleManifest> Order(
         IReadOnlyList<ModuleManifest> manifests,
         List<string> errors,
@@ -454,17 +461,21 @@ public static class LauncherModuleLoader
         var ordered = new List<ModuleManifest>(manifests.Count);
         var visiting = new HashSet<string>(StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
+        var skipped = new HashSet<string>(StringComparer.Ordinal);
 
-        void Visit(ModuleManifest manifest)
+        bool Visit(ModuleManifest manifest)
         {
             if (visited.Contains(manifest.Id))
-                return;
+                return true;
+            if (skipped.Contains(manifest.Id))
+                return false;
             if (!visiting.Add(manifest.Id))
             {
                 errors.Add($"Module dependency cycle reaches '{manifest.Id}'.");
-                return;
+                return false;
             }
 
+            var loadable = true;
             foreach (var dependency in manifest.After ?? [])
             {
                 if (!byId.TryGetValue(dependency, out var before))
@@ -473,14 +484,29 @@ public static class LauncherModuleLoader
                         continue;
                     errors.Add(
                         $"Module '{manifest.Id}' requires '{dependency}', which is not installed.");
-                    continue;
+                    loadable = false;
+                    break;
                 }
-                Visit(before);
+
+                if (!Visit(before))
+                {
+                    errors.Add(
+                        $"Module '{manifest.Id}' requires '{dependency}', which could not be loaded.");
+                    loadable = false;
+                    break;
+                }
             }
 
             visiting.Remove(manifest.Id);
+            if (!loadable)
+            {
+                skipped.Add(manifest.Id);
+                return false;
+            }
+
             visited.Add(manifest.Id);
             ordered.Add(manifest);
+            return true;
         }
 
         foreach (var manifest in manifests)

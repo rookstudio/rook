@@ -5,7 +5,7 @@ using Re.Module.Sdk;
 using Re.Modules;
 using Re.Platform.Local;
 
-namespace Re.Cli.App;
+namespace Re.Modules.Management;
 
 /// <summary>The loaded registry, the source it came from, and any offline/unsigned warning that a
 /// surface should show before the user trusts the list.</summary>
@@ -28,33 +28,63 @@ internal sealed class ModuleRegistryLoader(
     ModuleDeployment deployment,
     ModuleServices services)
 {
-    /// <summary>The official registry location. A deployment can override it with RL_REGISTRY or
-    /// --registry; the repository name is the only deployment detail the core owns.</summary>
+    /// <summary>The canonical official registry location. Both hosts serve static files without
+    /// the GitHub REST API, so a fresh installation never spends an API request or hits an API
+    /// rate limit. A deployment overrides the list with RL_REGISTRY or --registry.</summary>
     internal const string DefaultSource =
-        "https://raw.githubusercontent.com/rookstudio/rook-registry/main/index.json";
+        "https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json";
+
+    /// <summary>Ordered fallbacks for the official registry. The second host is a CDN mirror of
+    /// the same release branch, used only when the canonical raw host fails.</summary>
+    internal static readonly IReadOnlyList<string> DefaultSources =
+    [
+        DefaultSource,
+        "https://cdn.jsdelivr.net/gh/rookstudio/rook-registry@registry/index.json",
+    ];
 
     private const int MaximumRegistryBytes = 4 * 1024 * 1024;
     private const long MaximumPackageBytes = 256L * 1024 * 1024;
+    private const int MaximumRedirects = 5;
     private static readonly TimeSpan FreshCache = TimeSpan.FromMinutes(5);
+
+    // Module services expose one HttpClient that trusted modules may configure during
+    // registration. Registry transport must not borrow it: a module may add default headers, and
+    // HttpClient forbids that after its first request, which would break an install that already
+    // fetched the index. Redirects are followed manually so every hop can be re-checked for https.
+    private static readonly HttpClient RegistryHttp = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false,
+        ConnectTimeout = TimeSpan.FromSeconds(15),
+    });
 
     public async Task<ModuleRegistryLoad> LoadAsync(
         string? explicitSource,
         bool refresh,
         CancellationToken ct)
     {
-        var source = FirstNonEmpty(
+        var configured = FirstNonEmpty(
             explicitSource,
-            Environment.GetEnvironmentVariable("RL_REGISTRY"),
-            DefaultSource);
-        if (source is null)
+            Environment.GetEnvironmentVariable("RL_REGISTRY"));
+        if (configured is not null)
+            return await LoadSourceAsync(configured, refresh, ct).ConfigureAwait(false);
+
+        var failures = new List<string>();
+        foreach (var source in DefaultSources)
         {
-            return new ModuleRegistryLoad(
-                null,
-                string.Empty,
-                null,
-                "No module registry is configured. Pass --registry <path|url> or set RL_REGISTRY.");
+            var load = await LoadSourceAsync(source, refresh, ct).ConfigureAwait(false);
+            if (load.Registry is not null)
+                return load;
+            failures.Add(load.Error ?? $"Module registry '{source}' could not be loaded.");
         }
 
+        return new ModuleRegistryLoad(null, DefaultSource, null, string.Join(" ", failures));
+    }
+
+    private async Task<ModuleRegistryLoad> LoadSourceAsync(
+        string source,
+        bool refresh,
+        CancellationToken ct)
+    {
         var read = await ReadDocumentAsync(source, refresh, ct).ConfigureAwait(false);
         if (read.Json is null)
             return new ModuleRegistryLoad(null, source, null, read.Error);
@@ -98,6 +128,14 @@ internal sealed class ModuleRegistryLoader(
             var registryUrl = index.ResolveRegistryUrl(entry);
             if (!seen.Add(registryUrl))
                 continue;
+
+            if (IsRemoteLocation(source) && IsLocalLocation(registryUrl))
+            {
+                warnings.Add(
+                    $"Registry '{entry.DisplayName}' was skipped: a remote index cannot "
+                    + "reference a local file or path.");
+                continue;
+            }
 
             var registryRead = await ReadDocumentAsync(registryUrl, refresh, ct).ConfigureAwait(false);
             if (registryRead.Json is null)
@@ -181,6 +219,25 @@ internal sealed class ModuleRegistryLoader(
                 $"Package for '{entry.Id}' has an unusable URL: {exception.Message}");
         }
 
+        var origin = entry.Origin ?? registry.Source;
+        var remoteOrigin = IsRemoteLocation(origin);
+        if (remoteOrigin && IsLocalLocation(location))
+        {
+            return new ModulePackageDownload(
+                null,
+                $"Package for '{entry.Id}' resolves to a local file or path, but its registry "
+                + $"source '{origin}' is remote; a remote registry may only deliver packages "
+                + "over https.");
+        }
+
+        if (TryAbsoluteUri(location)?.Scheme == Uri.UriSchemeHttp)
+        {
+            return new ModulePackageDownload(
+                null,
+                $"Package for '{entry.Id}' is served over insecure http; package transport "
+                + "requires https.");
+        }
+
         if (File.Exists(location))
             return VerifyDownloaded(location, entry);
 
@@ -195,7 +252,7 @@ internal sealed class ModuleRegistryLoader(
         }
 
         if (!Uri.TryCreate(location, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("http" or "https"))
+            || uri.Scheme != Uri.UriSchemeHttps)
         {
             return new ModulePackageDownload(
                 null,
@@ -213,59 +270,64 @@ internal sealed class ModuleRegistryLoader(
             TryDelete(cached);
         }
 
-        var http = services.Find<HttpClient>();
-        if (http is null)
-            return new ModulePackageDownload(null, "The HTTP client is not available.");
-
         try
         {
             Directory.CreateDirectory(packageRoot);
             var temporary = cached + "." + Guid.NewGuid().ToString("N") + ".tmp";
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromMinutes(2));
-            using var response = await http.GetAsync(
-                uri,
-                HttpCompletionOption.ResponseHeadersRead,
+            var (response, redirectError) = await SendWithRedirectsAsync(
+                uri.ToString(),
                 timeout.Token).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
+            if (response is null)
             {
                 return new ModulePackageDownload(
                     null,
-                    $"Package for '{entry.Id}' returned HTTP {(int)response.StatusCode}.");
+                    $"Package for '{entry.Id}' could not be downloaded: {redirectError}");
             }
 
-            if (response.Content.Headers.ContentLength is > MaximumPackageBytes)
+            using (response)
             {
-                return new ModulePackageDownload(
-                    null,
-                    $"Package for '{entry.Id}' is larger than {MaximumPackageBytes / (1024 * 1024)} MiB.");
-            }
-
-            await using (var input = await response.Content
-                             .ReadAsStreamAsync(timeout.Token)
-                             .ConfigureAwait(false))
-            await using (var output = new FileStream(
-                             temporary,
-                             FileMode.CreateNew,
-                             FileAccess.Write,
-                             FileShare.None))
-            {
-                var buffer = new byte[81920];
-                long total = 0;
-                int read;
-                while ((read = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) > 0)
+                if (!response.IsSuccessStatusCode)
                 {
-                    total += read;
-                    if (total > MaximumPackageBytes)
-                    {
-                        return new ModulePackageDownload(
-                            null,
-                            $"Package for '{entry.Id}' exceeds "
-                            + $"{MaximumPackageBytes / (1024 * 1024)} MiB.");
-                    }
+                    return new ModulePackageDownload(
+                        null,
+                        $"Package for '{entry.Id}' returned HTTP {(int)response.StatusCode}.");
+                }
 
-                    await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token)
-                        .ConfigureAwait(false);
+                if (response.Content.Headers.ContentLength is > MaximumPackageBytes)
+                {
+                    return new ModulePackageDownload(
+                        null,
+                        $"Package for '{entry.Id}' is larger than {MaximumPackageBytes / (1024 * 1024)} MiB.");
+                }
+
+                await using (var input = await response.Content
+                                 .ReadAsStreamAsync(timeout.Token)
+                                 .ConfigureAwait(false))
+                await using (var output = new FileStream(
+                                 temporary,
+                                 FileMode.CreateNew,
+                                 FileAccess.Write,
+                                 FileShare.None))
+                {
+                    var buffer = new byte[81920];
+                    long total = 0;
+                    int read;
+                    while ((read = await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false)) > 0)
+                    {
+                        total += read;
+                        if (total > MaximumPackageBytes)
+                        {
+                            return new ModulePackageDownload(
+                                null,
+                                $"Package for '{entry.Id}' exceeds "
+                                + $"{MaximumPackageBytes / (1024 * 1024)} MiB.");
+                        }
+
+                        await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token)
+                            .ConfigureAwait(false);
+                    }
                 }
             }
 
@@ -311,10 +373,26 @@ internal sealed class ModuleRegistryLoader(
         bool refresh,
         CancellationToken ct)
     {
-        var sourceUri = Uri.TryCreate(source, UriKind.Absolute, out var absoluteSource)
-            ? absoluteSource
-            : null;
-        var isHttp = sourceUri?.Scheme is "http" or "https";
+        var sourceUri = TryAbsoluteUri(source);
+        if (sourceUri?.Scheme == Uri.UriSchemeHttp)
+        {
+            return new DocumentRead(
+                null,
+                $"Registry source '{source}' uses insecure http; remote registry transport "
+                + "requires https.",
+                false);
+        }
+
+        if (sourceUri is not null
+            && sourceUri.Scheme is not ("https" or "file"))
+        {
+            return new DocumentRead(
+                null,
+                $"Registry source '{source}' uses unsupported scheme '{sourceUri.Scheme}'.",
+                false);
+        }
+
+        var isHttp = sourceUri?.Scheme == Uri.UriSchemeHttps;
         if (!isHttp)
         {
             var path = sourceUri?.IsFile == true ? sourceUri.LocalPath : source;
@@ -388,34 +466,35 @@ internal sealed class ModuleRegistryLoader(
         string source,
         CancellationToken ct)
     {
-        var http = services.Find<HttpClient>();
-        if (http is null)
-            return (null, "The HTTP client is not available in this composition.");
-
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(20));
-            using var response = await http.GetAsync(
+            var (response, redirectError) = await SendWithRedirectsAsync(
                 source,
-                HttpCompletionOption.ResponseHeadersRead,
                 timeout.Token).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                return (null,
-                    $"Module registry '{source}' returned HTTP {(int)response.StatusCode}.");
-            }
+            if (response is null)
+                return (null, redirectError);
 
-            if (response.Content.Headers.ContentLength is > MaximumRegistryBytes)
+            using (response)
             {
-                return (null,
-                    $"Module registry '{source}' is larger than {MaximumRegistryBytes} bytes.");
-            }
+                if (!response.IsSuccessStatusCode)
+                {
+                    return (null,
+                        $"Module registry '{source}' returned HTTP {(int)response.StatusCode}.");
+                }
 
-            await using var stream = await response.Content
-                .ReadAsStreamAsync(timeout.Token)
-                .ConfigureAwait(false);
-            return (await ReadLimitedAsync(stream, timeout.Token).ConfigureAwait(false), null);
+                if (response.Content.Headers.ContentLength is > MaximumRegistryBytes)
+                {
+                    return (null,
+                        $"Module registry '{source}' is larger than {MaximumRegistryBytes} bytes.");
+                }
+
+                await using var stream = await response.Content
+                    .ReadAsStreamAsync(timeout.Token)
+                    .ConfigureAwait(false);
+                return (await ReadLimitedAsync(stream, timeout.Token).ConfigureAwait(false), null);
+            }
         }
         catch (Exception exception) when (exception is HttpRequestException
             or TaskCanceledException
@@ -425,6 +504,60 @@ internal sealed class ModuleRegistryLoader(
             return (null, $"Module registry '{source}' could not be fetched: {exception.Message}");
         }
     }
+
+    /// <summary>Sends one GET and follows at most <see cref="MaximumRedirects"/> redirects by hand.
+    /// Every hop must be https, including a redirect target; automatic redirects are disabled so a
+    /// secure source cannot be downgraded to a plaintext one.</summary>
+    private static async Task<(HttpResponseMessage? Response, string? Error)> SendWithRedirectsAsync(
+        string source,
+        CancellationToken ct)
+    {
+        if (!Uri.TryCreate(source, UriKind.Absolute, out var current)
+            || current.Scheme != Uri.UriSchemeHttps)
+        {
+            return (null,
+                $"Remote registry source '{source}' must use https.");
+        }
+
+        for (var redirects = 0; ; redirects++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, current);
+            var response = await RegistryHttp.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                ct).ConfigureAwait(false);
+
+            if (!IsRedirect(response.StatusCode))
+                return (response, null);
+
+            var location = response.Headers.Location;
+            var status = (int)response.StatusCode;
+            response.Dispose();
+            if (location is null)
+                return (null, $"Redirect from '{current}' returned HTTP {status} without a Location.");
+
+            if (redirects >= MaximumRedirects)
+            {
+                return (null,
+                    $"Remote registry source '{source}' exceeded {MaximumRedirects} redirects.");
+            }
+
+            current = new Uri(current, location);
+            if (current.Scheme != Uri.UriSchemeHttps)
+            {
+                return (null,
+                    $"Redirect from a registry source points to insecure '{current}'; "
+                    + "remote registry transport requires https.");
+            }
+        }
+    }
+
+    private static bool IsRedirect(System.Net.HttpStatusCode status) =>
+        status is System.Net.HttpStatusCode.MovedPermanently
+            or System.Net.HttpStatusCode.Redirect
+            or System.Net.HttpStatusCode.RedirectMethod
+            or System.Net.HttpStatusCode.TemporaryRedirect
+            or System.Net.HttpStatusCode.PermanentRedirect;
 
     private static async Task<string> ReadLimitedAsync(Stream stream, CancellationToken ct)
     {
@@ -508,13 +641,20 @@ internal sealed class ModuleRegistryLoader(
         var path = Environment.GetEnvironmentVariable("RL_REGISTRY_TRUST_KEY");
         if (string.IsNullOrWhiteSpace(path))
             path = deployment.TrustPolicy.PublicKeyPath;
-        if (!string.IsNullOrWhiteSpace(path)
-            && ModuleTrustVerifier.TryLoadPublicKey(path, out var key, out _))
+        if (!string.IsNullOrWhiteSpace(path))
         {
-            return key;
+            return ModuleTrustVerifier.TryLoadPublicKey(path, out var fileKey, out _)
+                ? fileKey
+                : null;
         }
 
-        return null;
+        return !string.IsNullOrWhiteSpace(deployment.TrustPolicy.PublicKeyPem)
+            && ModuleTrustVerifier.TryImportPublicKey(
+                deployment.TrustPolicy.PublicKeyPem,
+                out var embeddedKey,
+                out _)
+                ? embeddedKey
+                : null;
     }
 
     private bool AllowUnsigned() =>
@@ -524,6 +664,22 @@ internal sealed class ModuleRegistryLoader(
         string.IsNullOrWhiteSpace(registry.Document.Signature)
             ? "The registry is unsigned and was accepted only because module trust is permissive."
             : null;
+
+    /// <summary>An absolute URI for transport purposes; a Windows drive path such as
+    /// <c>C:\modules</c> parses as a one-letter scheme and stays a local path.</summary>
+    private static Uri? TryAbsoluteUri(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme.Length > 1
+            ? uri
+            : null;
+
+    private static bool IsRemoteLocation(string location) =>
+        TryAbsoluteUri(location)?.Scheme is "http" or "https";
+
+    private static bool IsLocalLocation(string location)
+    {
+        var uri = TryAbsoluteUri(location);
+        return uri is null || uri.IsFile;
+    }
 
     private static string CacheKey(string source) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(source)));

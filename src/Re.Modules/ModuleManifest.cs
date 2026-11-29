@@ -67,6 +67,14 @@ internal sealed record ModuleManifest
 
     public string SignatureAlgorithm { get; init; } = ModuleTrustVerifier.SignatureAlgorithm;
 
+    /// <summary>Which canonical text the signature covers: 1 (or absent) signs the identity and the
+    /// entry assembly digest only; 2 additionally signs every file named in <see cref="Files"/>.</summary>
+    public int SignatureVersion { get; init; } = ModuleSignaturePayload.EntryOnlyVersion;
+
+    /// <summary>Every file a signature-version-2 signature covers, with its declared SHA-256. Absent
+    /// or empty for signature version 1. Sorted by ordinal path when the publisher writes it.</summary>
+    public IReadOnlyList<ModuleSignedFile>? Files { get; init; }
+
     /// <summary>The directory the manifest was read from. Never accepted from the manifest file.</summary>
     [JsonIgnore]
     public string Directory { get; init; } = string.Empty;

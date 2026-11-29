@@ -132,11 +132,15 @@ step 'SDK package consumer'
 step 'desktop payload contract'
 ./scripts/check-gui-payloads.sh || fail 'the generated GUI payload contract is out of date'
 
-step 'desktop analyze and unit tests'
-(cd apps/desktop && flutter analyze && flutter test) || fail 'desktop tests'
+if command -v flutter >/dev/null 2>&1; then
+    step 'desktop analyze and unit tests'
+    (cd apps/desktop && flutter analyze && flutter test) || fail 'desktop tests'
 
-step 'desktop daemon integration'
-./scripts/check-desktop-daemon.sh || fail 'desktop transport contract'
+    step 'desktop daemon integration'
+    ./scripts/check-desktop-daemon.sh || fail 'desktop transport contract'
+else
+    printf '\ndesktop checks skipped: flutter is not installed on this host\n'
+fi
 
 step 'test'
 log=$(mktemp)

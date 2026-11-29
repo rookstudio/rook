@@ -111,6 +111,11 @@ production composition registers a backed operation and a test exercises it.
   user or with a different runtime directory.
 - Windows and macOS daemon sockets, credential storage, process supervision and packaging remain
   unverified. The manual desktop workflow is not a native acceptance run.
+- Launcher updates are signed but need a hosted `update.json` plus its `.sig` and the release
+  archive's `SHA256SUMS`/`.sig`; the repository ships `scripts/build-update-manifest.sh` but no
+  public update host. `rl update apply` replaces the CLI tree and the desktop must restart.
+- The desktop shell has no tray icon, single-instance focus handoff or full localization yet; its
+  copy is English and the shared prism_ui control strings are the only localization seam.
 - Linux Secret Service is required for online credentials. There is no plaintext fallback.
 - Native Windows/macOS live checks for Steam and the game clients are not part of the gate.
 

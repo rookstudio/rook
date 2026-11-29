@@ -104,13 +104,28 @@ public sealed class ShareBlobStore(string root)
 
     private static async Task WriteAtomicAsync(string path, byte[] bytes, CancellationToken ct)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var directory = Path.GetDirectoryName(path)!;
+        Directory.CreateDirectory(directory);
+        // Attachment bytes are user files selected for sharing; another local account must not read
+        // them from the cache before they are published.
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(
+                directory,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
         try
         {
-            await using (var stream = new FileStream(
-                             temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
-                             bufferSize: 64 * 1024, useAsync: true))
+            var options = new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 64 * 1024,
+                Options = FileOptions.Asynchronous,
+            };
+            if (!OperatingSystem.IsWindows())
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            await using (var stream = new FileStream(temporary, options))
             {
                 await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
                 await stream.FlushAsync(ct).ConfigureAwait(false);

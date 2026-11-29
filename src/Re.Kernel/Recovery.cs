@@ -26,7 +26,13 @@ public enum RecoveryCase
 /// <param name="Step">The interrupted step.</param>
 /// <param name="Case">Which of the four cases it fell into.</param>
 /// <param name="Targets">The effect targets involved; the list a human needs when <see cref="RecoveryCase.Quarantined"/>.</param>
-public sealed record RecoveredStep(StepId Step, RecoveryCase Case, IReadOnlyList<string> Targets);
+public sealed record RecoveredStep(StepId Step, RecoveryCase Case, IReadOnlyList<string> Targets)
+{
+    /// <summary>Why a step was quarantined, when recovery itself has a typed reason — an intent
+    /// naming a root this session never opened, or one whose root vanished before the restart. Null
+    /// for the ordinary cases, whose evidence is the case and the targets.</summary>
+    public Diagnostic? Reason { get; init; }
+}
 
 /// <summary>The result of a recovery pass.</summary>
 /// <param name="Steps">Every interrupted step and its conclusion.</param>
@@ -49,12 +55,32 @@ public sealed class Recovery
 {
     private readonly IJournal _journal;
     private readonly IWorldObserver _observer;
+    private readonly IReadOnlyList<string>? _roots;
+    private readonly IReadOnlyList<string>? _missingRoots;
 
     /// <summary>Creates a recovery pass over a journal and an observer.</summary>
     public Recovery(IJournal journal, IWorldObserver observer)
+        : this(journal, observer, roots: null, missingRoots: null)
+    {
+    }
+
+    /// <summary>Creates a recovery pass that knows the roots this session opened. An intent whose
+    /// root is not among them, or whose root had vanished before the session opened it, is
+    /// quarantined with a typed reason instead of being observed against some other directory.</summary>
+    /// <param name="journal">The journal to reconcile.</param>
+    /// <param name="observer">The root-aware observer.</param>
+    /// <param name="roots">Root ids open in this session, or null to trust every journalled root.</param>
+    /// <param name="missingRoots">Root ids that did not exist when the session opened them.</param>
+    public Recovery(
+        IJournal journal,
+        IWorldObserver observer,
+        IReadOnlyList<string>? roots,
+        IReadOnlyList<string>? missingRoots)
     {
         _journal = journal;
         _observer = observer;
+        _roots = roots;
+        _missingRoots = missingRoots;
     }
 
     /// <summary>Classifies and resolves every unclosed intent.</summary>
@@ -65,8 +91,25 @@ public sealed class Recovery
 
         foreach (var entry in unclosed)
         {
+            var targets = entry.Effects
+                .Where(effect => effect.Write)
+                .Select(effect => effect.Target)
+                .ToList();
+
+            // A root the session never opened, or one that vanished before the session could open
+            // it, cannot be observed: reporting its intents against another directory would be a
+            // lie in either direction. Quarantine with a typed reason and name the root.
+            if (RootRefusal(entry, targets) is { } refused)
+            {
+                results.Add(refused);
+                continue;
+            }
+
             var outsideWrites = entry.Effects
-                .Where(effect => effect.Write && effect.Kind != "fs")
+                .Where(effect => effect.Write
+                                 && !EffectKinds.IsDelete(effect)
+                                 && !string.Equals(
+                                     effect.Kind, EffectKinds.FileSystem, StringComparison.Ordinal))
                 .ToList();
             if (outsideWrites.Count > 0)
             {
@@ -80,7 +123,10 @@ public sealed class Recovery
                         (new StepEnvelope(
                                 entry.Step, entry.Effects, Reversibility.Irreversible,
                                 Interruptible: false,
-                                new Payload("re.kernel/indeterminate@1", default)),
+                                new Payload("re.kernel/indeterminate@1", default))
+                            {
+                                Root = entry.Root,
+                            },
                             entry.Expected),
                     },
                     ct);
@@ -92,34 +138,55 @@ public sealed class Recovery
             }
 
             var writes = entry.Effects.Where(e => e.Write).ToList();
-            var targets = writes.Select(e => e.Target).ToList();
 
             var matchesPromise = writes.Count > 0;
             var anythingPresent = false;
             var unreadable = false;
-            foreach (var effect in writes)
-            {
-                var promised = entry.Expected.TryGetValue(effect.Target, out var p)
-                    ? new Fingerprint(p)
-                    : (Fingerprint?)null;
 
-                Fingerprint? actual;
+            // A delete promises absence. Its target still existing is not a partial effect to
+            // explain away — the delete simply did not happen, and a retry is a safe no-op when it
+            // gets there. Its target being gone is the promise kept, which is how an interrupted
+            // delete intent is closed idempotently.
+            foreach (var effect in writes.Where(EffectKinds.IsDelete))
+            {
                 try
                 {
-                    actual = await _observer.ObserveAsync(effect, promised, ct);
+                    if (await _observer.ExistsAsync(entry.Root, effect, ct))
+                        matchesPromise = false;
                 }
                 catch (CapabilityRefusedException)
                 {
-                    // A promise this build cannot verify - an older journal naming an algorithm that
-                    // is gone, say. Unexplainable is a quarantine, never an assumption.
                     unreadable = true;
                     break;
                 }
+            }
 
-                if (actual is not null)
-                    anythingPresent = true;
-                if (promised is null || actual is null || actual.Value.Value != promised.Value.Value)
-                    matchesPromise = false;
+            if (!unreadable)
+            {
+                foreach (var effect in writes.Where(effect => !EffectKinds.IsDelete(effect)))
+                {
+                    var promised = entry.Expected.TryGetValue(effect.Target, out var p)
+                        ? new Fingerprint(p)
+                        : (Fingerprint?)null;
+
+                    Fingerprint? actual;
+                    try
+                    {
+                        actual = await _observer.ObserveAsync(entry.Root, effect, promised, ct);
+                    }
+                    catch (CapabilityRefusedException)
+                    {
+                        // A promise this build cannot verify - an older journal naming an algorithm that
+                        // is gone, say. Unexplainable is a quarantine, never an assumption.
+                        unreadable = true;
+                        break;
+                    }
+
+                    if (actual is not null)
+                        anythingPresent = true;
+                    if (promised is null || actual is null || actual.Value.Value != promised.Value.Value)
+                        matchesPromise = false;
+                }
             }
 
             if (unreadable)
@@ -137,7 +204,10 @@ public sealed class Recovery
                     {
                         (new StepEnvelope(
                                 entry.Step, entry.Effects, Reversibility.Compensable,
-                                Interruptible: true, new Payload("re.kernel/adopted@1", default)),
+                                Interruptible: true, new Payload("re.kernel/adopted@1", default))
+                            {
+                                Root = entry.Root,
+                            },
                             entry.Expected),
                     },
                     ct);
@@ -165,5 +235,40 @@ public sealed class Recovery
         }
 
         return new RecoveryReport(results);
+    }
+
+    /// <summary>A quarantine for a root this session cannot honestly observe, or null when the
+    /// intent's root is open and present.</summary>
+    private RecoveredStep? RootRefusal(JournalEntry entry, IReadOnlyList<string> targets)
+    {
+        if (entry.Root is not { } root
+            || string.Equals(root, KernelRealmRoot.DefaultId, StringComparison.Ordinal))
+            return null;
+
+        if (_roots is not null
+            && !_roots.Contains(root, StringComparer.Ordinal))
+        {
+            return new RecoveredStep(entry.Step, RecoveryCase.Quarantined, targets)
+            {
+                Reason = new Diagnostic(
+                    "recovery.unknown-root", null, null,
+                    $"an interrupted step names root '{root}', which this session did not open; " +
+                    "the host composition declares the roots an operation is recovered against"),
+            };
+        }
+
+        if (_missingRoots is not null
+            && _missingRoots.Contains(root, StringComparer.Ordinal))
+        {
+            return new RecoveredStep(entry.Step, RecoveryCase.Quarantined, targets)
+            {
+                Reason = new Diagnostic(
+                    "recovery.root-missing", null, null,
+                    $"root '{root}' does not exist, so the interrupted step cannot be observed; " +
+                    "restore the directory or remove the intent deliberately"),
+            };
+        }
+
+        return null;
     }
 }

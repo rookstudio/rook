@@ -146,7 +146,7 @@ public sealed class ArchiveProjectionExecutor(LocalRealm realm, IStepExecutor fa
         if (!string.Equals(step.Body.SchemaId, ArchiveProjectionProtocol.SchemaId,
                 StringComparison.Ordinal))
         {
-            await fallback.ExecuteAsync(step, capability, expected, ct);
+            await _fallback.ExecuteAsync(step, capability, expected, ct);
             return;
         }
 
@@ -375,11 +375,11 @@ public sealed class ArchiveProjectionObserver(
 
     /// <inheritdoc />
     public Task<bool> HasStagedAsync(StepId step, CancellationToken ct) =>
-        fallback.HasStagedAsync(step, ct);
+        _fallback.HasStagedAsync(step, ct);
 
     /// <inheritdoc />
     public Task DiscardStagedAsync(StepId step, CancellationToken ct) =>
-        fallback.DiscardStagedAsync(step, ct);
+        _fallback.DiscardStagedAsync(step, ct);
 }
 
 internal enum ProjectionState

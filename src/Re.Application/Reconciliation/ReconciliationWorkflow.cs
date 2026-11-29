@@ -123,6 +123,10 @@ public sealed class ReconciliationWorkflow
                 applied: 0, skipped: 0, failed: [], declined: [],
                 new RecoveryReport([]), unconsented: []);
 
+        // Admission writes into the instance, so it takes the same exclusive workspace lease as
+        // install and repair; staging must not interleave with another writer's apply.
+        using var lease = ApplyLease.Acquire(_workspace);
+
         var effects = steps.SelectMany(step => step.Step.Effects).ToArray();
         var writable = effects
             .Where(effect => effect.Write && effect.Kind == "fs")
@@ -199,8 +203,22 @@ public sealed class ReconciliationWorkflow
         var declared = route.Sources.Where(source => source.Kind == fetcher.Kind).ToArray();
         var (consented, unconsented) = Consent(request.Sources, declared);
 
+        // One apply per workspace at a time. The lease spans recovery -> plan -> apply: the recovery
+        // report and the plan the apply is judged against must describe this run's world, not one a
+        // second writer changed between them. Dry-run planning (PlanAsync) and the consent prompt
+        // that precedes an apply are deliberately outside the lease — they perform no effects while
+        // a person decides — and StageOverridesAsync takes the same lease because admission writes.
+        // Contention refuses immediately rather than queueing behind the holder.
+        using var lease = ApplyLease.Acquire(_workspace);
+
+        // Storage boundaries are declaration-only, so they are read before recovery: an interrupted
+        // step written against an external root must be observed against that same root, not the
+        // workspace world. The recovery report and the apply that follows then describe one world.
+        var storage = await DescribeStorageAsync(route, ct);
+
         RecoveryReport recovered;
-        await using (var recoverySession = new KernelSession(_workspace, []))
+        await using (var recoverySession = new KernelSession(
+            _workspace, [], realmRoots: RealmRootsOf(storage)))
             recovered = await recoverySession.RecoverAsync(ct);
         if (recovered.Quarantined.Count > 0)
         {
@@ -256,7 +274,6 @@ public sealed class ReconciliationWorkflow
                 new RecoveryReport([]),
                 withheld);
         }
-        var storage = await DescribeStorageAsync(route, ct);
         await using var session = OpenSession(
             storage, consented, fetcher, StoreGrantsOf(planned));
         // A cross-volume store can only copy, which turns a deduplicated install into a second
@@ -450,7 +467,23 @@ public sealed class ReconciliationWorkflow
         IFetcher? fetcher,
         IReadOnlyList<string>? grantedStore = null) =>
         new(_workspace, storage.WritableRoots, storage.Seals, sources, fetcher,
-            grantedStore: grantedStore);
+            grantedProcesses: null, secrets: null, grantedStore: grantedStore,
+            realmRoots: RealmRootsOf(storage));
+
+    /// <summary>The realms a session opens for a subject: the workspace world, plus one realm per
+    /// declared writable root that names an absolute directory. A root id is that same opaque
+    /// declared target — stable across a restart and already the string the ecosystem's plan uses —
+    /// so a step routes by naming it and the kernel parses no path. A relative writable root is an
+    /// area inside the world the default realm already serves, so it needs no realm of its own and
+    /// keeps its existing prefix grant.</summary>
+    private IReadOnlyList<KernelRealmRoot> RealmRootsOf(SubjectStorage storage) =>
+    [
+        KernelRealmRoot.World(_workspace),
+        .. storage.WritableRoots
+            .Where(Path.IsPathRooted)
+            .Distinct(StringComparer.Ordinal)
+            .Select(root => new KernelRealmRoot(root, root)),
+    ];
 
     // A store read reaches nothing outside the machine, so its grant is the plan's own declaration
     // of which already-admitted blobs it will place, not a person's consent to a host. Covering

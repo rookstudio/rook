@@ -189,9 +189,9 @@ internal readonly record struct ArtifactTreeProjectionLimits(
 /// <summary>Dispatches neutral full-tree projection recipes before an ordinary executor.</summary>
 public sealed class ArtifactTreeProjectionExecutor : IStepExecutor
 {
-    private readonly LocalRealm _realm;
     private readonly IStepExecutor _fallback;
     private readonly ArtifactTreeProjectionLimits _limits;
+    private readonly Func<string?, LocalRealm> _realms;
 
     /// <summary>Creates the standalone decorator with production extraction bounds.</summary>
     public ArtifactTreeProjectionExecutor(LocalRealm realm, IStepExecutor fallback)
@@ -199,13 +199,29 @@ public sealed class ArtifactTreeProjectionExecutor : IStepExecutor
     {
     }
 
+    /// <summary>Creates a decorator that routes a projection step to the realm its
+    /// <see cref="StepEnvelope.Root"/> names, falling back to <paramref name="realm"/> when no
+    /// resolver is supplied or the step names nothing.</summary>
+    public ArtifactTreeProjectionExecutor(
+        LocalRealm realm, IStepExecutor fallback, Func<string?, LocalRealm>? realms)
+        : this(realm, fallback, ArtifactTreeProjectionLimits.Default, realms)
+    {
+    }
+
     internal ArtifactTreeProjectionExecutor(
         LocalRealm realm, IStepExecutor fallback, ArtifactTreeProjectionLimits limits)
+        : this(realm, fallback, limits, realms: null)
+    {
+    }
+
+    internal ArtifactTreeProjectionExecutor(
+        LocalRealm realm, IStepExecutor fallback, ArtifactTreeProjectionLimits limits,
+        Func<string?, LocalRealm>? realms)
     {
         limits.Validate();
-        _realm = realm;
         _fallback = fallback;
         _limits = limits;
+        _realms = realms ?? (_ => realm);
     }
 
     /// <inheritdoc />
@@ -222,24 +238,25 @@ public sealed class ArtifactTreeProjectionExecutor : IStepExecutor
             return;
         }
 
+        var targetRealm = _realms(step.Root);
         var shape = Shape(step, expected, _limits);
         var targetEffect = step.Effects.Single(effect => effect.Write);
         CapabilityGuard.DemandExact(capability, targetEffect);
-        _realm.Locate(capability, shape.Target, write: true);
+        targetRealm.Locate(capability, shape.Target, write: true);
         foreach (var source in shape.Recipe.Sources)
         {
             var effect = step.Effects.Single(effect => !effect.Write && effect.Target == source.Target);
             CapabilityGuard.DemandExact(capability, effect);
-            _realm.Locate(capability, source.Target, write: false);
+            targetRealm.Locate(capability, source.Target, write: false);
         }
 
         await using var workspace = await ProjectionWorkspace.CreateAsync(
-            _realm, shape.Recipe, _limits, ct);
+            targetRealm, shape.Recipe, _limits, ct);
         var expectedRoot = await ArtifactTreeMaterializer.BuildAsync(
             workspace.Root, shape.Recipe, workspace.Sources, _limits, ct);
         workspace.Own(expectedRoot);
 
-        var targetPath = _realm.InspectWithoutFinalLink(shape.Target);
+        var targetPath = targetRealm.InspectWithoutFinalLink(shape.Target);
         var existing = await ArtifactTreeProjectionVerifier.CompareTreeAsync(
             targetPath, expectedRoot, _limits, ct);
         if (existing == ArtifactTreeProjectionState.Match)
@@ -249,11 +266,11 @@ public sealed class ArtifactTreeProjectionExecutor : IStepExecutor
                 "artifact-tree.target-exists",
                 $"tree target '{shape.Target}' exists but does not match its recipe");
 
-        var stage = _realm.PrepareTreeStage(step.Id);
+        var stage = targetRealm.PrepareTreeStage(step.Id);
         await ArtifactTreeProjectionVerifier.CopyTreeAsync(expectedRoot, stage, _limits, ct);
         try
         {
-            _realm.CommitTree(step.Id, shape.Target);
+            targetRealm.CommitTree(step.Id, shape.Target);
         }
         catch (IOException) when (ArtifactTreeProjectionVerifier.PathExists(targetPath))
         {
@@ -269,7 +286,7 @@ public sealed class ArtifactTreeProjectionExecutor : IStepExecutor
         var committed = await ArtifactTreeProjectionVerifier.NestedTreeDigestAsync(
             targetPath, _limits, ct);
         if (committed is not null)
-            await _realm.RecordProjectionAsync(shape.Target, promise, committed, ct);
+            await targetRealm.RecordProjectionAsync(shape.Target, promise, committed, ct);
     }
 
     internal static void ValidateObservation(
@@ -314,17 +331,38 @@ public sealed class ArtifactTreeProjectionExecutor : IStepExecutor
 }
 
 /// <summary>Observes full-tree projection promises and delegates all other fingerprints.</summary>
-public sealed class ArtifactTreeProjectionObserver(
-    LocalRealm realm, IWorldObserver fallback) : IWorldObserver
+public sealed class ArtifactTreeProjectionObserver : IWorldObserver
 {
+    private readonly IWorldObserver _fallback;
+    private readonly Func<string?, LocalRealm> _realms;
+
+    /// <summary>Creates an observer over one realm.</summary>
+    public ArtifactTreeProjectionObserver(LocalRealm realm, IWorldObserver fallback)
+        : this(realm, fallback, realms: null)
+    {
+    }
+
+    /// <summary>Creates an observer that verifies a projection in the realm its step names.</summary>
+    public ArtifactTreeProjectionObserver(
+        LocalRealm realm, IWorldObserver fallback, Func<string?, LocalRealm>? realms)
+    {
+        _fallback = fallback;
+        _realms = realms ?? (_ => realm);
+    }
+
+    /// <inheritdoc />
+    public Task<Fingerprint?> ObserveAsync(
+        Effect effect, Fingerprint? promised, CancellationToken ct) =>
+        ObserveAsync(null, effect, promised, ct);
+
     /// <inheritdoc />
     public async Task<Fingerprint?> ObserveAsync(
-        Effect effect, Fingerprint? promised, CancellationToken ct)
+        string? root, Effect effect, Fingerprint? promised, CancellationToken ct)
     {
         if (!ArtifactTreeProjectionProtocol.Recognizes(promised))
-            return await fallback.ObserveAsync(effect, promised, ct);
+            return await _fallback.ObserveAsync(root, effect, promised, ct);
         return await ArtifactTreeProjectionVerifier.VerifyAsync(
-            realm, effect.Target, promised!.Value, ct) switch
+            _realms(root), effect.Target, promised!.Value, ct) switch
         {
             ArtifactTreeProjectionState.Missing => null,
             ArtifactTreeProjectionState.Match => promised,
@@ -333,12 +371,16 @@ public sealed class ArtifactTreeProjectionObserver(
     }
 
     /// <inheritdoc />
+    public Task<bool> ExistsAsync(string? root, Effect effect, CancellationToken ct) =>
+        _fallback.ExistsAsync(root, effect, ct);
+
+    /// <inheritdoc />
     public Task<bool> HasStagedAsync(StepId step, CancellationToken ct) =>
-        fallback.HasStagedAsync(step, ct);
+        _fallback.HasStagedAsync(step, ct);
 
     /// <inheritdoc />
     public Task DiscardStagedAsync(StepId step, CancellationToken ct) =>
-        fallback.DiscardStagedAsync(step, ct);
+        _fallback.DiscardStagedAsync(step, ct);
 }
 
 internal sealed class ProjectionWorkspace : IAsyncDisposable

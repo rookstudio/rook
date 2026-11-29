@@ -92,6 +92,40 @@ public sealed class KernelWorkspaceInspectionTests : IAsyncLifetime
         Directory.Exists(_root).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task InspectionReadsAJournalWrittenBeforeRootsExisted()
+    {
+        Directory.CreateDirectory(_root);
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={Workspace.Journal};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                """
+                CREATE TABLE journal(
+                    seq       INTEGER PRIMARY KEY AUTOINCREMENT,
+                    operation TEXT NOT NULL,
+                    step      TEXT NOT NULL,
+                    kind      INTEGER NOT NULL,
+                    effects   TEXT NOT NULL,
+                    expected  TEXT NOT NULL);
+                INSERT INTO journal(operation, step, kind, effects, expected)
+                VALUES('old', 'old-step', 0, '[]', '{}');
+                """;
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var inspection = new KernelWorkspaceInspection(Workspace);
+        var unclosed = await inspection.ReadUnclosedAsync(CancellationToken.None);
+
+        unclosed.Should().ContainSingle();
+        unclosed[0].Root.Should().BeNull(
+            "a row written before realm roots existed belongs to the single world it named");
+        Directory.Exists(Workspace.World).Should().BeFalse(
+            "inspection never materializes a realm");
+    }
+
     private static (StepEnvelope, IReadOnlyDictionary<string, string>) Step(string id) => (
         new StepEnvelope(
             new StepId(id),

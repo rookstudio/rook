@@ -221,6 +221,74 @@ public sealed class ReconciliationWorkflowTests
             .WithMessage("*registration order*");
     }
 
+    [Fact]
+    public async Task InstallRefusesWhileAnotherApplyHoldsTheWorkspaceLease()
+    {
+        var (workflow, workspace) = await CreateAsync();
+        using var held = ApplyLease.Acquire(workspace);
+
+        var action = () => workflow.InstallAsync(new ReconciliationApplyRequest(
+            new ReconciliationTarget("named", Kind), ReconciliationSourceConsent.None, []));
+
+        var refusal = await action.Should().ThrowAsync<ApplyLeaseBusyException>();
+        refusal.Which.Message.Should().Be("another apply is already running in this workspace");
+        Directory.Exists(workspace.World).Should().BeFalse(
+            "a refused apply must not touch the world");
+        await using var session = new KernelSession(workspace, []);
+        (await session.ReadJournalAsync(CancellationToken.None)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DryRunPlanningDoesNotClaimTheLease()
+    {
+        var (workflow, workspace) = await CreateAsync();
+        using var held = ApplyLease.Acquire(workspace);
+
+        var plan = await workflow.PlanAsync(new ReconciliationTarget("named", Kind));
+
+        plan.Source.Should().Be(TestEcosystem.Id,
+            "a preview performs no effects, so it must not wait on (or take) the apply lease");
+    }
+
+    [Fact]
+    public async Task InstallReleasesTheLeaseAfterSuccess()
+    {
+        var (workflow, workspace) = await CreateAsync();
+
+        var installed = await workflow.InstallAsync(new ReconciliationApplyRequest(
+            new ReconciliationTarget("named", Kind), ReconciliationSourceConsent.None, []));
+
+        installed.Succeeded.Should().BeTrue();
+        using var reacquired = ApplyLease.Acquire(workspace);
+    }
+
+    [Fact]
+    public async Task RepairReleasesTheLeaseAfterAFailedResult()
+    {
+        var (workflow, workspace) = await CreateAsync(Reversibility.Irreversible);
+
+        var repaired = await workflow.RepairAsync(new ReconciliationApplyRequest(
+            new ReconciliationTarget("named", Kind), ReconciliationSourceConsent.None, []));
+
+        repaired.Status.Should().Be(OperationStatus.Failed);
+        using var reacquired = ApplyLease.Acquire(workspace);
+    }
+
+    [Fact]
+    public async Task InstallReleasesTheLeaseWhenPlanningThrows()
+    {
+        var workspace = Workspace();
+        var host = Host((BrokenEcosystem.Id, new BrokenEcosystem()));
+        await host.BuildAsync();
+        var workflow = new ReconciliationWorkflow(host, workspace);
+
+        var action = () => workflow.InstallAsync(new ReconciliationApplyRequest(
+            new ReconciliationTarget("named", Kind), ReconciliationSourceConsent.None, []));
+
+        await action.Should().ThrowAsync<InvalidOperationException>();
+        using var reacquired = ApplyLease.Acquire(workspace);
+    }
+
     private static async Task<(ReconciliationWorkflow Workflow, KernelWorkspace Workspace)> CreateAsync(
         Reversibility reversibility = Reversibility.Compensable,
         StepId? stepId = null)
@@ -317,6 +385,28 @@ public sealed class ReconciliationWorkflowTests
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
+    private sealed class BrokenEcosystem : IPlugin
+    {
+        public static readonly PluginId Id = new("test.application.broken");
+
+        public void Configure(IPluginBuilder builder)
+        {
+            builder.Contribute(VocabularyPoints.SubjectKinds,
+                new SubjectKindDeclaration(Kind, [Aspects.Reconcilable], "Broken application test"));
+            builder.Export<IReconcilable>(_ => new BrokenPlan());
+            builder.Export<IStorageBoundaryProvider>(_ => new Boundaries());
+        }
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) => Task.CompletedTask;
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class BrokenPlan : IReconcilable
+    {
+        public Task<IReadOnlyList<PlannedStep>> PlanAsync(EntityRef subject, CancellationToken ct) =>
+            throw new InvalidOperationException("planner exploded");
+    }
+
     private sealed class SourcedEcosystem : IPlugin
     {
         public static readonly PluginId Id = new("test.application.sourced");
@@ -378,5 +468,138 @@ public sealed class ReconciliationWorkflowTests
                 [new WritableRootDeclaration("fs", $"managed/{subject.Id}", Custody.Owned)],
                 [new SealedSubtreeDeclaration(
                     "fs", $"managed/{subject.Id}/user-data", "user-data", Custody.Foreign)]));
+    }
+
+    // ---- An ecosystem whose files live outside the workspace world ----
+
+    [Fact]
+    public async Task InstallWritesIntoADeclaredAbsoluteRootOutsideTheWorld()
+    {
+        var workspace = Workspace();
+        var external = ExternalDirectory();
+        try
+        {
+            var host = Host((ExternalRootEcosystem.Id, new ExternalRootEcosystem(external)));
+            await host.BuildAsync();
+            var workflow = new ReconciliationWorkflow(host, workspace);
+            var target = new ReconciliationTarget("named", ExternalRootEcosystem.Kind);
+
+            var installed = await workflow.InstallAsync(new ReconciliationApplyRequest(
+                target, ReconciliationSourceConsent.None, []));
+            var inspected = await workflow.InspectAsync(target);
+
+            installed.Succeeded.Should().BeTrue();
+            File.ReadAllText(Path.Combine(external, "content.bin")).Should().Be("external payload");
+            File.Exists(Path.Combine(workspace.World, "content.bin")).Should().BeFalse(
+                "the declared root is the whole boundary, not a prefix inside the world");
+            inspected.IsSatisfied.Should().BeTrue(
+                "inspection opens the same roots the apply wrote through");
+        }
+        finally
+        {
+            Directory.Delete(external, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RecoveryObservesAnIntentRoutedToTheExternalRoot()
+    {
+        var workspace = Workspace();
+        var external = ExternalDirectory();
+        try
+        {
+            var host = Host((ExternalRootEcosystem.Id, new ExternalRootEcosystem(external)));
+            await host.BuildAsync();
+            var workflow = new ReconciliationWorkflow(host, workspace);
+            var target = new ReconciliationTarget("named", ExternalRootEcosystem.Kind);
+
+            // The durable intent a killed apply leaves: rooted outside the world, no effect yet.
+            var bytes = Encoding.UTF8.GetBytes("external payload");
+            var interrupted = new StepEnvelope(
+                new StepId("interrupted:external"),
+                [new Effect("fs", "content.bin", Write: true)],
+                Reversibility.Compensable,
+                Interruptible: true,
+                new Payload("test.application/external@1", bytes))
+            {
+                Root = external,
+            };
+            Directory.CreateDirectory(workspace.Root);
+            await using (var journal = new SqliteJournal(workspace.Journal))
+                await journal.WriteIntentsAsync(
+                    new OperationId("interrupted"), [(interrupted,
+                        new Dictionary<string, string> { ["content.bin"] = Promise.Of(bytes) })],
+                    CancellationToken.None);
+
+            var installed = await workflow.InstallAsync(new ReconciliationApplyRequest(
+                target, ReconciliationSourceConsent.None, []));
+
+            installed.Succeeded.Should().BeTrue(
+                "recovery must open the external root, or the intent quarantines as an unknown root");
+            installed.Recovered.Should().ContainSingle()
+                .Which.Case.Should().Be(RecoveryCase.NeverStarted);
+        }
+        finally
+        {
+            Directory.Delete(external, recursive: true);
+        }
+    }
+
+    private static string ExternalDirectory()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"re-external-app-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    /// <summary>An ecosystem that owns a directory outside the workspace world, the way a game's
+    /// own config folder sits beside the platform's storage.</summary>
+    private sealed class ExternalRootEcosystem(string root) : IPlugin
+    {
+        public static readonly PluginId Id = new("test.application.external-root");
+        public const string Kind = "eco:test.application.external-root/profile";
+
+        public void Configure(IPluginBuilder builder)
+        {
+            builder.Contribute(VocabularyPoints.SubjectKinds,
+                new SubjectKindDeclaration(Kind, [Aspects.Reconcilable], "External root test"));
+            builder.Export<IReconcilable>(_ => new ExternalRootPlan(root));
+            builder.Export<IStorageBoundaryProvider>(_ => new ExternalRootBoundaries(root));
+        }
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class ExternalRootPlan(string root) : IReconcilable
+    {
+        public Task<IReadOnlyList<PlannedStep>> PlanAsync(EntityRef subject, CancellationToken ct)
+        {
+            var bytes = Encoding.UTF8.GetBytes("external payload");
+            const string target = "content.bin";
+            return Task.FromResult<IReadOnlyList<PlannedStep>>([
+                new PlannedStep(
+                    new StepEnvelope(
+                        new StepId($"{subject.Kind}:{subject.Id}:external"),
+                        [new Effect("fs", target, Write: true)],
+                        Reversibility.Compensable,
+                        Interruptible: true,
+                        new Payload("test.application/external@1", bytes))
+                    {
+                        Root = root,
+                    },
+                    new Dictionary<string, string> { [target] = Promise.Of(bytes) }),
+            ]);
+        }
+    }
+
+    private sealed class ExternalRootBoundaries(string root) : IStorageBoundaryProvider
+    {
+        public Task<StorageBoundaryDeclaration> DescribeAsync(EntityRef subject, CancellationToken ct) =>
+            Task.FromResult(new StorageBoundaryDeclaration(
+                [new WritableRootDeclaration("fs", root, Custody.Owned)],
+                []));
     }
 }

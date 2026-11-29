@@ -54,12 +54,14 @@ public sealed class LocalRealm : IRealm
         _projections = new ProjectionLedger(projections);
 
         // The probe lives in the staging area so it measures the volume the commits rename within,
-        // and the world stays byte-free by construction.
+        // and the world stays byte-free by construction. The world can sit outside the workspace
+        // when a host declares an external realm root, so the same-volume answer is taken between
+        // the store and that world, not between the store and the workspace's own stage.
         Features = Probe(_stage) with
         {
             // Unknown is never treated as a cross-volume boundary: only an observed mismatch
             // refuses an effect plan, so non-Linux hosts keep working.
-            SameVolume = VolumeProbe.SameVolume(_stage, store) ?? true,
+            SameVolume = VolumeProbe.SameVolume(_root, store) ?? true,
         };
         _policy = (materialization ?? MaterializationPolicy.Default).Within(Features);
     }
@@ -155,6 +157,50 @@ public sealed class LocalRealm : IRealm
     /// <inheritdoc />
     public Task<bool> HasStagedAsync(StepId step, CancellationToken ct) =>
         Task.FromResult(File.Exists(StagePath(step)) || Directory.Exists(TreeStagePath(step)));
+
+    /// <summary>Whether anything — a file or a directory — is at <paramref name="target"/>. A
+    /// fingerprint answers null for a directory, so a delete's post-check asks this instead. The
+    /// target is resolved exactly as a write is, so an escape is refused here too.</summary>
+    /// <param name="target">The opaque target to look at.</param>
+    public bool Exists(string target)
+    {
+        var path = Resolve(target);
+        return File.Exists(path) || Directory.Exists(path);
+    }
+
+    /// <summary>Deletes <paramref name="target"/>, but only if the handle says so. A file, or a
+    /// symbolic link (removing the link, never what it points at), or an empty directory is
+    /// removed; a non-empty directory is left alone and the failure is reported rather than emptied
+    /// behind the user's back. A target that is already absent is a successful no-op, which is what
+    /// makes a delete idempotent under a retry after an interruption.</summary>
+    /// <param name="capability">The handle issued for this step.</param>
+    /// <param name="step">Whose delete this is.</param>
+    /// <param name="target">What to remove.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task DeleteAsync(ICapability capability, StepId step, string target, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        CapabilityGuard.Demand(capability, EffectKinds.FileDelete, target, write: true);
+
+        // The final entry is resolved without following its own link, so a symbolic link is removed
+        // as a link rather than deleting the content it names; every parent is still resolved and
+        // confined by the realm's ordinary escape check.
+        var path = ResolveWithoutFinalLink(target);
+        var entry = new FileInfo(path);
+        if (entry.LinkTarget is not null)
+        {
+            entry.Delete();
+            return Task.CompletedTask;
+        }
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+            return Task.CompletedTask;
+        }
+        if (Directory.Exists(path))
+            Directory.Delete(path, recursive: false);
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc />
     public Task DiscardAsync(StepId step, CancellationToken ct)

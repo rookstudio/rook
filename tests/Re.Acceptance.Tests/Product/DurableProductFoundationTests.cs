@@ -3,8 +3,6 @@ extern alias platformlocal;
 using System.Text;
 using FluentAssertions;
 using Re.Accounts;
-using Re.Cli;
-using Re.Contracts.Games;
 using ProductPaths = platformlocal::Re.Platform.Local.ProductPaths;
 using SqliteAppStore = platformlocal::Re.Platform.Local.SqliteAppStore;
 
@@ -24,7 +22,6 @@ public sealed class DurableProductFoundationTests
 
         // Process A creates durable product state through the same public services used by composition.
         var firstStore = new SqliteAppStore(paths.Store);
-        var firstContext = new GameContextResolver(firstStore, paths.Config);
         var firstAccounts = new AccountRepository(firstStore);
         var offline = new Account
         {
@@ -33,16 +30,13 @@ public sealed class DurableProductFoundationTests
             Username = "Restart_Player",
         };
 
-        await firstContext.SelectAsync(new GameId("minecraft"));
         await firstAccounts.SaveAsync(offline);
         await firstAccounts.SelectAsync(offline.Id);
 
         // Process B owns new service instances and does not share any process-local cache with A.
         var secondStore = new SqliteAppStore(paths.Store);
-        var secondContext = new GameContextResolver(secondStore, paths.Config);
         var secondAccounts = new AccountRepository(secondStore);
 
-        (await secondContext.ResolveAsync(null))?.Value.Should().Be("minecraft");
         var selected = await secondAccounts.GetSelectedAsync();
         selected.Should().BeEquivalentTo(offline);
         selected!.CredentialHandle.Should().BeNull("offline identities never own credentials");

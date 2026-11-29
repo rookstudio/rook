@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
@@ -106,12 +107,126 @@ public sealed class SharingModuleTests : IDisposable
         Payload(list.StandardOutput).GetProperty("profiles").GetArrayLength().Should().Be(0);
     }
 
-    private ModuleServices Services(string name)
+    [Fact]
+    public async Task PublishBindsTheDestinationAsAnOption()
+    {
+        await using var owner = await ModuleTestHost.StartAsync(
+            new SharingModule(),
+            new ModuleTestHostOptions { Services = Services("publish") });
+
+        var create = await owner.RunAsync(
+            "--json", "share", "create", "demo", "--game", "eco:fake", "--name", "Coop");
+        create.Succeeded.Should().BeTrue(create.StandardError);
+
+        // The declared example shape: profile positional, destination behind --to.
+        var destination = Path.Combine(_root, "feed", "coop.rlshare");
+        var publish = await owner.RunAsync(
+            "--json", "share", "publish", "Coop", "--to", destination);
+        publish.Succeeded.Should().BeTrue(publish.StandardError);
+        File.Exists(destination).Should().BeTrue();
+        Payload(publish.StandardOutput).GetProperty("path").GetString()
+            .Should().Be(destination);
+    }
+
+    [Fact]
+    public async Task CodeWritesOnlyTheBareCodeWhenStdoutIsRedirectedOrOutIsDash()
+    {
+        var console = new RecordingShareConsole { IsStdoutRedirected = true };
+        await using var owner = await ModuleTestHost.StartAsync(
+            new SharingModule(),
+            new ModuleTestHostOptions { Services = Services("code", console: console) });
+
+        var create = await owner.RunAsync(
+            "--json", "share", "create", "demo", "--game", "eco:fake", "--name", "Coop");
+        create.Succeeded.Should().BeTrue(create.StandardError);
+
+        var redirected = await owner.RunAsync("share", "code", "Coop");
+        redirected.ExitCode.Should().Be(0, redirected.StandardError);
+        redirected.StandardOutput.Should().BeEmpty();
+        var bare = console.Stdout.ToString();
+        bare.Should().StartWith(ShareCodec.Prefix).And.EndWith(Environment.NewLine);
+        bare.TrimEnd('\r', '\n').Should().NotContain("\n");
+        console.Stderr.ToString().Should().Contain("Profile: Coop");
+
+        console.Stdout.Clear();
+        console.Stderr.Clear();
+        console.IsStdoutRedirected = false;
+        var dash = await owner.RunAsync("share", "code", "Coop", "--out", "-");
+        dash.ExitCode.Should().Be(0, dash.StandardError);
+        dash.StandardOutput.Should().BeEmpty();
+        console.Stdout.ToString().Should().Be(bare);
+
+        console.Stdout.Clear();
+        console.Stderr.Clear();
+        var panel = await owner.RunAsync("share", "code", "Coop");
+        panel.ExitCode.Should().Be(0, panel.StandardError);
+        panel.StandardOutput.Should().Contain("Share code");
+        console.Stdout.Length.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CheckModesExitZeroForOutcomesAndOnlyAnUnreadableFeedFails()
+    {
+        var followerGame = new FakeShareGame();
+        await using var owner = await ModuleTestHost.StartAsync(
+            new SharingModule(),
+            new ModuleTestHostOptions { Services = Services("check-owner") });
+        await using var follower = await ModuleTestHost.StartAsync(
+            new SharingModule(),
+            new ModuleTestHostOptions { Services = Services("check-follower", followerGame) });
+
+        var feed = Path.Combine(_root, "check-feed", "coop.rlshare");
+        var create = await owner.RunAsync(
+            "--json", "share", "create", "demo", "--game", "eco:fake", "--name", "Coop");
+        create.Succeeded.Should().BeTrue(create.StandardError);
+        var publish = await owner.RunAsync("--json", "share", "publish", "Coop", "--to", feed);
+        publish.Succeeded.Should().BeTrue(publish.StandardError);
+
+        var import = await follower.RunAsync(
+            "--json", "share", "import", feed, "--yes", "--allow-sources", "all", "--follow");
+        import.Succeeded.Should().BeTrue(import.StandardError);
+
+        // A newer revision is a reported outcome, not a failure.
+        var refresh = await owner.RunAsync("--json", "share", "refresh", "Coop");
+        refresh.Succeeded.Should().BeTrue(refresh.StandardError);
+        var republish = await owner.RunAsync("--json", "share", "publish", "Coop", "--to", feed);
+        republish.Succeeded.Should().BeTrue(republish.StandardError);
+
+        var update = await follower.RunAsync("--json", "share", "update", "Coop", "--check");
+        update.ExitCode.Should().Be(0, update.StandardError);
+        Payload(update.StandardOutput).GetProperty("status").GetString()
+            .Should().Be(ShareStatuses.UpdateAvailable);
+
+        // Local edits are also an outcome both check paths report with exit 0.
+        followerGame.MutateLocalState();
+        var sync = await follower.RunAsync("--json", "share", "sync", "--check");
+        sync.ExitCode.Should().Be(0, sync.StandardError);
+        Payload(sync.StandardOutput).GetProperty("items")[0]
+            .GetProperty("status").GetString().Should().Be(ShareStatuses.LocalChanges);
+
+        var localUpdate = await follower.RunAsync("--json", "share", "update", "Coop", "--check");
+        localUpdate.ExitCode.Should().Be(0, localUpdate.StandardError);
+        Payload(localUpdate.StandardOutput).GetProperty("status").GetString()
+            .Should().Be(ShareStatuses.LocalChanges);
+
+        // An unreadable feed is the real failure; both paths exit 1.
+        File.Delete(feed);
+        var brokenSync = await follower.RunAsync("--json", "share", "sync", "--check");
+        brokenSync.ExitCode.Should().Be(1);
+        Payload(brokenSync.StandardOutput).GetProperty("items")[0]
+            .GetProperty("status").GetString().Should().Be(ShareStatuses.Failed);
+        var brokenUpdate = await follower.RunAsync("--json", "share", "update", "Coop", "--check");
+        brokenUpdate.ExitCode.Should().Be(1);
+    }
+
+    private ModuleServices Services(
+        string name, FakeShareGame? game = null, RecordingShareConsole? console = null)
     {
         var registry = new ShareGameRegistry();
-        registry.Add(new FakeShareGame());
+        registry.Add(game ?? new FakeShareGame());
         var services = new ModuleServices();
         services.Provide(registry);
+        services.Provide<IShareConsole>(console ?? new RecordingShareConsole());
         services.Provide(new ProductPaths(
             Path.Combine(_root, name, "data"),
             Path.Combine(_root, name, "config"),
@@ -120,6 +235,21 @@ public sealed class SharingModuleTests : IDisposable
         services.Provide(new ModuleOptions(false, null,
             new Dictionary<string, string>(StringComparer.Ordinal)));
         return services;
+    }
+
+    /// <summary>Records what the sharing surface writes, and decides what "redirected" means for
+    /// the test instead of inheriting the test runner's own stdout.</summary>
+    internal sealed class RecordingShareConsole : IShareConsole
+    {
+        public bool IsStdoutRedirected { get; set; }
+
+        public StringBuilder Stdout { get; } = new();
+
+        public StringBuilder Stderr { get; } = new();
+
+        public void WriteStdout(string text) => Stdout.Append(text);
+
+        public void WriteStderr(string text) => Stderr.Append(text);
     }
 
     private static JsonElement Payload(string output)

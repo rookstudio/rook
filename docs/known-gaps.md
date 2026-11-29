@@ -15,13 +15,20 @@ production composition registers a backed operation and a test exercises it.
   documents and official module manifests verify without deployment configuration. The private key
   stays outside the repository. Rotation requires a new launcher build with the replacement public
   key; third-party publishers can sign with their own key and a deployment-supplied anchor.
-- The signed revocation feed, its generator and the fetch/cache path exist, but the registry branch
-  does not yet publish a populated list; production revocation therefore still works by publishing a
-  new signed release (and, for a key compromise, a new launcher anchor) rather than by withdrawing a
-  version through the feed.
+- The registry branch publishes a signed `revocations.json` (currently empty), and the launcher
+  reads it from raw.githubusercontent.com with a jsDelivr mirror, a 15-minute cache and offline
+  grace. Withdrawing a version is a deliberate edit to the generator followed by re-signing and a
+  registry release; the feed never changes as a side effect of publishing packages. A key compromise
+  still needs a new launcher anchor, because the feed is signed by the same release key.
 - Package publication is manual through `rook-registry/scripts/release-registry.sh`. There is no
   CI release automation; an expired or withdrawn release is handled by republishing the branch, not
   by deleting the release assets.
+- The launcher and official module packages are still `1.0.0`; no public release tag has been cut
+  from this tree. `ModuleContract.Version` stays `1` because the `Re.Module.Sdk` public surface did
+  not change in this wave. Kernel-contract additions (`KernelRealmRoot`, `StepEnvelope.Root`,
+  `fs.delete`) are additive, binary-compatible and covered by the kernel approval lock; they do not
+  justify forcing every module to rebuild. Bump the contract only with a `Re.Module.Sdk` surface
+  change, and bump package versions when the first release is tagged.
 - The gate writes `SHA256SUMS` for the release archives and signs it with the release key only when
   `RL_RELEASE_SIGNING_KEY` is set; a release published without the key is checksum-only. A signature
   proves the sums came from the release key, not that the `install.sh` that checked them is
@@ -35,17 +42,20 @@ production composition registers a backed operation and a test exercises it.
 - `Re.Module.Sdk` bundles the module-facing contracts and host services, including
   `PluginHost`/`KernelWorkspace` workflows, with their public NuGet dependencies. It is still a
   compile and conformance boundary, not a sandbox or a separately deployable launcher process.
+  Splitting the contract from those workflows is deferred: the supported module surface includes
+  them, so a split would break every module until an out-of-process module ABI exists. That ABI is
+  a new design, not a package reshuffle.
 - `Re.Module.Sdk` still bundles `Re.Cli.UiKit`, and the Minecraft module references that surface
   assembly directly. Progress rendering itself now lives in `Re.Cli`; `Re.Product` carries only the
   progress contract and an injected `IProgress` seam.
 - `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package;
   external scaffolds use conformance unless they add that project reference.
 - A `signatureVersion: 2` module signature covers every file in the module directory and the
-  loader refuses an unlisted DLL. `signatureVersion: 1` signatures — including the currently
-  published official packages until they are re-signed — cover only the entry assembly and are
-  reported as `signed-entry-only`; pinned trust still accepts them. Registry installs additionally
-  verify a whole-archive SHA-256 before extraction; a local directory install has no archive
-  digest, so only v2 binds sibling files.
+  loader refuses an unlisted DLL. All official packages published from `registry-2026-11-29.2` are
+  v2. `signatureVersion: 1` remains accepted for third-party packages and is reported as
+  `signed-entry-only`; pinned trust accepts it. Registry installs additionally verify a whole-archive
+  SHA-256 before extraction; a local directory install has no archive digest, so only v2 binds
+  sibling files.
 - `rl module verify` is trust-only: it reads a package's manifest and verifies compatibility,
   digest, signature, revocation and declared dependencies without loading the assembly. `install`,
   `update`, `rollback` and `registry install` do load and run the package's module code during

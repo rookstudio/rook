@@ -4,6 +4,11 @@ The supported product is a self-contained Linux x86-64 tarball containing `rl` a
 `modules/` directory. Games are separate module packages and are not in the launcher archive. No
 system .NET runtime is required.
 
+Platform policy: Linux x86-64 is the supported and gated target. The daemon paths, `0600`/`0700`
+modes, Unix socket, process liveness checks and installers assume a Unix host. Windows and macOS
+builds, daemons and live game checks are explicitly unverified; do not treat a source build on
+those platforms as supported.
+
 The CLI and the desktop app use separate install roots under the same XDG data directory:
 
 | Install | Root |

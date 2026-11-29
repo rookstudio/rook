@@ -14,12 +14,14 @@ class HomePage extends StatelessWidget {
     required this.controller,
     required this.onOpenLibrary,
     required this.onOpenAccounts,
+    required this.onOpenDiscover,
     required this.onOpenGame,
   });
 
   final LauncherController controller;
   final VoidCallback onOpenLibrary;
   final VoidCallback onOpenAccounts;
+  final VoidCallback onOpenDiscover;
   final ValueChanged<Game> onOpenGame;
 
   @override
@@ -33,12 +35,13 @@ class HomePage extends StatelessWidget {
     Widget noGame() => EmptyState(
       title: 'No game is installed',
       body:
-          'Games ship separately from the launcher. Install a game package on '
-          'the Modules page (or run `rl module install <package>`), then refresh.',
+          'Games ship separately from the launcher. Open Discover, install a '
+          'signed game package, and its workspace appears here after the next '
+          'refresh. Nothing is bundled into the base launcher.',
       icon: LauncherGlyphs.gamepad,
       action: FilledButton(
-        onPressed: controller.refresh,
-        child: const Text('Refresh overview'),
+        onPressed: onOpenDiscover,
+        child: const Text('Discover games'),
       ),
     );
     return LayoutBuilder(
@@ -138,9 +141,13 @@ class HomePage extends StatelessWidget {
                 EmptyState(
                   title: 'No modules discovered',
                   body:
-                      'Games ship as separate packages. Install one on the '
-                      'Modules page; its workspace appears here after a restart.',
+                      'Games ship as separate packages. Discover installs a '
+                      'signed package; its workspace appears here after a restart.',
                   icon: LauncherGlyphs.library,
+                  action: FilledButton(
+                    onPressed: onOpenDiscover,
+                    child: const Text('Discover games'),
+                  ),
                 )
               else
                 LayoutBuilder(

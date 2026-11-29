@@ -10,10 +10,12 @@ class LibraryPage extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onOpenGame,
+    required this.onOpenDiscover,
   });
 
   final LauncherController controller;
   final ValueChanged<Game> onOpenGame;
+  final VoidCallback onOpenDiscover;
 
   @override
   Widget build(BuildContext context) {
@@ -62,13 +64,13 @@ class LibraryPage extends StatelessWidget {
                 EmptyState(
                   title: 'Nothing in the library',
                   body:
-                      'Games ship separately. Install a game package on the '
-                      'Modules page (or with `rl module install <package>`), '
-                      'then refresh. The launcher never bundles a game.',
+                      'Games ship separately. Discover installs a signed game '
+                      'package; its workspace appears here after a refresh. The '
+                      'launcher never bundles a game.',
                   icon: LauncherGlyphs.library,
                   action: FilledButton(
-                    onPressed: controller.refresh,
-                    child: const Text('Refresh overview'),
+                    onPressed: onOpenDiscover,
+                    child: const Text('Discover games'),
                   ),
                 )
               else

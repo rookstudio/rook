@@ -81,11 +81,13 @@ class _LauncherShellState extends State<LauncherShell> {
                         controller: controller,
                         onOpenLibrary: () => _select(LauncherSection.library),
                         onOpenAccounts: () => _select(LauncherSection.accounts),
+                        onOpenDiscover: () => _select(LauncherSection.discover),
                         onOpenGame: _openGame,
                       ),
                       LauncherSection.library => LibraryPage(
                         controller: controller,
                         onOpenGame: _openGame,
+                        onOpenDiscover: () => _select(LauncherSection.discover),
                       ),
                       LauncherSection.discover => RegistryPage(
                         controller: controller,

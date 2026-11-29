@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Re.Module.Contracts</AssemblyName>
+    <RootNamespace>Re.Module.Contracts</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <PackageId>Re.Module.Contracts</PackageId>
+    <PackageDescription>Compile surface for extension modules: the module contract, command and game contracts, account and share seams. No kernel implementation, UI toolkit, Skia, Spectre or SQLite. Use Re.Module.Sdk instead when the module opens a kernel workspace or renders terminal UI.</PackageDescription>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Building the SDK output gives this project the exact binaries the full package ships; the
+         pack list below deliberately keeps only the contract-bearing ones. The explicit references
+         are what place those DLLs in this project's output directory. -->
+    <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Games\Re.Contracts.Games.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Application\Re.Application.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Host\Re.Host.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Product\Re.Product.csproj" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(OutputPath)Re.Module.Sdk.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Abi.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Contracts.Commands.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Contracts.Games.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Vocab.Core.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Kernel.Contracts.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Accounts.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Application.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Host.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Product.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+  </ItemGroup>
+</Project>

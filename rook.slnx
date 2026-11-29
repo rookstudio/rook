@@ -9,6 +9,7 @@
     <Project Path="src/Re.Cli.UiKit/Re.Cli.UiKit.csproj" />
     <Project Path="src/Re.Modules/Re.Modules.csproj" />
     <Project Path="src/Re.Module.Sdk/Re.Module.Sdk.csproj" />
+    <Project Path="src/Re.Module.Contracts/Re.Module.Contracts.csproj" />
     <Project Path="src/Re.Module.Testing/Re.Module.Testing.csproj" />
     <Project Path="src/Re.Product/Re.Product.csproj" />
     <Project Path="src/Re.Sharing/Re.Sharing.csproj" />

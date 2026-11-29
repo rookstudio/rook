@@ -1,12 +1,17 @@
 # External module SDK
 
-`Re.Module.Sdk` is the one reference an external game module needs. It owns the module host
-contract (`ILauncherModule`, `IModuleBuilder`, `ModuleCommandGroup`, `ModuleServices`,
-`ModuleOptions`, `ModuleContract` and the assembly stamp), a conformance check that runs
-registration and command declaration without activating a plugin, and the host services a
-first-party module uses (`PluginHost`, workflows, kernel contracts, local paths and the UI kit).
-The package bundles those contract and host assemblies with their public NuGet dependencies, so a
-module author does not assemble a private project graph.
+Two packages expose the module surface. `Re.Module.Contracts` is the compile surface for an
+extension module that declares commands, readiness, account providers or share adapters: the
+module contract assembly plus `Re.Abi`, `Re.Contracts.*`, `Re.Vocab.Core`, `Re.Kernel.Contracts`,
+`Re.Accounts`, `Re.Application`, `Re.Host` and `Re.Product`, with only logging and
+dependency-injection abstractions as NuGet dependencies. `Re.Module.Sdk` is the full package: the
+same assemblies plus the kernel implementation, local paths and the terminal UI kit, for a game
+module that opens a `KernelWorkspace` or renders terminal output.
+
+Both packages carry the module host contract (`ILauncherModule`, `IModuleBuilder`,
+`ModuleCommandGroup`, `ModuleServices`, `ModuleOptions`, `ModuleContract` and the assembly stamp)
+and the conformance check that runs registration and command declaration without activating a
+plugin. Neither drags the launcher project graph into a consumer.
 
 It is a **compile and shape boundary**, not a sandbox. Modules are still trusted startup code:
 permissions are advisory today, and there is no process isolation or hot unload. Signed manifests,
@@ -27,17 +32,19 @@ unknown fields are rejected. A missing `schemaVersion` means 1.
 ## Reference
 
 ```xml
-<ItemGroup>
-  <PackageReference Include="Re.Module.Sdk" Version="…" />
-</ItemGroup>
+<!-- extension module: commands, readiness, account or share contributions -->
+<PackageReference Include="Re.Module.Contracts" Version="…" />
+
+<!-- game module: also opens kernel sessions or renders terminal UI -->
+<PackageReference Include="Re.Module.Sdk" Version="…" />
 ```
 
-The package is **not yet published to a public feed**. Use the project reference below inside the
-workspace, or the local feed produced by `scripts/check-sdk-consumer.sh`; the `PackageReference`
-form becomes usable when the SDK release workflow publishes `1.0.0`.
+Neither package is published to a public feed yet. Inside the workspace use project references, or
+the local feed produced by `scripts/check-sdk-consumer.sh`; the `PackageReference` forms become
+usable when the SDK release workflow publishes `1.0.0`.
 
-The in-tree sample uses project references because a local project reference does not flow
-through the package's `PrivateAssets` boundary:
+The in-tree sample uses project references because a local project reference does not flow through
+the package's `PrivateAssets` boundary, and it names only the contract assemblies:
 
 ```xml
 <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
@@ -46,32 +53,38 @@ through the package's `PrivateAssets` boundary:
 <ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
 ```
 
-An external consumer uses the one `PackageReference` form above.
+`dotnet pack src/Re.Module.Contracts/Re.Module.Contracts.csproj -c Release` produces the contract
+package: exactly `Re.Module.Sdk`, `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`,
+`Re.Vocab.Core`, `Re.Kernel.Contracts`, `Re.Accounts`, `Re.Application`, `Re.Host` and `Re.Product`.
+It contains no `Re.Kernel`, `Re.Platform.Local` or `Re.Cli.UiKit` assembly and no SkiaSharp,
+Spectre or SQLite dependency. `dotnet pack src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release`
+produces the full package with those assemblies plus the kernel implementation, local paths, the
+terminal UI kit and their public NuGet dependencies.
 
-`dotnet pack src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release` produces one package that bundles
-the SDK plus its supported assemblies: `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`,
-`Re.Vocab.Core`, `Re.Kernel.Contracts`, `Re.Accounts`, `Re.Application`, `Re.Host`, `Re.Kernel`,
-`Re.Platform.Local`, `Re.Cli.UiKit` and `Re.Product`. Public NuGet dependencies (Spectre, Skia,
-SQLite, logging and dependency injection) are declared in the package, not assumed from the
-launcher tree. Modules need no private project graph.
+`scripts/check-sdk-consumer.sh` publishes both packages at the exact `<Version>` into
+`artifacts/sdk-feed`, restores each from a fresh package cache with source mapping, and compiles a
+consumer against it. The full consumer touches account, share, application, host, UI, kernel and
+platform types; the contracts consumer declares commands, readiness, an account provider and a
+share adapter without naming any implementation assembly. The script also locks the contracts
+package lib set and rejects a nuspec dependency on SkiaSharp, Spectre or SQLite, so the thin
+surface cannot silently regrow.
 
-`scripts/check-sdk-consumer.sh` publishes the exact `<Version>` declared in
-`src/Re.Module.Sdk/Re.Module.Sdk.csproj` into `artifacts/sdk-feed`, restores it from a fresh package
-cache with source mapping, and compiles a consumer that touches account, share, application, host,
-UI, kernel and platform types. `tests/Re.Module.Sdk.Tests/PublicApi.*.txt` locks the SDK and every
-bundled contract surface; a shape change must update the baseline deliberately (set
-`RL_UPDATE_SDK_API_BASELINE=1` for one test run). This is an API compatibility gate, not a semantic
-versioning oracle: runtime behavior still needs the conformance and acceptance suites.
+`tests/Re.Module.Sdk.Tests/PublicApi.*.txt` locks the SDK and every bundled contract surface; a
+shape change must update the baseline deliberately (set `RL_UPDATE_SDK_API_BASELINE=1` for one test
+run). This is an API compatibility gate, not a semantic versioning oracle: runtime behavior still
+needs the conformance and acceptance suites.
 
 A module still implements `ILauncherModule`, contributes `IPlugin`s, commands, readiness, optional
 launcher games, account providers and share adapters exactly as a first-party module does. The SDK
 exists so an author does not have to reference `Re.Cli.App`, `Re.Modules` loader internals or the
-GUI. Host workflows and local path services are part of the package because a first-party game
-needs them; they remain trusted in-process code with the same trust caveats.
+GUI. An extension module can depend on `Re.Module.Contracts` alone; a game module that opens kernel
+sessions, uses local path services or renders terminal UI references `Re.Module.Sdk`. Both remain
+trusted in-process code with the same caveats.
 
 See `samples/Re.Sample.ExternalModule/` for a complete one-file module and `module.json`.
-`scripts/check-sdk-consumer.sh` packs the SDK and builds a throwaway consumer against that package
-alone; `gate.sh` runs it on every full gate, so the package cannot silently lose a bundled contract.
+`scripts/check-sdk-consumer.sh` packs both packages and builds a throwaway consumer against each;
+`gate.sh` runs it on every full gate, so neither package can silently lose a bundled contract or
+regrow an implementation dependency.
 
 ## Conformance
 

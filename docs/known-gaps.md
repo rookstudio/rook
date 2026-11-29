@@ -39,12 +39,13 @@ production composition registers a backed operation and a test exercises it.
 
 - Modules are trusted startup code in the launcher process. Signatures are admission control, not
   a sandbox. A module can read the launcher's filesystem, environment and network.
-- `Re.Module.Sdk` bundles the module-facing contracts and host services, including
-  `PluginHost`/`KernelWorkspace` workflows, with their public NuGet dependencies. It is still a
-  compile and conformance boundary, not a sandbox or a separately deployable launcher process.
-  Splitting the contract from those workflows is deferred: the supported module surface includes
-  them, so a split would break every module until an out-of-process module ABI exists. That ABI is
-  a new design, not a package reshuffle.
+- Two packages expose the module surface. `Re.Module.Contracts` carries the module contract,
+  command and game contracts and the account/share seams, with only logging and dependency
+  injection abstractions; it excludes the kernel implementation, local paths, the terminal UI kit
+  and the Skia/Spectre/SQLite dependencies. `Re.Module.Sdk` remains the full package for modules
+  that open a `KernelWorkspace` or render terminal UI. The gate packs both, compiles a consumer
+  against each and locks the contracts lib set and dependency list. Neither package is a sandbox or
+  a separate process; an out-of-process module ABI would be a new design, not a package reshuffle.
 - `Re.Module.Sdk` still bundles `Re.Cli.UiKit`, and the Minecraft module references that surface
   assembly directly. Progress rendering itself now lives in `Re.Cli`; `Re.Product` carries only the
   progress contract and an injected `IProgress` seam.

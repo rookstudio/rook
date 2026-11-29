@@ -18,7 +18,8 @@ startup modules. The **SDK** half — `Re.Abi`, contract packages, and the confo
 | `src/Re.Cli` | library (not a standalone package) | Dynamic `Respect.CommandLine` surface over a live host, including platform and diagnostic command declarations; game declarations arrive from modules. |
 | `src/Re.Cli.App` | exe (`rl`) | Platform-only composition root. Wires durable state, jobs, credentials, workflows, the daemon and module discovery; it references no game. |
 | `src/Re.Modules` | internal | Host-side module loader, manifest trust verification, local deployment, registry client and the `rl module *` management surface; the module contract itself lives in `Re.Module.Sdk`. |
-| `src/Re.Module.Sdk` | packable | One-reference external module contract, conformance check and manifest stamp. |
+| `src/Re.Module.Sdk` | packable | Full external module surface: contract, conformance, kernel, local paths and terminal UI kit. |
+| `src/Re.Module.Contracts` | packable | Thin compile surface for extension modules: module, command, account and share contracts without kernel, UI or native dependencies. |
 | `src/Re.Module.Testing` | test host (project reference only) | Real `PluginHost` and `ReCliApplication` dispatcher over an in-memory platform, for a module's own acceptance suite. Not a second launcher and not a sandbox. |
 | `src/Re.Product` | internal, bundled in SDK | Surface-neutral product command contracts, presentation helpers and daemon-submit helpers shared by modules. |
 | `src/Re.Sharing` | internal | Game-neutral shared profiles: portable codes, revisions, attachment custody, durable follows, feeds and synchronisation. |

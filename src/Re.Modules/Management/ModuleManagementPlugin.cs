@@ -92,7 +92,7 @@ internal sealed record ModuleAuditInput();
     Examples = new[]
     {
         "rl module new Acme.Game --output ~/src",
-        "rl module new Acme.Game --output ~/src --sdk-project ./src/Re.Module.Sdk",
+        "rl module new Acme.Game --output ~/src --contracts-project ./src/Re.Module.Contracts",
     })]
 internal sealed class ModuleNewCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleNewInput>(service, "module.new");
@@ -103,8 +103,8 @@ internal sealed class ModuleNewCommand(IModuleManagement service)
 /// directory.</param>
 /// <param name="Id">Module id; defaults to a lowercase hyphenated name.</param>
 /// <param name="Group">Command root; defaults from the last name segment.</param>
-/// <param name="SdkProject">A local <c>Re.Module.Sdk</c> project reference instead of a package.</param>
-/// <param name="SdkVersion">SDK package version when no project reference is supplied.</param>
+/// <param name="ContractsProject">A local <c>Re.Module.Contracts</c> project reference instead of a package.</param>
+/// <param name="ContractsVersion">Contracts package version when no project reference is supplied.</param>
 /// <param name="TestingProject">A local <c>Re.Module.Testing</c> project reference.</param>
 /// <param name="TestingVersion">Testing package version when no project reference is supplied.</param>
 internal sealed record ModuleNewInput(
@@ -117,10 +117,10 @@ internal sealed record ModuleNewInput(
     string? Id = null,
     [property: Option("--group", help: "Command root; defaults from the last name segment.")]
     string? Group = null,
-    [property: Option("--sdk-project", help: "Local Re.Module.Sdk project reference.")]
-    string? SdkProject = null,
-    [property: Option("--sdk-version", help: "Re.Module.Sdk package version.")]
-    string? SdkVersion = null,
+    [property: Option("--contracts-project", help: "Local Re.Module.Contracts project reference.")]
+    string? ContractsProject = null,
+    [property: Option("--contracts-version", help: "Re.Module.Contracts package version.")]
+    string? ContractsVersion = null,
     [property: Option("--testing-project", help: "Local Re.Module.Testing project reference.")]
     string? TestingProject = null,
     [property: Option("--testing-version", help: "Re.Module.Testing package version.")]
@@ -731,8 +731,8 @@ internal sealed class ModuleManagementOperations(
             input.Id,
             input.Group,
             input.Output,
-            input.SdkProject,
-            input.SdkVersion,
+            input.ContractsProject,
+            input.ContractsVersion,
             input.TestingProject,
             input.TestingVersion));
         return new ProductCommandResult(

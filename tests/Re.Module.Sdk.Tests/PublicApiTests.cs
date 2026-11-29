@@ -9,7 +9,7 @@ namespace Re.Module.Sdk.Tests;
 /// for semantic review or a runtime compatibility guarantee.</summary>
 public sealed class PublicApiTests
 {
-    private const string BaselineFileName = "PublicApi.Re.Module.Sdk.txt";
+    private const string BaselineFileName = "PublicApi.Re.Module.Contracts.txt";
 
     [Fact]
     public void ModuleSdkPublicSurfaceMatchesBaseline()

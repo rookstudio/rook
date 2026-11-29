@@ -10,6 +10,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+    <ProjectReference Include="..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Games\Re.Contracts.Games.csproj" />
     <ProjectReference Include="..\..\src\Re.Host\Re.Host.csproj" />
     <ProjectReference Include="..\..\src\Re.Kernel\Re.Kernel.csproj" />

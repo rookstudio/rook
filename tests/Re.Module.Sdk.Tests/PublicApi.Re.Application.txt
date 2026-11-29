@@ -3,112 +3,8 @@ type Re.Application.Doctor.ContentGenerationDoctorProbe
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorFinding>> InspectAsync(System.Threading.CancellationToken)
   property Re.Application.Doctor.DoctorArea Area
   property System.String Id
-type Re.Application.Doctor.DoctorArea
-  field Re.Application.Doctor.DoctorArea ContentGeneration = 5
-  field Re.Application.Doctor.DoctorArea Ecosystem = 8
-  field Re.Application.Doctor.DoctorArea EffectJournal = 1
-  field Re.Application.Doctor.DoctorArea InstanceStorage = 3
-  field Re.Application.Doctor.DoctorArea JavaRuntime = 4
-  field Re.Application.Doctor.DoctorArea MetadataCache = 2
-  field Re.Application.Doctor.DoctorArea ProductState = 0
-  field Re.Application.Doctor.DoctorArea SecretVault = 6
-  field Re.Application.Doctor.DoctorArea StorageCapacity = 7
-  field System.Int32 value__
-type Re.Application.Doctor.DoctorCodes
-  field System.String ContentGenerationOk = content-generation-ok
-  field System.String ContentGenerationPending = content-generation-pending
-  field System.String EffectJournalOk = effect-journal-ok
-  field System.String EffectJournalUnclosedIntent = effect-journal-unclosed-intent
-  field System.String InstanceStorageInstallIncomplete = instance-storage-install-incomplete
-  field System.String InstanceStorageLayoutOutdated = instance-storage-layout-outdated
-  field System.String InstanceStorageOk = instance-storage-ok
-  field System.String JavaRuntimeExplicitTargetMissing = java-runtime-explicit-target-missing
-  field System.String JavaRuntimeManagedRuntimePending = java-runtime-managed-runtime-pending
-  field System.String JavaRuntimeManagedRuntimeUnresolved = java-runtime-managed-runtime-unresolved
-  field System.String JavaRuntimeOk = java-runtime-ok
-  field System.String MetadataCacheAbsent = metadata-cache-absent
-  field System.String MetadataCacheOk = metadata-cache-ok
-  field System.String MetadataCacheUnreadable = metadata-cache-unreadable
-  field System.String ModuleLoadFailed = platform.module-load-failed
-  field System.String ModuleLoadNone = platform.module-load-none
-  field System.String ModuleLoadOk = platform.module-load-ok
-  field System.String ProbeFailed = probe-failed
-  field System.String ProductStateAbsent = product-state-absent
-  field System.String ProductStateOk = product-state-ok
-  field System.String ProductStateSchemaUnsupported = product-state-schema-unsupported
-  field System.String ProductStateUnreadable = product-state-unreadable
-  field System.String SecretVaultAvailabilityUnknown = secret-vault-availability-unknown
-  field System.String SecretVaultAvailable = secret-vault-available
-  field System.String SecretVaultUnavailable = secret-vault-unavailable
-  field System.String StorageCapacityCrossVolume = storage-capacity-cross-volume
-  field System.String StorageCapacityExhausted = storage-capacity-exhausted
-  field System.String StorageCapacityOk = storage-capacity-ok
-  field System.String StorageCapacityUnknown = storage-capacity-unknown
-type Re.Application.Doctor.DoctorDiagnostic
-  ctor(Re.Application.Doctor.DoctorArea, System.String, System.String, Re.Application.Doctor.DoctorSeverity, System.String, Re.Application.Doctor.DoctorRepairDisposition)
-  method Re.Application.Doctor.DoctorDiagnostic <Clone>$()
-  method System.Boolean Equals(Re.Application.Doctor.DoctorDiagnostic)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Application.Doctor.DoctorDiagnostic, Re.Application.Doctor.DoctorDiagnostic)
-  method System.Boolean op_Inequality(Re.Application.Doctor.DoctorDiagnostic, Re.Application.Doctor.DoctorDiagnostic)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref Re.Application.Doctor.DoctorArea, ref System.String, ref System.String, ref Re.Application.Doctor.DoctorSeverity, ref System.String, ref Re.Application.Doctor.DoctorRepairDisposition)
-  property Re.Application.Doctor.DoctorArea Area
-  property Re.Application.Doctor.DoctorRepairDisposition RepairDisposition
-  property Re.Application.Doctor.DoctorSeverity Severity
-  property System.String Code
-  property System.String Probe
-  property System.String Remediation
-type Re.Application.Doctor.DoctorFinding
-  ctor(System.String, Re.Application.Doctor.DoctorSeverity, System.String, Re.Application.Doctor.DoctorRepairDisposition)
-  method Re.Application.Doctor.DoctorFinding <Clone>$()
-  method System.Boolean Equals(Re.Application.Doctor.DoctorFinding)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Application.Doctor.DoctorFinding, Re.Application.Doctor.DoctorFinding)
-  method System.Boolean op_Inequality(Re.Application.Doctor.DoctorFinding, Re.Application.Doctor.DoctorFinding)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref Re.Application.Doctor.DoctorSeverity, ref System.String, ref Re.Application.Doctor.DoctorRepairDisposition)
-  property Re.Application.Doctor.DoctorRepairDisposition RepairDisposition
-  property Re.Application.Doctor.DoctorSeverity Severity
-  property System.String Code
-  property System.String Remediation
-type Re.Application.Doctor.DoctorRemediations
-  field System.String ApplyDesiredContent = apply-desired-content
-  field System.String FreeOrRelocateStorage = free-or-relocate-storage
-  field System.String InstallManagedJavaRuntime = install-managed-java-runtime
-  field System.String InstallOrUnlockVault = install-or-unlock-vault
-  field System.String MigrateInstanceLayout = migrate-instance-layout
-  field System.String RebuildMetadataCache = rebuild-metadata-cache
-  field System.String RelocateStoreToWorldVolume = relocate-store-to-world-volume
-  field System.String RepairInstall = repair-install
-  field System.String ReselectJavaRuntime = reselect-java-runtime
-  field System.String ResolveUnclosedIntent = resolve-unclosed-intent
-  field System.String RetryOrInspectSubsystem = retry-or-inspect-subsystem
-  field System.String UpgradeToSupportedSchema = upgrade-to-supported-schema
-type Re.Application.Doctor.DoctorRepairDisposition
-  field Re.Application.Doctor.DoctorRepairDisposition ExplicitRecovery = 2
-  field Re.Application.Doctor.DoctorRepairDisposition IndeterminateProcess = 4
-  field Re.Application.Doctor.DoctorRepairDisposition ManagedState = 1
-  field Re.Application.Doctor.DoctorRepairDisposition None = 0
-  field Re.Application.Doctor.DoctorRepairDisposition UserOwnedData = 3
-  field System.Int32 value__
 type Re.Application.Doctor.DoctorRepairPlanner
   method Re.Application.Doctor.RepairProposal Plan(Re.Application.Doctor.DoctorReport)
-type Re.Application.Doctor.DoctorReport
-  ctor(System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorDiagnostic>, System.Boolean)
-  method Re.Application.Doctor.DoctorReport <Clone>$()
-  method System.Boolean Equals(Re.Application.Doctor.DoctorReport)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Application.Doctor.DoctorReport, Re.Application.Doctor.DoctorReport)
-  method System.Boolean op_Inequality(Re.Application.Doctor.DoctorReport, Re.Application.Doctor.DoctorReport)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorDiagnostic>, ref System.Boolean)
-  property System.Boolean IsHealthy
-  property System.Boolean Truncated
-  property System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorDiagnostic> Diagnostics
 type Re.Application.Doctor.DoctorRequest
   ctor()
   method Re.Application.Doctor.DoctorRequest <Clone>$()
@@ -118,11 +14,6 @@ type Re.Application.Doctor.DoctorRequest
   method System.Boolean op_Inequality(Re.Application.Doctor.DoctorRequest, Re.Application.Doctor.DoctorRequest)
   method System.Int32 GetHashCode()
   method System.String ToString()
-type Re.Application.Doctor.DoctorSeverity
-  field Re.Application.Doctor.DoctorSeverity Error = 2
-  field Re.Application.Doctor.DoctorSeverity Information = 0
-  field Re.Application.Doctor.DoctorSeverity Warning = 1
-  field System.Int32 value__
 type Re.Application.Doctor.EcosystemInstanceHealth
   ctor(System.String, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean)
   method Re.Application.Doctor.EcosystemInstanceHealth <Clone>$()
@@ -146,28 +37,16 @@ type Re.Application.Doctor.EffectJournalDoctorProbe
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorFinding>> InspectAsync(System.Threading.CancellationToken)
   property Re.Application.Doctor.DoctorArea Area
   property System.String Id
-type Re.Application.Doctor.IContentGenerationDoctorProbe
-type Re.Application.Doctor.IDoctorProbe
-  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorFinding>> InspectAsync(System.Threading.CancellationToken)
-  property Re.Application.Doctor.DoctorArea Area
-  property System.String Id
-type Re.Application.Doctor.IEffectJournalDoctorProbe
 type Re.Application.Doctor.IInstanceInventoryInspection
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.EcosystemInstanceHealth>> ReadAsync(System.Threading.CancellationToken)
-type Re.Application.Doctor.IInstanceStorageDoctorProbe
-type Re.Application.Doctor.IJavaRuntimeDoctorProbe
-type Re.Application.Doctor.IMetadataCacheDoctorProbe
 type Re.Application.Doctor.IMetadataCacheInspection
   method System.Threading.Tasks.Task<Re.Application.Doctor.MetadataCacheHealth> ReadHealthAsync(System.Threading.CancellationToken)
 type Re.Application.Doctor.IProductDoctor
   method System.Threading.Tasks.Task<Re.Application.Doctor.DoctorReport> InspectAsync(Re.Application.Doctor.DoctorRequest, System.Threading.CancellationToken)
-type Re.Application.Doctor.IProductStateDoctorProbe
 type Re.Application.Doctor.IProductStateInspection
   method System.Threading.Tasks.Task<Re.Application.Doctor.ProductStateHealth> ReadHealthAsync(System.Threading.CancellationToken)
-type Re.Application.Doctor.ISecretVaultDoctorProbe
 type Re.Application.Doctor.ISecretVaultInspection
   method System.Threading.Tasks.Task<Re.Application.Doctor.SecretVaultAvailability> ReadAvailabilityAsync(System.Threading.CancellationToken)
-type Re.Application.Doctor.IStorageCapacityDoctorProbe
 type Re.Application.Doctor.InstanceStorageDoctorProbe
   ctor(Re.Application.Doctor.IInstanceInventoryInspection)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorFinding>> InspectAsync(System.Threading.CancellationToken)
@@ -430,26 +309,6 @@ type Re.Application.Launching.LaunchWorkflow
   ctor(Re.Host.PluginHost, Re.Kernel.KernelWorkspace, Re.Application.Reconciliation.ReconciliationWorkflow, Re.Host.LaunchSecretBroker, System.Func<System.String>)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.LaunchSecretMaterial, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Threading.CancellationToken)
-type Re.Application.OperationDiagnostic
-  ctor(Re.Application.OperationDiagnosticSeverity, System.String, System.String, System.String, System.Boolean)
-  method Re.Application.OperationDiagnostic <Clone>$()
-  method System.Boolean Equals(Re.Application.OperationDiagnostic)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Application.OperationDiagnostic, Re.Application.OperationDiagnostic)
-  method System.Boolean op_Inequality(Re.Application.OperationDiagnostic, Re.Application.OperationDiagnostic)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref Re.Application.OperationDiagnosticSeverity, ref System.String, ref System.String, ref System.String, ref System.Boolean)
-  property Re.Application.OperationDiagnosticSeverity Severity
-  property System.Boolean Recoverable
-  property System.String Code
-  property System.String Item
-  property System.String Message
-type Re.Application.OperationDiagnosticSeverity
-  field Re.Application.OperationDiagnosticSeverity Error = 2
-  field Re.Application.OperationDiagnosticSeverity Information = 0
-  field Re.Application.OperationDiagnosticSeverity Warning = 1
-  field System.Int32 value__
 type Re.Application.OperationPlan
   ctor(System.String, System.Collections.Generic.IEnumerable<Re.Application.OperationStage>)
   method Re.Application.OperationPlan <Clone>$()
@@ -463,48 +322,10 @@ type Re.Application.OperationPlan
   property System.Int64 TotalBytes
   property System.Int64 TotalFiles
   property System.String OperationId
-type Re.Application.OperationProgress
-  ctor(System.String, Re.Application.OperationStatus, System.String, System.String, System.Double, System.Int64, System.Int64, System.Int64, System.Int64, System.String, System.String)
-  method Re.Application.OperationProgress <Clone>$()
-  method System.Boolean Equals(Re.Application.OperationProgress)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Application.OperationProgress, Re.Application.OperationProgress)
-  method System.Boolean op_Inequality(Re.Application.OperationProgress, Re.Application.OperationProgress)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref Re.Application.OperationStatus, ref System.String, ref System.String, ref System.Double, ref System.Int64, ref System.Int64, ref System.Int64, ref System.Int64, ref System.String, ref System.String)
-  property Re.Application.OperationStatus Status
-  property System.Double Fraction
-  property System.Int64 CompletedBytes
-  property System.Int64 CompletedFiles
-  property System.Int64 TotalBytes
-  property System.Int64 TotalFiles
-  property System.String CurrentItem
-  property System.String OperationId
-  property System.String Stage
-  property System.String StageKey
-  property System.String Summary
 type Re.Application.OperationProgressReporter
   ctor(Re.Application.OperationPlan, Re.Abi.IJobContext)
   method Re.Application.OperationProgress Report(System.String, System.Int64, System.Int64, System.String, Re.Application.OperationStatus)
   property Re.Application.OperationProgress Current
-type Re.Application.OperationResult<T>
-  method Re.Application.OperationResult<T> <Clone>$()
-  method Re.Application.OperationResult<T> Canceled(System.String, System.Collections.Generic.IEnumerable<Re.Application.OperationDiagnostic>)
-  method Re.Application.OperationResult<T> Failure(System.String, System.Collections.Generic.IEnumerable<Re.Application.OperationDiagnostic>, System.Boolean)
-  method Re.Application.OperationResult<T> Failure(System.String, T, System.Collections.Generic.IEnumerable<Re.Application.OperationDiagnostic>, System.Boolean)
-  method Re.Application.OperationResult<T> Success(System.String, T, System.Collections.Generic.IEnumerable<Re.Application.OperationDiagnostic>)
-  method System.Boolean Equals(Re.Application.OperationResult<T>)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Application.OperationResult<T>, Re.Application.OperationResult<T>)
-  method System.Boolean op_Inequality(Re.Application.OperationResult<T>, Re.Application.OperationResult<T>)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  property Re.Application.OperationStatus Status
-  property System.Boolean IsSuccess
-  property System.Collections.Generic.IReadOnlyList<Re.Application.OperationDiagnostic> Diagnostics
-  property System.String OperationId
-  property T Value
 type Re.Application.OperationStage
   ctor(System.String, System.String, System.Double, System.Int64, System.Int64)
   method Re.Application.OperationStage <Clone>$()
@@ -519,14 +340,6 @@ type Re.Application.OperationStage
   property System.Int64 TotalFiles
   property System.String Key
   property System.String Title
-type Re.Application.OperationStatus
-  field Re.Application.OperationStatus Canceled = 4
-  field Re.Application.OperationStatus Failed = 3
-  field Re.Application.OperationStatus Pending = 0
-  field Re.Application.OperationStatus RecoveryRequired = 5
-  field Re.Application.OperationStatus Running = 1
-  field Re.Application.OperationStatus Succeeded = 2
-  field System.Int32 value__
 type Re.Application.OperationThroughput
   ctor(System.Double, System.Nullable<System.TimeSpan>)
   method Re.Application.OperationThroughput <Clone>$()
@@ -755,35 +568,6 @@ type Re.Application.Operations.DaemonProtocol
   method System.Threading.Tasks.Task<T> ReadAsync<T>(System.IO.TextReader, System.Threading.CancellationToken)
 type Re.Application.Operations.DaemonRecovery
   method System.Threading.Tasks.Task RunAsync(Re.Application.Operations.IOperationLedger, Re.Application.Operations.OperationSessionHost, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<System.String>>, System.Threading.CancellationToken)
-type Re.Application.Operations.DaemonRequest
-  ctor(System.String, System.String, System.String, System.String, System.String, System.Nullable<System.Int64>, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Nullable<System.Boolean>, System.Nullable<System.Boolean>, System.Nullable<System.Boolean>, System.Nullable<System.Int32>, System.Nullable<System.Int64>, System.String, System.Nullable<System.Boolean>, System.String, System.Nullable<System.Boolean>, System.Nullable<System.Int32>)
-  method Re.Application.Operations.DaemonRequest <Clone>$()
-  method System.Boolean Equals(Re.Application.Operations.DaemonRequest)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Application.Operations.DaemonRequest, Re.Application.Operations.DaemonRequest)
-  method System.Boolean op_Inequality(Re.Application.Operations.DaemonRequest, Re.Application.Operations.DaemonRequest)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int64>, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Nullable<System.Boolean>, ref System.Nullable<System.Boolean>, ref System.Nullable<System.Boolean>, ref System.Nullable<System.Int32>, ref System.Nullable<System.Int64>, ref System.String, ref System.Nullable<System.Boolean>, ref System.String, ref System.Nullable<System.Boolean>, ref System.Nullable<System.Int32>)
-  property System.Collections.Generic.IReadOnlyList<System.String> Argv
-  property System.Nullable<System.Boolean> Confirmed
-  property System.Nullable<System.Boolean> HasSelection
-  property System.Nullable<System.Boolean> MachineReadable
-  property System.Nullable<System.Boolean> PromptStream
-  property System.Nullable<System.Boolean> Wait
-  property System.Nullable<System.Int32> SelectedIndex
-  property System.Nullable<System.Int32> TimeoutSeconds
-  property System.Nullable<System.Int64> AfterSequence
-  property System.Nullable<System.Int64> Revision
-  property System.String AllowSources
-  property System.String Generation
-  property System.String Id
-  property System.String Kind
-  property System.String Op
-  property System.String OperationId
-  property System.String PromptId
-  property System.String Target
-  property System.String Text
 type Re.Application.Operations.DaemonSender
   ctor(System.Object, System.IntPtr)
   method System.Collections.Generic.IAsyncEnumerable<Re.Application.Operations.DaemonFrame> EndInvoke(System.IAsyncResult)
@@ -807,11 +591,6 @@ type Re.Application.Operations.DaemonStatus
   property System.Boolean PidAlive
   property System.Nullable<System.Int32> Pid
   property System.String SocketPath
-type Re.Application.Operations.DaemonSubmitResolver
-  ctor(System.Object, System.IntPtr)
-  method System.IAsyncResult BeginInvoke(Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken, System.AsyncCallback, System.Object)
-  method System.Threading.Tasks.Task<Re.Application.Operations.SubmitResolution> EndInvoke(System.IAsyncResult)
-  method System.Threading.Tasks.Task<Re.Application.Operations.SubmitResolution> Invoke(Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken)
 type Re.Application.Operations.IDaemonLauncher
   method System.Threading.Tasks.Task<System.Nullable<System.Int32>> StartAsync(System.Threading.CancellationToken)
 type Re.Application.Operations.IOperationLedger
@@ -866,18 +645,6 @@ type Re.Application.Operations.OperationSessionSnapshot
   property System.String OperationId
   property System.String Stage
   property System.String Title
-type Re.Application.Operations.OperationTerminal
-  ctor(Re.Application.OperationStatus, System.String)
-  method Re.Application.Operations.OperationTerminal <Clone>$()
-  method System.Boolean Equals(Re.Application.Operations.OperationTerminal)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Application.Operations.OperationTerminal, Re.Application.Operations.OperationTerminal)
-  method System.Boolean op_Inequality(Re.Application.Operations.OperationTerminal, Re.Application.Operations.OperationTerminal)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref Re.Application.OperationStatus, ref System.String)
-  property Re.Application.OperationStatus Status
-  property System.String Summary
 type Re.Application.Operations.OperationTicket
   ctor(System.String, System.Boolean, System.Threading.Tasks.Task<Re.Application.Operations.OperationTerminal>)
   method Re.Application.Operations.OperationTicket <Clone>$()
@@ -891,33 +658,6 @@ type Re.Application.Operations.OperationTicket
   property System.Boolean AlreadyRunning
   property System.String OperationId
   property System.Threading.Tasks.Task<Re.Application.Operations.OperationTerminal> Completion
-type Re.Application.Operations.SubmitResolution
-  ctor(Re.Application.Operations.SubmitSpec, System.String)
-  method Re.Application.Operations.SubmitResolution <Clone>$()
-  method Re.Application.Operations.SubmitResolution Accept(Re.Application.Operations.SubmitSpec)
-  method Re.Application.Operations.SubmitResolution Refuse(System.String)
-  method System.Boolean Equals(Re.Application.Operations.SubmitResolution)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Application.Operations.SubmitResolution, Re.Application.Operations.SubmitResolution)
-  method System.Boolean op_Inequality(Re.Application.Operations.SubmitResolution, Re.Application.Operations.SubmitResolution)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref Re.Application.Operations.SubmitSpec, ref System.String)
-  property Re.Application.Operations.SubmitSpec Spec
-  property System.String Error
-type Re.Application.Operations.SubmitSpec
-  ctor(System.String, System.String, System.Func<System.IProgress<Re.Application.OperationProgress>, System.Threading.CancellationToken, System.Threading.Tasks.Task<Re.Application.Operations.OperationTerminal>>)
-  method Re.Application.Operations.SubmitSpec <Clone>$()
-  method System.Boolean Equals(Re.Application.Operations.SubmitSpec)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Application.Operations.SubmitSpec, Re.Application.Operations.SubmitSpec)
-  method System.Boolean op_Inequality(Re.Application.Operations.SubmitSpec, Re.Application.Operations.SubmitSpec)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Func<System.IProgress<Re.Application.OperationProgress>, System.Threading.CancellationToken, System.Threading.Tasks.Task<Re.Application.Operations.OperationTerminal>>)
-  property System.Func<System.IProgress<Re.Application.OperationProgress>, System.Threading.CancellationToken, System.Threading.Tasks.Task<Re.Application.Operations.OperationTerminal>> Run
-  property System.String OperationId
-  property System.String Title
 type Re.Application.Reconciliation.ReconciliationApplyRequest
   ctor(Re.Application.Reconciliation.ReconciliationTarget, Re.Application.Reconciliation.ReconciliationSourceConsent, System.Collections.Generic.IReadOnlyList<System.Int32>)
   method Re.Application.Reconciliation.ReconciliationApplyRequest <Clone>$()

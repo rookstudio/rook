@@ -199,16 +199,12 @@ import zipfile
 
 package = pathlib.Path(sys.argv[1])
 expected = {
-    "Re.Module.Sdk.dll",
+    "Re.Module.Contracts.dll",
     "Re.Abi.dll",
     "Re.Contracts.Commands.dll",
     "Re.Contracts.Games.dll",
     "Re.Vocab.Core.dll",
     "Re.Kernel.Contracts.dll",
-    "Re.Accounts.dll",
-    "Re.Application.dll",
-    "Re.Host.dll",
-    "Re.Product.dll",
 }
 with zipfile.ZipFile(package) as archive:
     names = archive.namelist()

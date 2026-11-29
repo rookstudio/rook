@@ -24,11 +24,12 @@ production composition registers a backed operation and a test exercises it.
   CI release automation; an expired or withdrawn release is handled by republishing the branch, not
   by deleting the release assets.
 - The launcher and official module packages are still `1.0.0`; no public release tag has been cut
-  from this tree. `ModuleContract.Version` stays `1` because the `Re.Module.Sdk` public surface did
-  not change in this wave. Kernel-contract additions (`KernelRealmRoot`, `StepEnvelope.Root`,
-  `fs.delete`) are additive, binary-compatible and covered by the kernel approval lock; they do not
-  justify forcing every module to rebuild. Bump the contract only with a `Re.Module.Sdk` surface
-  change, and bump package versions when the first release is tagged.
+  from this tree. `ModuleContract.Version` stays `1` because the module contract surface did not
+  change in this wave; the contract types moved to `Re.Module.Contracts` with the same names and
+  members. Kernel-contract additions (`KernelRealmRoot`, `StepEnvelope.Root`, `fs.delete`) are
+  additive, binary-compatible and covered by the kernel approval lock; they do not justify forcing
+  every module to rebuild. Bump the contract only with a `Re.Module.Contracts` surface change, and
+  bump package versions when the first release is tagged.
 - The gate writes `SHA256SUMS` for the release archives and signs it with the release key only when
   `RL_RELEASE_SIGNING_KEY` is set; a release published without the key is checksum-only. A signature
   proves the sums came from the release key, not that the `install.sh` that checked them is
@@ -39,13 +40,15 @@ production composition registers a backed operation and a test exercises it.
 
 - Modules are trusted startup code in the launcher process. Signatures are admission control, not
   a sandbox. A module can read the launcher's filesystem, environment and network.
-- Two packages expose the module surface. `Re.Module.Contracts` carries the module contract,
-  command and game contracts and the account/share seams, with only logging and dependency
-  injection abstractions; it excludes the kernel implementation, local paths, the terminal UI kit
-  and the Skia/Spectre/SQLite dependencies. `Re.Module.Sdk` remains the full package for modules
-  that open a `KernelWorkspace` or render terminal UI. The gate packs both, compiles a consumer
-  against each and locks the contracts lib set and dependency list. Neither package is a sandbox or
-  a separate process; an out-of-process module ABI would be a new design, not a package reshuffle.
+- `Re.Module.Contracts` is now a real contract assembly, not a re-packaged host subset. It owns the
+  module entry contract, conformance, product-command ergonomics, account/share seams, progress and
+  daemon submit contracts; it bundles only `Re.Abi`, `Re.Contracts.*`, `Re.Vocab.Core` and
+  `Re.Kernel.Contracts` and declares no NuGet dependencies. `Re.Module.Sdk` remains the full
+  package for modules that open a `KernelWorkspace` or render terminal UI, and its `Re.Module.Sdk`
+  assembly is a compatibility shim that forwards the old entry names to Contracts. The gate packs
+  both, compiles a consumer against each and locks the contracts lib set and dependency list.
+  Neither package is a sandbox or a separate process; an out-of-process module ABI would be a new
+  design, not a package reshuffle.
 - `Re.Module.Sdk` still bundles `Re.Cli.UiKit`, and the Minecraft module references that surface
   assembly directly. Progress rendering itself now lives in `Re.Cli`; `Re.Product` carries only the
   progress contract and an injected `IProgress` seam.

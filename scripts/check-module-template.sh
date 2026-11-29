@@ -25,7 +25,7 @@ env \
     XDG_CONFIG_HOME="$root/config" \
     "$rl" --no-color module new "$module" \
         --output "$root/output" \
-        --sdk-project "$PWD/src/Re.Module.Sdk" \
+        --contracts-project "$PWD/src/Re.Module.Contracts" \
         --testing-project "$PWD/src/Re.Module.Testing" >/dev/null
 
 project="$root/output/$module/$module.csproj"

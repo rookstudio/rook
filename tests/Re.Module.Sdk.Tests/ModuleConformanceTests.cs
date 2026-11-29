@@ -23,13 +23,13 @@ public sealed class ModuleConformanceTests
     }
 
     [Fact]
-    public void ModuleContractTypesLiveInTheSdkAssembly()
+    public void ModuleContractTypesLiveInTheContractsAssembly()
     {
-        typeof(ILauncherModule).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
-        typeof(IModuleBuilder).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
-        typeof(ModuleCommandGroup).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
-        typeof(ModuleServices).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
-        typeof(LauncherModuleContractAttribute).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
+        typeof(ILauncherModule).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
+        typeof(IModuleBuilder).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
+        typeof(ModuleCommandGroup).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
+        typeof(ModuleServices).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
+        typeof(LauncherModuleContractAttribute).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
         ModuleContract.Version.Should().Be(1);
     }
 

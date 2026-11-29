@@ -9,6 +9,7 @@ namespace Re.Module.Sdk.Tests;
 public sealed class BundledContractApiTests
 {
     [Theory]
+    [InlineData("Re.Module.Contracts")]
     [InlineData("Re.Product")]
     [InlineData("Re.Application")]
     [InlineData("Re.Accounts")]
@@ -38,18 +39,6 @@ public sealed class BundledContractApiTests
             $"{assemblyName} is bundled in the SDK package; update its baseline deliberately");
     }
 
-    private static Assembly Surface(string assemblyName) => assemblyName switch
-    {
-        "Re.Product" => typeof(Re.Product.ProductCommandResult).Assembly,
-        "Re.Application" => typeof(Re.Application.OperationProgress).Assembly,
-        "Re.Accounts" => typeof(Re.Accounts.Account).Assembly,
-        "Re.Contracts.Commands" => typeof(Re.Contracts.Commands.ArgumentAttribute).Assembly,
-        "Re.Contracts.Games" => typeof(Re.Contracts.Games.GameDefinition).Assembly,
-        "Re.Host" => typeof(Re.Host.PluginHost).Assembly,
-        "Re.Kernel" => typeof(Re.Kernel.KernelWorkspace).Assembly,
-        "Re.Kernel.Contracts" => typeof(Re.Kernel.Contracts.Effect).Assembly,
-        "Re.Platform.Local" => typeof(Re.Platform.Local.ProductPaths).Assembly,
-        "Re.Cli.UiKit" => typeof(Re.Cli.UiKit.Theme).Assembly,
-        _ => throw new ArgumentOutOfRangeException(nameof(assemblyName), assemblyName, null),
-    };
+    private static Assembly Surface(string assemblyName) =>
+        Assembly.Load(new AssemblyName(assemblyName));
 }

@@ -11,8 +11,8 @@ public sealed record ModuleTemplateRequest(
     string? Id = null,
     string? Group = null,
     string? OutputDirectory = null,
-    string? SdkProject = null,
-    string? SdkVersion = null,
+    string? ContractsProject = null,
+    string? ContractsVersion = null,
     string? TestingProject = null,
     string? TestingVersion = null);
 
@@ -34,8 +34,8 @@ public static partial class ModuleTemplate
     /// <summary>The host API the generated manifest requires.</summary>
     public const int MinimumHostApi = 1;
 
-    /// <summary>The default SDK package version written when no project reference is supplied.</summary>
-    public const string DefaultSdkVersion = "1.0.0";
+    /// <summary>The default contracts package version written when no project reference is supplied.</summary>
+    public const string DefaultContractsVersion = "1.0.0";
 
     /// <summary>Creates the scaffold. A non-empty target directory is an error rather than a
     /// merge, so a typo cannot overwrite a module.</summary>
@@ -68,12 +68,12 @@ public static partial class ModuleTemplate
                 $"Target '{root}' already exists. Choose a different name or remove it first.");
         }
 
-        var sdkReference = Reference(
-            "Re.Module.Sdk",
-            request.SdkProject,
-            request.SdkVersion ?? DefaultSdkVersion,
+        var contractsReference = Reference(
+            "Re.Module.Contracts",
+            request.ContractsProject,
+            request.ContractsVersion ?? DefaultContractsVersion,
             root);
-        var contractReferences = ContractProjectReferences(request.SdkProject, root);
+        var contractReferences = ContractProjectReferences(request.ContractsProject, root);
         var includeHostTests = !string.IsNullOrWhiteSpace(request.TestingProject)
             || !string.IsNullOrWhiteSpace(request.TestingVersion);
         var testingReference = includeHostTests
@@ -87,7 +87,7 @@ public static partial class ModuleTemplate
         var files = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [Path.Combine(root, $"{name}.csproj")] =
-                ProjectFile(name, sdkReference, contractReferences),
+                ProjectFile(name, contractsReference, contractReferences),
             [Path.Combine(root, "module.json")] = Manifest(name, id, entryType),
             [Path.Combine(root, $"{className}.cs")] = ModuleSource(name, className, id, group),
             [Path.Combine(root, "README.md")] = Readme(name, id, group, className),
@@ -192,7 +192,7 @@ public static partial class ModuleTemplate
 
     private static string ProjectFile(
         string name,
-        string sdkReference,
+        string contractsReference,
         string contractReferences) =>
         $$"""
         <Project Sdk="Microsoft.NET.Sdk">
@@ -207,7 +207,7 @@ public static partial class ModuleTemplate
             <IsPackable>false</IsPackable>
           </PropertyGroup>
           <ItemGroup>
-            {{sdkReference}}
+            {{contractsReference}}
             {{contractReferences}}
           </ItemGroup>
           <ItemGroup>
@@ -452,22 +452,20 @@ public static partial class ModuleTemplate
         }
         """;
 
-    /// <summary>Project references that the SDK project carries transitively for a package
-    /// consumer but not for a project reference. Only emitted for a workspace scaffold.</summary>
-    private static string ContractProjectReferences(string? sdkProject, string relativeTo)
+    /// <summary>Project references that the contracts project carries for a package consumer but
+    /// not for a project reference. Only emitted for a workspace scaffold.</summary>
+    private static string ContractProjectReferences(string? contractsProject, string relativeTo)
     {
-        if (string.IsNullOrWhiteSpace(sdkProject))
+        if (string.IsNullOrWhiteSpace(contractsProject))
             return string.Empty;
 
-        var path = Path.GetFullPath(sdkProject);
+        var path = Path.GetFullPath(contractsProject);
         var directory = Directory.Exists(path) ? path : Path.GetDirectoryName(path)!;
-        var rookRoot = Path.GetFullPath(Path.Combine(directory, "..", ".."));
         var coreRoot = Path.GetFullPath(Path.Combine(directory, "..", "..", "..", "rook-core"));
         var references = new (string Id, string Directory)[]
         {
             ("Re.Abi", Path.Combine(coreRoot, "src", "Re.Abi")),
             ("Re.Contracts.Commands", Path.Combine(coreRoot, "src", "Re.Contracts.Commands")),
-            ("Re.Product", Path.Combine(rookRoot, "src", "Re.Product")),
         };
         return string.Join(
             "\n            ",

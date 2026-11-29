@@ -135,9 +135,9 @@ public interface IModuleBuilder
     /// <see cref="AddReadiness"/>.</summary>
     void AddLauncherGame(ILauncherGame game);
 
-    /// <summary>Registers one account provider. The loader seeds the
-    /// <see cref="AccountProviderRegistry"/> before modules register and applies accepted
-    /// contributions after the whole load succeeds; a provider manifest declares
+    /// <summary>Registers one account provider. The loader seeds the account provider registry
+    /// before modules register and applies accepted contributions after the whole load succeeds; a
+    /// provider manifest declares
     /// <c>after: ["accounts"]</c>. A duplicate provider id is a load error.</summary>
     void AddAccountProvider(IAccountProvider provider);
 

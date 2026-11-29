@@ -15,14 +15,14 @@ public sealed class ModuleTemplateTests
         Directory.CreateDirectory(root);
         try
         {
-            var sdk = Path.GetFullPath(
-                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Sdk"));
+            var contracts = Path.GetFullPath(
+                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Contracts"));
             var testing = Path.GetFullPath(
                 Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Testing"));
             var result = ModuleTemplate.Create(new ModuleTemplateRequest(
                 "Acme.Game",
                 OutputDirectory: root,
-                SdkProject: sdk,
+                ContractsProject: contracts,
                 TestingProject: testing));
 
             result.ModuleId.Should().Be("acme-game");
@@ -46,10 +46,10 @@ public sealed class ModuleTemplateTests
                 .Should().Contain("example:hello");
 
             var project = File.ReadAllText(result.Project);
-            project.Should().Contain("Re.Module.Sdk.csproj");
+            project.Should().Contain("Re.Module.Contracts.csproj");
             project.Should().Contain("Re.Abi.csproj");
             project.Should().Contain("Re.Contracts.Commands.csproj");
-            project.Should().Contain("Re.Product.csproj");
+            project.Should().NotContain("Re.Product.csproj");
             project.Should().Contain("<Compile Remove=\"tests/**/*.cs\" />");
             File.ReadAllText(result.TestProject)
                 .Should().Contain("Re.Module.Testing.csproj");
@@ -57,7 +57,7 @@ public sealed class ModuleTemplateTests
             var duplicate = () => ModuleTemplate.Create(new ModuleTemplateRequest(
                 "Acme.Game",
                 OutputDirectory: root,
-                SdkProject: sdk,
+                ContractsProject: contracts,
                 TestingProject: testing));
             duplicate.Should().Throw<IOException>();
         }
@@ -75,12 +75,12 @@ public sealed class ModuleTemplateTests
             Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
         try
         {
-            var sdk = Path.GetFullPath(
-                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Sdk"));
+            var contracts = Path.GetFullPath(
+                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Contracts"));
             var result = ModuleTemplate.Create(new ModuleTemplateRequest(
                 "Acme.Game",
                 OutputDirectory: root,
-                SdkProject: sdk));
+                ContractsProject: contracts));
 
             result.Files.Should().NotContain(path => path.EndsWith("ModuleHostTests.cs", StringComparison.Ordinal));
             File.ReadAllText(result.TestProject).Should().NotContain("Re.Module.Testing");
@@ -114,7 +114,7 @@ public sealed class ModuleTemplateTests
         var create = () => ModuleTemplate.Create(new ModuleTemplateRequest(
             "Acme.Game",
             OutputDirectory: Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("n")),
-            SdkProject: Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("n"))));
+            ContractsProject: Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("n"))));
 
         create.Should().Throw<FileNotFoundException>();
     }
@@ -129,11 +129,11 @@ public sealed class ModuleTemplateTests
             var result = ModuleTemplate.Create(new ModuleTemplateRequest(
                 "Acme.Game",
                 OutputDirectory: root,
-                SdkVersion: "9.9.9",
+                ContractsVersion: "9.9.9",
                 TestingVersion: "8.8.8"));
 
             File.ReadAllText(result.Project)
-                .Should().Contain("Include=\"Re.Module.Sdk\" Version=\"9.9.9\"");
+                .Should().Contain("Include=\"Re.Module.Contracts\" Version=\"9.9.9\"");
             File.ReadAllText(result.TestProject)
                 .Should().Contain("Include=\"Re.Module.Testing\" Version=\"8.8.8\"");
         }

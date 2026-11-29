@@ -1,17 +1,17 @@
 # External module SDK
 
-Two packages expose the module surface. `Re.Module.Contracts` is the compile surface for an
-extension module that declares commands, readiness, account providers or share adapters: the
-module contract assembly plus `Re.Abi`, `Re.Contracts.*`, `Re.Vocab.Core`, `Re.Kernel.Contracts`,
-`Re.Accounts`, `Re.Application`, `Re.Host` and `Re.Product`, with only logging and
-dependency-injection abstractions as NuGet dependencies. `Re.Module.Sdk` is the full package: the
-same assemblies plus the kernel implementation, local paths and the terminal UI kit, for a game
-module that opens a `KernelWorkspace` or renders terminal output.
+`Re.Module.Contracts` is the contract assembly and package. It owns the module entry contract
+(`ILauncherModule`, `IModuleBuilder`, `ModuleCommandGroup`, `ModuleServices`, `ModuleOptions`,
+`ModuleContract` and the assembly stamp), the conformance check, the product-command ergonomics a
+module declares, the account and share seams, and the progress/daemon submit contracts. It bundles
+only `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`, `Re.Vocab.Core` and
+`Re.Kernel.Contracts`, and declares no NuGet dependencies.
 
-Both packages carry the module host contract (`ILauncherModule`, `IModuleBuilder`,
-`ModuleCommandGroup`, `ModuleServices`, `ModuleOptions`, `ModuleContract` and the assembly stamp)
-and the conformance check that runs registration and command declaration without activating a
-plugin. Neither drags the launcher project graph into a consumer.
+`Re.Module.Sdk` is the full package for a game module that opens a `KernelWorkspace`, uses local
+path services or renders terminal UI: Contracts plus `Re.Host`, `Re.Application`, `Re.Accounts`,
+`Re.Product`, `Re.Kernel`, `Re.Platform.Local`, `Re.Cli.UiKit` and their public dependencies. Its
+`Re.Module.Sdk.dll` is a compatibility shim that forwards the old module entry names to Contracts,
+so a module built against the previous layout still resolves.
 
 It is a **compile and shape boundary**, not a sandbox. Modules are still trusted startup code:
 permissions are advisory today, and there is no process isolation or hot unload. Signed manifests,
@@ -23,7 +23,7 @@ attenuated per plugin, but the module still runs in-process; see [`security.md`]
 
 `ModuleContract.Version` is **1**, the first stable module contract. A module compiled against a
 different stamp is refused before its contract types are constructed; rebuild it against
-`Re.Module.Sdk` instead of copying an old binary.
+`Re.Module.Contracts` instead of copying an old binary.
 
 The manifest schema is separate from the assembly contract. `module.json` schema **1** is the one
 format: it carries identity, kind, distribution, permissions, settings and capabilities, and
@@ -47,19 +47,18 @@ The in-tree sample uses project references because a local project reference doe
 the package's `PrivateAssets` boundary, and it names only the contract assemblies:
 
 ```xml
-<ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+<ProjectReference Include="..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
 <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
 <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
-<ProjectReference Include="..\..\src\Re.Product\Re.Product.csproj" />
 ```
 
 `dotnet pack src/Re.Module.Contracts/Re.Module.Contracts.csproj -c Release` produces the contract
-package: exactly `Re.Module.Sdk`, `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`,
-`Re.Vocab.Core`, `Re.Kernel.Contracts`, `Re.Accounts`, `Re.Application`, `Re.Host` and `Re.Product`.
-It contains no `Re.Kernel`, `Re.Platform.Local` or `Re.Cli.UiKit` assembly and no SkiaSharp,
-Spectre or SQLite dependency. `dotnet pack src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release`
-produces the full package with those assemblies plus the kernel implementation, local paths, the
-terminal UI kit and their public NuGet dependencies.
+package: exactly `Re.Module.Contracts`, `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`,
+`Re.Vocab.Core` and `Re.Kernel.Contracts`. It declares no NuGet dependencies and contains no host,
+kernel implementation, local path, UI kit, Skia, Spectre or SQLite assembly. `dotnet pack
+src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release` produces the full package: the same contract
+assemblies, the compatibility shim and the host, kernel, local path, UI kit and product
+implementation assemblies with their public NuGet dependencies.
 
 `scripts/check-sdk-consumer.sh` publishes both packages at the exact `<Version>` into
 `artifacts/sdk-feed`, restores each from a fresh package cache with source mapping, and compiles a
@@ -69,10 +68,11 @@ share adapter without naming any implementation assembly. The script also locks 
 package lib set and rejects a nuspec dependency on SkiaSharp, Spectre or SQLite, so the thin
 surface cannot silently regrow.
 
-`tests/Re.Module.Sdk.Tests/PublicApi.*.txt` locks the SDK and every bundled contract surface; a
-shape change must update the baseline deliberately (set `RL_UPDATE_SDK_API_BASELINE=1` for one test
-run). This is an API compatibility gate, not a semantic versioning oracle: runtime behavior still
-needs the conformance and acceptance suites.
+`tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt` locks the contract assembly and
+`PublicApi.*.txt` locks each bundled host assembly; a shape change must update the baseline
+deliberately (set `RL_UPDATE_SDK_API_BASELINE=1` for one test run). This is an API compatibility
+gate, not a semantic versioning oracle: runtime behavior still needs the conformance and acceptance
+suites.
 
 A module still implements `ILauncherModule`, contributes `IPlugin`s, commands, readiness, optional
 launcher games, account providers and share adapters exactly as a first-party module does. The SDK
@@ -176,13 +176,13 @@ under `tests/<Name>.Tests`. The generated tests start with `ModuleConformance.In
 `Re.Module.Testing` project reference is supplied, they also load the module through the real test
 host and run one command. The command refuses an existing target instead of merging into it.
 
-By default the generated project references the `Re.Module.Sdk` package and the generated tests use
-conformance only. `Re.Module.Testing` is project-reference only (it is not a standalone package).
-For development inside this checkout, point at both source projects instead:
+By default the generated project references the `Re.Module.Contracts` package and the generated
+tests use conformance only. `Re.Module.Testing` is project-reference only (it is not a standalone
+package). For development inside this checkout, point at both source projects instead:
 
 ```bash
 rl module new Acme.Game --output /tmp \
-  --sdk-project ./src/Re.Module.Sdk \
+  --contracts-project ./src/Re.Module.Contracts \
   --testing-project ./src/Re.Module.Testing
 ```
 
@@ -261,15 +261,15 @@ not a malicious module.
 ## Compatibility policy
 
 - Assembly contract: exact match with `ModuleContract.Version`. A mismatch is refused before the
-  module type is constructed; rebuild the module against the current SDK.
+  module type is constructed; rebuild the module against the current Contracts package.
 - Manifest schema: this host accepts schema 1 only. A missing `schemaVersion` means 1. A future
   format must add a new schema version rather than silently reusing this one.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
   `ModuleContract.Version` are refused with a named diagnostic.
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
-- Public API baselines cover `Re.Module.Sdk` and every bundled contract/host assembly; this page
-  does not claim a compatibility guarantee beyond the assembly stamp and the manifest rules above.
+- Public API baselines cover `Re.Module.Contracts` and every bundled host assembly; this page does
+  not claim a compatibility guarantee beyond the assembly stamp and the manifest rules above.
 
 ## Signing
 

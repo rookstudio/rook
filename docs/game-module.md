@@ -19,10 +19,11 @@ instances, game-owned mods), read the shipped game READMEs under
 ## 1. Project and manifest
 
 Create `modules/Re.Module.<Game>/Re.Module.<Game>.csproj`, target `net10.0`, and reference
-`Re.Module.Sdk` plus the module's own ecosystem project. The SDK package carries the product,
-application, host, kernel-contract, platform-path and UI contracts a module uses. Do not reference
-`Re.Cli.App` or `Re.Modules`: the command surface is generated from declarations, and the loader
-implementation is not module API.
+`Re.Module.Sdk` plus the module's own ecosystem project. The module contract, product-command
+ergonomics, account/share seams and progress/daemon contracts live in `Re.Module.Contracts`; the
+full SDK package adds the host, kernel, local-path and UI implementations a game needs. Do not
+reference `Re.Cli.App` or `Re.Modules`: the command surface is generated from declarations, and the
+loader implementation is not module API.
 
 Add `module.json` next to the project and copy it to the output:
 
@@ -127,15 +128,18 @@ rl module new Acme.Game --output ~/src
 The generated tree has the project, `module.json`, a readiness contribution, one example product
 command and `tests/Acme.Game.Tests`. That test project runs `ModuleConformance.Inspect` and
 `ModuleTestHost` through load, command listing, readiness and a command run. In this checkout, pass
-`--sdk-project ./src/Re.Module.Sdk --testing-project ./src/Re.Module.Testing` to build against the
-source projects; the command never overwrites an existing target. Replace the example command, keep
-the module identity and contract stamp, and add acceptance tests for real install/launch behavior.
+`--contracts-project ./src/Re.Module.Contracts --testing-project ./src/Re.Module.Testing` to build
+against the source projects; add the full `Re.Module.Sdk` reference when the game opens kernel
+sessions or renders terminal UI. The command never overwrites an existing target. Replace the
+example command, keep the module identity and contract stamp, and add acceptance tests for real
+install/launch behavior.
 
 The repository keeps one complete game-shaped sample at `samples/Re.Sample.Game/`: manifest
 `kind: "game"`, readiness, a command that declares its typed payload, a fetch status page and its
 own ASCII art, plus a `ModuleTestHost` suite. Copy it when the scaffold's hello command is not
 enough of a starting point. `samples/Re.Sample.ExternalModule/` stays the minimal module for an
-external author; its `PackageReference` form is the one the SDK consumer check compiles.
+external author; the contracts consumer check compiles the same command, readiness, account and
+share shape against the `Re.Module.Contracts` package alone.
 
 ## 4. Ecosystem plugin
 

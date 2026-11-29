@@ -110,6 +110,7 @@ public static class LauncherModuleLoader
         "Re.Kernel",
         "Re.Kernel.Contracts",
         "Re.Modules",
+        "Re.Module.Contracts",
         "Re.Module.Sdk",
         "Re.Platform.Local",
         "Re.Product",

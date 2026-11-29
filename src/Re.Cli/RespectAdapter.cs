@@ -232,16 +232,18 @@ internal static class RespectAdapter
         private readonly AbiCommandId _commandId;
         private readonly CommandDeclaration _declaration;
         private readonly Type _tIn;
+        private readonly ApplicationOptions _options;
 
         public PluginHandler(
             PluginHost host, PluginId pluginId, AbiCommandId commandId,
-            CommandDeclaration declaration, Type tIn)
+            CommandDeclaration declaration, Type tIn, ApplicationOptions options)
         {
             _host = host;
             _pluginId = pluginId;
             _commandId = commandId;
             _declaration = declaration;
             _tIn = tIn;
+            _options = options;
         }
 
         public async ValueTask<CommandResult> ExecuteAsync(
@@ -274,37 +276,15 @@ internal static class RespectAdapter
                         JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson));
                     WriteMachineFailure(result, context.Output);
                 }
-                else if (result is IFetchPresentable fetch)
-                {
-                    // A status page names its facts and their meaning; the layout is the core's one
-                    // fetch renderer, so every game's status reads the same without a game-local
-                    // renderer (ADR 0004).
-                    ApplyColorPreference(context.Output.SupportsColor);
-                    FetchRenderer.Render(fetch.Fetch());
-                }
-                else if (result is IRichlyPresentable rich)
-                {
-                    // A result that describes a rich view (cards, tables, images) is preferred over
-                    // the flat-field path: still no surface reference from the plugin (ADR 0004),
-                    // just a fuller schema the surface draws.
-                    ApplyColorPreference(context.Output.SupportsColor);
-                    RichRenderer.Render(rich.Present());
-                }
-                else if (result is IPresentableResult presentable)
-                {
-                    // IPresentableResult comes first (ADR 0004): the one drawing path a plugin can
-                    // take without referencing a surface assembly. A colour-blind destination
-                    // (--no-color, NO_COLOR, TERM=dumb, a redirected stream) is folded into
-                    // SupportsColor by Respect; project it onto Spectre so the two never disagree.
-                    ApplyColorPreference(context.Output.SupportsColor);
-                    Fallback.RenderFields(
-                        presentable.Describe().Select(f => (f.Label, f.Value)).ToList(),
-                        succeeded: result is not ICommandOutcome { Succeeded: false });
-                }
                 else
                 {
-                    ApplyColorPreference(context.Output.SupportsColor);
-                    await Fallback.RenderAsync(result, cancellationToken);
+                    var console = PageChrome.ConsoleFor(_options.StandardOutput ?? Console.Out, context.Output.Width, context.Output.SupportsColor);
+                    var path = string.Join(' ', new[] { _options.Name }.Concat(context.CommandPath));
+                    ResultLayout.Write(console, new Rows(PageChrome.Route(console, path, failed: result is ICommandOutcome { Succeeded: false }), Text.Empty));
+                    if (result is IFetchPresentable fetch)
+                        FetchRenderer.Render(console, fetch.Fetch());
+                    else
+                        await RenderResultAsync(console, result, cancellationToken);
                 }
             }
 
@@ -315,6 +295,22 @@ internal static class RespectAdapter
             return result is ICommandOutcome { Succeeded: false }
                 ? CommandResult.FromExitCode(ExitCodes.Failure)
                 : CommandResult.Success;
+        }
+
+        private static Task RenderResultAsync(IAnsiConsole console, object result, CancellationToken ct)
+        {
+            var succeeded = result is not ICommandOutcome { Succeeded: false };
+            if (result is IRichlyPresentable rich)
+            {
+                RichRenderer.Render(console, rich.Present());
+            }
+            else
+            {
+                if (result is not IPresentableResult presentable)
+                    return Fallback.RenderAsync(console, result, ct);
+                Fallback.RenderFields(console, presentable.Describe().Select(f => (f.Label, f.Value)).ToArray(), succeeded);
+            }
+            return Task.CompletedTask;
         }
 
         /// <summary>Machine-readable stdout is the envelope; a failed outcome still needs one
@@ -337,19 +333,6 @@ internal static class RespectAdapter
                 + (string.IsNullOrWhiteSpace(message)
                     ? "command reported failure; inspect the JSON envelope."
                     : message.Trim()));
-        }
-
-        /// <summary>Folds Respect's colour decision onto Spectre's global console: when the
-        /// destination cannot keep ANSI styling, the profile is downgraded to no colours so the
-        /// theme's markup renders as plain text. When colour survives, Spectre's own capability
-        /// detection is left untouched — it alone knows the terminal's colour depth.</summary>
-        private static void ApplyColorPreference(bool supportsColor)
-        {
-            if (supportsColor)
-                return;
-            var capabilities = AnsiConsole.Profile.Capabilities;
-            capabilities.ColorSystem = ColorSystem.NoColors;
-            capabilities.Ansi = false;
         }
 
         /// <summary>Builds <c>TIn</c> from parsed values: each constructor parameter pairs with

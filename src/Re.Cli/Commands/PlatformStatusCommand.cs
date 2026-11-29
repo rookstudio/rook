@@ -50,7 +50,7 @@ public sealed class PlatformStatusCommand(
         var reports = await Task.WhenAll(inspections).ConfigureAwait(false);
         if (reports.Length == 0)
         {
-            return new ProductCommandResult(
+            return new RichProductResult(
                 true,
                 [
                     new ResultField("Games", "no game modules installed"),
@@ -59,13 +59,18 @@ public sealed class PlatformStatusCommand(
                         "Advice",
                         "Install a game package, then run 'rl status' again."),
                 ],
+                PresentationView.Detail("Game library", [
+                    PresentedField.Of("Games", "no game modules installed"),
+                    PresentedField.Of("Next", "rl module install <package>", Emphasis.Accent),
                     PresentedField.Of("Advice", "Install a game package, then run 'rl status' again.",
                         Emphasis.Muted),
+                ]),
                 new LauncherGameList([]));
         }
 
         var fields = new List<ResultField>(reports.Length * 4);
-        var rows = new List<IReadOnlyList<PresentedValue>>(reports.Length);
+        var ready = new List<PresentedCard>();
+        var needsSetup = new List<PresentedCard>();
         var gameViews = new List<LauncherGameView>(reports.Length);
         foreach (var report in reports)
         {
@@ -82,29 +87,29 @@ public sealed class PlatformStatusCommand(
             fields.Add(new ResultField("Ready", report.Ready ? "ready" : "not ready"));
             fields.Add(new ResultField("Summary", report.Summary));
             fields.Add(new ResultField("Next", next));
-            rows.Add(
-            [
-                new PresentedValue(report.DisplayName, Emphasis.Accent),
-                new PresentedValue(
-                    report.Ready ? "ready" : "not ready",
+            var facts = new List<PresentedField>
+            {
+                PresentedField.Of("Setup", report.Ready ? "ready" : "not ready",
                     report.Ready ? Emphasis.Positive : Emphasis.Warning),
-                new PresentedValue(report.Summary),
-                new PresentedValue(
-                    next,
-                    next == Ready ? Emphasis.Positive : Emphasis.Accent),
-            ]);
+                PresentedField.Of("Summary", report.Summary),
+            };
+            if (report.Steps.Count > 0)
+                facts.Add(PresentedField.Of("Steps", $"{report.Steps.Count(step => step.Done)} of {report.Steps.Count} complete"));
+            if (next != Ready)
+                facts.Add(PresentedField.Of("Next", next, Emphasis.Accent));
+            (report.Ready ? ready : needsSetup).Add(new PresentedCard(report.DisplayName, null, facts));
         }
 
+        // Only the human view puts unfinished setups first; the wire payload keeps module order.
+        var sections = new List<PresentationSection>();
+        if (needsSetup.Count > 0)
+            sections.Add(new CardsSection(needsSetup) { Title = $"Needs attention ({needsSetup.Count})" });
+        if (ready.Count > 0)
+            sections.Add(new CardsSection(ready) { Title = $"Ready ({ready.Count})" });
         return new RichProductResult(
             true,
             fields,
-            new PresentationView(
-            [
-                new TableSection(["Ecosystem", "Ready", "Summary", "Next"], rows)
-                {
-                    Title = "What to do next",
-                },
-            ]),
+            new PresentationView(sections),
             new LauncherGameList(gameViews));
     }
 

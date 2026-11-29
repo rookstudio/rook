@@ -625,7 +625,7 @@ public sealed class ModuleTrustTests
 
             loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
             var module = loaded.Modules.Should().ContainSingle().Subject;
-            module.Verification.Should().Be(ModuleVerification.Signed);
+            module.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
             module.Permissions.Should().ContainSingle().Which.Should().Be("process");
         }
         finally
@@ -671,7 +671,7 @@ public sealed class ModuleTrustTests
 
             audit.Healthy.Should().BeTrue(string.Join("; ", audit.Errors));
             var module = audit.Modules.Should().ContainSingle().Subject;
-            module.Verification.Should().Be(ModuleVerification.Signed);
+            module.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
             module.Permissions.Should().ContainSingle().Which.Should().Be("process");
         }
         finally
@@ -798,7 +798,7 @@ public sealed class ModuleTrustTests
 
             loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
             loaded.Modules.Should().ContainSingle()
-                .Which.Verification.Should().Be(ModuleVerification.Signed);
+                .Which.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
         }
         finally
         {

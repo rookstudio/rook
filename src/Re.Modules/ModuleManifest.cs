@@ -156,6 +156,48 @@ internal static class ModuleCompatibility
                 + $"this host supports schema {ModuleManifest.CurrentSchemaVersion}.";
         }
 
+        if (manifest.SignatureVersion is not (ModuleSignaturePayload.EntryOnlyVersion
+            or ModuleSignaturePayload.AllFilesVersion))
+        {
+            return $"Module '{manifest.Id}' declares signature version {manifest.SignatureVersion}; "
+                + $"supported versions are {ModuleSignaturePayload.EntryOnlyVersion} and "
+                + $"{ModuleSignaturePayload.AllFilesVersion}.";
+        }
+
+        if (manifest.SignatureVersion == ModuleSignaturePayload.AllFilesVersion)
+        {
+            if (manifest.Files is null || manifest.Files.Count == 0)
+            {
+                return $"Module '{manifest.Id}' declares signature version "
+                    + $"{ModuleSignaturePayload.AllFilesVersion} but no files list.";
+            }
+
+            if (!manifest.Files.Any(file => file is not null && string.Equals(
+                    file.Path,
+                    manifest.Assembly,
+                    StringComparison.Ordinal)))
+            {
+                return $"Module '{manifest.Id}' signature version "
+                    + $"{ModuleSignaturePayload.AllFilesVersion} does not list its entry assembly "
+                    + $"'{manifest.Assembly}'.";
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in manifest.Files)
+            {
+                if (file is null || string.IsNullOrEmpty(file.Path) || !seen.Add(file.Path))
+                {
+                    return $"Module '{manifest.Id}' files list contains an empty or duplicate path "
+                        + $"'{file?.Path}'.";
+                }
+            }
+        }
+        else if (manifest.Files is not null)
+        {
+            return $"Module '{manifest.Id}' declares a files list but signature version "
+                + $"{ModuleSignaturePayload.EntryOnlyVersion} signs only the entry assembly.";
+        }
+
         if (manifest.MinHostApi < 1)
         {
             return $"Module '{manifest.Id}' declares host API {manifest.MinHostApi}; "

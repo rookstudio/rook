@@ -25,6 +25,11 @@ type Re.Kernel.Contracts.Effect
   property System.Nullable<System.Int64> ExactBytes
   property System.String Kind
   property System.String Target
+type Re.Kernel.Contracts.EffectKinds
+  field System.String FileDelete = fs.delete
+  field System.String FileSystem = fs
+  method System.Boolean IsDelete(Re.Kernel.Contracts.Effect)
+  method System.Boolean IsDeleteKind(System.String)
 type Re.Kernel.Contracts.ICapability
   method Re.Kernel.Contracts.ICapability Attenuate(System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>)
   property System.Boolean IsRevoked
@@ -135,6 +140,7 @@ type Re.Kernel.Contracts.StepEnvelope
   property Re.Kernel.Contracts.StepId Id
   property System.Boolean Interruptible
   property System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect> Effects
+  property System.String Root
 type Re.Kernel.Contracts.StepId
   ctor(System.String)
   method System.Boolean Equals(Re.Kernel.Contracts.StepId)

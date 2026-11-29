@@ -20,7 +20,7 @@ We will acknowledge reports within 5 business days and keep you informed of prog
 
 The interesting surface here is the trust model: capabilities a plugin may obtain, effect
 refusal and containment, secrets scoping, and the launch path. The kernel enforces these
-invariants by test (`docs/canon.md` §7.1) — a report that an invariant does not hold is a
+invariants by test (`docs/canon.md`, "Kernel invariants") — a report that an invariant does not hold is a
 kernel bug regardless of which plugin exercised it.
 
 Third-party modules can be installed and loaded. They are trusted in-process code: manifest

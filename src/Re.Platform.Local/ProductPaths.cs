@@ -48,8 +48,19 @@ public sealed record ProductPaths
         ? Path.Combine(Data, "run")
         : Path.GetFullPath(Path.Combine(_runtimeHome, ProductDirectory));
 
-    /// <summary>Unix domain socket the daemon listens on and clients connect to.</summary>
-    public string DaemonSocket => Path.Combine(RuntimeRoot, "daemon.sock");
+    /// <summary>Unix domain socket the daemon listens on and clients connect to. The explicit
+    /// override exists so the gRPC edge and the operation daemon can be pointed at one test socket;
+    /// both sides read this same variable.</summary>
+    public string DaemonSocket
+    {
+        get
+        {
+            var configured = Environment.GetEnvironmentVariable("RELAUNCH_RL_DAEMON_SOCKET");
+            return string.IsNullOrWhiteSpace(configured)
+                ? Path.Combine(RuntimeRoot, "daemon.sock")
+                : Path.GetFullPath(configured);
+        }
+    }
 
     /// <summary>File recording the running daemon's process id, for status and graceful stop.</summary>
     public string DaemonPid => Path.Combine(RuntimeRoot, "daemon.pid");

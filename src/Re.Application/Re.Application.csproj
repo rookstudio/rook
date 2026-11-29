@@ -4,6 +4,9 @@
     <PackageDescription>GUI-neutral application operations and progress models for Rook.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Re.Application.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />

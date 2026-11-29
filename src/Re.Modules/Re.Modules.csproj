@@ -14,7 +14,6 @@
     <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="rl" />
     <InternalsVisibleTo Include="Re.Cli.Tests" />
     <InternalsVisibleTo Include="Re.Acceptance.Tests" />
     <InternalsVisibleTo Include="Re.Module.Accounts" />

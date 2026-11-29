@@ -1,12 +1,8 @@
 type Re.Product.AccountCompleter
   ctor(Re.Product.IAccountListing)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Contracts.Commands.CompletionRequest, System.Threading.CancellationToken)
-type Re.Product.ConsoleOperationProgress
-  ctor(System.IO.TextWriter, System.Func<System.DateTimeOffset>, System.Nullable<System.Boolean>)
-  method System.String Format(Re.Application.OperationProgress, Re.Application.OperationThroughput)
-  method System.Void Report(Re.Application.OperationProgress)
 type Re.Product.DaemonBackground
-  method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> SubmitAsync(Re.Application.Operations.DaemonGateway, System.Boolean, Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> SubmitAsync(Re.Application.Operations.DaemonGateway, System.Boolean, Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken, System.IProgress<Re.Application.OperationProgress>)
   method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> UnavailableAsync(Re.Application.Operations.DaemonGateway, System.Threading.CancellationToken)
 type Re.Product.EcosystemReadinessReport
   ctor(System.String, System.String, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ReadinessStep>, System.String)
@@ -180,9 +176,6 @@ type Re.Product.IProductOperations
 type Re.Product.ISnapshotOperations
 type Re.Product.IStoreOperations
 type Re.Product.IVersionOperations
-type Re.Product.JsonOperationProgress
-  ctor(System.IO.TextWriter)
-  method System.Void Report(Re.Application.OperationProgress)
 type Re.Product.LauncherAccountBindingView
   ctor(System.String, System.String)
   method Re.Product.LauncherAccountBindingView <Clone>$()
@@ -315,6 +308,7 @@ type Re.Product.LauncherDaemonStatusView
   method System.Void Deconstruct(ref System.Boolean, ref System.String, ref System.Nullable<System.Int32>, ref System.Boolean)
   property System.Boolean Listening
   property System.Boolean PidAlive
+  property System.Boolean Running
   property System.Nullable<System.Int32> Pid
   property System.String SocketPath
 type Re.Product.LauncherDoctorDiagnosticView

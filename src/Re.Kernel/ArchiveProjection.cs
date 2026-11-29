@@ -129,12 +129,30 @@ internal sealed record ArchiveProjectionSource(
     IReadOnlyList<string> ExcludePrefixes);
 
 /// <summary>Dispatches the archive protocol before the ordinary byte/fetch executor.</summary>
-public sealed class ArchiveProjectionExecutor(LocalRealm realm, IStepExecutor fallback)
-    : IStepExecutor
+public sealed class ArchiveProjectionExecutor : IStepExecutor
 {
     private const int MaxEntries = 4096;
     private const long MaxEntryBytes = 256L << 20;
     private const long MaxTotalBytes = 512L << 20;
+
+    private readonly IStepExecutor _fallback;
+    private readonly Func<string?, LocalRealm> _realms;
+
+    /// <summary>Creates a decorator over one realm.</summary>
+    public ArchiveProjectionExecutor(LocalRealm realm, IStepExecutor fallback)
+        : this(realm, fallback, realms: null)
+    {
+    }
+
+    /// <summary>Creates a decorator that routes a step to the realm its
+    /// <see cref="StepEnvelope.Root"/> names, falling back to <paramref name="realm"/> when the step
+    /// names nothing.</summary>
+    public ArchiveProjectionExecutor(
+        LocalRealm realm, IStepExecutor fallback, Func<string?, LocalRealm>? realms)
+    {
+        _fallback = fallback;
+        _realms = realms ?? (_ => realm);
+    }
 
     /// <inheritdoc />
     public async Task ExecuteAsync(
@@ -150,14 +168,15 @@ public sealed class ArchiveProjectionExecutor(LocalRealm realm, IStepExecutor fa
             return;
         }
 
+        var targetRealm = _realms(step.Root);
         var (target, promise, recipe) = Shape(step, expected);
         var sourcePaths = new Dictionary<string, string>(StringComparer.Ordinal);
 
         // Demand the entire declared reach before creating a staged form. A missing read grant must
         // therefore leave no filesystem trace, just as a refused fetch sends no packet.
-        realm.Locate(capability, target, write: true);
+        targetRealm.Locate(capability, target, write: true);
         foreach (var source in recipe.Sources)
-            sourcePaths[source.Target] = realm.Locate(capability, source.Target, write: false);
+            sourcePaths[source.Target] = targetRealm.Locate(capability, source.Target, write: false);
 
         foreach (var source in recipe.Sources)
         {
@@ -169,7 +188,7 @@ public sealed class ArchiveProjectionExecutor(LocalRealm realm, IStepExecutor fa
                     $"archive source '{source.Target}' is {actual}, expected {source.Promise}");
         }
 
-        var existing = await ArchiveProjectionVerifier.VerifyAsync(realm, target, promise, ct);
+        var existing = await ArchiveProjectionVerifier.VerifyAsync(targetRealm, target, promise, ct);
         if (existing is ProjectionState.Match)
             return;
         if (existing is ProjectionState.Mismatch)
@@ -177,10 +196,10 @@ public sealed class ArchiveProjectionExecutor(LocalRealm realm, IStepExecutor fa
                 "archive.target-exists",
                 $"archive projection target '{target}' exists but does not match its recipe");
 
-        var stage = realm.PrepareTreeStage(step.Id);
+        var stage = targetRealm.PrepareTreeStage(step.Id);
         try
         {
-            await WalkAsync(recipe, sourcePaths, realm.Features.CaseSensitive,
+            await WalkAsync(recipe, sourcePaths, targetRealm.Features.CaseSensitive,
                 async (entry, output, token) =>
                 {
                     var destination = Path.Combine(stage, output);
@@ -200,14 +219,14 @@ public sealed class ArchiveProjectionExecutor(LocalRealm realm, IStepExecutor fa
                 "archive.invalid-container", $"an archive source cannot be read: {ex.Message}");
         }
 
-        realm.CommitTree(step.Id, target);
+        targetRealm.CommitTree(step.Id, target);
 
         // Record the canonical tree digest so the next satisfaction check is a digest comparison
         // rather than a re-derivation from sources. Best-effort: a tree that cannot be re-hashed
         // here simply verifies in full next time.
-        var committed = await ArchiveProjectionVerifier.FlatTreeDigestAsync(realm.Inspect(target), ct);
+        var committed = await ArchiveProjectionVerifier.FlatTreeDigestAsync(targetRealm.Inspect(target), ct);
         if (committed is not null)
-            await realm.RecordProjectionAsync(target, promise, committed, ct);
+            await targetRealm.RecordProjectionAsync(target, promise, committed, ct);
     }
 
     internal static void ValidateObservation(
@@ -353,18 +372,39 @@ public sealed class ArchiveProjectionExecutor(LocalRealm realm, IStepExecutor fa
 
 /// <summary>Answers a derivation promise by comparing the visible tree with the promised sources,
 /// selection and modes; ordinary byte promises pass to the realm observer unchanged.</summary>
-public sealed class ArchiveProjectionObserver(
-    LocalRealm realm, IWorldObserver fallback) : IWorldObserver
+public sealed class ArchiveProjectionObserver : IWorldObserver
 {
+    private readonly IWorldObserver _fallback;
+    private readonly Func<string?, LocalRealm> _realms;
+
+    /// <summary>Creates an observer over one realm.</summary>
+    public ArchiveProjectionObserver(LocalRealm realm, IWorldObserver fallback)
+        : this(realm, fallback, realms: null)
+    {
+    }
+
+    /// <summary>Creates an observer that verifies a projection in the realm its step names.</summary>
+    public ArchiveProjectionObserver(
+        LocalRealm realm, IWorldObserver fallback, Func<string?, LocalRealm>? realms)
+    {
+        _fallback = fallback;
+        _realms = realms ?? (_ => realm);
+    }
+
+    /// <inheritdoc />
+    public Task<Fingerprint?> ObserveAsync(
+        Effect effect, Fingerprint? promised, CancellationToken ct) =>
+        ObserveAsync(null, effect, promised, ct);
+
     /// <inheritdoc />
     public async Task<Fingerprint?> ObserveAsync(
-        Effect effect, Fingerprint? promised, CancellationToken ct)
+        string? root, Effect effect, Fingerprint? promised, CancellationToken ct)
     {
         if (!ArchiveProjectionProtocol.Recognizes(promised))
-            return await fallback.ObserveAsync(effect, promised, ct);
+            return await _fallback.ObserveAsync(root, effect, promised, ct);
 
         return await ArchiveProjectionVerifier.VerifyAsync(
-            realm, effect.Target, promised!.Value, ct)
+            _realms(root), effect.Target, promised!.Value, ct)
             switch
             {
                 ProjectionState.Missing => null,
@@ -372,6 +412,10 @@ public sealed class ArchiveProjectionObserver(
                 _ => new Fingerprint("archive-projection-v1:mismatch"),
             };
     }
+
+    /// <inheritdoc />
+    public Task<bool> ExistsAsync(string? root, Effect effect, CancellationToken ct) =>
+        _fallback.ExistsAsync(root, effect, ct);
 
     /// <inheritdoc />
     public Task<bool> HasStagedAsync(StepId step, CancellationToken ct) =>

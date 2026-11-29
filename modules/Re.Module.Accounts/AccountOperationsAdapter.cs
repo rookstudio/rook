@@ -119,17 +119,47 @@ internal sealed class AccountOperationsAdapter(
         var data = new LauncherAccountList(
             found.Select(account => View(account, account.Id == selected)).ToArray(),
             selected);
-        if (found.Count == 0)
-            return new ProductCommandResult(
-                true, [new ResultField("Accounts", "none")], data);
-
-        return new ProductCommandResult(
-            true,
-            found.Select(account => new ResultField(
+        const string offlineLogin = "rl account login offline --name <name>";
+        var provider = providers.List().FirstOrDefault(candidate =>
+            !string.Equals(candidate.Id, AccountProviders.Offline, StringComparison.Ordinal));
+        var fields = found.Count == 0
+            ? provider is null
+                ? [
+                    new ResultField("Accounts", "none"),
+                    new ResultField("Next", offlineLogin),
+                ]
+                : [
+                    new ResultField("Accounts", "none"),
+                    new ResultField("Next", offlineLogin),
+                    new ResultField(
+                        "Advice",
+                        $"A provider account can sign in with 'rl account login {provider.Id}'."),
+                ]
+            : found.Select(account => new ResultField(
                 account.Id,
                 $"{account.Username} — {account.Provider}"
-                + (account.Id == selected ? " (selected)" : string.Empty))).ToArray(),
-            data);
+                + (account.Id == selected ? " (selected)" : string.Empty))).ToArray();
+        var view = found.Count == 0
+            ? PresentationView.Detail("Accounts", provider is null
+                ? [
+                    PresentedField.Of("Accounts", "No accounts yet."),
+                    PresentedField.Of("Next", offlineLogin, Emphasis.Accent),
+                ]
+                : [
+                    PresentedField.Of("Accounts", "No accounts yet."),
+                    PresentedField.Of("Next", offlineLogin, Emphasis.Accent),
+                    PresentedField.Of(
+                        "Advice",
+                        $"A provider account can sign in with 'rl account login {provider.Id}'.",
+                        Emphasis.Muted),
+                ])
+            : ProductPresentation.Table("Accounts", ["Name", "Provider", "Selection", "Account ID"],
+                data.Accounts.Select(account => (IReadOnlyList<PresentedValue>)[
+                    new(account.Username, Emphasis.Accent), new(account.Provider),
+                    new(account.Selected ? "selected" : null, Emphasis.Positive),
+                    new(account.Id, Emphasis.Muted),
+                ]));
+        return new RichProductResult(true, fields, view, data);
     }
 
     private async Task<ProductCommandResult> ShowAsync(string reference, CancellationToken ct)

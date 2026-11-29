@@ -56,8 +56,16 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
         foreach (var command in commands)
             fields.Add(new ResultField(string.Join(' ', command.Path), command.Summary));
 
-        return Task.FromResult(new ProductCommandResult(
-            true, fields, new LauncherCommandCatalog(commands)));
+        var sections = commands.GroupBy(command => command.Path[0]).Select(group =>
+            (PresentationSection)new TableSection(["Command", "Description"],
+                group.Select(command => (IReadOnlyList<PresentedValue>)[
+                    new("rl " + string.Join(' ', command.Path), Emphasis.Accent), new(command.Summary),
+                ]).ToArray())
+            {
+                Title = group.Key,
+            }).ToArray();
+        return Task.FromResult<ProductCommandResult>(new RichProductResult(
+            true, fields, new PresentationView(sections), new LauncherCommandCatalog(commands)));
     }
 
     /// <summary>Every declaration order is the host's discovery order; a surface needs one stable

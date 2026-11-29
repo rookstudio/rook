@@ -137,6 +137,13 @@ rename, and refuses while
 under `$XDG_DATA_HOME/applications` and `$XDG_DATA_HOME/icons`. `--uninstall` removes only those
 three things; the CLI tree, product data and user game modules are preserved.
 
+The client authenticates every RPC with the daemon's per-run token. It reads the first readable
+file of `RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
+`$XDG_STATE_HOME/relauncher/daemon.token` and `$HOME/.local/state/relauncher/daemon.token`, and
+reports `DAEMON_TOKEN_MISSING` when none exists. Start the daemon before the app (`run.sh` does) or
+point both at the same `RELAUNCHD_TOKEN_FILE`. The token is `0600` in a `0700` directory and is
+regenerated on every daemon start.
+
 ## First launch
 
 Start with the platform status, which names the next command for every installed game:
@@ -188,6 +195,7 @@ rl minecraft instance launch main --allow-launch
 | Configuration and selected game | `$XDG_CONFIG_HOME/relauncher` or `~/.config/relauncher` |
 | Download and metadata cache | `$XDG_CACHE_HOME/relauncher` or `~/.cache/relauncher` |
 | Daemon socket and pid | `$XDG_RUNTIME_DIR/relauncher` |
+| Daemon token | `$XDG_RUNTIME_DIR/relauncher/daemon.token` (then `$XDG_STATE_HOME`/`$HOME/.local/state` when unset) |
 
 Online credentials are never stored in the database; they live in Secret Service behind opaque
 references. An unavailable or locked vault is a named failure, not a plaintext fallback.

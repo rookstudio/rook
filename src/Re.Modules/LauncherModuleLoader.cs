@@ -42,6 +42,9 @@ public sealed class LauncherModuleSet
     /// <summary>Module-owned help groups.</summary>
     public List<ModuleCommandGroup> Groups { get; } = [];
 
+    /// <summary>Root command names contributed by game modules, for the launcher's home page.</summary>
+    public HashSet<string> GameCommandRoots { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Module-owned doctor probes.</summary>
     public List<IDoctorProbe> DoctorProbes { get; } = [];
 
@@ -65,6 +68,26 @@ public sealed class LauncherModuleSet
 
     /// <summary>Human-readable load failures, surfaced as startup diagnostics.</summary>
     public List<string> Errors { get; } = [];
+
+    private readonly Dictionary<PluginId, ModuleVerification> _pluginVerification = new();
+
+    /// <summary>The trust evidence the loader established for the module that contributed
+    /// <paramref name="pluginId"/>. A plugin the loader did not record reads as unsigned.</summary>
+    public ModuleVerification VerificationOf(PluginId pluginId) =>
+        _pluginVerification.TryGetValue(pluginId, out var verification)
+            ? verification
+            : ModuleVerification.Unsigned;
+
+    /// <summary>Maps a contributed plugin to the trust tier the composition should claim:
+    /// <see cref="TrustLevel.Signed"/> only when the module's signature actually verified,
+    /// otherwise <see cref="TrustLevel.Unsigned"/>. Digest-only is not a publisher identity.</summary>
+    public TrustLevel TrustLevelOf(PluginId pluginId) =>
+        VerificationOf(pluginId) is ModuleVerification.Signed or ModuleVerification.SignedEntryOnly
+            ? TrustLevel.Signed
+            : TrustLevel.Unsigned;
+
+    internal void RecordPluginVerification(PluginId pluginId, ModuleVerification verification) =>
+        _pluginVerification.TryAdd(pluginId, verification);
 }
 
 /// <summary>Loads trusted startup modules from a directory of manifests. The platform has no
@@ -342,7 +365,10 @@ public static class LauncherModuleLoader
                     result.RecordPluginVerification(pluginId, trust.Verification);
                     result.Plugins.Add((pluginId, plugin));
                 }
-                result.Groups.AddRange(module.Groups);
+                var commandGroups = module.Groups;
+                result.Groups.AddRange(commandGroups);
+                if (manifest.IsGame)
+                    result.GameCommandRoots.UnionWith(commandGroups.Select(group => group.Name));
                 foreach (var probe in builder.DoctorProbes)
                 {
                     if (!seenProbeIds.Add(probe.Id))

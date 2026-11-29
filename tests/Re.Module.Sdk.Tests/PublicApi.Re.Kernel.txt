@@ -17,6 +17,14 @@ type Re.Kernel.Answer
   property Re.Kernel.Contracts.Payload Value
   property System.Boolean Answered
   property System.String Reason
+type Re.Kernel.ApplyLease
+  method Re.Kernel.ApplyLease Acquire(Re.Kernel.KernelWorkspace)
+  method System.Void Dispose()
+  property System.String Path
+type Re.Kernel.ApplyLeaseBusyException
+  ctor(System.String, System.Exception)
+  field System.String Refusal = another apply is already running in this workspace
+  property System.String WorkspaceRoot
 type Re.Kernel.ApplyOutcome
   ctor(Re.Kernel.OutcomeKind, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.StepId>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.StepId>, System.Collections.Generic.IReadOnlyList<System.ValueTuple<Re.Kernel.Contracts.StepId, Re.Kernel.Contracts.Diagnostic>>)
   method Re.Kernel.ApplyOutcome <Clone>$()
@@ -33,20 +41,28 @@ type Re.Kernel.ApplyOutcome
   property System.Collections.Generic.IReadOnlyList<System.ValueTuple<Re.Kernel.Contracts.StepId, Re.Kernel.Contracts.Diagnostic>> Failed
 type Re.Kernel.ArchiveProjectionExecutor
   ctor(Re.Kernel.LocalRealm, Re.Kernel.IStepExecutor)
+  ctor(Re.Kernel.LocalRealm, Re.Kernel.IStepExecutor, System.Func<System.String, Re.Kernel.LocalRealm>)
   method System.Threading.Tasks.Task ExecuteAsync(Re.Kernel.Contracts.StepEnvelope, Re.Kernel.Contracts.ICapability, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Threading.CancellationToken)
 type Re.Kernel.ArchiveProjectionObserver
   ctor(Re.Kernel.LocalRealm, Re.Kernel.IWorldObserver)
+  ctor(Re.Kernel.LocalRealm, Re.Kernel.IWorldObserver, System.Func<System.String, Re.Kernel.LocalRealm>)
   method System.Threading.Tasks.Task DiscardStagedAsync(Re.Kernel.Contracts.StepId, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> ExistsAsync(System.String, Re.Kernel.Contracts.Effect, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> HasStagedAsync(Re.Kernel.Contracts.StepId, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Nullable<Re.Kernel.Fingerprint>> ObserveAsync(Re.Kernel.Contracts.Effect, System.Nullable<Re.Kernel.Fingerprint>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Nullable<Re.Kernel.Fingerprint>> ObserveAsync(System.String, Re.Kernel.Contracts.Effect, System.Nullable<Re.Kernel.Fingerprint>, System.Threading.CancellationToken)
 type Re.Kernel.ArtifactTreeProjectionExecutor
   ctor(Re.Kernel.LocalRealm, Re.Kernel.IStepExecutor)
+  ctor(Re.Kernel.LocalRealm, Re.Kernel.IStepExecutor, System.Func<System.String, Re.Kernel.LocalRealm>)
   method System.Threading.Tasks.Task ExecuteAsync(Re.Kernel.Contracts.StepEnvelope, Re.Kernel.Contracts.ICapability, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Threading.CancellationToken)
 type Re.Kernel.ArtifactTreeProjectionObserver
   ctor(Re.Kernel.LocalRealm, Re.Kernel.IWorldObserver)
+  ctor(Re.Kernel.LocalRealm, Re.Kernel.IWorldObserver, System.Func<System.String, Re.Kernel.LocalRealm>)
   method System.Threading.Tasks.Task DiscardStagedAsync(Re.Kernel.Contracts.StepId, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> ExistsAsync(System.String, Re.Kernel.Contracts.Effect, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> HasStagedAsync(Re.Kernel.Contracts.StepId, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Nullable<Re.Kernel.Fingerprint>> ObserveAsync(Re.Kernel.Contracts.Effect, System.Nullable<Re.Kernel.Fingerprint>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Nullable<Re.Kernel.Fingerprint>> ObserveAsync(System.String, Re.Kernel.Contracts.Effect, System.Nullable<Re.Kernel.Fingerprint>, System.Threading.CancellationToken)
 type Re.Kernel.BarrierPolicy
   ctor(System.Int32, System.Int32)
   method System.Boolean Equals(Re.Kernel.BarrierPolicy)
@@ -77,6 +93,7 @@ type Re.Kernel.BlobId
   property System.String Hex
 type Re.Kernel.CapabilityBroker
   ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.Collections.Generic.IReadOnlyList<System.String>>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Seal>)
+  ctor(System.Collections.Generic.IReadOnlyDictionary<System.String, System.Collections.Generic.IReadOnlyList<System.String>>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Seal>, System.Collections.Generic.IReadOnlyList<System.String>)
   method Re.Kernel.Contracts.Diagnostic Validate(Re.Kernel.Contracts.StepEnvelope)
   method System.Threading.Tasks.Task<Re.Kernel.Contracts.ICapability> IssueAsync(Re.Kernel.Contracts.StepEnvelope, System.Threading.CancellationToken)
 type Re.Kernel.CapabilityGuard
@@ -145,8 +162,10 @@ type Re.Kernel.ISupervisor
   method Re.Kernel.Contracts.IProcessStarter Bind(Re.Kernel.Contracts.OperationId, Re.Kernel.Contracts.StepEnvelope)
 type Re.Kernel.IWorldObserver
   method System.Threading.Tasks.Task DiscardStagedAsync(Re.Kernel.Contracts.StepId, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> ExistsAsync(System.String, Re.Kernel.Contracts.Effect, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> HasStagedAsync(Re.Kernel.Contracts.StepId, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Nullable<Re.Kernel.Fingerprint>> ObserveAsync(Re.Kernel.Contracts.Effect, System.Nullable<Re.Kernel.Fingerprint>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Nullable<Re.Kernel.Fingerprint>> ObserveAsync(System.String, Re.Kernel.Contracts.Effect, System.Nullable<Re.Kernel.Fingerprint>, System.Threading.CancellationToken)
 type Re.Kernel.JournalEntry
   ctor(System.Int64, Re.Kernel.Contracts.OperationId, Re.Kernel.Contracts.StepId, Re.Kernel.JournalKind, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
   method Re.Kernel.JournalEntry <Clone>$()
@@ -163,12 +182,29 @@ type Re.Kernel.JournalEntry
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Expected
   property System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect> Effects
   property System.Int64 Sequence
+  property System.String Root
 type Re.Kernel.JournalKind
   field Re.Kernel.JournalKind Intent = 0
   field Re.Kernel.JournalKind Outcome = 1
   field System.Int32 value__
+type Re.Kernel.KernelRealmRoot
+  ctor(System.String, System.String)
+  field System.String DefaultId = world
+  method Re.Kernel.KernelRealmRoot <Clone>$()
+  method Re.Kernel.KernelRealmRoot World(Re.Kernel.KernelWorkspace)
+  method System.Boolean Equals(Re.Kernel.KernelRealmRoot)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.KernelRealmRoot, Re.Kernel.KernelRealmRoot)
+  method System.Boolean op_Inequality(Re.Kernel.KernelRealmRoot, Re.Kernel.KernelRealmRoot)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Id
+  property System.String Path
 type Re.Kernel.KernelSession
+  ctor(Re.Kernel.KernelWorkspace, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.KernelRealmRoot>)
   ctor(Re.Kernel.KernelWorkspace, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Seal>, System.Collections.Generic.IReadOnlyList<System.String>, Re.Kernel.IFetcher, System.Collections.Generic.IReadOnlyList<System.String>, Re.Abi.ISecretVault, System.Collections.Generic.IReadOnlyList<System.String>)
+  ctor(Re.Kernel.KernelWorkspace, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Seal>, System.Collections.Generic.IReadOnlyList<System.String>, Re.Kernel.IFetcher, System.Collections.Generic.IReadOnlyList<System.String>, Re.Abi.ISecretVault, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.KernelRealmRoot>)
   method Re.Kernel.Contracts.Diagnostic Validate(Re.Kernel.Contracts.StepEnvelope)
   method Re.Kernel.Proposal Propose(Re.Kernel.Contracts.OperationId, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.StepEnvelope>)
   method System.Threading.Tasks.Task<Re.Kernel.RecoveryReport> RecoverAsync(System.Threading.CancellationToken)
@@ -190,6 +226,7 @@ type Re.Kernel.KernelWorkspace
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String)
+  property System.String ApplyLock
   property System.String Journal
   property System.String Projections
   property System.String Root
@@ -198,6 +235,7 @@ type Re.Kernel.KernelWorkspace
   property System.String World
 type Re.Kernel.KernelWorkspaceInspection
   ctor(Re.Kernel.KernelWorkspace)
+  ctor(Re.Kernel.KernelWorkspace, System.Collections.Generic.IReadOnlyList<Re.Kernel.KernelRealmRoot>)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Kernel.JournalEntry>> ReadUnclosedAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Nullable<System.Boolean>> ReadStoreSharesWorldVolumeAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Nullable<System.Int64>> ReadCapacityAsync(System.Threading.CancellationToken)
@@ -210,8 +248,10 @@ type Re.Kernel.LocalArchiveFetcher
 type Re.Kernel.LocalRealm
   ctor(System.String, System.String, System.String, System.String, System.Nullable<Re.Kernel.MaterializationPolicy>, System.String, System.Nullable<System.Int64>, System.String)
   field System.String StoreSourceKind = store
+  method System.Boolean Exists(System.String)
   method System.Byte[] Read(Re.Kernel.Contracts.ICapability, System.String)
   method System.String Locate(Re.Kernel.Contracts.ICapability, System.String, System.Boolean)
+  method System.Threading.Tasks.Task DeleteAsync(Re.Kernel.Contracts.ICapability, Re.Kernel.Contracts.StepId, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task DiscardAsync(Re.Kernel.Contracts.StepId, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task MaterializeFromStoreAsync(Re.Kernel.Contracts.ICapability, Re.Kernel.Contracts.StepId, System.String, Re.Kernel.Contracts.Effect, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task StageAsync(Re.Kernel.Contracts.StepId, System.ReadOnlyMemory<System.Byte>, System.Threading.CancellationToken)
@@ -311,11 +351,13 @@ type Re.Kernel.RecoveredStep
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref Re.Kernel.Contracts.StepId, ref Re.Kernel.RecoveryCase, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property Re.Kernel.Contracts.Diagnostic Reason
   property Re.Kernel.Contracts.StepId Step
   property Re.Kernel.RecoveryCase Case
   property System.Collections.Generic.IReadOnlyList<System.String> Targets
 type Re.Kernel.Recovery
   ctor(Re.Kernel.IJournal, Re.Kernel.IWorldObserver)
+  ctor(Re.Kernel.IJournal, Re.Kernel.IWorldObserver, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
   method System.Threading.Tasks.Task<Re.Kernel.RecoveryReport> RunAsync(System.Threading.CancellationToken)
 type Re.Kernel.RecoveryCase
   field Re.Kernel.RecoveryCase Adopted = 2

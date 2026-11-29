@@ -8,8 +8,10 @@ manifests and scoped services do not add process isolation.
 - A module assembly must match the contract stamp the host speaks and the manifest's assembly
   digest. Under `RL_MODULE_TRUST_MODE=pinned`, it must also carry an ECDSA P-256/SHA-256 signature
   from the configured key.
-- A configured signed revocation list is verified before load and can refuse an id, a version or an
-  assembly digest. A missing, tampered or expired-beyond-grace list refuses pinned startup.
+- A signed revocation list — configured by path or fetched from the official feed with a 15-minute
+  cache — is verified before use and can refuse an id, a version or an assembly digest. A missing,
+  tampered or expired-beyond-grace list refuses pinned startup. Startup itself never fetches; audit,
+  verify and registry install do.
 - The loader records what it actually verified (`unsigned`, `digest-only`, `signed`, `revoked`) and
   does not call an invalid package "signed" because a field says so.
 - `ModuleOptions.Configuration` exposes only names declared in the manifest's `settings` list.
@@ -18,8 +20,28 @@ manifests and scoped services do not add process isolation.
 - Host-owned services are sealed before module `Register` runs. A module may add a service for a
   later module but cannot replace paths, the product store, jobs or account providers. A registration
   failure is a load diagnostic, not a platform crash.
-- `module install`/`update`/`rollback` stage and validate through the production loader and record
-  accepted digests in a local trust history. The history is audit evidence, not an execution grant.
+- `module install`/`update`/`rollback` stage and validate through the production loader, which
+  executes the package's module code (`Register`/`Configure`) before the tree is moved into place.
+  That is an intentional part of installation, not a verification-only step; `module verify` is the
+  trust-only path that never loads the assembly. Accepted digests are recorded in a local trust
+  history, which is audit evidence, not an execution grant.
+- A `signatureVersion: 2` manifest signature covers the manifest identity, the entry digest and
+  every file in the module directory; the loader refuses a DLL that is not listed and refuses a
+  listed file whose digest changed. `signatureVersion: 1` (or absent) covers only the entry
+  assembly and is reported as `signed-entry-only`. Registry installs also verify a whole-archive
+  SHA-256; a local directory install has no archive digest, so v2 is the only way to bind sibling
+  files.
+
+## Local daemon
+
+The Rust `relaunchd` adapter listens on loopback TCP and has no TLS. On every start it writes 32
+random bytes as 64 lowercase hex characters to the first of `RELAUNCHD_TOKEN_FILE`,
+`$XDG_RUNTIME_DIR/relauncher/daemon.token`, `$XDG_STATE_HOME/relauncher/daemon.token` or
+`$HOME/.local/state/relauncher/daemon.token`, with mode `0600` in a `0700` directory, and writes
+`daemon.pid` beside it. Every RPC must present that token in the `x-relauncher-token` metadata
+header; a missing or wrong value is `UNAUTHENTICATED`. The token is regenerated on every start, so
+a restarted daemon invalidates old connections. The token file is the credential: any process that
+can read it can drive the daemon.
 
 ## What is not enforced
 

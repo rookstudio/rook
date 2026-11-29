@@ -157,6 +157,14 @@ public class UiTests
         written.Should().Contain("Pair {");
     }
 
+    [Fact]
+    public void FallbackKeepsRowCollectionsAndTheirSiblingMetadata()
+    {
+        var text = Capture(() => Fallback.RenderAsync(new { Truncated = true, Names = new[] { "[local]" } },
+            CancellationToken.None).GetAwaiter().GetResult());
+        text.Should().Contain("Truncated").And.Contain("True").And.Contain("Names").And.Contain("[local]");
+    }
+
     /// <summary>One cell, so only the cell's own rendering is under test.</summary>
     private sealed record FallbackRow(object Cell);
 

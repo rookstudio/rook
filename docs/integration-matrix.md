@@ -1,13 +1,12 @@
 # External integration matrix
 
 Hermetic gate = fake services and no real game client. Opt-in = a command outside `gate.sh`.
-Native/manual = requires a host or account this Linux checkout cannot provide.
+Native/manual = requires a host or account this Linux checkout cannot provide. The former
+top-level live-test opt-in harness has been removed; every opt-in row below names a script or
+command that still exists in this checkout.
 
 | Integration | Hermetic gate | Opt-in command | Status / known limit |
 |---|---|---|---|
-| Mojang metadata | fake metadata sources | `./live.sh Mojang` | pinned 1.20.1 contract verified when network is available |
-| Adoptium / Temurin Java | fake runtime descriptors | `./live.sh Adoptium` | live vendor archive description only |
-| Real JVM process tree | stub Java | `./live.sh Jvm` | Xvfb + real Java |
 | Minecraft client journey | stub Java/command harness | `./scripts/check-minecraft-live.sh` | real Temurin fetch, client reaches LWJGL, window closes with exit 0 |
 | Steam discovery/status | fake Steam roots, Flatpak/Snap/macOS/Windows shapes | `rl terraria status` | native Windows/macOS discovery unverified |
 | Steam install/play handoff | fake Steam runner | `rl terraria install/play --allow-launch` | Steam owns the process and exit |

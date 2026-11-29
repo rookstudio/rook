@@ -221,6 +221,7 @@ public static class ModuleTrustStore
     private static string VerificationText(ModuleVerification verification) => verification switch
     {
         ModuleVerification.Signed => "signed",
+        ModuleVerification.SignedEntryOnly => "signed-entry-only",
         ModuleVerification.DigestOnly => "digest-only",
         ModuleVerification.Revoked => "revoked",
         _ => "unsigned",

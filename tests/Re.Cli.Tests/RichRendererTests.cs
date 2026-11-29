@@ -93,7 +93,7 @@ public class RichRendererTests
     }
 
     [Fact]
-    public void CardsSection_WithCaptionedImage_RendersImageAndDetailAsSeparatePanels()
+    public void CardsSection_WithCaptionedImage_KeepsImageCaptionAndDetail()
     {
         var view = new PresentationView([
             new CardsSection([
@@ -110,8 +110,6 @@ public class RichRendererTests
 
         var written = Capture(() => RichRenderer.Render(view));
 
-        // A captioned image is its own labelled panel beside the detail: both the caption header and
-        // the card title show, and the synthesized skin still draws its canvas half-blocks.
         written.Should().Contain("Skin").And.Contain("Account: Offline")
             .And.Contain("Provider").And.Contain("offline").And.Contain("▀");
     }
@@ -166,8 +164,21 @@ public class RichRendererTests
             .And.Contain("Aardvark").And.Contain("offline").And.Contain("▀");
     }
 
-    private static string Capture(Action write)
+    [Fact]
+    public void NarrowTable_KeepsEveryLabelAndValueAndEscapesTheSectionTitle()
     {
+        var view = new PresentationView([
+            new TableSection(["Profile", "State", "Next"], [
+                [new("Main"), new("Ready"), new("rl demo play")],
+                [new("Other"), new("Offline")],
+            ]) { Title = "Profiles [local]" },
+        ]);
+        var output = Capture(() => RichRenderer.Render(view), width: 34, color: false);
+        output.Should().Contain("Profiles [local]").And.Contain("rl demo play").And.Contain("—");
+        output.Split("Profile ").Length.Should().Be(3);
+        output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 34);
+    }
+
     [Fact]
     public void LongPath_BreaksAtDirectorySeparators_NotMidName()
     {
@@ -208,13 +219,18 @@ public class RichRendererTests
         return Capture(() => RichRenderer.Render(view), width: width, color: false);
     }
 
+    private static string Capture(Action write, int width = 200, bool color = true)
+    {
         var writer = new StringWriter();
         var prevAnsi = AnsiConsole.Console;
         var console = AnsiConsole.Create(new AnsiConsoleSettings
         {
+            Ansi = color ? AnsiSupport.Yes : AnsiSupport.No,
+            ColorSystem = color ? ColorSystemSupport.TrueColor : ColorSystemSupport.NoColors,
             Out = new AnsiConsoleOutput(writer),
         });
-        console.Profile.Width = 200;
+        console.Profile.Width = width;
+        console.Profile.Capabilities.Unicode = true;
         AnsiConsole.Console = console;
         try
         {

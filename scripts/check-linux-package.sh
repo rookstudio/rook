@@ -27,7 +27,7 @@ mkdir -p "$tmp/data/relauncher/app"
 chmod +x "$tmp/data/relauncher/app/rl"
 run "$root/scripts/install.sh" "$archive" >/dev/null
 run rl --version >/dev/null
-[ -x "$tmp/data/relauncher/app/rl" ] || { printf 'first install has no rl\n' >&2; exit 1; }
+[ -x "$tmp/data/relauncher/cli/rl" ] || { printf 'first install has no rl\n' >&2; exit 1; }
 [ ! -e "$tmp/data/relauncher/app" ] || { printf 'migration left the old app tree\n' >&2; exit 1; }
 mkdir -p "$tmp/data/relauncher/user-modules/persisted-module"
 if [ -n "$game_package" ]; then
@@ -47,7 +47,8 @@ if [ -n "$game_package" ]; then
   run rl --no-color --help | grep -q 'minecraft'
 fi
 run "$root/scripts/install.sh" --uninstall >/dev/null
-[ ! -e "$tmp/data/relauncher/app" ] || { printf 'uninstall left the app tree\n' >&2; exit 1; }
+[ ! -e "$tmp/data/relauncher/cli" ] || { printf 'uninstall left the cli tree\n' >&2; exit 1; }
+[ ! -e "$tmp/data/relauncher/app" ] || { printf 'cli install created the desktop app tree\n' >&2; exit 1; }
 [ ! -e "$tmp/home/.local/bin/rl" ] || { printf 'uninstall left the symlink\n' >&2; exit 1; }
 [ -d "$tmp/data/relauncher/user-modules/persisted-module" ] || {
   printf 'uninstall deleted the user module root\n' >&2

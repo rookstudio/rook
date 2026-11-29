@@ -5,14 +5,28 @@ production composition registers a backed operation and a test exercises it.
 
 ## Distribution
 
-- The official registry release is not published yet. The default source URL points at a file that
-  does not exist on `main`, so a fresh installation cannot discover games or providers until a
-  release artifact is published or `RL_REGISTRY` is set.
-- Registry signing and module signing remain opt-in deployment concerns. The current official
-  packages are unsigned and load under permissive trust; no production signing key is configured.
-  A signed index with a pinned key is supported, but is not the default.
-- Package publication is manual. The registry and module repositories have build/package scripts,
-  not a release workflow that produces a stable URL and revocation feed.
+- The official registry is published from the generated `registry` branch of `rook-registry`, and
+  its package archives are immutable GitHub release assets. The default index is a raw static file
+  with a jsDelivr mirror; neither endpoint uses the GitHub REST API, so discovery does not spend
+  API quota. `RL_REGISTRY` still overrides the default for local or community sources.
+- The official registry documents and module manifests are signed with one ECDSA P-256 key. The
+  launcher embeds the public half
+  (SHA-256 `f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`), so both registry
+  documents and official module manifests verify without deployment configuration. The private key
+  stays outside the repository. Rotation requires a new launcher build with the replacement public
+  key; third-party publishers can sign with their own key and a deployment-supplied anchor.
+- The signed revocation feed, its generator and the fetch/cache path exist, but the registry branch
+  does not yet publish a populated list; production revocation therefore still works by publishing a
+  new signed release (and, for a key compromise, a new launcher anchor) rather than by withdrawing a
+  version through the feed.
+- Package publication is manual through `rook-registry/scripts/release-registry.sh`. There is no
+  CI release automation; an expired or withdrawn release is handled by republishing the branch, not
+  by deleting the release assets.
+- The gate writes `SHA256SUMS` for the release archives and signs it with the release key only when
+  `RL_RELEASE_SIGNING_KEY` is set; a release published without the key is checksum-only. A signature
+  proves the sums came from the release key, not that the `install.sh` that checked them is
+  authentic. Obtain the sums through the release channel, not from the same host that served the
+  archive.
 
 ## Modules and trust
 
@@ -21,11 +35,23 @@ production composition registers a backed operation and a test exercises it.
 - `Re.Module.Sdk` bundles the module-facing contracts and host services, including
   `PluginHost`/`KernelWorkspace` workflows, with their public NuGet dependencies. It is still a
   compile and conformance boundary, not a sandbox or a separately deployable launcher process.
+- `Re.Module.Sdk` still bundles `Re.Cli.UiKit`, and the Minecraft module references that surface
+  assembly directly. Progress rendering itself now lives in `Re.Cli`; `Re.Product` carries only the
+  progress contract and an injected `IProgress` seam.
 - `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package;
   external scaffolds use conformance unless they add that project reference.
-- The `rl game select/show` context commands have no production game-definition contributor yet;
-  module workspaces and per-game commands are the supported path. The persisted selection is kept
-  for a future contributor rather than silently removed.
+- A `signatureVersion: 2` module signature covers every file in the module directory and the
+  loader refuses an unlisted DLL. `signatureVersion: 1` signatures — including the currently
+  published official packages until they are re-signed — cover only the entry assembly and are
+  reported as `signed-entry-only`; pinned trust still accepts them. Registry installs additionally
+  verify a whole-archive SHA-256 before extraction; a local directory install has no archive
+  digest, so only v2 binds sibling files.
+- `rl module verify` is trust-only: it reads a package's manifest and verifies compatibility,
+  digest, signature, revocation and declared dependencies without loading the assembly. `install`,
+  `update`, `rollback` and `registry install` do load and run the package's module code during
+  staging validation, because that is how the host proves it can construct the module. Installing a
+  package therefore executes trusted code even when its signature later fails the deployment policy
+  at startup.
 - There is no out-of-process or WASM module execution path. Adding one is a separate module ABI,
   not a retrofit of `ILauncherModule`.
 - Installing, enabling or removing a module takes effect at the next process start; there is no
@@ -48,12 +74,25 @@ production composition registers a backed operation and a test exercises it.
   reconciles effects, it does not replay the remaining plan.
 - Writing reconciliation refuses a store and world on different volumes instead of silently
   copying. Relocate the store to the world volume.
-- Live children do not survive a daemon restart. The operation ledger and attach/replay do.
+- Live command children do not survive a core-daemon restart. The operation ledger and
+  attach/replay do, for kernel work in the durable journal and for command sessions in memory.
+- One operation ledger. The C# daemon (`rl daemon run`) owns command execution, sequence-numbered
+  event history and the merged operation list; the Rust `relaunchd` edge serves the desktop over
+  loopback TCP and forwards every RPC to that daemon over a Unix domain socket. `rl ops list` and
+  the desktop Tools page therefore see the same operations: the core daemon's kernel work and its
+  command sessions. `relaunchd` keeps no operation store of its own.
 
 ## Desktop and platforms
 
 - The desktop shell is an early shipping surface. The Linux bundle and package lifecycle are built
-  and checked; Windows and macOS bundles are not built or started on native runners here.
+  and checked when Flutter is installed; `gate.sh` skips the desktop package step, with a message,
+  when `flutter` is absent. A host without Flutter therefore has no desktop verification from the
+  gate. Windows and macOS bundles are not built or started on native runners here.
+- The desktop client requires the daemon token file. It reads the first of
+  `RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
+  `$XDG_STATE_HOME/relauncher/daemon.token` or `$HOME/.local/state/relauncher/daemon.token` and
+  reports `DAEMON_TOKEN_MISSING` when none is readable; it cannot drive a daemon started by another
+  user or with a different runtime directory.
 - Windows and macOS daemon sockets, credential storage, process supervision and packaging remain
   unverified. The manual desktop workflow is not a native acceptance run.
 - Linux Secret Service is required for online credentials. There is no plaintext fallback.
@@ -66,6 +105,11 @@ production composition registers a backed operation and a test exercises it.
   documented in each game's README.
 - Terraria is Steam-only. Steam owns its install, updates and process; the launcher reports
   ownership as unknown and refuses a launch it cannot prove.
+- Sunrise's installer still downloads and unpacks directly, and Steam-owned install/update/launch
+  (Terraria, Valheim) is an external handoff by design. Those effects are not journalled, so kernel
+  recovery does not reconcile or replay them; the module or Steam owns the cleanup. Minecraft,
+  Terraria's mod files, RimWorld and Valheim use the journaled path, including roots outside the
+  kernel workspace. See the 2026-11-29 amendment in [`canon.md`](canon.md).
 - Minecraft's plan and install path is proven against the gate's stub and an opt-in live client.
   A cold live run needs network, a display and a managed Java runtime.
 - ReLib's own `DescribeNatives`/`ExtractNativesAsync` still key on the legacy `natives` map. The

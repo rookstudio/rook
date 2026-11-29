@@ -4,20 +4,19 @@ namespace Re.Cli.UiKit;
 
 /// <summary>The unified visual language: named tokens every surface and plugin draw from.
 /// <see cref="Current"/> is process-wide and mutable; primitives consult it for their defaults.
-/// Colours are a game-flavoured palette — green for the positive/selected voice, gold
-/// for recommendations, aqua for informational notes, a warm red for failure — chosen to read on
-/// both light and dark terminals.</summary>
+/// The default borrows the launcher's green for readiness and blue for actions. Mid-tone inks
+/// leave the terminal's own background and foreground in charge of contrast.</summary>
 public sealed class Theme
 {
     private static readonly Theme DefaultInstance = new()
     {
-        _borderColor = new Color(74, 103, 65),      // dim mossy green, quiet frame
-        _emphasisColor = new Color(112, 194, 81),   // grass green: positive, selected, present
-        _accentColor = new Color(252, 202, 70),     // gold: recommended, highlights
-        _infoColor = new Color(96, 197, 178),        // diamond aqua: informational
-        _warningColor = new Color(230, 184, 66),     // amber: snapshots, pre-releases, caveats
-        _dangerColor = new Color(226, 88, 68),       // redstone: failure, errors
-        _mutedColor = Color.Grey54,                  // ids, secondary text
+        _borderColor = new Color(99, 119, 129),
+        _emphasisColor = new Color(58, 135, 99),
+        _accentColor = new Color(77, 127, 187),
+        _infoColor = new Color(67, 132, 147),
+        _warningColor = new Color(171, 117, 28),
+        _dangerColor = new Color(194, 82, 98),
+        _mutedColor = new Color(117, 125, 131),
     };
 
     private static Theme? _current;

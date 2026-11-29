@@ -153,6 +153,20 @@ The planner returns `PlannedStep`s with declared effects, digests and a reversal
 outside the storage boundary it declares. A game that cannot express an effect as a step is not
 reconcilable; it can still launch or expose a product command.
 
+### Rooted effects
+
+A step can address a writable root outside the kernel world. `IStorageBoundaryProvider` declares
+absolute `fs` roots; `ReconciliationWorkflow` opens one realm per declared root and uses the
+declared opaque target as the realm id. A `StepEnvelope` selects its root with the init-only
+`Root` member; `Effect.Target` stays relative to that root and opaque to the kernel. A delete is
+`EffectKinds.FileDelete` (`fs.delete`), declared as a write so the same `fs` grant and seal cover
+it. File writes replace an existing file; tree projections remain create-only. A step carries one
+root, so a plan that needs two roots in one atomic step must split into steps.
+
+Roots are declared by the host composition, not allowlisted by the kernel: a game declares the
+directories it owns (including its own config under `~/.config/...`), and a target that escapes
+its declared root is still refused with `realm.escape`.
+
 ## 5. Commands and product surface
 
 Commands are declarative records with attributes; the handler is a thin adapter over a product
@@ -180,8 +194,8 @@ fields and the `--json --help` command catalog, so keep labels stable.
 
 ### The status page
 
-`rl <game> status` draws through one core layout, the fetch page: an emblem beside boxed sections
-of glyph-labelled facts, then the command that moves the setup forward. A game supplies facts and
+`rl <game> status` draws through one core layout, the fetch page: an optional emblem beside sections
+of labelled facts, then the command that moves the setup forward. A game supplies facts and
 meaning, never drawing code — that is what keeps every ecosystem's status the same page and a new
 game free of a renderer. Describe the page with `FetchView` and return it in a
 `FetchProductResult` (or implement `IFetchPresentable` on the result record):
@@ -207,7 +221,7 @@ return new FetchProductResult(
     payload);
 ```
 
-`FetchIcon` names what a fact is about, so its glyph and colour are chosen once for every page;
+`FetchIcon.Warning` adds a readable warning mark to the label; no icon font is needed.
 `Emphasis` colours the value by meaning. A game may also pass its own logo as ASCII art — lines of
 coloured runs in a `FetchArt` — the way a fetch tool draws the platform's mark:
 
@@ -223,11 +237,11 @@ var logo = new FetchArt(
 The art is characters and `#rgb`/`#rrggbb` colours only, so it stays surface-neutral; the surface
 escapes it, colours each run, and aligns its top edge with the page heading. Without art the emblem is the
 ecosystem name's first three letters in block type, coloured from `ColorSeed`. Either one is
-dropped on a terminal too narrow to keep the boxes readable. A box grows with its facts, wraps
-inside a fixed maximum width, and degrades to plain text under `--no-color`. The view is never
+omitted in unstyled output or when it would leave too little width for the facts. Values wrap
+under their labels on narrow terminals. The view is never
 serialized: `--json` still reads the flat fields and the typed payload.
 
-Keep each fact on one line. The renderer pads every value to the widest label in its box, so one
+Keep each fact on one line. The renderer pads every value to the widest label in its section, so one
 long label (`tModLoader bootstrap`) pushes every value right; prefer one or two words
 (`Bootstrap`). Print paths under the home directory as `~/...`, keep counts and build ids short,
 and leave sentences to the flat fields that `--json` prints — the page is a glance, the fields are

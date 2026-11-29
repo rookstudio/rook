@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Cli.Tests" />
+    <InternalsVisibleTo Include="rl" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Re.Product" />

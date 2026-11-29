@@ -6,6 +6,13 @@
 
 - `artifacts/rl-linux-x64.tar.gz`: self-contained `rl` plus `modules/accounts` and
   `modules/sharing`; optional providers and games are separate packages.
+- `artifacts/rl-linux-x64.tar.gz.sha256`: the digest written beside the archive; installers verify
+  it automatically and fail closed on a mismatch. This is an integrity checksum, not a publisher
+  signature.
+- `artifacts/SHA256SUMS` and `artifacts/SHA256SUMS.sig`: the release list covering
+  `rl-linux-x64.tar.gz` and, when built, `relauncher-desktop-linux-x64.tar.gz`, plus its detached
+  ECDSA P-256 signature. The gate always writes the list; it signs it only when
+  `RL_RELEASE_SIGNING_KEY` names the private key.
 
 The gate needs the .NET 10 SDK, the Rust toolchain (`cargo`), `jq`, `bc`, `strings` (binutils),
 `tar`, `sha256sum` (coreutils) and, on a first run, network access for the SDK package consumer
@@ -61,6 +68,11 @@ $XDG_DATA_HOME/relauncher/
   app/        # desktop bundle (install-desktop.sh)
   user-modules/
 ```
+
+Runtime daemon state lives outside that tree under `$XDG_RUNTIME_DIR/relauncher`: the per-run
+`daemon.token` (`0600`, directory `0700`), `daemon.pid` and the C# background daemon's Unix socket.
+The Rust `relaunchd` adapter listens on loopback TCP rather than a Unix socket, and every RPC to it
+presents the token in `x-relauncher-token`; the token is regenerated on each daemon start.
 
 `scripts/install.sh` replaces `cli` by staging and rename and links `~/.local/bin/rl`; a previous
 CLI tree at `app` (contains `rl`, no `run.sh`) is migrated to `cli` first. `install-desktop.sh`
@@ -124,4 +136,8 @@ notarization and Keychain behavior are untested.
   real client on those platforms.
 - Windows/macOS daemon sockets, secret storage, process supervision and single-file `rl` packaging
   have not been exercised.
+- The desktop package step is skipped when `flutter` is absent, so a gate run on a Flutter-less host
+  proves the CLI and not the desktop bundle.
+- Release signatures authenticate the checksums, not the installer: the embedded public key is the
+  anchor, so a replaced installer replaces the anchor.
 - The desktop package currently targets Linux x64 only in the repository's automated gate.

@@ -71,6 +71,7 @@ declaration the host loaded:
           "examples": ["rl minecraft instance create ..."],
           "execution": "standard",
           "preflight": null,
+          "payloadType": "LauncherInstanceView",
           "params": [
             {
               "name": "name",
@@ -93,7 +94,9 @@ declaration the host loaded:
 ```
 
 A game module contributes this metadata through its normal command declarations.
-`execution` is routing metadata: `standard`, `read-only`, `long-running` or
+`payloadType`, when present, names a loaded type that the suite resolves
+(`CommandPayloadTypeTests`); it is optional, so a command without a typed payload omits the field
+and a surface must not infer that `data.payload` exists from its absence. `execution` is routing metadata: `standard`, `read-only`, `long-running` or
 `external-handoff`. A parameter's optional `effect` is `network`, `process`, `write` or `delete`,
 so a generated form can show consent before it submits. Optional `preflight` names a read-only
 command that explains the plan; a form runs it with the same named/positional values and will not
@@ -125,7 +128,7 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl minecraft play` | `LauncherPlayView` | Guided flow: account, instance, install stage, launch stage |
 | `rl minecraft version list` | `LauncherVersionList` / `LauncherLoaderVersionList` | Version and loader pickers |
 | `rl minecraft version show` | `LauncherVersionView` / `LauncherLoaderVersionView` | Details |
-| `rl minecraft status` | `Re.Cli.App.StatusView` | Minecraft-specific overview (already typed before the envelope change) |
+| `rl minecraft status` | `Re.Module.Minecraft.StatusView` | Minecraft-specific overview (already typed before the envelope change) |
 | `rl minecraft java list` | `LauncherJavaRuntimeList` | Java settings: one runtime row per instance |
 | `rl minecraft java select` / `java doctor` | `LauncherJavaRuntimeView` | Resolved runtime detail |
 | `rl minecraft java install` | `LauncherJavaInstallView` | Managed runtime install outcome |
@@ -150,7 +153,7 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit across bundled and user roots, with module origin and the trusted-code warning |
 | `rl module registry list` / `verify` | `ModuleRegistryView` | Signed registry offers, display metadata, optional/default flags, dependencies, installed state and the trusted-code warning |
 | `rl module registry install` | `ModuleRegistryInstallView` | Packages written by a registry install, with source, freshness and skipped/bundled notes in the flat fields |
-| `rl module new` | `ModuleNewView` | Generated module root, project, tests, entry and group |
+| `rl module new` | `ModuleNewView` | Generated module root, project, tests, entry and group (the command does not currently declare `payloadType`) |
 | `rl share list` | `LauncherShareProfileList` | Every owned and followed shared profile |
 | `rl share targets` | `LauncherShareTargetList` | Local targets the installed games can export |
 | `rl share create` / `show` / `refresh` | `LauncherShareProfileView` | Captured or refreshed profile detail |
@@ -161,13 +164,26 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl share sync` | `LauncherShareSyncView` | Per-profile results of a tracked run |
 | `rl share publish` | `LauncherSharePublishView` | Published file and feed path |
 
+`rl share publish` always takes `--to PATH`; there is no feed-less publish form. `rl share code`
+prints only the bare transfer code on stdout when stdout is redirected and `--out` is omitted, or
+when `--out -` is passed on a terminal; its human panel moves to stderr in both cases. A caller
+that always wants the panel must not redirect stdout and must omit `--out -`.
+
 The payload records live in `src/Re.Product/LauncherContract.cs` and
 `src/Re.Product/LauncherSurfacePayloads.cs`; the command catalog lives in
-`src/Re.Product/LauncherCommandCatalog.cs`. `rl overview` is the preferred
+`src/Re.Product/LauncherCommandCatalog.cs`. The `Module*` payloads (`ModuleListView`,
+`ModuleAuditView`, `ModuleRegistryView`, `ModuleRegistryInstallView`, `ModuleNewView` and their
+nested rows) live with their commands in `src/Re.Modules/Management/ModuleManagementPlugin.cs`. `rl overview` is the preferred
 first read for a GUI: it gathers every game that contributes an `ILauncherGame`, falls back to an
 `IEcosystemReadiness`-only row for a game that has no instance model yet, and returns the account
 picker in the same snapshot. A broken game becomes an unavailable row rather than failing the whole
 read.
+
+The gRPC wire carries no game-shaped message. The home-screen read is
+`RunCommand(['overview'])`: the shell decodes `data.payload` (`LauncherOverview`) into its own
+plain models under `apps/desktop/lib/src/domain`. Adding a product payload therefore never changes
+the protocol; a game with richer state reaches the surface through the same generic
+`RunCommand`/`StartCommand` payload JSON.
 
 Each game row carries `installState`, a safe `installDetail`, and optional structured
 `installEvidence` (`source`, `buildId`, `updatedAt`). The evidence comes from local manifests only;
@@ -177,13 +193,26 @@ but must not invent progress for an external store.
 ## Run every product command
 
 The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 1.
-This is the first stable surface: generic command RPCs, the command event, the
-module-neutral overview, game capabilities, and the prompt bridge. The legacy
-game-specific RPCs remain removed rather than kept as a second path. A client
-that does not match the daemon's protocol version refuses to drive it.
+The wire carries the handshake, generic command RPCs, the command event, the operation list and
+the prompt bridge. The home-screen snapshot is not a typed RPC: the shell reads it with
+`RunCommand(['overview'])` and decodes `data.payload`. Legacy game-specific RPCs remain removed
+rather than kept as a second path, and no new game-shaped message replaces them.
 
-`relaunchd` also exposes the product command itself, so a surface never has to
-reimplement a product rule or parse terminal text:
+Every RPC must carry the daemon's per-run token in the `x-relauncher-token` metadata header. The
+daemon writes 32 random bytes as 64 lowercase hex characters (`0600`, parent directory `0700`) to
+the first of `RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
+`$XDG_STATE_HOME/relauncher/daemon.token` or `$HOME/.local/state/relauncher/daemon.token`, with
+`daemon.pid` beside it. A missing or wrong token is `UNAUTHENTICATED`; the daemon is loopback-only
+and has no TLS, so the token file is the credential. A client that does not match the daemon's
+protocol version refuses to drive it, and the server likewise rejects a mismatched `Hello` with
+`FAILED_PRECONDITION`, naming both versions.
+
+`relaunchd` is the gRPC edge in front of the CLI's own daemon (`rl daemon run`), so a surface never
+has to reimplement a product rule, parse terminal text or run a child. The edge keeps the token and
+the gRPC limits; command execution and the operation ledger belong to the core daemon, which it
+reaches over a Unix socket (`RELAUNCH_RL_DAEMON_SOCKET`, then
+`$XDG_RUNTIME_DIR/relauncher/daemon.sock`, then `$XDG_DATA_HOME/relauncher/run/daemon.sock`). When
+the socket is absent it starts `rl daemon run` once.
 
 - `RunCommand(argv)` runs one bounded command and returns `succeeded`, the flat
   `fields`, `payload_json` (empty when the command has no typed payload) and
@@ -200,6 +229,23 @@ reimplement a product rule or parse terminal text:
   asks a question emits a `prompt` event; the surface answers it with
   `AnswerPrompt(operation_id, prompt_id, ...)`. The daemon forwards that answer
   to the child's stdin and refuses stale ids or finished operations.
+
+  The core daemon starts `StartCommand` children with `RL_PROGRESS_STREAM=1` and
+  `RL_PROMPT_STREAM=1`, so structured progress frames and prompt lines arrive as
+  `Progress` and `Prompt` events rather than being parsed out of prose. In the
+  core, `RL_PROGRESS_STREAM=1` forces machine progress on standard error even
+  when stdout is a terminal; when the variable is unset, redirected stdout also
+  turns it on; `RL_PROGRESS_STREAM=0` suppresses it. `RunCommand` children do not
+  get either variable and have no progress or prompt channel.
+
+Limits apply to the core daemon: `StartCommand` has a 30-minute wall clock, at
+most 8 live command sessions run at once (a further start is
+`RESOURCE_EXHAUSTED`), captured stdout is capped at 4 MiB and stderr at 1 MiB,
+and per-operation event history is bounded at 2048 frames. The edge's
+`SIGINT`/`SIGTERM` stops accepting and drains in-flight RPCs; command children
+belong to the core daemon and keep running, so a surface reattaches and resumes
+`WatchEvents` from its last sequence. `ListOperations` is the core daemon's merged
+ledger: kernel operations and command sessions in one list, newest started first.
 
 The argv never contains the executable or the global `--json`/`--no-color`
 flags; the daemon supplies those and rejects an argv that tries to repeat them.
@@ -235,10 +281,12 @@ The same host services a CLI uses are the GUI's services:
 
 For a daemon-backed surface, the bridge is explicit:
 
-1. `StartCommand` runs the child with `RL_PROMPT_STREAM=1` and a stdin pipe.
+1. `StartCommand` forwards to the core daemon, which runs the child with `RL_PROMPT_STREAM=1` and a
+   stdin pipe.
 2. The child's `JsonPrompt` writes one `{"type":"prompt",...}` line to stderr and waits on stdin.
-3. The daemon turns that line into a `prompt` event and records the pending id.
-4. The surface answers with `AnswerPrompt`; the daemon writes one `promptAnswer` line to the child.
+3. The core daemon turns that line into a `prompt` event and records the pending id.
+4. The surface answers with `AnswerPrompt`; the edge forwards it and the core daemon writes one
+   `promptAnswer` line to the child.
 5. A stale id, a finished operation or a closed pipe is refused rather than silently choosing a
    default.
 

@@ -42,7 +42,8 @@ public class TerminalPromptTests
         result.Should().Be(1);
         output.ToString().Should().Contain("Choose a profile")
             .And.Contain("1. Stable")
-            .And.Contain("2. Preview");
+            .And.Contain("2. Preview")
+            .And.Contain("Enter to skip");
         output.ToString().Split("Enter a number from 1 to 2.").Length.Should().Be(3);
     }
 

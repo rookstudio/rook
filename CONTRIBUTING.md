@@ -38,6 +38,9 @@ exact tested revisions of Rook Core and ReLib; moving branches are not an accept
 - checks the **skip count** against a recorded baseline, in both directions: a new skip means
   an invariant was parked without a decision, and a vanished one means a parked invariant was
   deleted rather than kept — the one edit the invariant files forbid;
+- compares each assembly's passed+skipped total with `tests/test-baseline.txt`, so deleting tests
+  to make a red suite green cannot pass silently; regenerate the file with
+  `scripts/update-test-baseline.sh` and commit it on its own;
 - publishes the self-contained, single-file Linux x86-64 `rl` and starts it without a system
   .NET runtime, including a native SQLite journal open;
 - checks repository content is English (no Cyrillic in any tracked file).
@@ -47,10 +50,10 @@ commit with its own reason.
 
 ## Invariants, gaps, and ADRs
 
-The ten kernel invariants (`docs/canon.md` §7.1) are enforced by tests, not by review. An
-invariant is **never deleted to make the suite green**: it turns green when the mechanism
-arrives, or is rewritten because the invariant was wrong — which needs a canon change first
-and a dated amendment.
+The eleven kernel invariants (`docs/canon.md`, "Kernel invariants": 1–10 plus 8b) are enforced by
+tests, not by review. An invariant is **never deleted to make the suite green**: it turns green
+when the mechanism arrives, or is rewritten because the invariant was wrong — which needs a canon
+change first and a dated amendment.
 
 What this repository does **not** do, on purpose, is recorded in `docs/known-gaps.md`; a
 recorded gap is a decision. When you close one, remove the entry in the same commit and
@@ -61,10 +64,12 @@ update the skip baseline only if a skip turned green on its own.
 - **Repository content is English.** Docs, comments, commit messages, test names: no Cyrillic
   in any tracked file. The gate greps for it, mechanically.
 - Immutable positional records, no setters, `CancellationToken` in async signatures.
-- Product plugin code stays surface-agnostic: samples, game plugins and shared modules do not
-  reference `Re.Host`, `Re.Cli` or GUI types, and the hard-lint test enforces that shape. The
-  external SDK package bundles `Re.Host`/`Re.Kernel` for trusted module authors who need host
-  workflows; that is an opt-in module surface, not a product-plugin dependency.
+- Product plugin code stays surface-agnostic: samples and plugin-facing contracts do not
+  reference `Re.Host`, `Re.Cli` or GUI types, and the hard-lint test enforces that shape. The known
+  exception is `Re.Module.Minecraft`, which references `Re.Cli.UiKit`; do not copy it. `Re.Product`
+  no longer references `Re.Cli.UiKit` and uses Spectre directly. The external SDK package bundles
+  `Re.Host`/`Re.Kernel` for trusted module authors who need host workflows; that is an opt-in
+  module surface, not a product-plugin dependency.
 - One commit = one logical change, `type(scope): imperative description` (see `AGENTS.md` for
   the full convention). No "wip", no "fix test".
 - Main branch is `main`; slice work on short kebab-case branches, merged after a green gate.

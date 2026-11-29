@@ -278,12 +278,41 @@ absent `signatureVersion`):
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n
 ```
 
-The digest covers the assembly file bytes. The launcher never holds a private key. Once a module
-passes, `LoadedModule.Verification` records `Unsigned`, `DigestOnly` or `Signed`, and
-`LoadedModule.Permissions` preserves the manifest's advisory permission names. `rl module list`
-reports the deployment trust mode plus each module's verified evidence (`unsigned`, `digest-only` or
-`signed`) and permissions without loading module code; a manifest that merely declares a signature
-is not labelled signed until its digest and signature verify.
+Version 2 appends the version line and one tab-separated line per covered file, ordered by
+ordinal path:
+
+```text
+<id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n2\n<path>\t<sha256>\n...
+```
+
+`signatureVersion: 2` requires a non-empty `files` array that includes the entry `assembly`. Every
+listed path must be relative and contain no `..`, absolute root, backslash, drive/stream separator
+or NUL; it must resolve inside the module directory, name a regular file and match the listed
+SHA-256. The manifest `sha256` stays the entry assembly's digest and must match its `files` entry.
+The loader and audit refuse a package whose listed file is missing or mismatched, and refuse every
+top-level `*.dll` in the module directory that `files` does not name. Listed non-DLL files are
+verified too. `signatureVersion: 1` (or absent) keeps the entry-only payload, must not declare
+`files`, and covers only `assembly`; other DLLs beside it are trusted as before.
+
+Removing `files` or `signatureVersion` from a version-2 manifest turns it into a version-1
+manifest whose canonical text cannot reproduce the version-2 signature, so verification fails
+closed. A version-2 manifest with a `files` list but no matching signature still has its file
+list checked under permissive trust, but is reported as digest-only or unsigned, never signed.
+
+The digest covers the entry assembly's file bytes. A version-2 signature additionally covers
+every listed sibling: another DLL or a data file that changes no longer loads. A registry install
+also verifies the whole package archive's SHA-256 before extraction; a local directory install has
+no such archive digest, so the manifest check is the only integrity check there. The launcher never
+holds a private key. Once a module
+passes, `LoadedModule.Verification` records `Unsigned`, `DigestOnly`, `SignedEntryOnly` (a valid
+signature-version-1 signature: the entry assembly only) or `Signed` (a valid signature-version-2
+signature: the whole listed directory), and `LoadedModule.Permissions` preserves the manifest's
+advisory permission names. That record is derived from verification, not from the manifest's claimed
+fields: an unsigned module is never reported as `Signed`, even if `module.json` contains a
+`signature` string. `rl module list` and `module audit` report the deployment trust mode plus each
+module's verified evidence with the stable machine strings `unsigned`, `digest-only`,
+`signed-entry-only` and `signed`, without loading module code; a manifest that merely declares a
+signature is not labelled signed until its digest and signature verify.
 
 For a distributed module set, run the deployment with `RL_MODULE_TRUST_MODE=pinned` and a pinned
 public key. The default stays permissive so existing unsigned installations keep loading, but a
@@ -372,6 +401,14 @@ rl module rollback external-sample
 rl module remove external-sample --yes
 ```
 
+`rl module verify` is trust-only: it unpacks a package, reads `module.json`, checks schema and host
+API compatibility, the assembly digest, signature, revocation policy and declared `after`
+dependencies, and never loads the assembly or calls `Register`. `install`, `update`, `rollback` and
+`registry install` are different: they stage the package and run the production
+`LauncherModuleLoader`, which constructs the module and calls `Register`/`Configure`, because that
+is how the host proves the package is loadable. Installing a package therefore executes trusted
+code even if a later deployment policy refuses it at startup.
+
 `module list` reports the writable root, the bundled roots, trust mode, revocation freshness,
 trust-history state, each module's version/entry/assembly, verified trust evidence, declared
 permissions and settings, origin (`bundled` or `user`), plus an explicit trusted-code warning.
@@ -384,6 +421,12 @@ the same `LauncherModuleLoader` and trust policy the next startup will use, and 
 under `<writable module root>/<id>`. An existing target requires `--replace`; removal requires
 `--yes`. Both print the restart requirement. A package that fails the manifest, contract, digest,
 signature or revocation check leaves no installed target and cleans its staging directory.
+
+`after` is a load-order and dependency edge, not just ordering: at startup a module whose named
+dependency is neither installed nor supplied by the caller is reported and skipped, and modules
+that depend on it are skipped for the same reason. It never loads partially. Removing a module that
+others still name follows the same rule from the other side: the command refuses and lists the
+dependents.
 
 The writable root defaults to `$XDG_DATA_HOME/relauncher/user-modules` (or
 `$RL_MODULES` when set for development). Bundled modules load first and cannot be shadowed by a
@@ -447,12 +490,19 @@ rl module registry install <game> --with <provider>
 rl module registry verify --registry ./index.json
 ```
 
-The intended default source is
-`https://raw.githubusercontent.com/rookstudio/rook-registry/main/index.json`, but it is **not
-published yet**. Until the release workflow is live, registry commands need an explicit local or
-community index. Each index and child document is cached separately for five minutes, and the last
-verified copies are used during a network outage while inside the offline grace. A broken child is
-reported and skipped without taking the whole catalog down.
+The default source is
+`https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`; when that host
+fails the loader tries the jsDelivr mirror of the same branch. Both are plain static files and
+neither uses the GitHub REST API, so discovery does not consume API quota. `--registry` and
+`RL_REGISTRY` replace the default list.
+
+Remote transport is https-only. The loader follows redirects manually and re-checks every hop, so
+an http or non-https redirect target is refused. `file` and local paths are accepted for a local
+index and package source; plain `http` is not a remote registry transport. An unsigned registry is
+accepted only under permissive trust and `module registry install` prints that warning; under
+pinned trust it is refused. Each index and child document is cached separately for
+five minutes, and the last verified copies are used during a network outage while inside the
+offline grace. A broken child is reported and skipped without taking the whole catalog down.
 
 Optional modules are never selected implicitly. A user who only needs one game installs only that
 game; a licensed user can skip provider modules they do not use. Bundled modules are skipped, not

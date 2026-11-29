@@ -513,6 +513,153 @@ public static class ModuleTrustVerifier
                     : ModuleVerification.Unsigned);
     }
 
+    /// <summary>Whole-directory guarantees for signature version 2: the entry assembly is listed,
+    /// every top-level DLL is listed, and every listed file is a regular file inside the module
+    /// directory whose bytes match the declared digest.</summary>
+    private static string? VerifySignedFiles(
+        string moduleDirectory,
+        string assembly,
+        IReadOnlyList<ModuleSignedFile> files)
+    {
+        if (!files.Any(file => file is not null
+                && string.Equals(file.Path, assembly, StringComparison.Ordinal)))
+        {
+            return $"files list does not include its entry assembly '{assembly}'.";
+        }
+
+        var listed = new HashSet<string>(
+            files.Select(file => file?.Path ?? string.Empty),
+            StringComparer.OrdinalIgnoreCase);
+        string[] dlls;
+        try
+        {
+            dlls = Directory
+                .EnumerateFiles(moduleDirectory, "*", SearchOption.TopDirectoryOnly)
+                .Where(file => string.Equals(
+                    Path.GetExtension(file),
+                    ".dll",
+                    StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            return $"module directory could not be listed for its DLLs: {exception.Message}";
+        }
+
+        foreach (var dll in dlls)
+        {
+            var name = Path.GetFileName(dll);
+            if (!listed.Contains(name))
+                return $"assembly '{name}' in the module directory is not listed in the signed files.";
+        }
+
+        foreach (var file in files)
+        {
+            if (file is null)
+                return "files list contains a null entry.";
+            var path = file.Path ?? string.Empty;
+            if (!IsSafeRelativePath(path))
+                return $"file '{path}' is not a relative path without '..', an absolute root, a "
+                    + "backslash, a drive/stream separator or NUL.";
+
+            var declared = file.Sha256?.Trim() ?? string.Empty;
+            if (!IsHexDigest(declared))
+                return $"file '{path}' declares sha256 '{file.Sha256}', not a 64-character hex digest.";
+
+            if (!TryResolveInside(moduleDirectory, path, out var fullPath))
+                return $"file '{path}' resolves outside the module directory.";
+
+            FileAttributes attributes;
+            try
+            {
+                if (!File.Exists(fullPath))
+                    return $"file '{path}' is missing.";
+                attributes = File.GetAttributes(fullPath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return $"file '{path}' could not be inspected: {exception.Message}";
+            }
+
+            if (attributes.HasFlag(FileAttributes.Directory)
+                || attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return $"file '{path}' is not a regular file.";
+            }
+
+            string actual;
+            try
+            {
+                actual = ComputeSha256(fullPath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return $"file '{path}' could not be read for its digest: {exception.Message}";
+            }
+
+            if (!DigestsEqual(declared, actual))
+                return $"file '{path}' digest mismatch: manifest declares {declared}, file is {actual}.";
+        }
+
+        return null;
+    }
+
+    private static bool IsSafeRelativePath(string path)
+    {
+        if (string.IsNullOrEmpty(path)
+            || path.Contains('\0')
+            || path.Contains('\\')
+            || path.Contains(':'))
+        {
+            return false;
+        }
+
+        if (path[0] == '/' || Path.IsPathRooted(path))
+            return false;
+
+        foreach (var segment in path.Split('/'))
+        {
+            if (segment.Length == 0 || segment is "." or "..")
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryResolveInside(string moduleDirectory, string relativePath, out string fullPath)
+    {
+        fullPath = string.Empty;
+        string root;
+        try
+        {
+            root = Path.GetFullPath(moduleDirectory);
+            var prefix = root.EndsWith(Path.DirectorySeparatorChar)
+                ? root
+                : root + Path.DirectorySeparatorChar;
+            var candidate = Path.GetFullPath(Path.Combine(root, relativePath));
+            if (!candidate.StartsWith(prefix, StringComparison.Ordinal))
+                return false;
+            fullPath = candidate;
+            return true;
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or NotSupportedException
+            or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsHexDigest(string? value) =>
+        value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
+
+    private static bool DigestsEqual(string expected, string actual) =>
+        CryptographicOperations.FixedTimeEquals(
+            Encoding.ASCII.GetBytes(expected.ToLowerInvariant()),
+            Encoding.ASCII.GetBytes(actual));
+
     private static bool Verify(
         ECDsa key,
         byte[] data,

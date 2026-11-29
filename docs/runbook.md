@@ -30,9 +30,10 @@ Install roots are separate:
 preserve product data and `relauncher/user-modules`.
 
 The desktop package carries `relaunchd`, `rl`, the modules and a `VERSION` file. `run.sh` requires
-the bundled daemon (`RL_REQUIRE_DAEMON=1`), refuses a version mismatch between `VERSION` and
-`relaunchd`, starts the daemon on loopback `47654`, and stops it when the window closes. A failed
-handshake is an error, never a silent fake backend.
+the bundled edge (`RL_REQUIRE_DAEMON=1`), refuses a version mismatch between `VERSION` and
+`relaunchd`, starts the C# operation daemon and then `relaunchd` on loopback `47654`, and stops
+both it started when the window closes. A failed handshake is an error, never a silent fake
+backend. User-level desktop install writes only:
 
 - `$XDG_DATA_HOME/relauncher/app/` — the bundle;
 - `$XDG_DATA_HOME/applications/relauncher.desktop`;
@@ -43,8 +44,12 @@ It stages a new bundle and replaces the old tree by rename, and refuses to run w
 directory to verify its sibling `.sha256` (or `--sha256 HEX`); `--no-verify` is the explicit
 opt-out.
 
-Daemon paths: socket and pid live under `$XDG_RUNTIME_DIR/relauncher`; the daemon journal lives under
-the product state directory. Stop it with `rl daemon stop`. A stale pid is reported, not signalled.
+Daemon paths: the C# background daemon's Unix socket and pid, and the Rust adapter's per-run token
+and `daemon.pid`, live under `$XDG_RUNTIME_DIR/relauncher` (or the `$XDG_STATE_HOME`/`$HOME/.local/state`
+fallback for the token and state); journals live under the product state directory. The token is
+`0600` in a `0700` directory; every RPC to the Rust adapter, which listens on loopback TCP, must
+carry it in `x-relauncher-token`. Stop the C# daemon with `rl daemon stop`. A stale pid is reported,
+not signalled.
 
 `rl daemon cancel OPERATION` asks the daemon to cancel the operation's own token; closing an
 `rl attach --follow` view does not cancel work. `rl daemon probe --seconds N` submits a side-effect-free
@@ -87,18 +92,20 @@ release until a native runner records the artifact and startup log.
    they describe the same product line; component-specific versions are labelled.
 3. `check-desktop-package.sh`, module provenance, SDK package consumer and module template checks
    pass.
-4. No tag or push is claimed without a reproduced CI run. The `origin` remote is configured, but
-   the registry index and production signing key are not published, so release publication remains
-   blocked.
+4. `rl-linux-x64.tar.gz.sha256` is produced, uploaded and verified by a real install.
+5. No tag or push is claimed without a reproduced CI run. The `origin` remote is configured and the
+   registry index is published from the `registry` branch; the private signing key stays outside the
+   repository. A release is still blocked until a reproduced CI run and a fresh-clone install are
+   recorded. Artifacts carry a SHA-256 checksum, not a publisher signature.
 
 ## Native and remote gate status
 
 | Gate | Evidence here | What is missing |
 |---|---|---|
 | Linux x64 CLI | gate + `scripts/check-linux-package.sh` install/upgrade/uninstall + smoke | none for the tarball |
-| Linux x64 desktop | versioned bundle, `.desktop`, package check | clean-VM window start / screenshot |
+| Linux x64 desktop | versioned bundle, `.desktop`, package check when Flutter is installed | `gate.sh` skips the package step without Flutter; clean-VM window start / screenshot |
 | Windows x64 | workflow exists | no Windows host; cannot claim build, sockets, service or start |
 | macOS | workflow exists | no macOS host; cannot claim Keychain, signing, notarization or Gatekeeper |
-| Remote/CI | CI workflow exists with pinned core and ReLib revisions | no verified push/tag/fresh-clone run; registry index unpublished |
+| Remote/CI | CI workflow exists with pinned core and ReLib revisions | no verified push/tag/fresh-clone run; the registry index is published but its release is not exercised from CI |
 
 These rows are blockers, not flaky checks. They must not be marked green from a Linux checkout.

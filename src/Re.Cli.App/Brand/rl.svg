@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="256" height="256" role="img" aria-labelledby="title desc">
+  <title id="title">Rook Launcher</title>
+  <desc id="desc">A teal chess rook with a terminal prompt and an amber cursor cut into its gate.</desc>
+  <!-- The silhouette, three merlons and split plinth read before the inlay does. -->
+  <path fill="#193c50" d="M2 2h7v4h4V2h6v4h4V2h7v8l-5 5 1 7 3 3v2h2v4H1v-4h2v-2l3-3 1-7-5-5z"/>
+  <path fill="#2a7481" d="M3 3h5v4h6V3h4v4h6V3h5v7l-5 5 1 8 3 3v2H4v-2l3-3 1-8-5-5z"/>
+  <path fill="#58b8af" d="M3 3h5v4h6V3h4v4h6V3h5l-3 6H3zM8 14h14l1 9H7z"/>
+  <path fill="#ade9d8" d="M3 3h5v1H4v4H3zM14 3h4v1h-3v3h-1zM24 3h5l-1 1h-3v3h-1zM3 9h23l-2 2H5z"/>
+  <path fill="#2a7481" d="M5 11h19l-2 2H7z"/>
+  <!-- The inset is opaque: the prompt holds its contrast on a light terminal, too. -->
+  <path fill="#193c50" d="M8 23v-6l4-4h8l3 3v7z"/>
+  <path fill="#ade9d8" d="M10 15h3l4 3v2l-4 3h-3v-1l4-3-4-3z"/>
+  <path fill="#ffc06b" d="M17 21h5v2h-5z"/>
+  <path fill="#58b8af" d="M7 23h18l3 3H4zM2 28h28v2H2z"/>
+  <path fill="#ade9d8" d="M7 23h18l1 1H6zM2 28h20l-2 1H2z"/>
+  <path fill="#2a7481" d="M23 26h5v1h-7zM24 28h6v2h-8z"/>
+</svg>

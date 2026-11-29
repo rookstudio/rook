@@ -55,6 +55,10 @@ public sealed class PlatformStatusCommandTests
             .And.Contain("not ready")
             .And.Contain("rl account login")
             .And.Contain("rl java install");
+        run.Written.Should().Contain("Needs attention (1)").And.Contain("Ready (1)")
+            .And.Contain("2 of 2 complete").And.Contain("0 of 1 complete");
+        run.Written.IndexOf("Ocean", StringComparison.Ordinal).Should()
+            .BeLessThan(run.Written.IndexOf("Forest", StringComparison.Ordinal));
     }
 
     [Fact]

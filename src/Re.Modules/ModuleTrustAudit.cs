@@ -196,7 +196,7 @@ public static class ModuleTrustAudit
                 keyError,
                 manifest.SignatureVersion,
                 manifest.Files,
-                revocations);
+                revocationList);
             entries.Add(new ModuleTrustAuditEntry(
                 manifest.Id,
                 manifest.Version,

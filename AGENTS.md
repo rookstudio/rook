@@ -48,11 +48,18 @@ publish. `Re.Cli.App` uses app-local in-memory services (`Re.Cli.App.InMemory`),
 
 - `./gate.sh` — the single authority on green: the SDK's gate first
   (`../rook-core/gate.sh`), then this build with warnings as errors, every hermetic suite,
-  the zero-skip baseline in both directions, and the published `linux-x64` executable smoke.
-  `--app-only` skips the SDK when the SDK is known green and only app code changed.
+  the zero-skip baseline in both directions, the per-assembly test baseline in
+  `tests/test-baseline.txt`, and the published `linux-x64` executable smoke. `--app-only` skips the
+  SDK when the SDK is known green and only app code changed. After a deliberate test change,
+  regenerate the baseline with `scripts/update-test-baseline.sh` and commit it on its own; never
+  hand-edit a count to make a red suite green.
 - `dotnet build` — 0 warning / 0 error (`TreatWarningsAsErrors`).
 - `dotnet test` — no regressions; approval tests must not turn red without an ABI change.
 - Working directory: `rook/`.
+- Install roots are separate: the CLI and bundled modules go to
+  `${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/cli`, the desktop bundle to
+  `.../relauncher/app`, and neither owns the other's files. User modules stay in
+  `.../relauncher/user-modules`.
 
 ## Git: semantic commits
 
@@ -74,23 +81,26 @@ One commit = one logical change; commit or leave working debris alone. Format:
   type budget since `rook-core` ADR 0006). No public API change without a deliberate decision;
   dispatcher/internals are internal Re.Host API.
 - **Contract packages**: interfaces/records/static points only, zero implementation (§12.3).
-- **Product plugin code stays surface-agnostic** (hard-lint §3): samples, game plugins and shared
-  modules do not reference `Re.Host`, `Re.Cli` or GUI types. The external SDK package bundles
+- **Product plugin code stays surface-agnostic** (hard-lint §3): samples and plugin-facing
+  contracts do not reference `Re.Host`, `Re.Cli` or GUI types. The external SDK package bundles
   `Re.Host`/`Re.Kernel` for trusted module authors who need host workflows; that is an opt-in
-  module surface, not a product-plugin dependency.
+  module surface, not a product-plugin dependency. The known exception is `Re.Module.Minecraft`,
+  which references `Re.Cli.UiKit`; do not spread that pattern. `Re.Product` itself no longer
+  references `Re.Cli.UiKit` and uses Spectre directly.
 - Wire-first: immutable positional records, no setters, CancellationToken in async.
-- **`Re.Cli` and `Re.Cli.UiKit` are packable; Respect.CommandLine arrives through three
-  `ProjectReference`s into `../../Respect.CommandLine`.** A cross-repository project
-  reference does not survive packing: before publishing each must become a
-  `PackageReference` with a matching entry in `Directory.Packages.props`.
+- **`Re.Cli` and `Re.Cli.UiKit` are not standalone packages; Respect.CommandLine arrives through
+  three `ProjectReference`s into `../../Respect.CommandLine` and `Re.Cli` also references the
+  non-packable `Re.Product`.** A cross-repository project reference does not survive packing:
+  before publishing either one, replace the project references with matching `PackageReference`
+  entries in `Directory.Packages.props`.
 
 ## Project docs
 
 - `README.md` / `CONTRIBUTING.md` / `SECURITY.md` — the OSS front door: what this repository
   is, how to build and gate it, how to report problems. Human-facing; `AGENTS.md` stays the
   working rulebook.
-- `docs/canon.md` — the ten invariants with each proof's location, the enforced success
-  signs, dated amendments. An invariant is never deleted to make the suite green.
+- `docs/canon.md` — the eleven invariants (1–10 plus 8b) with each proof's location, the enforced
+  success signs, and dated amendments. An invariant is never deleted to make the suite green.
 - `docs/known-gaps.md` — what the repo deliberately does not do, with the price of closing
   each. A new deliberate omission goes here in the same commit that makes it.
 

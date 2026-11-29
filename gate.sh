@@ -109,10 +109,13 @@ fi
 
 step 'english-only content'
 # A rule about prose is the easiest rule to forget, so it is mechanical: no Cyrillic in a tracked
-# file. Other non-ASCII is deliberate and stays — this script prints » and the docs quote §7.1.
+# file. Other non-ASCII is deliberate and stays — this script prints » and some docs quote
+# section names. Binary assets are skipped: an icon can contain any byte sequence.
 if git rev-parse --git-dir >/dev/null 2>&1; then
-    if offenders=$(git ls-files -z | xargs -0 grep -lP '[\x{0400}-\x{04FF}]' 2>/dev/null) &&
-       [ -n "$offenders" ]; then
+    # `xargs` returns non-zero when any grep finds nothing, which is almost every file; capturing
+    # that status in an `if` would disable the check. Collect first, decide on the collected list.
+    offenders=$(git ls-files -z | xargs -0 grep -IlP '[\x{0400}-\x{04FF}]' 2>/dev/null || true)
+    if [ -n "$offenders" ]; then
         fail "Cyrillic in tracked files (repository content is English):
 $offenders"
     fi
@@ -179,6 +182,7 @@ step 'publish rl (self-contained single-file linux-x64)'
 publish_dir=artifacts/rl-publish
 archive=artifacts/rl-linux-x64.tar.gz
 rm -rf "$publish_dir" "$archive" "$archive.sha256"
+rm -f artifacts/SHA256SUMS artifacts/SHA256SUMS.sig
 mkdir -p "$publish_dir/modules"
 dotnet publish src/Re.Cli.App/Re.Cli.App.csproj \
   --configuration Release \
@@ -256,7 +260,7 @@ smoke_env=(
 )
 help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --help) || \
   fail 'archived rl help required a runtime service, network, or system .NET'
-[[ "$help" == *'USAGE'* && "$help" == *'COMMANDS'* ]] || \
+[[ "$help" == *'Usage'* && "$help" == *'Launcher commands'* && "$help" == *'rl module --help'* ]] || \
   fail 'archived rl returned unexpected help output'
 [[ "$help" == *'account'* && "$help" == *'share'* ]] || \
   fail 'archived rl did not load its platform modules'
@@ -267,6 +271,11 @@ module_listing=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color modu
 version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
   fail 'archived rl did not start without an installed .NET runtime'
 [[ "$version" == "rl "* ]] || fail "archived rl returned an unexpected version: $version"
+home=$(timeout 15 env "${smoke_env[@]}" COLUMNS=80 "$smoke_root/artifact/rl" --no-color) || \
+  fail 'archived rl could not open the launcher home'
+[[ "$home" == *"Rook Launcher  ${version#rl }"* && "$home" == *'No game shortcuts'* && \
+   "$home" == *'2 loaded'* && "$home" == *'rl module install <package>'* ]] || \
+  fail 'archived rl home lost the release identity, library or first action'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color journal show >/dev/null || \
   fail 'archived rl could not cold-extract and open its native SQLite journal'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" account login offline --name SmokeUser \
@@ -279,6 +288,9 @@ step 'daemon attach ownership'
 
 step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'
+
+step 'linux package lifecycle'
+./scripts/check-linux-package.sh "$archive" || fail 'linux package lifecycle'
 
 step 'desktop package'
 if command -v flutter >/dev/null 2>&1; then

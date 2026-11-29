@@ -68,9 +68,9 @@ public sealed record ModuleRevocationList(
     /// <summary>The newest schema this host understands.</summary>
     public const int CurrentSchemaVersion = 1;
 
-    /// <summary>Reads and verifies a revocation document. A configured path is required to exist:
-    /// a missing or unreadable revocation file is a configuration failure, not "nothing revoked".
-    /// Returns null with a diagnostic on failure.</summary>
+    /// <summary>Reads and verifies a revocation document from disk. A configured path is required
+    /// to exist: a missing or unreadable revocation file is a configuration failure, not "nothing
+    /// revoked". Returns null with a diagnostic on failure.</summary>
     public static ModuleRevocationList? Load(
         string path,
         ECDsa? key,
@@ -79,42 +79,68 @@ public sealed record ModuleRevocationList(
         DateTimeOffset now,
         out string? error)
     {
-        error = null;
         if (string.IsNullOrWhiteSpace(path))
         {
             error = "No module revocation path is configured.";
             return null;
         }
 
+        string json;
+        try
+        {
+            json = File.ReadAllText(path);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException
+            or NotSupportedException)
+        {
+            error = $"Module revocation list '{path}' could not be read: {exception.Message}";
+            return null;
+        }
+
+        return LoadFromJson(json, path, key, keyError, offlineGrace, now, out error);
+    }
+
+    /// <summary>Verifies a revocation document already read from a file, URL or cache. The source
+    /// only labels diagnostics and does not affect verification.</summary>
+    public static ModuleRevocationList? LoadFromJson(
+        string json,
+        string source,
+        ECDsa? key,
+        string? keyError,
+        TimeSpan offlineGrace,
+        DateTimeOffset now,
+        out string? error)
+    {
+        error = null;
         ModuleRevocationDocument? document;
         try
         {
             document = JsonSerializer.Deserialize<ModuleRevocationDocument>(
-                File.ReadAllText(path),
+                json,
                 new JsonSerializerOptions
                 {
                     PropertyNameCaseInsensitive = true,
                     UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
                 });
         }
-        catch (Exception exception) when (exception is IOException
-            or JsonException
-            or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or JsonException)
         {
-            error = $"Module revocation list '{path}' could not be read: {exception.Message}";
+            error = $"Module revocation list '{source}' could not be read: {exception.Message}";
             return null;
         }
 
         if (document is null)
         {
-            error = $"Module revocation list '{path}' is empty.";
+            error = $"Module revocation list '{source}' is empty.";
             return null;
         }
 
         if (!string.Equals(document.Kind, Kind, StringComparison.Ordinal)
             || document.SchemaVersion != CurrentSchemaVersion)
         {
-            error = $"Module revocation list '{path}' declares kind '{document.Kind}' schema "
+            error = $"Module revocation list '{source}' declares kind '{document.Kind}' schema "
                 + $"{document.SchemaVersion}; this host speaks '{Kind}' schema "
                 + $"{CurrentSchemaVersion}.";
             return null;
@@ -122,13 +148,13 @@ public sealed record ModuleRevocationList(
 
         if (document.IssuedAt == default || document.ExpiresAt == default)
         {
-            error = $"Module revocation list '{path}' must carry issuedAt and expiresAt.";
+            error = $"Module revocation list '{source}' must carry issuedAt and expiresAt.";
             return null;
         }
 
         if (document.ExpiresAt <= document.IssuedAt)
         {
-            error = $"Module revocation list '{path}' expires before it was issued.";
+            error = $"Module revocation list '{source}' expires before it was issued.";
             return null;
         }
 
@@ -137,7 +163,7 @@ public sealed record ModuleRevocationList(
                 ModuleTrustVerifier.SignatureAlgorithm,
                 StringComparison.OrdinalIgnoreCase))
         {
-            error = $"Module revocation list '{path}' uses signature algorithm "
+            error = $"Module revocation list '{source}' uses signature algorithm "
                 + $"'{document.SignatureAlgorithm}'; this host speaks "
                 + $"'{ModuleTrustVerifier.SignatureAlgorithm}'.";
             return null;
@@ -145,7 +171,7 @@ public sealed record ModuleRevocationList(
 
         if (key is null)
         {
-            error = $"Module revocation list '{path}' cannot be verified: "
+            error = $"Module revocation list '{source}' cannot be verified: "
                 + (keyError ?? "no module trust public key is configured.");
             return null;
         }
@@ -156,7 +182,7 @@ public sealed record ModuleRevocationList(
             document.Signature);
         if (signatureError is not null)
         {
-            error = $"Module revocation list '{path}' signature is invalid: {signatureError}";
+            error = $"Module revocation list '{source}' signature is invalid: {signatureError}";
             return null;
         }
 
@@ -166,7 +192,7 @@ public sealed record ModuleRevocationList(
             var entry = entries[index];
             if (string.IsNullOrWhiteSpace(entry.Id))
             {
-                error = $"Module revocation list '{path}' entry {index} needs an id.";
+                error = $"Module revocation list '{source}' entry {index} needs an id.";
                 return null;
             }
 
@@ -174,19 +200,19 @@ public sealed record ModuleRevocationList(
                 && (entry.Sha256.Length != 64
                     || !entry.Sha256.All(char.IsAsciiHexDigit)))
             {
-                error = $"Module revocation list '{path}' entry {index} has an invalid sha256.";
+                error = $"Module revocation list '{source}' entry {index} has an invalid sha256.";
                 return null;
             }
         }
 
         if (offlineGrace < TimeSpan.Zero)
         {
-            error = $"Module revocation list '{path}' has a negative offline grace period.";
+            error = $"Module revocation list '{source}' has a negative offline grace period.";
             return null;
         }
 
         var stale = document.ExpiresAt + offlineGrace < now;
-        return new ModuleRevocationList(document, path, stale);
+        return new ModuleRevocationList(document, source, stale);
     }
 
     /// <summary>Returns the matching revocation reason, or null when the module is not revoked. An

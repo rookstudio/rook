@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Host;
+using Re.Cli.UiKit;
 using Respect.CommandLine;
 using RespectCommandId = Respect.CommandLine.CommandId;
 using RespectDescriptor = Respect.CommandLine.CommandDescriptor;
@@ -73,7 +74,7 @@ public static class ReCliApplication
                 app.Handlers.Add(
                     route.Id,
                     new RespectAdapter.PluginHandler(
-                        host, plugin.Id, commandId, command.Declaration, command.TIn));
+                        host, plugin.Id, commandId, command.Declaration, command.TIn, app.Options));
 
                 routes.Add(route);
                 occupied.Add(PathKey(route.Path));
@@ -87,6 +88,9 @@ public static class ReCliApplication
         foreach (var group in Groups(routes, occupied, claimedIds, declaredGroups))
         {
             app.Registry.Register(group);
+            // Embedders can supply their own resolver for a group, even after creation.
+            if (app.Options.Handlers is null)
+                app.Handlers.Add(group.Descriptor.Id, context => ShowGroup(context, app.Options));
         }
 
         // Shell completion: bash/zsh/fish/powershell via `<name> completion <shell>`.
@@ -94,7 +98,29 @@ public static class ReCliApplication
         return app;
     }
 
-    /// <summary>Yields a handler-less group for every path a command mounts under that no command
+    // A bare group is still a usage error. Show its actual children immediately so the
+    // caller can choose a command without a second trip through --help.
+    private static int ShowGroup(CommandContext context, ApplicationOptions options)
+    {
+        var path = string.Join(' ', context.CommandPath);
+        context.Output.WriteDiagnostic(Diagnostic.Error(DiagnosticCodes.MissingSubcommand,
+            $"'{path}' requires a subcommand.", context.Descriptor.Name));
+        if (!context.Output.IsMachineReadable)
+        {
+            var request = new HelpRequest
+            {
+                Syntax = CommandSyntax.Create(context.Descriptor),
+                InvocationPath = [options.Name, .. context.CommandPath],
+            };
+            var color = context.Output.SupportsColor && (options.Terminal is not null || !Console.IsErrorRedirected);
+            var console = PageChrome.ConsoleFor(options.StandardError ?? Console.Error, context.Output.Width, color);
+            context.Output.WriteErrorLine();
+            CommandManual.Draw(console, request, options.Help, menuOnly: true);
+        }
+        return ExitCodes.UsageError;
+    }
+
+    /// <summary>Yields a navigation group for every path a command mounts under that no command
     /// of its own occupies. Without them the catalog drops the children with a stderr diagnostic; a
     /// bare group answers <c>MissingSubcommand</c> and exit 2. A group's summary and rank come from
     /// the composition that owns its commands; the CLI only supplies a mechanical fallback.</summary>
@@ -123,7 +149,7 @@ public static class ReCliApplication
                 var name = path[^1];
                 var summary = depth == 1 && declaredGroups.TryGetValue(name, out var declared)
                     ? declared.Summary
-                    : Fallback(name);
+                    : GroupSummary(name);
                 var id = route.Ancestor(depth);
                 // Namespace/path splits can flatten to the same id. A group must never borrow
                 // a real command's handler or displace that command from the catalog.
@@ -164,7 +190,7 @@ public static class ReCliApplication
             : int.MaxValue;
     }
 
-    private static string Fallback(string name) =>
+    internal static string GroupSummary(string name) =>
         $"{char.ToUpperInvariant(name[0])}{name[1..]} subcommands";
 
     /// <summary>Adds one provider per parameter that declares a completer, under the same key the

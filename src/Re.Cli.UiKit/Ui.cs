@@ -28,7 +28,7 @@ public static class Ui
     /// <summary>Places <paramref name="columns"/> side by side on one line.</summary>
     public static IRenderable Row(params IRenderable[] columns)
     {
-        var table = new Table().Border(TableBorder.None);
+        var table = new Table().Border(TableBorder.None).HideHeaders();
         for (var i = 0; i < columns.Length; i++)
         {
             var column = new TableColumn(string.Empty);
@@ -48,16 +48,9 @@ public static class Ui
     /// theme's muted colour and escaped, values may contain markup, and null renders as a dimmed
     /// dash.</summary>
     public static IRenderable Pairs(params (string Label, string? Value)[] pairs)
-    {
-        var labelStyle = new Style(foreground: Theme.Current.MutedColor);
-        var grid = new Grid().AddColumn().AddColumn();
-        foreach (var (label, value) in pairs)
-            grid.AddRow(
-                new Markup($"{Markup.Escape(label)}:", labelStyle),
-                new Markup(value ?? "[dim]\u2014[/]"));
-        return grid;
-    }
+        => ResultLayout.Pairs(AnsiConsole.Profile.Width, pairs.Select(pair =>
+            (pair.Label, (IRenderable)new Markup(pair.Value ?? "[dim]—[/]"))).ToArray());
 
     /// <summary>Writes <paramref name="renderable"/> to the current console.</summary>
-    public static void Write(IRenderable renderable) => AnsiConsole.Write(renderable);
+    public static void Write(IRenderable renderable) => ResultLayout.Write(AnsiConsole.Console, renderable);
 }

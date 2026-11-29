@@ -37,6 +37,10 @@ public sealed record ProductPaths
     /// <summary>Durable kernel workspace containing the journal and converged content.</summary>
     public string KernelWorkspace => Path.Combine(Data, "kernel");
 
+    /// <summary>The installed CLI tree (<c>rl</c> plus <c>modules/</c>). An update swaps this
+    /// directory atomically; product data and user modules live outside it.</summary>
+    public string CliRoot => Path.Combine(Data, "cli");
+
     /// <summary>User-installed startup modules. This deliberately lives outside the launcher
     /// bundle so replacing the application tree never deletes a separately shipped game.</summary>
     public string UserModules => Path.Combine(Data, "user-modules");

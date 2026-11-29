@@ -61,6 +61,11 @@ public record ProductCommandResult(
     /// <summary>Creates a failed result containing one actionable diagnostic.</summary>
     public static ProductCommandResult Failure(string diagnostic) =>
         new(false, [new ResultField("Error", diagnostic)]);
+
+    /// <summary>Creates a failed result with a stable machine code and an actionable diagnostic.
+    /// The CLI envelope turns the two fields into a structured Diagnostic for a surface.</summary>
+    public static ProductCommandResult Refusal(string code, string diagnostic) =>
+        new(false, [new ResultField("Error code", code), new ResultField("Error", diagnostic)]);
 }
 
 /// <summary>A product result that also offers a rich presentation (cards, tables, images) for a

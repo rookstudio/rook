@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>13</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Re.Cli.App\Re.Cli.App.csproj" />
+    <ProjectReference Include="..\..\src\Re.Modules\Re.Modules.csproj" />
+    <ProjectReference Include="..\..\modules\Re.Module.Accounts\Re.Module.Accounts.csproj" />
+    <ProjectReference Include="..\..\modules\Re.Module.Sharing\Re.Module.Sharing.csproj" />
+  </ItemGroup>
+</Project>

@@ -337,6 +337,7 @@ class _ModulesPageState extends State<ModulesPage> {
                 CommandResultCard(
                   result: _result!,
                   title: 'Module command result',
+                  onRunNext: _controller.runCommand,
                 ),
               ],
               const SizedBox(height: 22),

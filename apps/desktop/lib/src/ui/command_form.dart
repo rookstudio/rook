@@ -55,6 +55,7 @@ class _CommandFormState extends State<_CommandForm> {
   String? _error;
   var _busy = false;
   var _previewing = false;
+  var _consent = false;
 
   @override
   void initState() {
@@ -138,7 +139,10 @@ class _CommandFormState extends State<_CommandForm> {
   }
 
   void _onValueChanged() {
-    setState(() => _preflightResult = null);
+    setState(() {
+      _preflightResult = null;
+      _consent = false;
+    });
   }
 
   Set<String> get _selectedEffects {
@@ -251,6 +255,7 @@ class _CommandFormState extends State<_CommandForm> {
 
   Future<void> _run({required bool stream}) async {
     if (_busy) return;
+    if (_selectedEffects.isNotEmpty && !_consent) return;
     List<String> argv;
     try {
       argv = _argv();
@@ -298,7 +303,8 @@ class _CommandFormState extends State<_CommandForm> {
         _previewing ||
         (_requiresPreview && !_previewReady) ||
         _missingRequirement != null ||
-        _invalidPath != null;
+        _invalidPath != null ||
+        (_selectedEffects.isNotEmpty && !_consent);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(26, 28, 26, 26),
       child: Column(
@@ -368,16 +374,40 @@ class _CommandFormState extends State<_CommandForm> {
           ],
           if (_selectedEffects.isNotEmpty) ...[
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
               decoration: BoxDecoration(
                 color: scheme.tertiary.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Text(
-                _effectSentence(_selectedEffects),
-                style: AppTextStyle.caption1
-                    .of(context)
-                    .copyWith(color: scheme.tertiary),
+              child: Row(
+                children: [
+                  Switch(
+                    value: _consent,
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() => _consent = value),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _effectSentence(_selectedEffects),
+                          style: AppTextStyle.caption1
+                              .of(context)
+                              .copyWith(color: scheme.tertiary),
+                        ),
+                        Text(
+                          'I authorize these effects for this run.',
+                          style: AppTextStyle.caption2
+                              .of(context)
+                              .copyWith(color: scheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 10),
@@ -415,6 +445,7 @@ class _CommandFormState extends State<_CommandForm> {
               CommandResultCard(
                 result: _preflightResult!,
                 title: 'Plan preview',
+                onRunNext: widget.controller.runCommand,
               ),
             ],
             const SizedBox(height: 10),
@@ -446,7 +477,11 @@ class _CommandFormState extends State<_CommandForm> {
           ],
           if (_result != null) ...[
             const SizedBox(height: 12),
-            CommandResultCard(result: _result!, title: 'Command result'),
+            CommandResultCard(
+              result: _result!,
+              title: 'Command result',
+              onRunNext: widget.controller.runCommand,
+            ),
           ],
           const SizedBox(height: 16),
           Row(
@@ -533,6 +568,7 @@ class _CommandFormState extends State<_CommandForm> {
                 : (value) => setState(() {
                     _flags[param.name] = value;
                     _preflightResult = null;
+                    _consent = false;
                   }),
           ),
           const SizedBox(width: 8),

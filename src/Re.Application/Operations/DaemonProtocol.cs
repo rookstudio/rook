@@ -96,16 +96,31 @@ public sealed record DaemonPrompt(
 /// <summary>One label/value row a command result carries.</summary>
 public sealed record DaemonCommandField(string Label, string Value);
 
+/// <summary>One machine-readable failure detail behind a command's human error text. The code is
+/// stable enough for a surface to branch on; <paramref name="Next"/> is the recovery argv without
+/// the executable.</summary>
+public sealed record DaemonCommandDiagnostic(
+    string Code,
+    string Severity,
+    string Message,
+    string? Hint,
+    IReadOnlyList<string> Next);
+
 /// <summary>The parsed terminal envelope of one <c>rl</c> invocation, shaped exactly like the gRPC
 /// CommandResult so the edge only copies fields. Payload and data stay JSON strings: that is the
-/// core's own contract, and adding a product payload must not change this protocol.</summary>
+/// core's own contract, and adding a product payload must not change this protocol. PayloadType and
+/// SchemaVersion name the payload contract; Diagnostics carries the machine-readable failure detail.
+/// </summary>
 public sealed record DaemonCommandResult(
     bool Succeeded,
     IReadOnlyList<DaemonCommandField> Fields,
     string PayloadJson,
     string DataJson,
     string Error,
-    int ExitCode);
+    int ExitCode,
+    string PayloadType = "",
+    int SchemaVersion = 0,
+    IReadOnlyList<DaemonCommandDiagnostic>? Diagnostics = null);
 
 /// <summary>One frame in a daemon reply. Progress frames carry a live snapshot; an ack carries the
 /// submitted operation id; an ops frame carries the list; an error carries a message and a

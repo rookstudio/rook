@@ -343,7 +343,10 @@ class CommandField extends $pb.GeneratedMessage {
 /// exact JSON the core emitted: payload carries a typed contract when one exists,
 /// data always carries the whole command result (including custom shapes such as
 /// doctor). They stay JSON so adding a product payload does not change the wire
-/// protocol.
+/// protocol. payload_type names the payload's contract and schema_version states
+/// which version of that contract the JSON follows; both are empty/zero when the
+/// command declares no typed payload. diagnostics carries the machine-readable
+/// failure details behind a non-empty error.
 class CommandResult extends $pb.GeneratedMessage {
   factory CommandResult({
     $core.bool? succeeded,
@@ -352,6 +355,9 @@ class CommandResult extends $pb.GeneratedMessage {
     $core.String? dataJson,
     $core.String? error,
     $core.int? exitCode,
+    $core.String? payloadType,
+    $core.int? schemaVersion,
+    $core.Iterable<Diagnostic>? diagnostics,
   }) {
     final result = CommandResult._();
     if (succeeded != null) result.succeeded = succeeded;
@@ -360,6 +366,9 @@ class CommandResult extends $pb.GeneratedMessage {
     if (dataJson != null) result.dataJson = dataJson;
     if (error != null) result.error = error;
     if (exitCode != null) result.exitCode = exitCode;
+    if (payloadType != null) result.payloadType = payloadType;
+    if (schemaVersion != null) result.schemaVersion = schemaVersion;
+    if (diagnostics != null) result.diagnostics.addAll(diagnostics);
     return result;
   }
 
@@ -383,6 +392,10 @@ class CommandResult extends $pb.GeneratedMessage {
     ..aOS(4, _omitFieldNames ? '' : 'dataJson')
     ..aOS(5, _omitFieldNames ? '' : 'error')
     ..aI(6, _omitFieldNames ? '' : 'exitCode')
+    ..aOS(7, _omitFieldNames ? '' : 'payloadType')
+    ..aI(8, _omitFieldNames ? '' : 'schemaVersion')
+    ..pPM<Diagnostic>(9, _omitFieldNames ? '' : 'diagnostics',
+        subBuilder: Diagnostic.$_createMessage)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -454,6 +467,126 @@ class CommandResult extends $pb.GeneratedMessage {
   $core.bool hasExitCode() => $_has(5);
   @$pb.TagNumber(6)
   void clearExitCode() => $_clearField(6);
+
+  @$pb.TagNumber(7)
+  $core.String get payloadType => $_getSZ(6);
+  @$pb.TagNumber(7)
+  set payloadType($core.String value) => $_setString(6, value);
+  @$pb.TagNumber(7)
+  $core.bool hasPayloadType() => $_has(6);
+  @$pb.TagNumber(7)
+  void clearPayloadType() => $_clearField(7);
+
+  @$pb.TagNumber(8)
+  $core.int get schemaVersion => $_getIZ(7);
+  @$pb.TagNumber(8)
+  set schemaVersion($core.int value) => $_setSignedInt32(7, value);
+  @$pb.TagNumber(8)
+  $core.bool hasSchemaVersion() => $_has(7);
+  @$pb.TagNumber(8)
+  void clearSchemaVersion() => $_clearField(8);
+
+  @$pb.TagNumber(9)
+  $pb.PbList<Diagnostic> get diagnostics => $_getList(8);
+}
+
+/// One machine-readable failure detail. code is stable and branchable; hint and
+/// next are optional recovery actions. next is an argv without the executable.
+class Diagnostic extends $pb.GeneratedMessage {
+  factory Diagnostic({
+    $core.String? code,
+    $core.String? severity,
+    $core.String? message,
+    $core.String? hint,
+    $core.Iterable<$core.String>? next,
+  }) {
+    final result = Diagnostic._();
+    if (code != null) result.code = code;
+    if (severity != null) result.severity = severity;
+    if (message != null) result.message = message;
+    if (hint != null) result.hint = hint;
+    if (next != null) result.next.addAll(next);
+    return result;
+  }
+
+  Diagnostic._();
+
+  factory Diagnostic.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Diagnostic()..mergeFromBuffer(data, registry);
+  factory Diagnostic.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      Diagnostic()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'Diagnostic',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      createEmptyInstance: Diagnostic.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'code')
+    ..aOS(2, _omitFieldNames ? '' : 'severity')
+    ..aOS(3, _omitFieldNames ? '' : 'message')
+    ..aOS(4, _omitFieldNames ? '' : 'hint')
+    ..pPS(5, _omitFieldNames ? '' : 'next')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Diagnostic clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  Diagnostic copyWith(void Function(Diagnostic) updates) =>
+      super.copyWith((message) => updates(message as Diagnostic)) as Diagnostic;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use Diagnostic() / Diagnostic.new instead')
+  static Diagnostic create() => Diagnostic._();
+  static $pb.GeneratedMessage $_createMessage() => Diagnostic._();
+  @$core.override
+  Diagnostic createEmptyInstance() => Diagnostic._();
+  @$core.pragma('dart2js:noInline')
+  static Diagnostic getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<Diagnostic>(Diagnostic.$_createMessage);
+  static Diagnostic? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  $core.String get code => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set code($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasCode() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearCode() => $_clearField(1);
+
+  @$pb.TagNumber(2)
+  $core.String get severity => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set severity($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasSeverity() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearSeverity() => $_clearField(2);
+
+  @$pb.TagNumber(3)
+  $core.String get message => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set message($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasMessage() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearMessage() => $_clearField(3);
+
+  @$pb.TagNumber(4)
+  $core.String get hint => $_getSZ(3);
+  @$pb.TagNumber(4)
+  set hint($core.String value) => $_setString(3, value);
+  @$pb.TagNumber(4)
+  $core.bool hasHint() => $_has(3);
+  @$pb.TagNumber(4)
+  void clearHint() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $pb.PbList<$core.String> get next => $_getList(4);
 }
 
 class ListOperationsRequest extends $pb.GeneratedMessage {

@@ -89,7 +89,9 @@ production composition registers a backed operation and a test exercises it.
 - Writing reconciliation refuses a store and world on different volumes instead of silently
   copying. Relocate the store to the world volume.
 - Live command children do not survive a core-daemon restart. The operation ledger and
-  attach/replay do, for kernel work in the durable journal and for command sessions in memory.
+  attach/replay do: kernel work stays in the durable journal and terminal command sessions now
+  persist summary, frames, error and exit code in product.db; a restarted daemon lists and replays
+  that history. The child process itself is not resumed.
 - One operation ledger. The C# daemon (`rl daemon run`) owns command execution, sequence-numbered
   event history and the merged operation list; the Rust `relaunchd` edge serves the desktop over
   loopback TCP and forwards every RPC to that daemon over a Unix domain socket. `rl ops list` and

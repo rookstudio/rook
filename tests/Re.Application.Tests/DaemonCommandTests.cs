@@ -196,6 +196,62 @@ public sealed class DaemonCommandTests
     }
 
     [Fact]
+    public async Task Terminal_sessions_survive_a_host_restart_and_attach_replays()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"re-history-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var executable = Path.Combine(directory, "rl");
+        await File.WriteAllTextAsync(
+            executable,
+            "#!/bin/sh\n"
+            + "echo 'history log' >&2\n"
+            + "printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(
+                executable,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+        var store = new RecordingHistoryStore();
+        await using (var host = new CommandSessionHost(
+            executable, new OperationEventHub(), history: store))
+        {
+            host.Start("command-history", ["fake"], TimeSpan.FromSeconds(10));
+            var entry = await store.WaitAsync(TimeSpan.FromSeconds(5));
+            entry.OperationId.Should().Be("command-history");
+            entry.Status.Should().Be(OperationStatus.Succeeded);
+            entry.Error.Should().BeEmpty();
+            entry.Frames.Should().Contain(frame => frame.Type == DaemonFrame.LogKind);
+            entry.Frames.Should().Contain(frame => frame.Type == DaemonFrame.ResultKind);
+            entry.Frames.Should().Contain(frame => frame.Type == DaemonFrame.FinishedKind);
+        }
+
+        var restartedEvents = new OperationEventHub();
+        await using var restored = new CommandSessionHost(
+            executable, restartedEvents, history: store);
+        await restored.RestoreHistoryAsync(CancellationToken.None);
+
+        var listed = restored.List().Should()
+            .ContainSingle(snapshot => snapshot.OperationId == "command-history")
+            .Which;
+        listed.Status.Should().Be(OperationStatus.Succeeded);
+        listed.Label.Should().Be("rl fake");
+        restored.Contains("command-history").Should().BeTrue();
+        restored.IsFinished("command-history").Should().BeTrue();
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var replayed = new List<DaemonFrame>();
+        await foreach (var frame in restartedEvents.Subscribe(
+            "command-history", 0, timeout.Token))
+            replayed.Add(frame);
+
+        replayed.Should().Contain(frame => frame.Type == DaemonFrame.LogKind);
+        replayed.Should().Contain(frame => frame.Type == DaemonFrame.ResultKind);
+        replayed[^1].Type.Should().Be(DaemonFrame.FinishedKind);
+        replayed[^1].Status.Should().Be("succeeded");
+        Directory.Delete(directory, recursive: true);
+    }
+
+    [Fact]
     public async Task List_merges_command_and_kernel_operations_newest_first()
     {
         await using var rig = await Rig.StartAsync(
@@ -291,6 +347,8 @@ public sealed class DaemonCommandTests
               "succeeded":true,
               "fields":[{"label":"Instance","value":"main"}],
               "payload":{"id":"main"},
+              "payloadType":"SampleView",
+              "schemaVersion":3,
               "healthy":true}}
             """,
             string.Empty,
@@ -299,19 +357,42 @@ public sealed class DaemonCommandTests
         success.Fields.Should().ContainSingle().Which.Value.Should().Be("main");
         success.PayloadJson.Should().Be("{\"id\":\"main\"}");
         success.DataJson.Should().Contain("\"healthy\":true");
+        success.PayloadType.Should().Be("SampleView");
+        success.SchemaVersion.Should().Be(3);
         success.ExitCode.Should().Be(0);
+        success.Diagnostics.Should().BeEmpty();
 
         var refusal = CommandEnvelope.Parse(
             """
-            {"status":"Failure","exitCode":1,"data":{"succeeded":false,"fields":[
-              {"label":"Error","value":"Instance is missing."},
-              {"label":"Next","value":"rl minecraft play"}]}}
+            {"status":"Failure","exitCode":1,"data":{"succeeded":false,
+              "fields":[
+                {"label":"Error code","value":"INSTANCE_MISSING"},
+                {"label":"Error","value":"Instance is missing."},
+                {"label":"Next","value":"rl minecraft play \"my world\""}]}}
             """,
             string.Empty,
             1);
         refusal.Succeeded.Should().BeFalse();
         refusal.Error.Should().Contain("Instance is missing.").And.Contain("rl minecraft play");
         refusal.ExitCode.Should().Be(1);
+        var diagnostic = refusal.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Code.Should().Be("INSTANCE_MISSING");
+        diagnostic.Message.Should().Be("Instance is missing.");
+        diagnostic.Next.Should().Equal("minecraft", "play", "my world");
+
+        var explicitDiagnostics = CommandEnvelope.Parse(
+            """
+            {"status":"Failure","exitCode":4,"data":{"succeeded":false,"diagnostics":[
+              {"code":"MODULE_REJECTED","severity":"warning","message":"The module is not trusted.",
+               "hint":"Run the audit first.","next":["module","audit"]}]}}
+            """,
+            string.Empty,
+            4);
+        var explicitDiagnostic = explicitDiagnostics.Diagnostics.Should().ContainSingle().Which;
+        explicitDiagnostic.Code.Should().Be("MODULE_REJECTED");
+        explicitDiagnostic.Severity.Should().Be("warning");
+        explicitDiagnostic.Hint.Should().Be("Run the audit first.");
+        explicitDiagnostic.Next.Should().Equal("module", "audit");
 
         var notJson = CommandEnvelope.Parse("not json", "boom", 2);
         notJson.Succeeded.Should().BeFalse();
@@ -556,5 +637,32 @@ public sealed class DaemonCommandTests
                     "echo", OperationStatus.Running, "prepare", "prepare", 0.5, 0, 0, 0, 0));
                 return Task.FromResult(new OperationTerminal(OperationStatus.Succeeded));
             })));
+    }
+
+
+    /// <summary>An in-memory history store that also hands the test the record it just received.</summary>
+    private sealed class RecordingHistoryStore : ICommandHistoryStore
+    {
+        private readonly TaskCompletionSource<CommandHistoryEntry> _saved =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly List<CommandHistoryEntry> _entries = [];
+
+        public Task SaveAsync(CommandHistoryEntry entry, CancellationToken ct)
+        {
+            lock (_entries)
+                _entries.Add(entry);
+            _saved.TrySetResult(entry);
+            return Task.CompletedTask;
+        }
+
+        public Task<IReadOnlyList<CommandHistoryEntry>> LoadAsync(CancellationToken ct)
+        {
+            lock (_entries)
+                return Task.FromResult<IReadOnlyList<CommandHistoryEntry>>(
+                    _entries.ToArray());
+        }
+
+        public Task<CommandHistoryEntry> WaitAsync(TimeSpan timeout) =>
+            _saved.Task.WaitAsync(timeout);
     }
 }

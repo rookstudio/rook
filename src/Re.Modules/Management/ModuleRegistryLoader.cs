@@ -64,6 +64,7 @@ internal sealed class ModuleRegistryLoader(
     {
         var configured = FirstNonEmpty(
             explicitSource,
+            deployment.RegistrySource,
             Environment.GetEnvironmentVariable("RL_REGISTRY"));
         if (configured is not null)
             return await LoadSourceAsync(configured, refresh, ct).ConfigureAwait(false);

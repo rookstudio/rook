@@ -23,6 +23,7 @@ class FakeLauncherGateway implements LauncherGateway {
   final StreamController<LauncherEvent> _events =
       StreamController<LauncherEvent>.broadcast();
   final Map<String, String> _bindings = {};
+  final Map<String, String> _settings = {};
   final List<List<String>> startedCommands = [];
   final List<List<String>> runCommands = [];
   final List<Map<String, Object?>> promptAnswers = [];
@@ -83,6 +84,118 @@ class FakeLauncherGateway implements LauncherGateway {
         ],
         payload: {'commands': _fakeCatalog()},
       );
+    }
+    if (argv.length >= 2 && argv[0] == 'settings') {
+      const defaults = <String, (String, String, List<String>, String)>{
+        'modules.trust-mode': (
+          'permissive',
+          'Module trust policy applied at startup.',
+          ['permissive', 'pinned'],
+          'permissive',
+        ),
+        'registry.url': (
+          '',
+          'Registry index URL; empty uses the official primary and mirror.',
+          [],
+          '',
+        ),
+        'updates.channel': (
+          'stable',
+          'Launcher update channel.',
+          ['stable', 'beta'],
+          'stable',
+        ),
+        'launch.consent': (
+          'required',
+          'Whether launching a game asks for explicit consent.',
+          ['required', 'off'],
+          'required',
+        ),
+      };
+      Map<String, Object?> view(String key) {
+        final definition = defaults[key]!;
+        final value = _settings[key] ?? definition.$1;
+        return {
+          'key': key,
+          'value': value,
+          'source': _settings.containsKey(key) ? 'store' : 'default',
+          'default': definition.$4,
+          'description': definition.$2,
+          'allowed': definition.$3,
+        };
+      }
+
+      if (argv.length >= 2 && argv[1] == 'list') {
+        return _commandSuccess(
+          fields: [
+            for (final key in defaults.keys)
+              CommandField(label: key, value: view(key)['value']! as String),
+          ],
+          payload: {
+            'settings': [for (final key in defaults.keys) view(key)],
+          },
+          payloadType: 'LauncherSettingsList',
+        );
+      }
+      if (argv.length >= 3 && argv[1] == 'get') {
+        final key = argv[2];
+        if (!defaults.containsKey(key)) {
+          return CommandResult(
+            succeeded: false,
+            error: 'Unknown setting: $key',
+            diagnostics: [
+              Diagnostic(
+                code: 'SETTINGS_UNKNOWN_KEY',
+                severity: 'error',
+                message: 'Unknown setting: $key',
+              ),
+            ],
+          );
+        }
+        return _commandSuccess(
+          fields: [CommandField(label: key, value: view(key)['value']! as String)],
+          payload: view(key),
+          payloadType: 'LauncherSettingView',
+        );
+      }
+      if (argv.length >= 4 && argv[1] == 'set') {
+        final key = argv[2];
+        final value = argv[3];
+        final definition = defaults[key];
+        if (definition == null) {
+          return CommandResult(
+            succeeded: false,
+            error: 'Unknown setting: $key',
+            diagnostics: [
+              Diagnostic(
+                code: 'SETTINGS_UNKNOWN_KEY',
+                severity: 'error',
+                message: 'Unknown setting: $key',
+              ),
+            ],
+          );
+        }
+        if (definition.$3.isNotEmpty && !definition.$3.contains(value)) {
+          return CommandResult(
+            succeeded: false,
+            error: 'Invalid value for $key',
+            diagnostics: [
+              Diagnostic(
+                code: 'SETTINGS_INVALID_VALUE',
+                severity: 'error',
+                message: 'Invalid value for $key',
+                hint: 'Expected one of: ${definition.$3.join(', ')}.',
+              ),
+            ],
+          );
+        }
+        _settings[key] = value;
+        return _commandSuccess(
+          fields: [CommandField(label: key, value: value)],
+          payload: view(key),
+          payloadType: 'LauncherSettingView',
+        );
+      }
     }
     if (argv.length >= 3 &&
         argv[0] == 'account' &&
@@ -622,6 +735,7 @@ class FakeLauncherGateway implements LauncherGateway {
     List<CommandField> fields = const [],
     Map<String, Object?>? payload,
     Map<String, Object?>? data,
+    String payloadType = '',
   }) {
     final payloadJson = payload == null ? '' : jsonEncode(payload);
     final dataJson = jsonEncode(
@@ -640,6 +754,8 @@ class FakeLauncherGateway implements LauncherGateway {
       fields: fields,
       payloadJson: payloadJson,
       dataJson: dataJson,
+      payloadType: payloadType,
+      schemaVersion: payloadType.isEmpty ? 0 : 1,
     );
   }
 

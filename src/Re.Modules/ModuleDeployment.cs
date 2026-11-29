@@ -10,10 +10,13 @@ namespace Re.Modules;
 /// <param name="TrustPolicy">The trust policy the loader applies to installed manifests.</param>
 /// <param name="BundledRoots">Read-only module roots shipped with the launcher. They load before
 /// <paramref name="Root"/> so a user package cannot shadow a bundled module with the same id.</param>
+/// <param name="RegistrySource">The registry index a deployment stores in product settings; null
+/// keeps the environment/default source chain.</param>
 public sealed record ModuleDeployment(
     string Root,
     ModuleTrustPolicy TrustPolicy,
-    IReadOnlyList<string>? BundledRoots = null)
+    IReadOnlyList<string>? BundledRoots = null,
+    string? RegistrySource = null)
 {
     /// <summary>Every root the startup loader scans, bundled first and the writable root last.</summary>
     public IReadOnlyList<string> LoadRoots

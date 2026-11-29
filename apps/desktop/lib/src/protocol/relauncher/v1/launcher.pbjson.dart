@@ -100,6 +100,16 @@ const CommandResult$json = {
     {'1': 'data_json', '3': 4, '4': 1, '5': 9, '10': 'dataJson'},
     {'1': 'error', '3': 5, '4': 1, '5': 9, '10': 'error'},
     {'1': 'exit_code', '3': 6, '4': 1, '5': 5, '10': 'exitCode'},
+    {'1': 'payload_type', '3': 7, '4': 1, '5': 9, '10': 'payloadType'},
+    {'1': 'schema_version', '3': 8, '4': 1, '5': 5, '10': 'schemaVersion'},
+    {
+      '1': 'diagnostics',
+      '3': 9,
+      '4': 3,
+      '5': 11,
+      '6': '.relauncher.v1.Diagnostic',
+      '10': 'diagnostics'
+    },
   ],
 };
 
@@ -108,7 +118,28 @@ final $typed_data.Uint8List commandResultDescriptor = $convert.base64Decode(
     'Cg1Db21tYW5kUmVzdWx0EhwKCXN1Y2NlZWRlZBgBIAEoCFIJc3VjY2VlZGVkEjMKBmZpZWxkcx'
     'gCIAMoCzIbLnJlbGF1bmNoZXIudjEuQ29tbWFuZEZpZWxkUgZmaWVsZHMSIQoMcGF5bG9hZF9q'
     'c29uGAMgASgJUgtwYXlsb2FkSnNvbhIbCglkYXRhX2pzb24YBCABKAlSCGRhdGFKc29uEhQKBW'
-    'Vycm9yGAUgASgJUgVlcnJvchIbCglleGl0X2NvZGUYBiABKAVSCGV4aXRDb2Rl');
+    'Vycm9yGAUgASgJUgVlcnJvchIbCglleGl0X2NvZGUYBiABKAVSCGV4aXRDb2RlEiEKDHBheWxv'
+    'YWRfdHlwZRgHIAEoCVILcGF5bG9hZFR5cGUSJQoOc2NoZW1hX3ZlcnNpb24YCCABKAVSDXNjaG'
+    'VtYVZlcnNpb24SOwoLZGlhZ25vc3RpY3MYCSADKAsyGS5yZWxhdW5jaGVyLnYxLkRpYWdub3N0'
+    'aWNSC2RpYWdub3N0aWNz');
+
+@$core.Deprecated('Use diagnosticDescriptor instead')
+const Diagnostic$json = {
+  '1': 'Diagnostic',
+  '2': [
+    {'1': 'code', '3': 1, '4': 1, '5': 9, '10': 'code'},
+    {'1': 'severity', '3': 2, '4': 1, '5': 9, '10': 'severity'},
+    {'1': 'message', '3': 3, '4': 1, '5': 9, '10': 'message'},
+    {'1': 'hint', '3': 4, '4': 1, '5': 9, '10': 'hint'},
+    {'1': 'next', '3': 5, '4': 3, '5': 9, '10': 'next'},
+  ],
+};
+
+/// Descriptor for `Diagnostic`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List diagnosticDescriptor = $convert.base64Decode(
+    'CgpEaWFnbm9zdGljEhIKBGNvZGUYASABKAlSBGNvZGUSGgoIc2V2ZXJpdHkYAiABKAlSCHNldm'
+    'VyaXR5EhgKB21lc3NhZ2UYAyABKAlSB21lc3NhZ2USEgoEaGludBgEIAEoCVIEaGludBISCgRu'
+    'ZXh0GAUgAygJUgRuZXh0');
 
 @$core.Deprecated('Use listOperationsRequestDescriptor instead')
 const ListOperationsRequest$json = {

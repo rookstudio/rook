@@ -119,13 +119,30 @@ a registry offer installs through the same module command path as a local packag
 - `lib/src/ui/home_page.dart` — featured game, profile and library summary.
 - `lib/src/ui/library_page.dart` — ecosystem/instance management.
 - `lib/src/ui/activity_page.dart` — live operation progress and retained logs.
-- `lib/src/ui/settings_page.dart` — profile, protocol and backend facts.
+- `lib/src/ui/settings_page.dart` — profile, protocol, durable product settings and signed updates.
+- `lib/src/domain/payloads.g.dart` — generated typed models for every declared payload contract.
+- `lib/src/state/command_data.dart` — typed payload dispatch, schema-version guard and diagnostics helpers.
 - `lib/src/ui/accounts_page.dart` — account lifecycle, per-game bindings and sign-in feed.
 - `lib/src/ui/game_workspace_page.dart` — the generated per-module launcher: readiness, instances, account binding and command forms.
 - `lib/src/ui/command_form.dart` — draws a form from a command declaration and runs it.
 - `lib/src/state/command_catalog.dart` — parses `rl commands` and builds argv from a form.
+- `test_daemon/daemon_contract_test.dart` — real gRPC/daemon contract, run by `scripts/check-desktop-daemon.sh`.
 - `lib/src/ui/tools_page.dart` — doctor, daemon/operations and the raw command runner.
 - `lib/src/ui/components.dart` — shared cards, generic module marks and operation widgets.
+
+## Verification
+
+```bash
+cd apps/desktop
+flutter analyze
+flutter test
+../../scripts/check-gui-payloads.sh
+../../scripts/check-desktop-daemon.sh
+```
+
+`check-gui-payloads.sh --write` regenerates the typed models and schema after a payload record
+changes. `check-desktop-daemon.sh` starts an isolated core daemon and gRPC edge, then runs the
+transport contract against them; it is part of `gate.sh`.
 
 ## License note
 

@@ -70,7 +70,10 @@ message CommandField {
 // exact JSON the core emitted: payload carries a typed contract when one exists,
 // data always carries the whole command result (including custom shapes such as
 // doctor). They stay JSON so adding a product payload does not change the wire
-// protocol.
+// protocol. payload_type names the payload's contract and schema_version states
+// which version of that contract the JSON follows; both are empty/zero when the
+// command declares no typed payload. diagnostics carries the machine-readable
+// failure details behind a non-empty error.
 message CommandResult {
   bool succeeded = 1;
   repeated CommandField fields = 2;
@@ -78,6 +81,19 @@ message CommandResult {
   string data_json = 4;
   string error = 5;
   int32 exit_code = 6;
+  string payload_type = 7;
+  int32 schema_version = 8;
+  repeated Diagnostic diagnostics = 9;
+}
+
+// One machine-readable failure detail. code is stable and branchable; hint and
+// next are optional recovery actions. next is an argv without the executable.
+message Diagnostic {
+  string code = 1;
+  string severity = 2;
+  string message = 3;
+  string hint = 4;
+  repeated string next = 5;
 }
 
 message ListOperationsRequest {}

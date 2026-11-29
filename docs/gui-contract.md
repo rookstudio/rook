@@ -50,8 +50,29 @@ typed payload lives at `data.payload`:
 ```
 
 `fields` remain the plain-text truth and the compatibility surface for existing scripts. `payload`
-is omitted when a command has no typed shape yet. `schemaVersion` is
-`Re.Product.LauncherContract.Version`; bump it only for an incompatible payload change.
+is omitted when a command has no typed shape yet. `payloadType` names that shape and `schemaVersion`
+is `Re.Product.LauncherContract.Version`; bump it only for an incompatible payload change. Both are
+carried beside `payload` in `data`, so a surface never has to infer the shape from the command it
+ran. `diagnostics` carries machine-readable failures:
+
+```json
+{
+  "succeeded": false,
+  "error": "The instance is missing.",
+  "diagnostics": [
+    {
+      "code": "INSTANCE_MISSING",
+      "severity": "error",
+      "message": "The instance is missing.",
+      "hint": "Create it first.",
+      "next": ["minecraft", "instance", "create"]
+    }
+  ]
+}
+```
+
+The `next` array is argv without the executable. A GUI renders the code, hint and a run action;
+it never branches on the human `error` string.
 
 ### Command catalog
 
@@ -92,6 +113,14 @@ declaration the host loaded:
   }
 }
 ```
+
+The generated Dart models and the JSON schema live in
+`apps/desktop/lib/src/domain/payloads.g.dart` and `protocol/payload-schemas.json`; both are produced
+by `tools/Re.PayloadGen` from the declared payload records and checked in the gate with
+`scripts/check-gui-payloads.sh`. The generator follows nested records, arrays and dictionaries and
+emits one `fromJson`/`toJson` class per reachable type plus the payload dispatcher. An external
+module payload is not in that registry; `typedCommandPayload` returns its raw map for the module's
+own adapter, while a built-in type with a newer `schemaVersion` is refused rather than coerced.
 
 A game module contributes this metadata through its normal command declarations.
 `payloadType`, when present, names a loaded type that the suite resolves
@@ -148,6 +177,10 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl sunrise mods` | `SunriseModList` | Installed Sunrise mod files |
 | `rl sunrise install` / `prepare` / `setup` | `SunriseResultView` | Setup outcome and next command |
 | `rl ops list` | `LauncherOperationListView` | Operations the daemon hosts |
+| `rl settings list` | `LauncherSettingsList` | Durable product settings with effective value and source |
+| `rl settings get` / `set` | `LauncherSettingView` | One setting; env > store > default precedence |
+| `rl update check` | `LauncherUpdateView` | Signed manifest check, channel and availability |
+| `rl update apply` | `LauncherUpdateApplyView` | Verified archive staged into the CLI root |
 | `rl doctor` | `LauncherDoctorView` | Health verdict and every probe finding |
 | `rl module list` | `ModuleListView` | Installed modules with kind and origin (`bundled`/`user`), the writable root and bundled roots, verified trust evidence, permissions, declared capabilities, diagnostics and the trusted-code warning |
 | `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit across bundled and user roots, with module origin and the trusted-code warning |
@@ -230,7 +263,13 @@ the socket is absent it starts `rl daemon run` once.
   `AnswerPrompt(operation_id, prompt_id, ...)`. The daemon forwards that answer
   to the child's stdin and refuses stale ids or finished operations.
 
-  The core daemon starts `StartCommand` children with `RL_PROGRESS_STREAM=1` and
+  The daemon writes one durable record when a command session reaches any terminal: summary, status,
+error, exit code and its bounded frames. On startup it loads the newest records, lists them beside
+live work and replays their frames into the event hub, so Activity and `attach` survive a daemon
+restart. Live child processes still do not survive; the record says the operation ended, not that
+its work continued.
+
+The core daemon starts `StartCommand` children with `RL_PROGRESS_STREAM=1` and
   `RL_PROMPT_STREAM=1`, so structured progress frames and prompt lines arrive as
   `Progress` and `Prompt` events rather than being parsed out of prose. In the
   core, `RL_PROGRESS_STREAM=1` forces machine progress on standard error even
@@ -246,6 +285,11 @@ and per-operation event history is bounded at 2048 frames. The edge's
 belong to the core daemon and keep running, so a surface reattaches and resumes
 `WatchEvents` from its last sequence. `ListOperations` is the core daemon's merged
 ledger: kernel operations and command sessions in one list, newest started first.
+
+`relaunchd` retries the core daemon after a crash: a socket that stopped listening is treated as a
+dead core, one autostart is serialized across concurrent RPCs, and the client re-reads the token on
+every call because the edge regenerates it per run. The Flutter controller reconnects an operation
+stream from its last delivered sequence with bounded backoff.
 
 The argv never contains the executable or the global `--json`/`--no-color`
 flags; the daemon supplies those and rejects an argv that tries to repeat them.
@@ -296,6 +340,10 @@ needs input must be started through `StartCommand`; the generated forms already 
 child.
 
 ## Actions and consent
+
+A generated form that selects an effect must also switch "I authorize these effects for this run"
+before any submit button enables; the preflight result remains visible while consent is granted.
+The choice is per form submission, not remembered across commands.
 
 - Version and loader are immutable on an existing instance. Create a new instance to change them.
 - `instance plan` is the pre-flight read. A command declaration names it through `preflight`; the

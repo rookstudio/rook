@@ -311,7 +311,11 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
               ],
               const SizedBox(height: 16),
               if (_rawResult != null)
-                CommandResultCard(result: _rawResult!, title: 'Command result'),
+                CommandResultCard(
+                  result: _rawResult!,
+                  title: 'Command result',
+                  onRunNext: widget.controller.runCommand,
+                ),
             ],
           ),
         );

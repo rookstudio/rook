@@ -20,6 +20,7 @@ internal sealed class DaemonProductPlugin(DaemonGateway daemon, bool machineRead
         // The daemon reads its own in-flight ledger back after a restart through the component store,
         // so its record type must be registered in a plugin the daemon process loads.
         builder.Component<DaemonOperationRecord>();
+        builder.Component<DaemonCommandHistoryRecord>();
         builder.Export<IDaemonOperations>(_ => new DaemonOperationsAdapter(daemon, machineReadable));
         builder.AddDaemonCommands();
     }

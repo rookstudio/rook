@@ -1,9 +1,11 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Cli.UiKit;
+using Re.Product;
 using Re.Vocab.Core;
 using Re.Contracts.Commands;
 using Re.Host;
@@ -271,9 +273,18 @@ internal static class RespectAdapter
                 if (context.Output.IsMachineReadable)
                 {
                     // The envelope owns stdout in machine mode: the result is handed over as data
-                    // and nothing is drawn there.
-                    context.Output.SetData(
-                        JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson));
+                    // and nothing is drawn there. The declaration's payload type is part of that
+                    // data, so a surface never has to infer which shape it received from the
+                    // command it happened to run.
+                    var node = JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson);
+                    if (node is JsonObject obj
+                        && _declaration.PayloadType is { Length: > 0 } payloadType)
+                    {
+                        obj["payloadType"] = payloadType;
+                        if (!obj.ContainsKey("schemaVersion"))
+                            obj["schemaVersion"] = LauncherContract.Version;
+                    }
+                    context.Output.SetData(node);
                     WriteMachineFailure(result, context.Output);
                 }
                 else

@@ -76,6 +76,46 @@ void main() {
     expect(find.textContaining('exited successfully'), findsNothing);
   });
 
+  testWidgets('a failed result renders its diagnostic and runs the next argv', (
+    tester,
+  ) async {
+    List<String>? ran;
+    final result = CommandResult(
+      succeeded: false,
+      error: 'The instance is missing.',
+      diagnostics: [
+        Diagnostic(
+          code: 'INSTANCE_MISSING',
+          severity: 'error',
+          message: 'The instance is missing.',
+          hint: 'Create it first.',
+          next: const ['minecraft', 'instance', 'create'],
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      PrismApp(
+        theme: buildLauncherTheme(),
+        home: SingleChildScrollView(
+          child: CommandResultCard(
+            result: result,
+            onRunNext: (argv) async => ran = argv,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('INSTANCE_MISSING'), findsOneWidget);
+    expect(find.textContaining('Create it first.'), findsOneWidget);
+    expect(find.text('rl minecraft instance create'), findsOneWidget);
+
+    await tester.tap(find.text('Run next'));
+    await tester.pumpAndSettle();
+    expect(ran, ['minecraft', 'instance', 'create']);
+  });
+
   testWidgets('home renders module cards and opens a game workspace', (
     tester,
   ) async {
@@ -226,6 +266,7 @@ void main() {
       find.text('This action will start an external process.'),
       findsOneWidget,
     );
+    expect(find.text('I authorize these effects for this run.'), findsOneWidget);
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
   });
@@ -240,6 +281,8 @@ void main() {
     await tester.pumpAndSettle();
     await _openCommandForm(tester, 'sunrise play');
     await tester.tap(find.byType(Switch).first);
+    await tester.pump();
+    await tester.tap(find.byType(Switch).last);
     await tester.pump();
     await tester.tap(find.text('Run with live log').last);
     await tester.pumpAndSettle();
@@ -273,6 +316,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Plan preview'), findsOneWidget);
+    await tester.tap(find.byType(Switch).last);
+    await tester.pumpAndSettle();
     run = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Run in background'),
     );
@@ -310,6 +355,9 @@ void main() {
 
     expect(find.text(appVersion), findsOneWidget);
     expect(find.textContaining('Fake in-process backend'), findsOneWidget);
+    expect(find.text('modules.trust-mode'), findsOneWidget);
+    expect(find.text('updates.channel'), findsOneWidget);
+    expect(find.text('required'), findsWidgets);
   });
 
   testWidgets('tools page runs doctor and the command runner', (tester) async {

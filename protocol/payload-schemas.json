@@ -1,0 +1,724 @@
+{
+  "generatedBy": "tools/Re.PayloadGen",
+  "schemaVersion": 1,
+  "payloads": {
+    "LauncherAccountBindingsView": {
+      "schemaVersion": 1,
+      "properties": {
+        "bindings": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherAccountBindingView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherAccountList": {
+      "schemaVersion": 1,
+      "properties": {
+        "accounts": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherAccountView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "selectedAccountId": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LauncherCommandCatalog": {
+      "schemaVersion": 1,
+      "properties": {
+        "commands": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherCommandView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherDaemonStatusView": {
+      "schemaVersion": 1,
+      "properties": {
+        "listening": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "socketPath": {
+          "type": "string",
+          "nullable": false
+        },
+        "pid": {
+          "type": "integer",
+          "nullable": true
+        },
+        "pidAlive": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "running": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherDoctorView": {
+      "schemaVersion": 1,
+      "properties": {
+        "healthy": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "truncated": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherDoctorDiagnosticView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherGameList": {
+      "schemaVersion": 1,
+      "properties": {
+        "games": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherGameView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherOperationListView": {
+      "schemaVersion": 1,
+      "properties": {
+        "operations": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherOperationSummaryView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherOverview": {
+      "schemaVersion": 1,
+      "properties": {
+        "accounts": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherAccountView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "selectedAccountId": {
+          "type": "string",
+          "nullable": true
+        },
+        "games": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherGameState",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherSettingView": {
+      "schemaVersion": 1,
+      "properties": {
+        "key": {
+          "type": "string",
+          "nullable": false
+        },
+        "value": {
+          "type": "string",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "default": {
+          "type": "string",
+          "nullable": false
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "allowed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherSettingsList": {
+      "schemaVersion": 1,
+      "properties": {
+        "settings": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherSettingView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherShareCheckView": {
+      "schemaVersion": 1,
+      "properties": {
+        "profile": {
+          "ref": "LauncherShareProfileView",
+          "nullable": false
+        },
+        "status": {
+          "type": "string",
+          "nullable": false
+        },
+        "remoteRevision": {
+          "type": "integer",
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LauncherShareCodeView": {
+      "schemaVersion": 1,
+      "properties": {
+        "profile": {
+          "ref": "LauncherShareProfileView",
+          "nullable": false
+        },
+        "code": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherShareImportView": {
+      "schemaVersion": 1,
+      "properties": {
+        "profile": {
+          "ref": "LauncherShareProfileView",
+          "nullable": false
+        },
+        "updated": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "applied": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherSharePreviewView": {
+      "schemaVersion": 1,
+      "properties": {
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "profileName": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameName": {
+          "type": "string",
+          "nullable": false
+        },
+        "revision": {
+          "type": "integer",
+          "nullable": false
+        },
+        "revisionId": {
+          "type": "string",
+          "nullable": false
+        },
+        "codeLength": {
+          "type": "integer",
+          "nullable": false
+        },
+        "sourceKind": {
+          "type": "string",
+          "nullable": false
+        },
+        "feed": {
+          "type": "string",
+          "nullable": true
+        },
+        "canApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherShareSourceView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "downloadBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherShareProfileList": {
+      "schemaVersion": 1,
+      "properties": {
+        "profiles": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherShareProfileView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherShareProfileView": {
+      "schemaVersion": 1,
+      "properties": {
+        "profileId": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "profileName": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameName": {
+          "type": "string",
+          "nullable": false
+        },
+        "revision": {
+          "type": "integer",
+          "nullable": false
+        },
+        "revisionId": {
+          "type": "string",
+          "nullable": false
+        },
+        "role": {
+          "type": "string",
+          "nullable": false
+        },
+        "policy": {
+          "type": "string",
+          "nullable": false
+        },
+        "localTarget": {
+          "type": "string",
+          "nullable": true
+        },
+        "feed": {
+          "type": "string",
+          "nullable": true
+        },
+        "sourceKind": {
+          "type": "string",
+          "nullable": false
+        },
+        "attachments": {
+          "type": "integer",
+          "nullable": false
+        },
+        "approximateBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "author": {
+          "type": "string",
+          "nullable": true
+        },
+        "createdAt": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        },
+        "updatedAt": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        },
+        "lastCheckedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "lastError": {
+          "type": "string",
+          "nullable": true
+        },
+        "publishedPath": {
+          "type": "string",
+          "nullable": true
+        },
+        "publishedRevisionId": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "LauncherSharePublishView": {
+      "schemaVersion": 1,
+      "properties": {
+        "profile": {
+          "ref": "LauncherShareProfileView",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherShareSyncView": {
+      "schemaVersion": 1,
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherShareSyncItemView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "succeeded": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherShareTargetList": {
+      "schemaVersion": 1,
+      "properties": {
+        "targets": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherShareTargetView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherUpdateApplyView": {
+      "schemaVersion": 1,
+      "properties": {
+        "version": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "archive": {
+          "type": "string",
+          "nullable": false
+        },
+        "restartRequired": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherUpdateView": {
+      "schemaVersion": 1,
+      "properties": {
+        "channel": {
+          "type": "string",
+          "nullable": false
+        },
+        "currentVersion": {
+          "type": "string",
+          "nullable": false
+        },
+        "latestVersion": {
+          "type": "string",
+          "nullable": false
+        },
+        "available": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "verified": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "notes": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "ModuleAuditView": {
+      "schemaVersion": 1,
+      "properties": {
+        "trustMode": {
+          "type": "string",
+          "nullable": false
+        },
+        "healthy": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "ref": "ModuleAuditEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "errors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "revocation": {
+          "type": "string",
+          "nullable": false
+        },
+        "trustStore": {
+          "type": "string",
+          "nullable": false
+        },
+        "trustStorePath": {
+          "type": "string",
+          "nullable": false
+        },
+        "trustRecords": {
+          "type": "integer",
+          "nullable": false
+        },
+        "warning": {
+          "type": "string",
+          "nullable": false
+        },
+        "bundledRoots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ModuleListView": {
+      "schemaVersion": 1,
+      "properties": {
+        "modules": {
+          "type": "array",
+          "items": {
+            "ref": "ModuleListEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "trustMode": {
+          "type": "string",
+          "nullable": false
+        },
+        "root": {
+          "type": "string",
+          "nullable": false
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warning": {
+          "type": "string",
+          "nullable": false
+        },
+        "bundledRoots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ModuleRegistryInstallView": {
+      "schemaVersion": 1,
+      "properties": {
+        "requested": {
+          "type": "string",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "stale": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "ref": "ModuleRegistryInstalledView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ModuleRegistryView": {
+      "schemaVersion": 1,
+      "properties": {
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "issuedAt": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        },
+        "expiresAt": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        },
+        "stale": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "warning": {
+          "type": "string",
+          "nullable": true
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "ref": "ModuleRegistryEntryView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "ref": "ModuleRegistrySourceView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    }
+  }
+}

@@ -354,12 +354,30 @@ type Re.Application.OperationThroughput
   property System.Nullable<System.TimeSpan> Remaining
 type Re.Application.Operations.CommandDeadlineException
   ctor(System.String)
+type Re.Application.Operations.CommandHistoryEntry
+  ctor(System.String, System.String, Re.Application.OperationStatus, System.DateTimeOffset, System.Nullable<System.DateTimeOffset>, System.String, System.Int32, System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonFrame>)
+  method Re.Application.Operations.CommandHistoryEntry <Clone>$()
+  method System.Boolean Equals(Re.Application.Operations.CommandHistoryEntry)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Operations.CommandHistoryEntry, Re.Application.Operations.CommandHistoryEntry)
+  method System.Boolean op_Inequality(Re.Application.Operations.CommandHistoryEntry, Re.Application.Operations.CommandHistoryEntry)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Application.OperationStatus, ref System.DateTimeOffset, ref System.Nullable<System.DateTimeOffset>, ref System.String, ref System.Int32, ref System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonFrame>)
+  property Re.Application.OperationStatus Status
+  property System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonFrame> Frames
+  property System.DateTimeOffset StartedAt
+  property System.Int32 ExitCode
+  property System.Nullable<System.DateTimeOffset> CompletedAt
+  property System.String Error
+  property System.String OperationId
+  property System.String Title
 type Re.Application.Operations.CommandLimitExceededException
   ctor(System.Int32)
   property System.Int32 Limit
 type Re.Application.Operations.CommandSessionHost
   Re.Application.Operations.CommandSessionHost+PromptAnswer
-  ctor(System.String, Re.Application.Operations.OperationEventHub, System.Int32, System.String)
+  ctor(System.String, Re.Application.Operations.OperationEventHub, System.Int32, System.String, Re.Application.Operations.ICommandHistoryStore)
   field System.Int32 MaxLiveSessions = 8
   method Re.Application.Operations.CommandSessionSnapshot Snapshot(System.String)
   method System.Boolean Cancel(System.String)
@@ -367,6 +385,7 @@ type Re.Application.Operations.CommandSessionHost
   method System.Boolean IsFinished(System.String)
   method System.Collections.Generic.IReadOnlyList<Re.Application.Operations.CommandSessionSnapshot> List()
   method System.String Start(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.TimeSpan)
+  method System.Threading.Tasks.Task RestoreHistoryAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task ShutdownAsync()
   method System.Threading.Tasks.Task<System.Boolean> AnswerAsync(System.String, Re.Application.Operations.CommandSessionHost+PromptAnswer, System.Threading.CancellationToken)
   method System.Threading.Tasks.ValueTask DisposeAsync()
@@ -410,6 +429,21 @@ type Re.Application.Operations.DaemonAlreadyRunningException
 type Re.Application.Operations.DaemonClient
   method System.Collections.Generic.IAsyncEnumerable<Re.Application.Operations.DaemonFrame> SendAsync(System.String, Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> IsListeningAsync(System.String, System.Threading.CancellationToken)
+type Re.Application.Operations.DaemonCommandDiagnostic
+  ctor(System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Application.Operations.DaemonCommandDiagnostic <Clone>$()
+  method System.Boolean Equals(Re.Application.Operations.DaemonCommandDiagnostic)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Operations.DaemonCommandDiagnostic, Re.Application.Operations.DaemonCommandDiagnostic)
+  method System.Boolean op_Inequality(Re.Application.Operations.DaemonCommandDiagnostic, Re.Application.Operations.DaemonCommandDiagnostic)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Next
+  property System.String Code
+  property System.String Hint
+  property System.String Message
+  property System.String Severity
 type Re.Application.Operations.DaemonCommandField
   ctor(System.String, System.String)
   method Re.Application.Operations.DaemonCommandField <Clone>$()
@@ -441,7 +475,7 @@ type Re.Application.Operations.DaemonCommandProgress
   property System.String Stage
   property System.String StageKey
 type Re.Application.Operations.DaemonCommandResult
-  ctor(System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonCommandField>, System.String, System.String, System.String, System.Int32)
+  ctor(System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonCommandField>, System.String, System.String, System.String, System.Int32, System.String, System.Int32, System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonCommandDiagnostic>)
   method Re.Application.Operations.DaemonCommandResult <Clone>$()
   method System.Boolean Equals(Re.Application.Operations.DaemonCommandResult)
   method System.Boolean Equals(System.Object)
@@ -449,13 +483,16 @@ type Re.Application.Operations.DaemonCommandResult
   method System.Boolean op_Inequality(Re.Application.Operations.DaemonCommandResult, Re.Application.Operations.DaemonCommandResult)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonCommandField>, ref System.String, ref System.String, ref System.String, ref System.Int32)
+  method System.Void Deconstruct(ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonCommandField>, ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.String, ref System.Int32, ref System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonCommandDiagnostic>)
   property System.Boolean Succeeded
+  property System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonCommandDiagnostic> Diagnostics
   property System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonCommandField> Fields
   property System.Int32 ExitCode
+  property System.Int32 SchemaVersion
   property System.String DataJson
   property System.String Error
   property System.String PayloadJson
+  property System.String PayloadType
 type Re.Application.Operations.DaemonErrorCode
   field System.String DeadlineExceeded = deadline-exceeded
   field System.String InvalidArgument = invalid-argument
@@ -591,6 +628,9 @@ type Re.Application.Operations.DaemonStatus
   property System.Boolean PidAlive
   property System.Nullable<System.Int32> Pid
   property System.String SocketPath
+type Re.Application.Operations.ICommandHistoryStore
+  method System.Threading.Tasks.Task SaveAsync(Re.Application.Operations.CommandHistoryEntry, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Operations.CommandHistoryEntry>> LoadAsync(System.Threading.CancellationToken)
 type Re.Application.Operations.IDaemonLauncher
   method System.Threading.Tasks.Task<System.Nullable<System.Int32>> StartAsync(System.Threading.CancellationToken)
 type Re.Application.Operations.IOperationLedger

@@ -138,6 +138,10 @@ type Re.Product.IAccountListing
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> ListAsync(System.Threading.CancellationToken)
 type Re.Product.IFetchPresentable
   method Re.Product.FetchView Fetch()
+type Re.Product.ISettingsService
+  method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> GetAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> SetAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LauncherSettingsList> ListAsync(System.Threading.CancellationToken)
 type Re.Product.LauncherCommandCatalog
   ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCommandView>)
   method Re.Product.LauncherCommandCatalog <Clone>$()
@@ -312,6 +316,33 @@ type Re.Product.LauncherPackView
   property System.String Format
   property System.String Name
   property System.String Version
+type Re.Product.LauncherSettingView
+  ctor(System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LauncherSettingView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherSettingView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherSettingView, Re.Product.LauncherSettingView)
+  method System.Boolean op_Inequality(Re.Product.LauncherSettingView, Re.Product.LauncherSettingView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Allowed
+  property System.String Default
+  property System.String Description
+  property System.String Key
+  property System.String Source
+  property System.String Value
+type Re.Product.LauncherSettingsList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherSettingView>)
+  method Re.Product.LauncherSettingsList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherSettingsList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherSettingsList, Re.Product.LauncherSettingsList)
+  method System.Boolean op_Inequality(Re.Product.LauncherSettingsList, Re.Product.LauncherSettingsList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherSettingView>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherSettingView> Settings
 type Re.Product.LauncherShareCheckView
   ctor(Re.Product.LauncherShareProfileView, System.String, System.Int32, System.String)
   method Re.Product.LauncherShareCheckView <Clone>$()
@@ -575,6 +606,37 @@ type Re.Product.LauncherStoreCollectionView
   property System.Int32 Reachable
   property System.Int64 ReclaimableBytes
   property System.Int64 ReclaimedBytes
+type Re.Product.LauncherUpdateApplyView
+  ctor(System.String, System.String, System.String, System.Boolean)
+  method Re.Product.LauncherUpdateApplyView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherUpdateApplyView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherUpdateApplyView, Re.Product.LauncherUpdateApplyView)
+  method System.Boolean op_Inequality(Re.Product.LauncherUpdateApplyView, Re.Product.LauncherUpdateApplyView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean RestartRequired
+  property System.String Archive
+  property System.String Path
+  property System.String Version
+type Re.Product.LauncherUpdateView
+  ctor(System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.String)
+  method Re.Product.LauncherUpdateView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherUpdateView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherUpdateView, Re.Product.LauncherUpdateView)
+  method System.Boolean op_Inequality(Re.Product.LauncherUpdateView, Re.Product.LauncherUpdateView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String)
+  property System.Boolean Available
+  property System.Boolean Verified
+  property System.String Channel
+  property System.String CurrentVersion
+  property System.String LatestVersion
+  property System.String Notes
+  property System.String Source
 type Re.Product.ProductPresentation
   method Re.Product.FetchFact Fact(Re.Product.FetchIcon, System.String, System.String, Re.Vocab.Core.Emphasis)
   method Re.Product.FetchView Fetch(System.String, Re.Product.FetchEmblem, System.Collections.Generic.IReadOnlyList<Re.Product.FetchSection>, System.String, Re.Product.FetchArt)
@@ -582,3 +644,12 @@ type Re.Product.ProductPresentation
   method Re.Vocab.Core.PresentationView Table(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IEnumerable<System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.PresentedValue>>)
   method Re.Vocab.Core.PresentedValue Cell(System.String, Re.Vocab.Core.Emphasis)
   method Re.Vocab.Core.PresentedValue ImageCell(Re.Vocab.Core.ImageRef, System.String)
+type Re.Product.ProductSettingException
+  ctor(System.String, System.String)
+  property System.String Code
+type Re.Product.ProductSettingKeys
+  field System.String LaunchConsent = launch.consent
+  field System.String RegistryUrl = registry.url
+  field System.String TrustMode = modules.trust-mode
+  field System.String UpdateChannel = updates.channel
+  field System.String UpdateManifest = updates.manifest

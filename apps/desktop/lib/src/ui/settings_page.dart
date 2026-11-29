@@ -2,20 +2,123 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
+import 'package:relauncher_desktop/src/domain/payloads.g.dart';
+import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/state/command_data.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
+import 'package:relauncher_desktop/src/ui/command_panel.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 import 'package:relauncher_desktop/src/version.dart';
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.controller});
 
   final LauncherController controller;
 
   @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  LauncherSettingsList _settings = const LauncherSettingsList();
+  LauncherUpdateView? _update;
+  CommandResult? _updateResult;
+  String? _error;
+  var _loading = true;
+  var _busy = false;
+  var _checkingUpdate = false;
+  var _applyingUpdate = false;
+
+  LauncherController get _controller => widget.controller;
+  bool get _locked => _busy || _controller.operationRunning;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(_load);
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final result = await _controller.runCommand(['settings', 'list']);
+      if (!result.succeeded) {
+        _error = result.error;
+      } else {
+        final payload = typedCommandPayload(result);
+        if (payload is LauncherSettingsList) _settings = payload;
+      }
+    } catch (exception) {
+      _error = exception.toString();
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _edit(LauncherSettingView setting) async {
+    final value = await showSheet<String>(
+      context: context,
+      props: SheetProps(backgroundColor: context.colorScheme.surface),
+      builder: (context) => _SettingEditor(setting: setting),
+    );
+    if (value == null || value == setting.value) return;
+    setState(() => _busy = true);
+    try {
+      final result = await _controller.runCommand(
+        ['settings', 'set', setting.key, value],
+        reportFailure: true,
+      );
+      if (result.succeeded) await _load();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _checkUpdate() async {
+    setState(() {
+      _checkingUpdate = true;
+      _error = null;
+      _updateResult = null;
+    });
+    try {
+      final result = await _controller.runCommand(['update', 'check']);
+      if (!result.succeeded) {
+        _error = result.error;
+      } else {
+        final payload = typedCommandPayload(result);
+        if (payload is LauncherUpdateView) _update = payload;
+      }
+    } catch (exception) {
+      _error = exception.toString();
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
+  }
+
+  Future<void> _applyUpdate() async {
+    setState(() {
+      _applyingUpdate = true;
+      _error = null;
+    });
+    try {
+      final result = await _controller.runCommand(['update', 'apply']);
+      if (mounted) setState(() => _updateResult = result);
+      if (result.succeeded) await _checkUpdate();
+    } finally {
+      if (mounted) setState(() => _applyingUpdate = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
-    final account = selectedAccount(controller.overview);
+    final account = selectedAccount(_controller.overview);
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
@@ -27,10 +130,12 @@ class SettingsPage extends StatelessWidget {
               PageIntro(
                 eyebrow: 'RELAUNCHER // SETTINGS',
                 title: 'Settings',
-                subtitle: 'The small surface around the parts the daemon owns.',
+                subtitle:
+                    'Durable product settings with their real source. '
+                    'Environment overrides stay visible and win over stored values.',
                 trailing: wide
                     ? StatusPill(
-                        label: 'LOCAL ONLY',
+                        label: _loading ? 'LOADING' : 'DAEMON SETTINGS',
                         color: scheme.secondary,
                         icon: LauncherGlyphs.info,
                       )
@@ -60,7 +165,7 @@ class SettingsPage extends StatelessWidget {
                     icon: LauncherGlyphs.activity,
                     title: 'Protocol v$launcherProtocolVersion',
                     subtitle:
-                        'Schema ${controller.overview?.schemaVersion ?? 1} · '
+                        'Schema ${_controller.overview?.schemaVersion ?? 1} · '
                         'handshake checked before the first overview',
                     trailing: StatusPill(
                       label: 'MATCHED',
@@ -69,22 +174,121 @@ class SettingsPage extends StatelessWidget {
                   ),
                   _SettingRow(
                     icon: LauncherGlyphs.gamepad,
-                    title: controller.backendIsFake
+                    title: _controller.backendIsFake
                         ? 'Fake in-process backend'
                         : 'Real launcher daemon',
-                    subtitle: controller.backendIsFake
+                    subtitle: _controller.backendIsFake
                         ? 'No socket, network, disk or game process is touched. '
                               'Start relaunchd to drive real state.'
-                        : 'relaunchd ${controller.daemonVersion ?? ''} · '
+                        : 'relaunchd ${_controller.daemonVersion ?? ''} · '
                               'desktop $appVersion · '
                               'every install, launch and command call drives the real rl core.',
                     trailing: StatusPill(
-                      label: controller.backendIsFake ? 'FAKE' : 'REAL',
-                      color: controller.backendIsFake
+                      label: _controller.backendIsFake ? 'FAKE' : 'REAL',
+                      color: _controller.backendIsFake
                           ? scheme.tertiary
                           : scheme.primary,
                     ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _SettingsCard(
+                title: 'Product settings',
+                trailing: TextButton(
+                  onPressed: _locked ? null : _load,
+                  child: const Text('Refresh'),
+                ),
+                children: [
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: ErrorBanner(
+                        message: _error!,
+                        onDismiss: () => setState(() => _error = null),
+                      ),
+                    )
+                  else if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 18),
+                      child: Text('Reading settings from the daemon…'),
+                    )
+                  else
+                    for (final setting in _settings.settings)
+                      _SettingRow(
+                        icon: LauncherGlyphs.settings,
+                        title: setting.key,
+                        subtitle:
+                            '${setting.defaultValue == setting.value ? 'Default' : setting.source}'
+                            ' · ${setting.description ?? ''}'
+                            '${setting.allowed.isEmpty ? '' : ' · allowed: ${setting.allowed.join(', ')}'}',
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            StatusPill(
+                              label: setting.source.toUpperCase(),
+                              color: setting.source == 'environment'
+                                  ? scheme.tertiary
+                                  : setting.source == 'store'
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 8),
+                            TextButton(
+                              onPressed: _locked ? null : () => _edit(setting),
+                              child: Text(setting.value.isEmpty ? '(empty)' : setting.value),
+                            ),
+                          ],
+                        ),
+                      ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _SettingsCard(
+                title: 'Updates',
+                children: [
+                  _SettingRow(
+                    icon: LauncherGlyphs.download,
+                    title: _update == null
+                        ? 'Signed launcher updates'
+                        : _update!.available
+                        ? 'Update ${_update!.latestVersion} available'
+                        : 'Up to date',
+                    subtitle: _update == null
+                        ? 'Checks the signed manifest against the release key, then verifies the archive checksum before a single file is replaced.'
+                        : 'Current ${_update!.currentVersion} · channel ${_update!.channel} · '
+                              '${_update!.verified ? 'manifest verified' : 'not verified'}'
+                              '${_update!.notes == null || _update!.notes!.isEmpty ? '' : ' · ${_update!.notes}'}',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: _checkingUpdate || _busy
+                              ? null
+                              : _checkUpdate,
+                          child: Text(_checkingUpdate ? 'Checking' : 'Check'),
+                        ),
+                        if (_update?.available == true) ...[
+                          const SizedBox(width: 6),
+                          FilledButton(
+                            onPressed: _applyingUpdate || _busy
+                                ? null
+                                : _applyUpdate,
+                            child: Text(_applyingUpdate ? 'Applying' : 'Apply'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (_updateResult != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: CommandResultCard(
+                        result: _updateResult!,
+                        title: 'Update result',
+                        onRunNext: _controller.runCommand,
+                      ),
+                    ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -98,9 +302,9 @@ class SettingsPage extends StatelessWidget {
                         'Ask the backend for a new snapshot. '
                         'The current operation is not interrupted.',
                     trailing: FilledButton(
-                      onPressed: controller.operationRunning
+                      onPressed: _controller.operationRunning
                           ? null
-                          : controller.refresh,
+                          : _controller.refresh,
                       child: const Text('Refresh'),
                     ),
                   ),
@@ -116,9 +320,8 @@ class SettingsPage extends StatelessWidget {
               ),
               const SizedBox(height: 18),
               Text(
-                'The daemon will own accounts, installs, consent and process '
-                'launch. This window never reads secrets and never starts a '
-                'game without an explicit confirmation.',
+                'Settings are stored in product.db by the launcher core. '
+                'The environment still wins, and the source pill says which value is effective.',
                 style: AppTextStyle.caption1
                     .of(context)
                     .copyWith(color: scheme.onSurfaceVariant, height: 1.5),
@@ -131,11 +334,96 @@ class SettingsPage extends StatelessWidget {
   }
 }
 
+/// One setting editor. A closed set offers its values directly; an open value
+/// (the registry URL) is free text and is validated by the command on submit.
+class _SettingEditor extends StatefulWidget {
+  const _SettingEditor({required this.setting});
+
+  final LauncherSettingView setting;
+
+  @override
+  State<_SettingEditor> createState() => _SettingEditorState();
+}
+
+class _SettingEditorState extends State<_SettingEditor> {
+  late final TextEditingController _value =
+      TextEditingController(text: widget.setting.value);
+
+  @override
+  void dispose() {
+    _value.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final setting = widget.setting;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(22, 20, 22, 26),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            setting.key,
+            style: AppTextStyle.title2.of(context, emphasized: true),
+          ),
+          if (setting.description != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              setting.description!,
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant, height: 1.4),
+            ),
+          ],
+          const SizedBox(height: 16),
+          if (setting.allowed.isNotEmpty)
+            for (final option in setting.allowed)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(option),
+                  child: Text(option),
+                ),
+              )
+          else ...[
+            TextField(
+              controller: _value,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'https://example.invalid/index.json',
+              ),
+              onSubmitted: (value) => Navigator.of(context).pop(value),
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(_value.text),
+              child: const Text('Save'),
+            ),
+          ],
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.title, required this.children});
+  const _SettingsCard({
+    required this.title,
+    required this.children,
+    this.trailing,
+  });
 
   final String title;
   final List<Widget> children;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -147,7 +435,14 @@ class _SettingsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MonoLabel(title.toUpperCase(), color: scheme.onSurfaceVariant),
+          Row(
+            children: [
+              Expanded(
+                child: MonoLabel(title.toUpperCase(), color: scheme.onSurfaceVariant),
+              ),
+              ?trailing,
+            ],
+          ),
           const SizedBox(height: 6),
           for (final (index, child) in children.indexed) ...[
             if (index > 0)

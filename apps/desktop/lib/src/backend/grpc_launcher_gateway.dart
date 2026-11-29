@@ -97,13 +97,14 @@ class GrpcLauncherGateway implements LauncherGateway {
            ) {
     _client = proto.LauncherServiceClient(
       _channel,
-      interceptors: [_DaemonTokenInterceptor(() => _token)],
+      // Read the token per call: relaunchd writes a fresh token on every start, and
+      // a reconnect after a daemon restart must not reuse the old one.
+      interceptors: [_DaemonTokenInterceptor(readDaemonToken)],
     );
   }
 
   final ClientChannel _channel;
   late final proto.LauncherServiceClient _client;
-  late final String _token = readDaemonToken();
 
   static const _unaryTimeout = Duration(seconds: 60);
   static const _commandTimeout = Duration(minutes: 5);

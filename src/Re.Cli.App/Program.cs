@@ -125,13 +125,30 @@ var moduleRoot = hasConfiguredModuleRoot
     ? Path.GetFullPath(configuredModuleRoot!)
     : paths.UserModules;
 var bundledModuleRoot = Path.Combine(AppContext.BaseDirectory, "modules");
+var productSettings = new ProductSettingsService(store);
+var settingsSnapshot = await productSettings.ListAsync(CancellationToken.None);
+string? Setting(string key) => settingsSnapshot.Settings
+    .FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal))
+    ?.Value;
 var moduleTrust = ModuleTrustPolicy.FromEnvironment();
+if (Environment.GetEnvironmentVariable("RL_MODULE_TRUST_MODE") is null
+    && Setting(ProductSettingKeys.TrustMode) is { Length: > 0 } storedTrustMode)
+{
+    moduleTrust = moduleTrust with
+    {
+        Mode = string.Equals(storedTrustMode, "pinned", StringComparison.OrdinalIgnoreCase)
+            ? ModuleTrustMode.Pinned
+            : ModuleTrustMode.Permissive,
+    };
+}
 if (moduleTrust.PublicKeyPath is null)
     moduleTrust = moduleTrust with { PublicKeyPem = OfficialTrust.PublicKeyPem };
+var registrySource = Setting(ProductSettingKeys.RegistryUrl);
 var moduleDeployment = new ModuleDeployment(
     moduleRoot,
     moduleTrust,
-    hasConfiguredModuleRoot ? [] : [bundledModuleRoot]);
+    hasConfiguredModuleRoot ? [] : [bundledModuleRoot],
+    string.IsNullOrWhiteSpace(registrySource) ? null : registrySource);
 var modules = LauncherModuleLoader.Load(
     moduleDeployment.LoadRoots,
     moduleServices,
@@ -165,6 +182,17 @@ foreach (var (id, plugin) in modules.Plugins)
 
 // The platform-wide first-run surface: it reads every readiness report the modules contributed,
 // so its table can tell a newcomer what to run next without the core naming a game.
+Add(
+    SettingsProductPlugin.Id,
+    new SettingsProductPlugin(productSettings),
+    TrustLevel.Trusted);
+
+Add(
+    UpdateProductPlugin.Id,
+    new UpdateProductPlugin(
+        new ProductUpdateService(http, paths, productSettings)),
+    TrustLevel.Trusted);
+
 Add(
     PlatformStatusPlugin.Id,
     new PlatformStatusPlugin(modules.Readiness, modules.LauncherGames),
@@ -303,7 +331,7 @@ async Task<int> RunDaemonAsync()
     // Command execution lives here, in the one daemon that owns long work. The gRPC edge above only
     // forwards; it keeps no ledger and no child of its own.
     var commandHost = new CommandSessionHost(
-        ResolveCommandExecutable(), operations);
+        ResolveCommandExecutable(), operations, history: new StoreCommandHistory(host.Store));
 
     await DaemonRecovery.RunAsync(
         ledger,
@@ -320,6 +348,8 @@ async Task<int> RunDaemonAsync()
                 : summary;
         },
         daemonCts.Token);
+
+    await commandHost.RestoreHistoryAsync(daemonCts.Token).ConfigureAwait(false);
 
     var server = new DaemonServer(sessionHost, ResolveSubmit, operations, commandHost);
     try

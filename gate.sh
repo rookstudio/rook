@@ -129,6 +129,15 @@ dotnet build --nologo || fail 'build'
 step 'SDK package consumer'
 ./scripts/check-sdk-consumer.sh || fail 'SDK package is not self-contained'
 
+step 'desktop payload contract'
+./scripts/check-gui-payloads.sh || fail 'the generated GUI payload contract is out of date'
+
+step 'desktop analyze and unit tests'
+(cd apps/desktop && flutter analyze && flutter test) || fail 'desktop tests'
+
+step 'desktop daemon integration'
+./scripts/check-desktop-daemon.sh || fail 'desktop transport contract'
+
 step 'test'
 log=$(mktemp)
 trap 'rm -f "$log" "${actual_totals:-}"' EXIT

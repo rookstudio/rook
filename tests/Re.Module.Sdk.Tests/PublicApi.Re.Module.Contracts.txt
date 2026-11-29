@@ -1105,6 +1105,7 @@ type Re.Product.ProductCommandResult
   ctor(System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.ResultField>, System.Object)
   method Re.Product.ProductCommandResult <Clone>$()
   method Re.Product.ProductCommandResult Failure(System.String)
+  method Re.Product.ProductCommandResult Refusal(System.String, System.String)
   method Re.Product.ProductCommandResult Success(System.String, System.String)
   method System.Boolean Equals(Re.Product.ProductCommandResult)
   method System.Boolean Equals(System.Object)

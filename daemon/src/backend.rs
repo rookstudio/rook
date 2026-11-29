@@ -4,7 +4,6 @@
 //! autostart, so there is exactly one place where operations live.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -28,7 +27,7 @@ pub(crate) struct Backend {
     socket: PathBuf,
     rl: PathBuf,
     autostart_timeout: Duration,
-    autostart_attempted: AtomicBool,
+    autostart: tokio::sync::Mutex<()>,
 }
 
 impl Backend {
@@ -39,7 +38,7 @@ impl Backend {
             socket: socket_path_from_environment(),
             rl,
             autostart_timeout: AUTOSTART_TIMEOUT,
-            autostart_attempted: AtomicBool::new(false),
+            autostart: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -49,7 +48,7 @@ impl Backend {
             socket,
             rl,
             autostart_timeout,
-            autostart_attempted: AtomicBool::new(false),
+            autostart: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -69,10 +68,14 @@ impl Backend {
         if is_listening(&self.socket).await {
             return Ok(());
         }
-        if !self.autostart_attempted.swap(true, Ordering::SeqCst) {
-            // Best effort: if this fails, the wait below reports the actual unavailability.
-            let _ = self.spawn_core();
+        // Serialize autostarts: one request starts the core while the others wait for its socket.
+        // The guard is dropped before this function returns, so a later crash is retryable.
+        let _autostart = self.autostart.lock().await;
+        if is_listening(&self.socket).await {
+            return Ok(());
         }
+        // Best effort: if this fails, the wait below reports the actual unavailability.
+        let _ = self.spawn_core();
         let deadline = tokio::time::Instant::now() + self.autostart_timeout;
         loop {
             if is_listening(&self.socket).await {
@@ -548,6 +551,28 @@ pub(crate) struct CommandResultFrame {
     pub(crate) error: String,
     #[serde(default)]
     pub(crate) exit_code: i32,
+    #[serde(default)]
+    pub(crate) payload_type: String,
+    #[serde(default)]
+    pub(crate) schema_version: i32,
+    #[serde(default)]
+    pub(crate) diagnostics: Option<Vec<CommandDiagnosticFrame>>,
+}
+
+/// One machine-readable failure detail, mirroring the proto Diagnostic.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CommandDiagnosticFrame {
+    #[serde(default)]
+    pub(crate) code: String,
+    #[serde(default)]
+    pub(crate) severity: String,
+    #[serde(default)]
+    pub(crate) message: String,
+    #[serde(default)]
+    pub(crate) hint: Option<String>,
+    #[serde(default)]
+    pub(crate) next: Vec<String>,
 }
 
 impl CommandResultFrame {
@@ -566,6 +591,20 @@ impl CommandResultFrame {
             data_json: self.data_json,
             error: self.error,
             exit_code: self.exit_code,
+            payload_type: self.payload_type,
+            schema_version: self.schema_version,
+            diagnostics: self
+                .diagnostics
+                .unwrap_or_default()
+                .into_iter()
+                .map(|diagnostic| pb::Diagnostic {
+                    code: diagnostic.code,
+                    severity: diagnostic.severity,
+                    message: diagnostic.message,
+                    hint: diagnostic.hint.unwrap_or_default(),
+                    next: diagnostic.next,
+                })
+                .collect(),
         }
     }
 }

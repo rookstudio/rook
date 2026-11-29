@@ -62,6 +62,7 @@ type Re.Platform.Local.ProductPaths
   method System.Int32 GetHashCode()
   method System.String ToString()
   property System.String Cache
+  property System.String CliRoot
   property System.String Config
   property System.String DaemonPid
   property System.String DaemonSocket

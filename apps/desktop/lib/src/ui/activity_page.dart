@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/command_panel.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
@@ -64,11 +65,45 @@ class ActivityPage extends StatelessWidget {
                     child: const Text('Refresh overview'),
                   ),
                 ),
+              if (controller.operations.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                SectionHeader(
+                  title: 'Retained operations',
+                  caption:
+                      'The daemon keeps terminal sessions across a GUI restart. '
+                      'Attach to replay one without starting it again.',
+                  trailing: TextButton(
+                    onPressed: controller.operationRunning
+                        ? null
+                        : controller.loadOperations,
+                    child: const Text('Refresh'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  fill: scheme.surfaceContainer,
+                  radius: 22,
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final operation in controller.operations)
+                        _RetainedOperationRow(
+                          operation: operation,
+                          enabled: !controller.operationRunning,
+                          onAttach: () =>
+                              controller.attachOperation(operation.operationId),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
               if (controller.lastCommand != null) ...[
                 const SizedBox(height: 14),
                 CommandResultCard(
                   result: controller.lastCommand!,
                   title: controller.commandLabel ?? 'Command result',
+                  onRunNext: controller.runCommand,
                 ),
               ],
               const SizedBox(height: 18),
@@ -105,6 +140,74 @@ class ActivityPage extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// One terminal session the daemon retained. Its payload and logs replay on
+/// attach, so this row is history, not a new command invitation.
+class _RetainedOperationRow extends StatelessWidget {
+  const _RetainedOperationRow({
+    required this.operation,
+    required this.enabled,
+    required this.onAttach,
+  });
+
+  final OperationSummary operation;
+  final bool enabled;
+  final VoidCallback onAttach;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final started = operation.startedAtMs > 0
+        ? DateTime.fromMillisecondsSinceEpoch(operation.startedAtMs.toInt())
+        : null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 78,
+            child: Text(
+              operation.status.toUpperCase(),
+              style: AppTextStyle.caption2.of(context).copyWith(
+                color: operation.status == 'succeeded'
+                    ? scheme.primary
+                    : operation.status == 'failed'
+                    ? scheme.error
+                    : scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  operation.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.caption1.of(context),
+                ),
+                if (started != null)
+                  Text(
+                    started.toLocal().toString(),
+                    style: AppTextStyle.caption2
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: enabled ? onAttach : null,
+            child: const Text('Attach'),
+          ),
+        ],
+      ),
     );
   }
 }

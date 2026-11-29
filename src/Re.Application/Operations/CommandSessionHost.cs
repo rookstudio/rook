@@ -87,16 +87,21 @@ public sealed class CommandSessionHost : IAsyncDisposable
     private readonly OperationEventHub _events;
     private readonly int _maxLive;
     private readonly string? _workingDirectory;
+    private readonly ICommandHistoryStore? _historyStore;
     private readonly object _gate = new();
     private readonly Dictionary<string, CommandSession> _sessions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CommandSessionSnapshot> _history = new(StringComparer.Ordinal);
 
     /// <summary>Creates a host that runs <paramref name="executable"/> and publishes to
-    /// <paramref name="events"/>. <paramref name="maxLive"/> bounds concurrent sessions.</summary>
+    /// <paramref name="events"/>. <paramref name="maxLive"/> bounds concurrent sessions. A history
+    /// store, when given, receives every terminal session and is read back by
+    /// <see cref="RestoreHistoryAsync"/>.</summary>
     public CommandSessionHost(
         string executable,
         OperationEventHub events,
         int maxLive = MaxLiveSessions,
-        string? workingDirectory = null)
+        string? workingDirectory = null,
+        ICommandHistoryStore? history = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executable);
         ArgumentNullException.ThrowIfNull(events);
@@ -105,31 +110,42 @@ public sealed class CommandSessionHost : IAsyncDisposable
         _events = events;
         _maxLive = maxLive;
         _workingDirectory = workingDirectory;
+        _historyStore = history;
     }
 
-    /// <summary>Snapshots every command session this daemon has hosted, running or ended.</summary>
+    /// <summary>Snapshots every command session this daemon has hosted, running or ended, plus the
+    /// terminal records restored from durable history.</summary>
     public IReadOnlyList<CommandSessionSnapshot> List()
     {
         lock (_gate)
-            return _sessions.Values.Select(session => session.Snapshot()).ToArray();
+        {
+            var live = _sessions.Values
+                .Select(session => session.Snapshot())
+                .ToDictionary(snapshot => snapshot.OperationId, StringComparer.Ordinal);
+            foreach (var (id, snapshot) in _history)
+                live.TryAdd(id, snapshot);
+            return live.Values.ToArray();
+        }
     }
 
-    /// <summary>Whether one command operation id is hosted.</summary>
+    /// <summary>Whether one command operation id is hosted or retained in durable history.</summary>
     public bool Contains(string operationId)
     {
         lock (_gate)
-            return _sessions.ContainsKey(operationId);
+            return _sessions.ContainsKey(operationId) || _history.ContainsKey(operationId);
     }
 
     /// <summary>A point-in-time snapshot of one session, or null for an unknown id.</summary>
     public CommandSessionSnapshot? Snapshot(string operationId)
     {
         lock (_gate)
-            return _sessions.TryGetValue(operationId, out var session) ? session.Snapshot() : null;
+            return _sessions.TryGetValue(operationId, out var session)
+                ? session.Snapshot()
+                : _history.GetValueOrDefault(operationId);
     }
 
-    /// <summary>Whether one hosted session already reached its terminal. Unknown ids read as
-    /// finished so a caller never waits on work that does not exist.</summary>
+    /// <summary>Whether one hosted session already reached its terminal. Unknown and restored ids
+    /// read as finished so a caller never waits on work that does not exist.</summary>
     public bool IsFinished(string operationId)
     {
         lock (_gate)
@@ -147,7 +163,7 @@ public sealed class CommandSessionHost : IAsyncDisposable
             throw new ArgumentException("a command argv is required", nameof(argv));
 
         var label = $"rl {string.Join(' ', argv)}";
-        CommandSession session;
+        CommandSession? session = null;
         lock (_gate)
         {
             if (_sessions.TryGetValue(operationId, out var existing) && !existing.IsFinished)
@@ -166,13 +182,18 @@ public sealed class CommandSessionHost : IAsyncDisposable
                 _executable,
                 _workingDirectory,
                 timeout,
-                PruneFinished);
+                () =>
+                {
+                    if (session is not null)
+                        RecordHistory(session);
+                    PruneFinished();
+                });
             _sessions[operationId] = session;
         }
 
         try
         {
-            session.Start();
+            session!.Start();
         }
         catch (CommandStartException)
         {
@@ -261,6 +282,80 @@ public sealed class CommandSessionHost : IAsyncDisposable
 
     /// <summary>Drops the oldest finished sessions above the retention bound. Running sessions and
     /// their slots are never touched.</summary>
+    /// <summary>Loads the durable terminal history into the list and replays each record's frames
+    /// into the event hub, so a GUI that reconnects after a restart can still list and attach old
+    /// work. A live session with the same id wins; history never overwrites current work.</summary>
+    public async Task RestoreHistoryAsync(CancellationToken ct)
+    {
+        if (_historyStore is null)
+            return;
+        var entries = await _historyStore.LoadAsync(ct).ConfigureAwait(false);
+        foreach (var entry in entries)
+        {
+            lock (_gate)
+            {
+                if (_sessions.ContainsKey(entry.OperationId) || _history.ContainsKey(entry.OperationId))
+                    continue;
+                _history[entry.OperationId] = new CommandSessionSnapshot(
+                    entry.OperationId,
+                    entry.Title,
+                    entry.Status,
+                    0,
+                    null,
+                    entry.StartedAt,
+                    entry.CompletedAt);
+            }
+
+            _events.Open(entry.OperationId);
+            var hasFinished = false;
+            foreach (var frame in entry.Frames)
+            {
+                hasFinished |= frame.Type == DaemonFrame.FinishedKind;
+                _events.Publish(
+                    entry.OperationId,
+                    frame with { OperationId = entry.OperationId },
+                    retain: true);
+            }
+            if (!hasFinished)
+            {
+                _events.Publish(
+                    entry.OperationId,
+                    new DaemonFrame(
+                        DaemonFrame.FinishedKind,
+                        Status: OperationEventHub.StatusText(entry.Status),
+                        ErrorText: entry.Error,
+                        ExitCode: entry.ExitCode),
+                    retain: true);
+            }
+        }
+    }
+
+    /// <summary>Writes one terminal session to the durable store without delaying its completion.
+    /// A history failure is observability debt, not a reason to turn a finished command into a
+    /// failure.</summary>
+    private void RecordHistory(CommandSession session)
+    {
+        var store = _historyStore;
+        if (store is null)
+            return;
+        var entry = session.HistoryEntry();
+        _ = SaveHistoryAsync(store, entry);
+    }
+
+    private static async Task SaveHistoryAsync(
+        ICommandHistoryStore store, CommandHistoryEntry entry)
+    {
+        try
+        {
+            await store.SaveAsync(entry, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(
+                $"command history write failed for '{entry.OperationId}': {exception.Message}");
+        }
+    }
+
     private void PruneFinished()
     {
         lock (_gate)
@@ -397,6 +492,8 @@ public sealed class CommandSessionHost : IAsyncDisposable
 
     private sealed class CommandSession : IDisposable
     {
+        private const int MaxHistoryFrames = 128;
+
         private readonly string _id;
         private readonly string _label;
         private readonly IReadOnlyList<string> _argv;
@@ -414,6 +511,9 @@ public sealed class CommandSessionHost : IAsyncDisposable
         private DateTimeOffset? _completedAt;
         private string? _pendingPrompt;
         private StopRequest _requested;
+        private string _error = string.Empty;
+        private int _exitCode;
+        private readonly List<DaemonFrame> _frames = [];
 
         public CommandSession(
             string id,
@@ -445,6 +545,36 @@ public sealed class CommandSessionHost : IAsyncDisposable
                 lock (_gate)
                     return _status is not OperationStatus.Running;
             }
+        }
+
+        /// <summary>The terminal record a history store keeps, including the bounded frames a later
+        /// attach replays.</summary>
+        public CommandHistoryEntry HistoryEntry()
+        {
+            lock (_gate)
+                return new CommandHistoryEntry(
+                    _id,
+                    _label,
+                    _status,
+                    StartedAt,
+                    _completedAt,
+                    _error,
+                    _exitCode,
+                    _frames.ToArray());
+        }
+
+        /// <summary>Publishes one frame and retains a bounded copy for the durable history. The
+        /// retained copy is unstamped; the hub owns sequence assignment and the restore path stamps
+        /// the operation id again.</summary>
+        private void Publish(DaemonFrame frame)
+        {
+            lock (_gate)
+            {
+                if (_frames.Count == MaxHistoryFrames)
+                    _frames.RemoveAt(0);
+                _frames.Add(frame);
+            }
+            _events.Publish(_id, frame);
         }
 
         public CommandSessionSnapshot Snapshot()
@@ -538,7 +668,7 @@ public sealed class CommandSessionHost : IAsyncDisposable
             // The caller receives the operation id from the start acknowledgement only after this
             // task is scheduled. Let that round trip finish so the surface can associate the stream.
             await Task.Delay(EventStartDelay).ConfigureAwait(false);
-            _events.Publish(_id, new DaemonFrame(
+            Publish( new DaemonFrame(
                 DaemonFrame.LogKind, Level: "info", Message: $"Running {_label}"));
 
             CommandOutcome outcome;
@@ -574,7 +704,7 @@ public sealed class CommandSessionHost : IAsyncDisposable
             }
 
             var result = CommandEnvelope.Parse(outcome.Stdout, outcome.Stderr, outcome.ExitCode);
-            _events.Publish(_id, new DaemonFrame(DaemonFrame.ResultKind, Command: result));
+            Publish( new DaemonFrame(DaemonFrame.ResultKind, Command: result));
             PublishFinished(
                 result.Succeeded ? OperationStatus.Succeeded : OperationStatus.Failed,
                 result.Error,
@@ -590,7 +720,7 @@ public sealed class CommandSessionHost : IAsyncDisposable
                     lock (_gate)
                         _pendingPrompt = prompt.PromptId;
                 }
-                _events.Publish(_id, new DaemonFrame(DaemonFrame.PromptKind, Prompt: prompt));
+                Publish( new DaemonFrame(DaemonFrame.PromptKind, Prompt: prompt));
                 return;
             }
             if (ParseProgress(line) is { } progress)
@@ -600,13 +730,13 @@ public sealed class CommandSessionHost : IAsyncDisposable
                     _fraction = progress.Fraction;
                     _stage = progress.Stage;
                 }
-                _events.Publish(_id, new DaemonFrame(
+                Publish( new DaemonFrame(
                     DaemonFrame.ProgressKind, CommandProgress: progress));
                 return;
             }
             if (string.IsNullOrWhiteSpace(line))
                 return;
-            _events.Publish(_id, new DaemonFrame(
+            Publish( new DaemonFrame(
                 DaemonFrame.LogKind, Level: "info", Message: line));
         }
 
@@ -621,8 +751,10 @@ public sealed class CommandSessionHost : IAsyncDisposable
                     return;
                 _status = status;
                 _completedAt = DateTimeOffset.UtcNow;
+                _error = error;
+                _exitCode = exitCode;
                 _pendingPrompt = null;
-                _events.Publish(_id, new DaemonFrame(
+                Publish( new DaemonFrame(
                     DaemonFrame.FinishedKind,
                     Status: OperationEventHub.StatusText(status),
                     ErrorText: error,

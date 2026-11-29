@@ -27,7 +27,7 @@ token_path() {
   fi
   printf '%s' "${XDG_STATE_HOME:-$HOME/.local/state}/relauncher/daemon.token"
 }
-pid_path() { printf '%s/daemon.pid' "$(dirname "$(token_path)")"; }
+pid_path() { printf '%s/relaunchd.pid' "$(dirname "$(token_path)")"; }
 
 # The operation daemon's socket, resolved exactly like ProductPaths and relaunchd.
 core_socket() {
@@ -98,8 +98,8 @@ if port_open; then
   if daemon_is_ours; then
     printf 'Attaching to running relaunchd (pid %s)\n' "$pid"
   else
-    printf "Port 127.0.0.1:%s is held by a process that is not this launcher's relaunchd " \
-      "(no live pid file at %s). Refusing to attach.\n" "$port" "$(pid_path)" >&2
+    printf "Port 127.0.0.1:%s is held by a process that is not this launcher's relaunchd (no live pid file at %s). Refusing to attach.\n" \
+      "$port" "$(pid_path)" >&2
     exit 1
   fi
 else
@@ -127,6 +127,13 @@ else
     printf 'relaunchd did not open 127.0.0.1:%s. Log: %s\n' "$port" "$log" >&2
     exit 1
   fi
+  # The listener opens before the pid file is flushed; give the edge a moment
+  # instead of refusing a daemon that is still starting.
+  for _ in $(seq 1 40); do
+    daemon_is_ours && break
+    kill -0 "$daemon_pid" 2>/dev/null || break
+    sleep 0.05
+  done
   if ! daemon_is_ours; then
     printf 'relaunchd opened the port but wrote no live pid file; refusing to attach.\n' >&2
     exit 1
@@ -148,7 +155,8 @@ trap cleanup EXIT INT TERM
 
 if [ ! -x "$app" ]; then
   printf 'Building the desktop shell (release)...\n'
-  (cd "$root/apps/desktop" && flutter build linux --release)
+  (cd "$root/apps/desktop" && flutter build linux --release \
+    --dart-define=RL_REQUIRE_DAEMON=true)
 fi
 
 printf 'Opening Rook\n'

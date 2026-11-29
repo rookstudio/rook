@@ -23,7 +23,8 @@ cargo build --release --manifest-path "$root/daemon/Cargo.toml"
 printf 'Building the desktop bundle (release)...\n'
 (cd "$root/apps/desktop" && flutter build linux --release \
   --build-name "$version" \
-  --dart-define=RL_APP_VERSION="$version")
+  --dart-define=RL_APP_VERSION="$version" \
+  --dart-define=RL_REQUIRE_DAEMON=true)
 
 rm -rf "$out" "$archive"
 mkdir -p "$out"
@@ -44,7 +45,6 @@ port="47654"
 log="${XDG_STATE_HOME:-$HOME/.local/state}/relauncher/desktop.log"
 mkdir -p "$(dirname "$log")"
 export RELAUNCH_RL="$dir/rl"
-export RL_REQUIRE_DAEMON=1
 version="$(cat "$dir/VERSION")"
 daemon_version="$("$dir/relaunchd" --version | awk '{print $2}')"
 if [ "$daemon_version" != "$version" ]; then

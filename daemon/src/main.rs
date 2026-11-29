@@ -278,8 +278,8 @@ fn token_path_from_environment() -> PathBuf {
 fn pid_path_for(token_path: &Path) -> PathBuf {
     token_path
         .parent()
-        .map(|parent| parent.join("daemon.pid"))
-        .unwrap_or_else(|| PathBuf::from("daemon.pid"))
+        .map(|parent| parent.join("relaunchd.pid"))
+        .unwrap_or_else(|| PathBuf::from("relaunchd.pid"))
 }
 
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";

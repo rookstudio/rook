@@ -202,7 +202,7 @@ Every RPC must carry the daemon's per-run token in the `x-relauncher-token` meta
 daemon writes 32 random bytes as 64 lowercase hex characters (`0600`, parent directory `0700`) to
 the first of `RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
 `$XDG_STATE_HOME/relauncher/daemon.token` or `$HOME/.local/state/relauncher/daemon.token`, with
-`daemon.pid` beside it. A missing or wrong token is `UNAUTHENTICATED`; the daemon is loopback-only
+`relaunchd.pid` beside it. A missing or wrong token is `UNAUTHENTICATED`; the daemon is loopback-only
 and has no TLS, so the token file is the credential. A client that does not match the daemon's
 protocol version refuses to drive it, and the server likewise rejects a mismatched `Hello` with
 `FAILED_PRECONDITION`, naming both versions.

@@ -70,7 +70,7 @@ Startup prints `token: <path>`; the token value itself is never printed or
 logged. It is regenerated on every start, so a restarted daemon invalidates
 connections that still hold the previous token.
 
-Next to the token the daemon writes `daemon.pid` (`0600`) containing its
+Next to the token the daemon writes `relaunchd.pid` (`0600`) containing its
 decimal process id and a newline. The file is removed on a graceful shutdown
 and lets a script prove the listener on the port belongs to this daemon.
 

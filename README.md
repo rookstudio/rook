@@ -139,7 +139,7 @@ step is skipped by the gate and `scripts/desktop.sh` cannot build the shell.
 
 The daemon writes a per-run token to the first of `RELAUNCHD_TOKEN_FILE`,
 `$XDG_RUNTIME_DIR/relauncher/daemon.token`, `$XDG_STATE_HOME/relauncher/daemon.token` or
-`$HOME/.local/state/relauncher/daemon.token` (mode `0600`, directory `0700`), with `daemon.pid`
+`$HOME/.local/state/relauncher/daemon.token` (mode `0600`, directory `0700`), with `relaunchd.pid`
 beside it. Every RPC must carry it in the `x-relauncher-token` metadata header; the desktop client
 reads the same search order and reports `DAEMON_TOKEN_MISSING` if it cannot find the file. To produce a self-contained Linux x64 directory and archive that
 carries its own `rl` core, modules, daemon and Flutter bundle:

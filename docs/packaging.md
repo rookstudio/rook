@@ -70,7 +70,8 @@ $XDG_DATA_HOME/relauncher/
 ```
 
 Runtime daemon state lives outside that tree under `$XDG_RUNTIME_DIR/relauncher`: the per-run
-`daemon.token` (`0600`, directory `0700`), `daemon.pid` and the C# background daemon's Unix socket.
+`daemon.token` (`0600`, directory `0700`), the Rust adapter's `relaunchd.pid`, and the C# background
+daemon's `daemon.pid` and Unix socket.
 The Rust `relaunchd` adapter listens on loopback TCP rather than a Unix socket, and every RPC to it
 presents the token in `x-relauncher-token`; the token is regenerated on each daemon start.
 

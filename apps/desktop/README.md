@@ -40,7 +40,7 @@ On every start the daemon writes a per-run token to the first of
 `RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
 `$XDG_STATE_HOME/relauncher/daemon.token` and
 `$HOME/.local/state/relauncher/daemon.token` (mode `0600`, directory `0700`), with
-`daemon.pid` beside it. Every client RPC must send it in the `x-relauncher-token`
+`relaunchd.pid` beside it. Every client RPC must send it in the `x-relauncher-token`
 metadata header; this client reads the same search order and reports
 `DAEMON_TOKEN_MISSING` when it finds no readable file. Start the daemon before
 the app, or set `RELAUNCHD_TOKEN_FILE` for both when the runtime directory

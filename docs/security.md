@@ -38,7 +38,7 @@ The Rust `relaunchd` adapter listens on loopback TCP and has no TLS. On every st
 random bytes as 64 lowercase hex characters to the first of `RELAUNCHD_TOKEN_FILE`,
 `$XDG_RUNTIME_DIR/relauncher/daemon.token`, `$XDG_STATE_HOME/relauncher/daemon.token` or
 `$HOME/.local/state/relauncher/daemon.token`, with mode `0600` in a `0700` directory, and writes
-`daemon.pid` beside it. Every RPC must present that token in the `x-relauncher-token` metadata
+`relaunchd.pid` beside it. Every RPC must present that token in the `x-relauncher-token` metadata
 header; a missing or wrong value is `UNAUTHENTICATED`. The token is regenerated on every start, so
 a restarted daemon invalidates old connections. The token file is the credential: any process that
 can read it can drive the daemon.

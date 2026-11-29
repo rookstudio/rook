@@ -190,7 +190,7 @@ fn the_pid_file_sits_next_to_the_token_and_is_removed_on_drop() {
     let dir = temp_dir("pid-file");
     let token_path = dir.join("relauncher/daemon.token");
     let pid_path = pid_path_for(&token_path);
-    assert_eq!(pid_path, dir.join("relauncher/daemon.pid"));
+    assert_eq!(pid_path, dir.join("relauncher/relaunchd.pid"));
 
     let pid = PidFile::create(&pid_path).expect("pid file");
     assert_eq!(

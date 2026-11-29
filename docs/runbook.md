@@ -30,7 +30,7 @@ Install roots are separate:
 preserve product data and `relauncher/user-modules`.
 
 The desktop package carries `relaunchd`, `rl`, the modules and a `VERSION` file. `run.sh` requires
-the bundled edge (`RL_REQUIRE_DAEMON=1`), refuses a version mismatch between `VERSION` and
+the bundled edge (`RL_REQUIRE_DAEMON=true` at build time), refuses a version mismatch between `VERSION` and
 `relaunchd`, starts the C# operation daemon and then `relaunchd` on loopback `47654`, and stops
 both it started when the window closes. A failed handshake is an error, never a silent fake
 backend. User-level desktop install writes only:
@@ -44,9 +44,10 @@ It stages a new bundle and replaces the old tree by rename, and refuses to run w
 directory to verify its sibling `.sha256` (or `--sha256 HEX`); `--no-verify` is the explicit
 opt-out.
 
-Daemon paths: the C# background daemon's Unix socket and pid, and the Rust adapter's per-run token
-and `daemon.pid`, live under `$XDG_RUNTIME_DIR/relauncher` (or the `$XDG_STATE_HOME`/`$HOME/.local/state`
-fallback for the token and state); journals live under the product state directory. The token is
+Daemon paths: the C# background daemon's Unix socket and `daemon.pid`, and the Rust adapter's
+per-run token and `relaunchd.pid`, live under `$XDG_RUNTIME_DIR/relauncher` (or the
+`$XDG_STATE_HOME`/`$HOME/.local/state` fallback for the token and state); journals live under the
+product state directory. The token is
 `0600` in a `0700` directory; every RPC to the Rust adapter, which listens on loopback TCP, must
 carry it in `x-relauncher-token`. Stop the C# daemon with `rl daemon stop`. A stale pid is reported,
 not signalled.

@@ -1,9 +1,9 @@
 Re.Acceptance.Tests=5+0
 Re.Application.Tests=147+0
-Re.Cli.Tests=301+0
+Re.Cli.Tests=318+0
 Re.Host.Tests=49+0
 Re.Kernel.Tests=219+0
-Re.Module.Sdk.Tests=52+0
+Re.Module.Sdk.Tests=70+0
 Re.Module.Testing.Tests=4+0
 Re.Platform.Local.Tests=52+0
 Re.Sample.Game.Tests=2+0

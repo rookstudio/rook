@@ -5,36 +5,25 @@ production composition registers a backed operation and a test exercises it.
 
 ## Distribution
 
-- The official registry is published from the generated `registry` branch of `rook-registry`, and
-  its package archives are immutable GitHub release assets. The default index is a raw static file
-  with a jsDelivr mirror; neither endpoint uses the GitHub REST API, so discovery does not spend
-  API quota. `RL_REGISTRY` still overrides the default for local or community sources.
-- The official registry documents and module manifests are signed with one ECDSA P-256 key. The
-  launcher embeds the public half
-  (SHA-256 `f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`), so both registry
-  documents and official module manifests verify without deployment configuration. The private key
-  stays outside the repository. Rotation requires a new launcher build with the replacement public
-  key; third-party publishers can sign with their own key and a deployment-supplied anchor.
-- The registry branch publishes a signed `revocations.json` (currently empty), and the launcher
-  reads it from raw.githubusercontent.com with a jsDelivr mirror, a 15-minute cache and offline
-  grace. Withdrawing a version is a deliberate edit to the generator followed by re-signing and a
-  registry release; the feed never changes as a side effect of publishing packages. A key compromise
-  still needs a new launcher anchor, because the feed is signed by the same release key.
-- Package publication is manual through `rook-registry/scripts/release-registry.sh`. There is no
-  CI release automation; an expired or withdrawn release is handled by republishing the branch, not
-  by deleting the release assets.
-- The launcher and official module packages are still `1.0.0`; no public release tag has been cut
-  from this tree. `ModuleContract.Version` stays `1` because the module contract surface did not
-  change in this wave; the contract types moved to `Re.Module.Contracts` with the same names and
-  members. Kernel-contract additions (`KernelRealmRoot`, `StepEnvelope.Root`, `fs.delete`) are
-  additive, binary-compatible and covered by the kernel approval lock; they do not justify forcing
-  every module to rebuild. Bump the contract only with a `Re.Module.Contracts` surface change, and
-  bump package versions when the first release is tagged.
-- The gate writes `SHA256SUMS` for the release archives and signs it with the release key only when
-  `RL_RELEASE_SIGNING_KEY` is set; a release published without the key is checksum-only. A signature
-  proves the sums came from the release key, not that the `install.sh` that checked them is
-  authentic. Obtain the sums through the release channel, not from the same host that served the
-  archive.
+- Package publication is manual through `rook-registry/scripts/release-registry.sh`; there is no CI
+  release automation. An expired or withdrawn release is handled by republishing the generated
+  branch, not by deleting the immutable release assets.
+- One ECDSA P-256 key signs the official index, child registries and module manifests; the launcher
+  embeds the public half
+  (SHA-256 `f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`). The private key
+  stays outside the repository. Rotation needs a new launcher build with the replacement public key;
+  third-party publishers sign with their own key and a deployment-supplied anchor.
+- Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
+  15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
+  re-signing and a registry release; the feed never changes as a side effect of publishing packages.
+  A key compromise still needs a new launcher anchor, because the feed uses the same release key.
+- The launcher and official modules are still `1.0.0`; no public release tag has been cut.
+  `ModuleContract` stays `1` because its surface did not change (the types moved to
+  `Re.Module.Contracts` with the same names); kernel-contract additions are additive and covered by
+  the approval lock. Bump the contract only with a `Re.Module.Contracts` surface change.
+- The gate writes `SHA256SUMS` and signs it only when `RL_RELEASE_SIGNING_KEY` is set; a release
+  without the key is checksum-only. A signature proves the sums came from the release key, not that
+  the `install.sh` that checked them is authentic. Obtain the sums through the release channel.
 
 ## Modules and trust
 
@@ -54,26 +43,20 @@ production composition registers a backed operation and a test exercises it.
   and an injected `IProgress` seam.
 - `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package;
   external scaffolds use conformance unless they add that project reference.
-- A `signatureVersion: 2` module signature covers every file in the module directory and the
-  loader refuses an unlisted DLL. All official packages published from `registry-2026-11-29.2` are
-  v2. `signatureVersion: 1` remains accepted for third-party packages and is reported as
-  `signed-entry-only`; pinned trust accepts it. Registry installs additionally verify a whole-archive
-  SHA-256 before extraction; a local directory install has no archive digest, so only v2 binds
-  sibling files.
-- `rl module verify` is trust-only: it reads a package's manifest and verifies compatibility,
-  digest, signature, revocation and declared dependencies without loading the assembly. `install`,
-  `update`, `rollback` and `registry install` do load and run the package's module code during
-  staging validation, because that is how the host proves it can construct the module. Installing a
-  package therefore executes trusted code even when its signature later fails the deployment policy
-  at startup.
-- There is no out-of-process or WASM module execution path. Adding one is a separate module ABI,
-  not a retrofit of `ILauncherModule`.
-- Installing, enabling or removing a module takes effect at the next process start; there is no
-  hot unload. Module install/update is a local package operation; registry installs resolve
-  dependency ranges, but this is not a general-purpose package manager.
-- The account provider modules declare game-session capabilities. Microsoft currently advertises
-  the Minecraft Java session flavor; a different game that needs another identity shape needs its
-  own capability/provider contract.
+- A `signatureVersion: 2` signature covers every file in the module directory and the loader refuses
+  an unlisted DLL; all official packages from `registry-2026-11-29.2` are v2. Version 1 stays
+  accepted as `signed-entry-only`, including under pinned trust. Registry installs verify a
+  whole-archive SHA-256 before extraction; a local directory install has no archive digest, so only
+  v2 binds sibling files.
+- `rl module verify` is trust-only: it checks manifest, compatibility, digest, signature,
+  revocation and declared dependencies without loading the assembly. `install`, `update`, `rollback`
+  and `registry install` do run the package's module code during staging validation, so installing
+  executes trusted code even when deployment policy later refuses it.
+- There is no out-of-process or WASM module execution path, and install, enable or remove takes
+  effect only at the next process start: no hot unload. Registry installs resolve dependency ranges,
+  but this is not a general-purpose package manager.
+- The account provider modules declare game-session capabilities; Microsoft advertises the Minecraft
+  Java session flavor. A different game needs its own capability/provider contract.
 
 ## Product behavior
 

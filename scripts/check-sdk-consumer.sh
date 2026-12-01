@@ -164,16 +164,24 @@ internal sealed class ConsumerPlugin : IPlugin
 }
 EOF
 
+# Restore only the host RID. Without it NuGet fetches native assets for every platform the
+# SkiaSharp dependency ships (including an ~86 MB Win32 archive) and the clean restore is both
+# slow and the most network-fragile step in the gate.
+consumer_rid=${RL_SDK_CONSUMER_RID:-$(dotnet --info | awk '/^ RID:/{print $2; exit}')}
+[ -n "$consumer_rid" ] || { printf 'SDK consumer check: could not read the host RID\n' >&2; exit 1; }
+
 dotnet restore "$consumer/Consumer.csproj" \
   --configfile "$consumer/NuGet.config" \
   --packages "$root/packages" \
   --no-cache \
-  --nologo
+  --nologo \
+  -p:RuntimeIdentifier="$consumer_rid"
 dotnet build "$consumer/Consumer.csproj" \
   --configuration Release \
   --no-restore \
   --nologo \
-  -v:minimal
+  -v:minimal \
+  -p:RuntimeIdentifier="$consumer_rid"
 
 # The contracts package is the compile surface for modules that never open a kernel workspace or
 # render terminal UI. Pack it from the same tree and prove two things separately: the archive

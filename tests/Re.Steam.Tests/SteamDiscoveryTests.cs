@@ -99,6 +99,38 @@ public sealed class SteamDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public void ArtworkPrefersTheNamedLogoAndFallsBackToACachedIcon()
+    {
+        var root = Path.Combine(_root, "steam");
+        WriteApp(root, 105600, "Terraria", "Terraria");
+        WriteApp(root, 440, "Team Fortress 2", "Team Fortress 2");
+        var terraria = Path.Combine(root, "appcache", "librarycache", "105600");
+        var tf2 = Path.Combine(root, "appcache", "librarycache", "440");
+        var terrariaArt = Path.Combine(terraria, "content-hash");
+        Directory.CreateDirectory(terrariaArt);
+        Directory.CreateDirectory(tf2);
+        File.WriteAllText(Path.Combine(terraria, "header.jpg"), string.Empty);
+        File.WriteAllText(Path.Combine(terraria, "library_600x900.jpg"), string.Empty);
+        File.WriteAllText(Path.Combine(terrariaArt, "logo.png"), string.Empty);
+        File.WriteAllText(Path.Combine(tf2, "0f1e2d3c.jpg"), string.Empty);
+        File.WriteAllText(Path.Combine(tf2, "hero_blur.jpg"), string.Empty);
+
+        var environment = SteamEnvironment.DiscoverAll(
+            new SteamDiscoveryOptions(Root: root, Home: _root));
+
+        var logo = environment!.Artwork(105600);
+        logo.Should().NotBeNull();
+        logo!.Kind.Should().Be(SteamArtworkKind.Logo);
+        logo.Path.Should().Be(Path.Combine(terrariaArt, "logo.png"));
+
+        var icon = environment.Artwork(440);
+        icon.Should().NotBeNull();
+        icon!.Kind.Should().Be(SteamArtworkKind.Icon);
+        icon.Path.Should().EndWith("0f1e2d3c.jpg");
+        environment.Artwork(620).Should().BeNull();
+    }
+
+    [Fact]
     public void AcceptsACallerPointingAtSteamApps()
     {
         var root = Path.Combine(_root, "steam");

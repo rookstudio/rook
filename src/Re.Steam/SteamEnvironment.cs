@@ -83,6 +83,73 @@ public sealed class SteamEnvironment
     public SteamLaunchConfiguration LaunchConfiguration(uint appId) =>
         SteamLaunchConfigurationProbe.Inspect(Root, appId);
 
+    /// <summary>The best locally cached image for an app, or null when Steam has not downloaded
+    /// one. Logos win over capsules, headers, heroes and icons so a status page shows the game's
+    /// own mark before a store banner.</summary>
+    public SteamArtwork? Artwork(uint appId) => Artworks(appId).FirstOrDefault();
+
+    /// <summary>Every locally cached image for an app, best first. The list is path-only evidence:
+    /// callers decide whether and how to decode it.</summary>
+    public IReadOnlyList<SteamArtwork> Artworks(uint appId)
+    {
+        var id = appId.ToString(CultureInfo.InvariantCulture);
+        var cache = Path.Combine(Root, "appcache", "librarycache");
+        var appCache = Path.Combine(cache, id);
+        var artworks = new List<SteamArtwork>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        void Add(string path, string kind)
+        {
+            if (seen.Add(path) && File.Exists(path))
+                artworks.Add(new SteamArtwork(path, kind));
+        }
+
+        // Steam keeps the real library art under a content-hash directory rather than directly
+        // beside the manifest; the named file inside is the stable part. Search those directories
+        // before the legacy flat layout or the tiny hash-named icon.
+        void AddNamed(string name, string kind)
+        {
+            if (!Directory.Exists(appCache))
+                return;
+            foreach (var path in Directory.EnumerateFiles(
+                appCache, name, SearchOption.AllDirectories)
+                .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                Add(path, kind);
+            }
+        }
+
+        AddNamed("logo.png", SteamArtworkKind.Logo);
+        Add(Path.Combine(cache, $"{id}_logo.png"), SteamArtworkKind.Logo);
+        AddNamed("library_capsule.jpg", SteamArtworkKind.Capsule);
+        AddNamed("library_600x900.jpg", SteamArtworkKind.Capsule);
+        AddNamed("library_600x900_2x.jpg", SteamArtworkKind.Capsule);
+        AddNamed("library_header.jpg", SteamArtworkKind.Header);
+        AddNamed("header.jpg", SteamArtworkKind.Header);
+        AddNamed("header_2x.jpg", SteamArtworkKind.Header);
+        Add(Path.Combine(cache, $"{id}_header.jpg"), SteamArtworkKind.Header);
+        AddNamed("library_hero.jpg", SteamArtworkKind.Hero);
+        AddNamed("library_hero_2x.jpg", SteamArtworkKind.Hero);
+
+        // Older Steam clients and some CDN misses leave only a hash-named icon. Use it after the
+        // named roles so a full logo is never replaced by a tiny app icon.
+        if (Directory.Exists(appCache))
+        {
+            foreach (var path in Directory.EnumerateFiles(
+                appCache, "*", SearchOption.AllDirectories)
+                .Where(path => !Path.GetFileName(path).Contains(
+                    "blur", StringComparison.OrdinalIgnoreCase))
+                .Where(path => Path.GetExtension(path).ToLowerInvariant()
+                    is ".png" or ".jpg" or ".jpeg")
+                .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                Add(path, SteamArtworkKind.Icon);
+            }
+        }
+
+        return artworks;
+    }
+
     /// <summary>Every app manifest this environment read. A targeted discovery contains only the
     /// requested ids; <see cref="DiscoverAll"/> contains every manifest across the libraries.</summary>
     public IReadOnlyCollection<SteamApp> Apps => _apps.Values;

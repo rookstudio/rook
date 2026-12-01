@@ -4,6 +4,31 @@ namespace Re.Steam;
 /// is the Steam client directory that owns the primary library.</summary>
 public sealed record SteamLibrary(string Root, string SteamApps);
 
+/// <summary>One locally cached image Steam associates with an app. Steam downloads these beside the
+/// client; the launcher only reads the cache and never fetches artwork.</summary>
+/// <param name="Path">The absolute image path.</param>
+/// <param name="Kind">The cache role, one of <see cref="SteamArtworkKind"/>.</param>
+public sealed record SteamArtwork(string Path, string Kind);
+
+/// <summary>The stable cache roles a <see cref="SteamArtwork"/> names.</summary>
+public static class SteamArtworkKind
+{
+    /// <summary>The transparent library logo, the best emblem source.</summary>
+    public const string Logo = "logo";
+
+    /// <summary>The portrait library capsule.</summary>
+    public const string Capsule = "capsule";
+
+    /// <summary>The store header image.</summary>
+    public const string Header = "header";
+
+    /// <summary>The wide hero image.</summary>
+    public const string Hero = "hero";
+
+    /// <summary>A small app icon, the last fallback before generated block letters.</summary>
+    public const string Icon = "icon";
+}
+
 /// <summary>One app manifest under a library. <see cref="InstallDirectory"/> is the absolute
 /// <c>steamapps/common/...</c> path the manifest names. <see cref="StateFlags"/> is Steam's raw
 /// <c>AppState.StateFlags</c> value, so callers can report the manifest state without guessing.</summary>

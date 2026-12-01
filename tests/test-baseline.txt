@@ -3,7 +3,6 @@ Re.Application.Tests=156+0
 Re.Cli.Tests=323+0
 Re.Host.Tests=49+0
 Re.Kernel.Tests=219+0
-Re.Module.Sdk.Tests=70+0
 Re.Module.Sdk.Tests=85+0
 Re.Module.Testing.Tests=4+0
 Re.Platform.Local.Tests=52+0

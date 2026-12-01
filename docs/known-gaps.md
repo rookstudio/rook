@@ -53,10 +53,14 @@ production composition registers a backed operation and a test exercises it.
   and `registry install` do run the package's module code during staging validation, so installing
   executes trusted code even when deployment policy later refuses it.
 - Isolated modules run command handlers in a worker process, but registration and product
-  contributions still run in the host: this is not a sandbox and there is no hot unload of a module
-  already loaded into a process. A module change is visible to the next command invocation, and a
-  running daemon reloads its generation after its current command session ends. Registry installs
-  resolve dependency ranges, but this is not a general-purpose package manager.
+  contributions still run in the host: this is not a sandbox. One module generation uses one
+  collectible `AssemblyLoadContext`, so modules can share private dependencies; unloading is
+  all-or-nothing and modules in one generation remain able to see each other's types and services.
+  A running daemon drains command and operation sessions, swaps to a fresh generation and unloads
+  the old context in the same process. A one-shot CLI process exits instead. The unload is a GC
+  boundary, not a guarantee that an object graph with an external root disappears; on Windows a
+  DLL mapped by the old generation can still prevent an in-place update until collection completes.
+  Registry installs resolve dependency ranges, but this is not a general-purpose package manager.
 - The account provider modules declare game-session capabilities; Microsoft advertises the Minecraft
   Java session flavor. A different game needs its own capability/provider contract.
 

@@ -224,6 +224,17 @@ public sealed class ModuleServices
         Set(serviceType, value);
     }
 
+    /// <summary>Copies the host-owned bag for a staging validation. The clone can receive new keys
+    /// from package code without leaking them into the live composition; the original host keys
+    /// stay sealed and shared by reference.</summary>
+    internal ModuleServices Fork()
+    {
+        var clone = new ModuleServices { _sealed = _sealed };
+        foreach (var (type, value) in _services)
+            clone._services[type] = value;
+        return clone;
+    }
+
     /// <summary>Host-only replacement used by the loader to hand a module its scoped options.
     /// Modules cannot call this; it exists so the options projection is not a public override
     /// route.</summary>

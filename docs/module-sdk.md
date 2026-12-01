@@ -249,8 +249,15 @@ the module to own its command declarations, help and completion, then runs each 
 of the same launcher with `RL_MODULE_WORKER=1`; the worker loads modules normally and routes the
 command locally. Installation and registration still execute in the host, so this is not a sandbox.
 The worker inherits standard input, so prompts keep working. A replaced module binary is picked up
-by the next command invocation; a running daemon reloads its generation after a successful module
-change.
+by the next command invocation. A running daemon drains command and operation sessions, loads a
+fresh module generation, activates its plugins and services, then unloads the previous collectible
+load context in the same process. The old generation and its private dependencies are therefore
+released without a process restart; the daemon pid stays stable. A one-shot CLI process simply exits.
+
+All modules in one generation share one load context. That is deliberate: a module can carry a
+private library another module also uses, and both resolve one runtime type identity. The cost is
+coupling: a module can see another module's types, and unload is all-or-nothing for the generation.
+Do not rely on one module unloading while another from the same generation still runs.
 
 `distribution` is `bundled` (the launcher archive) or `registry` (published separately through the
 official registry); absent means bundled. It is descriptive packaging policy, not a trust level.

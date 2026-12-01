@@ -24,7 +24,8 @@ public static class DaemonProtocol
     /// <summary>Ask the daemon to shut down gracefully.</summary>
     public const string Stop = "stop";
     /// <summary>Ask the daemon to hand over to a fresh generation: stop accepting, let hosted
-    /// command sessions finish, then exit so a supervisor can start the next one.</summary>
+    /// command and operation sessions finish, then return to the composition so it can swap and
+    /// unload the module generation in the same process.</summary>
     public const string Reload = "reload";
     /// <summary>Run one product command, either as a bounded session or as a one-shot.</summary>
     public const string Command = "command";

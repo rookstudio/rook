@@ -97,27 +97,40 @@ var daemonGateway = new DaemonGateway(
         Environment.ProcessPath ?? "rl",
         Path.Combine(paths.RuntimeRoot, "daemon.log")));
 
-var moduleServices = new ModuleServices();
-moduleServices.Provide(new AccountProviderRegistry());
-moduleServices.Provide(new ShareGameRegistry());
-moduleServices.Provide(paths);
-moduleServices.Provide(workspace);
-moduleServices.Provide<IStore>(host.Store);
-moduleServices.Provide<IJobs>(jobs);
-moduleServices.Provide(store);
-moduleServices.Provide(reconciliation);
-moduleServices.Provide(launch);
-moduleServices.Provide(daemonGateway);
-moduleServices.Provide(http);
-moduleServices.Provide(
-    new ModuleOptions(machineReadable, operationProgress, ModuleConfiguration())
-    {
-        PromptBridge = promptBridge,
-        IsDaemon = DaemonInvocation.IsRun(args),
-    });
-// Host-owned services are final before module code runs. A module may add a new key for another
-// module, but cannot replace paths, the product store, the job runner or account providers.
-moduleServices.Seal();
+// The daemon reloads this bag with every module generation: an old provider registry must not
+// keep an old module assembly alive. A one-shot CLI builds it once and exits with the process.
+ModuleServices CreateModuleServices(
+    bool daemonMode,
+    PluginHost? moduleHost = null,
+    ReconciliationWorkflow? moduleReconciliation = null,
+    LaunchWorkflow? moduleLaunch = null)
+{
+    var services = new ModuleServices();
+    services.Provide(new AccountProviderRegistry());
+    services.Provide(new ShareGameRegistry());
+    services.Provide(paths);
+    services.Provide(workspace);
+    services.Provide<IStore>((moduleHost ?? host).Store);
+    services.Provide<IJobs>(jobs);
+    services.Provide(store);
+    services.Provide(moduleReconciliation ?? reconciliation);
+    services.Provide(moduleLaunch ?? launch);
+    services.Provide(daemonGateway);
+    services.Provide(http);
+    services.Provide(
+        new ModuleOptions(
+            daemonMode ? false : machineReadable,
+            daemonMode ? null : operationProgress,
+            ModuleConfiguration())
+        {
+            PromptBridge = daemonMode ? false : promptBridge,
+            IsDaemon = daemonMode,
+        });
+    // Host-owned services are final before module code runs. A module may add a new key for another
+    // module, but cannot replace paths, the product store, the job runner or account providers.
+    services.Seal();
+    return services;
+}
 
 // Bundled modules ride with the executable; user-installed modules live under durable data and
 // survive a launcher upgrade. RL_MODULES remains a single-root development override.
@@ -151,17 +164,19 @@ var moduleDeployment = new ModuleDeployment(
     moduleTrust,
     hasConfiguredModuleRoot ? [] : [bundledModuleRoot],
     string.IsNullOrWhiteSpace(registrySource) ? null : registrySource);
+
+// The daemon does not serve the CLI surface. It owns recovery, command children and module
+// daemon handlers, so it enters its own loop before any module or product plugin is retained by
+// this composition. That is what makes a generation swap able to unload the old assembly context.
+if (DaemonInvocation.IsRun(args))
+    return await RunDaemonAsync();
+
+var moduleServices = CreateModuleServices(daemonMode: false);
 var modules = LauncherModuleLoader.Load(
     moduleDeployment.LoadRoots,
     moduleServices,
     moduleTrust);
-if (!moduleWorker)
-{
-    foreach (var error in modules.Errors)
-        Console.Error.WriteLine($"module: {error}");
-    foreach (var warning in modules.Warnings)
-        Console.Error.WriteLine($"module: warning: {warning}");
-}
+ReportModuleDiagnostics(modules);
 try
 {
     var accountProviders = moduleServices.Require<AccountProviderRegistry>();
@@ -235,11 +250,6 @@ Add(
     TrustLevel.Trusted);
 
 await host.BuildAsync();
-
-// Hidden subcommand: `rl daemon run` is the daemon itself. It shares this composition root, then
-// serves the socket instead of running a one-shot command.
-if (DaemonInvocation.IsRun(args))
-    return await RunDaemonAsync();
 
 var groups = modules.Groups
     .Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank))
@@ -345,12 +355,18 @@ async Task<int> RunDaemonAsync()
         return 1;
     }
 
+    // The daemon still needs the component-store shapes the ledger and command history write.
+    // This plugin has no module or CLI dependency; registering it keeps the daemon composition
+    // minimal without changing the store contract.
+    Add(DaemonProductPlugin.Id, new DaemonProductPlugin(daemonGateway, machineReadable), TrustLevel.Signed);
+    await host.BuildAsync();
+
     var ledger = new StoreOperationLedger(host.Store);
     var operations = new OperationEventHub();
     var sessionHost = new OperationSessionHost(ledger: ledger, events: operations);
     // Command execution lives here, in the one daemon that owns long work. The gRPC edge above only
     // forwards; it keeps no ledger and no child of its own.
-    var commandHost = new CommandSessionHost(
+    await using var commandHost = new CommandSessionHost(
         ResolveCommandExecutable(), operations, history: new StoreCommandHistory(host.Store));
 
     await DaemonRecovery.RunAsync(
@@ -371,40 +387,94 @@ async Task<int> RunDaemonAsync()
 
     await commandHost.RestoreHistoryAsync(daemonCts.Token).ConfigureAwait(false);
 
-    var server = new DaemonServer(sessionHost, ResolveSubmit, operations, commandHost);
-    try
-    {
-        await server.RunAsync(paths.DaemonSocket, daemonCts.Token, paths.DaemonPid);
-    }
-    catch (OperationCanceledException)
-    {
-        // A stop request or signal tore down the accept loop; that is the graceful shutdown.
-    }
-    catch (DaemonAlreadyRunningException ex)
-    {
-        // A live daemon owns the socket and its pid file; this process never touched either.
-        Console.Error.WriteLine(ex.Message);
-        return 1;
-    }
+    // Only daemon handlers matter here, but their plugins still need a host for components,
+    // exports and workflow services. That host is generation-scoped: dropping it after
+    // deactivation is what releases the module objects the unloaded load context roots.
+    var initialGeneration = await LoadDaemonGenerationAsync();
+    await using var generation = new DaemonModuleHost(initialGeneration, LoadDaemonGenerationAsync);
 
-    // A module change asked for a new generation. The old server has already drained its
-    // command sessions and released the socket and pid file, so spawning here hands the ledger
-    // over without asking the user to restart the daemon.
-    if (server.ReloadRequested)
+    while (true)
+    {
+        var server = new DaemonServer(
+            sessionHost,
+            (request, token) => ResolveSubmit(generation.Modules, request, token),
+            operations,
+            commandHost);
+        try
+        {
+            await server.RunAsync(paths.DaemonSocket, daemonCts.Token, paths.DaemonPid);
+        }
+        catch (OperationCanceledException)
+        {
+            // A stop request or signal tore down the accept loop; that is the graceful shutdown.
+        }
+        catch (DaemonAlreadyRunningException ex)
+        {
+            // A live daemon owns the socket and its pid file; this process never touched either.
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+
+        if (!server.ReloadRequested)
+            break;
+
+        // The old server has drained command and operation sessions and released the socket and
+        // pid file. Load the next generation before swapping so a load failure leaves the old
+        // handlers in place until this process exits.
+        await generation.ReloadAsync();
+        Console.Error.WriteLine(
+            $"daemon: reloaded module generation ({generation.Modules.Modules.Count} module(s))");
+    }
+    return 0;
+}
+
+async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
+{
+    var moduleHost = new PluginHost(store, new AppEvents(), jobs, secrets);
+    var moduleReconciliation = new ReconciliationWorkflow(moduleHost, workspace, fetcher);
+    var moduleLaunch = new LaunchWorkflow(moduleHost, workspace, moduleReconciliation);
+    var services = CreateModuleServices(
+        daemonMode: true,
+        moduleHost,
+        moduleReconciliation,
+        moduleLaunch);
+    var loaded = LauncherModuleLoader.Load(
+        moduleDeployment.LoadRoots, services, moduleTrust);
+    ReportModuleDiagnostics(loaded);
+    try
     {
         try
         {
-            var lifecycle = await daemonGateway.StartAsync(CancellationToken.None);
-            if (lifecycle is DaemonLifecycle.StartTimedOut)
-                Console.Error.WriteLine("daemon: reload started but the new generation did not listen in time");
+            var accountProviders = services.Require<AccountProviderRegistry>();
+            foreach (var provider in loaded.AccountProviders)
+                accountProviders.Register(provider);
         }
-        catch (Exception exception) when (exception is not OutOfMemoryException)
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
         {
-            Console.Error.WriteLine($"daemon: reload failed to start: {exception.Message}");
-            return 1;
+            Console.Error.WriteLine($"module: account provider rejected: {exception.Message}");
         }
+        try
+        {
+            var shareGames = services.Require<ShareGameRegistry>();
+            foreach (var game in loaded.ShareGames)
+                shareGames.Add(game);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+        {
+            Console.Error.WriteLine($"module: share adapter rejected: {exception.Message}");
+        }
+
+        foreach (var (id, plugin) in loaded.Plugins)
+            moduleHost.AddPlugin(id, plugin, loaded.TrustLevelOf(id));
+        await moduleHost.BuildAsync();
+
+        return new DaemonModuleHost.Generation(loaded, moduleHost);
     }
-    return 0;
+    catch
+    {
+        loaded.Dispose();
+        throw;
+    }
 }
 
 // The daemon re-enters itself for every command, exactly as the CLI invocation a person would type.
@@ -448,7 +518,18 @@ string ResolveCommandExecutable()
     return "rl";
 }
 
-async Task<SubmitResolution> ResolveSubmit(DaemonRequest request, CancellationToken token)
+void ReportModuleDiagnostics(LauncherModuleSet set)
+{
+    if (moduleWorker)
+        return;
+    foreach (var error in set.Errors)
+        Console.Error.WriteLine($"module: {error}");
+    foreach (var warning in set.Warnings)
+        Console.Error.WriteLine($"module: warning: {warning}");
+}
+
+static async Task<SubmitResolution> ResolveSubmit(
+    LauncherModuleSet modules, DaemonRequest request, CancellationToken token)
 {
     if (string.IsNullOrWhiteSpace(request.Kind))
         return SubmitResolution.Refuse("a submit needs an operation kind");

@@ -93,6 +93,25 @@ public sealed class OperationSessionHost
             return _sessions.Values.Select(session => session.Snapshot()).ToArray();
     }
 
+    /// <summary>Waits until no live operation remains, without cancelling any work. True when the
+    /// host is idle; false when <paramref name="timeout"/> expires with work still running. A
+    /// reloading daemon uses this before unloading the module generation whose handlers that work
+    /// may still hold.</summary>
+    public async Task<bool> WaitForIdleAsync(TimeSpan timeout)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        while (true)
+        {
+            lock (_gate)
+                if (!_sessions.Values.Any(session => !session.IsFinished))
+                    return true;
+            if (DateTimeOffset.UtcNow >= deadline)
+                return false;
+            await Task.Delay(25).ConfigureAwait(false);
+        }
+    }
+
     private Action<OperationProgress>? Observer =>
         _events is null ? null : _events.PublishKernel;
 

@@ -102,9 +102,13 @@ compare_test_baseline() {
             *) fail "test baseline entry is not passed+skipped: $line" ;;
         esac
         expected=$(( ${counts%%+*} + ${counts##*+} ))
-        current=$(awk -F= -v assembly="$assembly" \
+        current_counts=$(awk -F= -v assembly="$assembly" \
           '$1 == assembly { print $2 }' "$actual_file")
-        current=${current:-0}
+        current_counts=${current_counts:-0+0}
+        case "$current_counts" in
+            *+*) current=$(( ${current_counts%%+*} + ${current_counts##*+} )) ;;
+            *) current=$current_counts ;;
+        esac
         if [ "$current" -lt "$expected" ]; then
             printf '  %s total dropped: %s now, %s baselined\n' \
               "$assembly" "$current" "$expected" >&2
@@ -359,6 +363,9 @@ env "${smoke_env[@]}" "$smoke_root/artifact/rl" account list | grep -q 'SmokeUse
 
 step 'daemon attach ownership'
 ./scripts/check-daemon-attach.sh "$smoke_root/artifact/rl" || fail 'daemon attach ownership'
+
+step 'daemon module hot reload'
+./scripts/check-daemon-hot-reload.sh "$smoke_root/artifact/rl" || fail 'daemon module hot reload'
 
 step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'

@@ -31,10 +31,11 @@ separately from `rook-modules`. Games consume `Re.Accounts.IAccountDirectory` an
 `src/Re.Accounts`, not a game module. See [`docs/accounts.md`](docs/accounts.md).
 
 Modules are trusted startup code. Manifest signatures and digests are verified for admission, but
-there is no sandbox or hot unload; registration and product contributions run in-process, and an
-`isolated` module only moves command handlers to a worker with the same OS permissions. A malformed
-module declaration degrades that module and its commands, not the CLI: the loader reports a
-diagnostic naming the module, and the rest of the surface stays usable.
+there is no sandbox; registration and product contributions run in-process, and an `isolated`
+module only moves command handlers to a worker with the same OS permissions. A running daemon
+swaps one collectible module generation for the next in-process; a one-shot process exits. A
+malformed module declaration degrades that module and its commands, not the CLI: the loader
+reports a diagnostic naming the module, and the rest of the surface stays usable.
 
 Dependency rule: **SDK never references the app; the app references the SDK** — by project-ref
 at `../../../rook-core/src/...` (relative to `src/<proj>/`) in development, by nupkg on publish.

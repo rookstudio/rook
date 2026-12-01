@@ -460,8 +460,8 @@ internal sealed class ModuleManagementOperations(
     private const long MaximumArchiveBytes = 256L * 1024 * 1024;
 
     private const string RestartAdvice =
-        "New rl processes see the change immediately; a running daemon reloads once the current "
-        + "command session ends.";
+        "New rl processes see the change immediately; a running daemon swaps its module generation "
+        + "in place once the current command session ends.";
 
     internal const string TrustWarning =
         "Modules run as trusted code in the launcher process. Signatures are admission control, "
@@ -1718,9 +1718,11 @@ internal sealed class ModuleManagementOperations(
         IReadOnlySet<string>? availableModuleIds = null,
         ModuleRevocationList? revocations = null)
     {
-        var loaded = LauncherModuleLoader.Load(
+        // Validation executes package code. Give it a fork so a package that calls Provide cannot
+        // leave a service object in the live bag, and unload the staging context before returning.
+        using var loaded = LauncherModuleLoader.Load(
             stagingRoot,
-            services,
+            services.Fork(),
             deployment.TrustPolicy,
             availableModuleIds: availableModuleIds,
             revocations: revocations);

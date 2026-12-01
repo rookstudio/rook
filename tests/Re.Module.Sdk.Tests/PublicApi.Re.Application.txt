@@ -671,6 +671,7 @@ type Re.Application.Operations.OperationSessionHost
   method System.Boolean Contains(System.String)
   method System.Collections.Generic.IAsyncEnumerable<Re.Application.OperationProgress> Attach(System.String, System.Threading.CancellationToken)
   method System.Collections.Generic.IReadOnlyList<Re.Application.Operations.OperationSessionSnapshot> List()
+  method System.Threading.Tasks.Task<System.Boolean> WaitForIdleAsync(System.TimeSpan)
   method System.Void Seed(Re.Application.Operations.OperationSessionSnapshot)
 type Re.Application.Operations.OperationSessionSnapshot
   ctor(System.String, System.String, Re.Application.OperationStatus, System.Double, System.String, System.DateTimeOffset, System.Nullable<System.DateTimeOffset>)

@@ -36,6 +36,7 @@ public sealed class DaemonServer
     private readonly OperationEventHub _events;
     private readonly CommandSessionHost? _commands;
     private readonly CancellationTokenSource _stopping = new();
+    private readonly CancellationTokenSource _stop = new();
 
     /// <summary>Creates a server that hosts submitted work in <paramref name="host"/> and turns
     /// submit requests into work through <paramref name="resolve"/>. Without a command host the
@@ -55,8 +56,8 @@ public sealed class DaemonServer
     }
 
     /// <summary>True once a <see cref="DaemonProtocol.Reload"/> request was acknowledged. The
-    /// composition root reads it after <see cref="RunAsync"/> returns to start the next generation;
-    /// an ordinary stop leaves it false.</summary>
+    /// composition root reads it after <see cref="RunAsync"/> returns and swaps to the next
+    /// generation in the same process; an ordinary stop leaves it false.</summary>
     public bool ReloadRequested { get; private set; }
 
     /// <summary>Verifies that no other launcher owns the endpoint, throwing
@@ -85,6 +86,9 @@ public sealed class DaemonServer
     public async Task RunAsync(string socketPath, CancellationToken ct, string? pidPath = null)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping.Token);
+        // A reload stops accepting but must not cancel the command that requested it. A stop does:
+        // this token is the lifetime of in-flight connection handlers, separate from the accept loop.
+        using var handlers = CancellationTokenSource.CreateLinkedTokenSource(ct, _stop.Token);
 
         await EnsureStartableAsync(socketPath, pidPath, ct).ConfigureAwait(false);
 
@@ -119,15 +123,16 @@ public sealed class DaemonServer
                 {
                     break;
                 }
-                _ = HandleAsync(connection, linked.Token);
+                _ = HandleAsync(connection, handlers.Token);
             }
         }
         finally
         {
+            // Close the endpoint first so no new request enters this generation. Keep the pid file
+            // until the drain finishes: it is what stops a second `daemon start` from treating the
+            // handoff window as an absent daemon.
             if (File.Exists(socketPath))
                 File.Delete(socketPath);
-            if (pidPath is not null)
-                DaemonPidFile.DeleteIfOwned(pidPath, Environment.ProcessId);
             if (_commands is not null)
             {
                 // A reload hands the ledger over: let hosted command sessions finish so their
@@ -138,6 +143,15 @@ public sealed class DaemonServer
                 if (!drained)
                     await _commands.ShutdownAsync().ConfigureAwait(false);
             }
+            if (ReloadRequested)
+            {
+                // A command child can submit an operation before it exits, so drain commands first.
+                // Module handlers may still be running that work; a timeout leaves it running and
+                // the runtime defers collection until it returns.
+                await _host.WaitForIdleAsync(ReloadIdleGrace).ConfigureAwait(false);
+            }
+            if (pidPath is not null)
+                DaemonPidFile.DeleteIfOwned(pidPath, Environment.ProcessId);
         }
     }
 
@@ -236,6 +250,7 @@ public sealed class DaemonServer
             case DaemonProtocol.Stop:
                 await DaemonProtocol.WriteAsync(
                     stream, new DaemonFrame(DaemonFrame.Ack, Message: "stopping"), ct).ConfigureAwait(false);
+                _stop.Cancel();
                 _stopping.Cancel();
                 break;
 
@@ -281,6 +296,8 @@ public sealed class DaemonServer
         {
             try
             {
+                // A reload stops accepting but does not cancel this handler token; a stop does. The
+                // idle drain above waits for the child before the generation is unloaded.
                 var outcome = await _commands.RunAsync(argv, timeout, ct).ConfigureAwait(false);
                 var result = CommandEnvelope.Parse(
                     outcome.Stdout, outcome.Stderr, outcome.ExitCode);

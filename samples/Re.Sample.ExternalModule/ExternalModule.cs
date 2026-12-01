@@ -1,4 +1,6 @@
 using Re.Abi;
+using Re.Application;
+using Re.Application.Operations;
 using Re.Contracts.Commands;
 using Re.Module.Sdk;
 using Re.Product;
@@ -25,6 +27,12 @@ public sealed class ExternalModule : ILauncherModule
     public void Register(IModuleBuilder builder)
     {
         builder.AddPlugin(new PluginId("re.sample.external"), new ExternalPlugin());
+        builder.AddDaemonHandler(
+            "external.sample",
+            (_, _) => Task.FromResult(SubmitResolution.Accept(new SubmitSpec(
+                "external:sample",
+                "External sample operation",
+                (_, _) => Task.FromResult(new OperationTerminal(OperationStatus.Succeeded))))));
     }
 }
 

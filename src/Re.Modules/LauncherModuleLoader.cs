@@ -34,9 +34,17 @@ public sealed record LoadedModule(
 }
 
 /// <summary>Everything a startup module scan produced. Errors are values, never a reason to keep the
-/// platform from starting: a broken game module leaves the core usable.</summary>
-public sealed class LauncherModuleSet
+/// platform from starting: a broken game module leaves the core usable. The set owns one collectible
+/// load context for its whole generation: disposing it drops the module lists and unloads that
+/// context, so a daemon can swap generations without leaving the old assemblies mapped.</summary>
+public sealed class LauncherModuleSet : IDisposable
 {
+    private AssemblyLoadContext? _context;
+
+    /// <summary>True until <see cref="Unload"/> has been called. A set without loaded assemblies
+    /// has nothing to unload.</summary>
+    public bool IsLoaded => Volatile.Read(ref _context) is not null;
+
     /// <summary>Modules in their declared dependency order.</summary>
     public List<LoadedModule> Modules { get; } = [];
 
@@ -94,6 +102,37 @@ public sealed class LauncherModuleSet
         VerificationOf(pluginId) is ModuleVerification.Signed or ModuleVerification.SignedEntryOnly
             ? TrustLevel.Signed
             : TrustLevel.Unsigned;
+
+    /// <summary>Unloads the generation's assembly context and drops every module-owned object the
+    /// set holds. This is terminal: the lists are cleared, so a caller that keeps the set cannot
+    /// inspect the old generation after the swap. The runtime defers actual collection until
+    /// running handlers have returned.</summary>
+    public bool Unload()
+    {
+        var context = Interlocked.Exchange(ref _context, null);
+        if (context is null)
+            return false;
+
+        Modules.Clear();
+        Plugins.Clear();
+        Groups.Clear();
+        GameCommandRoots.Clear();
+        DoctorProbes.Clear();
+        DaemonHandlers.Clear();
+        Readiness.Clear();
+        LauncherGames.Clear();
+        AccountProviders.Clear();
+        ShareGames.Clear();
+        _pluginVerification.Clear();
+        context.Unload();
+        return true;
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => Unload();
+
+    internal void AttachContext(AssemblyLoadContext context) =>
+        _context = context;
 
     internal void RecordPluginVerification(PluginId pluginId, ModuleVerification verification) =>
         _pluginVerification.TryAdd(pluginId, verification);
@@ -242,6 +281,10 @@ public static class LauncherModuleLoader
         }
 
         var context = new ModuleLoadContext([.. paths.Values]);
+        if (paths.Count > 0)
+            result.AttachContext(context);
+        else
+            context.Unload(); // No manifest reached an assembly; nothing can own the context.
 
         foreach (var manifest in ordered)
         {
@@ -627,15 +670,17 @@ public static class LauncherModuleLoader
         }
     }
 
-    /// <summary>One load context for every module: modules share their own dependencies (for example
-    /// an account bridge used by two games) while platform assemblies stay the host's single copy.</summary>
+    /// <summary>One collectible load context for every module in one generation: modules share
+    /// their own dependencies (for example an account bridge used by two games) while platform
+    /// assemblies stay the host's single copy. Unloading the generation therefore drops every
+    /// module assembly together, including the shared private dependencies.</summary>
     private sealed class ModuleLoadContext : AssemblyLoadContext
     {
         private readonly AssemblyDependencyResolver[] _resolvers;
         private readonly Dictionary<string, Assembly> _loadedModules = new(StringComparer.Ordinal);
 
         public ModuleLoadContext(IReadOnlyList<string> modulePaths)
-            : base("rl.modules", isCollectible: false)
+            : base($"rl.modules.{Guid.NewGuid():n}", isCollectible: true)
         {
             _resolvers = modulePaths
                 .Where(path => File.Exists(path))

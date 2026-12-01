@@ -58,9 +58,11 @@ can read it can drive the daemon.
   bindings are selection convenience, not authorization against hostile in-process code.
 - Hooks, kernel steps and module code are not storage-confined by this page. Child games crossing
   the process boundary are not plugin isolation.
-- There is no hot unload of a module already loaded into a process. A module change is visible to
-  the next command invocation, and a running daemon reloads its own generation after the current
-  command session ends; the old process exits rather than unloading assemblies.
+- A running daemon swaps its module generation in-process: it drains command and operation
+  sessions, activates a fresh generation, and unloads the previous collectible load context. A
+  one-shot command process exits instead. This is lifetime management, not a security boundary: an
+  external object root can keep the old generation alive past the unload call, and the OS has not
+  revoked any permission the module already had.
 
 ## Consequences
 

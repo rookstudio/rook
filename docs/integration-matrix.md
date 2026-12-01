@@ -8,6 +8,7 @@ command that still exists in this checkout.
 | Integration | Hermetic gate | Opt-in command | Status / known limit |
 |---|---|---|---|
 | Minecraft client journey | stub Java/command harness | `./scripts/check-minecraft-live.sh` | real Temurin fetch, client reaches LWJGL, window closes with exit 0 |
+| Daemon module hot reload | published `rl` + sample package + temp profile | `./scripts/check-daemon-hot-reload.sh` | same pid across install/remove; next process sees the module |
 | Steam discovery/status | fake Steam roots, Flatpak/Snap/macOS/Windows shapes | `rl terraria status` | native Windows/macOS discovery unverified |
 | Steam install/play handoff | fake Steam runner | `rl terraria install/play --allow-launch` | Steam owns the process and exit |
 | Steam Workshop item download | fake runner + settled `TMOD` fixture | `rl terraria mods install/update --allow-launch` | does not create Steam subscriptions; real tModLoader scan is manual |

@@ -144,6 +144,76 @@ public sealed class DaemonReloadTests
     }
 
     [Fact]
+    public async Task Reload_waits_for_a_one_shot_command_and_does_not_cancel_it()
+    {
+        var directory = NewDirectory();
+        var started = Path.Combine(directory, "started");
+        var release = Path.Combine(directory, "release");
+        var executable = await WriteScriptAsync(
+            directory,
+            "#!/bin/sh\n"
+            + $"printf started > '{started}'\n"
+            + $"while [ ! -f '{release}' ]; do sleep 0.02; done\n"
+            + "printf '%s' '{\"status\":\"Success\",\"exitCode\":0,\"data\":{\"succeeded\":true}}'\n");
+        await using var commands = new CommandSessionHost(executable, new OperationEventHub());
+        var socket = Path.Combine(directory, "daemon.sock");
+        var server = new DaemonServer(new OperationSessionHost(), Resolve, commands: commands);
+        using var cts = new CancellationTokenSource();
+        var serving = Task.Run(() => server.RunAsync(socket, cts.Token));
+        try
+        {
+            await WaitListeningAsync(socket);
+            var oneShot = Task.Run(async () =>
+            {
+                var frames = new List<DaemonFrame>();
+                await foreach (var frame in DaemonClient.SendAsync(
+                    socket,
+                    new DaemonRequest(DaemonProtocol.Command, Argv: ["fake"], Wait: true),
+                    CancellationToken.None))
+                {
+                    frames.Add(frame);
+                }
+                return frames;
+            });
+
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
+            while (!File.Exists(started))
+            {
+                if (DateTimeOffset.UtcNow > deadline)
+                    throw new TimeoutException("one-shot command never started");
+                await Task.Delay(10);
+            }
+
+            var frames = new List<DaemonFrame>();
+            await foreach (var frame in DaemonClient.SendAsync(
+                socket, new DaemonRequest(DaemonProtocol.Reload), CancellationToken.None))
+                frames.Add(frame);
+            frames.Should().ContainSingle().Which.Type.Should().Be(DaemonFrame.Ack);
+
+            // The reload drain must wait for this child rather than cancelling it with the
+            // server's stopping token.
+            await Task.Delay(100);
+            serving.IsCompleted.Should().BeFalse();
+            await File.WriteAllTextAsync(release, string.Empty);
+
+            var result = await oneShot.WaitAsync(TimeSpan.FromSeconds(5));
+            result.Should().Contain(frame =>
+                frame.Type == DaemonFrame.ResultKind && frame.Command!.Succeeded);
+            await serving.WaitAsync(TimeSpan.FromSeconds(5));
+            server.ReloadRequested.Should().BeTrue();
+        }
+        finally
+        {
+            cts.Cancel();
+            if (!File.Exists(release))
+                await File.WriteAllTextAsync(release, string.Empty);
+            await serving;
+            if (Directory.Exists(directory))
+                Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Stop_still_interrupts_a_hosted_command_and_marks_it_failed()
     {
         var directory = NewDirectory();
@@ -177,6 +247,22 @@ public sealed class DaemonReloadTests
             if (Directory.Exists(directory))
                 Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task Operation_idle_times_out_without_cancelling_and_returns_true_once_the_work_ends()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var operations = new OperationSessionHost();
+        operations.Submit("operation-idle", "Idle probe", async (_, ct) =>
+        {
+            await gate.Task.WaitAsync(ct);
+            return new OperationTerminal(OperationStatus.Succeeded);
+        });
+
+        (await operations.WaitForIdleAsync(TimeSpan.Zero)).Should().BeFalse();
+        gate.SetResult();
+        (await operations.WaitForIdleAsync(TimeSpan.FromSeconds(5))).Should().BeTrue();
     }
 
     [Fact]

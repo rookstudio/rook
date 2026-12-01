@@ -405,8 +405,9 @@ See [`sharing.md`](sharing.md) for the contract and the consent rules.
 - Prove the journey with `Re.Testing` or a dedicated acceptance fixture: a fresh store, create an
   instance, plan/install with canned bytes, launch the stub process, and inspect the journal.
 - Signed modules are trusted startup code today. Digest and ECDSA signature verification exist,
-  and a pinned deployment refuses unsigned packages; there is still no sandbox or hot unload.
-  Permissions are advisory metadata, not enforcement.
+  and a pinned deployment refuses unsigned packages; there is still no sandbox. A running daemon
+  hot-unloads a module generation; a one-shot process exits. Permissions are advisory metadata,
+  not enforcement.
 - `Re.Steam` and Steam install-state tokens are available for external-store games. They read the
   client's manifests and launch requests; they never download a game or own its process.
 

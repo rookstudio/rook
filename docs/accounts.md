@@ -177,7 +177,8 @@ The account core stores only the name. Each game derives its own local identity:
 ## Remaining boundaries
 
 - Provider modules are trusted startup code; optional signed manifests are verified before load,
-  but there is no sandbox or hot unload and permissions are advisory.
+  but there is no sandbox. A running daemon hot-unloads a module generation; a one-shot process
+  exits. Permissions are advisory.
 - The account record carries a primary `profileId` in addition to `profiles`; Minecraft uses it
   for launch identity.
 - Microsoft currently advertises the Minecraft Java capability, not a generic Microsoft identity

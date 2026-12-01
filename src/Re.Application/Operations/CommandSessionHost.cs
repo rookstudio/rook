@@ -91,6 +91,7 @@ public sealed class CommandSessionHost : IAsyncDisposable
     private readonly object _gate = new();
     private readonly Dictionary<string, CommandSession> _sessions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CommandSessionSnapshot> _history = new(StringComparer.Ordinal);
+    private int _oneShot;
 
     /// <summary>Creates a host that runs <paramref name="executable"/> and publishes to
     /// <paramref name="events"/>. <paramref name="maxLive"/> bounds concurrent sessions. A history
@@ -215,13 +216,21 @@ public sealed class CommandSessionHost : IAsyncDisposable
         if (argv.Count == 0)
             throw new ArgumentException("a command argv is required", nameof(argv));
 
-        await using var process = CommandProcess.Start(
-            _executable, argv, _workingDirectory, interactive: false);
-        var outcome = await process.WaitAsync(timeout, onLine: null, ct).ConfigureAwait(false);
-        if (outcome.Stop == CommandStop.TimedOut)
-            throw new CommandDeadlineException("the launcher core did not answer in time");
-        ct.ThrowIfCancellationRequested();
-        return outcome;
+        Interlocked.Increment(ref _oneShot);
+        try
+        {
+            await using var process = CommandProcess.Start(
+                _executable, argv, _workingDirectory, interactive: false);
+            var outcome = await process.WaitAsync(timeout, onLine: null, ct).ConfigureAwait(false);
+            if (outcome.Stop == CommandStop.TimedOut)
+                throw new CommandDeadlineException("the launcher core did not answer in time");
+            ct.ThrowIfCancellationRequested();
+            return outcome;
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _oneShot);
+        }
     }
 
     /// <summary>Requests cancellation of one session; false when it is unknown or already ended.</summary>
@@ -274,8 +283,11 @@ public sealed class CommandSessionHost : IAsyncDisposable
         while (true)
         {
             lock (_gate)
-                if (!_sessions.Values.Any(session => !session.IsFinished))
+                if (Volatile.Read(ref _oneShot) == 0
+                    && !_sessions.Values.Any(session => !session.IsFinished))
+                {
                     return true;
+                }
             if (DateTimeOffset.UtcNow >= deadline)
                 return false;
             await Task.Delay(25).ConfigureAwait(false);

@@ -388,6 +388,7 @@ type Re.Application.Operations.CommandSessionHost
   method System.Threading.Tasks.Task RestoreHistoryAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task ShutdownAsync()
   method System.Threading.Tasks.Task<System.Boolean> AnswerAsync(System.String, Re.Application.Operations.CommandSessionHost+PromptAnswer, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> WaitForIdleAsync(System.TimeSpan)
   method System.Threading.Tasks.ValueTask DisposeAsync()
 type Re.Application.Operations.CommandSessionHost+PromptAnswer
   ctor(System.String, System.Boolean, System.String, System.Boolean, System.Int32)
@@ -542,6 +543,7 @@ type Re.Application.Operations.DaemonGateway
   method System.Threading.Tasks.Task<Re.Application.Operations.DaemonStatus> StatusAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> CancelAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> IsRunningAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> RequestReloadAsync(System.Threading.CancellationToken)
   property System.String SocketPath
 type Re.Application.Operations.DaemonLifecycle
   field Re.Application.Operations.DaemonLifecycle AlreadyRunning = 0
@@ -597,6 +599,7 @@ type Re.Application.Operations.DaemonProtocol
   field System.String Cancel = cancel
   field System.String Command = command
   field System.String List = list
+  field System.String Reload = reload
   field System.String Status = status
   field System.String Stop = stop
   field System.String Submit = submit
@@ -614,6 +617,7 @@ type Re.Application.Operations.DaemonServer
   ctor(Re.Application.Operations.OperationSessionHost, Re.Application.Operations.DaemonSubmitResolver, Re.Application.Operations.OperationEventHub, Re.Application.Operations.CommandSessionHost)
   method System.Threading.Tasks.Task EnsureStartableAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task RunAsync(System.String, System.Threading.CancellationToken, System.String)
+  property System.Boolean ReloadRequested
 type Re.Application.Operations.DaemonStatus
   ctor(System.Boolean, System.Nullable<System.Int32>, System.Boolean, System.String)
   method Re.Application.Operations.DaemonStatus <Clone>$()

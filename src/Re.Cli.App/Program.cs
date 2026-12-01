@@ -26,6 +26,8 @@ using System.Runtime.InteropServices;
 // it knows no game. Game commands and ecosystems arrive as startup modules discovered under
 // `modules/`, or through RL_MODULES for a development build.
 var paths = ProductPaths.FromEnvironment();
+var moduleWorker = string.Equals(
+    Environment.GetEnvironmentVariable("RL_MODULE_WORKER"), "1", StringComparison.Ordinal);
 var workspace = new KernelWorkspace(paths.KernelWorkspace);
 SqliteAppStore store;
 try
@@ -153,10 +155,13 @@ var modules = LauncherModuleLoader.Load(
     moduleDeployment.LoadRoots,
     moduleServices,
     moduleTrust);
-foreach (var error in modules.Errors)
-    Console.Error.WriteLine($"module: {error}");
-foreach (var warning in modules.Warnings)
-    Console.Error.WriteLine($"module: warning: {warning}");
+if (!moduleWorker)
+{
+    foreach (var error in modules.Errors)
+        Console.Error.WriteLine($"module: {error}");
+    foreach (var warning in modules.Warnings)
+        Console.Error.WriteLine($"module: warning: {warning}");
+}
 try
 {
     var accountProviders = moduleServices.Require<AccountProviderRegistry>();
@@ -240,6 +245,17 @@ var groups = modules.Groups
     .Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank))
     .Concat(PlatformGroups())
     .ToArray();
+// The worker is the same composition with isolation disabled: it must execute locally or it
+// would spawn itself forever. Every other process sends isolated module commands here.
+var isolatedPluginIds = moduleWorker
+    ? new HashSet<string>(StringComparer.Ordinal)
+    : modules.Modules
+        .Where(module => string.Equals(
+            module.Execution, ModuleExecution.Isolated, StringComparison.Ordinal))
+        .SelectMany(module => module.Plugins.Select(plugin => plugin.Id.Value))
+        .ToHashSet(StringComparer.Ordinal);
+var isolatedInvoker = isolatedPluginIds.Count == 0 ? null : CreateIsolatedInvoker();
+
 var app = ReCliApplication.Create(
     host,
     new ApplicationOptions
@@ -252,7 +268,9 @@ var app = ReCliApplication.Create(
             Theme = new HelpTheme { Heading = "\u001b[1m", Term = "\u001b[1;34m", ShortForm = "\u001b[34m" },
         },
     },
-    groups);
+    groups,
+    isolatedPluginIds,
+    isolatedInvoker);
 if (LauncherGuide.IsHome(args))
     return await LauncherGuide.ShowAsync(app, args, modules.GameCommandRoots, modules.Modules.Count);
 return await CommandManual.RunAsync(app, args);
@@ -368,12 +386,55 @@ async Task<int> RunDaemonAsync()
         Console.Error.WriteLine(ex.Message);
         return 1;
     }
+
+    // A module change asked for a new generation. The old server has already drained its
+    // command sessions and released the socket and pid file, so spawning here hands the ledger
+    // over without asking the user to restart the daemon.
+    if (server.ReloadRequested)
+    {
+        try
+        {
+            var lifecycle = await daemonGateway.StartAsync(CancellationToken.None);
+            if (lifecycle is DaemonLifecycle.StartTimedOut)
+                Console.Error.WriteLine("daemon: reload started but the new generation did not listen in time");
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Console.Error.WriteLine($"daemon: reload failed to start: {exception.Message}");
+            return 1;
+        }
+    }
     return 0;
 }
 
 // The daemon re-enters itself for every command, exactly as the CLI invocation a person would type.
 // RELAUNCH_RL wins so a development build can point at a published binary; otherwise the running
 // executable is the launcher core, except under `dotnet run`, where it is the host and not `rl`.
+// A worker is the same binary or, under `dotnet run`, the driver plus this entry assembly.
+// RELAUNCH_RL wins so a development build can point both the daemon and the worker at a
+// published binary.
+ICommandInvoker CreateIsolatedInvoker()
+{
+    var configured = Environment.GetEnvironmentVariable("RELAUNCH_RL");
+    if (!string.IsNullOrWhiteSpace(configured))
+        return new IsolatedCommandInvoker(configured!);
+
+    var process = Environment.ProcessPath;
+    if (process is not null
+        && string.Equals(
+            Path.GetFileNameWithoutExtension(process), "dotnet", StringComparison.OrdinalIgnoreCase)
+        && System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name is { Length: > 0 } entry)
+    {
+        // Assembly.Location is empty in a single-file app; this branch is only the dotnet driver,
+        // where the entry assembly sits beside the app's base directory.
+        var entryPath = Path.Combine(AppContext.BaseDirectory, entry + ".dll");
+        if (File.Exists(entryPath))
+            return new IsolatedCommandInvoker(process, [entryPath]);
+    }
+
+    return new IsolatedCommandInvoker(process ?? "rl");
+}
+
 string ResolveCommandExecutable()
 {
     var configured = Environment.GetEnvironmentVariable("RELAUNCH_RL");

@@ -1502,6 +1502,7 @@ class ModuleAuditEntry {
     this.kind = '',
     this.origin = '',
     this.distribution = '',
+    this.execution = '',
   });
   final String id;
   final String verification;
@@ -1510,6 +1511,7 @@ class ModuleAuditEntry {
   final String kind;
   final String origin;
   final String distribution;
+  final String execution;
 
   factory ModuleAuditEntry.fromJson(Map<String, dynamic> json) =>
       ModuleAuditEntry(
@@ -1520,6 +1522,7 @@ class ModuleAuditEntry {
         kind: _string(json['kind']),
         origin: _string(json['origin']),
         distribution: _string(json['distribution']),
+        execution: _string(json['execution']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -1530,6 +1533,7 @@ class ModuleAuditEntry {
         'kind': kind,
         'origin': origin,
         'distribution': distribution,
+        'execution': execution,
       };
 }
 
@@ -1601,6 +1605,7 @@ class ModuleListEntry {
     this.root = '',
     this.origin = '',
     this.distribution = '',
+    this.execution = '',
   });
   final String id;
   final String version;
@@ -1616,6 +1621,7 @@ class ModuleListEntry {
   final String root;
   final String origin;
   final String distribution;
+  final String execution;
 
   factory ModuleListEntry.fromJson(Map<String, dynamic> json) =>
       ModuleListEntry(
@@ -1633,6 +1639,7 @@ class ModuleListEntry {
         root: _string(json['root']),
         origin: _string(json['origin']),
         distribution: _string(json['distribution']),
+        execution: _string(json['execution']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -1650,6 +1657,7 @@ class ModuleListEntry {
         'root': root,
         'origin': origin,
         'distribution': distribution,
+        'execution': execution,
       };
 }
 

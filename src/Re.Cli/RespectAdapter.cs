@@ -528,11 +528,14 @@ internal static class RespectAdapter
     {
         private readonly PluginHost _host;
         private readonly PluginId _pluginId;
+        private readonly string? _invocationTarget;
 
-        public PluginCommandProvider(PluginHost host, PluginId pluginId)
+        public PluginCommandProvider(
+            PluginHost host, PluginId pluginId, string? invocationTarget = null)
         {
             _host = host;
             _pluginId = pluginId;
+            _invocationTarget = invocationTarget;
             SourceId = pluginId.Value;
         }
 
@@ -542,7 +545,14 @@ internal static class RespectAdapter
             CancellationToken cancellationToken)
         {
             var declarations = _host.Declarations(_pluginId);
-            return ValueTask.FromResult(ToContributions(_pluginId, declarations));
+            var contributions = ToContributions(_pluginId, declarations);
+            if (_invocationTarget is null)
+                return ValueTask.FromResult(contributions);
+
+            return ValueTask.FromResult<IReadOnlyList<CommandContribution>>(
+                [.. contributions.Select(contribution =>
+                    contribution with { InvocationTarget = _invocationTarget })]);
+
         }
     }
 }

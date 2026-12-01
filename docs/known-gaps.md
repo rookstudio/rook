@@ -36,8 +36,8 @@ production composition registers a backed operation and a test exercises it.
 - `Re.Module.Contracts` and `Re.Module.Sdk` are packages, not isolation. Contracts owns the entry
   contract, conformance, product/account/share seams, progress and daemon submit contracts; Sdk is
   the full package with a compatibility shim for the old entry names. The gate packs both and
-  compiles a consumer against each. Out-of-process or WASM execution is a separate module ABI, not
-  a package reshuffle.
+  compiles a consumer against each. Isolated command execution is an execution mode in the host,
+  not a second ABI; WASM or fully out-of-process registration would still be a separate module ABI.
 - `Re.Module.Sdk` bundles `Re.Cli.UiKit`, and the Minecraft module references that surface assembly
   directly. Progress rendering lives in `Re.Cli`; `Re.Product` carries only the progress contract
   and an injected `IProgress` seam.
@@ -52,9 +52,11 @@ production composition registers a backed operation and a test exercises it.
   revocation and declared dependencies without loading the assembly. `install`, `update`, `rollback`
   and `registry install` do run the package's module code during staging validation, so installing
   executes trusted code even when deployment policy later refuses it.
-- There is no out-of-process or WASM module execution path, and install, enable or remove takes
-  effect only at the next process start: no hot unload. Registry installs resolve dependency ranges,
-  but this is not a general-purpose package manager.
+- Isolated modules run command handlers in a worker process, but registration and product
+  contributions still run in the host: this is not a sandbox and there is no hot unload of a module
+  already loaded into a process. A module change is visible to the next command invocation, and a
+  running daemon reloads its generation after its current command session ends. Registry installs
+  resolve dependency ranges, but this is not a general-purpose package manager.
 - The account provider modules declare game-session capabilities; Microsoft advertises the Minecraft
   Java session flavor. A different game needs its own capability/provider contract.
 

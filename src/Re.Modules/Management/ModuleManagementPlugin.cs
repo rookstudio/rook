@@ -2,6 +2,7 @@ using System.Formats.Tar;
 using System.Globalization;
 using System.IO.Compression;
 using Re.Abi;
+using Re.Application.Operations;
 using Re.Contracts.Commands;
 using Re.Modules;
 using Re.Module.Sdk;
@@ -13,7 +14,8 @@ namespace Re.Modules.Management;
 
 /// <summary>Surfaces the module installation directory: what is installed, and how to add, check or
 /// remove a package without editing files by hand. Validation runs the same loader startup uses, so
-/// a package that installs is a package the next start can load. Nothing here hot-loads code.</summary>
+/// a package that installs is a package the next start can load. A successful change asks a running
+/// daemon to reload its generation after the current command session ends.</summary>
 public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleServices services)
     : IPlugin
 {
@@ -186,8 +188,8 @@ internal sealed record ModuleUpdateInput(
     Execution = CommandExecution.LongRunning,
     Description =
         "Validate and restore the most recent directory retained by update or install --replace. "
-        + "The current directory becomes a new rollback point. Restart rl (and the GUI) to load "
-        + "the restored module.",
+        + "The current directory becomes a new rollback point. The next rl invocation loads the "
+        + "restored module; a running daemon reloads after the current command session.",
     Examples = new[] { "rl module rollback external-sample" })]
 internal sealed class ModuleRollbackCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleRollbackInput>(service, "module.rollback");
@@ -244,7 +246,8 @@ internal sealed record ModuleIndexVerifyInput(
         "Resolve the package id and its dependency ranges from a signed index, stage every package, "
         + "validate the whole set through the production loader and trust policy, then move it into "
         + "the module root. The highest version in each range wins; existing versions are retained "
-        + "as rollback points. Restart rl (and the GUI) to load the change.",
+        + "as rollback points. The next rl invocation loads the change; a running daemon reloads "
+        + "after the current command session.",
     Examples = new[]
     {
         "rl module index install external-sample --index ./module-index.json",
@@ -344,8 +347,8 @@ internal sealed record ModuleRegistryInstallInput(
     Execution = CommandExecution.LongRunning,
     Description =
         "Delete an installed module directory. The id must be a safe module id and the directory "
-        + "must live directly under the module root; deletion requires --yes. Restart rl (and the "
-        + "GUI) afterwards.",
+        + "must live directly under the module root; deletion requires --yes. The next rl "
+        + "invocation sees the removal; a running daemon reloads after the current command session.",
     Examples = new[]
     {
         "rl module remove external-sample",
@@ -389,6 +392,9 @@ internal sealed record ModuleListEntry(
 
     /// <summary>How the module is published: <c>bundled</c> or <c>registry</c>.</summary>
     public string Distribution { get; init; } = ModuleDistributions.Bundled;
+
+    /// <summary>How the module executes: <c>in-process</c> or <c>isolated</c>.</summary>
+    public string Execution { get; init; } = ModuleExecution.InProcess;
 }
 
 /// <summary>The typed payload of <c>module list</c>. <c>verification</c> is the evidence the
@@ -420,6 +426,9 @@ internal sealed record ModuleAuditEntry(
 
     /// <summary>How the module is published: <c>bundled</c> or <c>registry</c>.</summary>
     public string Distribution { get; init; } = ModuleDistributions.Bundled;
+
+    /// <summary>How the module executes: <c>in-process</c> or <c>isolated</c>.</summary>
+    public string Execution { get; init; } = ModuleExecution.InProcess;
 }
 
 /// <summary>The typed payload of <c>module audit</c>.</summary>
@@ -451,8 +460,8 @@ internal sealed class ModuleManagementOperations(
     private const long MaximumArchiveBytes = 256L * 1024 * 1024;
 
     private const string RestartAdvice =
-        "New rl processes see the change immediately; restart a running daemon or GUI to reload "
-        + "its module set. Modules are never hot-loaded.";
+        "New rl processes see the change immediately; a running daemon reloads once the current "
+        + "command session ends.";
 
     internal const string TrustWarning =
         "Modules run as trusted code in the launcher process. Signatures are admission control, "
@@ -468,7 +477,7 @@ internal sealed class ModuleManagementOperations(
         try
         {
             ct.ThrowIfCancellationRequested();
-            return operation switch
+            var result = operation switch
             {
                 "module.list" => List(),
                 "module.audit" => await AuditAsync(ct).ConfigureAwait(false),
@@ -492,10 +501,49 @@ internal sealed class ModuleManagementOperations(
                 _ => ProductCommandResult.Failure(
                     $"Module operation '{operation}' is not available in this build."),
             };
+            return await NotifyDaemonOfChangeAsync(operation, result, ct).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             return ProductCommandResult.Failure(exception.Message);
+        }
+    }
+
+    /// <summary>Asks a running daemon to end its module generation after this session. The
+    /// installer is itself a daemon-hosted child: the daemon acknowledges immediately, lets this
+    /// command finish, then reloads. A direct CLI run sees the daemon only when one is running.</summary>
+    private async Task<ProductCommandResult> NotifyDaemonOfChangeAsync(
+        string operation,
+        ProductCommandResult result,
+        CancellationToken ct)
+    {
+        if (!result.Succeeded || operation is not (
+                "module.install" or "module.update" or "module.rollback" or "module.remove"
+                or "module.index.install" or "module.registry.install"))
+            return result;
+
+        if (services.Find<DaemonGateway>() is not { } daemon)
+            return result;
+
+        try
+        {
+            if (!await daemon.RequestReloadAsync(ct).ConfigureAwait(false))
+                return result;
+            return result with
+            {
+                Fields = [.. result.Fields, new ResultField("Daemon", "reloading after this command")],
+            };
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // The package is installed and valid; a daemon that could not be reached must not
+            // turn that into a failed install. The next daemon start reads the new set.
+            return result with
+            {
+                Fields = [.. result.Fields, new ResultField(
+                    "Daemon",
+                    $"reload deferred: {exception.Message}")],
+            };
         }
     }
 
@@ -521,6 +569,7 @@ internal sealed class ModuleManagementOperations(
                 Root = audit.Root,
                 Origin = audit.Origin,
                 Distribution = module.Distribution,
+                Execution = module.Execution,
             }))
             .ToList();
         var diagnostics = audits
@@ -555,7 +604,8 @@ internal sealed class ModuleManagementOperations(
             fields.Add(new ResultField(
                 entry.Id,
                 $"{entry.Version}  {entry.Entry}  ({entry.Assembly})"
-                + $"  [{entry.Kind}; {entry.Distribution}; {entry.Origin}; {entry.Verification}; "
+                + $"  [{entry.Kind}; {entry.Distribution}; {entry.Execution}; {entry.Origin}; "
+                + $"{entry.Verification}; "
                 + $"{permissions}; {settings}; {capabilities}]"));
         }
         foreach (var diagnostic in diagnostics)
@@ -568,9 +618,11 @@ internal sealed class ModuleManagementOperations(
                 PresentedField.Of("Next", "rl module install <package>", Emphasis.Accent),
             ]) { Title = "Installed modules (0)" });
         else
-            sections.Add(new TableSection(["Module", "Version", "Kind", "Origin", "Signature"],
+            sections.Add(new TableSection(
+                ["Module", "Version", "Kind", "Execution", "Origin", "Signature"],
                 entries.Select(entry => (IReadOnlyList<PresentedValue>)[
-                    new(entry.Id, Emphasis.Accent), new(entry.Version), new(entry.Kind), new(entry.Origin),
+                    new(entry.Id, Emphasis.Accent), new(entry.Version), new(entry.Kind),
+                    new(entry.Execution), new(entry.Origin),
                     new(entry.Verification, entry.Signed ? Emphasis.Positive : Emphasis.Warning),
                 ]).ToArray()) { Title = $"Installed modules ({entries.Count})" });
         if (diagnostics.Count > 0)
@@ -581,7 +633,13 @@ internal sealed class ModuleManagementOperations(
         {
             var manifests = entries.Select(entry =>
             {
-                var detail = new List<string> { entry.Entry, entry.Assembly, "Distribution: " + entry.Distribution };
+                var detail = new List<string>
+                {
+                    entry.Entry,
+                    entry.Assembly,
+                    "Distribution: " + entry.Distribution,
+                    "Execution: " + entry.Execution,
+                };
                 if (entry.Capabilities.Count > 0)
                     detail.Add("Capabilities: " + string.Join(", ", entry.Capabilities));
                 if (entry.Permissions.Count > 0)
@@ -634,6 +692,7 @@ internal sealed class ModuleManagementOperations(
                 Kind = module.Kind,
                 Origin = audit.Origin,
                 Distribution = module.Distribution,
+                Execution = module.Execution,
             }))
             .ToArray();
         var errors = audits
@@ -658,7 +717,8 @@ internal sealed class ModuleManagementOperations(
                 : "capabilities: " + string.Join(", ", module.Capabilities);
             fields.Add(new ResultField(
                 module.Id,
-                $"{module.Kind}; {module.Distribution}; {module.Origin}; {module.Verification}; "
+                $"{module.Kind}; {module.Distribution}; {module.Execution}; {module.Origin}; "
+                + $"{module.Verification}; "
                 + (module.Permissions.Count == 0
                     ? "no declared permissions"
                     : string.Join(", ", module.Permissions))

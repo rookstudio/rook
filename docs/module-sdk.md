@@ -14,10 +14,12 @@ path services or renders terminal UI: Contracts plus `Re.Host`, `Re.Application`
 so a module built against the previous layout still resolves.
 
 It is a **compile and shape boundary**, not a sandbox. Modules are still trusted startup code:
-permissions are advisory today, and there is no process isolation or hot unload. Signed manifests,
-digest verification and local distribution are implemented; those decide which bytes the host
-agrees to execute, not what an executing module is allowed to do. Secrets and configuration are
-attenuated per plugin, but the module still runs in-process; see [`security.md`](security.md).
+registration, product contributions and plugin activation run in the host process. A module may
+declare `"execution": "isolated"`; its command handlers then run in a fresh worker process, but its
+registration still runs in-process. That is process separation for command side effects, not a
+security boundary. Signed manifests, digest verification and local distribution decide which bytes
+the host agrees to execute, not what an executing module is allowed to do. Secrets and configuration
+are attenuated per plugin; see [`security.md`](security.md).
 
 ## Contract version
 
@@ -211,6 +213,7 @@ The extended schema is optional:
   "schemaVersion": 1,
   "kind": "game",
   "distribution": "bundled",
+  "execution": "isolated",
   "id": "external-sample",
   "version": "1.0.0",
   "assembly": "Re.Sample.ExternalModule.dll",
@@ -240,6 +243,14 @@ is still "trusted startup code". Do not describe a module as sandboxed.
 describe a module before running it: `module list` and `module audit` read it without loading the
 assembly. It is **not** a permission grant, not enforced, and not part of the signature payload.
 An invalid or duplicate capability declaration is refused before assembly load.
+
+`execution` is `in-process` (the default) or `isolated`. In `isolated` mode the host still loads
+the module to own its command declarations, help and completion, then runs each command in a child
+of the same launcher with `RL_MODULE_WORKER=1`; the worker loads modules normally and routes the
+command locally. Installation and registration still execute in the host, so this is not a sandbox.
+The worker inherits standard input, so prompts keep working. A replaced module binary is picked up
+by the next command invocation; a running daemon reloads its generation after a successful module
+change.
 
 `distribution` is `bundled` (the launcher archive) or `registry` (published separately through the
 official registry); absent means bundled. It is descriptive packaging policy, not a trust level.
@@ -400,7 +411,8 @@ cannot brick an otherwise valid installation.
 
 ## Local distribution
 
-`rl` exposes local package management without hot-loading:
+`rl` exposes local package management; a successful install, update, rollback or removal is visible
+to the next command invocation and asks a running daemon to reload its generation:
 
 ```bash
 rl module list
@@ -434,8 +446,9 @@ non-zero on a finding. `install` accepts a directory or a `.zip`/`.tar`/`.tar.gz
 containing `module.json` at its root or inside one top-level directory. It stages the package, runs
 the same `LauncherModuleLoader` and trust policy the next startup will use, and only then moves it
 under `<writable module root>/<id>`. An existing target requires `--replace`; removal requires
-`--yes`. Both print the restart requirement. A package that fails the manifest, contract, digest,
-signature or revocation check leaves no installed target and cleans its staging directory.
+`--yes`. Both report the daemon reload when one is running. A package that fails the manifest,
+contract, digest, signature or revocation check leaves no installed target and cleans its staging
+directory.
 
 `after` is a load-order and dependency edge, not just ordering: at startup a module whose named
 dependency is neither installed nor supplied by the caller is reported and skipped, and modules

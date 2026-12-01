@@ -39,5 +39,6 @@ public sealed record ModuleDeployment(
 }
 
 /// <summary>Module installation use cases exposed to product surfaces. Modules are trusted startup
-/// code, so these commands only prepare the next start; nothing is loaded into a running host.</summary>
+/// code, so these commands prepare the next process's module set; a successful change also asks a
+/// running daemon to hand over to a freshly composed generation.</summary>
 public interface IModuleManagement : IProductOperations;

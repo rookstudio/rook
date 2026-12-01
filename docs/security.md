@@ -1,7 +1,9 @@
 # Trusted extensions, not a sandbox
 
-Rook modules are trusted startup code. This page is the authoritative boundary; signatures,
-manifests and scoped services do not add process isolation.
+Rook modules are trusted startup code. This page is the authoritative boundary. Signatures,
+manifests and scoped services decide admission and accidental sharing; they are not a sandbox.
+A module may execute its command handlers in a worker process, but that worker has the same user,
+filesystem, network and process permissions, and the module's registration still runs in the host.
 
 ## What is enforced
 
@@ -45,22 +47,27 @@ can read it can drive the daemon.
 
 ## What is not enforced
 
-- Modules run in the launcher process with the launcher's filesystem, network, environment and
-  process permissions. They can call `Environment.GetEnvironmentVariable`, open any readable file,
-  or start a process. No in-process API can hide those BCL calls.
+- Module registration and product contributions run in the launcher process. Even an `isolated`
+  module's worker runs with the launcher user's filesystem, network, environment and process
+  permissions. A module can call `Environment.GetEnvironmentVariable`, open any readable file, or
+  start a process. No in-process API can hide those BCL calls, and a separate process without an OS
+  sandbox does not change the privilege.
 - `permissions` in a manifest are advisory metadata, not a capability grant. `capabilities` describe
   what a module contributes; they do not constrain it.
 - The account broker can hand a module an access token for an account it can resolve. Consumer
   bindings are selection convenience, not authorization against hostile in-process code.
 - Hooks, kernel steps and module code are not storage-confined by this page. Child games crossing
   the process boundary are not plugin isolation.
-- There is no hot unload: a loaded module stays in the process until restart.
+- There is no hot unload of a module already loaded into a process. A module change is visible to
+  the next command invocation, and a running daemon reloads its own generation after the current
+  command session ends; the old process exits rather than unloading assemblies.
 
 ## Consequences
 
 A third-party module is equivalent to installing a program with the launcher's user account. Install
-only code you trust. A real sandbox requires an out-of-process executor with a typed capability RPC;
-that is intentionally future work and must not be described as present.
+only code you trust. The isolated execution mode separates command lifetime and output, not
+privilege: a real sandbox still requires an OS-confined worker with a typed capability RPC and must
+not be described as present.
 
 The signed revocation and trust-history surfaces reduce accidental and stale admissions. They do not
 turn a trusted extension into a sandbox.

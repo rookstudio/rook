@@ -29,6 +29,10 @@ public sealed record ModuleTrustAuditEntry(
 
     /// <summary>How the module ships: <c>bundled</c> or <c>registry</c>.</summary>
     public string Distribution { get; init; } = ModuleDistributions.Bundled;
+
+    /// <summary>How the module executes: <c>in-process</c> or <c>isolated</c>. The latter runs its
+    /// commands in a worker process; registration still happens in the host.</summary>
+    public string Execution { get; init; } = ModuleExecution.InProcess;
 }
 
 /// <summary>The result of auditing installed manifests without executing module code.</summary>
@@ -213,6 +217,7 @@ public static class ModuleTrustAudit
                 Distribution = manifest.IsRegistryOnly
                     ? ModuleDistributions.Registry
                     : ModuleDistributions.Bundled,
+                Execution = ModuleExecution.Normalize(manifest.Execution),
             });
             if (trust.Error is not null)
                 errors.Add(trust.Error);

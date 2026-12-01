@@ -253,6 +253,7 @@ public static partial class ModuleTemplate
         {
           "schemaVersion": 1,
           "kind": "game",
+          "execution": "in-process",
           "id": "{{id}}",
           "version": "1.0.0",
           "assembly": "{{name}}.dll",
@@ -383,9 +384,11 @@ public static partial class ModuleTemplate
         rl module install ./publish
         ```
 
-        Restart `rl` (and the GUI) after installing; modules are never hot-loaded. The manifest is
-        unsigned by default. To distribute it under pinned trust, add a digest and ECDSA signature
-        as described in `docs/module-sdk.md`.
+        The next `rl` invocation loads the module; a running daemon reloads after the current
+        command session. Set `"execution": "isolated"` in `module.json` to run the module's command
+        handlers in a worker process; registration still runs in the host. The manifest is unsigned
+        by default. To distribute it under pinned trust, add a digest and ECDSA signature as
+        described in `docs/module-sdk.md`.
 
         ## Next steps
 

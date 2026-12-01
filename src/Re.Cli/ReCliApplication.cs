@@ -47,12 +47,19 @@ public static class ReCliApplication
     /// for the caller.</param>
     /// <param name="groups">Root help groups declared by the composition that owns the commands;
     /// omitted groups fall back to a mechanical summary and first-seen order.</param>
+    /// <param name="isolatedPluginIds">Plugins whose commands are declared here but executed by
+    /// another process. Their handlers are deliberately not registered locally; the caller must
+    /// supply an invoker for <see cref="IsolatedCommandInvoker.Target"/>.</param>
+    /// <param name="isolatedInvoker">The invoker that executes those commands, or null when no
+    /// isolated plugins are present.</param>
     /// <remarks>One module's malformed id or rejected descriptor is a diagnostic, never an
     /// exception: the rest of the surface still runs.</remarks>
     public static CommandLineApplication Create(
         PluginHost host,
         ApplicationOptions? options = null,
-        IEnumerable<ReCliGroup>? groups = null)
+        IEnumerable<ReCliGroup>? groups = null,
+        IReadOnlySet<string>? isolatedPluginIds = null,
+        ICommandInvoker? isolatedInvoker = null)
     {
         ArgumentNullException.ThrowIfNull(host);
 
@@ -75,6 +82,8 @@ public static class ReCliApplication
         }
 
         var app = new CommandLineApplication(new CommandRegistry(), effectiveOptions);
+        if (isolatedInvoker is not null)
+            app.AddInvoker(isolatedInvoker);
         var providers = new List<ICompletionProvider>();
         var routes = new List<RespectAdapter.CommandRoute>();
         var occupied = new HashSet<string>(StringComparer.Ordinal);
@@ -83,7 +92,11 @@ public static class ReCliApplication
         foreach (var plugin in host.InstalledPlugins)
         {
             // Contributions stay lazy: the provider is asked for declarations on each catalog build.
-            app.Registry.RegisterSource(new RespectAdapter.PluginCommandProvider(host, plugin.Id));
+            var invocationTarget = isolatedPluginIds?.Contains(plugin.Id.Value) == true
+                ? IsolatedCommandInvoker.Target
+                : null;
+            app.Registry.RegisterSource(
+                new RespectAdapter.PluginCommandProvider(host, plugin.Id, invocationTarget));
         }
 
         foreach (var command in surface.Commands)
@@ -94,11 +107,14 @@ public static class ReCliApplication
                 continue;
 
             var descriptor = host.CommandDescriptor(command.PluginId, command.CommandId);
-            app.Handlers.Add(
-                route.Id,
-                new RespectAdapter.PluginHandler(
-                    host, command.PluginId, command.CommandId, command.Declaration, descriptor.TIn,
-                    app.Options));
+            if (isolatedPluginIds?.Contains(command.PluginId.Value) != true)
+            {
+                app.Handlers.Add(
+                    route.Id,
+                    new RespectAdapter.PluginHandler(
+                        host, command.PluginId, command.CommandId, command.Declaration,
+                        descriptor.TIn, app.Options));
+            }
 
             routes.Add(route);
             occupied.Add(PathKey(route.Path));

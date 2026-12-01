@@ -83,6 +83,10 @@ public sealed class SteamEnvironment
     public SteamLaunchConfiguration LaunchConfiguration(uint appId) =>
         SteamLaunchConfigurationProbe.Inspect(Root, appId);
 
+    /// <summary>Every app manifest this environment read. A targeted discovery contains only the
+    /// requested ids; <see cref="DiscoverAll"/> contains every manifest across the libraries.</summary>
+    public IReadOnlyCollection<SteamApp> Apps => _apps.Values;
+
     /// <summary>Finds one app by id, or null when Steam has no manifest for it.</summary>
     public SteamApp? FindApp(uint appId) => _apps.GetValueOrDefault(appId);
 
@@ -115,12 +119,25 @@ public sealed class SteamEnvironment
     }
 
     /// <summary>Discovers Steam from explicit options, the environment, or the usual Linux roots.
-    /// Returns null when no <c>steamapps</c> directory exists.</summary>
+    /// Reads only the requested app manifests. Returns null when no <c>steamapps</c> directory
+    /// exists.</summary>
     public static SteamEnvironment? Discover(
         IReadOnlyCollection<uint> appIds,
-        SteamDiscoveryOptions? options = null)
+        SteamDiscoveryOptions? options = null) =>
+        DiscoverCore(
+            options ?? new SteamDiscoveryOptions(),
+            libraries => ReadApps(libraries, appIds));
+
+    /// <summary>Discovers Steam and reads every app manifest in every library, so a generic
+    /// surface can list the installed library without naming games in advance. Returns null when
+    /// Steam is absent.</summary>
+    public static SteamEnvironment? DiscoverAll(SteamDiscoveryOptions? options = null) =>
+        DiscoverCore(options ?? new SteamDiscoveryOptions(), ReadAllApps);
+
+    private static SteamEnvironment? DiscoverCore(
+        SteamDiscoveryOptions options,
+        Func<IReadOnlyList<SteamLibrary>, AppRead> readApps)
     {
-        options ??= new SteamDiscoveryOptions();
         var report = Describe(options);
         if (report.Root is null)
             return null;
@@ -129,7 +146,7 @@ public sealed class SteamEnvironment
         var primary = new SteamLibrary(root, Path.Combine(root, "steamapps"));
         var libraries = ReadLibraries(primary);
         var executables = FindExecutables(root, options);
-        var appRead = ReadApps(libraries, appIds);
+        var appRead = readApps(libraries);
         return new SteamEnvironment(
             root,
             executables.Program,
@@ -302,55 +319,98 @@ public sealed class SteamEnvironment
             {
                 if (apps.ContainsKey(appId))
                     continue;
-                var manifest = Path.Combine(
-                    library.SteamApps,
-                    $"appmanifest_{appId.ToString(CultureInfo.InvariantCulture)}.acf");
-                if (!File.Exists(manifest))
-                    continue;
-
-                try
-                {
-                    var document = ValveKeyValues.Parse(File.ReadAllText(manifest));
-                    var state = ValveKeyValues.Object(document, "AppState") ?? document;
-                    var installDir = ValveKeyValues.String(state, "installdir");
-                    var name = ValveKeyValues.String(state, "name") ?? $"App {appId}";
-                    var common = Path.Combine(library.SteamApps, "common");
-                    var install = string.IsNullOrWhiteSpace(installDir)
-                        ? null
-                        : Path.GetFullPath(Path.Combine(common, installDir));
-                    if (install is null
-                        || !install.StartsWith(
-                            Path.GetFullPath(common) + Path.DirectorySeparatorChar,
-                            StringComparison.Ordinal))
-                    {
-                        issues.Add(new SteamManifestIssue(
-                            appId,
-                            manifest,
-                            "install directory escapes its Steam library"));
-                        install = null;
-                    }
-
-                    var flags = ParseFlags(ValveKeyValues.String(state, "StateFlags"));
-                    var updated = ParseUnixTime(
-                        ValveKeyValues.String(state, "LastUpdated"));
-                    apps[appId] = new SteamApp(
-                        appId,
-                        name,
-                        install ?? Path.Combine(common, installDir ?? string.Empty),
-                        library.Root,
-                        ValveKeyValues.String(state, "buildid"),
-                        updated,
-                        (flags & 4) != 0 && install is not null
-                            && Directory.Exists(install),
-                        flags);
-                }
-                catch (Exception exception) when (exception is IOException or FormatException)
-                {
-                    issues.Add(new SteamManifestIssue(appId, manifest, exception.Message));
-                }
+                ReadApp(library, appId, apps, issues);
             }
         }
         return new AppRead(apps, issues);
+    }
+
+    private static AppRead ReadAllApps(IReadOnlyList<SteamLibrary> libraries)
+    {
+        var apps = new Dictionary<uint, SteamApp>();
+        var issues = new List<SteamManifestIssue>();
+        foreach (var library in libraries)
+        {
+            try
+            {
+                foreach (var manifest in Directory.EnumerateFiles(
+                    library.SteamApps, "appmanifest_*.acf"))
+                {
+                    var fileName = Path.GetFileNameWithoutExtension(manifest);
+                    if (!fileName.StartsWith("appmanifest_", StringComparison.Ordinal)
+                        || !uint.TryParse(
+                            fileName.AsSpan("appmanifest_".Length),
+                            NumberStyles.None,
+                            CultureInfo.InvariantCulture,
+                            out var appId))
+                    {
+                        continue;
+                    }
+                    if (!apps.ContainsKey(appId))
+                        ReadApp(library, appId, apps, issues);
+                }
+            }
+            catch (Exception exception) when (exception is
+                IOException or UnauthorizedAccessException)
+            {
+                // One unreadable library must not hide the manifests of the others.
+            }
+        }
+        return new AppRead(apps, issues);
+    }
+
+    private static void ReadApp(
+        SteamLibrary library,
+        uint appId,
+        Dictionary<uint, SteamApp> apps,
+        List<SteamManifestIssue> issues)
+    {
+        var manifest = Path.Combine(
+            library.SteamApps,
+            $"appmanifest_{appId.ToString(CultureInfo.InvariantCulture)}.acf");
+        if (!File.Exists(manifest))
+            return;
+
+        try
+        {
+            var document = ValveKeyValues.Parse(File.ReadAllText(manifest));
+            var state = ValveKeyValues.Object(document, "AppState") ?? document;
+            var installDir = ValveKeyValues.String(state, "installdir");
+            var name = ValveKeyValues.String(state, "name") ?? $"App {appId}";
+            var common = Path.Combine(library.SteamApps, "common");
+            var install = string.IsNullOrWhiteSpace(installDir)
+                ? null
+                : Path.GetFullPath(Path.Combine(common, installDir));
+            if (install is null
+                || !install.StartsWith(
+                    Path.GetFullPath(common) + Path.DirectorySeparatorChar,
+                    StringComparison.Ordinal))
+            {
+                issues.Add(new SteamManifestIssue(
+                    appId,
+                    manifest,
+                    "install directory escapes its Steam library"));
+                install = null;
+            }
+
+            var flags = ParseFlags(ValveKeyValues.String(state, "StateFlags"));
+            var updated = ParseUnixTime(
+                ValveKeyValues.String(state, "LastUpdated"));
+            apps[appId] = new SteamApp(
+                appId,
+                name,
+                install ?? Path.Combine(common, installDir ?? string.Empty),
+                library.Root,
+                ValveKeyValues.String(state, "buildid"),
+                updated,
+                (flags & 4) != 0 && install is not null
+                    && Directory.Exists(install),
+                flags);
+        }
+        catch (Exception exception) when (exception is IOException or FormatException)
+        {
+            issues.Add(new SteamManifestIssue(appId, manifest, exception.Message));
+        }
     }
 
     private sealed record AppRead(

@@ -51,6 +51,35 @@ public sealed class SteamDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public void DiscoverAllReadsEveryManifestAcrossLibraries()
+    {
+        var primary = Path.Combine(_root, "steam");
+        var second = Path.Combine(_root, "library");
+        Write(@"steamapps/libraryfolders.vdf", $$"""
+            "libraryfolders"
+            {
+                "0" { "path" "{{primary.Replace("\\", "\\\\")}}" }
+                "1" { "path" "{{second.Replace("\\", "\\\\")}}" }
+            }
+            """, primary);
+        WriteApp(primary, 1281930, "tModLoader", "tModLoader");
+        WriteApp(second, 105600, "Terraria", "Terraria");
+        File.WriteAllText(
+            Path.Combine(second, "steamapps", "appmanifest_620.acf"),
+            "\"AppState\" { \"name\" ");
+
+        var environment = SteamEnvironment.DiscoverAll(
+            new SteamDiscoveryOptions(Root: primary, Home: _root));
+
+        environment.Should().NotBeNull();
+        environment!.Apps.Should().HaveCount(2);
+        environment.FindApp(1281930)!.Name.Should().Be("tModLoader");
+        environment.FindApp(105600)!.Name.Should().Be("Terraria");
+        environment.ManifestIssues.Should().ContainSingle()
+            .Which.AppId.Should().Be(620u);
+    }
+
+    [Fact]
     public void KeepsOtherAppsWhenOneManifestIsMalformed()
     {
         var root = Path.Combine(_root, "steam");

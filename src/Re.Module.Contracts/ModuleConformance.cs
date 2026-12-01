@@ -1,5 +1,6 @@
 using System.Reflection;
 using Re.Abi;
+using Re.Contracts.Commands;
 using Re.Product;
 
 namespace Re.Module.Sdk;
@@ -192,16 +193,11 @@ public static class ModuleConformance
             issues.Add(new ModuleConformanceIssue(code, message));
     }
 
-    /// <summary>Mirrors the catalog's routing rule: the part after the last slash is split on dots,
-    /// and its first segment is the game command root.</summary>
-    private static string? RouteRoot(string id)
-    {
-        var slash = id.LastIndexOf('/');
-        var local = slash >= 0 ? id[(slash + 1)..] : id;
-        var dot = local.IndexOf('.');
-        var root = dot >= 0 ? local[..dot] : local;
-        return string.IsNullOrWhiteSpace(root) ? null : root;
-    }
+    /// <summary>Uses the same id-to-path split as routing: the first path word is the command root.</summary>
+    private static string? RouteRoot(string id) =>
+        CommandPath.TryParse(id, out _, out var path, out _) && path.Length > 0
+            ? path[0]
+            : null;
 
     private sealed class CapturingModuleBuilder(ModuleServices services) : IModuleBuilder
     {

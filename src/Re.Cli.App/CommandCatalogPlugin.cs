@@ -1,5 +1,6 @@
 using System.Globalization;
 using Re.Abi;
+using Re.Cli;
 using Re.Contracts.Commands;
 using Re.Host;
 using Re.Product;
@@ -25,27 +26,25 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
     public Task<ProductCommandResult> HandleAsync(
         CommandsInput input, IExecutionContext context, CancellationToken ct)
     {
-        var commands = new List<LauncherCommandView>();
-        foreach (var plugin in source.Host.InstalledPlugins)
-        {
-            foreach (var declaration in source.Host.Declarations(plugin.Id))
+        // The admitted surface is the same set the terminal routes from: a malformed id, a
+        // rejected descriptor or a duplicate-id loser is already absent, so the catalog cannot
+        // advertise a command that no invocation can reach.
+        var commands = ReCliApplication.Surface(source.Host).Commands
+            .Select(command =>
             {
-                var path = RoutePath(declaration.Id.Value);
-                if (path is null)
-                    continue;
-
-                commands.Add(new LauncherCommandView(
+                var declaration = command.Declaration;
+                return new LauncherCommandView(
                     declaration.Id.Value,
-                    path,
+                    [.. command.Path],
                     declaration.Summary,
                     declaration.Description,
                     declaration.Examples ?? [],
                     declaration.Params.Select(ToParamView).ToArray(),
                     ExecutionText(declaration.Execution),
                     declaration.Preflight,
-                    declaration.PayloadType));
-            }
-        }
+                    declaration.PayloadType);
+            })
+            .ToList();
 
         commands.Sort(Compare);
 
@@ -111,27 +110,6 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
             !string.IsNullOrWhiteSpace(param.CompleterTypeName),
             param.Control.ToString());
 
-    /// <summary>The argv words an ABI command id lands on, derived exactly as the terminal route
-    /// does: with a slash the local part follows it, otherwise the first dotted segment is the
-    /// namespace, and dots in the local part are the path.</summary>
-    private static IReadOnlyList<string>? RoutePath(string? id)
-    {
-        var value = id ?? string.Empty;
-        var slash = value.LastIndexOf('/');
-        string local;
-        if (slash >= 0)
-        {
-            local = value[(slash + 1)..];
-        }
-        else
-        {
-            var dot = value.IndexOf('.');
-            local = dot >= 0 ? value[(dot + 1)..] : value;
-        }
-
-        var path = local.Split('.');
-        return path.Length == 0 || path.Any(segment => segment.Length == 0) ? null : path;
-    }
 }
 
 /// <summary>Input for the command catalog: it takes none.</summary>

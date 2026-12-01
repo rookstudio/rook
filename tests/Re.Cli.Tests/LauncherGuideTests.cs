@@ -3,6 +3,7 @@ using Re.Abi;
 using Re.Cli.App;
 using Re.Application;
 using Re.Product;
+using Respect.CommandLine;
 
 namespace Re.Cli.Tests;
 
@@ -22,6 +23,21 @@ public sealed class LauncherGuideTests
         await LauncherGuide.ShowAsync(harness.App, ["--help", "--no-color"], games);
         harness.Output.ToString().Should().Contain("rl plugin").And.Contain("rl --json")
             .And.NotContain("\u001b");
+    }
+
+    [Fact]
+    public async Task CatalogWarningKeepsTheCustomHomePage()
+    {
+        var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir(),
+            (SurfaceFixture.TestPlugin.Id, new SurfaceFixture.TestPlugin(), TrustLevel.Trusted));
+        // Same root name under two sources: a catalog warning, not a failed admission.
+        harness.App.Registry.Register(new CommandContribution
+            { SourceId = "fixture-a", Descriptor = new() { Id = new("fixture.one"), Name = "mod", Summary = "First" } });
+        harness.App.Registry.Register(new CommandContribution
+            { SourceId = "fixture-b", Descriptor = new() { Id = new("fixture.two"), Name = "mod", Summary = "Second" } });
+
+        await LauncherGuide.ShowAsync(harness.App, [], new HashSet<string> { "mod" });
+        harness.Output.ToString().Should().Contain("Rook Launcher").And.Contain("mod").And.NotContain("USAGE");
     }
 
     [Fact]

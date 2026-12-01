@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using Re.Abi;
+using Re.Contracts.Commands;
 using Re.Host;
 using Re.Cli.UiKit;
 using Respect.CommandLine;
@@ -10,6 +12,20 @@ namespace Re.Cli;
 /// <summary>A root command group described by the composition that owns it, not by the CLI. An
 /// installed game module can therefore add its own root without editing the surface.</summary>
 public sealed record ReCliGroup(string Name, string Summary, int Rank = 0);
+
+/// <summary>One command admitted to the CLI surface: its plugin, its declaration and the route
+/// the handler is registered under.</summary>
+public sealed record ReCliCommand(
+    PluginId PluginId,
+    Re.Abi.CommandId CommandId,
+    CommandDeclaration Declaration,
+    ImmutableArray<string> Path,
+    RespectCommandId RespectId);
+
+/// <summary>What one pass over a host admits: the commands that earned a live handler, and the
+/// registration diagnostics the run must report whether or not it invokes them.</summary>
+public sealed record ReCliSurface(
+    ImmutableArray<ReCliCommand> Commands, ImmutableArray<Diagnostic> Diagnostics);
 
 /// <summary>Builds a Respect.CommandLine application over a live <see cref="PluginHost"/>: the one
 /// place a plugin surface becomes a command line, used by both the app and the test fixture.</summary>
@@ -31,9 +47,8 @@ public static class ReCliApplication
     /// for the caller.</param>
     /// <param name="groups">Root help groups declared by the composition that owns the commands;
     /// omitted groups fall back to a mechanical summary and first-seen order.</param>
-    /// <exception cref="InvalidOperationException">A declared command id does not translate to a
-    /// Respect command id, or the name cannot be written into a shell script — registration faults,
-    /// raised here rather than on the run that trips over them.</exception>
+    /// <remarks>One module's malformed id or rejected descriptor is a diagnostic, never an
+    /// exception: the rest of the surface still runs.</remarks>
     public static CommandLineApplication Create(
         PluginHost host,
         ApplicationOptions? options = null,
@@ -41,15 +56,25 @@ public static class ReCliApplication
     {
         ArgumentNullException.ThrowIfNull(host);
 
+        var surface = Surface(host);
         var declaredGroups = (groups ?? [])
             .GroupBy(group => group.Name, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-        var app = new CommandLineApplication(
-            new CommandRegistry(),
-            options is null ? null : options with
+
+        ApplicationOptions? effectiveOptions = options;
+        if (options is not null)
+        {
+            effectiveOptions = options with
             {
-                StandardError = new DuplicateDiagnosticWriter(options.StandardError ?? Console.Error),
-            });
+                InitialDiagnostics = [.. options.InitialDiagnostics, .. surface.Diagnostics],
+            };
+        }
+        else if (!surface.Diagnostics.IsEmpty)
+        {
+            effectiveOptions = new ApplicationOptions { InitialDiagnostics = surface.Diagnostics };
+        }
+
+        var app = new CommandLineApplication(new CommandRegistry(), effectiveOptions);
         var providers = new List<ICompletionProvider>();
         var routes = new List<RespectAdapter.CommandRoute>();
         var occupied = new HashSet<string>(StringComparer.Ordinal);
@@ -59,29 +84,28 @@ public static class ReCliApplication
         {
             // Contributions stay lazy: the provider is asked for declarations on each catalog build.
             app.Registry.RegisterSource(new RespectAdapter.PluginCommandProvider(host, plugin.Id));
-
-            foreach (var commandId in host.CommandIds(plugin.Id))
-            {
-                var command = host.CommandDescriptor(plugin.Id, commandId);
-                var route = RespectAdapter.Route(commandId);
-                var contribution = RespectAdapter.ToContribution(plugin.Id, command.Declaration);
-
-                // Match the catalog's admission: invalid descriptors claim nothing, and the first
-                // valid contribution owns an id. The provider still supplies every diagnostic.
-                if (!DescriptorValidator.Validate(contribution.Descriptor).IsValid || !claimedIds.Add(route.Id))
-                    continue;
-
-                app.Handlers.Add(
-                    route.Id,
-                    new RespectAdapter.PluginHandler(
-                        host, plugin.Id, commandId, command.Declaration, command.TIn, app.Options));
-
-                routes.Add(route);
-                occupied.Add(PathKey(route.Path));
-            }
-
-            AddCompletionProviders(host, plugin.Id, providers);
         }
+
+        foreach (var command in surface.Commands)
+        {
+            // Surface admitted this entry only after its route parsed, so a failure here is
+            // unreachable; skipping keeps a faulty entry from registering under an empty id.
+            if (!RespectAdapter.TryRoute(command.CommandId, out var route, out _))
+                continue;
+
+            var descriptor = host.CommandDescriptor(command.PluginId, command.CommandId);
+            app.Handlers.Add(
+                route.Id,
+                new RespectAdapter.PluginHandler(
+                    host, command.PluginId, command.CommandId, command.Declaration, descriptor.TIn,
+                    app.Options));
+
+            routes.Add(route);
+            occupied.Add(PathKey(route.Path));
+            claimedIds.Add(route.Id);
+        }
+
+        AddCompletionProviders(host, surface.Commands, providers);
 
         // Groups are synthesized once over all routes, not per plugin: contributions are
         // re-attributed to the provider's own SourceId, so per-plugin groups would shadow each other.
@@ -96,6 +120,56 @@ public static class ReCliApplication
         // Shell completion: bash/zsh/fish/powershell via `<name> completion <shell>`.
         app.AddCompletion(providers);
         return app;
+    }
+
+    /// <summary>Admits commands from the host's installed plugins: an id that does not route, a
+    /// descriptor the engine rejects, or a second claim on an id leaves that declaration out with
+    /// a diagnostic, and every other command stays live.</summary>
+    /// <remarks>A duplicate id is left to the catalog's own <c>RCL2002</c> report; this pass only
+    /// keeps the first handler so the two cannot disagree about which source executes.</remarks>
+    public static ReCliSurface Surface(PluginHost host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        var commands = ImmutableArray.CreateBuilder<ReCliCommand>();
+        var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
+        var claimed = new HashSet<RespectCommandId>();
+
+        foreach (var plugin in host.InstalledPlugins)
+        {
+            foreach (var commandId in host.CommandIds(plugin.Id))
+            {
+                var descriptor = host.CommandDescriptor(plugin.Id, commandId);
+
+                if (!RespectAdapter.TryRoute(commandId, out var route, out var error))
+                {
+                    diagnostics.Add(Diagnostic.Error(
+                        DiagnosticCodes.InvalidDescriptor,
+                        $"plugin '{plugin.Id.Value}' declares command '{commandId.Value}', whose id is invalid: {error}",
+                        commandId.Value));
+                    continue;
+                }
+
+                var contribution = RespectAdapter.ToContribution(
+                    plugin.Id, descriptor.Declaration, route);
+                var validation = DescriptorValidator.Validate(contribution.Descriptor);
+                if (!validation.IsValid)
+                {
+                    // Reported here, once: the command provider filters the same descriptor out,
+                    // so the catalog has nothing left to report a second time.
+                    diagnostics.AddRange(validation.Diagnostics);
+                    continue;
+                }
+
+                if (!claimed.Add(route.Id))
+                    continue;
+
+                commands.Add(new ReCliCommand(
+                    plugin.Id, commandId, descriptor.Declaration, route.Path, route.Id));
+            }
+        }
+
+        return new ReCliSurface([.. commands], [.. diagnostics]);
     }
 
     // A bare group is still a usage error. Show its actual children immediately so the
@@ -197,17 +271,17 @@ public static class ReCliApplication
     /// adapter writes into that parameter's completion hint; the completer type itself is resolved
     /// by the host, not here.</summary>
     private static void AddCompletionProviders(
-        PluginHost host, PluginId pluginId, List<ICompletionProvider> providers)
+        PluginHost host, ImmutableArray<ReCliCommand> commands, List<ICompletionProvider> providers)
     {
-        foreach (var declaration in host.Declarations(pluginId))
+        foreach (var command in commands)
         {
-            foreach (var param in declaration.Params)
+            foreach (var param in command.Declaration.Params)
             {
                 if (string.IsNullOrEmpty(param.CompleterTypeName))
                     continue;
 
                 providers.Add(new RespectAdapter.CompletionProviderAdapter(
-                    host, pluginId, declaration.Id, param.Name));
+                    host, command.PluginId, command.CommandId, param.Name));
             }
         }
     }

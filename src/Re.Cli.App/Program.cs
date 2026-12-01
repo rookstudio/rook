@@ -111,7 +111,7 @@ moduleServices.Provide(
     new ModuleOptions(machineReadable, operationProgress, ModuleConfiguration())
     {
         PromptBridge = promptBridge,
-        IsDaemon = args is ["daemon", "run", ..],
+        IsDaemon = DaemonInvocation.IsRun(args),
     });
 // Host-owned services are final before module code runs. A module may add a new key for another
 // module, but cannot replace paths, the product store, the job runner or account providers.
@@ -155,6 +155,8 @@ var modules = LauncherModuleLoader.Load(
     moduleTrust);
 foreach (var error in modules.Errors)
     Console.Error.WriteLine($"module: {error}");
+foreach (var warning in modules.Warnings)
+    Console.Error.WriteLine($"module: warning: {warning}");
 try
 {
     var accountProviders = moduleServices.Require<AccountProviderRegistry>();
@@ -231,7 +233,7 @@ await host.BuildAsync();
 
 // Hidden subcommand: `rl daemon run` is the daemon itself. It shares this composition root, then
 // serves the socket instead of running a one-shot command.
-if (args is ["daemon", "run", ..])
+if (DaemonInvocation.IsRun(args))
     return await RunDaemonAsync();
 
 var groups = modules.Groups

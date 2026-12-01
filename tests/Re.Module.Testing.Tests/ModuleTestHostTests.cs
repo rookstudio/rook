@@ -64,7 +64,8 @@ public sealed class ModuleTestHostTests
         services.Require<ModuleOptions>().PromptBridge.Should().BeTrue();
         services.Require<ModuleOptions>().MachineReadable.Should().BeTrue();
         services.Require<ModuleOptions>().Setting("RELIB_VISIBLE").Should().Be("visible");
-        services.Require<ModuleOptions>().Setting("RELIB_HIDDEN").Should().BeNull();
+        Assert.Throws<InvalidOperationException>(
+            () => services.Require<ModuleOptions>().Setting("RELIB_HIDDEN"));
     }
 
     [Fact]

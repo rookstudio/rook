@@ -253,8 +253,10 @@ so a surface can label a game without a game list.
 
 `settings` is an allowlist, not a declaration of intent. The loader scopes
 `ModuleOptions.Configuration` to exactly those names before calling `Register`; absent or empty
-means the module sees no deployment settings. The module still reaches credentials only through
-its activation-context `ISecretVault`, which refuses another plugin's reference. Neither mechanism
+means the module sees no deployment settings. Reading a name the manifest did not declare throws
+`InvalidOperationException` from `ModuleOptions.Setting`, so a missing declaration fails at the
+read instead of silently returning null. The module still reaches credentials only through its
+activation-context `ISecretVault`, which refuses another plugin's reference. Neither mechanism
 isolates process memory, environment reads or filesystem access; they remove accidental sharing,
 not a malicious module.
 

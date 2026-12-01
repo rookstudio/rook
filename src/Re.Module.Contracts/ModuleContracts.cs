@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Re.Abi;
 using Re.Accounts;
 using Re.Application;
@@ -86,22 +87,54 @@ public sealed record ModuleOptions(
     /// in tests.</summary>
     public bool IsDaemon { get; init; }
 
-    /// <summary>Returns a view that exposes only the named settings. A null or empty list exposes
-    /// none, so a legacy manifest that declares no settings cannot read configuration implicitly.</summary>
+    /// <summary>True when <see cref="WithSettings"/> scoped this instance. Scoping is explicit
+    /// even when the manifest declares no settings: a scoped module that reads any key must fail,
+    /// while an options value built directly by a host keeps the legacy read behavior.</summary>
+    public bool SettingsScoped { get; init; }
+
+    /// <summary>The setting names the module's manifest declared. A declared name that is absent
+    /// at runtime reads as null; an undeclared name is a module bug and <see cref="Setting"/>
+    /// reports it instead of returning a silent null. Empty when the instance was never scoped;
+    /// see <see cref="SettingsScoped"/>.</summary>
+    public IReadOnlySet<string> DeclaredSettings { get; init; } = FrozenSet<string>.Empty;
+
+    /// <summary>Returns a view that exposes only the named settings and records them as the
+    /// declared set. A null or empty list declares nothing: the filtered configuration is empty
+    /// and every read is refused rather than silently returning null.</summary>
     public ModuleOptions WithSettings(IEnumerable<string>? settings)
     {
         var allowed = new HashSet<string>(settings ?? [], StringComparer.Ordinal);
         var filtered = Configuration
             .Where(pair => allowed.Contains(pair.Key))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        return this with { Configuration = filtered };
+        return this with
+        {
+            Configuration = filtered,
+            DeclaredSettings = allowed,
+            SettingsScoped = true,
+        };
     }
 
-    /// <summary>Reads one deployment setting, or null when it is absent or blank.</summary>
-    public string? Setting(string name) =>
-        Configuration.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)
+    /// <summary>Reads one deployment setting, or null when it is declared but absent or blank.
+    /// Throws <see cref="InvalidOperationException"/> when settings were scoped and
+    /// <paramref name="name"/> is not one of them, so a module cannot silently depend on a
+    /// configuration key its manifest never declared.</summary>
+    public string? Setting(string name)
+    {
+        if (SettingsScoped && !DeclaredSettings.Contains(name))
+        {
+            throw new InvalidOperationException(
+                $"Setting '{name}' is not declared by this module's manifest; declared settings: "
+                + (DeclaredSettings.Count == 0
+                    ? "(none)"
+                    : string.Join(", ", DeclaredSettings.Order(StringComparer.Ordinal)))
+                + ".");
+        }
+
+        return Configuration.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)
             ? value
             : null;
+    }
 }
 
 /// <summary>A trusted startup module. Modules are discovered before the plugin host is built; a

@@ -29,6 +29,7 @@ cd "$(dirname "$0")"
 # expensive one in the project.
 EXPECTED_SKIPS=0
 TEST_BASELINE=tests/test-baseline.txt
+BUILD_STAMP=artifacts/BUILD-STAMP
 
 fail() { printf '\n\033[31mGATE FAILED\033[0m — %s\n' "$1" >&2; exit 1; }
 step() { printf '\n\033[1m» %s\033[0m\n' "$1"; }
@@ -36,6 +37,53 @@ enforce_skip_baseline() {
     [ "$1" -eq "$2" ] || fail \
       "skip count is $1, baseline is $2. A new skip needs a recorded reason; a
       missing one needs proof the mechanism arrived. Change EXPECTED_SKIPS in its own commit."
+}
+
+# A release claim must carry its provenance. This dev gate deliberately accepts a dirty tree, but
+# the stamp records it, so a local build can never be mistaken for a release cut from a commit.
+# RL_MODULES and HOME are recorded because they leak the caller's environment into module discovery
+# and durable storage: the hermetic smoke below scrubs them for the published binary, but the gate
+# itself still inherits them.
+write_build_stamp() {
+    local commit status dirty rl_modules home archive_sha
+    commit=$(git rev-parse HEAD 2>/dev/null || true)
+    commit=${commit:-unknown}
+    status=$(git status --porcelain 2>/dev/null || true)
+    if [ -n "$status" ]; then dirty=yes; else dirty=no; fi
+    if [ -n "${RL_MODULES+x}" ]; then rl_modules=inherited; else rl_modules=unset; fi
+    if [ -n "${HOME+x}" ]; then home=inherited; else home=unset; fi
+    if [ -f "$archive" ]; then
+        archive_sha=$(sha256sum "$archive" | cut -d' ' -f1)
+    else
+        archive_sha=absent
+    fi
+
+    mkdir -p artifacts
+    {
+        printf 'commit=%s\n' "$commit"
+        printf 'worktree_dirty=%s\n' "$dirty"
+        printf 'rl_modules=%s\n' "$rl_modules"
+        printf 'home=%s\n' "$home"
+        printf 'tests_passed=%s\n' "$passed"
+        printf 'tests_skipped=%s\n' "$skipped"
+        printf 'archive_sha256=%s\n' "$archive_sha"
+    } >"$BUILD_STAMP"
+
+    if [ "$dirty" = yes ]; then
+        printf '\n\033[33mwarning\033[0m — worktree is dirty; %s stamps commit %s as a dev build, not a release\n' \
+          "$BUILD_STAMP" "$commit" >&2
+    fi
+    printf 'build stamp: %s (commit %s, dirty %s, %s passed + %s skipped)\n' \
+      "$BUILD_STAMP" "$commit" "$dirty" "$passed" "$skipped"
+}
+
+# Exists and carries provenance. A stamp that cannot name its commit is not a stamp; the gate must
+# fail rather than let a release be claimed from an anonymous build.
+verify_build_stamp() {
+    local stamp=${1:-$BUILD_STAMP}
+    [ -f "$stamp" ] || fail "BUILD-STAMP is missing at $stamp after publish"
+    grep -q '^commit=' "$stamp" || \
+      fail "BUILD-STAMP at $stamp has no commit= provenance line"
 }
 
 # Compare the current per-assembly totals with the checked-in baseline. Both sides are
@@ -75,6 +123,19 @@ case "${1:-}" in
             fail 'skip-baseline self-check accepted unequal counts'
         fi
         printf 'skip-baseline self-check rejected unequal counts\n'
+        exit 0
+        ;;
+    --probe-build-stamp)
+        probe_dir=$(mktemp -d)
+        trap 'rm -rf "$probe_dir"' EXIT
+        printf 'worktree_dirty=no\n' >"$probe_dir/BUILD-STAMP"
+        if (verify_build_stamp "$probe_dir/BUILD-STAMP") >/dev/null 2>&1; then
+            fail 'build-stamp self-check accepted a stamp without commit='
+        fi
+        printf 'commit=deadbeef\nworktree_dirty=no\n' >"$probe_dir/BUILD-STAMP"
+        (verify_build_stamp "$probe_dir/BUILD-STAMP") >/dev/null 2>&1 || \
+            fail 'build-stamp self-check rejected a stamp with commit='
+        printf 'build-stamp self-check rejected a stamp without commit= and accepted one with it\n'
         exit 0
         ;;
     --probe-test-baseline)
@@ -311,6 +372,13 @@ if command -v flutter >/dev/null 2>&1; then
 else
   printf 'desktop package skipped: flutter is not installed on this host\n'
 fi
+
+# Stamped after every archive-writing step and before the sums that describe them: the commit,
+# dirty flag, environment and archive digest travel together, and release checksums sign exactly
+# this build.
+step 'build stamp'
+write_build_stamp
+verify_build_stamp
 
 # Runs after every step that can write a release archive, so the sums describe exactly what this
 # run published. Signing is opt-in: a normal gate must never need the private release key.

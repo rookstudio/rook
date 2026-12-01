@@ -26,13 +26,29 @@ internal static class RespectAdapter
     {
         var result = new List<CommandContribution>(declarations.Count);
         foreach (var decl in declarations)
-            result.Add(ToContribution(pluginId, decl));
+        {
+            // A malformed id or descriptor is a registration fault for that one declaration, not
+            // for the plugin: it is dropped here so the registry never reports what the surface
+            // already admitted a diagnostic for, and the rest of the plugin stays live.
+            if (!TryRoute(decl.Id, out var route, out _))
+                continue;
+
+            var contribution = ToContribution(pluginId, decl, route);
+            if (!DescriptorValidator.Validate(contribution.Descriptor).IsValid)
+                continue;
+
+            result.Add(contribution);
+        }
+
         return result;
     }
 
     public static CommandContribution ToContribution(PluginId pluginId, CommandDeclaration decl)
+        => ToContribution(pluginId, decl, Route(decl.Id));
+
+    internal static CommandContribution ToContribution(
+        PluginId pluginId, CommandDeclaration decl, CommandRoute route)
     {
-        var route = Route(decl.Id);
         var arguments = new List<ArgumentDescriptor>();
         var options = new List<OptionDescriptor>();
 
@@ -95,39 +111,42 @@ internal static class RespectAdapter
         public RespectCommandId Ancestor(int depth) => new(Compose(Prefix, Path.Take(depth)));
     }
 
-    /// <summary>Splits an ABI command id into its namespace prefix and path words: with a
-    /// <c>/</c> the local part follows it, otherwise the first dotted segment is the namespace;
-    /// dots in the local part are the command path (<c>re.cli/game.select</c> is <c>rl game
-    /// select</c>).</summary>
-    /// <exception cref="InvalidOperationException">The id does not translate to a valid Respect
-    /// command id, or carries no path words. Thrown at registration, never during a run.</exception>
+    /// <summary>Splits an ABI command id into its namespace prefix and path words through
+    /// <see cref="CommandPath.TryParse"/>: with a <c>/</c> the local part follows it, otherwise
+    /// the first dotted segment is the namespace; dots in the local part are the command path
+    /// (<c>re.cli/game.select</c> is <c>rl game select</c>).</summary>
+    /// <param name="id">The ABI command id.</param>
+    /// <param name="route">Where the command lands, on success.</param>
+    /// <param name="error">Why the id cannot be routed, or <see langword="null"/> on success.</param>
+    /// <returns><see langword="true"/> when the id translates to a Respect route.</returns>
+    public static bool TryRoute(AbiCommandId id, out CommandRoute route, out string? error)
+    {
+        route = default;
+        var value = id.Value ?? string.Empty;
+
+        if (!CommandPath.TryParse(value, out var prefix, out var path, out error))
+            return false;
+
+        var composed = Compose(prefix, path);
+        if (!RespectCommandId.TryCreate(composed, out var respectId, out var respectError))
+        {
+            error = $"command id '{value}' does not translate to a Respect command id: {respectError}";
+            return false;
+        }
+
+        route = new CommandRoute(respectId, prefix, path);
+        return true;
+    }
+
+    /// <summary>Where an ABI command id lands in the Respect tree.</summary>
+    /// <exception cref="InvalidOperationException">The id is not a valid command id, or does not
+    /// translate to a valid Respect command id. Thrown at registration, never during a run.</exception>
     public static CommandRoute Route(AbiCommandId id)
     {
-        var value = id.Value ?? string.Empty;
-        var slash = value.LastIndexOf('/');
-        string prefix, local;
-        if (slash >= 0)
-        {
-            prefix = value[..slash];
-            local = value[(slash + 1)..];
-        }
-        else
-        {
-            var dot = value.IndexOf('.');
-            prefix = dot >= 0 ? value[..dot] : string.Empty;
-            local = dot >= 0 ? value[(dot + 1)..] : value;
-        }
+        if (TryRoute(id, out var route, out var error))
+            return route;
 
-        var path = local.Split('.');
-        var composed = Compose(prefix, path);
-        if (!RespectCommandId.TryCreate(composed, out var respectId, out var error))
-            throw new InvalidOperationException(
-                $"command id '{value}' does not translate to a Respect command id: {error}");
-        if (path.Length == 0 || path[^1].Length == 0)
-            throw new InvalidOperationException(
-                $"command id '{value}' carries no command name after its namespace.");
-
-        return new CommandRoute(respectId, prefix, [.. path]);
+        throw new InvalidOperationException(error);
     }
 
     /// <summary>The Respect id for an ABI command id — the single place <c>/</c> becomes <c>.</c>.</summary>

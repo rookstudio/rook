@@ -69,6 +69,11 @@ public sealed class LauncherModuleSet
     /// <summary>Human-readable load failures, surfaced as startup diagnostics.</summary>
     public List<string> Errors { get; } = [];
 
+    /// <summary>Non-fatal load observations that are worth surfacing but must not keep the
+    /// platform from starting, such as a module carrying a <c>Re.*</c> assembly the loader could
+    /// not classify as shared or module-owned. The copy keeps loading from the module directory.</summary>
+    public List<string> Warnings { get; } = [];
+
     private readonly Dictionary<PluginId, ModuleVerification> _pluginVerification = new();
 
     /// <summary>The trust evidence the loader established for the module that contributed
@@ -95,33 +100,8 @@ public sealed class LauncherModuleSet
 /// product services.</summary>
 public static class LauncherModuleLoader
 {
-    /// <summary>The platform assemblies a module must share with the host. Loading a second copy
-    /// would make <see cref="IPlugin"/> a different runtime type and silently break registration.</summary>
-    private static readonly HashSet<string> SharedAssemblies = new(StringComparer.Ordinal)
-    {
-        "Re.Abi",
-        "Re.Accounts",
-        "Re.Application",
-        "Re.Cli",
-        "Re.Cli.UiKit",
-        "Re.Contracts.Commands",
-        "Re.Contracts.Games",
-        "Re.Host",
-        "Re.Kernel",
-        "Re.Kernel.Contracts",
-        "Re.Modules",
-        "Re.Module.Contracts",
-        "Re.Module.Sdk",
-        "Re.Platform.Local",
-        "Re.Product",
-        "Re.Vocab.Core",
-        "SkiaSharp",
-        "Respect.CommandLine",
-        "Respect.CommandLine.Abstractions",
-        "Respect.CommandLine.Completion",
-        "Spectre.Console",
-        "Spectre.Console.Ansi",
-    };
+    // The sharing decision lives in ModuleAssemblySharing below. It is not part of the load flow:
+    // both the scan-time diagnostic and the load context read the same predicate.
 
     /// <summary>Loads every module under <paramref name="root"/>; a missing directory is the
     /// supported platform-only composition. <paramref name="trustPolicy"/> defaults to permissive,
@@ -238,6 +218,9 @@ public static class LauncherModuleLoader
                 result.Errors.Add(
                     $"Module '{manifest.Id}' is installed twice; the first manifest stays.");
         }
+
+        foreach (var manifest in unique)
+            ReportUnclassifiedAssemblies(manifest, result.Warnings);
 
         var ordered = Order(unique, result.Errors, availableModuleIds);
         var seenPluginIds = new HashSet<PluginId>();
@@ -456,6 +439,35 @@ public static class LauncherModuleLoader
         return result;
     }
 
+    /// <summary>Reports, without failing the load, a module directory that carries a
+    /// <c>Re.*</c> assembly the sharing predicate does not classify. Loading it as a module-local
+    /// copy is the current behavior; the warning exists so a forgotten platform assembly is visible
+    /// instead of silently duplicated.</summary>
+    private static void ReportUnclassifiedAssemblies(
+        ModuleManifest manifest,
+        List<string> warnings)
+    {
+        if (string.IsNullOrWhiteSpace(manifest.Directory)
+            || !Directory.Exists(manifest.Directory))
+        {
+            return;
+        }
+
+        foreach (var path in Directory
+            .EnumerateFiles(manifest.Directory, "*.dll", SearchOption.TopDirectoryOnly)
+            .Order(StringComparer.Ordinal))
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            if (!ModuleAssemblySharing.IsUnclassified(name))
+                continue;
+
+            warnings.Add(
+                $"Module '{manifest.Id}' carries platform assembly '{name}' that is neither "
+                + "shared with the host nor module-owned; it loads as a module-local copy. "
+                + "Add it to ModuleAssemblySharing.SharedAssemblies if the host also loads it.");
+        }
+    }
+
     /// <summary>Resolves a manifest assembly inside its own module directory. A manifest is a
     /// trusted startup input, but a path that escapes its directory is a packaging mistake worth
     /// refusing before any code loads.</summary>
@@ -632,7 +644,7 @@ public static class LauncherModuleLoader
             if (name is null)
                 return null;
 
-            if (SharedAssemblies.Contains(name)
+            if (ModuleAssemblySharing.ShouldShare(name)
                 || name.StartsWith("System.", StringComparison.Ordinal)
                 || name.StartsWith("Microsoft.", StringComparison.Ordinal)
                 || name.StartsWith("SQLitePCLRaw.", StringComparison.Ordinal))
@@ -642,9 +654,9 @@ public static class LauncherModuleLoader
                 return null;
             }
 
-            // Two module folders may both carry Re.Steam (or another game library). Sharing the
-            // first loaded copy is what keeps one runtime type identity; loading the second path
-            // would put two assemblies with the same name into this context.
+            // Two module folders may both carry the same game library. Sharing the first loaded
+            // copy is what keeps one runtime type identity; loading the second path would put two
+            // assemblies with the same name into this context.
             if (_loadedModules.TryGetValue(name, out var loaded))
                 return loaded;
 
@@ -662,4 +674,78 @@ public static class LauncherModuleLoader
             return null;
         }
     }
+}
+
+/// <summary>The one decision about which module-carried assemblies stay single. A platform
+/// assembly the host also loads must be shared, or its interfaces exist as two runtime types and
+/// registration silently stops matching; a module-owned assembly must stay private, or two games
+/// would fight over one copy. The shared list stays explicit on purpose: an unknown <c>Re.*</c>
+/// assembly is warned about, never guessed into or out of the platform.</summary>
+internal static class ModuleAssemblySharing
+{
+    /// <summary>Platform assemblies the host ships or compiles against, plus the third-party
+    /// libraries whose runtime types must keep one identity.</summary>
+    private static readonly HashSet<string> SharedAssemblies = new(StringComparer.Ordinal)
+    {
+        "Re.Abi",
+        "Re.Accounts",
+        "Re.Application",
+        "Re.Cli",
+        "Re.Cli.UiKit",
+        "Re.Contracts.Commands",
+        "Re.Contracts.Games",
+        "Re.Host",
+        "Re.Kernel",
+        "Re.Kernel.Contracts",
+        "Re.Module.Contracts",
+        "Re.Module.Sdk",
+        "Re.Modules",
+        "Re.Platform.Local",
+        "Re.Product",
+        "Re.Vocab.Core",
+        "SkiaSharp",
+        "Respect.CommandLine",
+        "Respect.CommandLine.Abstractions",
+        "Respect.CommandLine.Completion",
+        "Spectre.Console",
+        "Spectre.Console.Ansi",
+    };
+
+    /// <summary>The <c>Re.Module.*</c> names that are host platform rather than a module's own
+    /// assembly: contracts and the SDK shim. Every other <c>Re.Module.&lt;Game&gt;</c> belongs to
+    /// the module directory that carries it.</summary>
+    private static readonly HashSet<string> SharedModuleAssemblies = new(StringComparer.Ordinal)
+    {
+        "Re.Module.Contracts",
+        "Re.Module.Sdk",
+    };
+
+    /// <summary>True when the host and every module must resolve <paramref name="name"/> to the
+    /// same loaded copy. Module-owned families win even if a name were mistakenly listed.</summary>
+    public static bool ShouldShare(string name) =>
+        SharedAssemblies.Contains(name) && !IsModuleOwned(name);
+
+    /// <summary>True for a <c>Re.*</c> assembly, whether platform or module-owned.</summary>
+    public static bool IsPlatformAssembly(string name) =>
+        name.StartsWith("Re.", StringComparison.Ordinal);
+
+    /// <summary>True for an assembly a module owns: an ecosystem/game library
+    /// (<c>Re.Eco.*</c>, <c>Re.Sample.*</c>) or the module's own <c>Re.Module.&lt;Game&gt;</c>
+    /// assembly. The SDK and contracts are platform, not module-owned.</summary>
+    public static bool IsModuleOwned(string name)
+    {
+        if (SharedModuleAssemblies.Contains(name))
+            return false;
+        if (name.StartsWith("Re.Eco.", StringComparison.Ordinal)
+            || name.StartsWith("Re.Sample.", StringComparison.Ordinal))
+        {
+            return true;
+        }
+        return name.StartsWith("Re.Module.", StringComparison.Ordinal);
+    }
+
+    /// <summary>True for a <c>Re.*</c> assembly that is neither shared nor module-owned. The
+    /// loader reports it and keeps the module-local copy rather than guessing.</summary>
+    public static bool IsUnclassified(string name) =>
+        IsPlatformAssembly(name) && !SharedAssemblies.Contains(name) && !IsModuleOwned(name);
 }

@@ -34,7 +34,9 @@ module or a provider-specific account type. The account contract is `src/Re.Acco
 module. See [`docs/accounts.md`](docs/accounts.md).
 
 Modules are trusted startup code. Manifest signatures and digests are verified for admission, but
-there is no sandbox or hot unload; an admitted module runs in-process with the host.
+there is no sandbox or hot unload; an admitted module runs in-process with the host. A malformed
+module declaration degrades that module and its commands, not the CLI: the loader reports a
+diagnostic naming the module, and the rest of the surface stays usable.
 
 Dependency rule: **SDK never references the app. App references SDK** — by project-ref at
 `../../../rook-core/src/...` (relative to `src/<proj>/`) in development, by nupkg on

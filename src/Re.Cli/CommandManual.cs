@@ -24,14 +24,13 @@ internal static class CommandManual
         // The guide only handles a clean request to browse a known path. The router still owns
         // option values, --, diagnostics, completion protocols and every executable invocation.
         if (!args.Any(arg => arg is "-h" or "--help") || args.Contains("--") || args.Contains("--json")
-            || !app.Options.InjectStandardOptions || !app.Options.Parser.GlobalOptions.IsEmpty
-            || !app.Options.InitialDiagnostics.IsEmpty)
+            || !app.Options.InjectStandardOptions || !app.Options.Parser.GlobalOptions.IsEmpty)
             return await app.RunAsync(args);
 
         var catalog = await app.Registry.GetCatalogAsync();
         var parser = app.Options.Parser with { GlobalOptions = StandardSwitches };
         var route = CommandRouter.Route(catalog, args, parser);
-        if (!catalog.Diagnostics.IsEmpty || !route.Diagnostics.IsEmpty || !route.IsResolved
+        if (catalog.HasErrors || route.HasErrors || !route.IsResolved
             || route.Remaining.Any(token => token.Text is not ("-h" or "--help" or "--no-color")))
             return await app.RunAsync(args);
 

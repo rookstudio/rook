@@ -17,8 +17,9 @@ internal static class LauncherGuide
         CommandLineApplication app, string[] args, IReadOnlySet<string> games, int? loadedModules = null)
     {
         var catalog = await app.Registry.GetCatalogAsync();
-        // The router owns admission diagnostics and qualified routes after a collision.
-        if (!catalog.Diagnostics.IsEmpty)
+        // The router owns admission errors and qualified routes after a collision; collision
+        // warnings leave this page in place, since it already shows the admitted roots.
+        if (catalog.HasErrors)
             return await app.RunAsync(args);
 
         var terminal = app.Options.Terminal ?? TerminalCapabilities.Detect();

@@ -38,20 +38,20 @@ production composition registers a backed operation and a test exercises it.
 
 ## Modules and trust
 
-- Modules are trusted startup code in the launcher process. Signatures are admission control, not
-  a sandbox. A module can read the launcher's filesystem, environment and network.
-- `Re.Module.Contracts` is now a real contract assembly, not a re-packaged host subset. It owns the
-  module entry contract, conformance, product-command ergonomics, account/share seams, progress and
-  daemon submit contracts; it bundles only `Re.Abi`, `Re.Contracts.*`, `Re.Vocab.Core` and
-  `Re.Kernel.Contracts` and declares no NuGet dependencies. `Re.Module.Sdk` remains the full
-  package for modules that open a `KernelWorkspace` or render terminal UI, and its `Re.Module.Sdk`
-  assembly is a compatibility shim that forwards the old entry names to Contracts. The gate packs
-  both, compiles a consumer against each and locks the contracts lib set and dependency list.
-  Neither package is a sandbox or a separate process; an out-of-process module ABI would be a new
-  design, not a package reshuffle.
-- `Re.Module.Sdk` still bundles `Re.Cli.UiKit`, and the Minecraft module references that surface
-  assembly directly. Progress rendering itself now lives in `Re.Cli`; `Re.Product` carries only the
-  progress contract and an injected `IProgress` seam.
+- Modules are trusted startup code in the launcher process. Signatures are admission control, not a
+  sandbox: a module can read the launcher's filesystem, environment and network.
+- A malformed command declaration is a registration diagnostic naming the plugin; that declaration
+  loses its handler and the rest of the surface stays live. A module whose `Register` throws is not
+  loaded, and the base CLI still runs. This is degradation, not isolation: admitted code remains
+  trusted in-process code.
+- `Re.Module.Contracts` and `Re.Module.Sdk` are packages, not isolation. Contracts owns the entry
+  contract, conformance, product/account/share seams, progress and daemon submit contracts; Sdk is
+  the full package with a compatibility shim for the old entry names. The gate packs both and
+  compiles a consumer against each. Out-of-process or WASM execution is a separate module ABI, not
+  a package reshuffle.
+- `Re.Module.Sdk` bundles `Re.Cli.UiKit`, and the Minecraft module references that surface assembly
+  directly. Progress rendering lives in `Re.Cli`; `Re.Product` carries only the progress contract
+  and an injected `IProgress` seam.
 - `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package;
   external scaffolds use conformance unless they add that project reference.
 - A `signatureVersion: 2` module signature covers every file in the module directory and the
@@ -78,64 +78,60 @@ production composition registers a backed operation and a test exercises it.
 ## Product behavior
 
 - Shared profiles move by code, file or feed. There is no hosted discovery directory or account
-  backend. A follower needs the owner to publish a new revision; the daemon's tracked sync is the
-  unattended path, while a one-shot CLI process schedules nothing.
-- Shared attachments are capped at 24 MiB total. Worlds and large asset packs remain outside the
+  backend; a follower needs the owner to publish a new revision. Tracked daemon sync is the
+  unattended path; a one-shot CLI process schedules nothing.
+- Shared attachments are capped at 24 MiB total; worlds and large asset packs remain outside the
   feature.
 - Plan-time metadata reads happen before a reconciliation capability exists and are outside the
   effect journal. The cache is rebuildable; the read is not a kernel effect.
-- An interrupted operation is recovered and surfaced; it is not resumed from its middle. Recovery
+- An interrupted operation is recovered and surfaced, not resumed from its middle: recovery
   reconciles effects, it does not replay the remaining plan.
 - Writing reconciliation refuses a store and world on different volumes instead of silently
   copying. Relocate the store to the world volume.
-- Live command children do not survive a core-daemon restart. The operation ledger and
-  attach/replay do: kernel work stays in the durable journal and terminal command sessions now
-  persist summary, frames, error and exit code in product.db; a restarted daemon lists and replays
-  that history. The child process itself is not resumed.
-- One operation ledger. The C# daemon (`rl daemon run`) owns command execution, sequence-numbered
-  event history and the merged operation list; the Rust `relaunchd` edge serves the desktop over
-  loopback TCP and forwards every RPC to that daemon over a Unix domain socket. `rl ops list` and
-  the desktop Tools page therefore see the same operations: the core daemon's kernel work and its
-  command sessions. `relaunchd` keeps no operation store of its own.
+- Live command children do not survive a core-daemon restart, and the child itself is not resumed.
+  The operation ledger and attach/replay do: kernel work stays in the durable journal, and command
+  sessions persist summary, frames, error and exit code in product.db, so a restarted daemon lists
+  and replays that history.
+- One operation ledger: the C# daemon (`rl daemon run`) owns command execution, sequence-numbered
+  event history and the merged operation list. The Rust `relaunchd` edge serves the desktop over
+  loopback TCP and forwards every RPC to that daemon over a Unix socket, keeping no store of its
+  own; `rl ops list` and the desktop see the same operations.
 
 ## Desktop and platforms
 
 - The desktop shell is an early shipping surface. The Linux bundle and package lifecycle are built
-  and checked when Flutter is installed; `gate.sh` skips the desktop package step, with a message,
-  when `flutter` is absent. A host without Flutter therefore has no desktop verification from the
-  gate. Windows and macOS bundles are not built or started on native runners here.
-- The desktop client requires the daemon token file. It reads the first of
-  `RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
-  `$XDG_STATE_HOME/relauncher/daemon.token` or `$HOME/.local/state/relauncher/daemon.token` and
-  reports `DAEMON_TOKEN_MISSING` when none is readable; it cannot drive a daemon started by another
-  user or with a different runtime directory.
+  and checked only when Flutter is installed; the gate skips that step, with a message, otherwise.
+  Windows and macOS bundles are not built or started on native runners here.
+- The desktop client requires the daemon token file (first of `RELAUNCHD_TOKEN_FILE`,
+  `$XDG_RUNTIME_DIR/relauncher/daemon.token`, `$XDG_STATE_HOME/relauncher/daemon.token` or
+  `$HOME/.local/state/relauncher/daemon.token`) and reports `DAEMON_TOKEN_MISSING` when none is
+  readable; it cannot drive another user's daemon or a different runtime directory.
 - Windows and macOS daemon sockets, credential storage, process supervision and packaging remain
-  unverified. The manual desktop workflow is not a native acceptance run.
-- Launcher updates are signed but need a hosted `update.json` plus its `.sig` and the release
-  archive's `SHA256SUMS`/`.sig`; the repository ships `scripts/build-update-manifest.sh` but no
-  public update host. `rl update apply` replaces the CLI tree and the desktop must restart.
+  unverified; the manual desktop workflow is not a native acceptance run, and native Steam/game
+  client checks are not in the gate.
+- Launcher updates are signed but need a hosted `update.json` plus `.sig` and the release archive's
+  `SHA256SUMS`/`.sig`; the repository ships `scripts/build-update-manifest.sh` but no public update
+  host. `rl update apply` replaces the CLI tree and the desktop must restart.
 - The desktop shell has no tray icon, single-instance focus handoff or full localization yet; its
   copy is English and the shared prism_ui control strings are the only localization seam.
-- Linux Secret Service is required for online credentials. There is no plaintext fallback.
-- Native Windows/macOS live checks for Steam and the game clients are not part of the gate.
+- Linux Secret Service is required for online credentials; there is no plaintext fallback.
 
 ## Games
 
-- Minecraft, Sunrise, Terraria, RimWorld and Valheim are separate modules in `rook-games`.
-  Their hermetic journeys are in the games gate; live JVM/Steam checks remain opt-in and are
-  documented in each game's README.
-- Terraria is Steam-only. Steam owns its install, updates and process; the launcher reports
+- Minecraft, Sunrise, Terraria, RimWorld and Valheim are separate modules in `rook-games`. Their
+  hermetic journeys are in the games gate; live JVM/Steam checks remain opt-in and are documented in
+  each game's README.
+- Terraria is Steam-only: Steam owns its install, updates and process, and the launcher reports
   ownership as unknown and refuses a launch it cannot prove.
-- Sunrise's installer still downloads and unpacks directly, and Steam-owned install/update/launch
-  (Terraria, Valheim) is an external handoff by design. Those effects are not journalled, so kernel
-  recovery does not reconcile or replay them; the module or Steam owns the cleanup. Minecraft,
-  Terraria's mod files, RimWorld and Valheim use the journaled path, including roots outside the
-  kernel workspace. See the 2026-11-29 amendment in [`canon.md`](canon.md).
-- Minecraft's plan and install path is proven against the gate's stub and an opt-in live client.
-  A cold live run needs network, a display and a managed Java runtime.
+- Sunrise's installer downloads and unpacks directly, and Steam-owned install/update/launch
+  (Terraria, Valheim) is an external handoff. Those effects are not journalled, so kernel recovery
+  does not reconcile or replay them; the module or Steam owns cleanup. Minecraft, Terraria's mod
+  files, RimWorld and Valheim use the journaled path, including roots outside the kernel workspace.
+  See the 2026-11-29 amendment in [`canon.md`](canon.md).
+- Minecraft's plan and install path is proven against the gate's stub and an opt-in live client; a
+  cold live run needs network, a display and a managed Java runtime.
 - ReLib's own `DescribeNatives`/`ExtractNativesAsync` still key on the legacy `natives` map. The
-  launcher's projection handles both LWJGL forms; the library follow-up is tracked upstream, not
-  hidden here.
+  launcher's projection handles both LWJGL forms; the library follow-up is tracked upstream.
 
 ## Deliberate non-goals
 

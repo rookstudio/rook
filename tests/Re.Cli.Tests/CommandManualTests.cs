@@ -95,13 +95,76 @@ public sealed class CommandManualTests
         wire.Written.Should().NotContain("Explore");
     }
 
-    private static CommandLineApplication Catalog(TextWriter writer, int width)
+    [Fact]
+    public async Task ACatalogWarningStillRendersTheCustomManual()
     {
-        var app = new CommandLineApplication(new CommandRegistry(), new ApplicationOptions
+        using var output = new StringWriter();
+        var app = Catalog(output, 80);
+        // Same root name under two sources: a catalog warning, not a failed admission.
+        app.Registry.Register(new CommandContribution
+            { SourceId = "other", Descriptor = new() { Id = new("shelf-shadow"), Name = "shelf", Summary = "Shadowed shelf" } });
+
+        (await CommandManual.RunAsync(app, ["--no-color", "shelf", "-h"])).Should().Be(0);
+        var text = output.ToString();
+        text.Should().Contain("Explore").And.Contain("rl shelf get <ID>").And.NotContain("USAGE");
+    }
+
+    [Fact]
+    public async Task ADeprecationWarningStillRendersTheCustomManual()
+    {
+        using var output = new StringWriter();
+        var app = Catalog(output, 80);
+        app.Registry.Register(new CommandContribution
         {
-            Name = "rl", Terminal = TerminalCapabilities.Plain with { Width = width }, Help = HelpOptions.Compact,
-            StandardOutput = writer, StandardError = TextWriter.Null,
+            SourceId = "fixture",
+            Descriptor = new()
+            {
+                Id = new("legacy"), Name = "legacy", Summary = "Old route",
+                Visibility = CommandVisibility.Deprecated, DeprecationMessage = "Use shelf instead.",
+            },
         });
+
+        (await CommandManual.RunAsync(app, ["legacy", "-h"])).Should().Be(0);
+        var text = output.ToString();
+        text.Should().Contain("Usage").And.Contain("rl legacy").And.NotContain("USAGE");
+    }
+
+    [Fact]
+    public async Task AnInitialWarningDoesNotReplaceTheCustomManual()
+    {
+        using var output = new StringWriter();
+        var app = Catalog(output, 80, initialDiagnostics: Diagnostic.Warning("RCL2001", "a plugin declared a dubious name"));
+
+        (await CommandManual.RunAsync(app, ["--no-color", "shelf", "-h"])).Should().Be(0);
+        var text = output.ToString();
+        text.Should().Contain("Explore").And.Contain("rl shelf get <ID>").And.NotContain("USAGE");
+    }
+
+    [Fact]
+    public async Task ACatalogErrorFallsBackToTheFrameworkHelp()
+    {
+        using var output = new StringWriter();
+        var app = Catalog(output, 80, ConflictPolicy.Fail);
+        app.Registry.Register(new CommandContribution
+            { SourceId = "other", Descriptor = new() { Id = new("shelf-shadow"), Name = "shelf", Summary = "Shadowed shelf" } });
+
+        (await CommandManual.RunAsync(app, ["--no-color", "shelf", "-h"])).Should().Be(0);
+        output.ToString().Should().Contain("USAGE").And.NotContain("Explore");
+    }
+
+    private static CommandLineApplication Catalog(
+        TextWriter writer, int width,
+        ConflictPolicy policy = ConflictPolicy.PriorityThenQualify,
+        params Diagnostic[] initialDiagnostics)
+    {
+        var app = new CommandLineApplication(
+            new CommandRegistry(new CommandRegistryOptions { ConflictPolicy = policy }),
+            new ApplicationOptions
+            {
+                Name = "rl", Terminal = TerminalCapabilities.Plain with { Width = width }, Help = HelpOptions.Compact,
+                StandardOutput = writer, StandardError = TextWriter.Null,
+                InitialDiagnostics = [.. initialDiagnostics],
+            });
         void Add(string[] parents, CommandDescriptor value) => app.Registry.Register(new CommandContribution
             { SourceId = "fixture", ParentPath = [.. parents], Descriptor = value });
         Add([], new() { Id = new("shelf"), Name = "shelf", Summary = "Manage the library" });

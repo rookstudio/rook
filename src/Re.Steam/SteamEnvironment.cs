@@ -78,6 +78,11 @@ public sealed class SteamEnvironment
     /// <summary>Ownership cannot be proven from local Steam files; expose the honest unknown.</summary>
     public SteamOwnershipState Ownership => SteamOwnershipState.Unknown;
 
+    /// <summary>The remembered user's launch options and Steam's compatibility-tool mapping for
+    /// one app, read from the client's own files.</summary>
+    public SteamLaunchConfiguration LaunchConfiguration(uint appId) =>
+        SteamLaunchConfigurationProbe.Inspect(Root, appId);
+
     /// <summary>Finds one app by id, or null when Steam has no manifest for it.</summary>
     public SteamApp? FindApp(uint appId) => _apps.GetValueOrDefault(appId);
 

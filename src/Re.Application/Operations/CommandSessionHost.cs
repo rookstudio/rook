@@ -264,6 +264,24 @@ public sealed class CommandSessionHost : IAsyncDisposable
         }
     }
 
+    /// <summary>Waits until no live command session remains, without interrupting any child. True
+    /// when the ledger is idle; false when <paramref name="timeout"/> expires with work still
+    /// running. Used by a reloading daemon to hand its sessions over rather than kill them.</summary>
+    public async Task<bool> WaitForIdleAsync(TimeSpan timeout)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(timeout, TimeSpan.Zero);
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        while (true)
+        {
+            lock (_gate)
+                if (!_sessions.Values.Any(session => !session.IsFinished))
+                    return true;
+            if (DateTimeOffset.UtcNow >= deadline)
+                return false;
+            await Task.Delay(25).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Stops every live child without publishing a terminal frame; used only when the
     /// process is tearing down.</summary>
     public ValueTask DisposeAsync()

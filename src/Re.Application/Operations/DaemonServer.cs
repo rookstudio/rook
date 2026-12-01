@@ -29,6 +29,8 @@ public sealed class DaemonAlreadyRunningException : Exception
 /// point — a client can detach and re-attach a live view later.</summary>
 public sealed class DaemonServer
 {
+    private static readonly TimeSpan ReloadIdleGrace = TimeSpan.FromSeconds(30);
+
     private readonly OperationSessionHost _host;
     private readonly DaemonSubmitResolver _resolve;
     private readonly OperationEventHub _events;
@@ -51,6 +53,11 @@ public sealed class DaemonServer
         _events = events ?? new OperationEventHub();
         _commands = commands;
     }
+
+    /// <summary>True once a <see cref="DaemonProtocol.Reload"/> request was acknowledged. The
+    /// composition root reads it after <see cref="RunAsync"/> returns to start the next generation;
+    /// an ordinary stop leaves it false.</summary>
+    public bool ReloadRequested { get; private set; }
 
     /// <summary>Verifies that no other launcher owns the endpoint, throwing
     /// <see cref="DaemonAlreadyRunningException"/> without changing the socket or the pid file. A
@@ -122,7 +129,15 @@ public sealed class DaemonServer
             if (pidPath is not null)
                 DaemonPidFile.DeleteIfOwned(pidPath, Environment.ProcessId);
             if (_commands is not null)
-                await _commands.ShutdownAsync().ConfigureAwait(false);
+            {
+                // A reload hands the ledger over: let hosted command sessions finish so their
+                // terminal frames are published before the next generation takes the socket. A
+                // stop keeps the historical behaviour and interrupts them immediately.
+                var drained = ReloadRequested
+                    && await _commands.WaitForIdleAsync(ReloadIdleGrace).ConfigureAwait(false);
+                if (!drained)
+                    await _commands.ShutdownAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -221,6 +236,16 @@ public sealed class DaemonServer
             case DaemonProtocol.Stop:
                 await DaemonProtocol.WriteAsync(
                     stream, new DaemonFrame(DaemonFrame.Ack, Message: "stopping"), ct).ConfigureAwait(false);
+                _stopping.Cancel();
+                break;
+
+            case DaemonProtocol.Reload:
+                // Ack first: cancelling the token this connection runs under would turn the write
+                // into an OperationCanceledException and the requester would never see the handoff.
+                await DaemonProtocol.WriteAsync(
+                    stream, new DaemonFrame(DaemonFrame.Ack, Message: "reloading"), ct)
+                    .ConfigureAwait(false);
+                ReloadRequested = true;
                 _stopping.Cancel();
                 break;
 

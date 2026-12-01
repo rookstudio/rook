@@ -25,6 +25,10 @@ public sealed record LoadedModule(
     /// not enforced by the host.</summary>
     public IReadOnlyList<string> Capabilities { get; init; } = [];
 
+    /// <summary>The canonical execution mode the manifest declared. <c>isolated</c> still loads and
+    /// registers in-process for now; only command execution moves to a worker later.</summary>
+    public string Execution { get; init; } = ModuleExecution.InProcess;
+
     /// <summary>What the loader actually verified before executing the module.</summary>
     public ModuleVerification Verification { get; init; } = ModuleVerification.Unsigned;
 }
@@ -335,6 +339,7 @@ public static class LauncherModuleLoader
                     {
                         Permissions = manifest.Permissions?.ToArray() ?? [],
                         Capabilities = manifest.Capabilities?.ToArray() ?? [],
+                        Execution = ModuleExecution.Normalize(manifest.Execution),
                         Verification = trust.Verification,
                     });
                 foreach (var (pluginId, plugin) in builder.Plugins)

@@ -91,6 +91,32 @@ public sealed class DaemonGateway
         return false;
     }
 
+    /// <summary>Asks a running daemon to hand over to a fresh generation. The current connection is
+    /// abandoned as soon as the acknowledgement arrives: the caller may itself be a command session
+    /// hosted by that daemon, so waiting for the socket to close would deadlock the handoff. False
+    /// means no daemon was listening or the daemon refused the request.</summary>
+    public async Task<bool> RequestReloadAsync(CancellationToken ct)
+    {
+        try
+        {
+            await foreach (var frame in _sender(
+                    _socketPath, new DaemonRequest(DaemonProtocol.Reload), ct)
+                .ConfigureAwait(false))
+            {
+                if (frame.Type == DaemonFrame.Error)
+                    return false;
+                if (frame.Type == DaemonFrame.Ack)
+                    return true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or SocketException)
+        {
+            // No daemon behind the socket (gone, refused, or not yet listening).
+            return false;
+        }
+        return false;
+    }
+
     /// <summary>Attaches and returns the very first frame — the earliest replayed snapshot, an error,
     /// or a terminal status — then detaches. This is the machine-readable attach: one bounded,
     /// point-in-time answer instead of a live stream that would block until the operation ends.

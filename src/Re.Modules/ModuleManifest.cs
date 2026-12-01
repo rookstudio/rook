@@ -46,6 +46,19 @@ internal sealed record ModuleManifest
     public bool IsRegistryOnly => string.Equals(
         Distribution, ModuleDistributions.Registry, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Where the module's commands run: <c>in-process</c> (absent or empty) inside the
+    /// host, or <c>isolated</c> in a worker process. An unknown value is refused by
+    /// <see cref="ModuleCompatibility"/> before any assembly is loaded.</summary>
+    public string? Execution { get; init; }
+
+    /// <summary>True when the manifest asks for out-of-process command execution.</summary>
+    [JsonIgnore]
+    public bool IsIsolated =>
+        string.Equals(
+            ModuleExecution.Normalize(Execution),
+            ModuleExecution.Isolated,
+            StringComparison.Ordinal);
+
     public string Version { get; init; } = "1.0.0";
 
     public int MinHostApi { get; init; } = 1;
@@ -143,6 +156,28 @@ internal static class ModuleDistributions
     public const string Registry = "registry";
 }
 
+/// <summary>The execution modes a manifest can declare. Missing or empty means in-process, so
+/// every manifest written before the field existed keeps its current behavior.</summary>
+public static class ModuleExecution
+{
+    /// <summary>Commands run inside the host process; the default when the field is absent.</summary>
+    public const string InProcess = "in-process";
+
+    /// <summary>Commands are intended to run in a separate worker process.</summary>
+    public const string Isolated = "isolated";
+
+    /// <summary>Canonicalizes a declared mode: trimmed and lowercased, with absent or empty
+    /// collapsed to <see cref="InProcess"/>. An unknown value is returned unchanged rather than
+    /// silently coerced into a supported mode.</summary>
+    public static string Normalize(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? InProcess : value.Trim().ToLowerInvariant();
+
+    /// <summary>True when the declared mode is supported; absent or empty counts as
+    /// <see cref="InProcess"/>.</summary>
+    public static bool IsKnown(string? value) =>
+        Normalize(value) is InProcess or Isolated;
+}
+
 /// <summary>The one compatibility check for a parsed manifest. The loader, audit, install, verify
 /// and list paths all reach this before any assembly is loaded.</summary>
 internal static class ModuleCompatibility
@@ -223,6 +258,12 @@ internal static class ModuleCompatibility
         {
             return $"Module '{manifest.Id}' declares distribution '{manifest.Distribution}'; supported "
                 + $"values are '{ModuleDistributions.Bundled}' and '{ModuleDistributions.Registry}'.";
+        }
+
+        if (!ModuleExecution.IsKnown(manifest.Execution))
+        {
+            return $"Module '{manifest.Id}' declares execution '{manifest.Execution}'; supported "
+                + $"values are '{ModuleExecution.InProcess}' and '{ModuleExecution.Isolated}'.";
         }
 
         return ValidateCapabilities(manifest);

@@ -56,7 +56,7 @@ public sealed class TerminalPresentationTests
     [Theory]
     [InlineData(100, true, true)]
     [InlineData(40, true, false)]
-    [InlineData(100, false, false)]
+    [InlineData(100, false, true)]
     public void ModulePageKeepsArtOnlyWhenItCanBeRead(int width, bool color, bool showsArt)
     {
         using var writer = new StringWriter();

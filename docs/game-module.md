@@ -225,9 +225,12 @@ return new FetchProductResult(
     payload);
 ```
 
-`FetchIcon.Warning` adds a readable warning mark to the label; no icon font is needed.
-`Emphasis` colours the value by meaning. A game may also pass its own logo as ASCII art — lines of
-coloured runs in a `FetchArt` — the way a fetch tool draws the platform's mark:
+Each fact's `FetchIcon` selects one glyph from the renderer's small shared set; the glyph and the
+label carry the same colour, so a game picks a meaning rather than a codepoint. The glyphs live in
+the Nerd Font private-use range: a terminal without a Nerd Font draws a placeholder, while the label
+and value stay readable. `Emphasis` colours the value by meaning. A game may also pass its own logo
+as ASCII art — lines of coloured runs in a `FetchArt` — the way a fetch tool draws the platform's
+mark:
 
 ```csharp
 var logo = new FetchArt(
@@ -239,14 +242,16 @@ var logo = new FetchArt(
 ```
 
 The art is characters and `#rgb`/`#rrggbb` colours only, so it stays surface-neutral; the surface
-escapes it, colours each run, and aligns its top edge with the page heading. Without art the emblem is the
-ecosystem name's first three letters in block type, coloured from `ColorSeed`. Either one is
-omitted in unstyled output or when it would leave too little width for the facts. Values wrap
-under their labels on narrow terminals. The view is never
-serialized: `--json` still reads the flat fields and the typed payload.
+escapes it, colours each run, and aligns its top edge with the page heading. Without art the emblem
+is the ecosystem name's first three letters in block type, coloured from `ColorSeed`. In unstyled
+output solid art becomes shade blocks chosen by luminance, so a logo survives without colour; the
+emblem is dropped only when it would leave too little width for the facts. Values wrap under their
+labels on narrow terminals. The view is never serialized: `--json` still reads the flat fields and
+the typed payload.
 
-Keep each fact on one line. The renderer pads every value to the widest label in its section, so one
-long label (`tModLoader bootstrap`) pushes every value right; prefer one or two words
+The renderer draws each section as a title and a side-less box, pads every value to the widest label
+in its section, and caps the box width so a long path wraps instead of stretching across the screen.
+One long label (`tModLoader bootstrap`) pushes every value right, so prefer one or two words
 (`Bootstrap`). Print paths under the home directory as `~/...`, keep counts and build ids short,
 and leave sentences to the flat fields that `--json` prints — the page is a glance, the fields are
 the report.

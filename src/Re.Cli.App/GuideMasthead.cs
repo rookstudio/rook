@@ -40,7 +40,7 @@ internal static class GuideMasthead
         if (launcher.Count > 0)
             parts.Add(Section(console, bodyWidth, "Launcher commands", launcher));
         var body = ResultLayout.Blocks(parts);
-        return mark == 0 ? body : PageChrome.Columns(mark, Gap, width).AddRow(Artwork(mark), body);
+        return mark == 0 ? body : PageChrome.Columns(mark, Gap, width).AddRow(Artwork(console, mark), body);
     }
 
     private static IRenderable GameShelf(IAnsiConsole console, int width, IReadOnlyList<DirectoryLayout.Entry> games)
@@ -87,7 +87,7 @@ internal static class GuideMasthead
         return title.Append(version, new Style(Theme.Current.MutedColor));
     }
 
-    private static IRenderable Artwork(int width)
+    private static IRenderable Artwork(IAnsiConsole console, int width)
     {
         // Embedded rather than adjacent to the binary: moving a published rl must not lose its mark.
         using var reader = new StreamReader(typeof(GuideMasthead).Assembly.GetManifestResourceStream("rl.sprite")!);
@@ -96,7 +96,7 @@ internal static class GuideMasthead
         while (reader.ReadLine() is { } row)
             pixels.Add(row);
         var art = FetchArt.FromPixels(palette, [.. pixels], halfSize: width == 16);
-        return new Rows(art.Lines.Select(FetchRenderer.ArtLine));
+        return new Rows(art.Lines.Select(line => FetchRenderer.ArtLine(console, line)));
     }
 
     internal static IRenderable Directory(IAnsiConsole console, int roots) => new Rows(

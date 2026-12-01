@@ -15,20 +15,21 @@ public sealed class ModuleTemplateTests
         Directory.CreateDirectory(root);
         try
         {
-            var sdk = Path.GetFullPath(
-                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Sdk"));
+            var contracts = Path.GetFullPath(
+                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Contracts"));
             var testing = Path.GetFullPath(
                 Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Testing"));
             var result = ModuleTemplate.Create(new ModuleTemplateRequest(
                 "Acme.Game",
                 OutputDirectory: root,
-                SdkProject: sdk,
+                ContractsProject: contracts,
                 TestingProject: testing));
 
             result.ModuleId.Should().Be("acme-game");
             result.Group.Should().Be("game");
             result.EntryType.Should().Be("Acme.Game.GameModule");
-            result.Files.Should().HaveCount(6);
+            result.Files.Should().HaveCount(7);
+            result.Files.Should().Contain(path => path.EndsWith("ModuleHostTests.cs", StringComparison.Ordinal));
             File.Exists(result.Project).Should().BeTrue();
             File.Exists(result.TestProject).Should().BeTrue();
 
@@ -39,13 +40,16 @@ public sealed class ModuleTemplateTests
             manifest.GetProperty("entry").GetString().Should().Be("Acme.Game.GameModule");
             manifest.GetProperty("minHostApi").GetInt32()
                 .Should().Be(ModuleTemplate.MinimumHostApi);
-            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(2);
+            manifest.GetProperty("schemaVersion").GetInt32().Should().Be(1);
             manifest.GetProperty("capabilities").EnumerateArray()
                 .Select(item => item.GetString())
                 .Should().Contain("example:hello");
 
             var project = File.ReadAllText(result.Project);
-            project.Should().Contain("Re.Module.Sdk.csproj");
+            project.Should().Contain("Re.Module.Contracts.csproj");
+            project.Should().Contain("Re.Abi.csproj");
+            project.Should().Contain("Re.Contracts.Commands.csproj");
+            project.Should().NotContain("Re.Product.csproj");
             project.Should().Contain("<Compile Remove=\"tests/**/*.cs\" />");
             File.ReadAllText(result.TestProject)
                 .Should().Contain("Re.Module.Testing.csproj");
@@ -53,9 +57,35 @@ public sealed class ModuleTemplateTests
             var duplicate = () => ModuleTemplate.Create(new ModuleTemplateRequest(
                 "Acme.Game",
                 OutputDirectory: root,
-                SdkProject: sdk,
+                ContractsProject: contracts,
                 TestingProject: testing));
             duplicate.Should().Throw<IOException>();
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void DefaultScaffoldUsesConformanceOnly()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        try
+        {
+            var contracts = Path.GetFullPath(
+                Path.Combine(AppContext.BaseDirectory, "../../../../../src/Re.Module.Contracts"));
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Game",
+                OutputDirectory: root,
+                ContractsProject: contracts));
+
+            result.Files.Should().NotContain(path => path.EndsWith("ModuleHostTests.cs", StringComparison.Ordinal));
+            File.ReadAllText(result.TestProject).Should().NotContain("Re.Module.Testing");
+            File.ReadAllText(Path.Combine(result.Root, "tests", "Acme.Game.Tests", "ModuleTests.cs"))
+                .Should().Contain("ModuleConformance.Inspect");
         }
         finally
         {
@@ -84,7 +114,7 @@ public sealed class ModuleTemplateTests
         var create = () => ModuleTemplate.Create(new ModuleTemplateRequest(
             "Acme.Game",
             OutputDirectory: Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("n")),
-            SdkProject: Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("n"))));
+            ContractsProject: Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("n"))));
 
         create.Should().Throw<FileNotFoundException>();
     }
@@ -99,11 +129,11 @@ public sealed class ModuleTemplateTests
             var result = ModuleTemplate.Create(new ModuleTemplateRequest(
                 "Acme.Game",
                 OutputDirectory: root,
-                SdkVersion: "9.9.9",
+                ContractsVersion: "9.9.9",
                 TestingVersion: "8.8.8"));
 
             File.ReadAllText(result.Project)
-                .Should().Contain("Include=\"Re.Module.Sdk\" Version=\"9.9.9\"");
+                .Should().Contain("Include=\"Re.Module.Contracts\" Version=\"9.9.9\"");
             File.ReadAllText(result.TestProject)
                 .Should().Contain("Include=\"Re.Module.Testing\" Version=\"8.8.8\"");
         }

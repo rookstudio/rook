@@ -1,9 +1,12 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 1,
+  "kind": "extension",
+  "distribution": "bundled",
   "version": "1.0.0",
   "id": "accounts",
   "assembly": "Re.Module.Accounts.dll",
   "entry": "Re.Module.Accounts.AccountsModule",
+  "minHostApi": 1,
   "capabilities": [
     "accounts:registry"
   ]

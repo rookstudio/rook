@@ -7,8 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Contracts and the vocabulary only. No Re.Host, no surface assembly, no file API. -->
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
   </ItemGroup>
 </Project>

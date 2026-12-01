@@ -1,0 +1,1091 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+
+namespace Re.Application.Operations;
+
+/// <summary>A command could not be spawned at all; the caller reports this as unavailable rather than
+/// as a failed command result.</summary>
+public sealed class CommandStartException : Exception
+{
+    /// <summary>Creates the refusal for an executable and argv.</summary>
+    public CommandStartException(string message, Exception? inner = null)
+        : base(message, inner)
+    {
+    }
+}
+
+/// <summary>The bounded set of live command sessions is full. Mirrors the historical gRPC limit so a
+/// surface keeps seeing the same refusal.</summary>
+public sealed class CommandLimitExceededException : Exception
+{
+    /// <summary>Creates the refusal for <paramref name="limit"/> live sessions.</summary>
+    public CommandLimitExceededException(int limit)
+        : base($"the daemon allows at most {limit} live operations")
+    {
+        Limit = limit;
+    }
+
+    /// <summary>The configured live-session limit.</summary>
+    public int Limit { get; }
+}
+
+/// <summary>A one-shot command exceeded its wall clock; the child is already killed.</summary>
+public sealed class CommandDeadlineException : Exception
+{
+    /// <summary>Creates the refusal naming the elapsed limit.</summary>
+    public CommandDeadlineException(string message)
+        : base(message)
+    {
+    }
+}
+
+/// <summary>Why a child stopped before exiting on its own.</summary>
+internal enum CommandStop
+{
+    None,
+    Cancelled,
+    TimedOut,
+}
+
+/// <summary>The captured result of one one-shot invocation, before envelope parsing.</summary>
+internal sealed record CommandOutcome(
+    string Stdout, string Stderr, int ExitCode, CommandStop Stop);
+
+/// <summary>A point-in-time view of one hosted command session.</summary>
+public sealed record CommandSessionSnapshot(
+    string OperationId,
+    string Label,
+    OperationStatus Status,
+    double Fraction,
+    string? Stage,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? CompletedAt);
+
+/// <summary>Executes product commands and hosts the long-running ones. This is the daemon's only
+/// command execution path: it spawns <c>rl --json --no-color &lt;argv&gt;</c> with piped stdin, stdout
+/// and stderr, parses the machine stream the core writes to stderr, and publishes every frame to
+/// <see cref="OperationEventHub"/> so a watcher can replay and tail. One bounded set of live
+/// sessions (mirroring the historical gRPC cap) and one wall clock per session are the only limits;
+/// operations are deliberately as permissive as they were before.</summary>
+public sealed class CommandSessionHost : IAsyncDisposable
+{
+    /// <summary>Live sessions allowed at once; the next start is refused.</summary>
+    public const int MaxLiveSessions = 8;
+
+    /// <summary>Finished sessions kept listable and attachable, matching the desktop's retention.
+    /// Running sessions never fall under this bound.</summary>
+    private const int CompletedRetention = 32;
+    private const int StdoutCapBytes = 4 * 1024 * 1024;
+    private const int StderrCapBytes = 1024 * 1024;
+    private static readonly TimeSpan EventStartDelay = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan DrainGrace = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(10);
+
+    private readonly string _executable;
+    private readonly OperationEventHub _events;
+    private readonly int _maxLive;
+    private readonly string? _workingDirectory;
+    private readonly ICommandHistoryStore? _historyStore;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, CommandSession> _sessions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CommandSessionSnapshot> _history = new(StringComparer.Ordinal);
+
+    /// <summary>Creates a host that runs <paramref name="executable"/> and publishes to
+    /// <paramref name="events"/>. <paramref name="maxLive"/> bounds concurrent sessions. A history
+    /// store, when given, receives every terminal session and is read back by
+    /// <see cref="RestoreHistoryAsync"/>.</summary>
+    public CommandSessionHost(
+        string executable,
+        OperationEventHub events,
+        int maxLive = MaxLiveSessions,
+        string? workingDirectory = null,
+        ICommandHistoryStore? history = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(executable);
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxLive, 1);
+        _executable = executable;
+        _events = events;
+        _maxLive = maxLive;
+        _workingDirectory = workingDirectory;
+        _historyStore = history;
+    }
+
+    /// <summary>Snapshots every command session this daemon has hosted, running or ended, plus the
+    /// terminal records restored from durable history.</summary>
+    public IReadOnlyList<CommandSessionSnapshot> List()
+    {
+        lock (_gate)
+        {
+            var live = _sessions.Values
+                .Select(session => session.Snapshot())
+                .ToDictionary(snapshot => snapshot.OperationId, StringComparer.Ordinal);
+            foreach (var (id, snapshot) in _history)
+                live.TryAdd(id, snapshot);
+            return live.Values.ToArray();
+        }
+    }
+
+    /// <summary>Whether one command operation id is hosted or retained in durable history.</summary>
+    public bool Contains(string operationId)
+    {
+        lock (_gate)
+            return _sessions.ContainsKey(operationId) || _history.ContainsKey(operationId);
+    }
+
+    /// <summary>A point-in-time snapshot of one session, or null for an unknown id.</summary>
+    public CommandSessionSnapshot? Snapshot(string operationId)
+    {
+        lock (_gate)
+            return _sessions.TryGetValue(operationId, out var session)
+                ? session.Snapshot()
+                : _history.GetValueOrDefault(operationId);
+    }
+
+    /// <summary>Whether one hosted session already reached its terminal. Unknown and restored ids
+    /// read as finished so a caller never waits on work that does not exist.</summary>
+    public bool IsFinished(string operationId)
+    {
+        lock (_gate)
+            return !_sessions.TryGetValue(operationId, out var session) || session.IsFinished;
+    }
+
+    /// <summary>Starts one live command session under <paramref name="operationId"/>. The process is
+    /// spawned before this returns, so a spawn failure is reported to the caller instead of becoming
+    /// a silent finished operation.</summary>
+    public string Start(string operationId, IReadOnlyList<string> argv, TimeSpan timeout)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
+        ArgumentNullException.ThrowIfNull(argv);
+        if (argv.Count == 0)
+            throw new ArgumentException("a command argv is required", nameof(argv));
+
+        var label = $"rl {string.Join(' ', argv)}";
+        CommandSession? session = null;
+        lock (_gate)
+        {
+            if (_sessions.TryGetValue(operationId, out var existing) && !existing.IsFinished)
+                return operationId;
+            var live = _sessions.Values.Count(candidate => !candidate.IsFinished);
+            if (live >= _maxLive)
+                throw new CommandLimitExceededException(_maxLive);
+            // A finished session id may be started again through a direct protocol client;
+            // reopening keeps its new frames publishable while the sequence stays monotonic.
+            _events.Reopen(operationId);
+            session = new CommandSession(
+                operationId,
+                label,
+                argv,
+                _events,
+                _executable,
+                _workingDirectory,
+                timeout,
+                () =>
+                {
+                    if (session is not null)
+                        RecordHistory(session);
+                    PruneFinished();
+                });
+            _sessions[operationId] = session;
+        }
+
+        try
+        {
+            session!.Start();
+        }
+        catch (CommandStartException)
+        {
+            lock (_gate)
+                _sessions.Remove(operationId);
+            throw;
+        }
+        return operationId;
+    }
+
+    /// <summary>Runs one command to completion and returns its captured output. This is the
+    /// <c>RunCommand</c> path: no operation is hosted, no event is published, and the child's stdin is
+    /// closed immediately. If <paramref name="ct"/> trips, or the wall clock expires, the child is
+    /// killed before the exception leaves this method.</summary>
+    internal async Task<CommandOutcome> RunAsync(
+        IReadOnlyList<string> argv, TimeSpan timeout, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(argv);
+        if (argv.Count == 0)
+            throw new ArgumentException("a command argv is required", nameof(argv));
+
+        await using var process = CommandProcess.Start(
+            _executable, argv, _workingDirectory, interactive: false);
+        var outcome = await process.WaitAsync(timeout, onLine: null, ct).ConfigureAwait(false);
+        if (outcome.Stop == CommandStop.TimedOut)
+            throw new CommandDeadlineException("the launcher core did not answer in time");
+        ct.ThrowIfCancellationRequested();
+        return outcome;
+    }
+
+    /// <summary>Requests cancellation of one session; false when it is unknown or already ended.</summary>
+    public bool Cancel(string operationId)
+    {
+        lock (_gate)
+            return _sessions.TryGetValue(operationId, out var session) && session.Cancel();
+    }
+
+    /// <summary>Delivers one prompt answer to a session. A stale prompt id or an ended session is
+    /// refused rather than written to a child that is no longer asking.</summary>
+    public async Task<bool> AnswerAsync(
+        string operationId, PromptAnswer answer, CancellationToken ct)
+    {
+        CommandSession? session;
+        lock (_gate)
+            _sessions.TryGetValue(operationId, out session);
+        return session is not null && await session.AnswerAsync(answer, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Cancels every live session as an interrupted operation and gives the children a
+    /// bounded chance to exit. Called when the daemon stops so no child outlives the ledger that
+    /// describes it.</summary>
+    public async Task ShutdownAsync()
+    {
+        CommandSession[] live;
+        lock (_gate)
+            live = _sessions.Values.Where(session => !session.IsFinished).ToArray();
+        if (live.Length == 0)
+            return;
+        foreach (var session in live)
+            session.Interrupt();
+        var deadline = DateTimeOffset.UtcNow + ShutdownGrace;
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            lock (_gate)
+                if (!_sessions.Values.Any(session => !session.IsFinished))
+                    return;
+            await Task.Delay(25).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Stops every live child without publishing a terminal frame; used only when the
+    /// process is tearing down.</summary>
+    public ValueTask DisposeAsync()
+    {
+        CommandSession[] live;
+        lock (_gate)
+            live = _sessions.Values.ToArray();
+        foreach (var session in live)
+            session.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>One answer a surface sends to a prompt.</summary>
+    public sealed record PromptAnswer(
+        string PromptId, bool Confirmed, string Text, bool HasSelection, int SelectedIndex);
+
+    /// <summary>Drops the oldest finished sessions above the retention bound. Running sessions and
+    /// their slots are never touched.</summary>
+    /// <summary>Loads the durable terminal history into the list and replays each record's frames
+    /// into the event hub, so a GUI that reconnects after a restart can still list and attach old
+    /// work. A live session with the same id wins; history never overwrites current work.</summary>
+    public async Task RestoreHistoryAsync(CancellationToken ct)
+    {
+        if (_historyStore is null)
+            return;
+        var entries = await _historyStore.LoadAsync(ct).ConfigureAwait(false);
+        foreach (var entry in entries)
+        {
+            lock (_gate)
+            {
+                if (_sessions.ContainsKey(entry.OperationId) || _history.ContainsKey(entry.OperationId))
+                    continue;
+                _history[entry.OperationId] = new CommandSessionSnapshot(
+                    entry.OperationId,
+                    entry.Title,
+                    entry.Status,
+                    0,
+                    null,
+                    entry.StartedAt,
+                    entry.CompletedAt);
+            }
+
+            _events.Open(entry.OperationId);
+            var hasFinished = false;
+            foreach (var frame in entry.Frames)
+            {
+                hasFinished |= frame.Type == DaemonFrame.FinishedKind;
+                _events.Publish(
+                    entry.OperationId,
+                    frame with { OperationId = entry.OperationId },
+                    retain: true);
+            }
+            if (!hasFinished)
+            {
+                _events.Publish(
+                    entry.OperationId,
+                    new DaemonFrame(
+                        DaemonFrame.FinishedKind,
+                        Status: OperationEventHub.StatusText(entry.Status),
+                        ErrorText: entry.Error,
+                        ExitCode: entry.ExitCode),
+                    retain: true);
+            }
+        }
+    }
+
+    /// <summary>Writes one terminal session to the durable store without delaying its completion.
+    /// A history failure is observability debt, not a reason to turn a finished command into a
+    /// failure.</summary>
+    private void RecordHistory(CommandSession session)
+    {
+        var store = _historyStore;
+        if (store is null)
+            return;
+        var entry = session.HistoryEntry();
+        _ = SaveHistoryAsync(store, entry);
+    }
+
+    private static async Task SaveHistoryAsync(
+        ICommandHistoryStore store, CommandHistoryEntry entry)
+    {
+        try
+        {
+            await store.SaveAsync(entry, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Debug.WriteLine(
+                $"command history write failed for '{entry.OperationId}': {exception.Message}");
+        }
+    }
+
+    private void PruneFinished()
+    {
+        lock (_gate)
+        {
+            var finished = _sessions.Values
+                .Where(session => session.IsFinished)
+                .OrderBy(session => session.Snapshot().CompletedAt ?? DateTimeOffset.MinValue)
+                .ToArray();
+            foreach (var session in finished.Take(Math.Max(0, finished.Length - CompletedRetention)))
+                _sessions.Remove(session.Snapshot().OperationId);
+        }
+    }
+
+    /// <summary>Parses one prompt frame from the core's machine stream; null for any other line.</summary>
+    internal static DaemonPrompt? ParsePrompt(string line)
+    {
+        if (!line.StartsWith('{'))
+            return null;
+        try
+        {
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || Text(root, "type") != "prompt")
+                return null;
+            var id = Text(root, "id");
+            var kind = Text(root, "kind");
+            if (string.IsNullOrEmpty(id) || kind is not ("confirm" or "ask" or "select" or "show"))
+                return null;
+            var requiresAnswer = Boolean(root, "requiresAnswer") ?? kind != "show";
+            var label = Text(root, "label");
+            if (string.IsNullOrEmpty(label))
+                label = Text(root, "title");
+            return new DaemonPrompt(
+                id,
+                kind,
+                label,
+                Text(root, "defaultText"),
+                Boolean(root, "defaultConfirmed") ?? false,
+                Strings(root, "options"),
+                Integer(root, "defaultIndex"),
+                Strings(root, "lines"),
+                requiresAnswer);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Parses one progress frame from the core's machine stream; null for any other
+    /// line.</summary>
+    internal static DaemonCommandProgress? ParseProgress(string line)
+    {
+        if (!line.StartsWith('{'))
+            return null;
+        try
+        {
+            using var document = JsonDocument.Parse(line);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || Text(root, "type") != "progress")
+                return null;
+            return new DaemonCommandProgress(
+                Text(root, "stageKey"),
+                Text(root, "stage"),
+                Math.Clamp(Number(root, "fraction"), 0, 1),
+                Long(root, "completedFiles"),
+                Long(root, "totalFiles"),
+                Long(root, "completedBytes"),
+                Long(root, "totalBytes"),
+                Text(root, "currentItem"));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Renders a wall clock the way the desktop's failure message always has.</summary>
+    internal static string DescribeDuration(TimeSpan duration)
+    {
+        if (duration.TotalSeconds >= 60 && duration.TotalSeconds % 60 == 0)
+            return $"{duration.TotalMinutes:0} minute";
+        if (duration.TotalSeconds >= 1)
+            return $"{duration.TotalSeconds:0} second";
+        return $"{duration.TotalMilliseconds:0} millisecond";
+    }
+
+    private static string Text(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? string.Empty
+            : string.Empty;
+
+    private static bool? Boolean(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value)
+            ? value.ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => null,
+            }
+            : null;
+
+    private static double Number(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.Number
+            && value.TryGetDouble(out var number)
+            ? number
+            : 0;
+
+    private static long Long(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt64(out var number)
+            ? number
+            : 0;
+
+    private static int Integer(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt32(out var number)
+            ? number
+            : 0;
+
+    private static IReadOnlyList<string> Strings(JsonElement root, string name)
+    {
+        if (!root.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array)
+            return [];
+        var result = new List<string>();
+        foreach (var item in value.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.String)
+                result.Add(item.GetString() ?? string.Empty);
+        return result;
+    }
+
+    private sealed class CommandSession : IDisposable
+    {
+        private const int MaxHistoryFrames = 128;
+
+        private readonly string _id;
+        private readonly string _label;
+        private readonly IReadOnlyList<string> _argv;
+        private readonly OperationEventHub _events;
+        private readonly string _executable;
+        private readonly string? _workingDirectory;
+        private readonly TimeSpan _timeout;
+        private readonly Action _onFinished;
+        private readonly object _gate = new();
+        private readonly CancellationTokenSource _cancel = new();
+        private CommandProcess? _process;
+        private OperationStatus _status = OperationStatus.Running;
+        private double _fraction;
+        private string? _stage;
+        private DateTimeOffset? _completedAt;
+        private string? _pendingPrompt;
+        private StopRequest _requested;
+        private string _error = string.Empty;
+        private int _exitCode;
+        private readonly List<DaemonFrame> _frames = [];
+
+        public CommandSession(
+            string id,
+            string label,
+            IReadOnlyList<string> argv,
+            OperationEventHub events,
+            string executable,
+            string? workingDirectory,
+            TimeSpan timeout,
+            Action onFinished)
+        {
+            _id = id;
+            _label = label;
+            _argv = argv;
+            _events = events;
+            _executable = executable;
+            _workingDirectory = workingDirectory;
+            _timeout = timeout;
+            _onFinished = onFinished;
+            StartedAt = DateTimeOffset.UtcNow;
+        }
+
+        public DateTimeOffset StartedAt { get; }
+
+        public bool IsFinished
+        {
+            get
+            {
+                lock (_gate)
+                    return _status is not OperationStatus.Running;
+            }
+        }
+
+        /// <summary>The terminal record a history store keeps, including the bounded frames a later
+        /// attach replays.</summary>
+        public CommandHistoryEntry HistoryEntry()
+        {
+            lock (_gate)
+                return new CommandHistoryEntry(
+                    _id,
+                    _label,
+                    _status,
+                    StartedAt,
+                    _completedAt,
+                    _error,
+                    _exitCode,
+                    _frames.ToArray());
+        }
+
+        /// <summary>Publishes one frame and retains a bounded copy for the durable history. The
+        /// retained copy is unstamped; the hub owns sequence assignment and the restore path stamps
+        /// the operation id again.</summary>
+        private void Publish(DaemonFrame frame)
+        {
+            lock (_gate)
+            {
+                if (_frames.Count == MaxHistoryFrames)
+                    _frames.RemoveAt(0);
+                _frames.Add(frame);
+            }
+            _events.Publish(_id, frame);
+        }
+
+        public CommandSessionSnapshot Snapshot()
+        {
+            lock (_gate)
+                return new CommandSessionSnapshot(
+                    _id, _label, _status, _fraction, _stage, StartedAt, _completedAt);
+        }
+
+        public void Start()
+        {
+            // Spawn before returning so a bad executable is an unavailable start, not a hosted
+            // operation that fails a moment later.
+            _process = CommandProcess.Start(
+                _executable, _argv, _workingDirectory, interactive: true);
+            _ = Task.Run(RunAsync);
+        }
+
+        public bool Cancel()
+        {
+            lock (_gate)
+            {
+                if (_status is not OperationStatus.Running)
+                    return false;
+                _requested = StopRequest.Cancelled;
+            }
+            Stop();
+            return true;
+        }
+
+        public void Interrupt()
+        {
+            lock (_gate)
+            {
+                if (_status is not OperationStatus.Running)
+                    return;
+                _requested = StopRequest.Interrupted;
+            }
+            Stop();
+        }
+
+        public async Task<bool> AnswerAsync(PromptAnswer answer, CancellationToken ct)
+        {
+            CommandProcess? process;
+            lock (_gate)
+            {
+                if (_status is not OperationStatus.Running)
+                    return false;
+                if (_pendingPrompt is null || _pendingPrompt != answer.PromptId)
+                    return false;
+                process = _process;
+            }
+            if (process is null)
+                return false;
+            var frame = JsonSerializer.Serialize(new Dictionary<string, object?>
+            {
+                ["type"] = "promptAnswer",
+                ["id"] = answer.PromptId,
+                ["confirmed"] = answer.Confirmed,
+                ["text"] = answer.Text,
+                ["hasSelection"] = answer.HasSelection,
+                ["selectedIndex"] = answer.SelectedIndex,
+            });
+            if (!await process.WriteLineAsync(frame, ct).ConfigureAwait(false))
+                return false;
+            lock (_gate)
+            {
+                if (_pendingPrompt == answer.PromptId)
+                    _pendingPrompt = null;
+            }
+            return true;
+        }
+
+        public void Dispose() => _process?.Dispose();
+
+        private void Stop()
+        {
+            try
+            {
+                _cancel.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The session already reached its terminal and disposed the token.
+            }
+            _process?.Kill();
+        }
+
+        private async Task RunAsync()
+        {
+            // The caller receives the operation id from the start acknowledgement only after this
+            // task is scheduled. Let that round trip finish so the surface can associate the stream.
+            await Task.Delay(EventStartDelay).ConfigureAwait(false);
+            Publish( new DaemonFrame(
+                DaemonFrame.LogKind, Level: "info", Message: $"Running {_label}"));
+
+            CommandOutcome outcome;
+            try
+            {
+                outcome = await _process!
+                    .WaitAsync(_timeout, HandleLine, _cancel.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                PublishFinished(OperationStatus.Failed, exception.Message, 1);
+                return;
+            }
+
+            if (outcome.Stop != CommandStop.None)
+            {
+                // The request that tripped the wait wins over the wall clock, matching the
+                // historical select order.
+                if (_requested == StopRequest.Interrupted)
+                    PublishFinished(
+                        OperationStatus.Failed,
+                        "The daemon shut down before the operation finished.",
+                        1);
+                else if (_requested == StopRequest.Cancelled)
+                    PublishFinished(OperationStatus.Canceled, "Cancelled by the person.", 1);
+                else
+                    PublishFinished(
+                        OperationStatus.Failed,
+                        $"The command exceeded the {DescribeDuration(_timeout)} limit.",
+                        1);
+                return;
+            }
+
+            var result = CommandEnvelope.Parse(outcome.Stdout, outcome.Stderr, outcome.ExitCode);
+            Publish( new DaemonFrame(DaemonFrame.ResultKind, Command: result));
+            PublishFinished(
+                result.Succeeded ? OperationStatus.Succeeded : OperationStatus.Failed,
+                result.Error,
+                result.Succeeded ? 0 : result.ExitCode);
+        }
+
+        private void HandleLine(string line)
+        {
+            if (ParsePrompt(line) is { } prompt)
+            {
+                if (prompt.RequiresAnswer)
+                {
+                    lock (_gate)
+                        _pendingPrompt = prompt.PromptId;
+                }
+                Publish( new DaemonFrame(DaemonFrame.PromptKind, Prompt: prompt));
+                return;
+            }
+            if (ParseProgress(line) is { } progress)
+            {
+                lock (_gate)
+                {
+                    _fraction = progress.Fraction;
+                    _stage = progress.Stage;
+                }
+                Publish( new DaemonFrame(
+                    DaemonFrame.ProgressKind, CommandProgress: progress));
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(line))
+                return;
+            Publish( new DaemonFrame(
+                DaemonFrame.LogKind, Level: "info", Message: line));
+        }
+
+        private void PublishFinished(OperationStatus status, string error, int exitCode)
+        {
+            // The terminal frame and the terminal status travel under one lock: a list racing the
+            // finish can never report "running" after the stream said otherwise, and a reused id
+            // cannot restart before the old run's end is in the ledger.
+            lock (_gate)
+            {
+                if (_status is not OperationStatus.Running)
+                    return;
+                _status = status;
+                _completedAt = DateTimeOffset.UtcNow;
+                _error = error;
+                _exitCode = exitCode;
+                _pendingPrompt = null;
+                Publish( new DaemonFrame(
+                    DaemonFrame.FinishedKind,
+                    Status: OperationEventHub.StatusText(status),
+                    ErrorText: error,
+                    ExitCode: exitCode));
+            }
+            Dispose();
+            _onFinished();
+        }
+
+        private enum StopRequest
+        {
+            None,
+            Cancelled,
+            Interrupted,
+        }
+    }
+
+    /// <summary>One spawned child with piped standard input, output and error. Standard output is
+    /// kept as a bounded byte tail and standard error as a bounded line tail, so a chatty command
+    /// cannot grow the daemon without bound while the newest output still survives.</summary>
+    private sealed class CommandProcess : IAsyncDisposable
+    {
+        private readonly Process _process;
+        private readonly StreamWriter? _stdin;
+        private readonly SemaphoreSlim _writeGate = new(1, 1);
+
+        private CommandProcess(Process process, StreamWriter? stdin)
+        {
+            _process = process;
+            _stdin = stdin;
+        }
+
+        public static CommandProcess Start(
+            string executable,
+            IReadOnlyList<string> argv,
+            string? workingDirectory,
+            bool interactive)
+        {
+            var start = new ProcessStartInfo(executable)
+            {
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true,
+            };
+            // The core owns its contract: the daemon supplies the machine flags, exactly as the
+            // gRPC surface always has.
+            start.ArgumentList.Add("--json");
+            start.ArgumentList.Add("--no-color");
+            foreach (var argument in argv)
+                start.ArgumentList.Add(argument);
+            start.Environment["NO_COLOR"] = "1";
+            if (interactive)
+            {
+                // Only a hosted session parses the machine stream; a one-shot keeps the core's plain
+                // standard error so its refusal text stays what the envelope parser explains.
+                start.Environment["RL_PROGRESS_STREAM"] = "1";
+                start.Environment["RL_PROMPT_STREAM"] = "1";
+            }
+            if (!string.IsNullOrWhiteSpace(workingDirectory))
+                start.WorkingDirectory = workingDirectory;
+            var process = new Process { StartInfo = start };
+            try
+            {
+                if (!process.Start())
+                    throw new CommandStartException(
+                        $"cannot run the launcher core at '{executable}'");
+            }
+            catch (Exception exception) when (
+                exception is Win32Exception or InvalidOperationException or IOException)
+            {
+                process.Dispose();
+                throw new CommandStartException(
+                    $"cannot run the launcher core at '{executable}': {exception.Message}",
+                    exception);
+            }
+
+            if (!interactive)
+            {
+                // A one-shot must see end-of-input immediately; inheriting the daemon's stdin would
+                // let a command block on a terminal that is not there.
+                try
+                {
+                    process.StandardInput.Close();
+                }
+                catch (IOException)
+                {
+                    // The child already closed its end; that is the same end-of-file to it.
+                }
+                return new CommandProcess(process, stdin: null);
+            }
+
+            var writer = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false))
+            {
+                AutoFlush = true,
+            };
+            return new CommandProcess(process, writer);
+        }
+
+        public void Kill()
+        {
+            try
+            {
+                if (!_process.HasExited)
+                    _process.Kill(entireProcessTree: true);
+            }
+            catch (Exception exception) when (
+                exception is InvalidOperationException
+                    or Win32Exception
+                    or NotSupportedException
+                    or AggregateException)
+            {
+                // The child raced us to exit, or one descendant could not be killed; there is
+                // nothing left for the caller to do but let the wait observe the exit.
+            }
+        }
+
+        public async Task<bool> WriteLineAsync(string line, CancellationToken ct)
+        {
+            var writer = _stdin;
+            if (writer is null)
+                return false;
+            try
+            {
+                await _writeGate.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+            try
+            {
+                await writer.WriteLineAsync(line.AsMemory(), ct).ConfigureAwait(false);
+                await writer.FlushAsync(ct).ConfigureAwait(false);
+                return true;
+            }
+            catch (Exception exception) when (
+                exception is IOException or ObjectDisposedException or InvalidOperationException)
+            {
+                return false;
+            }
+            finally
+            {
+                try
+                {
+                    _writeGate.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The session ended while the answer was in flight.
+                }
+            }
+        }
+
+        public async Task<CommandOutcome> WaitAsync(
+            TimeSpan timeout,
+            Action<string>? onLine,
+            CancellationToken ct)
+        {
+            var stdoutTask = ReadTailAsync(_process.StandardOutput.BaseStream, StdoutCapBytes);
+            var lines = new BoundedLines(StderrCapBytes);
+            var stderrTask = ReadLinesAsync(_process.StandardError, lines, onLine);
+
+            using var timer = new CancellationTokenSource(timeout);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
+            var stop = CommandStop.None;
+            try
+            {
+                await _process.WaitForExitAsync(linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancellation wins over the wall clock, matching the historical select order.
+                stop = ct.IsCancellationRequested ? CommandStop.Cancelled : CommandStop.TimedOut;
+                Kill();
+                await _process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            // Drain what the child wrote before it ended; a grandchild that holds the pipe open must
+            // not hold the daemon hostage.
+            var all = Task.WhenAll(stdoutTask, stderrTask);
+            _ = await Task.WhenAny(all, Task.Delay(DrainGrace)).ConfigureAwait(false);
+            var stdout = stdoutTask.IsCompletedSuccessfully
+                ? Encoding.UTF8.GetString(await stdoutTask.ConfigureAwait(false))
+                : string.Empty;
+            return new CommandOutcome(stdout, lines.Joined(), _process.ExitCode, stop);
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                _stdin?.Dispose();
+            }
+            catch (IOException)
+            {
+                // The pipe was already closed by the child.
+            }
+            _writeGate.Dispose();
+            _process.Dispose();
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
+
+        private static async Task<byte[]> ReadTailAsync(Stream stream, int limit)
+        {
+            var tail = new ByteTail(limit);
+            var buffer = new byte[64 * 1024];
+            try
+            {
+                while (true)
+                {
+                    var read = await stream.ReadAsync(buffer).ConfigureAwait(false);
+                    if (read == 0)
+                        break;
+                    tail.Append(buffer.AsSpan(0, read));
+                }
+            }
+            catch (IOException)
+            {
+                // A killed child can break the pipe; whatever was read is still the result.
+            }
+            return tail.ToArray();
+        }
+
+        private static async Task ReadLinesAsync(
+            StreamReader reader, BoundedLines lines, Action<string>? onLine)
+        {
+            try
+            {
+                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
+                {
+                    lines.Push(line);
+                    onLine?.Invoke(line);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+            {
+                // The pipe closed under us; the lines already read are the captured tail.
+            }
+        }
+    }
+
+    /// <summary>A byte tail that keeps only the newest <c>capacity</c> bytes without copying the
+    /// whole stream on every chunk.</summary>
+    internal sealed class ByteTail(int capacity)
+    {
+        private readonly byte[] _buffer = new byte[capacity];
+        private int _start;
+        private int _count;
+
+        public void Append(ReadOnlySpan<byte> chunk)
+        {
+            if (chunk.Length >= _buffer.Length)
+            {
+                chunk[^_buffer.Length..].CopyTo(_buffer);
+                _start = 0;
+                _count = _buffer.Length;
+                return;
+            }
+            var overflow = Math.Max(0, _count + chunk.Length - _buffer.Length);
+            if (overflow > 0)
+            {
+                _start = (_start + overflow) % _buffer.Length;
+                _count -= overflow;
+            }
+            var write = (_start + _count) % _buffer.Length;
+            var first = Math.Min(chunk.Length, _buffer.Length - write);
+            chunk[..first].CopyTo(_buffer.AsSpan(write));
+            if (first < chunk.Length)
+                chunk[first..].CopyTo(_buffer);
+            _count += chunk.Length;
+        }
+
+        public byte[] ToArray()
+        {
+            var result = new byte[_count];
+            var first = Math.Min(_count, _buffer.Length - _start);
+            _buffer.AsSpan(_start, first).CopyTo(result);
+            if (first < _count)
+                _buffer.AsSpan(0, _count - first).CopyTo(result.AsSpan(first));
+            return result;
+        }
+    }
+
+    /// <summary>The captured standard-error tail: once the byte cap is exceeded the oldest lines are
+    /// dropped, so a long run still reports the failure that matters.</summary>
+    internal sealed class BoundedLines(int limit)
+    {
+        private readonly object _gate = new();
+        private readonly Queue<string> _lines = new();
+        private int _bytes;
+
+        public void Push(string line)
+        {
+            lock (_gate)
+            {
+                if (line.Length > limit)
+                    line = KeepTail(line, limit);
+                _lines.Enqueue(line);
+                _bytes += line.Length + 1;
+                while (_bytes > limit && _lines.Count > 1)
+                    _bytes -= _lines.Dequeue().Length + 1;
+                if (_bytes > limit && _lines.Count == 1)
+                {
+                    var only = KeepTail(_lines.Dequeue(), limit);
+                    _lines.Enqueue(only);
+                    _bytes = only.Length;
+                }
+            }
+        }
+
+        public string Joined()
+        {
+            lock (_gate)
+                return string.Join('\n', _lines);
+        }
+
+        private static string KeepTail(string value, int max)
+        {
+            if (value.Length <= max)
+                return value;
+            var start = value.Length - max;
+            while (start < value.Length && char.IsLowSurrogate(value[start]))
+                start++;
+            return value[start..];
+        }
+    }
+}

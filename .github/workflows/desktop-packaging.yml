@@ -15,25 +15,26 @@ jobs:
           - os: windows-latest
             build: windows
             artifact: relauncher-desktop-windows-x64
-            path: launcher/apps/desktop/build/windows/x64/runner/Release/
+            path: rook/apps/desktop/build/windows/x64/runner/Release/
           - os: macos-latest
             build: macos
             artifact: relauncher-desktop-macos
-            path: launcher/apps/desktop/build/macos/Build/Products/Release/
+            path: rook/apps/desktop/build/macos/Build/Products/Release/
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
         with:
-          path: launcher
+          path: rook
+          submodules: recursive
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
       - name: Dependencies
-        working-directory: launcher/apps/desktop
+        working-directory: rook/apps/desktop
         run: flutter pub get
       - name: Build
-        working-directory: launcher/apps/desktop
+        working-directory: rook/apps/desktop
         run: flutter build ${{ matrix.build }} --release
       - uses: actions/upload-artifact@v4
         with:

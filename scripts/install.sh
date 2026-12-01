@@ -2,17 +2,23 @@
 # Install a published rl Linux archive for the current user.
 #
 # Usage:
-#   scripts/install.sh [ARCHIVE]
-#   scripts/install.sh --completion bash|zsh|fish [ARCHIVE]
+#   scripts/install.sh [--sha256 HEX | --no-verify] [--completion bash|zsh|fish] [ARCHIVE]
+#   scripts/install.sh --uninstall
 #
-# ARCHIVE defaults to artifacts/rl-linux-x64.tar.gz next to this repository. The archive must
-# contain ./rl and ./modules/. The launcher is installed under
-# ${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/app and exposed as ~/.local/bin/rl.
+# ARCHIVE defaults to artifacts/rl-linux-x64.tar.gz next to this repository and must contain
+# ./rl and ./modules/. When SHA256SUMS and its SHA256SUMS.sig sit beside the archive, the
+# signature is verified against the official release key before the digest is checked; a
+# lone <ARCHIVE>.sha256 is verified as before. --sha256 HEX pins the digest explicitly, and
+# --no-verify skips verification only when asked. The CLI tree is
+# installed under ${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/cli, apart from the desktop
+# bundle at .../relauncher/app, and exposed as ~/.local/bin/rl.
 set -euo pipefail
 
 completion=""
 archive=""
 uninstall=false
+no_verify=false
+expected_sha256=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --uninstall)
@@ -28,8 +34,21 @@ while [ "$#" -gt 0 ]; do
             completion="${1#--completion=}"
             shift
             ;;
+        --sha256)
+            [ "$#" -ge 2 ] || { printf 'install: --sha256 needs a hex digest\n' >&2; exit 2; }
+            expected_sha256="$2"
+            shift 2
+            ;;
+        --sha256=*)
+            expected_sha256="${1#--sha256=}"
+            shift
+            ;;
+        --no-verify)
+            no_verify=true
+            shift
+            ;;
         -h|--help)
-            sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+            sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
             ;;
         -*)
@@ -48,15 +67,32 @@ case "$completion" in
     ""|bash|zsh|fish) ;;
     *) printf 'install: unsupported completion shell %s\n' "$completion" >&2; exit 2 ;;
 esac
+if [ "$no_verify" = true ] && [ -n "$expected_sha256" ]; then
+    printf 'install: --no-verify conflicts with --sha256\n' >&2
+    exit 2
+fi
 
 data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
-app_root="$data_root/relauncher"
-app="$app_root/app"
+relauncher_root="$data_root/relauncher"
+cli="$relauncher_root/cli"
+desktop_app="$relauncher_root/app"
 bin_dir="$HOME/.local/bin"
+
+fail() { printf 'install: %s\n' "$1" >&2; exit 1; }
+
+# Older releases installed the CLI into the desktop bundle's path. Move that tree aside before
+# touching anything so an uninstall or upgrade never confuses the two roots. A desktop bundle
+# has run.sh and is left alone.
+if [ -d "$desktop_app" ] && [ ! -e "$desktop_app/run.sh" ] && [ -e "$desktop_app/rl" ]; then
+    [ ! -e "$cli" ] || fail \
+      "both $desktop_app and $cli look like CLI trees; remove one before installing"
+    mv "$desktop_app" "$cli" || fail "could not migrate the previous CLI tree to $cli"
+fi
+
 if [ "$uninstall" = true ]; then
     rm -f "$bin_dir/rl"
-    rm -rf "$app"
-    printf 'removed rl from %s; product and game data were preserved.\n' "$app"
+    rm -rf "$cli"
+    printf 'removed the rl CLI from %s; the desktop bundle, product data and game modules were preserved.\n' "$cli"
     exit 0
 fi
 
@@ -64,31 +100,107 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/.." && pwd)
 archive="${archive:-$repo/artifacts/rl-linux-x64.tar.gz}"
 
-[ -f "$archive" ] || { printf 'install: archive not found: %s\n' "$archive" >&2; exit 1; }
-command -v tar >/dev/null || { printf 'install: tar is required\n' >&2; exit 1; }
+[ -f "$archive" ] || fail "archive not found: $archive"
+command -v tar >/dev/null || fail 'tar is required'
 
-staging="$app_root/.rl-install.$$"
+staging="$relauncher_root/.rl-install.$$"
 trap 'rm -rf "$staging"' EXIT
+
+# The official release public key (ECDSA P-256). It verifies SHA256SUMS.sig beside an archive;
+# the private half never exists in this repository. A deployment that publishes its own release
+# replaces the anchor with RL_RELEASE_TRUST_KEY=<public.pem>.
+official_release_public_key=$(
+    cat <<'PEM'
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESZm9nLichkPZ76x5ig4Xv6tJKxiV
+6oCcZaulZn5nNyNQrMSq+cveVORg7/KEoXohGmpgmj7MGysUYPyf7ln79w==
+-----END PUBLIC KEY-----
+PEM
+)
+
+# A checksum file holds the digest in its first field, as `sha256sum` writes it.
+verify_archive() {
+    wanted=$1
+    command -v sha256sum >/dev/null || fail 'sha256sum (coreutils) is required to verify a checksum'
+    wanted=$(printf '%s' "$wanted" | tr 'A-F' 'a-f')
+    case "$wanted" in
+        *[!0-9a-f]*|'') fail "invalid sha256 digest: $wanted" ;;
+    esac
+    [ "${#wanted}" -eq 64 ] || fail "invalid sha256 digest: $wanted"
+    actual=$(sha256sum "$archive" | awk '{print $1}')
+    [ "$actual" = "$wanted" ] || fail \
+      "checksum mismatch for $archive: expected $wanted, got $actual"
+    printf 'verified sha256: %s\n' "$actual"
+}
+
+# The digest the sums file records for one archive, or nothing when it has no entry.
+digest_from_sums() {
+    awk -v name="$2" '
+        { file = $2; sub(/^\*/, "", file); sub(/^\.\//, "", file) }
+        file == name { print $1; exit }
+    ' "$1"
+}
+
+# A SHA256SUMS.sig proves the sums file came from the holder of the release key; it says nothing
+# about the archive until the digest it names matches the bytes on disk.
+verify_sums_signature() {
+    sums=$1
+    command -v openssl >/dev/null || fail 'openssl is required to verify SHA256SUMS.sig'
+    key="$staging/release-public.pem"
+    mkdir -p "$staging"
+    if [ -n "${RL_RELEASE_TRUST_KEY:-}" ]; then
+        [ -f "$RL_RELEASE_TRUST_KEY" ] || \
+          fail "RL_RELEASE_TRUST_KEY is not a file: $RL_RELEASE_TRUST_KEY"
+        cp "$RL_RELEASE_TRUST_KEY" "$key"
+    else
+        printf '%s\n' "$official_release_public_key" >"$key"
+    fi
+    openssl dgst -sha256 -verify "$key" -signature "$sums.sig" "$sums" >/dev/null 2>&1 || \
+      fail "signature verification failed for $sums.sig; the checksums are not from the official release key"
+    printf 'verified release signature: %s\n' "$sums.sig"
+}
+
+sums="$(dirname "$archive")/SHA256SUMS"
+if [ "$no_verify" = true ]; then
+    printf 'install: checksum verification skipped by --no-verify\n' >&2
+elif [ -n "$expected_sha256" ]; then
+    verify_archive "$expected_sha256"
+elif [ -f "$sums" ]; then
+    if [ -f "$sums.sig" ]; then
+        verify_sums_signature "$sums"
+    else
+        printf 'install: %s is not signed; its digests are not authenticated by the release key\n' \
+          "$sums" >&2
+    fi
+    sums_digest=$(digest_from_sums "$sums" "$(basename "$archive")")
+    [ -n "$sums_digest" ] || fail "SHA256SUMS has no entry for $(basename "$archive")"
+    verify_archive "$sums_digest"
+elif [ -f "$archive.sha256" ]; then
+    read -r sibling_sha256 _ <"$archive.sha256" || true
+    [ -n "${sibling_sha256:-}" ] || fail "checksum file is empty: $archive.sha256"
+    verify_archive "$sibling_sha256"
+else
+    printf 'install: no checksum beside %s; the archive is unverified (pass --sha256 or --no-verify to be explicit)\n' \
+      "$archive" >&2
+fi
 
 mkdir -p "$staging" "$bin_dir"
 if tar -tzf "$archive" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
-    printf 'install: archive contains an unsafe path\n' >&2
-    exit 1
+    fail 'archive contains an unsafe path'
 fi
 tar -xzf "$archive" -C "$staging"
-[ -x "$staging/rl" ] || { printf 'install: archive has no executable rl\n' >&2; exit 1; }
-[ -d "$staging/modules" ] || { printf 'install: archive has no modules directory\n' >&2; exit 1; }
+[ -x "$staging/rl" ] || fail 'archive has no executable rl'
+[ -d "$staging/modules" ] || fail 'archive has no modules directory'
 
 # Replace the tree by rename so a running rl keeps its old files open until it exits.
-old="$app_root/.rl-old.$$"
-if [ -d "$app" ]; then mv "$app" "$old"; fi
-if ! mv "$staging" "$app"; then
-    [ -d "$old" ] && mv "$old" "$app"
-    printf 'install: could not move the new tree into place\n' >&2
-    exit 1
+old="$relauncher_root/.rl-old.$$"
+if [ -d "$cli" ]; then mv "$cli" "$old"; fi
+if ! mv "$staging" "$cli"; then
+    [ -d "$old" ] && mv "$old" "$cli"
+    fail 'could not move the new tree into place'
 fi
 rm -rf "$old"
-ln -sfn "$app/rl" "$bin_dir/rl"
+ln -sfn "$cli/rl" "$bin_dir/rl"
 
 if [ -n "$completion" ]; then
     case "$completion" in
@@ -110,7 +222,7 @@ if [ -n "$completion" ]; then
     esac
 fi
 
-printf 'installed rl at %s\n' "$app/rl"
+printf 'installed rl at %s\n' "$cli/rl"
 printf 'run: %s --version\n' "$bin_dir/rl"
 case ":$PATH:" in
     *":$bin_dir:"*) ;;

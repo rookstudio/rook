@@ -20,7 +20,7 @@ import 'launcher.pb.dart' as $0;
 
 export 'launcher.pb.dart';
 
-/// The wire contract between any launcher surface and relaunchd (protocol v4).
+/// The wire contract between any launcher surface and relaunchd (protocol v1).
 ///
 /// Rules:
 ///  - field numbers are permanent; reserve them instead of reusing one;
@@ -48,14 +48,6 @@ class LauncherServiceClient extends $grpc.Client {
     $grpc.CallOptions? options,
   }) {
     return $createUnaryCall(_$hello, request, options: options);
-  }
-
-  /// Read-only home-screen snapshot. This is the first state call a surface makes.
-  $grpc.ResponseFuture<$0.Overview> getOverview(
-    $0.GetOverviewRequest request, {
-    $grpc.CallOptions? options,
-  }) {
-    return $createUnaryCall(_$getOverview, request, options: options);
   }
 
   /// Run one product command through the real rl core and return its machine result.
@@ -121,11 +113,6 @@ class LauncherServiceClient extends $grpc.Client {
       '/relauncher.v1.LauncherService/Hello',
       ($0.HelloRequest value) => value.writeToBuffer(),
       $0.HelloResponse.fromBuffer);
-  static final _$getOverview =
-      $grpc.ClientMethod<$0.GetOverviewRequest, $0.Overview>(
-          '/relauncher.v1.LauncherService/GetOverview',
-          ($0.GetOverviewRequest value) => value.writeToBuffer(),
-          $0.Overview.fromBuffer);
   static final _$runCommand =
       $grpc.ClientMethod<$0.RunCommandRequest, $0.CommandResult>(
           '/relauncher.v1.LauncherService/RunCommand',
@@ -170,14 +157,6 @@ abstract class LauncherServiceBase extends $grpc.Service {
         false,
         ($core.List<$core.int> value) => $0.HelloRequest.fromBuffer(value),
         ($0.HelloResponse value) => value.writeToBuffer()));
-    $addMethod($grpc.ServiceMethod<$0.GetOverviewRequest, $0.Overview>(
-        'GetOverview',
-        getOverview_Pre,
-        false,
-        false,
-        ($core.List<$core.int> value) =>
-            $0.GetOverviewRequest.fromBuffer(value),
-        ($0.Overview value) => value.writeToBuffer()));
     $addMethod($grpc.ServiceMethod<$0.RunCommandRequest, $0.CommandResult>(
         'RunCommand',
         runCommand_Pre,
@@ -237,14 +216,6 @@ abstract class LauncherServiceBase extends $grpc.Service {
 
   $async.Future<$0.HelloResponse> hello(
       $grpc.ServiceCall call, $0.HelloRequest request);
-
-  $async.Future<$0.Overview> getOverview_Pre($grpc.ServiceCall $call,
-      $async.Future<$0.GetOverviewRequest> $request) async {
-    return getOverview($call, await $request);
-  }
-
-  $async.Future<$0.Overview> getOverview(
-      $grpc.ServiceCall call, $0.GetOverviewRequest request);
 
   $async.Future<$0.CommandResult> runCommand_Pre($grpc.ServiceCall $call,
       $async.Future<$0.RunCommandRequest> $request) async {

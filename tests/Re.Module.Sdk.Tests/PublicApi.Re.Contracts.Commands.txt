@@ -1,0 +1,128 @@
+type Re.Contracts.Commands.ArgumentAttribute
+  ctor(System.String, System.Int32, System.Boolean, System.String)
+  property Re.Contracts.Commands.ParamControl Control
+  property System.Boolean Required
+  property System.Int32 Position
+  property System.String Help
+  property System.String Name
+type Re.Contracts.Commands.CommandDeclaration
+  ctor(Re.Abi.CommandId, System.String, Re.Abi.Stability, System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.ParamDeclaration>, System.String, System.Collections.Generic.IReadOnlyList<System.String>, Re.Abi.CommandExecution, System.String, System.String)
+  method Re.Contracts.Commands.CommandDeclaration <Clone>$()
+  method System.Boolean Equals(Re.Contracts.Commands.CommandDeclaration)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Contracts.Commands.CommandDeclaration, Re.Contracts.Commands.CommandDeclaration)
+  method System.Boolean op_Inequality(Re.Contracts.Commands.CommandDeclaration, Re.Contracts.Commands.CommandDeclaration)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Abi.CommandId, ref System.String, ref Re.Abi.Stability, ref System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.ParamDeclaration>, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref Re.Abi.CommandExecution, ref System.String, ref System.String)
+  property Re.Abi.CommandExecution Execution
+  property Re.Abi.CommandId Id
+  property Re.Abi.Stability Stability
+  property System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.ParamDeclaration> Params
+  property System.Collections.Generic.IReadOnlyList<System.String> Examples
+  property System.String Description
+  property System.String PayloadType
+  property System.String Preflight
+  property System.String Summary
+type Re.Contracts.Commands.CommandPath
+  method System.Boolean TryParse(System.String, ref System.String, ref System.Collections.Immutable.ImmutableArray<System.String>, ref System.String)
+type Re.Contracts.Commands.CompleterAttribute
+  ctor(System.Type)
+  property System.Object Config
+  property System.String[] Dependencies
+  property System.Type CompleterType
+type Re.Contracts.Commands.CompletionCandidate
+  ctor(System.String, System.String)
+  method Re.Contracts.Commands.CompletionCandidate <Clone>$()
+  method System.Boolean Equals(Re.Contracts.Commands.CompletionCandidate)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Contracts.Commands.CompletionCandidate, Re.Contracts.Commands.CompletionCandidate)
+  method System.Boolean op_Inequality(Re.Contracts.Commands.CompletionCandidate, Re.Contracts.Commands.CompletionCandidate)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Description
+  property System.String Value
+type Re.Contracts.Commands.CompletionRequest
+  ctor(System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object>, System.Object)
+  method Re.Contracts.Commands.CompletionRequest <Clone>$()
+  method System.Boolean Equals(Re.Contracts.Commands.CompletionRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Contracts.Commands.CompletionRequest, Re.Contracts.Commands.CompletionRequest)
+  method System.Boolean op_Inequality(Re.Contracts.Commands.CompletionRequest, Re.Contracts.Commands.CompletionRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object>, ref System.Object)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> SiblingValues
+  property System.Object Config
+  property System.String Prefix
+type Re.Contracts.Commands.FlagAttribute
+  ctor(System.String, System.String, System.String)
+  property Re.Contracts.Commands.ParamControl Control
+  property Re.Contracts.Commands.ParamEffect Effect
+  property System.String Help
+  property System.String LongName
+  property System.String ShortName
+  property System.String[] Requires
+type Re.Contracts.Commands.ICompletionSource
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Contracts.Commands.CompletionRequest, System.Threading.CancellationToken)
+type Re.Contracts.Commands.OptionAttribute
+  ctor(System.String, System.String, System.Boolean, System.String)
+  property Re.Contracts.Commands.ParamControl Control
+  property Re.Contracts.Commands.ParamEffect Effect
+  property System.Boolean Required
+  property System.String Help
+  property System.String LongName
+  property System.String ShortName
+  property System.String[] Requires
+type Re.Contracts.Commands.ParamControl
+  field Re.Contracts.Commands.ParamControl Directory = 3
+  field Re.Contracts.Commands.ParamControl File = 2
+  field Re.Contracts.Commands.ParamControl Number = 1
+  field Re.Contracts.Commands.ParamControl Text = 0
+  field System.Int32 value__
+type Re.Contracts.Commands.ParamDeclaration
+  ctor(System.String, Re.Contracts.Commands.ParamKind, Re.Contracts.Commands.WireType, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.String, System.String[], System.String, System.String[], Re.Contracts.Commands.ParamEffect, System.String[], Re.Contracts.Commands.ParamControl)
+  method Re.Contracts.Commands.ParamDeclaration <Clone>$()
+  method System.Boolean Equals(Re.Contracts.Commands.ParamDeclaration)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Contracts.Commands.ParamDeclaration, Re.Contracts.Commands.ParamDeclaration)
+  method System.Boolean op_Inequality(Re.Contracts.Commands.ParamDeclaration, Re.Contracts.Commands.ParamDeclaration)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Contracts.Commands.ParamKind, ref Re.Contracts.Commands.WireType, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String[], ref System.String, ref System.String[], ref Re.Contracts.Commands.ParamEffect, ref System.String[], ref Re.Contracts.Commands.ParamControl)
+  property Re.Contracts.Commands.ParamControl Control
+  property Re.Contracts.Commands.ParamEffect Effect
+  property Re.Contracts.Commands.ParamKind Kind
+  property Re.Contracts.Commands.WireType WireType
+  property System.Boolean Required
+  property System.Nullable<System.Int32> Position
+  property System.String CompleterTypeName
+  property System.String Help
+  property System.String IdTypeName
+  property System.String LongName
+  property System.String Name
+  property System.String ShortName
+  property System.String[] Dependencies
+  property System.String[] EnumValues
+  property System.String[] Requires
+type Re.Contracts.Commands.ParamEffect
+  field Re.Contracts.Commands.ParamEffect Delete = 8
+  field Re.Contracts.Commands.ParamEffect Network = 1
+  field Re.Contracts.Commands.ParamEffect None = 0
+  field Re.Contracts.Commands.ParamEffect Process = 2
+  field Re.Contracts.Commands.ParamEffect Write = 4
+  field System.Int32 value__
+type Re.Contracts.Commands.ParamKind
+  field Re.Contracts.Commands.ParamKind Argument = 0
+  field Re.Contracts.Commands.ParamKind Flag = 2
+  field Re.Contracts.Commands.ParamKind Option = 1
+  field System.Int32 value__
+type Re.Contracts.Commands.WireType
+  field Re.Contracts.Commands.WireType Boolean = 2
+  field Re.Contracts.Commands.WireType Enum = 4
+  field Re.Contracts.Commands.WireType Guid = 3
+  field Re.Contracts.Commands.WireType Id = 5
+  field Re.Contracts.Commands.WireType Int32 = 1
+  field Re.Contracts.Commands.WireType String = 0
+  field System.Int32 value__

@@ -221,6 +221,7 @@ public static class ModuleTrustStore
     private static string VerificationText(ModuleVerification verification) => verification switch
     {
         ModuleVerification.Signed => "signed",
+        ModuleVerification.SignedEntryOnly => "signed-entry-only",
         ModuleVerification.DigestOnly => "digest-only",
         ModuleVerification.Revoked => "revoked",
         _ => "unsigned",
@@ -230,16 +231,14 @@ public static class ModuleTrustStore
     /// history. Null when no key is configured.</summary>
     public static string? ComputeSigner(ModuleTrustPolicy policy)
     {
-        if (string.IsNullOrWhiteSpace(policy.PublicKeyPath)
-            || !ModuleTrustVerifier.TryLoadPublicKey(policy.PublicKeyPath, out var key, out _))
-        {
+        var key = ModuleTrustVerifier.LoadPolicyKey(policy, out _);
+        if (key is null)
             return null;
-        }
 
         using (key)
         {
             return Convert.ToHexStringLower(
-                SHA256.HashData(key!.ExportSubjectPublicKeyInfo()));
+                SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
         }
     }
 }

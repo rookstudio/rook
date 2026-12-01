@@ -26,6 +26,8 @@ public sealed class SteamInstallStateTests : IDisposable
     [InlineData(4, false, SteamInstallState.FilesCorrupt)]
     [InlineData(2, true, SteamInstallState.UpdatePending)]
     [InlineData(6, true, SteamInstallState.UpdatePending)]
+    [InlineData(2, false, SteamInstallState.NotInstalled)]
+    [InlineData(6, false, SteamInstallState.NotInstalled)]
     [InlineData(8, false, SteamInstallState.Queued)]
     [InlineData(12, true, SteamInstallState.Queued)]
     [InlineData(256, false, SteamInstallState.Installing)]

@@ -27,11 +27,16 @@ public static class DaemonBackground
     /// <summary>Submits one request and, unless output is machine-readable, tails its live view to the
     /// terminal until the operation is terminal. Under --json it prints the operation id after the ack
     /// and detaches; either way the operation keeps running in the daemon if the CLI exits or is
-    /// interrupted, exactly as <c>rl attach</c> would leave it.</summary>
+    /// interrupted, exactly as <c>rl attach</c> would leave it. The caller owns the terminal
+    /// <c>render</c> view this feeds while tailing, so this client half never constructs a surface;
+    /// null draws nothing.</summary>
     public static async Task<ProductCommandResult> SubmitAsync(
-        DaemonGateway daemon, bool machineReadable, DaemonRequest request, CancellationToken ct)
+        DaemonGateway daemon,
+        bool machineReadable,
+        DaemonRequest request,
+        CancellationToken ct,
+        IProgress<OperationProgress>? render = null)
     {
-        var render = machineReadable ? null : new ConsoleOperationProgress(Console.Error);
         string? operationId = null;
         OperationProgress? last = null;
         await foreach (var frame in daemon.SendAsync(request, ct).ConfigureAwait(false))
@@ -49,7 +54,8 @@ public static class DaemonBackground
             if (frame.Progress is { } snapshot)
             {
                 last = snapshot;
-                render?.Report(snapshot);
+                if (!machineReadable)
+                    render?.Report(snapshot);
             }
         }
 

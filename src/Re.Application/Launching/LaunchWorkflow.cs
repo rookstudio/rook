@@ -323,7 +323,10 @@ public sealed class LaunchWorkflow
             throw new InvalidOperationException("The launch credential has expired.");
 
         return _secrets.Mint(
-            secret,
+            secret.Provider,
+            secret.Source,
+            secret.Reference,
+            secret.Placeholder,
             route.Source,
             operation.Value,
             TimeSpan.FromMinutes(1));

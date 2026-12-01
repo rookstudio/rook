@@ -1,0 +1,76 @@
+type Re.Host.CommandDescriptor
+  ctor(Re.Contracts.Commands.CommandDeclaration, System.Type, System.Type)
+  method Re.Host.CommandDescriptor <Clone>$()
+  method System.Boolean Equals(Re.Host.CommandDescriptor)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Host.CommandDescriptor, Re.Host.CommandDescriptor)
+  method System.Boolean op_Inequality(Re.Host.CommandDescriptor, Re.Host.CommandDescriptor)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Contracts.Commands.CommandDeclaration, ref System.Type, ref System.Type)
+  property Re.Contracts.Commands.CommandDeclaration Declaration
+  property System.Type TIn
+  property System.Type TOut
+type Re.Host.ConflictCandidate
+  ctor(Re.Abi.PluginId, System.String)
+  method Re.Host.ConflictCandidate <Clone>$()
+  method System.Boolean Equals(Re.Host.ConflictCandidate)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Host.ConflictCandidate, Re.Host.ConflictCandidate)
+  method System.Boolean op_Inequality(Re.Host.ConflictCandidate, Re.Host.ConflictCandidate)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Abi.PluginId, ref System.String)
+  property Re.Abi.PluginId Source
+  property System.String Description
+type Re.Host.IConflictDemand
+  method System.Threading.Tasks.Task<System.Nullable<Re.Abi.PluginId>> ChooseAsync(Re.Abi.ExtensionPointId, System.Collections.Generic.IReadOnlyList<Re.Host.ConflictCandidate>, System.Threading.CancellationToken)
+type Re.Host.LaunchSecretBroker
+  ctor(System.TimeProvider)
+  method Re.Host.LaunchSecretLease Mint(Re.Abi.PluginId, Re.Abi.ISecretVault, Re.Abi.SecretRef, System.String, Re.Abi.PluginId, System.String, System.TimeSpan)
+type Re.Host.LaunchSecretLease
+  method System.Void Dispose()
+  property Re.Abi.ISecretVault Vault
+  property Re.Abi.SecretRef Alias
+  property System.DateTimeOffset ExpiresAt
+  property System.String Placeholder
+type Re.Host.PluginDescriptor
+  ctor(Re.Abi.PluginId, Re.Abi.PluginState, Re.Abi.TrustLevel)
+  method Re.Host.PluginDescriptor <Clone>$()
+  method System.Boolean Equals(Re.Host.PluginDescriptor)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Host.PluginDescriptor, Re.Host.PluginDescriptor)
+  method System.Boolean op_Inequality(Re.Host.PluginDescriptor, Re.Host.PluginDescriptor)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Abi.PluginId, ref Re.Abi.PluginState, ref Re.Abi.TrustLevel)
+  property Re.Abi.PluginId Id
+  property Re.Abi.PluginState State
+  property Re.Abi.TrustLevel Trust
+type Re.Host.PluginHost
+  ctor(Re.Abi.IStore, Re.Abi.IEvents, Re.Abi.IJobs, Re.Abi.ISecretVault, Re.Host.IConflictDemand, Microsoft.Extensions.Logging.ILogger, Re.Abi.IPrompt)
+  field System.Int32 QuarantineThreshold = 3
+  method Re.Abi.IExtensionPoint<TContribution> ExtensionPoint<TContribution>(Re.Abi.ExtensionPointId)
+  method Re.Abi.ISecretVault SecretsFor(Re.Abi.PluginId)
+  method Re.Abi.PluginState State(Re.Abi.PluginId)
+  method Re.Host.CommandDescriptor CommandDescriptor(Re.Abi.PluginId, Re.Abi.CommandId)
+  method System.Boolean IsGranted(Re.Abi.PluginId, Re.Abi.PermissionId)
+  method System.Boolean TryExtensionPoint<TContribution>(Re.Abi.ExtensionPointId, ref Re.Abi.IExtensionPoint<TContribution>)
+  method System.Collections.Generic.IReadOnlyList<Re.Abi.CommandId> CommandIds(Re.Abi.PluginId)
+  method System.Collections.Generic.IReadOnlyList<Re.Abi.ContributionStatus> Diagnostics(Re.Abi.PluginId)
+  method System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CommandDeclaration> Declarations(Re.Abi.PluginId)
+  method System.IServiceProvider Services(Re.Abi.PluginId)
+  method System.Threading.Tasks.Task ApplyAsync(System.Collections.Generic.IReadOnlyCollection<Re.Abi.PluginId>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task BuildAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task DeactivateAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task RetryAsync(Re.Abi.PluginId, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Abi.PluginId, Re.Abi.CommandId, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Abi.PluginId, Re.Abi.CommandId, System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Object> DispatchObjectAsync(Re.Abi.PluginId, Re.Abi.CommandId, System.Object, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<TOut> DispatchAsync<TIn, TOut>(Re.Abi.PluginId, Re.Abi.CommandId, TIn, System.Threading.CancellationToken)
+  method System.Void AddPlugin(Re.Abi.PluginId, Re.Abi.IPlugin, Re.Abi.TrustLevel)
+  method System.Void Grant(Re.Abi.PluginId, Re.Abi.PermissionId)
+  method System.Void LiftQuarantine(Re.Abi.PluginId)
+  method System.Void Revoke(Re.Abi.PluginId, Re.Abi.PermissionId)
+  property Re.Abi.IEvents SharedEvents
+  property System.Collections.Generic.IReadOnlyList<Re.Host.PluginDescriptor> InstalledPlugins

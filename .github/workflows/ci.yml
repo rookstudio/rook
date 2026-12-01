@@ -17,17 +17,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: launcher
+          path: rook
 
-      # The gate gates the SDK first (../launcher-core/gate.sh), so CI needs the sibling
+      # The gate gates the SDK first (../rook-core/gate.sh), so CI needs the sibling
       # repository checked out beside this one — the same layout the gate's project
-      # references assume. launcher-core only ever appears here as a dependency; its own
+      # references assume. rook-core only ever appears here as a dependency; its own
       # pipeline gates it in its own repository.
       - uses: actions/checkout@v4
         with:
           repository: rookstudio/rook-core
-          path: launcher-core
-          ref: 3f56b2ed5463f2c5d628dea1c086b1b51678f292
+          path: rook-core
+          ref: 9f1e559045a5584091ac0649d31aaf519dad64f2
 
       # Respect.CommandLine is developed alongside this repository and consumed by
       # project reference through the RespectRoot property. Keep the exact tested revision here;
@@ -36,30 +36,34 @@ jobs:
         with:
           repository: Hoxiee/Respect.CommandLine
           path: respect
-          ref: aac190f41a7b2ab1db73d03dd0a26c685f79f6ee
+          ref: 0af27fe973aaa0219a31b87f588726efb05bdc62
 
       - uses: actions/setup-dotnet@v4
         with:
-          global-json-file: launcher/global.json
+          global-json-file: rook/global.json
 
       # The desktop daemon builds its protobuf bindings during the gate.
       - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
 
       # The gate is the single authority on green: the SDK gate first, then build with
-      # warnings as errors, every hermetic suite, the skip baseline in both directions,
-      # the English-only content check, and the published executable smoke test.
+      # warnings as errors, every hermetic suite, the zero-skip and per-assembly test
+      # baselines, the English-only content check, and the published executable smoke test.
       - run: ./gate.sh
-        working-directory: launcher
+        working-directory: rook
         env:
           RespectRoot: ${{ github.workspace }}/respect
 
       - name: Verify the gate can fail
-        run: ./gate.sh --probe-skip-baseline
-        working-directory: launcher
+        run: |
+          ./gate.sh --probe-skip-baseline
+          ./gate.sh --probe-test-baseline
+        working-directory: rook
 
       - name: Upload rl for linux-x64
         uses: actions/upload-artifact@v4
         with:
           name: rl-linux-x64
-          path: launcher/artifacts/rl-linux-x64.tar.gz
+          path: |
+            rook/artifacts/rl-linux-x64.tar.gz
+            rook/artifacts/rl-linux-x64.tar.gz.sha256
           if-no-files-found: error

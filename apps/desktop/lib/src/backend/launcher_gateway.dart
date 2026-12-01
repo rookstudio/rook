@@ -1,3 +1,4 @@
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 
 /// One event stream item. The generated protobuf message is the wire truth; the
@@ -18,7 +19,7 @@ class LauncherException implements Exception {
 
 /// The surface-facing seam. Every game action goes through the declared product
 /// command surface; the shell never has a typed RPC for one game.
-const int launcherProtocolVersion = 5;
+const int launcherProtocolVersion = 1;
 
 abstract interface class LauncherGateway {
   /// What the top bar and Settings call this transport.
@@ -31,7 +32,8 @@ abstract interface class LauncherGateway {
   Future<HelloResponse> hello();
 
   /// Read-only home-screen snapshot: accounts and every module's readiness and
-  /// instances.
+  /// instances. The daemon has no typed overview RPC; this runs `rl overview`
+  /// through [runCommand] and decodes its payload.
   Future<Overview> getOverview();
 
   /// Runs one product command through the real core and returns its machine

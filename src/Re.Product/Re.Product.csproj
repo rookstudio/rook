@@ -5,9 +5,11 @@
     <PackageDescription>Surface-neutral product command contracts and presentation helpers shared by launcher modules.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <InternalsVisibleTo Include="Re.Cli.Tests" />
+    <InternalsVisibleTo Include="rl" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
-    <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" />
   </ItemGroup>
 </Project>

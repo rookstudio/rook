@@ -60,9 +60,10 @@ IAccountProvider {
 }
 ```
 
-`AccountProviderRegistry` is seeded by the composition root and filled by optional provider
-modules. `Re.Module.Accounts` always registers the offline provider; Microsoft and Ely.by are
-separate startup modules.
+`AccountProviderRegistry` is seeded by the composition root; modules contribute providers through
+`IModuleBuilder.AddAccountProvider`, and the loader applies accepted contributions after a
+successful load. `Re.Module.Accounts` always contributes the offline provider; Microsoft and Ely.by
+are separate startup modules.
 
 ### Capabilities
 
@@ -79,11 +80,13 @@ Minecraft asks for both Minecraft flavors in one broker call. Sunrise asks only 
 being passed through as a Mojang session.
 
 `IAccountSessionBroker.AcquireAsync(account, capabilities)` selects the first capability the
-provider advertises, refreshes an expiring credential, and returns an `AccountSession` with the
-opaque reference and a read-only view of the account vault. `Supports(account, capability)` answers
-the same question without refreshing or reading a credential, so a game status can say whether an
-online session is available before Play is attempted. A game converts the access token to its
-own launch boundary; the token never enters product metadata, command arguments, logs or JSON.
+provider advertises, refreshes an expiring credential, and returns an `AccountSession`. The session
+is broker-issued and opaque: its credential reference and source vault are private, and a game asks
+for a read-only `ProjectCredential()` projection bound to that one credential. It cannot use the
+session to read another account. `Supports(account, capability)` answers the same question without
+refreshing or reading a credential, so a game status can say whether an online session is
+available before Play is attempted. A game converts the access token to its own launch boundary;
+the token never enters product metadata, command arguments, logs or JSON.
 
 ### Selection
 

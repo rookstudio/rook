@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/accounts_page.dart';
 import 'package:relauncher_desktop/src/ui/activity_page.dart';
@@ -81,11 +81,13 @@ class _LauncherShellState extends State<LauncherShell> {
                         controller: controller,
                         onOpenLibrary: () => _select(LauncherSection.library),
                         onOpenAccounts: () => _select(LauncherSection.accounts),
+                        onOpenDiscover: () => _select(LauncherSection.discover),
                         onOpenGame: _openGame,
                       ),
                       LauncherSection.library => LibraryPage(
                         controller: controller,
                         onOpenGame: _openGame,
+                        onOpenDiscover: () => _select(LauncherSection.discover),
                       ),
                       LauncherSection.discover => RegistryPage(
                         controller: controller,

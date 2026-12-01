@@ -15,8 +15,13 @@ public enum ModuleVerification
     /// <summary>A declared assembly digest matched, but no signature was declared.</summary>
     DigestOnly,
 
-    /// <summary>A declared digest matched and the manifest signature verified against the pinned key.</summary>
+    /// <summary>A declared digest matched and the manifest signature verified against the pinned key
+    /// over a signature-version-2 payload, so every listed file matched too.</summary>
     Signed,
+
+    /// <summary>A declared digest matched and a signature-version-1 signature verified against the
+    /// pinned key. Only the entry assembly bytes were covered; sibling files were not.</summary>
+    SignedEntryOnly,
 
     /// <summary>The manifest matched a signed revocation entry; the loader refuses it even when
     /// its digest and signature are otherwise valid.</summary>
@@ -43,6 +48,10 @@ public sealed record ModuleTrustPolicy(
     ModuleTrustMode Mode = ModuleTrustMode.Permissive,
     string? PublicKeyPath = null)
 {
+    /// <summary>An in-memory public key PEM used when <see cref="PublicKeyPath"/> is absent. The
+    /// launcher uses it for the official release key; a deployment file path still wins.</summary>
+    public string? PublicKeyPem { get; init; }
+
     /// <summary>The settings an installation without any trust configuration gets: existing
     /// unsigned modules load unchanged.</summary>
     public static ModuleTrustPolicy Permissive { get; } = new();
@@ -55,6 +64,11 @@ public sealed record ModuleTrustPolicy(
     /// against the pinned key and be fresh enough for <see cref="OfflineGraceDays"/>; otherwise
     /// pinned startup refuses modules rather than silently skipping revocation.</summary>
     public string? RevocationPath { get; init; }
+
+    /// <summary>Optional absolute URL for the signed revocation feed. Absent means the official
+    /// primary and mirror are used; a local <see cref="RevocationPath"/> still wins. The feed is
+    /// fetched only by audit, verify and registry install, never during module load.</summary>
+    public string? RevocationsUrl { get; init; }
 
     /// <summary>How long an expired revocation list stays usable while the host is offline. A
     /// negative value is a configuration error. Defaults to 30 days.</summary>
@@ -86,6 +100,10 @@ public sealed record ModuleTrustPolicy(
         revocationPath = string.IsNullOrWhiteSpace(revocationPath)
             ? null
             : revocationPath.Trim();
+        var revocationsUrl = read(ModuleRevocationFeed.UrlVariable);
+        revocationsUrl = string.IsNullOrWhiteSpace(revocationsUrl)
+            ? null
+            : revocationsUrl.Trim();
         var graceText = read("RL_MODULE_REVOCATION_GRACE_DAYS");
         var graceDays = 30;
         if (!string.IsNullOrWhiteSpace(graceText)
@@ -102,6 +120,7 @@ public sealed record ModuleTrustPolicy(
         {
             ConfigurationError = error,
             RevocationPath = revocationPath,
+            RevocationsUrl = revocationsUrl,
             OfflineGraceDays = graceDays,
         };
     }
@@ -113,8 +132,13 @@ public sealed record ModuleTrustPolicy(
     }
 }
 
+/// <summary>One file named by a signature-version-2 module signature, relative to the module
+/// directory. The writer sorts a package's files by ordinal path.</summary>
+public sealed record ModuleSignedFile(string Path, string Sha256);
+
 /// <summary>The exact text a module signature covers. The canonical form is the manifest identity
-/// and host metadata, never the assembly bytes: the digest binds the bytes to the signed text.</summary>
+/// and host metadata plus, for version 2, every covered file digest; never the assembly bytes: the
+/// digests bind the bytes to the signed text.</summary>
 public sealed record ModuleSignaturePayload(
     string Id,
     string Version,
@@ -122,16 +146,46 @@ public sealed record ModuleSignaturePayload(
     int MinHostApi,
     IReadOnlyList<string> Permissions)
 {
-    /// <summary>The canonical UTF-8 text: <c>id\nversion\nsha256\nminHostApi\nsorted permissions\n</c>.
-    /// Permissions are sorted ordinally and joined with commas; an empty set leaves an empty line.</summary>
+    /// <summary>The signature version that covers only the entry assembly digest.</summary>
+    public const int EntryOnlyVersion = 1;
+
+    /// <summary>The signature version that covers every file in <see cref="Files"/>.</summary>
+    public const int AllFilesVersion = 2;
+
+    /// <summary>Which canonical text this payload signs. Defaults to the entry-only version so
+    /// callers that predate whole-directory signing keep their exact bytes.</summary>
+    public int SignatureVersion { get; init; } = EntryOnlyVersion;
+
+    /// <summary>The covered files for <see cref="AllFilesVersion"/>. Empty for version 1.</summary>
+    public IReadOnlyList<ModuleSignedFile> Files { get; init; } = [];
+
+    /// <summary>The canonical UTF-8 text. Version 1 is
+    /// <c>id\nversion\nsha256\nminHostApi\nsorted permissions\n</c>. Version 2 is that same text
+    /// with a <c>2\n</c> line appended, then one <c>path\tsha256\n</c> line per file in ordinal path
+    /// order. Permissions are sorted ordinally and joined with commas; an empty set leaves an empty
+    /// line.</summary>
     public string Canonical()
     {
         var permissions = string.Join(
             ",",
             (Permissions ?? []).OrderBy(permission => permission, StringComparer.Ordinal));
-        return string.Create(
+        var identity = string.Create(
             CultureInfo.InvariantCulture,
             $"{Id}\n{Version}\n{Sha256}\n{MinHostApi}\n{permissions}\n");
+        if (SignatureVersion != AllFilesVersion)
+            return identity;
+
+        var builder = new StringBuilder(identity);
+        builder.Append(CultureInfo.InvariantCulture, $"{SignatureVersion}\n");
+        foreach (var file in (Files ?? []).OrderBy(file => file.Path, StringComparer.Ordinal))
+        {
+            builder.Append(file.Path)
+                .Append('\t')
+                .Append(file.Sha256)
+                .Append('\n');
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>The canonical text encoded as UTF-8, ready for signing or verification.</summary>
@@ -160,9 +214,8 @@ public static class ModuleTrustVerifier
     public static string? VerifyDigest(string assemblyPath, string? expectedSha256)
     {
         var expected = expectedSha256?.Trim() ?? string.Empty;
-        if (expected.Length != 64 || !expected.All(char.IsAsciiHexDigit))
+        if (!IsHexDigest(expected))
             return $"declared sha256 '{expected}' is not a 64-character hex digest.";
-        expected = expected.ToLowerInvariant();
 
         string actual;
         try
@@ -174,11 +227,32 @@ public static class ModuleTrustVerifier
             return $"assembly '{assemblyPath}' could not be read for its digest: {exception.Message}";
         }
 
-        return CryptographicOperations.FixedTimeEquals(
-            Encoding.ASCII.GetBytes(expected),
-            Encoding.ASCII.GetBytes(actual))
+        return DigestsEqual(expected, actual)
             ? null
-            : $"assembly digest mismatch: manifest declares {expected}, file is {actual}.";
+            : $"assembly digest mismatch: manifest declares {expected.ToLowerInvariant()}, "
+                + $"file is {actual}.";
+    }
+
+    /// <summary>Loads the trust key a policy names, preferring a file path over an embedded PEM.
+    /// Returns null with a diagnostic when neither is configured or the material is invalid.</summary>
+    public static ECDsa? LoadPolicyKey(ModuleTrustPolicy policy, out string? error)
+    {
+        if (!string.IsNullOrWhiteSpace(policy.PublicKeyPath))
+        {
+            return TryLoadPublicKey(policy.PublicKeyPath, out var fileKey, out error)
+                ? fileKey
+                : null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(policy.PublicKeyPem))
+        {
+            return TryImportPublicKey(policy.PublicKeyPem, out var embeddedKey, out error)
+                ? embeddedKey
+                : null;
+        }
+
+        error = "no module trust public key is configured (RL_MODULE_TRUST_KEY).";
+        return null;
     }
 
     /// <summary>Loads a public-key PEM from disk. A private-key PEM is refused: the launcher never
@@ -300,21 +374,60 @@ public static class ModuleTrustVerifier
 
     /// <summary>Applies the deployment trust policy to one manifest without loading its assembly.
     /// The loader and the installed-module audit share this check so a signature cannot pass one
-    /// surface and fail the other.</summary>
+    /// surface and fail the other. <paramref name="moduleDirectory"/> is the module's own directory:
+    /// signature version 2 verifies every listed file and refuses an unlisted DLL there.</summary>
     public static ModuleTrustCheck VerifyManifest(
         string id,
         string version,
+        string assembly,
         string? sha256,
         string? signature,
         string? signatureAlgorithm,
         int minHostApi,
         IReadOnlyList<string>? permissions,
-        string assemblyPath,
+        string moduleDirectory,
         ModuleTrustPolicy policy,
         ECDsa? key,
         string? keyError,
+        int signatureVersion = ModuleSignaturePayload.EntryOnlyVersion,
+        IReadOnlyList<ModuleSignedFile>? files = null,
         ModuleRevocationList? revocations = null)
     {
+        if (signatureVersion is not (ModuleSignaturePayload.EntryOnlyVersion
+            or ModuleSignaturePayload.AllFilesVersion))
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' declares signature version {signatureVersion}; supported versions are "
+                + $"{ModuleSignaturePayload.EntryOnlyVersion} and "
+                + $"{ModuleSignaturePayload.AllFilesVersion}.",
+                ModuleVerification.Unsigned);
+        }
+
+        var allFiles = signatureVersion == ModuleSignaturePayload.AllFilesVersion;
+        var signedFiles = files ?? [];
+        if (!allFiles && files is not null)
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' declares a files list but signature version "
+                + $"{ModuleSignaturePayload.EntryOnlyVersion} signs only the entry assembly.",
+                ModuleVerification.Unsigned);
+        }
+
+        if (allFiles && signedFiles.Count == 0)
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' declares signature version {ModuleSignaturePayload.AllFilesVersion} "
+                + "but no files list.",
+                ModuleVerification.Unsigned);
+        }
+
+        if (allFiles && signedFiles.Any(file => file is null))
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' files list contains a null entry.",
+                ModuleVerification.Unsigned);
+        }
+
         var digest = sha256?.Trim();
         var signatureText = signature?.Trim();
         var hasDigest = !string.IsNullOrEmpty(digest);
@@ -352,7 +465,11 @@ public static class ModuleTrustVerifier
             }
 
             var payload = new ModuleSignaturePayload(
-                id, version, digest!, minHostApi, permissions ?? []);
+                id, version, digest!, minHostApi, permissions ?? [])
+            {
+                SignatureVersion = signatureVersion,
+                Files = allFiles ? [.. signedFiles] : [],
+            };
             var signatureError = VerifySignature(key, payload, signatureText);
             if (signatureError is not null)
                 return new ModuleTrustCheck(
@@ -360,9 +477,18 @@ public static class ModuleTrustVerifier
                     ModuleVerification.Unsigned);
         }
 
+        if (allFiles)
+        {
+            var filesError = VerifySignedFiles(moduleDirectory, assembly, signedFiles);
+            if (filesError is not null)
+                return new ModuleTrustCheck($"Module '{id}' {filesError}", ModuleVerification.Unsigned);
+        }
+
         if (hasDigest)
         {
-            var digestError = VerifyDigest(assemblyPath, digest);
+            var digestError = VerifyDigest(
+                Path.Combine(moduleDirectory, assembly),
+                digest);
             if (digestError is not null)
                 return new ModuleTrustCheck(
                     $"Module '{id}' {digestError}",
@@ -379,11 +505,160 @@ public static class ModuleTrustVerifier
         return new ModuleTrustCheck(
             null,
             hasSignature
-                ? ModuleVerification.Signed
+                ? allFiles
+                    ? ModuleVerification.Signed
+                    : ModuleVerification.SignedEntryOnly
                 : hasDigest
                     ? ModuleVerification.DigestOnly
                     : ModuleVerification.Unsigned);
     }
+
+    /// <summary>Whole-directory guarantees for signature version 2: the entry assembly is listed,
+    /// every top-level DLL is listed, and every listed file is a regular file inside the module
+    /// directory whose bytes match the declared digest.</summary>
+    private static string? VerifySignedFiles(
+        string moduleDirectory,
+        string assembly,
+        IReadOnlyList<ModuleSignedFile> files)
+    {
+        if (!files.Any(file => file is not null
+                && string.Equals(file.Path, assembly, StringComparison.Ordinal)))
+        {
+            return $"files list does not include its entry assembly '{assembly}'.";
+        }
+
+        var listed = new HashSet<string>(
+            files.Select(file => file?.Path ?? string.Empty),
+            StringComparer.OrdinalIgnoreCase);
+        string[] dlls;
+        try
+        {
+            dlls = Directory
+                .EnumerateFiles(moduleDirectory, "*", SearchOption.TopDirectoryOnly)
+                .Where(file => string.Equals(
+                    Path.GetExtension(file),
+                    ".dll",
+                    StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            return $"module directory could not be listed for its DLLs: {exception.Message}";
+        }
+
+        foreach (var dll in dlls)
+        {
+            var name = Path.GetFileName(dll);
+            if (!listed.Contains(name))
+                return $"assembly '{name}' in the module directory is not listed in the signed files.";
+        }
+
+        foreach (var file in files)
+        {
+            if (file is null)
+                return "files list contains a null entry.";
+            var path = file.Path ?? string.Empty;
+            if (!IsSafeRelativePath(path))
+                return $"file '{path}' is not a relative path without '..', an absolute root, a "
+                    + "backslash, a drive/stream separator or NUL.";
+
+            var declared = file.Sha256?.Trim() ?? string.Empty;
+            if (!IsHexDigest(declared))
+                return $"file '{path}' declares sha256 '{file.Sha256}', not a 64-character hex digest.";
+
+            if (!TryResolveInside(moduleDirectory, path, out var fullPath))
+                return $"file '{path}' resolves outside the module directory.";
+
+            FileAttributes attributes;
+            try
+            {
+                if (!File.Exists(fullPath))
+                    return $"file '{path}' is missing.";
+                attributes = File.GetAttributes(fullPath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return $"file '{path}' could not be inspected: {exception.Message}";
+            }
+
+            if (attributes.HasFlag(FileAttributes.Directory)
+                || attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return $"file '{path}' is not a regular file.";
+            }
+
+            string actual;
+            try
+            {
+                actual = ComputeSha256(fullPath);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return $"file '{path}' could not be read for its digest: {exception.Message}";
+            }
+
+            if (!DigestsEqual(declared, actual))
+                return $"file '{path}' digest mismatch: manifest declares {declared}, file is {actual}.";
+        }
+
+        return null;
+    }
+
+    private static bool IsSafeRelativePath(string path)
+    {
+        if (string.IsNullOrEmpty(path)
+            || path.Contains('\0')
+            || path.Contains('\\')
+            || path.Contains(':'))
+        {
+            return false;
+        }
+
+        if (path[0] == '/' || Path.IsPathRooted(path))
+            return false;
+
+        foreach (var segment in path.Split('/'))
+        {
+            if (segment.Length == 0 || segment is "." or "..")
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryResolveInside(string moduleDirectory, string relativePath, out string fullPath)
+    {
+        fullPath = string.Empty;
+        string root;
+        try
+        {
+            root = Path.GetFullPath(moduleDirectory);
+            var prefix = root.EndsWith(Path.DirectorySeparatorChar)
+                ? root
+                : root + Path.DirectorySeparatorChar;
+            var candidate = Path.GetFullPath(Path.Combine(root, relativePath));
+            if (!candidate.StartsWith(prefix, StringComparison.Ordinal))
+                return false;
+            fullPath = candidate;
+            return true;
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or NotSupportedException
+            or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsHexDigest(string? value) =>
+        value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
+
+    private static bool DigestsEqual(string expected, string actual) =>
+        CryptographicOperations.FixedTimeEquals(
+            Encoding.ASCII.GetBytes(expected.ToLowerInvariant()),
+            Encoding.ASCII.GetBytes(actual));
 
     private static bool Verify(
         ECDsa key,

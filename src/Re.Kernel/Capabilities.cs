@@ -23,6 +23,7 @@ public sealed class CapabilityBroker : ICapabilityBroker
 {
     private readonly IReadOnlyList<Seal> _seals;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _granted;
+    private readonly IReadOnlyList<string> _roots;
 
     /// <summary>Creates a broker over the areas the user granted and the areas nothing may write.</summary>
     /// <param name="granted">Per effect kind, the allowed target prefixes; outside every granted prefix is refused (no ambient permission).</param>
@@ -30,14 +31,34 @@ public sealed class CapabilityBroker : ICapabilityBroker
     public CapabilityBroker(
         IReadOnlyDictionary<string, IReadOnlyList<string>> granted,
         IReadOnlyList<Seal>? seals = null)
+        : this(granted, seals, roots: null)
+    {
+    }
+
+    /// <summary>Creates a broker that also knows the session's additional realm roots. An effect
+    /// routed to one of those roots needs no separate prefix grant for the filesystem family: the
+    /// root is declared by host composition, so declaring it is the grant, and the realm's own
+    /// escape check still confines every target beneath it. Grants for every other family (network,
+    /// process, store) are unchanged.</summary>
+    /// <param name="granted">Per effect kind, the allowed target prefixes for the default root.</param>
+    /// <param name="seals">Areas nothing may write, whatever it holds.</param>
+    /// <param name="roots">Opaque ids of the additional declared roots.</param>
+    public CapabilityBroker(
+        IReadOnlyDictionary<string, IReadOnlyList<string>> granted,
+        IReadOnlyList<Seal>? seals,
+        IReadOnlyList<string>? roots)
     {
         _granted = granted;
         _seals = seals ?? Array.Empty<Seal>();
+        _roots = roots ?? Array.Empty<string>();
     }
 
     /// <summary>Why a step may not act. Null when it may.</summary>
     public Diagnostic? Validate(StepEnvelope step)
     {
+        if (CheckRoot(step.Root) is { } unknownRoot)
+            return unknownRoot;
+
         foreach (var effect in step.Effects)
         {
             // Checked first: a relative target would collapse somewhere other than what this prefix
@@ -48,17 +69,70 @@ public sealed class CapabilityBroker : ICapabilityBroker
                     $"'{effect.Target}' contains relative path components ('.'/'..'); a declared " +
                     "target must be canonical so the validated path is the written path");
 
+            if (EffectKinds.IsDelete(effect) && !effect.Write)
+                return new Diagnostic(
+                    "capability.delete-read", null, null,
+                    $"'{effect.Target}' is declared as a delete; a delete mutates its target and " +
+                    "must carry Write=true");
+
             if (effect.Write && FindSeal(effect) is { } seal)
                 return new Diagnostic(
                     "capability.sealed", null, null,
                     $"'{effect.Target}' is inside sealed '{seal.Prefix}' ({seal.Reason})");
 
-            if (!IsGranted(effect))
+            if (!IsGranted(effect, step.Root))
                 return new Diagnostic(
                     "capability.ungranted", null, null,
                     $"no grant covers {effect.Kind} '{effect.Target}'");
         }
 
+        return null;
+    }
+
+    /// <summary>Refuses a root this session never opened, naming it; a plan cannot reach a
+    /// directory by guessing its id.</summary>
+    private Diagnostic? CheckRoot(string? root)
+    {
+        if (root is null
+            || string.Equals(root, KernelRealmRoot.DefaultId, StringComparison.Ordinal)
+            || _roots.Contains(root, StringComparer.Ordinal))
+            return null;
+
+        return new Diagnostic(
+            "realm.unknown-root", null, null,
+            $"root '{root}' is not open in this session; the host composition declares which roots " +
+            "a plan may reach");
+    }
+
+    /// <summary>Resolves a root's id to the grants that apply. An additional declared root grants
+    /// its whole filesystem subtree by declaration, so the only thing left is the realm's escape
+    /// check; every other family is still granted by prefix.</summary>
+    private static string Family(string kind) =>
+        string.Equals(kind, EffectKinds.FileDelete, StringComparison.Ordinal)
+            ? EffectKinds.FileSystem
+            : kind;
+
+    private bool IsWritableRoot(string? root) =>
+        root is not null
+        && !string.Equals(root, KernelRealmRoot.DefaultId, StringComparison.Ordinal)
+        && _roots.Contains(root, StringComparer.Ordinal);
+
+    private bool IsGranted(Effect effect, string? root)
+    {
+        if (IsWritableRoot(root)
+            && string.Equals(Family(effect.Kind), EffectKinds.FileSystem, StringComparison.Ordinal))
+            return true;
+
+        return _granted.TryGetValue(Family(effect.Kind), out var prefixes)
+            && prefixes.Any(prefix => Covers(prefix, effect.Target));
+    }
+
+    private Seal? FindSeal(Effect effect)
+    {
+        foreach (var seal in _seals)
+            if (string.Equals(Family(seal.Kind), Family(effect.Kind), StringComparison.Ordinal)
+                && Covers(seal.Prefix, effect.Target))
+                return seal;
         return null;
     }
 
@@ -70,18 +144,6 @@ public sealed class CapabilityBroker : ICapabilityBroker
 
         return Task.FromResult<ICapability>(new Handle(step.Effects, _seals));
     }
-
-    private Seal? FindSeal(Effect effect)
-    {
-        foreach (var seal in _seals)
-            if (seal.Kind == effect.Kind && Covers(seal.Prefix, effect.Target))
-                return seal;
-        return null;
-    }
-
-    private bool IsGranted(Effect effect) =>
-        _granted.TryGetValue(effect.Kind, out var prefixes)
-        && prefixes.Any(prefix => Covers(prefix, effect.Target));
 
     /// <summary>Whether a target has a whole segment equal to '.' or '..' on either separator; dots inside a filename are not this.</summary>
     internal static bool IsRelative(string target)
@@ -128,7 +190,11 @@ public sealed class CapabilityBroker : ICapabilityBroker
         {
             if (IsRevoked)
                 return false;
-            if (write && seals.Any(s => s.Kind == kind && Covers(s.Prefix, target)))
+            // A seal names the family it protects ('fs'), so a delete in that family is refused by
+            // a seal on 'fs' exactly as a write is; a delete must never be the way around a seal.
+            if (write && seals.Any(s =>
+                    string.Equals(Family(s.Kind), Family(kind), StringComparison.Ordinal)
+                    && Covers(s.Prefix, target)))
                 return false;
             return Effects.Any(e => e.Kind == kind
                                     && (e.Write || !write)
@@ -138,7 +204,9 @@ public sealed class CapabilityBroker : ICapabilityBroker
         public bool AuthorizesExact(Effect effect) =>
             !IsRevoked
             && (!effect.Write
-                || !seals.Any(s => s.Kind == effect.Kind && Covers(s.Prefix, effect.Target)))
+                || !seals.Any(s =>
+                    string.Equals(Family(s.Kind), Family(effect.Kind), StringComparison.Ordinal)
+                    && Covers(s.Prefix, effect.Target)))
             && Effects.Contains(effect);
 
         public void Dispose() => IsRevoked = true;

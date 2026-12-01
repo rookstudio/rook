@@ -26,17 +26,6 @@ public sealed class PlatformVocabularyPlugin : IPlugin
                 MinimumTrust: TrustLevel.Signed,
                 Wire: WireMode.Serializable));
 
-        // Where a third party binds to a verb rather than a game; the platform picks by the kind
-        // that claimed it.
-        builder.DefineExtensionPoint<SubjectKindDeclaration>(
-            VocabularyPoints.AspectProviders,
-            new ExtensionPointPolicy(
-                Cardinality.Many,
-                Ordering.Priority,
-                OnConflict.AllHonored,
-                MinimumTrust: TrustLevel.Signed,
-                Wire: WireMode.Serializable));
-
         // Declaring reach buys nothing on its own — a surface still has to be told yes — so the
         // floor is the same Signed as a kind declaration, and every contribution is honored: two
         // ecosystems needing the same host is not a conflict, and each is granted its own anyway.

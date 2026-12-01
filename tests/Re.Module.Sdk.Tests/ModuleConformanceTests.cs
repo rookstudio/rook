@@ -23,14 +23,14 @@ public sealed class ModuleConformanceTests
     }
 
     [Fact]
-    public void ModuleContractTypesLiveInTheSdkAssembly()
+    public void ModuleContractTypesLiveInTheContractsAssembly()
     {
-        typeof(ILauncherModule).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
-        typeof(IModuleBuilder).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
-        typeof(ModuleCommandGroup).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
-        typeof(ModuleServices).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
-        typeof(LauncherModuleContractAttribute).Assembly.GetName().Name.Should().Be("Re.Module.Sdk");
-        ModuleContract.Version.Should().Be(3);
+        typeof(ILauncherModule).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
+        typeof(IModuleBuilder).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
+        typeof(ModuleCommandGroup).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
+        typeof(ModuleServices).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
+        typeof(LauncherModuleContractAttribute).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
+        ModuleContract.Version.Should().Be(1);
     }
 
     [Fact]
@@ -97,8 +97,8 @@ public sealed class ModuleConformanceTests
             File.WriteAllText(
                 manifestPath,
                 File.ReadAllText(manifestPath).Replace(
-                    "\"schemaVersion\": 2,",
-                    "\"schemaVersion\": 2,\n  \"kind\": \"game\","));
+                    "\"schemaVersion\": 1,",
+                    "\"schemaVersion\": 1,\n  \"kind\": \"game\","));
 
             var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
 
@@ -113,6 +113,83 @@ public sealed class ModuleConformanceTests
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void AccountProvidersAndShareGamesAreCapturedAndDeduplicated()
+    {
+        var report = ModuleConformance.Inspect(new DuplicateContributionModule());
+
+        report.AccountProviders.Should().Equal("duplicate-provider", "duplicate-provider");
+        report.ShareGames.Should().Equal("duplicate-game", "duplicate-game");
+        report.Issues.Select(issue => issue.Code).Should().Contain(
+            "account-provider.duplicate", "share-game.duplicate");
+    }
+
+    private sealed class DuplicateContributionModule : ILauncherModule
+    {
+        public string Id => "duplicate-contributions";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Register(IModuleBuilder builder)
+        {
+            builder.AddAccountProvider(new FakeAccountProvider());
+            builder.AddAccountProvider(new FakeAccountProvider());
+            builder.AddShareGame(new FakeShareGame());
+            builder.AddShareGame(new FakeShareGame());
+        }
+    }
+
+    private sealed class FakeAccountProvider : Re.Accounts.IAccountProvider
+    {
+        public string Id => "duplicate-provider";
+
+        public string DisplayName => "Duplicate provider";
+
+        public IReadOnlyCollection<string> Capabilities => ["test:login"];
+
+        public Task<Re.Accounts.AccountLoginResult> LoginAsync(
+            Re.Accounts.AccountLoginRequest request,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<Re.Accounts.AccountLoginResult> RefreshAsync(
+            Re.Accounts.Account account,
+            Re.Accounts.AccountCredential current,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class FakeShareGame : Re.Product.Sharing.IShareGame
+    {
+        public string GameId => "duplicate-game";
+
+        public string DisplayName => "Duplicate game";
+
+        public Task<IReadOnlyList<Re.Product.Sharing.ShareLocalTarget>> ListTargetsAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<Re.Product.Sharing.ShareLocalTarget>>([]);
+
+        public Task<Re.Product.Sharing.ShareCapture> CaptureAsync(
+            Re.Product.Sharing.ShareCaptureRequest request,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<Re.Product.Sharing.SharePreview> PreviewAsync(
+            Re.Product.Sharing.SharePreviewRequest request,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<Re.Product.Sharing.ShareApplyResult> ApplyAsync(
+            Re.Product.Sharing.ShareApplyRequest request,
+            CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<string?> FingerprintAsync(
+            string localTargetId,
+            CancellationToken ct = default) =>
+            Task.FromResult<string?>(null);
     }
 
     private sealed class NoPresenceModule : ILauncherModule

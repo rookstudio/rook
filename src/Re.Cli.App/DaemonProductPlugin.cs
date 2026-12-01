@@ -20,6 +20,7 @@ internal sealed class DaemonProductPlugin(DaemonGateway daemon, bool machineRead
         // The daemon reads its own in-flight ledger back after a restart through the component store,
         // so its record type must be registered in a plugin the daemon process loads.
         builder.Component<DaemonOperationRecord>();
+        builder.Component<DaemonCommandHistoryRecord>();
         builder.Export<IDaemonOperations>(_ => new DaemonOperationsAdapter(daemon, machineReadable));
         builder.AddDaemonCommands();
     }
@@ -57,7 +58,8 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
                             Kind: "probe",
                             Target: Math.Clamp(value.Seconds, 1, 60).ToString(
                                 System.Globalization.CultureInfo.InvariantCulture)),
-                        ct),
+                        ct,
+                        machineReadable ? null : new ConsoleOperationProgress(Console.Error)),
                 "ops.list" => await ListAsync(ct),
                 "attach" when input is AttachInput value =>
                     await AttachAsync(value.Operation, value.Follow, ct),
@@ -118,14 +120,17 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         var status = await daemon.StatusAsync(ct);
         var fields = new List<ResultField>
         {
+            new("Running", status.Listening ? "true" : "false"),
             new("Daemon", status.Listening ? "running" : "not running"),
             new("Socket", status.SocketPath),
         };
         if (status.Pid is { } pid)
             fields.Add(new ResultField(
                 "Pid", status.PidAlive ? pid.ToString() : $"{pid} (stale)"));
+        // Asking whether the daemon runs is a successful read in both states: exit 0 lets a
+        // script branch on the field instead of treating "not running" as an operation failure.
         return new ProductCommandResult(
-            status.Listening,
+            true,
             fields,
             new LauncherDaemonStatusView(
                 status.Listening,
@@ -147,8 +152,20 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
     private async Task<ProductCommandResult> ListAsync(CancellationToken ct)
     {
         if (!await daemon.IsRunningAsync(ct))
-            return ProductCommandResult.Failure(
-                "The daemon is not running. Start it with `rl daemon start`.");
+        {
+            // An absent daemon hosts no operations: the read is still successful and the empty
+            // list is the answer, not an operation failure.
+            return ProductCommandResult.Success("Operations", "none")
+                with
+                {
+                    Fields =
+                    [
+                        new ResultField("Running", "false"),
+                        new ResultField("Operations", "none"),
+                    ],
+                    Payload = new LauncherOperationListView([]),
+                };
+        }
 
         var ops = new List<DaemonOpSummary>();
         await foreach (var frame in daemon.SendAsync(new DaemonRequest(DaemonProtocol.List), ct))
@@ -160,8 +177,13 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         }
 
         if (ops.Count == 0)
-            return ProductCommandResult.Success("Operations", "none")
-                with { Payload = new LauncherOperationListView([]) };
+            return new ProductCommandResult(
+                true,
+                [
+                    new ResultField("Running", "true"),
+                    new ResultField("Operations", "none"),
+                ],
+                Payload: new LauncherOperationListView([]));
 
         var ordered = ops.OrderByDescending(op => op.StartedAt).ToList();
         // The flat fields stay the machine-readable and plain-text truth; the table below only adds

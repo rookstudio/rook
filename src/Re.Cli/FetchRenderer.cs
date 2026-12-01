@@ -36,17 +36,19 @@ internal static class FetchRenderer
     ];
 
     /// <summary>Renders the whole page: emblem beside heading, boxes, next command and palette.</summary>
-    public static void Render(FetchView view)
+    internal static void Render(IAnsiConsole console, FetchView view)
     {
+        ArgumentNullException.ThrowIfNull(console);
         ArgumentNullException.ThrowIfNull(view);
 
-        var consoleWidth = Math.Max(24, AnsiConsole.Profile.Width);
+        var consoleWidth = Math.Max(24, console.Profile.Width);
         var accent = AccentOf(view);
-        var emblem = EmblemOf(view, accent);
+        var emblem = EmblemOf(console, view, accent);
         var showEmblem = emblem is not null
+            && console.Profile.Capabilities.Unicode
             && emblem.Width + LogoGap + MinBodyWidth <= consoleWidth;
         var bodyWidth = consoleWidth - (showEmblem ? emblem!.Width + LogoGap : 0) - 2;
-        var body = Body(view, accent, Math.Max(20, Math.Min(MaxBoxWidth, bodyWidth)));
+        var body = Body(console, view, accent, Math.Max(20, Math.Min(MaxBoxWidth, bodyWidth)));
 
         IRenderable page = body;
         if (showEmblem)
@@ -58,15 +60,16 @@ internal static class FetchRenderer
             page = row;
         }
 
-        AnsiConsole.WriteLine();
-        AnsiConsole.Write(page);
-        AnsiConsole.WriteLine();
+        console.WriteLine();
+        ResultLayout.Write(console, page);
+        console.WriteLine();
     }
 
     /// <summary>The right-hand column: heading, boxes, the next command and the palette strip.</summary>
-    private static IRenderable Body(FetchView view, Color accent, int boxWidth)
+    private static IRenderable Body(
+        IAnsiConsole console, FetchView view, Color accent, int boxWidth)
     {
-        var rows = new List<IRenderable> { Heading(view.Heading, accent, boxWidth) };
+        var rows = new List<IRenderable> { Heading(accent, view.Heading, boxWidth) };
         foreach (var section in view.Sections.Where(section => section.Facts.Count > 0))
         {
             rows.Add(Box(section, accent, boxWidth));
@@ -81,7 +84,7 @@ internal static class FetchRenderer
 
     /// <summary>The page's title line; a heading too long for the page wraps under its own indent
     /// instead of running past the boxes.</summary>
-    private static IRenderable Heading(string heading, Color accent, int boxWidth)
+    private static IRenderable Heading(Color accent, string heading, int boxWidth)
     {
         const int Prefix = 6; // "  ❯ : "
         var lines = WrapText(heading, Math.Max(8, boxWidth - Prefix));
@@ -247,11 +250,11 @@ internal static class FetchRenderer
 
     /// <summary>The emblem beside the page: the game's own art when it supplies one, otherwise the
     /// abbreviated name in block letters. Null only when there is nothing to draw.</summary>
-    private static Emblem? EmblemOf(FetchView view, Color accent)
+    private static Emblem? EmblemOf(IAnsiConsole console, FetchView view, Color accent)
     {
         if (view.Art is { Lines.Count: > 0 } art)
         {
-            var lines = art.Lines.Select(ArtLine).ToArray();
+            var lines = art.Lines.Select(line => ArtLine(console, line)).ToArray();
             var width = art.Lines.Max(line => line.Runs.Sum(run => run.Text.GetCellWidth()));
             return new Emblem(new Rows(lines), width);
         }
@@ -260,27 +263,29 @@ internal static class FetchRenderer
         if (mark.Length == 0)
             return null;
         var figlet = new FigletText(mark).Color(accent);
-        return new Emblem(figlet, WidthOf(figlet));
+        return new Emblem(figlet, WidthOf(console, figlet));
     }
 
     /// <summary>One art line as escaped, coloured markup: art characters can never be read as
     /// markup, and a colour the game got wrong falls back to the default foreground rather than
     /// taking the page down.</summary>
-    private static IRenderable ArtLine(FetchArtLine line)
+    internal static IRenderable ArtLine(IAnsiConsole console, FetchArtLine line)
     {
+        ArgumentNullException.ThrowIfNull(console);
+
         var text = new StringBuilder();
         foreach (var run in line.Runs)
         {
-            if (AnsiConsole.Profile.Capabilities.ColorSystem == ColorSystem.NoColors
+            if (console.Profile.Capabilities.ColorSystem == ColorSystem.NoColors
                 && run.Color is { Length: 7 } ink && IsColor(ink)
-                && (run.Text.All(character => character == '█')
-                    || (IsColor(run.Background) && run.Text.All(character => character == '▀'))))
+                && (run.Text.All(character => character == '\u2588')
+                    || (IsColor(run.Background) && run.Text.All(character => character == '\u2580'))))
             {
                 var foreground = Color.FromHex(ink);
                 var background = run.Background is { } other && IsColor(other)
                     ? Color.FromHex(other) : foreground;
                 var brightness = (Luminance(foreground) + Luminance(background)) / 2;
-                text.Append("░▒▓█"[brightness / 64], run.Text.Length);
+                text.Append("\u2591\u2592\u2593\u2588"[brightness / 64], run.Text.Length);
                 continue;
             }
 
@@ -294,7 +299,8 @@ internal static class FetchRenderer
         return new Markup(text.ToString());
     }
 
-    private static int Luminance(Color color) => (299 * color.R + 587 * color.G + 114 * color.B) / 1000;
+    private static int Luminance(Color color) =>
+        (299 * color.R + 587 * color.G + 114 * color.B) / 1000;
 
     /// <summary>A <c>#rgb</c>/<c>#rrggbb</c> literal is a colour; anything else would be read as
     /// markup, so it is refused and the run keeps the default foreground.</summary>
@@ -323,11 +329,13 @@ internal static class FetchRenderer
 
     /// <summary>A renderable's true width, measured from its own segments: a <see cref="FigletText"/>
     /// reports the available width when asked, so the graphic itself is the only honest source.</summary>
-    private static int WidthOf(IRenderable renderable)
+    private static int WidthOf(IAnsiConsole console, IRenderable renderable)
     {
         var widest = 0;
         var line = 0;
-        foreach (var segment in Segments(renderable))
+        var options = new RenderOptions(
+            console.Profile.Capabilities, new Size(int.MaxValue, int.MaxValue));
+        foreach (var segment in renderable.Render(options, int.MaxValue))
         {
             if (segment.IsLineBreak)
             {
@@ -341,13 +349,6 @@ internal static class FetchRenderer
         }
 
         return Math.Max(widest, line);
-    }
-
-    private static IEnumerable<Segment> Segments(IRenderable renderable)
-    {
-        var options = new RenderOptions(
-            AnsiConsole.Profile.Capabilities, new Size(int.MaxValue, int.MaxValue));
-        return renderable.Render(options, int.MaxValue);
     }
 
     /// <summary>The glyph a fact's kind draws; the set is deliberately small and shared, so a game

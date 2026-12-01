@@ -1,60 +1,114 @@
+import 'dart:convert';
+
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 
 void main() {
-  test('overview survives the v1 wire round trip', () {
-    final overview = Overview(
-      schemaVersion: 1,
-      selectedAccountId: 'offline:steve',
-      accounts: [
-        Account(
-          id: 'offline:steve',
-          provider: 'offline',
-          username: 'Steve',
-          offline: true,
-          selected: true,
-        ),
-      ],
-      games: [
-        Game(
-          id: 'eco:minecraft',
-          name: 'Minecraft',
-          ready: true,
-          summary: 'Ready',
-          selectedInstanceId: 'main',
-          instances: [
-            Instance(
-              id: 'main',
-              name: 'Main',
-              gameId: 'eco:minecraft',
-              gameVersion: '1.21.1',
-              installed: true,
-              selected: true,
-            ),
+  test('overview parses from the command result data', () {
+    final data = jsonDecode('''
+      {
+        "succeeded": true,
+        "schemaVersion": 1,
+        "payload": {
+          "accounts": [
+            {
+              "id": "offline:steve",
+              "provider": "offline",
+              "username": "Steve",
+              "profileId": null,
+              "offline": true,
+              "selected": true,
+              "expiresAt": null
+            }
           ],
-        ),
-      ],
-    );
+          "selectedAccountId": "offline:steve",
+          "games": [
+            {
+              "id": "eco:minecraft",
+              "displayName": "Minecraft",
+              "ready": true,
+              "summary": "Ready",
+              "next": null,
+              "steps": [
+                {"label": "Account", "done": true, "command": null}
+              ],
+              "selectedAccountId": "offline:steve",
+              "selectedInstanceId": "main",
+              "instances": [
+                {
+                  "id": "main",
+                  "name": "Main",
+                  "gameId": "eco:minecraft",
+                  "gameVersion": "1.21.1",
+                  "loader": null,
+                  "selected": true,
+                  "installed": true,
+                  "pendingInstall": false,
+                  "accountId": "offline:steve",
+                  "java": {"mode": "Automatic", "target": null, "requiredMajor": 21},
+                  "launch": null
+                }
+              ],
+              "capabilities": {
+                "contributesInstances": true,
+                "usesAccounts": true,
+                "hasMods": true,
+                "managesInstall": true,
+                "managesLaunch": true,
+                "externalStore": null
+              },
+              "installState": "installed",
+              "installDetail": null,
+              "installEvidence": {
+                "source": "steam-appmanifest",
+                "buildId": "26902183",
+                "updatedAt": "2026-11-20T12:00:00+00:00"
+              }
+            }
+          ]
+        }
+      }
+    ''');
 
-    final decoded = Overview.fromBuffer(overview.writeToBuffer());
+    final overview = Overview.fromJson(data);
 
-    expect(decoded.schemaVersion, 1);
-    expect(decoded.accounts.single.offline, isTrue);
-    expect(decoded.games.single.instances.single.id, 'main');
-    expect(decoded.games.single.selectedInstanceId, 'main');
+    expect(overview.schemaVersion, 1);
+    expect(overview.accounts.single.offline, isTrue);
+    expect(overview.accounts.single.selected, isTrue);
+    expect(overview.selectedAccountId, 'offline:steve');
+    final game = overview.games.single;
+    expect(game.name, 'Minecraft');
+    expect(game.steps.single.done, isTrue);
+    expect(game.capabilities.contributesInstances, isTrue);
+    expect(game.hasInstallEvidence(), isTrue);
+    expect(game.installEvidence!.buildId, '26902183');
+    final instance = game.instances.single;
+    expect(instance.id, 'main');
+    expect(instance.loader.name, isEmpty);
+    expect(instance.java.requiredMajor, 21);
+    expect(game.selectedInstanceId, 'main');
+  });
+
+  test('an overview with no payload decodes to empty state', () {
+    final overview = Overview.fromJson(const {'succeeded': true});
+
+    expect(overview.accounts, isEmpty);
+    expect(overview.games, isEmpty);
+    expect(overview.selectedAccountId, isEmpty);
   });
 
   test('handshake states the protocol and data schema', () {
     final hello = HelloResponse(
-      protocolVersion: 3,
+      protocolVersion: 1,
       daemonVersion: 'fake-0.1.0',
       schemaVersion: 1,
     );
 
     final decoded = HelloResponse.fromBuffer(hello.writeToBuffer());
 
-    expect(decoded.protocolVersion, 3);
+    expect(decoded.protocolVersion, 1);
     expect(decoded.schemaVersion, 1);
     expect(decoded.daemonVersion, 'fake-0.1.0');
   });
@@ -111,27 +165,27 @@ void main() {
     expect(decoded.sequence, Int64(3));
   });
 
-  test('instance carries the java policy and launch settings', () {
-    final instance = Instance(
-      id: 'main',
-      java: JavaPolicy(mode: 'Managed', requiredMajor: 21),
-      launch: LaunchSettings(
-        minimumMemoryMib: 512,
-        maximumMemoryMib: 4096,
-        window: WindowSettings(width: 1280, height: 720),
-        server: ServerSettings(address: 'example.invalid', port: 25565),
-        extraJvmArguments: ['-XX:+UseG1GC'],
-        environmentVariables: [const MapEntry('A', 'B')],
-      ),
-    );
+  test('instance parses the java policy and launch settings', () {
+    final instance = Instance.fromJson(const {
+      'id': 'main',
+      'java': {'mode': 'Managed', 'requiredMajor': 21},
+      'launch': {
+        'minimumMemoryMiB': 512,
+        'maximumMemoryMiB': 4096,
+        'window': {'width': 1280, 'height': 720},
+        'server': {'address': 'example.invalid', 'port': 25565},
+        'extraJvmArguments': ['-XX:+UseG1GC'],
+        'environmentVariables': {'A': 'B'},
+      },
+    });
 
-    final decoded = Instance.fromBuffer(instance.writeToBuffer());
-
-    expect(decoded.java.mode, 'Managed');
-    expect(decoded.java.requiredMajor, 21);
-    expect(decoded.launch.maximumMemoryMib, 4096);
-    expect(decoded.launch.window.width, 1280);
-    expect(decoded.launch.server.port, 25565);
-    expect(decoded.launch.environmentVariables['A'], 'B');
+    expect(instance.java.mode, 'Managed');
+    expect(instance.java.requiredMajor, 21);
+    expect(instance.launch.maximumMemoryMiB, 4096);
+    expect(instance.launch.window.width, 1280);
+    expect(instance.launch.window.fullscreen, isFalse);
+    expect(instance.launch.server.port, 25565);
+    expect(instance.launch.environmentVariables['A'], 'B');
+    expect(instance.loader.name, isEmpty);
   });
 }

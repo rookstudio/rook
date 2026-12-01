@@ -16,7 +16,12 @@ public sealed class CatalogAdmissionTests
         var catalog = await harness.App.Registry.GetCatalogAsync();
         var captured = await harness.RunAsync("orphan");
 
-        catalog.Diagnostics.Should().Contain(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        // The rejected descriptor is reported once, at admission, where it becomes an initial
+        // diagnostic; the catalog only ever sees contributions that survived that pass.
+        harness.App.Options.InitialDiagnostics.Should().Contain(
+            diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        catalog.Diagnostics.Should().NotContain(
+            diagnostic => diagnostic.Code == DiagnosticCodes.InvalidDescriptor);
         catalog.TryGetRoot("orphan", out _).Should().BeFalse();
         captured.Exit.Should().Be(2);
         captured.Error.Should().Contain(DiagnosticCodes.UnknownCommand);

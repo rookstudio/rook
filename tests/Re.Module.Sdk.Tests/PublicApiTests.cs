@@ -9,13 +9,13 @@ namespace Re.Module.Sdk.Tests;
 /// for semantic review or a runtime compatibility guarantee.</summary>
 public sealed class PublicApiTests
 {
-    private const string BaselineFileName = "PublicApi.Re.Module.Sdk.txt";
+    private const string BaselineFileName = "PublicApi.Re.Module.Contracts.txt";
 
     [Fact]
     public void ModuleSdkPublicSurfaceMatchesBaseline()
     {
         var actual = Describe(typeof(ILauncherModule).Assembly);
-        var path = BaselinePath();
+        var path = BaselinePath(BaselineFileName);
         if (Environment.GetEnvironmentVariable("RL_UPDATE_SDK_API_BASELINE") == "1")
         {
             File.WriteAllText(path, actual);
@@ -30,7 +30,7 @@ public sealed class PublicApiTests
             "the SDK public surface changed; update the baseline and bump the package version");
     }
 
-    private static string Describe(Assembly assembly)
+    internal static string Describe(Assembly assembly)
     {
         var lines = new List<string>();
         foreach (var type in assembly.GetExportedTypes().OrderBy(TypeName, StringComparer.Ordinal))
@@ -107,7 +107,7 @@ public sealed class PublicApiTests
         return name + "<" + string.Join(", ", type.GetGenericArguments().Select(TypeName)) + ">";
     }
 
-    private static string BaselinePath()
+    internal static string BaselinePath(string fileName)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null)
@@ -115,7 +115,7 @@ public sealed class PublicApiTests
             var testProject = Path.Combine(
                 directory.FullName, "tests", "Re.Module.Sdk.Tests");
             if (Directory.Exists(testProject))
-                return Path.Combine(testProject, BaselineFileName);
+                return Path.Combine(testProject, fileName);
             directory = directory.Parent;
         }
 

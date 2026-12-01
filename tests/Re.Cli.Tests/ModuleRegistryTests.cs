@@ -7,6 +7,7 @@ using Re.Abi;
 using Re.Cli.App;
 using Re.Module.Sdk;
 using Re.Modules;
+using Re.Modules.Management;
 using Re.Platform.Local;
 
 namespace Re.Cli.Tests;
@@ -108,6 +109,38 @@ public sealed class ModuleRegistryTests
         required!.Packages.Select(package => package.Id).Should().Equal("external-sample");
         withOptional!.Packages.Select(package => package.Id)
             .Should().BeEquivalentTo("external-sample", "optional-tool");
+    }
+
+    [Fact]
+    public void Resolve_TreatsInstalledOrBundledModulesAsPresent()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("provider", "1.0.0");
+        fixture.WritePackage("accounts", "1.0.0");
+        var path = fixture.WriteRegistry(
+            signed: false,
+            fixture.Entry("provider", "1.0.0") with
+            {
+                Dependencies = [new ModuleRegistryDependency("accounts", ">=1.0.0")],
+            });
+
+        var registry = ModuleRegistry.LoadFile(
+            path,
+            key: null,
+            allowUnsigned: true,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out _)!;
+
+        var resolution = registry.Resolve(
+            "provider",
+            null,
+            null,
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["accounts"] = "1.0.0" },
+            out var error);
+
+        error.Should().BeNull();
+        resolution!.Packages.Select(package => package.Id).Should().Equal("provider");
     }
 
     [Fact]
@@ -322,8 +355,8 @@ public sealed class ModuleRegistryTests
             var assembly = typeof(Re.Sample.ExternalModule.ExternalModule).Assembly.Location;
             File.Copy(assembly, Path.Combine(source, Path.GetFileName(assembly)));
             var manifest = File.ReadAllText(SampleManifest())
-                .Replace("\"schemaVersion\": 2,",
-                    "\"schemaVersion\": 2,\n  \"version\": \"" + version + "\",");
+                .Replace("\"schemaVersion\": 1,",
+                    "\"schemaVersion\": 1,\n  \"version\": \"" + version + "\",");
             File.WriteAllText(Path.Combine(source, "module.json"), manifest);
 
             var archive = Path.Combine(Packages, $"{id}-{version}.tar.gz");

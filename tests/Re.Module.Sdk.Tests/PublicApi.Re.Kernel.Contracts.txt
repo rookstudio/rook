@@ -1,0 +1,153 @@
+type Re.Kernel.Contracts.Diagnostic
+  ctor(System.String, System.Nullable<Re.Abi.EntityRef>, System.Nullable<Re.Abi.PluginId>, System.String)
+  method Re.Kernel.Contracts.Diagnostic <Clone>$()
+  method System.Boolean Equals(Re.Kernel.Contracts.Diagnostic)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.Diagnostic, Re.Kernel.Contracts.Diagnostic)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.Diagnostic, Re.Kernel.Contracts.Diagnostic)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Nullable<Re.Abi.EntityRef>, ref System.Nullable<Re.Abi.PluginId>, ref System.String)
+  property System.Nullable<Re.Abi.EntityRef> Subject
+  property System.Nullable<Re.Abi.PluginId> Source
+  property System.String Code
+  property System.String JournalRef
+type Re.Kernel.Contracts.Effect
+  ctor(System.String, System.String, System.Boolean, System.Nullable<System.Int64>)
+  method System.Boolean Equals(Re.Kernel.Contracts.Effect)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.Effect, Re.Kernel.Contracts.Effect)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.Effect, Re.Kernel.Contracts.Effect)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Nullable<System.Int64>)
+  property System.Boolean Write
+  property System.Nullable<System.Int64> ExactBytes
+  property System.String Kind
+  property System.String Target
+type Re.Kernel.Contracts.EffectKinds
+  field System.String FileDelete = fs.delete
+  field System.String FileSystem = fs
+  method System.Boolean IsDelete(Re.Kernel.Contracts.Effect)
+  method System.Boolean IsDeleteKind(System.String)
+type Re.Kernel.Contracts.ICapability
+  method Re.Kernel.Contracts.ICapability Attenuate(System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>)
+  property System.Boolean IsRevoked
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect> Effects
+type Re.Kernel.Contracts.IProcessStarter
+  method System.Threading.Tasks.Task<Re.Kernel.Contracts.ProcessOutcome> StartAsync(Re.Kernel.Contracts.ProcessSpec, System.Threading.CancellationToken)
+type Re.Kernel.Contracts.OperationId
+  ctor(System.String)
+  method System.Boolean Equals(Re.Kernel.Contracts.OperationId)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.OperationId, Re.Kernel.Contracts.OperationId)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.OperationId, Re.Kernel.Contracts.OperationId)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String)
+  property System.String Value
+type Re.Kernel.Contracts.Payload
+  ctor(System.String, System.ReadOnlyMemory<System.Byte>)
+  method System.Boolean Equals(Re.Kernel.Contracts.Payload)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.Payload, Re.Kernel.Contracts.Payload)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.Payload, Re.Kernel.Contracts.Payload)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.ReadOnlyMemory<System.Byte>)
+  property System.ReadOnlyMemory<System.Byte> Bytes
+  property System.String SchemaId
+type Re.Kernel.Contracts.ProcessOutcome
+  ctor(System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.TimeSpan)
+  method Re.Kernel.Contracts.ProcessOutcome <Clone>$()
+  method System.Boolean Equals(Re.Kernel.Contracts.ProcessOutcome)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.ProcessOutcome, Re.Kernel.Contracts.ProcessOutcome)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.ProcessOutcome, Re.Kernel.Contracts.ProcessOutcome)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.TimeSpan)
+  property System.Boolean Started
+  property System.Boolean Successful
+  property System.Nullable<System.Int32> ExitCode
+  property System.String Error
+  property System.String StandardError
+  property System.String StandardOutput
+  property System.TimeSpan Duration
+type Re.Kernel.Contracts.ProcessOwnership
+  field Re.Kernel.Contracts.ProcessOwnership Detached = 2
+  field Re.Kernel.Contracts.ProcessOwnership Handoff = 1
+  field Re.Kernel.Contracts.ProcessOwnership Platform = 0
+  field System.Int32 value__
+type Re.Kernel.Contracts.ProcessSpec
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Collections.Generic.IReadOnlyDictionary<System.String, Re.Abi.SecretRef>, System.Boolean, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, Re.Kernel.Contracts.ProcessOwnership)
+  method Re.Kernel.Contracts.ProcessSpec <Clone>$()
+  method System.Boolean Equals(Re.Kernel.Contracts.ProcessSpec)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.ProcessSpec, Re.Kernel.Contracts.ProcessSpec)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.ProcessSpec, Re.Kernel.Contracts.ProcessSpec)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, Re.Abi.SecretRef>, ref System.Boolean, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref Re.Kernel.Contracts.ProcessOwnership)
+  property Re.Kernel.Contracts.ProcessOwnership Ownership
+  property System.Boolean WaitForExit
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, Re.Abi.SecretRef> Secrets
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Areas
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Censor
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.String Executable
+  property System.String WorkingArea
+type Re.Kernel.Contracts.Question
+  ctor(Re.Kernel.Contracts.QuestionId, Re.Kernel.Contracts.Payload, System.Boolean)
+  method Re.Kernel.Contracts.Question <Clone>$()
+  method System.Boolean Equals(Re.Kernel.Contracts.Question)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.Question, Re.Kernel.Contracts.Question)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.Question, Re.Kernel.Contracts.Question)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Kernel.Contracts.QuestionId, ref Re.Kernel.Contracts.Payload, ref System.Boolean)
+  property Re.Kernel.Contracts.Payload Body
+  property Re.Kernel.Contracts.QuestionId Id
+  property System.Boolean Blocking
+type Re.Kernel.Contracts.QuestionId
+  ctor(System.String)
+  method System.Boolean Equals(Re.Kernel.Contracts.QuestionId)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.QuestionId, Re.Kernel.Contracts.QuestionId)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.QuestionId, Re.Kernel.Contracts.QuestionId)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String)
+  property System.String Value
+type Re.Kernel.Contracts.Reversibility
+  field Re.Kernel.Contracts.Reversibility Compensable = 0
+  field Re.Kernel.Contracts.Reversibility Irreversible = 1
+  field System.Int32 value__
+type Re.Kernel.Contracts.StepEnvelope
+  ctor(Re.Kernel.Contracts.StepId, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>, Re.Kernel.Contracts.Reversibility, System.Boolean, Re.Kernel.Contracts.Payload)
+  method Re.Kernel.Contracts.StepEnvelope <Clone>$()
+  method System.Boolean Equals(Re.Kernel.Contracts.StepEnvelope)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.StepEnvelope, Re.Kernel.Contracts.StepEnvelope)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.StepEnvelope, Re.Kernel.Contracts.StepEnvelope)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Kernel.Contracts.StepId, ref System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>, ref Re.Kernel.Contracts.Reversibility, ref System.Boolean, ref Re.Kernel.Contracts.Payload)
+  property Re.Kernel.Contracts.Payload Body
+  property Re.Kernel.Contracts.Reversibility Reversibility
+  property Re.Kernel.Contracts.StepId Id
+  property System.Boolean Interruptible
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect> Effects
+  property System.String Root
+type Re.Kernel.Contracts.StepId
+  ctor(System.String)
+  method System.Boolean Equals(Re.Kernel.Contracts.StepId)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.StepId, Re.Kernel.Contracts.StepId)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.StepId, Re.Kernel.Contracts.StepId)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String)
+  property System.String Value

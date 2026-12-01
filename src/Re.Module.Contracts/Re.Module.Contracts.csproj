@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Re.Module.Contracts</AssemblyName>
+    <RootNamespace>Re.Module.Contracts</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>Re.Module.Contracts</PackageId>
+    <PackageDescription>The module compile surface: entry contract, conformance, product command ergonomics, account and share seams, progress and daemon submit contracts. No host, kernel implementation, UI toolkit or native dependency.</PackageDescription>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Games\Re.Contracts.Games.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="rl" />
+    <InternalsVisibleTo Include="Re.Modules" />
+    <InternalsVisibleTo Include="Re.Module.Sdk.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="$(OutputPath)Re.Abi.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Contracts.Commands.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Contracts.Games.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Vocab.Core.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Kernel.Contracts.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+  </ItemGroup>
+</Project>

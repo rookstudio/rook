@@ -2,7 +2,7 @@
 # The single authority on whether the app is green. Run it before every push and after every slice;
 # CI, when a remote exists, runs exactly this and nothing of its own.
 #
-# It gates the SDK first: the app consumes launcher-core by project reference, so a green app over a
+# It gates the SDK first: the app consumes rook-core by project reference, so a green app over a
 # red core measures nothing. Pass --app-only to skip that (for iterating on the app alone; the full
 # gate is what counts before a push).
 #
@@ -10,6 +10,11 @@
 # BOTH directions. A new skip means a promise was parked without a decision; a vanished skip means a
 # parked promise was deleted rather than kept, which is the one edit the invariant files forbid.
 # Changing the baseline is therefore a commit, reviewable on its own.
+#
+# It also holds the PER-ASSEMBLY TEST BASELINE in tests/test-baseline.txt: each assembly records
+# passed+skipped, and the gate fails when an assembly's total drops. Deleting tests to make a red
+# suite green therefore cannot pass silently; regenerate the file deliberately with
+# scripts/update-test-baseline.sh and review it as its own commit.
 set -euo pipefail
 
 # Node reuse leaves nproc-1 MSBuild workers resident for 15 minutes after every build. In a
@@ -19,10 +24,12 @@ export MSBUILDDISABLENODEREUSE=1
 cd "$(dirname "$0")"
 
 # Deliberate, not incidental: raise it only together with the Skip that justifies it, and lower it
-# only when the mechanism arrived and the test turned green on its own. The ten invariants live in
+# only when the mechanism arrived and the test turned green on its own. The eleven invariants live in
 # this suite (Re.Host.Tests/KernelInvariants.cs), which is why a silent skip here is the most
 # expensive one in the project.
 EXPECTED_SKIPS=0
+TEST_BASELINE=tests/test-baseline.txt
+BUILD_STAMP=artifacts/BUILD-STAMP
 
 fail() { printf '\n\033[31mGATE FAILED\033[0m — %s\n' "$1" >&2; exit 1; }
 step() { printf '\n\033[1m» %s\033[0m\n' "$1"; }
@@ -30,6 +37,81 @@ enforce_skip_baseline() {
     [ "$1" -eq "$2" ] || fail \
       "skip count is $1, baseline is $2. A new skip needs a recorded reason; a
       missing one needs proof the mechanism arrived. Change EXPECTED_SKIPS in its own commit."
+}
+
+# A release claim must carry its provenance. This dev gate deliberately accepts a dirty tree, but
+# the stamp records it, so a local build can never be mistaken for a release cut from a commit.
+# RL_MODULES and HOME are recorded because they leak the caller's environment into module discovery
+# and durable storage: the hermetic smoke below scrubs them for the published binary, but the gate
+# itself still inherits them.
+write_build_stamp() {
+    local commit status dirty rl_modules home archive_sha
+    commit=$(git rev-parse HEAD 2>/dev/null || true)
+    commit=${commit:-unknown}
+    status=$(git status --porcelain 2>/dev/null || true)
+    if [ -n "$status" ]; then dirty=yes; else dirty=no; fi
+    if [ -n "${RL_MODULES+x}" ]; then rl_modules=inherited; else rl_modules=unset; fi
+    if [ -n "${HOME+x}" ]; then home=inherited; else home=unset; fi
+    if [ -f "$archive" ]; then
+        archive_sha=$(sha256sum "$archive" | cut -d' ' -f1)
+    else
+        archive_sha=absent
+    fi
+
+    mkdir -p artifacts
+    {
+        printf 'commit=%s\n' "$commit"
+        printf 'worktree_dirty=%s\n' "$dirty"
+        printf 'rl_modules=%s\n' "$rl_modules"
+        printf 'home=%s\n' "$home"
+        printf 'tests_passed=%s\n' "$passed"
+        printf 'tests_skipped=%s\n' "$skipped"
+        printf 'archive_sha256=%s\n' "$archive_sha"
+    } >"$BUILD_STAMP"
+
+    if [ "$dirty" = yes ]; then
+        printf '\n\033[33mwarning\033[0m — worktree is dirty; %s stamps commit %s as a dev build, not a release\n' \
+          "$BUILD_STAMP" "$commit" >&2
+    fi
+    printf 'build stamp: %s (commit %s, dirty %s, %s passed + %s skipped)\n' \
+      "$BUILD_STAMP" "$commit" "$dirty" "$passed" "$skipped"
+}
+
+# Exists and carries provenance. A stamp that cannot name its commit is not a stamp; the gate must
+# fail rather than let a release be claimed from an anonymous build.
+verify_build_stamp() {
+    local stamp=${1:-$BUILD_STAMP}
+    [ -f "$stamp" ] || fail "BUILD-STAMP is missing at $stamp after publish"
+    grep -q '^commit=' "$stamp" || \
+      fail "BUILD-STAMP at $stamp has no commit= provenance line"
+}
+
+# Compare the current per-assembly totals with the checked-in baseline. Both sides are
+# passed+skipped. A missing assembly counts as zero, so deleting a project is also a drop.
+# Prints the offending assemblies and returns non-zero; `--probe-test-baseline` reuses it.
+compare_test_baseline() {
+    actual_file=$1
+    baseline_file=$2
+    dropped=0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in ''|'#'*) continue ;; esac
+        assembly=${line%%=*}
+        counts=${line#*=}
+        case "$counts" in
+            *+*) ;;
+            *) fail "test baseline entry is not passed+skipped: $line" ;;
+        esac
+        expected=$(( ${counts%%+*} + ${counts##*+} ))
+        current=$(awk -F= -v assembly="$assembly" \
+          '$1 == assembly { print $2 }' "$actual_file")
+        current=${current:-0}
+        if [ "$current" -lt "$expected" ]; then
+            printf '  %s total dropped: %s now, %s baselined\n' \
+              "$assembly" "$current" "$expected" >&2
+            dropped=1
+        fi
+    done <"$baseline_file"
+    return "$dropped"
 }
 
 case "${1:-}" in
@@ -43,6 +125,36 @@ case "${1:-}" in
         printf 'skip-baseline self-check rejected unequal counts\n'
         exit 0
         ;;
+    --probe-build-stamp)
+        probe_dir=$(mktemp -d)
+        trap 'rm -rf "$probe_dir"' EXIT
+        printf 'worktree_dirty=no\n' >"$probe_dir/BUILD-STAMP"
+        if (verify_build_stamp "$probe_dir/BUILD-STAMP") >/dev/null 2>&1; then
+            fail 'build-stamp self-check accepted a stamp without commit='
+        fi
+        printf 'commit=deadbeef\nworktree_dirty=no\n' >"$probe_dir/BUILD-STAMP"
+        (verify_build_stamp "$probe_dir/BUILD-STAMP") >/dev/null 2>&1 || \
+            fail 'build-stamp self-check rejected a stamp with commit='
+        printf 'build-stamp self-check rejected a stamp without commit= and accepted one with it\n'
+        exit 0
+        ;;
+    --probe-test-baseline)
+        probe_dir=$(mktemp -d)
+        trap 'rm -rf "$probe_dir"' EXIT
+        printf 'Sample.Tests=10+0\n' >"$probe_dir/baseline"
+        printf 'Sample.Tests=10\n' >"$probe_dir/actual"
+        if ! (compare_test_baseline "$probe_dir/actual" "$probe_dir/baseline") \
+          >/dev/null 2>&1; then
+            fail 'test-baseline self-check rejected an unchanged count'
+        fi
+        printf 'Sample.Tests=9\n' >"$probe_dir/actual"
+        if (compare_test_baseline "$probe_dir/actual" "$probe_dir/baseline") \
+          >/dev/null 2>&1; then
+            fail 'test-baseline self-check accepted a dropped count'
+        fi
+        printf 'test-baseline self-check accepted an unchanged count and rejected a dropped count\n'
+        exit 0
+        ;;
     '')
         ;;
     *)
@@ -51,17 +163,20 @@ case "${1:-}" in
 esac
 
 if [ "${app_only:-false}" != true ]; then
-    [ -x ../launcher-core/gate.sh ] || fail 'launcher-core gate is missing or not executable'
-    step 'gating the SDK first (launcher-core)'
-    ../launcher-core/gate.sh || fail 'launcher-core is red; the app cannot be green over it'
+    [ -x ../rook-core/gate.sh ] || fail 'rook-core gate is missing or not executable'
+    step 'gating the SDK first (rook-core)'
+    ../rook-core/gate.sh || fail 'rook-core is red; the app cannot be green over it'
 fi
 
 step 'english-only content'
 # A rule about prose is the easiest rule to forget, so it is mechanical: no Cyrillic in a tracked
-# file. Other non-ASCII is deliberate and stays — this script prints » and the docs quote §7.1.
+# file. Other non-ASCII is deliberate and stays — this script prints » and some docs quote
+# section names. Binary assets are skipped: an icon can contain any byte sequence.
 if git rev-parse --git-dir >/dev/null 2>&1; then
-    if offenders=$(git ls-files -z | xargs -0 grep -lP '[\x{0400}-\x{04FF}]' 2>/dev/null) &&
-       [ -n "$offenders" ]; then
+    # `xargs` returns non-zero when any grep finds nothing, which is almost every file; capturing
+    # that status in an `if` would disable the check. Collect first, decide on the collected list.
+    offenders=$(git ls-files -z | xargs -0 grep -IlP '[\x{0400}-\x{04FF}]' 2>/dev/null || true)
+    if [ -n "$offenders" ]; then
         fail "Cyrillic in tracked files (repository content is English):
 $offenders"
     fi
@@ -75,9 +190,22 @@ dotnet build --nologo || fail 'build'
 step 'SDK package consumer'
 ./scripts/check-sdk-consumer.sh || fail 'SDK package is not self-contained'
 
+step 'desktop payload contract'
+./scripts/check-gui-payloads.sh || fail 'the generated GUI payload contract is out of date'
+
+if command -v flutter >/dev/null 2>&1; then
+    step 'desktop analyze and unit tests'
+    (cd apps/desktop && flutter analyze && flutter test) || fail 'desktop tests'
+
+    step 'desktop daemon integration'
+    ./scripts/check-desktop-daemon.sh || fail 'desktop transport contract'
+else
+    printf '\ndesktop checks skipped: flutter is not installed on this host\n'
+fi
+
 step 'test'
 log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+trap 'rm -f "$log" "${actual_totals:-}"' EXIT
 # One project at a time: the crash harness, Skia and the full acceptance suite together exceed
 # the memory available to a constrained CI box; serial execution keeps the gate deterministic.
 dotnet test --nologo --no-build -m:1 2>&1 | tee "$log" || fail 'tests'
@@ -95,28 +223,40 @@ passed=$(sum Passed)
 step "result: ${passed} passed, ${skipped} skipped (baseline ${EXPECTED_SKIPS})"
 enforce_skip_baseline "$skipped" "$EXPECTED_SKIPS"
 
-step 'daemon tests'
-cargo test --manifest-path daemon/Cargo.toml --quiet || fail 'daemon tests'
+step 'per-assembly test baseline'
+[ -f "$TEST_BASELINE" ] || \
+  fail "missing $TEST_BASELINE — generate it with scripts/update-test-baseline.sh"
+actual_totals=$(mktemp)
+awk -f scripts/test-baseline.awk "$log" >"$actual_totals"
+[ -s "$actual_totals" ] || \
+  fail 'could not read per-assembly test totals from the runner output'
+compare_test_baseline "$actual_totals" "$TEST_BASELINE" || \
+  fail "an assembly's test total dropped below $TEST_BASELINE. Restore the tests, or change the
+  baseline deliberately with scripts/update-test-baseline.sh in its own commit."
+rm -f "$actual_totals"
+printf 'test baseline holds for %s assemblies\n' "$(grep -vc '^#\|^$' "$TEST_BASELINE")"
 
-# MinVer embeds the commit-derived package version. Incremental builds can keep an old
-# AssemblyInformationalVersion in a referenced project while another module is rebuilt at the
-# current version, which makes otherwise identical platform assemblies differ. Clean both
-# solutions before the release publish so every copied contract has one identity.
+step 'daemon tests'
+cargo test --locked --manifest-path daemon/Cargo.toml --quiet || fail 'daemon tests'
+
+# Every assembly carries the same fixed 1.0.0 identity. Clean both solutions before the release
+# publish so no stale copied contract or incremental output can disagree with it.
 step 'clean release outputs'
-dotnet clean launcher.slnx --configuration Release --nologo >/dev/null || \
+dotnet clean rook.slnx --configuration Release --nologo >/dev/null || \
   fail 'clean launcher release outputs'
-dotnet clean ../launcher-core/launcher-core.slnx --configuration Release --nologo >/dev/null || \
+dotnet clean ../rook-core/rook-core.slnx --configuration Release --nologo >/dev/null || \
   fail 'clean core release outputs'
 # `dotnet clean --runtime` needs a RID-specific restore that not every project declares. Remove
-# only the RID release output trees; the next publish restores them at the current MinVer identity.
-find . ../launcher-core -type d \
+# only the RID release output trees; the next publish restores them at the fixed 1.0.0 identity.
+find . ../rook-core -type d \
   \( -path '*/bin/Release/net10.0/linux-x64' -o -path '*/obj/Release/net10.0/linux-x64' \) \
   -prune -exec rm -rf {} +
 
 step 'publish rl (self-contained single-file linux-x64)'
 publish_dir=artifacts/rl-publish
 archive=artifacts/rl-linux-x64.tar.gz
-rm -rf "$publish_dir" "$archive"
+rm -rf "$publish_dir" "$archive" "$archive.sha256"
+rm -f artifacts/SHA256SUMS artifacts/SHA256SUMS.sig
 mkdir -p "$publish_dir/modules"
 dotnet publish src/Re.Cli.App/Re.Cli.App.csproj \
   --configuration Release \
@@ -156,12 +296,14 @@ if [ "$archived" != true ]; then
   tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner \
     -C "$publish_dir" -czf "$archive" rl modules || fail 'archive rl and modules'
 fi
+sha256sum "$archive" >"$archive.sha256" || fail 'checksum the archive'
+[ -s "$archive.sha256" ] || fail 'archive checksum is empty'
 
 step 'smoke published rl'
 smoke_root=$(mktemp -d)
 mkdir -p "$smoke_root/home" "$smoke_root/data" "$smoke_root/config" \
   "$smoke_root/cache" "$smoke_root/runtime" "$smoke_root/bundle" "$smoke_root/artifact"
-trap 'rm -f "$log"; rm -rf "$smoke_root"' EXIT
+trap 'rm -f "$log" "${actual_totals:-}"; rm -rf "$smoke_root"' EXIT
 tar -C "$smoke_root/artifact" -xzf "$archive" || fail 'extract rl artifact'
 [ -x "$smoke_root/artifact/rl" ] || fail 'archived rl lost its executable mode'
 [ "$(find "$smoke_root/artifact" -mindepth 1 -maxdepth 1 -printf . | wc -c)" -eq 2 ] || \
@@ -192,7 +334,7 @@ smoke_env=(
 )
 help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --help) || \
   fail 'archived rl help required a runtime service, network, or system .NET'
-[[ "$help" == *'USAGE'* && "$help" == *'COMMANDS'* ]] || \
+[[ "$help" == *'Usage'* && "$help" == *'Launcher commands'* && "$help" == *'rl module --help'* ]] || \
   fail 'archived rl returned unexpected help output'
 [[ "$help" == *'account'* && "$help" == *'share'* ]] || \
   fail 'archived rl did not load its platform modules'
@@ -203,6 +345,11 @@ module_listing=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color modu
 version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
   fail 'archived rl did not start without an installed .NET runtime'
 [[ "$version" == "rl "* ]] || fail "archived rl returned an unexpected version: $version"
+home=$(timeout 15 env "${smoke_env[@]}" COLUMNS=80 "$smoke_root/artifact/rl" --no-color) || \
+  fail 'archived rl could not open the launcher home'
+[[ "$home" == *"Rook Launcher  ${version#rl }"* && "$home" == *'No game shortcuts'* && \
+   "$home" == *'2 loaded'* && "$home" == *'rl module install <package>'* ]] || \
+  fail 'archived rl home lost the release identity, library or first action'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color journal show >/dev/null || \
   fail 'archived rl could not cold-extract and open its native SQLite journal'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" account login offline --name SmokeUser \
@@ -216,11 +363,31 @@ step 'daemon attach ownership'
 step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'
 
+step 'linux package lifecycle'
+./scripts/check-linux-package.sh "$archive" || fail 'linux package lifecycle'
+
 step 'desktop package'
 if command -v flutter >/dev/null 2>&1; then
   ./scripts/check-desktop-package.sh --build || fail 'desktop package check'
 else
   printf 'desktop package skipped: flutter is not installed on this host\n'
+fi
+
+# Stamped after every archive-writing step and before the sums that describe them: the commit,
+# dirty flag, environment and archive digest travel together, and release checksums sign exactly
+# this build.
+step 'build stamp'
+write_build_stamp
+verify_build_stamp
+
+# Runs after every step that can write a release archive, so the sums describe exactly what this
+# run published. Signing is opt-in: a normal gate must never need the private release key.
+step 'release checksums'
+./scripts/release-checksums.sh artifacts || fail 'release checksums'
+if [ -n "${RL_RELEASE_SIGNING_KEY:-}" ]; then
+  ./scripts/sign-release.sh artifacts "$RL_RELEASE_SIGNING_KEY" || fail 'sign release checksums'
+else
+  printf 'release checksums left unsigned: RL_RELEASE_SIGNING_KEY is not set\n'
 fi
 
 printf '\n\033[32mGATE GREEN\033[0m — launcher: %s passed, %s skipped; rl published and smoked\n' \

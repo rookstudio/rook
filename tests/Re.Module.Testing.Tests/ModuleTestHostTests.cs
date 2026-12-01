@@ -1,9 +1,11 @@
 using FluentAssertions;
 using Re.Abi;
+using Re.Accounts;
 using Re.Contracts.Commands;
 using Re.Module.Sdk;
 using Re.Module.Testing;
 using Re.Product;
+using Re.Product.Sharing;
 
 namespace Re.Module.Testing.Tests;
 
@@ -62,7 +64,66 @@ public sealed class ModuleTestHostTests
         services.Require<ModuleOptions>().PromptBridge.Should().BeTrue();
         services.Require<ModuleOptions>().MachineReadable.Should().BeTrue();
         services.Require<ModuleOptions>().Setting("RELIB_VISIBLE").Should().Be("visible");
-        services.Require<ModuleOptions>().Setting("RELIB_HIDDEN").Should().BeNull();
+        Assert.Throws<InvalidOperationException>(
+            () => services.Require<ModuleOptions>().Setting("RELIB_HIDDEN"));
+    }
+
+    [Fact]
+    public async Task AppliesAccountAndShareContributionsAfterRegistration()
+    {
+        await using var host = await ModuleTestHost.StartAsync(new ContributionModule());
+
+        host.AccountProviders.List().Should().ContainSingle()
+            .Which.Id.Should().Be("test-provider");
+        host.ShareGames.Games.Should().ContainSingle()
+            .Which.GameId.Should().Be("test-game");
+    }
+
+    private sealed class ContributionModule : ILauncherModule
+    {
+        public string Id => "contribution-module";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [];
+
+        public void Register(IModuleBuilder builder)
+        {
+            builder.AddAccountProvider(new TestProvider());
+            builder.AddShareGame(new TestShareGame());
+        }
+    }
+
+    private sealed class TestProvider : IAccountProvider
+    {
+        public string Id => "test-provider";
+        public string DisplayName => "Test provider";
+        public IReadOnlyCollection<string> Capabilities => ["test:login"];
+        public Task<AccountLoginResult> LoginAsync(
+            AccountLoginRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<AccountLoginResult> RefreshAsync(
+            Account account, AccountCredential current, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class TestShareGame : IShareGame
+    {
+        public string GameId => "test-game";
+        public string DisplayName => "Test game";
+        public Task<IReadOnlyList<ShareLocalTarget>> ListTargetsAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ShareLocalTarget>>([]);
+        public Task<ShareCapture> CaptureAsync(
+            ShareCaptureRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<SharePreview> PreviewAsync(
+            SharePreviewRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<ShareApplyResult> ApplyAsync(
+            ShareApplyRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+        public Task<string?> FingerprintAsync(
+            string localTargetId, CancellationToken ct = default) =>
+            Task.FromResult<string?>(null);
     }
 
     [Fact]

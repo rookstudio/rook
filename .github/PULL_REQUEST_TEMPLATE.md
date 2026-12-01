@@ -15,7 +15,7 @@ What does this PR do, and why? Link the issue it closes, if any.
 
 ## Testing
 
-- [ ] `./gate.sh` is green (SDK first, then build, all three suites, skip baseline)
+- [ ] `./gate.sh` is green (SDK first, then build, all hermetic suites, skip baseline)
 
 ## Notes
 

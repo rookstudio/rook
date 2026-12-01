@@ -1,7 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using Re.Application;
-using Re.Product;
+using Re.Cli;
 
 namespace Re.Acceptance.Tests.Product;
 

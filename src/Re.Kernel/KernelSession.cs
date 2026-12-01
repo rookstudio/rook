@@ -1,7 +1,27 @@
 using Re.Abi;
 using Re.Kernel.Contracts;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Re.Kernel;
+
+/// <summary>One absolute directory tree a session may journal effects into. The host composition
+/// declares these; the kernel builds no path and applies no allowlist, so a root is a statement of
+/// where an ecosystem's files live rather than a permission to be checked again.</summary>
+/// <param name="Id">Stable, opaque, caller-supplied id a step names in
+/// <see cref="StepEnvelope.Root"/>; never parsed as a path.</param>
+/// <param name="Path">The absolute directory the realm owns. Every target routed to this root is
+/// resolved beneath it and refused if it escapes.</param>
+public sealed record KernelRealmRoot(string Id, string Path)
+{
+    /// <summary>The id of the session's default root, the one a step with no
+    /// <see cref="StepEnvelope.Root"/> reaches.</summary>
+    public const string DefaultId = "world";
+
+    /// <summary>The default root: the workspace's own world directory.</summary>
+    public static KernelRealmRoot World(KernelWorkspace workspace) =>
+        new(DefaultId, workspace.World);
+}
 
 /// <summary>Where a run keeps its journal, staged writes and world — one place, so a command never
 /// builds a path and the kernel never learns one.</summary>
@@ -27,6 +47,10 @@ public sealed record KernelWorkspace(string Root)
     /// <summary>The journal database.</summary>
     public string Journal => Path.Combine(Root, "journal.db");
 
+    /// <summary>The apply lease file. Its existence means nothing; membership is decided by an open
+    /// exclusive handle (<see cref="ApplyLease"/>).</summary>
+    public string ApplyLock => Path.Combine(Root, "apply.lock");
+
     /// <summary>Where a projection's canonical tree digest is recorded, beside the journal. It only
     /// accelerates the satisfaction check, so a lost record costs a full verification rather than
     /// correctness — which is why it lives here and not inside the write-ahead journal.</summary>
@@ -40,7 +64,10 @@ public sealed record KernelWorkspace(string Root)
 public sealed class KernelSession : IAsyncDisposable
 {
     private readonly SqliteJournal _journal;
-    private readonly LocalRealm _realm;
+    private readonly IReadOnlyDictionary<string, LocalRealm> _realms;
+    private readonly LocalRealm _defaultRealm;
+    private readonly IReadOnlyList<string> _rootIds;
+    private readonly IReadOnlyList<string> _missingRoots;
     private readonly CapabilityBroker _broker;
     private readonly IFetcher? _fetcher;
 
@@ -75,11 +102,68 @@ public sealed class KernelSession : IAsyncDisposable
         IReadOnlyList<string>? grantedProcesses = null,
         ISecretVault? secrets = null,
         IReadOnlyList<string>? grantedStore = null)
+        : this(
+            workspace, grantedAreas, seals, grantedSources, fetcher, grantedProcesses, secrets,
+            grantedStore, realmRoots: null)
+    {
+    }
+
+    /// <summary>Opens the session with the roots named in addition to the workspace world; see the
+    /// single-root overload for the other parameters.</summary>
+    /// <param name="workspace">Where the journal and world live.</param>
+    /// <param name="grantedAreas">Target prefixes this session may write under the default
+    /// root.</param>
+    /// <param name="realmRoots">Additional absolute roots the session may journal into, each
+    /// declared by host composition and named by steps through <see cref="StepEnvelope.Root"/>. The
+    /// default <c>world</c> root is always open; an entry with that id replaces it, which is how a
+    /// host points the whole session at one external directory. One realm is opened per root over
+    /// the session's shared stage and store, so each root keeps its own escape boundary while the
+    /// journal, staging area and leases stay single.</param>
+    public KernelSession(
+        KernelWorkspace workspace,
+        IReadOnlyList<string> grantedAreas,
+        IReadOnlyList<KernelRealmRoot>? realmRoots)
+        : this(
+            workspace, grantedAreas, seals: null, grantedSources: null, fetcher: null,
+            grantedProcesses: null, secrets: null, grantedStore: null, realmRoots)
+    {
+    }
+
+    /// <summary>Opens the session with the roots named in addition to the workspace world and every
+    /// other reach the caller grants; see the single-root overload for each parameter.</summary>
+    public KernelSession(
+        KernelWorkspace workspace,
+        IReadOnlyList<string> grantedAreas,
+        IReadOnlyList<Seal>? seals,
+        IReadOnlyList<string>? grantedSources,
+        IFetcher? fetcher,
+        IReadOnlyList<string>? grantedProcesses,
+        ISecretVault? secrets,
+        IReadOnlyList<string>? grantedStore,
+        IReadOnlyList<KernelRealmRoot>? realmRoots)
     {
         Directory.CreateDirectory(workspace.Root);
         _journal = new SqliteJournal(workspace.Journal);
-        _realm = new LocalRealm(
-            workspace.World, workspace.Stage, workspace.Store, projections: workspace.Projections);
+
+        var roots = DeclareRoots(workspace, realmRoots);
+        var realms = new Dictionary<string, LocalRealm>(StringComparer.Ordinal);
+        var missing = new List<string>();
+        foreach (var root in roots)
+        {
+            // Captured before the realm materializes the directory: a root that vanished between a
+            // journalled intent and this restart is evidence recovery must see, not something the
+            // session should quietly recreate and report as "nothing was there".
+            var existed = Directory.Exists(root.Path);
+            realms[root.Id] = OpenRealm(root, workspace);
+            if (!existed && !string.Equals(root.Id, KernelRealmRoot.DefaultId, StringComparison.Ordinal))
+                missing.Add(root.Id);
+        }
+
+        _realms = realms;
+        _defaultRealm = realms[KernelRealmRoot.DefaultId];
+        _rootIds = roots.Select(root => root.Id).ToArray();
+        _missingRoots = missing;
+
         // One consented list drives both enforcement points: the broker covers the address a step
         // declared, and the fetcher covers wherever a publisher redirects it - which no plan could
         // have declared, and which nothing outside this list may reach.
@@ -102,19 +186,27 @@ public sealed class KernelSession : IAsyncDisposable
         if (store.Count > 0)
             granted[LocalRealm.StoreSourceKind] = store;
 
-        _broker = new CapabilityBroker(granted, seals);
+        // The additional roots are declared by composition, so the declaration is the grant for
+        // their filesystem family; every other family still needs its named prefix.
+        _broker = new CapabilityBroker(
+            granted, seals,
+            _rootIds.Where(id => !string.Equals(id, KernelRealmRoot.DefaultId, StringComparison.Ordinal))
+                .ToArray());
 
-        var ordinaryObserver = new RealmObserver(_realm);
-        var archiveObserver = new ArchiveProjectionObserver(_realm, ordinaryObserver);
-        Observer = new ArtifactTreeProjectionObserver(_realm, archiveObserver);
-        var ordinaryExecutor = new RealmExecutor(_realm, _fetcher);
-        var archiveExecutor = new ArchiveProjectionExecutor(_realm, ordinaryExecutor);
+        var ordinaryObserver = new RealmObserver(ResolveRealm);
+        var archiveObserver = new ArchiveProjectionObserver(
+            _defaultRealm, ordinaryObserver, ResolveRealm);
+        Observer = new ArtifactTreeProjectionObserver(
+            _defaultRealm, archiveObserver, ResolveRealm);
+        var ordinaryExecutor = new RealmExecutor(ResolveRealm, _fetcher);
+        var archiveExecutor = new ArchiveProjectionExecutor(
+            _defaultRealm, ordinaryExecutor, ResolveRealm);
         Reconciler = new Reconciler(
             _journal, Observer,
-            new ArtifactTreeProjectionExecutor(_realm, archiveExecutor), _broker,
+            new ArtifactTreeProjectionExecutor(_defaultRealm, archiveExecutor, ResolveRealm), _broker,
             adaptive: new AdaptiveBarrierPolicy(BarrierPolicy.Default.MaxConcurrency));
         Supervisor = new ProcessSupervisor(
-            _journal, _broker, secrets ?? RefusingSecretVault.Instance, _realm);
+            _journal, _broker, secrets ?? RefusingSecretVault.Instance, _defaultRealm);
         Questions = new QuestionChannel();
     }
 
@@ -132,7 +224,7 @@ public sealed class KernelSession : IAsyncDisposable
 
     /// <summary>What the realm can honestly do, for a surface to report rather than
     /// assume.</summary>
-    public RealmFeatures Features => _realm.Features;
+    public RealmFeatures Features => _defaultRealm.Features;
 
     /// <summary>Resolves what the world would be brought to, without touching it; nothing is
     /// approved yet.</summary>
@@ -150,8 +242,12 @@ public sealed class KernelSession : IAsyncDisposable
     /// without bound.</summary>
     public async Task<RecoveryReport> RecoverAsync(CancellationToken ct)
     {
-        var report = await new Recovery(_journal, Observer).RunAsync(ct).ConfigureAwait(false);
-        await _realm.PruneOrphanedProjectionsAsync(ct).ConfigureAwait(false);
+        // Recovery observes through the same root router the apply path uses, so an intent written
+        // against an external root is classified against that root and not against the world.
+        var report = await new Recovery(_journal, Observer, _rootIds, _missingRoots)
+            .RunAsync(ct).ConfigureAwait(false);
+        foreach (var realm in _realms.Values)
+            await realm.PruneOrphanedProjectionsAsync(ct).ConfigureAwait(false);
         return report;
     }
 
@@ -161,6 +257,61 @@ public sealed class KernelSession : IAsyncDisposable
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync() => await _journal.DisposeAsync();
+
+    /// <summary>Turns an opaque root id into the realm opened for it. Null and the default id reach
+    /// the session's world; a root that was never declared is refused with a typed diagnostic
+    /// naming it rather than silently reaching some other directory.</summary>
+    private LocalRealm ResolveRealm(string? root)
+    {
+        if (root is null
+            || string.Equals(root, KernelRealmRoot.DefaultId, StringComparison.Ordinal))
+            return _defaultRealm;
+        if (_realms.TryGetValue(root, out var realm))
+            return realm;
+
+        throw new CapabilityRefusedException(new Diagnostic(
+            "realm.unknown-root", null, null,
+            $"root '{root}' is not open in this session; the host composition declares which roots " +
+            "a plan may reach"));
+    }
+
+    /// <summary>The roots to open: the workspace world, plus every declared root, where a declared
+    /// entry for the default id replaces the workspace world.</summary>
+    private static IReadOnlyList<KernelRealmRoot> DeclareRoots(
+        KernelWorkspace workspace, IReadOnlyList<KernelRealmRoot>? declared)
+    {
+        var roots = new Dictionary<string, KernelRealmRoot>(StringComparer.Ordinal)
+        {
+            [KernelRealmRoot.DefaultId] = KernelRealmRoot.World(workspace),
+        };
+        foreach (var root in declared ?? [])
+        {
+            ArgumentNullException.ThrowIfNull(root);
+            ArgumentException.ThrowIfNullOrWhiteSpace(root.Id);
+            if (!Path.IsPathRooted(root.Path))
+                throw new ArgumentException(
+                    $"realm root '{root.Id}' must be an absolute path so a restart resolves the " +
+                    "same directory", nameof(declared));
+            roots[root.Id] = root;
+        }
+        return roots.Values.ToArray();
+    }
+
+    /// <summary>Opens a realm over a root, sharing the workspace's stage and store. Each root gets
+    /// its own projection ledger so an accelerator record for one root can never be read against
+    /// another root's identical relative target; the default root keeps the workspace's original
+    /// ledger so an existing one stays valid.</summary>
+    private static LocalRealm OpenRealm(KernelRealmRoot root, KernelWorkspace workspace)
+    {
+        var projections = string.Equals(root.Id, KernelRealmRoot.DefaultId, StringComparison.Ordinal)
+            ? workspace.Projections
+            : Path.Combine(workspace.Projections, "roots", RootKey(root.Id));
+        return new LocalRealm(
+            root.Path, workspace.Stage, workspace.Store, projections: projections);
+    }
+
+    private static string RootKey(string id) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)))[..16];
 
     private sealed class RefusingSecretVault : ISecretVault
     {
@@ -177,26 +328,36 @@ public sealed class KernelSession : IAsyncDisposable
             throw new InvalidOperationException("this kernel session has no secret vault");
     }
 
-    /// <summary>Observes the world through a realm.</summary>
-    private sealed class RealmObserver(LocalRealm realm) : IWorldObserver
+    /// <summary>Observes a target inside the realm named by the effect's root.</summary>
+    private sealed class RealmObserver(Func<string?, LocalRealm> realm) : IWorldObserver
     {
         public Task<Fingerprint?> ObserveAsync(
             Effect effect, Fingerprint? promised, CancellationToken ct) =>
-            realm.FingerprintAsync(effect.Target, BlobId.AlgorithmOf(promised), ct);
+            ObserveAsync(null, effect, promised, ct);
+
+        public Task<Fingerprint?> ObserveAsync(
+            string? root, Effect effect, Fingerprint? promised, CancellationToken ct) =>
+            realm(root).FingerprintAsync(effect.Target, BlobId.AlgorithmOf(promised), ct);
+
+        public Task<bool> ExistsAsync(string? root, Effect effect, CancellationToken ct) =>
+            Task.FromResult(realm(root).Exists(effect.Target));
 
         public Task<bool> HasStagedAsync(StepId step, CancellationToken ct) =>
-            realm.HasStagedAsync(step, ct);
+            realm(null).HasStagedAsync(step, ct);
 
         public Task DiscardStagedAsync(StepId step, CancellationToken ct) =>
-            realm.DiscardAsync(step, ct);
+            realm(null).DiscardAsync(step, ct);
     }
 
-    /// <summary>Applies a step through the realm, under the handle the kernel issued. Two shapes,
-    /// told apart by the step's own declaration rather than by a payload schema: a step declaring a
-    /// read outside the machine has its target filled from there, and every other step places the
-    /// bytes it carries. The kernel therefore learns no download format — the address is already in
-    /// the effect, where it had to be declared to be granted at all.</summary>
-    private sealed class RealmExecutor(LocalRealm realm, IFetcher? fetcher) : IStepExecutor
+    /// <summary>Applies a step through the realm its root names, under the handle the kernel
+    /// issued. Three shapes, told apart by the step's own declaration rather than by a payload
+    /// schema: a store read places an already-admitted blob, a read outside the machine has its
+    /// target filled from there, and every other step places the bytes it carries. A delete effect
+    /// removes its target instead of placing bytes and pairs with no source. The kernel therefore
+    /// learns no download format — the address is already in the effect, where it had to be
+    /// declared to be granted at all.</summary>
+    private sealed class RealmExecutor(
+        Func<string?, LocalRealm> realms, IFetcher? fetcher) : IStepExecutor
     {
         public async Task ExecuteAsync(
             StepEnvelope step,
@@ -204,12 +365,34 @@ public sealed class KernelSession : IAsyncDisposable
             IReadOnlyDictionary<string, string> expected,
             CancellationToken ct)
         {
-            var writes = step.Effects.Where(e => e.Write).ToList();
+            var realm = realms(step.Root);
+            var deletes = step.Effects.Where(EffectKinds.IsDelete).ToList();
+            var writes = step.Effects
+                .Where(effect => effect.Write && !EffectKinds.IsDelete(effect))
+                .ToList();
             var storeSources = step.Effects
                 .Where(e => !e.Write && e.Kind == LocalRealm.StoreSourceKind).ToList();
             var sources = fetcher is null
                 ? new List<Effect>()
                 : step.Effects.Where(e => !e.Write && e.Kind == fetcher.Kind).ToList();
+
+            // A delete removes what is there; it has no bytes to place and therefore no source to
+            // pair with. Writes declared alongside it run first, so a step can replace a target and
+            // remove an obsolete sibling in one journalled unit.
+            if (deletes.Count > 0)
+            {
+                if (storeSources.Count > 0 || sources.Count > 0)
+                    throw new InvalidOperationException(
+                        $"step '{step.Id.Value}' declares a delete together with a read source; a " +
+                        "delete removes a target and has nothing to read");
+                foreach (var effect in writes)
+                    await realm.WriteAsync(
+                        capability, step.Id, effect.Target, step.Body.Bytes,
+                        Promised(expected, effect), ct);
+                foreach (var effect in deletes)
+                    await realm.DeleteAsync(capability, step.Id, effect.Target, ct);
+                return;
+            }
 
             // A store materialization places a blob the realm already holds: one store read paired
             // with one write, addressed by the blob id, with no fetcher and nothing read from

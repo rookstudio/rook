@@ -1,5 +1,4 @@
 using Re.Application.Launching;
-using Re.Host;
 
 namespace Re.Application.Execution;
 

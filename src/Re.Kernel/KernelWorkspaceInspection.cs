@@ -35,16 +35,29 @@ public sealed class KernelWorkspaceInspection
 {
     private readonly string _root;
     private readonly string _journal;
-    private readonly string _world;
+    private readonly string[] _worlds;
     private readonly string _store;
 
     /// <summary>Creates an inspector for the exact workspace selected by composition.</summary>
     public KernelWorkspaceInspection(KernelWorkspace workspace)
+        : this(workspace, roots: null)
+    {
+    }
+
+    /// <summary>Creates an inspector that also knows the roots an effect session opens, so the
+    /// same-volume answer covers every world a plan can reach and not only
+    /// <see cref="KernelWorkspace.World"/>.</summary>
+    /// <param name="workspace">The workspace whose journal and store are inspected.</param>
+    /// <param name="roots">The declared realm roots, or null for the single workspace world.</param>
+    public KernelWorkspaceInspection(KernelWorkspace workspace, IReadOnlyList<KernelRealmRoot>? roots)
     {
         ArgumentNullException.ThrowIfNull(workspace);
         _root = Path.GetFullPath(workspace.Root);
         _journal = Path.GetFullPath(workspace.Journal);
-        _world = Path.GetFullPath(workspace.World);
+        _worlds = (roots ?? [KernelRealmRoot.World(workspace)])
+            .Select(root => Path.GetFullPath(root.Path))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
         _store = Path.GetFullPath(workspace.Store);
     }
 
@@ -63,10 +76,14 @@ public sealed class KernelWorkspaceInspection
         }.ToString());
         await connection.OpenAsync(ct).ConfigureAwait(false);
 
+        // A journal from before realm roots existed has no root column; its rows are the single
+        // world they were written for, so the absent column reads as null rather than failing.
+        var hasRoot = await HasColumnAsync(connection, "root", ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText =
-            """
-            SELECT seq, operation, step, kind, effects, expected FROM journal i
+            $"""
+            SELECT seq, operation, step, kind, effects, expected,
+                   {(hasRoot ? "root" : "NULL")} FROM journal i
             WHERE i.kind = 0
               AND NOT EXISTS (
                   SELECT 1 FROM journal o
@@ -84,10 +101,25 @@ public sealed class KernelWorkspaceInspection
                 new StepId(reader.GetString(2)),
                 (JournalKind)reader.GetInt32(3),
                 JsonSerializer.Deserialize<List<Effect>>(reader.GetString(4)) ?? [],
-                JsonSerializer.Deserialize<Dictionary<string, string>>(reader.GetString(5)) ?? []));
+                JsonSerializer.Deserialize<Dictionary<string, string>>(reader.GetString(5)) ?? [])
+            {
+                Root = reader.IsDBNull(6) ? null : reader.GetString(6),
+            });
         }
 
         return rows;
+    }
+
+    private static async Task<bool> HasColumnAsync(
+        SqliteConnection connection, string name, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = "PRAGMA table_info(journal)";
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            if (string.Equals(reader.GetString(1), name, StringComparison.Ordinal))
+                return true;
+        return false;
     }
 
     /// <inheritdoc />
@@ -111,7 +143,16 @@ public sealed class KernelWorkspaceInspection
     public Task<bool?> ReadStoreSharesWorldVolumeAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(VolumeProbe.SameVolume(_store, _world));
+        // False as soon as any declared world is on another volume: a materialization into that
+        // world can only copy, which a caller treats as a reason to refuse before writing.
+        foreach (var world in _worlds)
+        {
+            var shares = VolumeProbe.SameVolume(_store, world);
+            if (shares == false)
+                return Task.FromResult<bool?>(false);
+        }
+
+        return Task.FromResult<bool?>(VolumeProbe.SameVolume(_store, _worlds[0]));
     }
 }
 

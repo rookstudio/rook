@@ -51,6 +51,35 @@ public sealed class SteamDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public void DiscoverAllReadsEveryManifestAcrossLibraries()
+    {
+        var primary = Path.Combine(_root, "steam");
+        var second = Path.Combine(_root, "library");
+        Write(@"steamapps/libraryfolders.vdf", $$"""
+            "libraryfolders"
+            {
+                "0" { "path" "{{primary.Replace("\\", "\\\\")}}" }
+                "1" { "path" "{{second.Replace("\\", "\\\\")}}" }
+            }
+            """, primary);
+        WriteApp(primary, 1281930, "tModLoader", "tModLoader");
+        WriteApp(second, 105600, "Terraria", "Terraria");
+        File.WriteAllText(
+            Path.Combine(second, "steamapps", "appmanifest_620.acf"),
+            "\"AppState\" { \"name\" ");
+
+        var environment = SteamEnvironment.DiscoverAll(
+            new SteamDiscoveryOptions(Root: primary, Home: _root));
+
+        environment.Should().NotBeNull();
+        environment!.Apps.Should().HaveCount(2);
+        environment.FindApp(1281930)!.Name.Should().Be("tModLoader");
+        environment.FindApp(105600)!.Name.Should().Be("Terraria");
+        environment.ManifestIssues.Should().ContainSingle()
+            .Which.AppId.Should().Be(620u);
+    }
+
+    [Fact]
     public void KeepsOtherAppsWhenOneManifestIsMalformed()
     {
         var root = Path.Combine(_root, "steam");
@@ -67,6 +96,38 @@ public sealed class SteamDiscoveryTests : IDisposable
         environment.FindApp(1281930).Should().NotBeNull();
         environment.ManifestIssues.Should().ContainSingle()
             .Which.AppId.Should().Be(105600u);
+    }
+
+    [Fact]
+    public void ArtworkPrefersTheNamedLogoAndFallsBackToACachedIcon()
+    {
+        var root = Path.Combine(_root, "steam");
+        WriteApp(root, 105600, "Terraria", "Terraria");
+        WriteApp(root, 440, "Team Fortress 2", "Team Fortress 2");
+        var terraria = Path.Combine(root, "appcache", "librarycache", "105600");
+        var tf2 = Path.Combine(root, "appcache", "librarycache", "440");
+        var terrariaArt = Path.Combine(terraria, "content-hash");
+        Directory.CreateDirectory(terrariaArt);
+        Directory.CreateDirectory(tf2);
+        File.WriteAllText(Path.Combine(terraria, "header.jpg"), string.Empty);
+        File.WriteAllText(Path.Combine(terraria, "library_600x900.jpg"), string.Empty);
+        File.WriteAllText(Path.Combine(terrariaArt, "logo.png"), string.Empty);
+        File.WriteAllText(Path.Combine(tf2, "0f1e2d3c.jpg"), string.Empty);
+        File.WriteAllText(Path.Combine(tf2, "hero_blur.jpg"), string.Empty);
+
+        var environment = SteamEnvironment.DiscoverAll(
+            new SteamDiscoveryOptions(Root: root, Home: _root));
+
+        var logo = environment!.Artwork(105600);
+        logo.Should().NotBeNull();
+        logo!.Kind.Should().Be(SteamArtworkKind.Logo);
+        logo.Path.Should().Be(Path.Combine(terrariaArt, "logo.png"));
+
+        var icon = environment.Artwork(440);
+        icon.Should().NotBeNull();
+        icon!.Kind.Should().Be(SteamArtworkKind.Icon);
+        icon.Path.Should().EndWith("0f1e2d3c.jpg");
+        environment.Artwork(620).Should().BeNull();
     }
 
     [Fact]
@@ -115,6 +176,33 @@ public sealed class SteamDiscoveryTests : IDisposable
             Home: home, XdgDataHome: Path.Combine(_root, "data"))).Should()
             .Be(Path.Combine(
                 home, "snap", "steam", "common", ".local", "share", "Steam"));
+    }
+
+    [Fact]
+    public void DoesNotDuplicateALibraryReachedThroughASymlink()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var real = Path.Combine(_root, "real-steam");
+        var link = Path.Combine(_root, "steam-link");
+        Directory.CreateDirectory(Path.Combine(real, "steamapps"));
+        Directory.CreateSymbolicLink(link, real);
+        Directory.CreateDirectory(Path.Combine(real, "steamapps", "common", "Game"));
+        File.WriteAllText(
+            Path.Combine(real, "steamapps", "appmanifest_1.acf"),
+            """
+            "AppState" { "name" "Game" "StateFlags" "4" "installdir" "Game" }
+            """);
+        File.WriteAllText(
+            Path.Combine(real, "steamapps", "libraryfolders.vdf"),
+            $$"""
+            "libraryfolders" { "0" { "path" "{{real.Replace("\\", "\\\\")}}" } }
+            """);
+
+        var environment = SteamEnvironment.DiscoverAll(
+            new SteamDiscoveryOptions(Root: link, Home: _root));
+
+        environment!.Libraries.Should().ContainSingle();
     }
 
     [Fact]

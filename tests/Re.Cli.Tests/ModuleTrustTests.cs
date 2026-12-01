@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Re.Cli.App;
 using Re.Modules;
 using Re.Module.Sdk;
 using Re.Sample.ExternalModule;
@@ -146,6 +148,45 @@ public sealed class ModuleTrustTests
         policy.Mode.Should().Be(ModuleTrustMode.Pinned);
         policy.PublicKeyPath.Should().Be("/keys/modules.pem");
         policy.ConfigurationError.Should().BeNull();
+    }
+
+    [Fact]
+    public void OfficialTrustKey_MatchesItsPublishedFingerprint()
+    {
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(OfficialTrust.PublicKeyPem)))
+            .Should().Be(OfficialTrust.PublicKeySha256);
+        ModuleTrustVerifier.TryImportPublicKey(
+            OfficialTrust.PublicKeyPem,
+            out var key,
+            out var error).Should().BeTrue(error ?? "official key should import");
+        using var imported = key;
+        imported!.KeySize.Should().Be(256);
+    }
+
+    [Fact]
+    public void Loader_PinnedWithEmbeddedKeyLoadsSignedModule()
+    {
+        var root = TempDirectory();
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            CopySampleModule(root, signed: true, key);
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+                {
+                    PublicKeyPem = key.ExportSubjectPublicKeyInfoPem(),
+                });
+
+            loaded.Errors.Should().BeEmpty();
+            loaded.Modules.Should().ContainSingle(module => module.Module.Id == "external-sample");
+        }
+        finally
+        {
+            Delete(root);
+        }
     }
 
     [Fact]
@@ -346,7 +387,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     kind = "plugin",
                     id = "fake",
                     assembly = "Fake.dll",
@@ -365,34 +406,6 @@ public sealed class ModuleTrustTests
     }
 
     [Fact]
-    public void Loader_RequiresSchemaTwoForModuleKind()
-    {
-        var root = TempDirectory();
-        try
-        {
-            WriteModule(
-                root,
-                new
-                {
-                    schemaVersion = 1,
-                    kind = "game",
-                    id = "fake",
-                    assembly = "Fake.dll",
-                    entry = "Fake.Module",
-                });
-
-            var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
-
-            loaded.Modules.Should().BeEmpty();
-            loaded.Errors.Should().Contain(error => error.Contains("schema 2 is required"));
-        }
-        finally
-        {
-            Delete(root);
-        }
-    }
-
-    [Fact]
     public void Audit_ReportsDeclaredKind()
     {
         var root = TempDirectory();
@@ -402,7 +415,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     kind = "game",
                     id = "fake",
                     assembly = "Fake.dll",
@@ -498,7 +511,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
@@ -526,7 +539,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
@@ -555,7 +568,7 @@ public sealed class ModuleTrustTests
                 root,
                 new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     id = "fake",
                     assembly = "Fake.dll",
                     entry = "Fake.Module",
@@ -567,34 +580,6 @@ public sealed class ModuleTrustTests
             audit.Healthy.Should().BeFalse();
             audit.Errors.Should().Contain(error => error.Contains("declares capability")
                 && error.Contains("twice"));
-        }
-        finally
-        {
-            Delete(root);
-        }
-    }
-
-    [Fact]
-    public void Audit_RejectsCapabilitiesWithoutSchemaTwo()
-    {
-        var root = TempDirectory();
-        try
-        {
-            WriteModule(
-                root,
-                new
-                {
-                    schemaVersion = 1,
-                    id = "fake",
-                    assembly = "Fake.dll",
-                    entry = "Fake.Module",
-                    capabilities = new[] { "fake:thing" },
-                });
-
-            var audit = ModuleTrustAudit.Inspect(root, ModuleTrustPolicy.Permissive);
-
-            audit.Healthy.Should().BeFalse();
-            audit.Errors.Should().Contain(error => error.Contains("schema 2 is required"));
         }
         finally
         {
@@ -640,7 +625,7 @@ public sealed class ModuleTrustTests
 
             loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
             var module = loaded.Modules.Should().ContainSingle().Subject;
-            module.Verification.Should().Be(ModuleVerification.Signed);
+            module.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
             module.Permissions.Should().ContainSingle().Which.Should().Be("process");
         }
         finally
@@ -686,7 +671,7 @@ public sealed class ModuleTrustTests
 
             audit.Healthy.Should().BeTrue(string.Join("; ", audit.Errors));
             var module = audit.Modules.Should().ContainSingle().Subject;
-            module.Verification.Should().Be(ModuleVerification.Signed);
+            module.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
             module.Permissions.Should().ContainSingle().Which.Should().Be("process");
         }
         finally
@@ -813,7 +798,7 @@ public sealed class ModuleTrustTests
 
             loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
             loaded.Modules.Should().ContainSingle()
-                .Which.Verification.Should().Be(ModuleVerification.Signed);
+                .Which.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
         }
         finally
         {
@@ -1027,7 +1012,7 @@ public sealed class ModuleTrustTests
             Path.Combine(directory, "module.json"),
             JsonSerializer.Serialize(new
             {
-                schemaVersion = 2,
+                schemaVersion = 1,
                 id = "external-sample",
                 version = "1.0.0",
                 assembly = assemblyName,

@@ -1,9 +1,10 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 import 'package:relauncher_desktop/src/ui/theme.dart';
@@ -96,14 +97,34 @@ Color gameAccent(String gameId) {
 /// the accent and pattern derive from the module id, so a new module looks
 /// distinct without a Dart change.
 class GameMark extends StatelessWidget {
-  const GameMark({super.key, required this.gameId, this.size = 48});
+  const GameMark({
+    super.key,
+    required this.gameId,
+    this.size = 48,
+    this.imagePath,
+  });
 
   final String gameId;
   final double size;
+  final String? imagePath;
 
   @override
   Widget build(BuildContext context) {
     final accent = gameAccent(gameId);
+    final fallback = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accent.withValues(alpha: 0.95),
+            accent.withValues(alpha: 0.45),
+          ],
+        ),
+      ),
+      child: CustomPaint(painter: _GameMarkPainter(accent)),
+    );
+    final path = imagePath;
     return Semantics(
       label: gameId,
       image: true,
@@ -111,19 +132,15 @@ class GameMark extends StatelessWidget {
         dimension: size,
         child: ClipRRect(
           borderRadius: BorderRadius.circular(size * 0.28),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  accent.withValues(alpha: 0.95),
-                  accent.withValues(alpha: 0.45),
-                ],
-              ),
-            ),
-            child: CustomPaint(painter: _GameMarkPainter(accent)),
-          ),
+          child: path == null || path.isEmpty
+              ? fallback
+              : Image.file(
+                  File(path),
+                  fit: BoxFit.cover,
+                  width: size,
+                  height: size,
+                  errorBuilder: (_, _, _) => fallback,
+                ),
         ),
       ),
     );
@@ -412,7 +429,7 @@ class GameSummaryCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              GameMark(gameId: game.id, size: 46),
+              GameMark(gameId: game.id, size: 46, imagePath: game.imagePath),
               const SizedBox(width: 13),
               Expanded(
                 child: Column(

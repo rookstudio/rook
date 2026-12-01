@@ -31,13 +31,17 @@ public sealed class SteamClientTests : IDisposable
 
         await client.LaunchAsync(1281930, ["-world", "My World"], default);
         await client.InstallAsync(105600, default);
+        await client.ValidateAsync(105600, default);
         await client.DownloadWorkshopAsync(1281930, [2562953970, 2563309347], default);
 
-        runner.Requests.Should().HaveCount(3);
+        runner.Requests.Should().HaveCount(4);
         runner.Requests[0].Arguments.Should().ContainInOrder(
             "-applaunch", "1281930", "-world", "My World");
+        runner.Requests[0].WaitForExit.Should().BeFalse();
         runner.Requests[1].Arguments.Should().Contain("steam://install/105600");
-        runner.Requests[2].Arguments.Should().ContainInOrder(
+        runner.Requests[1].WaitForExit.Should().BeFalse();
+        runner.Requests[2].Arguments.Should().Contain("steam://validate/105600");
+        runner.Requests[3].Arguments.Should().ContainInOrder(
             "+workshop_download_item", "1281930", "2562953970",
             "+workshop_download_item", "1281930", "2563309347");
     }

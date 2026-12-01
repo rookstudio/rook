@@ -1,0 +1,43 @@
+<Solution>
+  <Folder Name="/Modules/">
+    <Project Path="modules/Re.Module.Accounts/Re.Module.Accounts.csproj" />
+    <Project Path="modules/Re.Module.Sharing/Re.Module.Sharing.csproj" />
+  </Folder>
+  <Folder Name="/Launcher/">
+    <Project Path="src/Re.Host/Re.Host.csproj" />
+    <Project Path="src/Re.Kernel/Re.Kernel.csproj" />
+    <Project Path="src/Re.Cli.UiKit/Re.Cli.UiKit.csproj" />
+    <Project Path="src/Re.Modules/Re.Modules.csproj" />
+    <Project Path="src/Re.Module.Sdk/Re.Module.Sdk.csproj" />
+    <Project Path="src/Re.Module.Contracts/Re.Module.Contracts.csproj" />
+    <Project Path="src/Re.Module.Testing/Re.Module.Testing.csproj" />
+    <Project Path="src/Re.Product/Re.Product.csproj" />
+    <Project Path="src/Re.Sharing/Re.Sharing.csproj" />
+    <Project Path="src/Re.Cli/Re.Cli.csproj" />
+    <Project Path="src/Re.Application/Re.Application.csproj" />
+    <Project Path="src/Re.Platform.Local/Re.Platform.Local.csproj" />
+    <Project Path="src/Re.Accounts/Re.Accounts.csproj" />
+    <Project Path="samples/Re.Sample.Mods/Re.Sample.Mods.csproj" />
+    <Project Path="samples/Re.Sample.Foreign/Re.Sample.Foreign.csproj" />
+    <Project Path="samples/Re.Sample.Backup/Re.Sample.Backup.csproj" />
+    <Project Path="samples/Re.Sample.Managed/Re.Sample.Managed.csproj" />
+    <Project Path="samples/Re.Sample.ExternalModule/Re.Sample.ExternalModule.csproj" />
+    <Project Path="samples/Re.Sample.Game/Re.Sample.Game.csproj" />
+    <Project Path="src/Re.Steam/Re.Steam.csproj" />
+    <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/Re.Host.Tests/Re.Host.Tests.csproj" />
+    <Project Path="tests/Re.Cli.Tests/Re.Cli.Tests.csproj" />
+    <Project Path="tests/Re.Kernel.Tests/Re.Kernel.Tests.csproj" />
+    <Project Path="tests/Re.Kernel.CrashHarness/Re.Kernel.CrashHarness.csproj" />
+    <Project Path="tests/Re.Steam.Tests/Re.Steam.Tests.csproj" />
+    <Project Path="tests/Re.Application.Tests/Re.Application.Tests.csproj" />
+    <Project Path="tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj" />
+    <Project Path="tests/Re.Acceptance.Tests/Re.Acceptance.Tests.csproj" />
+    <Project Path="tests/Re.Module.Sdk.Tests/Re.Module.Sdk.Tests.csproj" />
+    <Project Path="tests/Re.Sharing.Tests/Re.Sharing.Tests.csproj" />
+    <Project Path="tests/Re.Module.Testing.Tests/Re.Module.Testing.Tests.csproj" />
+    <Project Path="tests/Re.Sample.Game.Tests/Re.Sample.Game.Tests.csproj" />
+  </Folder>
+</Solution>

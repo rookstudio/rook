@@ -4,6 +4,7 @@ using Re.Abi;
 using Re.Cli.Commands;
 using Re.Host;
 using Re.Product;
+using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
 
@@ -19,7 +20,10 @@ public sealed class PlatformStatusCommandTests
         var run = await harness.RunAsync(["status"]);
 
         run.Exit.Should().Be(0);
-        run.Written.Should().Contain("no game modules installed");
+        run.Written.Should().Contain("no game modules installed")
+            .And.Contain("rl module install <package>")
+            .And.Contain("Install a game package")
+            .And.NotContain("with 'rl module install");
     }
 
     [Fact]
@@ -52,6 +56,10 @@ public sealed class PlatformStatusCommandTests
             .And.Contain("not ready")
             .And.Contain("rl account login")
             .And.Contain("rl java install");
+        run.Written.Should().Contain("Needs attention (1)").And.Contain("Ready (1)")
+            .And.Contain("2 of 2 complete").And.Contain("0 of 1 complete");
+        run.Written.IndexOf("Ocean", StringComparison.Ordinal).Should()
+            .BeLessThan(run.Written.IndexOf("Forest", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -100,6 +108,33 @@ public sealed class PlatformStatusCommandTests
             ("Ready", "not ready"),
             ("Summary", "account still missing"),
             ("Next", "rl account login"));
+    }
+
+    [Fact]
+    public async Task Status_CarriesALauncherGamesLocalImage()
+    {
+        var image = new ImageRef(ImageRole.Emblem, "/tmp/game.png");
+        var harness = await BuildAsync([], [new FakeLauncherGame(image)]);
+
+        var run = await harness.RunAsync(["--json", "status"]);
+
+        run.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var game = document.RootElement.GetProperty("data")
+            .GetProperty("payload").GetProperty("games")[0];
+        game.GetProperty("image").GetProperty("source").GetString().Should().Be("/tmp/game.png");
+        game.GetProperty("image").GetProperty("role").GetString().Should().Be("Emblem");
+    }
+
+    [Fact]
+    public async Task Status_IncludesLauncherGamesWithoutReadiness()
+    {
+        var harness = await BuildAsync([], [new FakeLauncherGame()]);
+
+        var run = await harness.RunAsync(["status"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Alone").And.Contain("rl alone setup");
     }
 
     [Fact]
@@ -208,18 +243,6 @@ public sealed class PlatformStatusCommandTests
         catalog.Diagnostics.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Game_WithNoSelection_PointsAtStatusInsteadOfNone()
-    {
-        var harness = await BuildAsync([]);
-
-        var run = await harness.RunAsync(["game"]);
-
-        run.Exit.Should().Be(0);
-        run.Written.Should().Contain("no game is selected")
-            .And.Contain("rl status");
-    }
-
     private static IEcosystemReadiness Readiness(
         string id,
         string displayName,
@@ -237,21 +260,25 @@ public sealed class PlatformStatusCommandTests
         new(id, displayName, ready, summary, steps);
 
     private static Task<SurfaceFixture.CliHarness> BuildAsync(
-        IReadOnlyList<IEcosystemReadiness> readiness)
+        IReadOnlyList<IEcosystemReadiness> readiness,
+        IReadOnlyList<ILauncherGame>? games = null)
     {
-        var plugin = new StatusPlugin(readiness);
+        var plugin = new StatusPlugin(readiness, games ?? []);
         return SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),
             (StatusPlugin.Id, plugin, TrustLevel.Trusted));
     }
 
-    private sealed class StatusPlugin(IReadOnlyList<IEcosystemReadiness> readiness) : IPlugin
+    private sealed class StatusPlugin(
+        IReadOnlyList<IEcosystemReadiness> readiness,
+        IReadOnlyList<ILauncherGame> games) : IPlugin
     {
         public static readonly PluginId Id = new("test.platform.status");
 
         public void Configure(IPluginBuilder builder)
         {
             builder.Export<IReadOnlyList<IEcosystemReadiness>>(_ => readiness);
+            builder.Export<IReadOnlyList<ILauncherGame>>(_ => games);
             builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, ProductCommandResult>();
         }
 
@@ -259,6 +286,28 @@ public sealed class PlatformStatusCommandTests
             Task.CompletedTask;
 
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    private sealed class FakeLauncherGame(ImageRef? image = null) : ILauncherGame
+    {
+        public string Id => "eco:alone";
+
+        public string DisplayName => "Alone";
+
+        public Task<LauncherGameState> InspectGameAsync(CancellationToken ct = default) =>
+            Task.FromResult(new LauncherGameState(
+                Id,
+                DisplayName,
+                Ready: false,
+                "needs setup",
+                "rl alone setup",
+                [new LauncherStepView("Setup", false, "rl alone setup")],
+                SelectedAccountId: null,
+                SelectedInstanceId: null,
+                Instances: [])
+            {
+                Image = image,
+            });
     }
 
     private sealed class ThrowingReadiness(string id, string displayName) : IEcosystemReadiness

@@ -17,6 +17,28 @@ public interface IWorldObserver
     /// <param name="ct">Cancellation.</param>
     Task<Fingerprint?> ObserveAsync(Effect effect, Fingerprint? promised, CancellationToken ct);
 
+    /// <summary>Fingerprints <paramref name="effect"/>'s target inside the realm named by
+    /// <paramref name="root"/>, or null when nothing is there. A session with several declared
+    /// roots overrides this so recovery and post-checks observe the same directory the effect will
+    /// reach; the default forwards to the single-root overload, which is what a one-realm observer
+    /// already does.</summary>
+    /// <param name="root">Opaque root id, or null for the session's default root.</param>
+    /// <param name="effect">The effect whose target to look at.</param>
+    /// <param name="promised">What the step promised for this target, in the same currency.</param>
+    /// <param name="ct">Cancellation.</param>
+    Task<Fingerprint?> ObserveAsync(
+        string? root, Effect effect, Fingerprint? promised, CancellationToken ct) =>
+        ObserveAsync(effect, promised, ct);
+
+    /// <summary>Whether anything at all — a file or a directory — is at
+    /// <paramref name="effect"/>'s target inside <paramref name="root"/>. A fingerprint answers null
+    /// for a directory, so a delete's post-check cannot be a fingerprint comparison.</summary>
+    /// <param name="root">Opaque root id, or null for the session's default root.</param>
+    /// <param name="effect">The effect whose target to look at.</param>
+    /// <param name="ct">Cancellation.</param>
+    async Task<bool> ExistsAsync(string? root, Effect effect, CancellationToken ct) =>
+        await ObserveAsync(root, effect, promised: null, ct).ConfigureAwait(false) is not null;
+
     /// <summary>Whether a staged, uncommitted form for <paramref name="step"/> is present; distinguishes "never started" from "wrote but never committed" during recovery.</summary>
     Task<bool> HasStagedAsync(StepId step, CancellationToken ct);
 

@@ -1,0 +1,256 @@
+using System.Collections.Frozen;
+using Re.Abi;
+using Re.Accounts;
+using Re.Application;
+using Re.Application.Doctor;
+using Re.Application.Operations;
+using Re.Product;
+using Re.Product.Sharing;
+
+namespace Re.Module.Sdk;
+
+/// <summary>The module contract version. This is the first stable module contract; a module built
+/// against another version is refused before any of its types are constructed. The SDK is a
+/// compile and registration boundary, not a sandbox: modules are trusted startup code.</summary>
+public static class ModuleContract
+{
+    /// <summary>The only contract version this host understands.</summary>
+    public const int Version = 1;
+}
+
+/// <summary>What a module contributes to the launcher. A <see cref="Game"/> module must give the
+/// overview something to show — ecosystem readiness or a launcher-game snapshot — so it cannot
+/// load as a set of commands that no surface lists; an <see cref="Extension"/> module (accounts,
+/// tools) may add commands without a game page.</summary>
+public enum ModuleKind
+{
+    /// <summary>A non-game extension: account providers, tools, shared services.</summary>
+    Extension,
+
+    /// <summary>A playable ecosystem; the manifest declares <c>"kind": "game"</c>.</summary>
+    Game,
+}
+
+/// <summary>The manifest tokens for <see cref="ModuleKind"/>. A missing kind reads as an
+/// extension so schema-1 manifests keep loading.</summary>
+public static class ModuleKinds
+{
+    /// <summary>The manifest token for a playable ecosystem.</summary>
+    public const string Game = "game";
+
+    /// <summary>The manifest token for a non-game extension.</summary>
+    public const string Extension = "extension";
+
+    /// <summary>True when <paramref name="kind"/> is null, empty or a known token.</summary>
+    public static bool IsKnown(string? kind) =>
+        string.IsNullOrWhiteSpace(kind)
+        || kind.Equals(Game, StringComparison.OrdinalIgnoreCase)
+        || kind.Equals(Extension, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Maps a manifest token to the SDK kind; unknown tokens are the caller's error to
+    /// report before this is reached.</summary>
+    public static ModuleKind Parse(string? kind) =>
+        string.Equals(kind, Game, StringComparison.OrdinalIgnoreCase)
+            ? ModuleKind.Game
+            : ModuleKind.Extension;
+}
+
+/// <summary>Stamped on a module assembly so the loader can reject an incompatible contract before
+/// it enumerates or constructs any module type.</summary>
+[AttributeUsage(AttributeTargets.Assembly)]
+public sealed class LauncherModuleContractAttribute(int version) : Attribute
+{
+    /// <summary>The contract version the module was compiled against.</summary>
+    public int Version { get; } = version;
+}
+
+/// <summary>A command group whose help text and ordering are owned by the module, not by the CLI
+/// framework. A module declares a root such as <c>example-game</c>; the surface only renders it.</summary>
+public sealed record ModuleCommandGroup(string Name, string Summary, int Rank = 0);
+
+/// <summary>Host-owned options a module needs but cannot reach through a plugin activation context.
+/// <see cref="Configuration"/> is the subset of deployment <c>RELIB_*</c>/<c>RL_*</c> settings the
+/// module's manifest declares, so a module cannot read an unrelated ecosystem's configuration by
+/// accident. The host still passes only launcher-owned prefixes; this is attenuation, not a
+/// process sandbox.</summary>
+public sealed record ModuleOptions(
+    bool MachineReadable,
+    IProgress<Application.OperationProgress>? Progress,
+    IReadOnlyDictionary<string, string> Configuration)
+{
+    /// <summary>True when the machine surface has a prompt channel (for example a GUI daemon)
+    /// rather than only redirected standard input.</summary>
+    public bool PromptBridge { get; init; }
+
+    /// <summary>True in the long-lived daemon process, so a module with periodic work can run it
+    /// there instead of starting a timer in every one-shot command. False in a normal CLI run and
+    /// in tests.</summary>
+    public bool IsDaemon { get; init; }
+
+    /// <summary>True when <see cref="WithSettings"/> scoped this instance. Scoping is explicit
+    /// even when the manifest declares no settings: a scoped module that reads any key must fail,
+    /// while an options value built directly by a host keeps the legacy read behavior.</summary>
+    public bool SettingsScoped { get; init; }
+
+    /// <summary>The setting names the module's manifest declared. A declared name that is absent
+    /// at runtime reads as null; an undeclared name is a module bug and <see cref="Setting"/>
+    /// reports it instead of returning a silent null. Empty when the instance was never scoped;
+    /// see <see cref="SettingsScoped"/>.</summary>
+    public IReadOnlySet<string> DeclaredSettings { get; init; } = FrozenSet<string>.Empty;
+
+    /// <summary>Returns a view that exposes only the named settings and records them as the
+    /// declared set. A null or empty list declares nothing: the filtered configuration is empty
+    /// and every read is refused rather than silently returning null.</summary>
+    public ModuleOptions WithSettings(IEnumerable<string>? settings)
+    {
+        var allowed = new HashSet<string>(settings ?? [], StringComparer.Ordinal);
+        var filtered = Configuration
+            .Where(pair => allowed.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        return this with
+        {
+            Configuration = filtered,
+            DeclaredSettings = allowed,
+            SettingsScoped = true,
+        };
+    }
+
+    /// <summary>Reads one deployment setting, or null when it is declared but absent or blank.
+    /// Throws <see cref="InvalidOperationException"/> when settings were scoped and
+    /// <paramref name="name"/> is not one of them, so a module cannot silently depend on a
+    /// configuration key its manifest never declared.</summary>
+    public string? Setting(string name)
+    {
+        if (SettingsScoped && !DeclaredSettings.Contains(name))
+        {
+            throw new InvalidOperationException(
+                $"Setting '{name}' is not declared by this module's manifest; declared settings: "
+                + (DeclaredSettings.Count == 0
+                    ? "(none)"
+                    : string.Join(", ", DeclaredSettings.Order(StringComparer.Ordinal)))
+                + ".");
+        }
+
+        return Configuration.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value
+            : null;
+    }
+}
+
+/// <summary>A trusted startup module. Modules are discovered before the plugin host is built; a
+/// module owns its commands, ecosystem plugins and product services. They are product extensions,
+/// not sandboxed third-party plugins.</summary>
+public interface ILauncherModule
+{
+    /// <summary>Stable module identity, used in diagnostics and dependency ordering.</summary>
+    string Id { get; }
+
+    /// <summary>Root groups this module contributes to help and routing order.</summary>
+    IReadOnlyList<ModuleCommandGroup> Groups { get; }
+
+    /// <summary>Adds plugins and platform extension handlers to the host composition.</summary>
+    void Register(IModuleBuilder builder);
+}
+
+/// <summary>The host-side seam a module uses to register its product code. Trust is assigned by the
+/// loader, never claimed by the module.</summary>
+public interface IModuleBuilder
+{
+    /// <summary>Services shared by the core and every loaded module.</summary>
+    ModuleServices Services { get; }
+
+    /// <summary>Contributes this ecosystem's first-run readiness to the platform-wide status, so a
+    /// newcomer can be told what to do without the core naming a game.</summary>
+    void AddReadiness(IEcosystemReadiness readiness);
+
+    /// <summary>Contributes this game's home-screen snapshot: readiness plus its instances. A game
+    /// that only knows readiness still contributes that through
+    /// <see cref="AddReadiness"/>.</summary>
+    void AddLauncherGame(ILauncherGame game);
+
+    /// <summary>Registers one account provider. The loader seeds the account provider registry
+    /// before modules register and applies accepted contributions after the whole load succeeds; a
+    /// provider manifest declares
+    /// <c>after: ["accounts"]</c>. A duplicate provider id is a load error.</summary>
+    void AddAccountProvider(IAccountProvider provider);
+
+    /// <summary>Registers one shared-profile adapter for a game. The loader seeds the
+    /// <see cref="ShareGameRegistry"/> and applies accepted contributions after the whole load
+    /// succeeds. A duplicate game id is a load error. The contribution is independent of whether
+    /// the sharing module is installed: without it, the adapter is registered but no share command
+    /// exists.</summary>
+    void AddShareGame(IShareGame game);
+
+    /// <summary>Registers one plugin under an explicit identity.</summary>
+    void AddPlugin(PluginId id, IPlugin plugin);
+
+    /// <summary>Adds one read-only health probe to the platform doctor.</summary>
+    void AddDoctorProbe(IDoctorProbe probe);
+
+    /// <summary>Claims one daemon operation kind and the closure that turns a submit into work.</summary>
+    void AddDaemonHandler(
+        string kind,
+        Func<DaemonRequest, CancellationToken, Task<SubmitResolution>> handler);
+}
+
+/// <summary>A small typed service registry. The core seeds it before modules load; a module may
+/// provide a service another module depends on.</summary>
+public sealed class ModuleServices
+{
+    private readonly Dictionary<Type, object> _services = new();
+    private bool _sealed;
+
+    /// <summary>Prevents modules from replacing services the host already seeded. New service
+    /// keys remain available so one trusted module can provide a service to a later module. This is
+    /// an attenuation of the shared bag, not an isolation boundary: in-process modules can still
+    /// call <see cref="System.Environment"/> directly.</summary>
+    internal void Seal() => _sealed = true;
+
+    /// <summary>Whether the host-owned service keys are sealed.</summary>
+    internal bool IsSealed => _sealed;
+
+    /// <summary>Publishes a service under its declared type.</summary>
+    public void Provide<T>(T value) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        Set(typeof(T), value);
+    }
+
+    /// <summary>Publishes a service under an explicit interface type.</summary>
+    public void Provide(Type serviceType, object value)
+    {
+        ArgumentNullException.ThrowIfNull(serviceType);
+        ArgumentNullException.ThrowIfNull(value);
+        Set(serviceType, value);
+    }
+
+    /// <summary>Host-only replacement used by the loader to hand a module its scoped options.
+    /// Modules cannot call this; it exists so the options projection is not a public override
+    /// route.</summary>
+    internal void ReplaceForHost<T>(T value) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        _services[typeof(T)] = value;
+    }
+
+    private void Set(Type serviceType, object value)
+    {
+        if (_sealed && _services.ContainsKey(serviceType))
+        {
+            throw new InvalidOperationException(
+                $"Module service '{serviceType.FullName}' is host-sealed and cannot be replaced "
+                + "by a module.");
+        }
+
+        _services[serviceType] = value;
+    }
+
+    /// <summary>Finds a service, or null when no module or the core provided it.</summary>
+    public T? Find<T>() where T : class =>
+        _services.TryGetValue(typeof(T), out var value) ? (T)value : null;
+
+    /// <summary>Requires a service, naming the contract in the failure.</summary>
+    public T Require<T>() where T : class =>
+        Find<T>() ?? throw new InvalidOperationException(
+            $"Module service '{typeof(T).FullName}' is not available in this composition.");
+}

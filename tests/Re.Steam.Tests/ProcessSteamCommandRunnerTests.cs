@@ -50,6 +50,32 @@ public sealed class ProcessSteamCommandRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task AHandoffReturnsAfterStartingTheClient()
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return;
+
+        var script = Path.Combine(_root, "fake-steam.sh");
+        Directory.CreateDirectory(_root);
+        await File.WriteAllTextAsync(script, """
+            #!/bin/sh
+            sleep 2
+            """);
+        File.SetUnixFileMode(
+            script,
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var started = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = await new ProcessSteamCommandRunner().RunAsync(
+            new SteamCommandSpec(script, ["-applaunch", "105600"]) { WaitForExit = false },
+            default);
+
+        result.Started.Should().BeTrue();
+        result.AwaitingSteam.Should().BeTrue();
+        started.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
     public async Task AMissingExecutableIsAResultNotAnException()
     {
         var result = await new ProcessSteamCommandRunner().RunAsync(

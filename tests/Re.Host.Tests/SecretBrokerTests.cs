@@ -87,14 +87,16 @@ public sealed class SecretBrokerTests
     {
         var source = new CountingVault();
         var broker = new LaunchSecretBroker();
-        var material = new LaunchSecretMaterial(
-            Provider, source, new SecretRef("provider/token"), Placeholder);
-        using var consumed = broker.Mint(material, Consumer, Operation, TimeSpan.FromMinutes(1));
+        var reference = new SecretRef("provider/token");
+        using var consumed = broker.Mint(
+            Provider, source, reference, Placeholder, Consumer, Operation, TimeSpan.FromMinutes(1));
 
         (await consumed.Vault.UseAsync(consumed.Alias, Task.FromResult)).Should().Be(Plaintext);
         await AssertRefused(consumed.Vault, consumed.Alias);
 
-        var cancelled = broker.Mint(material, Consumer, "launch-cancelled", TimeSpan.FromMinutes(1));
+        var cancelled = broker.Mint(
+            Provider, source, reference, Placeholder, Consumer, "launch-cancelled",
+            TimeSpan.FromMinutes(1));
         cancelled.Dispose();
         await AssertRefused(cancelled.Vault, cancelled.Alias);
         source.Uses.Should().Be(1);
@@ -106,8 +108,10 @@ public sealed class SecretBrokerTests
         var clock = new TestTimeProvider(new DateTimeOffset(2026, 9, 12, 12, 0, 0, TimeSpan.Zero));
         var source = new CountingVault();
         using var lease = new LaunchSecretBroker(clock).Mint(
-            new LaunchSecretMaterial(
-                Provider, source, new SecretRef("provider/token"), Placeholder),
+            Provider,
+            source,
+            new SecretRef("provider/token"),
+            Placeholder,
             Consumer,
             Operation,
             TimeSpan.FromSeconds(1));

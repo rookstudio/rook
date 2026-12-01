@@ -59,6 +59,19 @@ public sealed class ProductPathsTests
         paths.RuntimeRoot.Should().Be(Path.Combine(paths.Data, "run"));
     }
 
+    [Fact]
+    public void AnExplicitDaemonSocketOverrideWins()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        using var environment = new EnvironmentScope(
+            ("RELAUNCH_RL_DAEMON_SOCKET", Path.Combine(root, "core.sock")),
+            ("XDG_RUNTIME_DIR", null));
+
+        var paths = ProductPaths.FromEnvironment();
+
+        paths.DaemonSocket.Should().Be(Path.Combine(root, "core.sock"));
+    }
+
     private sealed class EnvironmentScope : IDisposable
     {
         private readonly IReadOnlyList<(string Name, string? Value)> _previous;

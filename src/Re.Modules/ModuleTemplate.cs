@@ -11,8 +11,8 @@ public sealed record ModuleTemplateRequest(
     string? Id = null,
     string? Group = null,
     string? OutputDirectory = null,
-    string? SdkProject = null,
-    string? SdkVersion = null,
+    string? ContractsProject = null,
+    string? ContractsVersion = null,
     string? TestingProject = null,
     string? TestingVersion = null);
 
@@ -32,13 +32,10 @@ public sealed record ModuleTemplateResult(
 public static partial class ModuleTemplate
 {
     /// <summary>The host API the generated manifest requires.</summary>
-    public const int MinimumHostApi = 3;
+    public const int MinimumHostApi = 1;
 
-    /// <summary>The default SDK package version written when no project reference is supplied.</summary>
-    public const string DefaultSdkVersion = "1.0.0";
-
-    /// <summary>The default testing package version written when no project reference is supplied.</summary>
-    public const string DefaultTestingVersion = "1.0.0";
+    /// <summary>The default contracts package version written when no project reference is supplied.</summary>
+    public const string DefaultContractsVersion = "1.0.0";
 
     /// <summary>Creates the scaffold. A non-empty target directory is an error rather than a
     /// merge, so a typo cannot overwrite a module.</summary>
@@ -71,20 +68,26 @@ public static partial class ModuleTemplate
                 $"Target '{root}' already exists. Choose a different name or remove it first.");
         }
 
-        var sdkReference = Reference(
-            "Re.Module.Sdk",
-            request.SdkProject,
-            request.SdkVersion ?? DefaultSdkVersion,
+        var contractsReference = Reference(
+            "Re.Module.Contracts",
+            request.ContractsProject,
+            request.ContractsVersion ?? DefaultContractsVersion,
             root);
-        var testingReference = Reference(
-            "Re.Module.Testing",
-            request.TestingProject,
-            request.TestingVersion ?? DefaultTestingVersion,
-            Path.Combine(root, "tests", $"{name}.Tests"));
+        var contractReferences = ContractProjectReferences(request.ContractsProject, root);
+        var includeHostTests = !string.IsNullOrWhiteSpace(request.TestingProject)
+            || !string.IsNullOrWhiteSpace(request.TestingVersion);
+        var testingReference = includeHostTests
+            ? Reference(
+                "Re.Module.Testing",
+                request.TestingProject,
+                request.TestingVersion!,
+                Path.Combine(root, "tests", $"{name}.Tests"))
+            : string.Empty;
 
         var files = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            [Path.Combine(root, $"{name}.csproj")] = ProjectFile(name, sdkReference),
+            [Path.Combine(root, $"{name}.csproj")] =
+                ProjectFile(name, contractsReference, contractReferences),
             [Path.Combine(root, "module.json")] = Manifest(name, id, entryType),
             [Path.Combine(root, $"{className}.cs")] = ModuleSource(name, className, id, group),
             [Path.Combine(root, "README.md")] = Readme(name, id, group, className),
@@ -96,6 +99,11 @@ public static partial class ModuleTemplate
             [Path.Combine(root, "tests", $"{name}.Tests", "ModuleTests.cs")] =
                 TestSource(name, className, id, group),
         };
+        if (includeHostTests)
+        {
+            files[Path.Combine(root, "tests", $"{name}.Tests", "ModuleHostTests.cs")] =
+                HostTestSource(name, className, id, group);
+        }
 
         Directory.CreateDirectory(root);
         try
@@ -182,7 +190,10 @@ public static partial class ModuleTemplate
             ? lastSegment
             : lastSegment + "Module";
 
-    private static string ProjectFile(string name, string sdkReference) =>
+    private static string ProjectFile(
+        string name,
+        string contractsReference,
+        string contractReferences) =>
         $$"""
         <Project Sdk="Microsoft.NET.Sdk">
           <PropertyGroup>
@@ -196,7 +207,8 @@ public static partial class ModuleTemplate
             <IsPackable>false</IsPackable>
           </PropertyGroup>
           <ItemGroup>
-            {{sdkReference}}
+            {{contractsReference}}
+            {{contractReferences}}
           </ItemGroup>
           <ItemGroup>
             <Compile Remove="tests/**/*.cs" />
@@ -239,7 +251,7 @@ public static partial class ModuleTemplate
     private static string Manifest(string name, string id, string entryType) =>
         $$"""
         {
-          "schemaVersion": 2,
+          "schemaVersion": 1,
           "kind": "game",
           "id": "{{id}}",
           "version": "1.0.0",
@@ -359,8 +371,9 @@ public static partial class ModuleTemplate
         dotnet test tests/{{name}}.Tests/{{name}}.Tests.csproj
         ```
 
-        The test project runs `ModuleConformance.Inspect` and the real `ModuleTestHost`, including
-        load, command listing, readiness and an end-to-end command run.
+        The test project starts with `ModuleConformance.Inspect`. When the scaffold is created with
+        a `Re.Module.Testing` project reference, it also adds a host test that loads the module,
+        lists commands and runs the example end to end.
 
         ## Publish and install
 
@@ -388,7 +401,6 @@ public static partial class ModuleTemplate
         using FluentAssertions;
         using Re.Module.Sdk;
         using Xunit;
-        using Re.Module.Testing;
         using {{name}};
 
         namespace {{name}}.Tests;
@@ -405,7 +417,20 @@ public static partial class ModuleTemplate
                 report.ModuleId.Should().Be("{{id}}");
                 report.Commands.Should().ContainSingle();
             }
+        }
+        """;
 
+    private static string HostTestSource(string name, string className, string id, string group) =>
+        $$"""
+        using FluentAssertions;
+        using Re.Module.Testing;
+        using Xunit;
+        using {{name}};
+
+        namespace {{name}}.Tests;
+
+        public sealed class ModuleHostTests
+        {
             [Fact]
             public async Task ModuleLoadsRunsAndReportsReadiness()
             {
@@ -426,6 +451,27 @@ public static partial class ModuleTemplate
             }
         }
         """;
+
+    /// <summary>Project references that the contracts project carries for a package consumer but
+    /// not for a project reference. Only emitted for a workspace scaffold.</summary>
+    private static string ContractProjectReferences(string? contractsProject, string relativeTo)
+    {
+        if (string.IsNullOrWhiteSpace(contractsProject))
+            return string.Empty;
+
+        var path = Path.GetFullPath(contractsProject);
+        var directory = Directory.Exists(path) ? path : Path.GetDirectoryName(path)!;
+        var coreRoot = Path.GetFullPath(Path.Combine(directory, "..", "..", "..", "rook-core"));
+        var references = new (string Id, string Directory)[]
+        {
+            ("Re.Abi", Path.Combine(coreRoot, "src", "Re.Abi")),
+            ("Re.Contracts.Commands", Path.Combine(coreRoot, "src", "Re.Contracts.Commands")),
+        };
+        return string.Join(
+            "\n            ",
+            references.Select(reference =>
+                Reference(reference.Id, reference.Directory, string.Empty, relativeTo)));
+    }
 
     private static string Reference(
         string packageId,

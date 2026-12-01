@@ -1,9 +1,11 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Re.Abi;
 using Re.Cli.UiKit;
+using Re.Product;
 using Re.Vocab.Core;
 using Re.Contracts.Commands;
 using Re.Host;
@@ -24,13 +26,29 @@ internal static class RespectAdapter
     {
         var result = new List<CommandContribution>(declarations.Count);
         foreach (var decl in declarations)
-            result.Add(ToContribution(pluginId, decl));
+        {
+            // A malformed id or descriptor is a registration fault for that one declaration, not
+            // for the plugin: it is dropped here so the registry never reports what the surface
+            // already admitted a diagnostic for, and the rest of the plugin stays live.
+            if (!TryRoute(decl.Id, out var route, out _))
+                continue;
+
+            var contribution = ToContribution(pluginId, decl, route);
+            if (!DescriptorValidator.Validate(contribution.Descriptor).IsValid)
+                continue;
+
+            result.Add(contribution);
+        }
+
         return result;
     }
 
     public static CommandContribution ToContribution(PluginId pluginId, CommandDeclaration decl)
+        => ToContribution(pluginId, decl, Route(decl.Id));
+
+    internal static CommandContribution ToContribution(
+        PluginId pluginId, CommandDeclaration decl, CommandRoute route)
     {
-        var route = Route(decl.Id);
         var arguments = new List<ArgumentDescriptor>();
         var options = new List<OptionDescriptor>();
 
@@ -93,39 +111,42 @@ internal static class RespectAdapter
         public RespectCommandId Ancestor(int depth) => new(Compose(Prefix, Path.Take(depth)));
     }
 
-    /// <summary>Splits an ABI command id into its namespace prefix and path words: with a
-    /// <c>/</c> the local part follows it, otherwise the first dotted segment is the namespace;
-    /// dots in the local part are the command path (<c>re.cli/game.select</c> is <c>rl game
-    /// select</c>).</summary>
-    /// <exception cref="InvalidOperationException">The id does not translate to a valid Respect
-    /// command id, or carries no path words. Thrown at registration, never during a run.</exception>
+    /// <summary>Splits an ABI command id into its namespace prefix and path words through
+    /// <see cref="CommandPath.TryParse"/>: with a <c>/</c> the local part follows it, otherwise
+    /// the first dotted segment is the namespace; dots in the local part are the command path
+    /// (<c>re.cli/game.select</c> is <c>rl game select</c>).</summary>
+    /// <param name="id">The ABI command id.</param>
+    /// <param name="route">Where the command lands, on success.</param>
+    /// <param name="error">Why the id cannot be routed, or <see langword="null"/> on success.</param>
+    /// <returns><see langword="true"/> when the id translates to a Respect route.</returns>
+    public static bool TryRoute(AbiCommandId id, out CommandRoute route, out string? error)
+    {
+        route = default;
+        var value = id.Value ?? string.Empty;
+
+        if (!CommandPath.TryParse(value, out var prefix, out var path, out error))
+            return false;
+
+        var composed = Compose(prefix, path);
+        if (!RespectCommandId.TryCreate(composed, out var respectId, out var respectError))
+        {
+            error = $"command id '{value}' does not translate to a Respect command id: {respectError}";
+            return false;
+        }
+
+        route = new CommandRoute(respectId, prefix, path);
+        return true;
+    }
+
+    /// <summary>Where an ABI command id lands in the Respect tree.</summary>
+    /// <exception cref="InvalidOperationException">The id is not a valid command id, or does not
+    /// translate to a valid Respect command id. Thrown at registration, never during a run.</exception>
     public static CommandRoute Route(AbiCommandId id)
     {
-        var value = id.Value ?? string.Empty;
-        var slash = value.LastIndexOf('/');
-        string prefix, local;
-        if (slash >= 0)
-        {
-            prefix = value[..slash];
-            local = value[(slash + 1)..];
-        }
-        else
-        {
-            var dot = value.IndexOf('.');
-            prefix = dot >= 0 ? value[..dot] : string.Empty;
-            local = dot >= 0 ? value[(dot + 1)..] : value;
-        }
+        if (TryRoute(id, out var route, out var error))
+            return route;
 
-        var path = local.Split('.');
-        var composed = Compose(prefix, path);
-        if (!RespectCommandId.TryCreate(composed, out var respectId, out var error))
-            throw new InvalidOperationException(
-                $"command id '{value}' does not translate to a Respect command id: {error}");
-        if (path.Length == 0 || path[^1].Length == 0)
-            throw new InvalidOperationException(
-                $"command id '{value}' carries no command name after its namespace.");
-
-        return new CommandRoute(respectId, prefix, [.. path]);
+        throw new InvalidOperationException(error);
     }
 
     /// <summary>The Respect id for an ABI command id — the single place <c>/</c> becomes <c>.</c>.</summary>
@@ -232,16 +253,18 @@ internal static class RespectAdapter
         private readonly AbiCommandId _commandId;
         private readonly CommandDeclaration _declaration;
         private readonly Type _tIn;
+        private readonly ApplicationOptions _options;
 
         public PluginHandler(
             PluginHost host, PluginId pluginId, AbiCommandId commandId,
-            CommandDeclaration declaration, Type tIn)
+            CommandDeclaration declaration, Type tIn, ApplicationOptions options)
         {
             _host = host;
             _pluginId = pluginId;
             _commandId = commandId;
             _declaration = declaration;
             _tIn = tIn;
+            _options = options;
         }
 
         public async ValueTask<CommandResult> ExecuteAsync(
@@ -269,48 +292,29 @@ internal static class RespectAdapter
                 if (context.Output.IsMachineReadable)
                 {
                     // The envelope owns stdout in machine mode: the result is handed over as data
-                    // and nothing is drawn there.
-                    context.Output.SetData(
-                        JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson));
+                    // and nothing is drawn there. The declaration's payload type is part of that
+                    // data, so a surface never has to infer which shape it received from the
+                    // command it happened to run.
+                    var node = JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson);
+                    if (node is JsonObject obj
+                        && _declaration.PayloadType is { Length: > 0 } payloadType)
+                    {
+                        obj["payloadType"] = payloadType;
+                        if (!obj.ContainsKey("schemaVersion"))
+                            obj["schemaVersion"] = LauncherContract.Version;
+                    }
+                    context.Output.SetData(node);
                     WriteMachineFailure(result, context.Output);
-                }
-                else if (result is IFetchPresentable fetch)
-                {
-                    // A status page names its facts and their meaning; the layout is the core's one
-                    // fetch renderer, so every game's status reads the same without a game-local
-                    // renderer (ADR 0004).
-                    ApplyColorPreference(context.Output.SupportsColor);
-                    FetchRenderer.Render(fetch.Fetch());
-                }
-                else if (result is IRichlyPresentable rich)
-                {
-                    // A result that describes a rich view (cards, tables, images) is preferred over
-                    // the flat-field path: still no surface reference from the plugin (ADR 0004),
-                    // just a fuller schema the surface draws.
-                    ApplyColorPreference(context.Output.SupportsColor);
-                    RichRenderer.Render(rich.Present());
-                }
-                else if (result is IPresentableResult presentable)
-                {
-                    // IPresentableResult comes first (ADR 0004): the one drawing path a plugin can
-                    // take without referencing a surface assembly. A colour-blind destination
-                    // (--no-color, NO_COLOR, TERM=dumb, a redirected stream) is folded into
-                    // SupportsColor by Respect; project it onto Spectre so the two never disagree.
-                    ApplyColorPreference(context.Output.SupportsColor);
-                    Fallback.RenderFields(
-                        presentable.Describe().Select(f => (f.Label, f.Value)).ToList(),
-                        succeeded: result is not ICommandOutcome { Succeeded: false });
-                }
-                else if (RendererRegistry.Default.TryGet(result.GetType()) is { } renderer)
-                {
-                    // Legacy typed-renderer path; binds the plugin to this surface (ADR 0004, Inv08b).
-                    ApplyColorPreference(context.Output.SupportsColor);
-                    await renderer(result, cancellationToken);
                 }
                 else
                 {
-                    ApplyColorPreference(context.Output.SupportsColor);
-                    await Fallback.RenderAsync(result, cancellationToken);
+                    var console = PageChrome.ConsoleFor(_options.StandardOutput ?? Console.Out, context.Output.Width, context.Output.SupportsColor);
+                    var path = string.Join(' ', new[] { _options.Name }.Concat(context.CommandPath));
+                    ResultLayout.Write(console, new Rows(PageChrome.Route(console, path, failed: result is ICommandOutcome { Succeeded: false }), Text.Empty));
+                    if (result is IFetchPresentable fetch)
+                        FetchRenderer.Render(console, fetch.Fetch());
+                    else
+                        await RenderResultAsync(console, result, cancellationToken);
                 }
             }
 
@@ -321,6 +325,22 @@ internal static class RespectAdapter
             return result is ICommandOutcome { Succeeded: false }
                 ? CommandResult.FromExitCode(ExitCodes.Failure)
                 : CommandResult.Success;
+        }
+
+        private static Task RenderResultAsync(IAnsiConsole console, object result, CancellationToken ct)
+        {
+            var succeeded = result is not ICommandOutcome { Succeeded: false };
+            if (result is IRichlyPresentable rich)
+            {
+                RichRenderer.Render(console, rich.Present());
+            }
+            else
+            {
+                if (result is not IPresentableResult presentable)
+                    return Fallback.RenderAsync(console, result, ct);
+                Fallback.RenderFields(console, presentable.Describe().Select(f => (f.Label, f.Value)).ToArray(), succeeded);
+            }
+            return Task.CompletedTask;
         }
 
         /// <summary>Machine-readable stdout is the envelope; a failed outcome still needs one
@@ -343,19 +363,6 @@ internal static class RespectAdapter
                 + (string.IsNullOrWhiteSpace(message)
                     ? "command reported failure; inspect the JSON envelope."
                     : message.Trim()));
-        }
-
-        /// <summary>Folds Respect's colour decision onto Spectre's global console: when the
-        /// destination cannot keep ANSI styling, the profile is downgraded to no colours so the
-        /// theme's markup renders as plain text. When colour survives, Spectre's own capability
-        /// detection is left untouched — it alone knows the terminal's colour depth.</summary>
-        private static void ApplyColorPreference(bool supportsColor)
-        {
-            if (supportsColor)
-                return;
-            var capabilities = AnsiConsole.Profile.Capabilities;
-            capabilities.ColorSystem = ColorSystem.NoColors;
-            capabilities.Ansi = false;
         }
 
         /// <summary>Builds <c>TIn</c> from parsed values: each constructor parameter pairs with

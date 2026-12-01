@@ -3,11 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/app.dart';
 import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/command_panel.dart';
 import 'package:relauncher_desktop/src/ui/prompt_banner.dart';
 import 'package:relauncher_desktop/src/ui/theme.dart';
+import 'package:relauncher_desktop/src/version.dart';
 
 Future<void> _pumpApp(WidgetTester tester, FakeLauncherGateway gateway) async {
   tester.view.physicalSize = const Size(1440, 1000);
@@ -72,6 +74,46 @@ void main() {
     expect(find.textContaining('handed to Steam'), findsOneWidget);
     expect(find.text('OK'), findsOneWidget);
     expect(find.textContaining('exited successfully'), findsNothing);
+  });
+
+  testWidgets('a failed result renders its diagnostic and runs the next argv', (
+    tester,
+  ) async {
+    List<String>? ran;
+    final result = CommandResult(
+      succeeded: false,
+      error: 'The instance is missing.',
+      diagnostics: [
+        Diagnostic(
+          code: 'INSTANCE_MISSING',
+          severity: 'error',
+          message: 'The instance is missing.',
+          hint: 'Create it first.',
+          next: const ['minecraft', 'instance', 'create'],
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      PrismApp(
+        theme: buildLauncherTheme(),
+        home: SingleChildScrollView(
+          child: CommandResultCard(
+            result: result,
+            onRunNext: (argv) async => ran = argv,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('INSTANCE_MISSING'), findsOneWidget);
+    expect(find.textContaining('Create it first.'), findsOneWidget);
+    expect(find.text('rl minecraft instance create'), findsOneWidget);
+
+    await tester.tap(find.text('Run next'));
+    await tester.pumpAndSettle();
+    expect(ran, ['minecraft', 'instance', 'create']);
   });
 
   testWidgets('home renders module cards and opens a game workspace', (
@@ -224,6 +266,7 @@ void main() {
       find.text('This action will start an external process.'),
       findsOneWidget,
     );
+    expect(find.text('I authorize these effects for this run.'), findsOneWidget);
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
   });
@@ -238,6 +281,8 @@ void main() {
     await tester.pumpAndSettle();
     await _openCommandForm(tester, 'sunrise play');
     await tester.tap(find.byType(Switch).first);
+    await tester.pump();
+    await tester.tap(find.byType(Switch).last);
     await tester.pump();
     await tester.tap(find.text('Run with live log').last);
     await tester.pumpAndSettle();
@@ -271,6 +316,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Plan preview'), findsOneWidget);
+    await tester.tap(find.byType(Switch).last);
+    await tester.pumpAndSettle();
     run = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, 'Run in background'),
     );
@@ -306,8 +353,11 @@ void main() {
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
 
-    expect(find.text('0.1.0'), findsOneWidget);
+    expect(find.text(appVersion), findsOneWidget);
     expect(find.textContaining('Fake in-process backend'), findsOneWidget);
+    expect(find.text('modules.trust-mode'), findsOneWidget);
+    expect(find.text('updates.channel'), findsOneWidget);
+    expect(find.text('required'), findsWidgets);
   });
 
   testWidgets('tools page runs doctor and the command runner', (tester) async {

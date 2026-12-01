@@ -36,7 +36,8 @@ public class RoutingTests
         var captured = await harness.RunAsync(["mod"]);
 
         captured.Exit.Should().Be(2);
-        captured.Error.Should().Contain("requires a subcommand");
+        captured.Error.Should().Contain("requires a subcommand").And.Contain("enable");
+        captured.Written.Should().BeEmpty();
     }
 
     [Fact]

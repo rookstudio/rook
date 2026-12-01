@@ -93,7 +93,7 @@ public class RichRendererTests
     }
 
     [Fact]
-    public void CardsSection_WithCaptionedImage_RendersImageAndDetailAsSeparatePanels()
+    public void CardsSection_WithCaptionedImage_KeepsImageCaptionAndDetail()
     {
         var view = new PresentationView([
             new CardsSection([
@@ -110,8 +110,6 @@ public class RichRendererTests
 
         var written = Capture(() => RichRenderer.Render(view));
 
-        // A captioned image is its own labelled panel beside the detail: both the caption header and
-        // the card title show, and the synthesized skin still draws its canvas half-blocks.
         written.Should().Contain("Skin").And.Contain("Account: Offline")
             .And.Contain("Provider").And.Contain("offline").And.Contain("▀");
     }
@@ -166,15 +164,73 @@ public class RichRendererTests
             .And.Contain("Aardvark").And.Contain("offline").And.Contain("▀");
     }
 
-    private static string Capture(Action write)
+    [Fact]
+    public void NarrowTable_KeepsEveryLabelAndValueAndEscapesTheSectionTitle()
+    {
+        var view = new PresentationView([
+            new TableSection(["Profile", "State", "Next"], [
+                [new("Main"), new("Ready"), new("rl demo play")],
+                [new("Other"), new("Offline")],
+            ]) { Title = "Profiles [local]" },
+        ]);
+        var output = Capture(() => RichRenderer.Render(view), width: 34, color: false);
+        output.Should().Contain("Profiles [local]").And.Contain("rl demo play").And.Contain("—");
+        output.Split("Profile ").Length.Should().Be(3);
+        output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 34);
+    }
+
+    [Fact]
+    public void LongPath_BreaksAtDirectorySeparators_NotMidName()
+    {
+        const string path =
+            "/home/player/.local/share/rook/instances/a-very-long-instance-name/mods/example-mod-1.0.0.jar";
+        var output = RenderField("Installation location", path, width: 32);
+
+        output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 32);
+        var pieces = output.Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && path.Contains(line, StringComparison.Ordinal))
+            .ToArray();
+        string.Concat(pieces).Should().Be(path, "wrapping must not drop or reorder characters");
+        pieces.Take(pieces.Length - 1).Should().OnlyContain(piece =>
+            piece.EndsWith('/') || piece.EndsWith('-') || piece.EndsWith('.') || piece.EndsWith('_'));
+    }
+
+    [Fact]
+    public void DottedTypeName_BreaksAtDots()
+    {
+        const string type = "Re.Product.Launcher.View";
+        var output = RenderField("Type", type, width: 12);
+
+        output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 12);
+        var pieces = output.Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0 && type.Contains(line, StringComparison.Ordinal))
+            .ToArray();
+        string.Concat(pieces).Should().Be(type);
+        pieces.Take(pieces.Length - 1).Should().OnlyContain(piece => piece.EndsWith('.'));
+    }
+
+    private static string RenderField(string label, string value, int width)
+    {
+        var view = new PresentationView([
+            new FieldsSection([PresentedField.Of(label, value)]),
+        ]);
+        return Capture(() => RichRenderer.Render(view), width: width, color: false);
+    }
+
+    private static string Capture(Action write, int width = 200, bool color = true)
     {
         var writer = new StringWriter();
         var prevAnsi = AnsiConsole.Console;
         var console = AnsiConsole.Create(new AnsiConsoleSettings
         {
+            Ansi = color ? AnsiSupport.Yes : AnsiSupport.No,
+            ColorSystem = color ? ColorSystemSupport.TrueColor : ColorSystemSupport.NoColors,
             Out = new AnsiConsoleOutput(writer),
         });
-        console.Profile.Width = 200;
+        console.Profile.Width = width;
+        console.Profile.Capabilities.Unicode = true;
         AnsiConsole.Console = console;
         try
         {

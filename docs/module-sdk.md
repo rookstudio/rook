@@ -1,64 +1,90 @@
 # External module SDK
 
-`Re.Module.Sdk` is the one reference an external game module needs. It now owns the module host
-contract itself (`ILauncherModule`, `IModuleBuilder`, `ModuleCommandGroup`, `ModuleServices`,
-`ModuleOptions`, `ModuleContract` and the assembly stamp) and adds a conformance check that runs
-registration and command declaration without activating a plugin or touching durable state.
-Command, product and account contracts remain the core contract assemblies, bundled in the SDK
-package so an external module still needs one reference.
+`Re.Module.Contracts` is the contract assembly and package. It owns the module entry contract
+(`ILauncherModule`, `IModuleBuilder`, `ModuleCommandGroup`, `ModuleServices`, `ModuleOptions`,
+`ModuleContract` and the assembly stamp), the conformance check, the product-command ergonomics a
+module declares, the account and share seams, and the progress/daemon submit contracts. It bundles
+only `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`, `Re.Vocab.Core` and
+`Re.Kernel.Contracts`, and declares no NuGet dependencies.
+
+`Re.Module.Sdk` is the full package for a game module that opens a `KernelWorkspace`, uses local
+path services or renders terminal UI: Contracts plus `Re.Host`, `Re.Application`, `Re.Accounts`,
+`Re.Product`, `Re.Kernel`, `Re.Platform.Local`, `Re.Cli.UiKit` and their public dependencies. Its
+`Re.Module.Sdk.dll` is a compatibility shim that forwards the old module entry names to Contracts,
+so a module built against the previous layout still resolves.
 
 It is a **compile and shape boundary**, not a sandbox. Modules are still trusted startup code:
 permissions are advisory today, and there is no process isolation or hot unload. Signed manifests,
 digest verification and local distribution are implemented; those decide which bytes the host
 agrees to execute, not what an executing module is allowed to do. Secrets and configuration are
-attenuated per plugin, but the module still runs in-process; see NSG-07/08/09 in
-`docs/nonstandard-game-integration.md`.
+attenuated per plugin, but the module still runs in-process; see [`security.md`](security.md).
 
 ## Contract version
 
-`ModuleContract.Version` is **3**. Version 3 removes the raw `ISecretVault` and foreign-vault
-factory from `ModuleServices` and introduces the manifest `settings` allowlist; a plugin gets only
-its scoped activation-context vault. Version 2 moved the module host contract out of `Re.Modules`
-into this SDK assembly. A module compiled against an older contract stamp is refused before its
-contract types are constructed; rebuild it against `Re.Module.Sdk` instead of copying an old binary.
+`ModuleContract.Version` is **1**, the first stable module contract. A module compiled against a
+different stamp is refused before its contract types are constructed; rebuild it against
+`Re.Module.Contracts` instead of copying an old binary.
 
-The manifest schema is separate from the assembly contract. `module.json` schema 2 adds declared
-capabilities and strict field parsing; schema 1 manifests without `schemaVersion` still load.
+The manifest schema is separate from the assembly contract. `module.json` schema **1** is the one
+format: it carries identity, kind, distribution, permissions, settings and capabilities, and
+unknown fields are rejected. A missing `schemaVersion` means 1.
 
 ## Reference
 
 ```xml
-<ItemGroup>
-  <PackageReference Include="Re.Module.Sdk" Version="…" />
-</ItemGroup>
+<!-- extension module: commands, readiness, account or share contributions -->
+<PackageReference Include="Re.Module.Contracts" Version="…" />
+
+<!-- game module: also opens kernel sessions or renders terminal UI -->
+<PackageReference Include="Re.Module.Sdk" Version="…" />
 ```
 
-The in-tree sample uses a project reference so the repository can build without publishing:
+Neither package is published to a public feed yet. Inside the workspace use project references, or
+the local feed produced by `scripts/check-sdk-consumer.sh`; the `PackageReference` forms become
+usable when the SDK release workflow publishes `1.1.0`.
+
+The in-tree sample uses project references because a local project reference does not flow through
+the package's `PrivateAssets` boundary, and it names only the contract assemblies:
 
 ```xml
-<ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+<ProjectReference Include="..\..\src\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+<ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+<ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
 ```
 
-`dotnet pack src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release` produces one package that bundles
-the SDK plus the contract assemblies it exposes (`Re.Abi`, `Re.Contracts.Commands`, `Re.Vocab.Core`,
-`Re.Kernel.Contracts`, `Re.Application`, `Re.Cli.UiKit`, `Re.Product`). A consumer project needs no
-extra package references; the host still provides the same assemblies at runtime.
+`dotnet pack src/Re.Module.Contracts/Re.Module.Contracts.csproj -c Release` produces the contract
+package: exactly `Re.Module.Contracts`, `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`,
+`Re.Vocab.Core` and `Re.Kernel.Contracts`. It declares no NuGet dependencies and contains no host,
+kernel implementation, local path, UI kit, Skia, Spectre or SQLite assembly. `dotnet pack
+src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release` produces the full package: the same contract
+assemblies, the compatibility shim and the host, kernel, local path, UI kit and product
+implementation assemblies with their public NuGet dependencies.
 
-`scripts/check-sdk-consumer.sh` publishes the exact `<Version>` declared in
-`src/Re.Module.Sdk/Re.Module.Sdk.csproj` into `artifacts/sdk-feed` and restores that version from a
-fresh package cache with source mapping. `tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Sdk.txt`
-locks the public surface; a shape change must update the baseline deliberately (set
-`RL_UPDATE_SDK_API_BASELINE=1` for one test run) and bump the package version. This is an API
-compatibility gate, not a semantic versioning oracle: runtime behavior still needs the conformance
-and acceptance suites.
+`scripts/check-sdk-consumer.sh` publishes both packages at the exact `<Version>` into
+`artifacts/sdk-feed`, restores each from a fresh package cache with source mapping, and compiles a
+consumer against it. The full consumer touches account, share, application, host, UI, kernel and
+platform types; the contracts consumer declares commands, readiness, an account provider and a
+share adapter without naming any implementation assembly. The script also locks the contracts
+package lib set and rejects a nuspec dependency on SkiaSharp, Spectre or SQLite, so the thin
+surface cannot silently regrow.
 
-A module still implements `ILauncherModule`, contributes `IPlugin`s, commands, readiness and
-optional launcher games exactly as a first-party module does. The SDK exists so an author does not
-have to reference `Re.Cli.App`, `Re.Host`, `Re.Modules` implementation details or the GUI.
+`tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt` locks the contract assembly and
+`PublicApi.*.txt` locks each bundled host assembly; a shape change must update the baseline
+deliberately (set `RL_UPDATE_SDK_API_BASELINE=1` for one test run). This is an API compatibility
+gate, not a semantic versioning oracle: runtime behavior still needs the conformance and acceptance
+suites.
+
+A module still implements `ILauncherModule`, contributes `IPlugin`s, commands, readiness, optional
+launcher games, account providers and share adapters exactly as a first-party module does. The SDK
+exists so an author does not have to reference `Re.Cli.App`, `Re.Modules` loader internals or the
+GUI. An extension module can depend on `Re.Module.Contracts` alone; a game module that opens kernel
+sessions, uses local path services or renders terminal UI references `Re.Module.Sdk`. Both remain
+trusted in-process code with the same caveats.
 
 See `samples/Re.Sample.ExternalModule/` for a complete one-file module and `module.json`.
-`scripts/check-sdk-consumer.sh` packs the SDK and builds a throwaway consumer against that package
-alone; `gate.sh` runs it on every full gate, so the package cannot silently lose a bundled contract.
+`scripts/check-sdk-consumer.sh` packs both packages and builds a throwaway consumer against each;
+`gate.sh` runs it on every full gate, so neither package can silently lose a bundled contract or
+regrow an implementation dependency.
 
 ## Conformance
 
@@ -84,7 +110,8 @@ reports:
 
 - a registration or plugin-configuration exception;
 - empty or duplicate module groups;
-- duplicate plugin, readiness, game or daemon-operation ids;
+- duplicate plugin, readiness, game, account-provider, share-game or daemon-operation ids;
+- an empty account-provider or share-game id;
 - a game module that contributes neither readiness nor a launcher game (`game.no-presence`);
 - a command type without `[Command]`, an empty id, or a duplicate id;
 - a command whose `re.product/<root>.<path>` id routes through a root no module group declares.
@@ -93,11 +120,26 @@ It does **not** prove behavior, consent correctness or isolation. Add a module-o
 journey for those; the repository's `tests/Re.Module.Sdk.Tests` proves the external sample passes
 the shape check.
 
+### Contributions
+
+`IModuleBuilder` is the complete registration seam. A module may add:
+
+- plugins (`AddPlugin`) that declare commands, components, exports and extension points;
+- ecosystem readiness (`AddReadiness`) and an optional home-screen snapshot (`AddLauncherGame`);
+- read-only doctor probes (`AddDoctorProbe`) and daemon operation handlers (`AddDaemonHandler`);
+- account providers (`AddAccountProvider`) and shared-profile adapters (`AddShareGame`).
+
+Account and share contributions are collected during registration, then applied to the seeded
+`AccountProviderRegistry` and `ShareGameRegistry` only after the whole load succeeds. A failed
+install validation therefore never mutates the live composition. Duplicate provider or game ids are
+reported by the loader and by conformance.
+
 ## Test host
 
 `Re.Module.Testing` is the canonical test host for a module. It builds the real `PluginHost`, the
 real `ReCliApplication` parser/dispatcher, and an in-memory platform boundary. It is not a second
-launcher and it is not a sandbox.
+launcher and it is not a sandbox. It is **project-reference only** today: the project is not
+packable because its host closure is not a standalone NuGet contract.
 
 ```csharp
 using Re.Module.Testing;
@@ -119,7 +161,8 @@ and a non-interactive `TestPrompt`. A test that needs answers queues them with
 never blocks.
 
 Use the host for the module's own acceptance suite as well as the generated happy path: it exposes
-the live `Host`, command declarations, readiness, games, doctor probes and claimed daemon kinds.
+the live `Host`, command declarations, readiness, games, doctor probes, claimed daemon kinds, and
+the seeded `AccountProviders` and `ShareGames` registries.
 It does not exercise durable SQLite, a real JVM, Steam, a terminal or a network.
 
 ## Scaffold
@@ -129,16 +172,17 @@ rl module new Acme.Game --output ~/src
 ```
 
 The command writes `<Name>.csproj`, `module.json`, the module class, a README and a test project
-under `tests/<Name>.Tests`. The generated tests run `ModuleConformance.Inspect` and the real
-`ModuleTestHost` through load, command listing, readiness and one command run. The command refuses
-an existing target instead of merging into it.
+under `tests/<Name>.Tests`. The generated tests start with `ModuleConformance.Inspect`; when a
+`Re.Module.Testing` project reference is supplied, they also load the module through the real test
+host and run one command. The command refuses an existing target instead of merging into it.
 
-By default the generated project references the `Re.Module.Sdk` and `Re.Module.Testing` packages.
-For development inside this checkout, point at the source projects instead:
+By default the generated project references the `Re.Module.Contracts` package and the generated
+tests use conformance only. `Re.Module.Testing` is project-reference only (it is not a standalone
+package). For development inside this checkout, point at both source projects instead:
 
 ```bash
 rl module new Acme.Game --output /tmp \
-  --sdk-project ./src/Re.Module.Sdk \
+  --contracts-project ./src/Re.Module.Contracts \
   --testing-project ./src/Re.Module.Testing
 ```
 
@@ -164,7 +208,7 @@ The extended schema is optional:
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 1,
   "kind": "game",
   "distribution": "bundled",
   "id": "external-sample",
@@ -172,13 +216,17 @@ The extended schema is optional:
   "assembly": "Re.Sample.ExternalModule.dll",
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "after": [],
-  "minHostApi": 3,
+  "minHostApi": 1,
   "permissions": ["network", "process"],
   "settings": ["RELIB_MY_CLIENT_ID"],
   "capabilities": ["example:hello"],
   "sha256": "<64 lowercase hex chars>",
   "signature": "<base64 ECDSA signature>",
-  "signatureAlgorithm": "ecdsa-p256-sha256"
+  "signatureAlgorithm": "ecdsa-p256-sha256",
+  "signatureVersion": 2,
+  "files": [
+    { "path": "Re.Sample.ExternalModule.dll", "sha256": "<64 lowercase hex chars>" }
+  ]
 }
 ```
 
@@ -187,42 +235,43 @@ diagnostic. `permissions` is currently advisory metadata: the loader records it,
 surfaces it, and a deployment can review it, but the host does not enforce it. The trust boundary
 is still "trusted startup code". Do not describe a module as sandboxed.
 
-`capabilities` is a schema-2 list of up to 32 lowercase `domain:name` tokens (for example
+`capabilities` is a schema-1 list of up to 32 lowercase `domain:name` tokens (for example
 `minecraft:instances` or `accounts:provider`). It is descriptive metadata for surfaces that must
 describe a module before running it: `module list` and `module audit` read it without loading the
 assembly. It is **not** a permission grant, not enforced, and not part of the signature payload.
-An invalid, duplicate or schema-1 capability declaration is refused before assembly load.
+An invalid or duplicate capability declaration is refused before assembly load.
 
 `distribution` is `bundled` (the launcher archive) or `registry` (published separately through the
 official registry); absent means bundled. It is descriptive packaging policy, not a trust level.
 `kind` is `game` for a playable ecosystem and `extension` (or absent) for account providers, tools
 and shared services. A game module must contribute `AddReadiness(...)` or `AddLauncherGame(...)` so
 the overview can list it; the loader reports a startup diagnostic when it does not, and
-`ModuleConformance.Inspect(module, kind: ModuleKind.Game)` fails with `game.no-presence`. `kind`
-requires schema 2, and an unknown token is refused before assembly load. It is a routing hint for
-surfaces, not a trust level: official and community modules declare the same field, and
-`module list`/`module audit` report it as `kind` so a surface can label a game without a game list.
+`ModuleConformance.Inspect(module, kind: ModuleKind.Game)` fails with `game.no-presence`. An unknown
+kind is refused before assembly load. It is a routing hint for surfaces, not a trust level: official
+and community modules declare the same field, and `module list`/`module audit` report it as `kind`
+so a surface can label a game without a game list.
 
 `settings` is an allowlist, not a declaration of intent. The loader scopes
 `ModuleOptions.Configuration` to exactly those names before calling `Register`; absent or empty
-means the module sees no deployment settings. The module still reaches credentials only through
-its activation-context `ISecretVault`, which refuses another plugin's reference. Neither mechanism
+means the module sees no deployment settings. Reading a name the manifest did not declare throws
+`InvalidOperationException` from `ModuleOptions.Setting`, so a missing declaration fails at the
+read instead of silently returning null. The module still reaches credentials only through its
+activation-context `ISecretVault`, which refuses another plugin's reference. Neither mechanism
 isolates process memory, environment reads or filesystem access; they remove accidental sharing,
 not a malicious module.
 
 ## Compatibility policy
 
 - Assembly contract: exact match with `ModuleContract.Version`. A mismatch is refused before the
-  module type is constructed; rebuild the module against the current SDK.
-- Manifest schema: this host accepts schema 1 and 2. A missing `schemaVersion` means 1. An older
-  host may reject schema 2; a newer host must add a schema version rather than silently reusing an
-  existing one.
+  module type is constructed; rebuild the module against the current Contracts package.
+- Manifest schema: this host accepts schema 1 only. A missing `schemaVersion` means 1. A future
+  format must add a new schema version rather than silently reusing this one.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
   `ModuleContract.Version` are refused with a named diagnostic.
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
-- Public SDK API baselines are tracked separately under MOD-01; this page does not claim an API
-  compatibility guarantee beyond the assembly stamp and the manifest rules above.
+- Public API baselines cover `Re.Module.Contracts` and every bundled host assembly; this page does
+  not claim a compatibility guarantee beyond the assembly stamp and the manifest rules above.
 
 ## Signing
 
@@ -233,19 +282,52 @@ The loader can verify an assembly digest and an ECDSA P-256/SHA-256 signature be
   is still checked, so a tampered claim fails closed.
 - `RL_MODULE_TRUST_MODE=pinned` requires every module to carry a matching digest and signature.
 - `RL_MODULE_TRUST_KEY=/path/to/public.pem` supplies the trust anchor. A private-key PEM is refused.
+- The launcher embeds the official release key, so a default installation verifies the official
+  registry and its packages. The fingerprint is in
+  [`README.md`](../README.md); a custom key file replaces the embedded anchor.
 
-The signature covers this exact UTF-8 text, with permissions sorted ordinally:
+The signature covers this exact UTF-8 text, with permissions sorted ordinally. Version 1 (or an
+absent `signatureVersion`):
 
 ```text
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n
 ```
 
-The digest covers the assembly file bytes. The launcher never holds a private key. Once a module
-passes, `LoadedModule.Verification` records `Unsigned`, `DigestOnly` or `Signed`, and
-`LoadedModule.Permissions` preserves the manifest's advisory permission names. `rl module list`
-reports the deployment trust mode plus each module's verified evidence (`unsigned`, `digest-only` or
-`signed`) and permissions without loading module code; a manifest that merely declares a signature
-is not labelled signed until its digest and signature verify.
+Version 2 appends the version line and one tab-separated line per covered file, ordered by
+ordinal path:
+
+```text
+<id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n2\n<path>\t<sha256>\n...
+```
+
+`signatureVersion: 2` requires a non-empty `files` array that includes the entry `assembly`. Every
+listed path must be relative and contain no `..`, absolute root, backslash, drive/stream separator
+or NUL; it must resolve inside the module directory, name a regular file and match the listed
+SHA-256. The manifest `sha256` stays the entry assembly's digest and must match its `files` entry.
+The loader and audit refuse a package whose listed file is missing or mismatched, and refuse every
+top-level `*.dll` in the module directory that `files` does not name. Listed non-DLL files are
+verified too. `signatureVersion: 1` (or absent) keeps the entry-only payload, must not declare
+`files`, and covers only `assembly`; other DLLs beside it are trusted as before.
+
+Removing `files` or `signatureVersion` from a version-2 manifest turns it into a version-1
+manifest whose canonical text cannot reproduce the version-2 signature, so verification fails
+closed. A version-2 manifest with a `files` list but no matching signature still has its file
+list checked under permissive trust, but is reported as digest-only or unsigned, never signed.
+
+The digest covers the entry assembly's file bytes. A version-2 signature additionally covers
+every listed sibling: another DLL or a data file that changes no longer loads. A registry install
+also verifies the whole package archive's SHA-256 before extraction; a local directory install has
+no such archive digest, so the manifest check is the only integrity check there. The launcher never
+holds a private key. Once a module
+passes, `LoadedModule.Verification` records `Unsigned`, `DigestOnly`, `SignedEntryOnly` (a valid
+signature-version-1 signature: the entry assembly only) or `Signed` (a valid signature-version-2
+signature: the whole listed directory), and `LoadedModule.Permissions` preserves the manifest's
+advisory permission names. That record is derived from verification, not from the manifest's claimed
+fields: an unsigned module is never reported as `Signed`, even if `module.json` contains a
+`signature` string. `rl module list` and `module audit` report the deployment trust mode plus each
+module's verified evidence with the stable machine strings `unsigned`, `digest-only`,
+`signed-entry-only` and `signed`, without loading module code; a manifest that merely declares a
+signature is not labelled signed until its digest and signature verify.
 
 For a distributed module set, run the deployment with `RL_MODULE_TRUST_MODE=pinned` and a pinned
 public key. The default stays permissive so existing unsigned installations keep loading, but a
@@ -260,6 +342,39 @@ version. A missing, unreadable, badly signed or expired-beyond-grace list refuse
 instead of silently skipping revocation. `RL_MODULE_REVOCATION_GRACE_DAYS` defaults to 30 and bounds
 an offline cache; a list past `expiresAt + grace` is unusable.
 
+### Revocation feed
+
+Without a hand-configured file, `rl module audit`, `rl module verify` and `module registry install`
+fetch the official signed list from
+`https://raw.githubusercontent.com/rookstudio/rook-registry/registry/revocations.json`, with the
+jsDelivr mirror of the same branch as fallback. `RL_MODULE_REVOCATIONS` still wins as a local path;
+`RL_MODULE_REVOCATIONS_URL` replaces the default URL without adding a mirror. Startup and module
+load never fetch the feed: a start that cannot reach the network keeps loading its installed
+modules under the existing trust policy.
+
+Transport is the registry transport: https-only, a bounded document size, and manual redirects with
+a scheme re-check on every hop. The document must verify against the same module trust anchor as a
+module manifest before its entries are used; a tampered or unsigned feed is refused, never accepted
+as "nothing revoked". The last verified document is cached at
+`$XDG_CACHE_HOME/relauncher/revocations.json` for fifteen minutes, so repeated commands do not hit
+the network. During an outage the cached copy is reused inside the offline grace; a 404 or an
+unreachable host is a warning, not a failure, unless the trust mode is pinned and
+`RL_MODULE_REVOCATIONS_URL` was set explicitly, in which case the command refuses when the list
+cannot be verified or is stale beyond the grace.
+
+The registry publishes the document from `rook-registry`:
+
+```bash
+cd rook-registry
+./scripts/build-revocations.sh --key /secure/registry-private.pem
+./scripts/release-registry.sh registry-2026-11-29.1 --key /secure/registry-private.pem
+```
+
+`build-revocations.sh` writes an empty, signed `revocations.json` with `issuedAt`, `expiresAt` and
+`revoked: []`; adding a withdrawal is a deliberate edit to the builder followed by re-signing.
+`release-registry.sh` publishes the file to the registry branch when it exists. The private key
+never enters this repository, and the publish gate performs no network fetch of its own.
+
 `module install`, `update` and `rollback` append accepted manifests to
 `<module-root>/.trust/modules.json` under a file lock. This history is audit evidence, not a grant:
 a hand-copied digest or a signer change is a finding in `module audit`, but the signature is still
@@ -268,8 +383,8 @@ cannot brick an otherwise valid installation.
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` and contract version 3; package 2.0; declare schema 2 if you use
-  `capabilities`.
+- Build the module against `Re.Module.Sdk` contract version 1; publish package version `1.0.0`;
+  declare manifest schema 1 if you use `capabilities`.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.
@@ -301,6 +416,14 @@ rl module rollback external-sample
 rl module remove external-sample --yes
 ```
 
+`rl module verify` is trust-only: it unpacks a package, reads `module.json`, checks schema and host
+API compatibility, the assembly digest, signature, revocation policy and declared `after`
+dependencies, and never loads the assembly or calls `Register`. `install`, `update`, `rollback` and
+`registry install` are different: they stage the package and run the production
+`LauncherModuleLoader`, which constructs the module and calls `Register`/`Configure`, because that
+is how the host proves the package is loadable. Installing a package therefore executes trusted
+code even if a later deployment policy refuses it at startup.
+
 `module list` reports the writable root, the bundled roots, trust mode, revocation freshness,
 trust-history state, each module's version/entry/assembly, verified trust evidence, declared
 permissions and settings, origin (`bundled` or `user`), plus an explicit trusted-code warning.
@@ -313,6 +436,12 @@ the same `LauncherModuleLoader` and trust policy the next startup will use, and 
 under `<writable module root>/<id>`. An existing target requires `--replace`; removal requires
 `--yes`. Both print the restart requirement. A package that fails the manifest, contract, digest,
 signature or revocation check leaves no installed target and cleans its staging directory.
+
+`after` is a load-order and dependency edge, not just ordering: at startup a module whose named
+dependency is neither installed nor supplied by the caller is reported and skipped, and modules
+that depend on it are skipped for the same reason. It never loads partially. Removing a module that
+others still name follows the same rule from the other side: the command refuses and lists the
+dependents.
 
 The writable root defaults to `$XDG_DATA_HOME/relauncher/user-modules` (or
 `$RL_MODULES` when set for development). Bundled modules load first and cannot be shadowed by a
@@ -366,22 +495,29 @@ semantically.
 ### Official registry
 
 `rl module registry` is the discovery layer above the local package/index paths. It reads a signed
-`re.module-registry-index` from the official URL, `RL_REGISTRY`, or `--registry`. The index routes
-to independently published `re.module-registry` child documents:
+`re.module-registry-index` from `RL_REGISTRY`, `--registry`, or the configured default. The index
+routes to independently published `re.module-registry` child documents:
 
 ```bash
 rl module registry list
+rl module registry install <game>
+rl module registry install <game> --with <provider>
 rl module registry verify --registry ./index.json
-rl module registry install minecraft
-rl module registry install valheim --with accounts.microsoft
 ```
 
-Each offer has a display name, summary, `kind`, dependency ranges, optional/default flags, tags and
-its own package URL plus whole-archive SHA-256. The default official source is
-`https://raw.githubusercontent.com/rookstudio/rook-registry/main/index.json`; a community index or
-child registry is just another URL. Each index and child document is cached separately for five
-minutes, and the last verified copies are used during a network outage while inside the offline
-grace. A broken child is reported and skipped without taking the whole catalog down.
+The default source is
+`https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`; when that host
+fails the loader tries the jsDelivr mirror of the same branch. Both are plain static files and
+neither uses the GitHub REST API, so discovery does not consume API quota. `--registry` and
+`RL_REGISTRY` replace the default list.
+
+Remote transport is https-only. The loader follows redirects manually and re-checks every hop, so
+an http or non-https redirect target is refused. `file` and local paths are accepted for a local
+index and package source; plain `http` is not a remote registry transport. An unsigned registry is
+accepted only under permissive trust and `module registry install` prints that warning; under
+pinned trust it is refused. Each index and child document is cached separately for
+five minutes, and the last verified copies are used during a network outage while inside the
+offline grace. A broken child is reported and skipped without taking the whole catalog down.
 
 Optional modules are never selected implicitly. A user who only needs one game installs only that
 game; a licensed user can skip provider modules they do not use. Bundled modules are skipped, not
@@ -401,8 +537,11 @@ RL_MODULE_TRUST_MODE=pinned RL_MODULE_TRUST_KEY=$PWD/publisher-public.pem \
   rl module verify ./Re.Acme.Game
 ```
 
-The script computes the assembly SHA-256, writes the canonical identity payload (`id`, `version`,
-`sha256`, `minHostApi`, sorted permissions) and stores a base64 ECDSA-P256/SHA-256 signature in
-`module.json`. Re-sign after changing any identity field, the assembly or the permissions. A
-checked-in private key is never acceptable; the trust history records signer fingerprints so a key
-change is visible.
+The script lists every regular file below the package directory except `module.json` itself (all
+DLLs, the entry assembly, PDBs and data files; the strict list, not only `*.dll`), sorts them by
+ordinal path, computes each SHA-256, writes `signatureVersion: 2` and `files`, then signs the
+version-2 canonical text and stores a base64 ECDSA-P256/SHA-256 signature in `module.json`. Pass
+`--v1` to keep the legacy entry-assembly-only payload (no `files`, no `signatureVersion`).
+Re-sign after changing any identity field, any listed file or the permissions. A checked-in
+private key is never acceptable; the trust history records signer fingerprints so a key change is
+visible.

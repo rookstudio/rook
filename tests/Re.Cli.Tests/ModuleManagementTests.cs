@@ -6,6 +6,7 @@ using FluentAssertions;
 using Re.Abi;
 using Re.Cli.App;
 using Re.Modules;
+using Re.Modules.Management;
 using Re.Module.Sdk;
 
 namespace Re.Cli.Tests;
@@ -41,7 +42,7 @@ public sealed class ModuleManagementTests
         listed.Written.Should().Contain("Re.Sample.ExternalModule.dll");
         listed.Written.Should().Contain("Trust");
         listed.Written.Should().Contain("unsigned");
-        listed.Written.Should().Contain("capabilities:").And.Contain("example:hello");
+        listed.Written.Should().Contain("Capabilities").And.Contain("example:hello");
         listed.Written.Should().Contain("trusted code");
 
         var audited = await rl.RunAsync("module", "audit");
@@ -298,6 +299,23 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public void Extraction_DetectsGzipWhenTheCacheNameHasNoArchiveSuffix()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var archive = Path.Combine(layout.Base, "external-sample-1.0.0.tar.gz");
+        CreateTarGz(package, archive, includeBaseDirectory: true);
+        var cached = Path.Combine(layout.Base, "digest.pkg");
+        File.Copy(archive, cached);
+        var destination = Path.Combine(layout.Base, "extracted");
+
+        ModuleManagementOperations.ExtractPackageArchive(cached, destination);
+
+        Directory.GetFiles(destination, "module.json", SearchOption.AllDirectories)
+            .Should().ContainSingle("the digest-named registry cache still holds a gzip tar");
+    }
+
+    [Fact]
     public async Task Install_FromAFlatArchive_ReadsModuleJsonAtTheRoot()
     {
         using var layout = new Layout();
@@ -516,8 +534,8 @@ public sealed class ModuleManagementTests
             if (version is not null)
             {
                 manifest = manifest.Replace(
-                    "\"schemaVersion\": 2,",
-                    "\"schemaVersion\": 2,\n  \"version\": \"" + version + "\",");
+                    "\"schemaVersion\": 1,",
+                    "\"schemaVersion\": 1,\n  \"version\": \"" + version + "\",");
             }
             if (entry is not null)
             {
@@ -528,8 +546,8 @@ public sealed class ModuleManagementTests
             if (after is not null)
             {
                 manifest = manifest.Replace(
-                    "\"schemaVersion\": 2,",
-                    "\"schemaVersion\": 2,\n  \"after\": ["
+                    "\"schemaVersion\": 1,",
+                    "\"schemaVersion\": 1,\n  \"after\": ["
                     + string.Join(",", after.Select(item => "\"" + item + "\""))
                     + "],");
             }

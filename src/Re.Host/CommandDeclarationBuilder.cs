@@ -16,6 +16,13 @@ internal static class CommandDeclarationBuilder
     /// collisions; identity, summary and stability come from <paramref name="command"/>.</summary>
     public static CommandDeclaration Build<TIn>(CommandAttribute command)
     {
+        // The id is the command's address, so a malformed one is a registration fault for this
+        // module, raised before the command can ever be routed — the surface still lets the
+        // module's other commands load.
+        if (!CommandIdRules.TryValidate(command.Id, out var idError))
+            throw new InvalidOperationException(
+                $"command type '{typeof(TIn).Name}' declares id '{command.Id}': {idError}");
+
         var properties = typeof(TIn).GetProperties(BindingFlags.Public | BindingFlags.Instance);
         var declarations = new List<ParamDeclaration>(properties.Length);
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

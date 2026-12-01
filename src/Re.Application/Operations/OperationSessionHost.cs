@@ -2,11 +2,6 @@ using System.Threading.Channels;
 
 namespace Re.Application.Operations;
 
-/// <summary>The terminal a submitted operation reaches, carried back to whoever awaits it and, when
-/// the operation never published a terminal progress snapshot of its own, used to synthesize one so
-/// every attached view still ends.</summary>
-public sealed record OperationTerminal(OperationStatus Status, string? Summary = null);
-
 /// <summary>A durable, surface-neutral view of one operation the daemon is hosting.</summary>
 public sealed record OperationSessionSnapshot(
     string OperationId,
@@ -31,17 +26,24 @@ public sealed class OperationSessionHost
 {
     private readonly int _historyLimit;
     private readonly IOperationLedger? _ledger;
+    private readonly OperationEventHub? _events;
     private readonly object _gate = new();
     private readonly Dictionary<string, OperationSession> _sessions = new(StringComparer.Ordinal);
 
     /// <summary>Creates a host retaining at most <paramref name="historyLimit"/> snapshots per
     /// operation, so an operation that reports for hours cannot grow without bound. A ledger, when
-    /// given, is threaded into every started session so its in-flight row survives a daemon crash.</summary>
-    public OperationSessionHost(int historyLimit = 512, IOperationLedger? ledger = null)
+    /// given, is threaded into every started session so its in-flight row survives a daemon crash.
+    /// An event hub, when given, receives every snapshot so one ledger can serve both kernel and
+    /// command operations.</summary>
+    public OperationSessionHost(
+        int historyLimit = 512,
+        IOperationLedger? ledger = null,
+        OperationEventHub? events = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(historyLimit, 1);
         _historyLimit = historyLimit;
         _ledger = ledger;
+        _events = events;
     }
 
     /// <summary>Starts one operation under a stable id, or returns the running one unchanged. The
@@ -61,7 +63,11 @@ public sealed class OperationSessionHost
                 return existing.Ticket(alreadyRunning: true);
             // A finished id is not a reason to skip new work: install, repair and launch
             // deliberately reuse stable ids, and a user must be able to run them again.
-            var session = new OperationSession(operationId, title, _historyLimit, _ledger);
+            // A stable id (install, repair, probe) is deliberately reusable after it finishes. Its
+            // old event channel is closed, so reopen it before the new run publishes.
+            _events?.Reopen(operationId);
+            var session = new OperationSession(
+                operationId, title, _historyLimit, _ledger, observer: Observer);
             _sessions[operationId] = session;
             session.Start(run);
             return session.Ticket(alreadyRunning: false);
@@ -75,7 +81,9 @@ public sealed class OperationSessionHost
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         lock (_gate)
-            _sessions.TryAdd(snapshot.OperationId, OperationSession.Seeded(snapshot, _historyLimit));
+            _sessions.TryAdd(
+                snapshot.OperationId,
+                OperationSession.Seeded(snapshot, _historyLimit, Observer));
     }
 
     /// <summary>Snapshots every operation the host has hosted since it started, running or ended.</summary>
@@ -83,6 +91,16 @@ public sealed class OperationSessionHost
     {
         lock (_gate)
             return _sessions.Values.Select(session => session.Snapshot()).ToArray();
+    }
+
+    private Action<OperationProgress>? Observer =>
+        _events is null ? null : _events.PublishKernel;
+
+    /// <summary>Whether one operation id is hosted, running or finished.</summary>
+    public bool Contains(string operationId)
+    {
+        lock (_gate)
+            return _sessions.ContainsKey(operationId);
     }
 
     /// <summary>Requests cancellation of one operation; false when no such operation is known.</summary>

@@ -104,8 +104,24 @@ public sealed class Reconciler
                 }
                 // A pending predecessor may change what is true now; only independent promises
                 // can be skipped before the barrier runs.
-                if (!todo.Any(prior => Conflicts(prior.Step, step))
-                    && await SatisfiedAsync(step, promise, ct))
+                bool satisfied;
+                try
+                {
+                    satisfied = !todo.Any(prior => Conflicts(prior.Step, step))
+                        && await SatisfiedAsync(step, promise, ct);
+                }
+                catch (CapabilityRefusedException refused)
+                {
+                    // Observing the target can reveal what validation could not — a symbolic link
+                    // that resolves outside the realm, say. That is still a refusal before any
+                    // effect, so it is reported rather than thrown at the caller.
+                    failed.Add((step.Id, refused.Diagnostic));
+                    failedSteps.Add(step);
+                    tracker?.Settle(step);
+                    continue;
+                }
+
+                if (satisfied)
                 {
                     skipped.Add(step.Id);
                     tracker?.Settle(step);
@@ -259,10 +275,20 @@ public sealed class Reconciler
     }
 
     private static bool Conflicts(StepEnvelope earlier, StepEnvelope later) =>
-        earlier.Effects.Any(left => later.Effects.Any(right =>
-            left.Kind == right.Kind && (left.Write || right.Write)
+        string.Equals(
+            earlier.Root ?? KernelRealmRoot.DefaultId,
+            later.Root ?? KernelRealmRoot.DefaultId,
+            StringComparison.Ordinal)
+        && earlier.Effects.Any(left => later.Effects.Any(right =>
+            string.Equals(Family(left.Kind), Family(right.Kind), StringComparison.Ordinal)
+            && (left.Write || right.Write)
             && (CapabilityBroker.Covers(left.Target, right.Target)
                 || CapabilityBroker.Covers(right.Target, left.Target))));
+
+    /// <summary>A delete mutates the filesystem a write does, so both belong to one conflict
+    /// family; two different roots are two different worlds and never conflict.</summary>
+    private static string Family(string kind) =>
+        EffectKinds.IsDeleteKind(kind) ? EffectKinds.FileSystem : kind;
 
     private static Diagnostic DependencyFailed() => new(
         "step.dependency-failed", null, null,
@@ -392,11 +418,28 @@ public sealed class Reconciler
                 Effects = step.Effects.Where(effect => effect.Write || effect.Kind == "fs").ToArray(),
             };
             var refusal = _broker.Validate(observed) ?? ProjectionObservation.Validate(step, promised);
-            var reason = refusal is not null
-                ? refusal.JournalRef ?? refusal.Code
-                : promised.Count == 0
-                    ? "promises nothing, so nothing about it can be shown to be in place"
-                    : await FirstMismatchAsync(step, promised, ct);
+            string? reason;
+            if (refusal is not null)
+            {
+                reason = refusal.JournalRef ?? refusal.Code;
+            }
+            else if (promised.Count == 0 && !step.Effects.Any(EffectKinds.IsDelete))
+            {
+                reason = "promises nothing, so nothing about it can be shown to be in place";
+            }
+            else
+            {
+                try
+                {
+                    reason = await FirstMismatchAsync(step, promised, ct);
+                }
+                catch (CapabilityRefusedException refused)
+                {
+                    // Observation itself can be refused — an escaping symbolic link, say. That is
+                    // the reason the step is not in place, so it is reported like any other.
+                    reason = refused.Diagnostic.JournalRef ?? refused.Diagnostic.Code;
+                }
+            }
 
             if (reason is not null)
                 reasons.Add($"{step.Id.Value}: {reason}");
@@ -408,7 +451,7 @@ public sealed class Reconciler
     private async Task<bool> SatisfiedAsync(
         StepEnvelope step, IReadOnlyDictionary<string, string> expected, CancellationToken ct)
     {
-        if (expected.Count == 0)
+        if (expected.Count == 0 && !step.Effects.Any(EffectKinds.IsDelete))
             return false; // nothing promised: never assume it is already done
         return await FirstMismatchAsync(step, expected, ct) is null;
     }
@@ -418,10 +461,20 @@ public sealed class Reconciler
     {
         foreach (var effect in step.Effects.Where(e => e.Write))
         {
+            // A delete promises absence rather than bytes, so its post-check is presence: a target
+            // that is gone is satisfied, and one still there is a mismatch to retry idempotently.
+            if (EffectKinds.IsDelete(effect))
+            {
+                if (await _observer.ExistsAsync(step.Root, effect, ct))
+                    return $"'{effect.Target}' is still present; the step deletes it";
+                continue;
+            }
+
             if (!expected.TryGetValue(effect.Target, out var promised))
                 return $"no promised fingerprint for '{effect.Target}'";
 
-            var actual = await _observer.ObserveAsync(effect, new Fingerprint(promised), ct);
+            var actual = await _observer.ObserveAsync(
+                step.Root, effect, new Fingerprint(promised), ct);
             if (actual is null)
                 return $"nothing at '{effect.Target}'";
             if (actual.Value.Value != promised)
@@ -436,6 +489,7 @@ public sealed class Reconciler
         StepEnvelope step, IReadOnlyDictionary<string, string> expected)
     {
         var material = new StringBuilder();
+        material.Append(step.Root ?? KernelRealmRoot.DefaultId).Append(Separator);
         material.Append(step.Body.SchemaId).Append(Separator);
         material.Append(Convert.ToHexString(step.Body.Bytes.Span)).Append(Separator);
         foreach (var effect in step.Effects

@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package relauncher.v1;
 
-// The wire contract between any launcher surface and relaunchd (protocol v5).
+// The wire contract between any launcher surface and relaunchd (protocol v1).
 //
 // Rules:
 //  - field numbers are permanent; reserve them instead of reusing one;
@@ -15,9 +15,6 @@ service LauncherService {
   // Handshake before any other call. A surface refuses to drive a daemon whose
   // protocol or data schema it does not understand.
   rpc Hello(HelloRequest) returns (HelloResponse);
-
-  // Read-only home-screen snapshot. This is the first state call a surface makes.
-  rpc GetOverview(GetOverviewRequest) returns (Overview);
 
   // Run one product command through the real rl core and return its machine result.
   // The argv never contains the executable or global flags; the daemon supplies
@@ -56,8 +53,6 @@ message HelloResponse {
   int32 schema_version = 3;
 }
 
-message GetOverviewRequest {}
-
 message RunCommandRequest {
   repeated string argv = 1;
 }
@@ -75,7 +70,10 @@ message CommandField {
 // exact JSON the core emitted: payload carries a typed contract when one exists,
 // data always carries the whole command result (including custom shapes such as
 // doctor). They stay JSON so adding a product payload does not change the wire
-// protocol.
+// protocol. payload_type names the payload's contract and schema_version states
+// which version of that contract the JSON follows; both are empty/zero when the
+// command declares no typed payload. diagnostics carries the machine-readable
+// failure details behind a non-empty error.
 message CommandResult {
   bool succeeded = 1;
   repeated CommandField fields = 2;
@@ -83,6 +81,19 @@ message CommandResult {
   string data_json = 4;
   string error = 5;
   int32 exit_code = 6;
+  string payload_type = 7;
+  int32 schema_version = 8;
+  repeated Diagnostic diagnostics = 9;
+}
+
+// One machine-readable failure detail. code is stable and branchable; hint and
+// next are optional recovery actions. next is an argv without the executable.
+message Diagnostic {
+  string code = 1;
+  string severity = 2;
+  string message = 3;
+  string hint = 4;
+  repeated string next = 5;
 }
 
 message ListOperationsRequest {}
@@ -126,117 +137,6 @@ message AnswerPromptRequest {
 
 message AnswerPromptResponse {
   bool accepted = 1;
-}
-
-message Overview {
-  int32 schema_version = 1;
-  repeated Account accounts = 2;
-  string selected_account_id = 3;
-  repeated Game games = 4;
-}
-
-message Account {
-  string id = 1;
-  string provider = 2;
-  string username = 3;
-  bool offline = 4;
-  bool selected = 5;
-}
-
-message Game {
-  string id = 1;
-  string name = 2;
-  bool ready = 3;
-  string summary = 4;
-  string next = 5;
-  repeated Step steps = 6;
-  string selected_account_id = 7;
-  string selected_instance_id = 8;
-  repeated Instance instances = 9;
-  reserved 10; // was tracks_instances; capabilities replace it.
-  GameCapabilities capabilities = 11;
-  // Stable install-state vocabulary; see LauncherGameInstallState in the core.
-  string install_state = 12;
-  // Safe evidence for install_state, without machine paths.
-  string install_detail = 13;
-  // Structured evidence behind install_state; empty when the module has none.
-  GameInstallEvidence install_evidence = 14;
-}
-
-// Local evidence only: a build identifier and update time do not prove ownership.
-message GameInstallEvidence {
-  // Safe source token, for example "steam-appmanifest".
-  string source = 1;
-  string build_id = 2;
-  // ISO-8601 timestamp; empty when unknown.
-  string updated_at = 3;
-}
-
-// What a module actually fills, so a surface never infers it from an empty list.
-message GameCapabilities {
-  bool contributes_instances = 1;
-  bool uses_accounts = 2;
-  bool has_mods = 3;
-  bool manages_install = 4;
-  bool manages_launch = 5;
-  // Empty when the launcher owns install and launch.
-  string external_store = 6;
-}
-
-message Step {
-  string label = 1;
-  bool done = 2;
-  string command = 3;
-}
-
-message Instance {
-  string id = 1;
-  string name = 2;
-  string game_id = 3;
-  string game_version = 4;
-  Loader loader = 5;
-  bool selected = 6;
-  bool installed = 7;
-  bool pending_install = 8;
-  string account_id = 9;
-  JavaPolicy java = 10;
-  LaunchSettings launch = 11;
-}
-
-message JavaPolicy {
-  // Automatic, Managed or Explicit, as the core names them.
-  string mode = 1;
-  string target = 2;
-  // Zero means the instance did not resolve a required major.
-  int32 required_major = 3;
-}
-
-message WindowSettings {
-  int32 width = 1;
-  int32 height = 2;
-  bool fullscreen = 3;
-}
-
-message ServerSettings {
-  string address = 1;
-  int32 port = 2;
-}
-
-message LaunchSettings {
-  int32 minimum_memory_mib = 1;
-  int32 maximum_memory_mib = 2;
-  WindowSettings window = 3;
-  ServerSettings server = 4;
-  repeated string extra_jvm_arguments = 5;
-  map<string, string> environment_variables = 6;
-  string pre_launch_command = 7;
-  string post_exit_command = 8;
-}
-
-message Loader {
-  string uid = 1;
-  string name = 2;
-  string version = 3;
 }
 
 message StartOperationResponse {

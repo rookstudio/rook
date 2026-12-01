@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/state/command_data.dart';
@@ -310,7 +311,11 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
               ],
               const SizedBox(height: 16),
               if (_rawResult != null)
-                CommandResultCard(result: _rawResult!, title: 'Command result'),
+                CommandResultCard(
+                  result: _rawResult!,
+                  title: 'Command result',
+                  onRunNext: widget.controller.runCommand,
+                ),
             ],
           ),
         );
@@ -329,7 +334,7 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
         children: [
           Row(
             children: [
-              GameMark(gameId: game.id, size: 40),
+              GameMark(gameId: game.id, size: 40, imagePath: game.imagePath),
               const SizedBox(width: 11),
               Expanded(
                 child: Text(
@@ -399,7 +404,7 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
         ? '$store · $state'
         : store;
     final build = game.hasInstallEvidence()
-        ? game.installEvidence.buildId.trim()
+        ? game.installEvidence!.buildId.trim()
         : '';
     return build.isEmpty ? fact : '$fact · build $build';
   }

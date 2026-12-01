@@ -1,6 +1,6 @@
 # Rook desktop
 
-Flutter desktop shell for the relauncher v1 wire package (protocol version 5). It talks to the local gRPC
+Flutter desktop shell for the relauncher v1 wire package (protocol version 1). It talks to the local gRPC
 daemon, which adapts the real `rl` core: overview, offline account creation,
 instance creation, install plans, downloads, cancellation and supervised launch
 all come from the same durable state as the CLI. An in-process fake remains for
@@ -33,8 +33,18 @@ The app tries loopback gRPC at `127.0.0.1:47654` first. Start the daemon from
 the repository root with:
 
 ```bash
-cargo run --manifest-path ../../daemon/Cargo.toml
+cargo run --manifest-path daemon/Cargo.toml
 ```
+
+On every start the daemon writes a per-run token to the first of
+`RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
+`$XDG_STATE_HOME/relauncher/daemon.token` and
+`$HOME/.local/state/relauncher/daemon.token` (mode `0600`, directory `0700`), with
+`relaunchd.pid` beside it. Every client RPC must send it in the `x-relauncher-token`
+metadata header; this client reads the same search order and reports
+`DAEMON_TOKEN_MISSING` when it finds no readable file. Start the daemon before
+the app, or set `RELAUNCHD_TOKEN_FILE` for both when the runtime directory
+differs. A token from a previous daemon run is invalid.
 
 If nothing is listening, it falls back to `FakeLauncherGateway`. Force the fake
 with `--dart-define=RL_BACKEND=fake`; otherwise the app tries gRPC first. The top
@@ -77,18 +87,19 @@ parity with the CLI without reimplementing product rules in Dart.
 
 `rl commands` is the module-neutral discovery seam. The shell reads every
 declared command with its path, summary, examples and parameter declarations,
-then draws one game workspace per installed module from `rl overview`. Minecraft
-and Sunrise are not named anywhere in the UI code; adding a module adds its
-workspace and forms automatically. Discover reads the signed official registry;
+then draws one game workspace per installed module from `rl overview`. Production
+UI code does not branch on game names; the test/fake backend seeds demos with
+Minecraft, Sunrise and Terraria so that neutrality is exercised. Discover reads
+the published official registry by default, or a configured local/community index;
 a registry offer installs through the same module command path as a local package.
 
 ## First-run path
 
 1. Start `relaunchd` (above).
 2. Run the app; the badge reads `GRPC DAEMON`.
-3. Discover: review the signed registry, then install only the games and
-   optional modules you want. Modules → Install package remains available for
-   a third-party archive or directory. The base launcher contains no game.
+3. Discover: review the published signed registry (or pass a local/community
+   index), then install only the games and optional modules you want. Modules → Install package remains available for
+   a third-party archive or directory. The base launcher contains no game module.
 4. Accounts: create an offline player or start a provider device-code sign-in.
 5. Open a game module card. Its workspace shows readiness, instances, account
    binding and every command the module declares.
@@ -108,13 +119,30 @@ a registry offer installs through the same module command path as a local packag
 - `lib/src/ui/home_page.dart` — featured game, profile and library summary.
 - `lib/src/ui/library_page.dart` — ecosystem/instance management.
 - `lib/src/ui/activity_page.dart` — live operation progress and retained logs.
-- `lib/src/ui/settings_page.dart` — profile, protocol and backend facts.
+- `lib/src/ui/settings_page.dart` — profile, protocol, durable product settings and signed updates.
+- `lib/src/domain/payloads.g.dart` — generated typed models for every declared payload contract.
+- `lib/src/state/command_data.dart` — typed payload dispatch, schema-version guard and diagnostics helpers.
 - `lib/src/ui/accounts_page.dart` — account lifecycle, per-game bindings and sign-in feed.
 - `lib/src/ui/game_workspace_page.dart` — the generated per-module launcher: readiness, instances, account binding and command forms.
 - `lib/src/ui/command_form.dart` — draws a form from a command declaration and runs it.
 - `lib/src/state/command_catalog.dart` — parses `rl commands` and builds argv from a form.
+- `test_daemon/daemon_contract_test.dart` — real gRPC/daemon contract, run by `scripts/check-desktop-daemon.sh`.
 - `lib/src/ui/tools_page.dart` — doctor, daemon/operations and the raw command runner.
 - `lib/src/ui/components.dart` — shared cards, generic module marks and operation widgets.
+
+## Verification
+
+```bash
+cd apps/desktop
+flutter analyze
+flutter test
+../../scripts/check-gui-payloads.sh
+../../scripts/check-desktop-daemon.sh
+```
+
+`check-gui-payloads.sh --write` regenerates the typed models and schema after a payload record
+changes. `check-desktop-daemon.sh` starts an isolated core daemon and gRPC edge, then runs the
+transport contract against them; it is part of `gate.sh`.
 
 ## License note
 

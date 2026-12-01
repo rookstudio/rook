@@ -5,6 +5,7 @@ using Re.Abi;
 using Re.Cli.App;
 using Re.Module.Sdk;
 using Re.Modules;
+using Re.Modules.Management;
 using Re.Sample.ExternalModule;
 
 namespace Re.Cli.Tests;
@@ -260,7 +261,7 @@ public sealed class ModuleIndexTests
                 Path.Combine(directory, "module.json"),
                 JsonSerializer.Serialize(new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     id,
                     version,
                     assembly = Path.GetFileName(assembly),
@@ -285,7 +286,7 @@ public sealed class ModuleIndexTests
                 Path.Combine(directory, "module.json"),
                 JsonSerializer.Serialize(new
                 {
-                    schemaVersion = 2,
+                    schemaVersion = 1,
                     id,
                     version,
                     assembly = Path.GetFileName(assembly),

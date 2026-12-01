@@ -1,0 +1,49 @@
+type Re.Cli.UiKit.Fallback
+  method System.Threading.Tasks.Task RenderAsync(System.Object, System.Threading.CancellationToken)
+  method System.Void RenderFields(System.Collections.Generic.IReadOnlyList<System.ValueTuple<System.String, System.String>>, System.Boolean)
+type Re.Cli.UiKit.PixelCrop
+  ctor(System.Int32, System.Int32, System.Int32, System.Int32)
+  method System.Boolean Equals(Re.Cli.UiKit.PixelCrop)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Cli.UiKit.PixelCrop, Re.Cli.UiKit.PixelCrop)
+  method System.Boolean op_Inequality(Re.Cli.UiKit.PixelCrop, Re.Cli.UiKit.PixelCrop)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.Int32, ref System.Int32, ref System.Int32)
+  property System.Int32 Height
+  property System.Int32 Width
+  property System.Int32 X
+  property System.Int32 Y
+type Re.Cli.UiKit.Pixels
+  method Spectre.Console.Canvas From(System.String, System.Int32, System.Nullable<Re.Cli.UiKit.PixelCrop>, System.Boolean)
+type Re.Cli.UiKit.Procedural
+  method Spectre.Console.Canvas Avatar(System.String, System.Int32)
+  method Spectre.Console.Canvas Icon(System.String, System.Int32, System.Nullable<Spectre.Console.Color>)
+  method System.Void WriteIcon(System.String, System.String, System.ValueTuple<System.Byte, System.Byte, System.Byte>, System.Int32)
+type Re.Cli.UiKit.Theme
+  ctor()
+  method Spectre.Console.Color ColorOf(Re.Cli.UiKit.Tone)
+  method System.String Wrap(Re.Cli.UiKit.Tone, System.String)
+  property Re.Cli.UiKit.Theme Current
+  property Spectre.Console.Color AccentColor
+  property Spectre.Console.Color DangerColor
+  property Spectre.Console.Color EmphasisColor
+  property Spectre.Console.Color InfoColor
+  property Spectre.Console.Color MutedColor
+  property Spectre.Console.Color WarningColor
+  property System.Nullable<Spectre.Console.Color> BorderColor
+type Re.Cli.UiKit.Tone
+  field Re.Cli.UiKit.Tone Accent = 2
+  field Re.Cli.UiKit.Tone Info = 3
+  field Re.Cli.UiKit.Tone Muted = 6
+  field Re.Cli.UiKit.Tone Negative = 5
+  field Re.Cli.UiKit.Tone Neutral = 0
+  field Re.Cli.UiKit.Tone Positive = 1
+  field Re.Cli.UiKit.Tone Warning = 4
+  field System.Int32 value__
+type Re.Cli.UiKit.Ui
+  method Spectre.Console.Rendering.IRenderable Frame(Spectre.Console.Rendering.IRenderable, System.String, System.Nullable<Spectre.Console.Color>, System.Boolean)
+  method Spectre.Console.Rendering.IRenderable Pairs(System.ValueTuple<System.String, System.String>[])
+  method Spectre.Console.Rendering.IRenderable Row(Spectre.Console.Rendering.IRenderable[])
+  method Spectre.Console.Rendering.IRenderable Stack(Spectre.Console.Rendering.IRenderable[])
+  method System.Void Write(Spectre.Console.Rendering.IRenderable)

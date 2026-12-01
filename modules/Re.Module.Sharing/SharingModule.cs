@@ -34,7 +34,9 @@ public sealed class SharingModule : ILauncherModule
             services.Require<IStore>(),
             services.Require<ProductPaths>().Data,
             services.Require<HttpClient>());
+        var console = services.Find<IShareConsole>() ?? new SystemShareConsole();
 
-        builder.AddPlugin(ShareProductPlugin.Id, new ShareProductPlugin(manager, options.IsDaemon));
+        builder.AddPlugin(ShareProductPlugin.Id, new ShareProductPlugin(
+            manager, options.IsDaemon, options.MachineReadable, console));
     }
 }

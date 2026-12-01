@@ -1,0 +1,434 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Re.Module.Sdk;
+using Re.Modules;
+using Re.Sample.ExternalModule;
+
+namespace Re.Module.Sdk.Tests;
+
+/// <summary>Signature version 2 covers every file the module directory lists and refuses an
+/// unlisted DLL; version 1 keeps the entry-assembly-only payload and is labelled distinctly.</summary>
+public sealed class ModuleSignatureVersionTests
+{
+    private static readonly string[] Permissions = ["process"];
+
+    [Fact]
+    public void CanonicalV2_EndsTheIdentityWithTheVersionAndOneTabSeparatedLinePerFile()
+    {
+        var payload = new ModuleSignaturePayload("fake", "1.0.0", "abc", 1, ["z", "a"])
+        {
+            SignatureVersion = ModuleSignaturePayload.AllFilesVersion,
+            Files =
+            [
+                new ModuleSignedFile("z.dll", "bbb"),
+                new ModuleSignedFile("a/file.bin", "aaa"),
+            ],
+        };
+
+        payload.Canonical().Should().Be(
+            "fake\n1.0.0\nabc\n1\na,z\n2\na/file.bin\taaa\nz.dll\tbbb\n");
+    }
+
+    [Fact]
+    public void CanonicalV1_StaysByteIdentical()
+    {
+        var payload = new ModuleSignaturePayload("fake", "1.0.0", "abc", 1, ["z", "a"]);
+
+        payload.Canonical().Should().Be("fake\n1.0.0\nabc\n1\na,z\n");
+    }
+
+    [Fact]
+    public void V2SignedModulePassesVerificationAndLoads()
+    {
+        var root = TempRoot();
+        try
+        {
+            var directory = Path.Combine(root, "external-sample");
+            CopySampleModule(directory);
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var keyPath = WritePublicKey(root, key);
+            var files = ComputeFiles(directory);
+            WriteSampleManifest(directory, key, files);
+
+            var verification = ModuleTrustAudit.VerifyPackage(
+                directory,
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
+            verification.Valid.Should().BeTrue(verification.Error);
+            verification.Verification.Should().Be(ModuleVerification.Signed);
+
+            var loaded = LauncherModuleLoader.Load(
+                root,
+                new ModuleServices(),
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, keyPath));
+            loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
+            loaded.Modules.Should().ContainSingle()
+                .Which.Verification.Should().Be(ModuleVerification.Signed);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void V2RefusesATamperedSiblingAssembly()
+    {
+        using var package = new FakePackage(TempRoot(), "tampered-sibling");
+        try
+        {
+            package.WriteEntry();
+            package.WriteFile("Sibling.dll", [0x4d, 0x5a, 0x01]);
+            package.WriteManifest(signatureVersion: 2);
+            package.WriteFile("Sibling.dll", [0x4d, 0x5a, 0x02]);
+
+            var verification = package.Verify();
+
+            verification.Valid.Should().BeFalse();
+            verification.Error.Should().Contain("Sibling.dll").And.Contain("digest mismatch");
+        }
+        finally
+        {
+            Delete(package.Root);
+        }
+    }
+
+    [Fact]
+    public void V2RefusesAnUnlistedDll()
+    {
+        using var package = new FakePackage(TempRoot(), "unlisted-dll");
+        try
+        {
+            package.WriteEntry();
+            package.WriteManifest(signatureVersion: 2);
+            package.WriteFile("Injected.dll", [0x4d, 0x5a, 0x03]);
+
+            var verification = package.Verify();
+
+            verification.Valid.Should().BeFalse();
+            verification.Error.Should().Contain("Injected.dll").And.Contain("not listed");
+        }
+        finally
+        {
+            Delete(package.Root);
+        }
+    }
+
+    [Fact]
+    public void V2RefusesAListedNonDllFileThatChanged()
+    {
+        using var package = new FakePackage(TempRoot(), "listed-data");
+        try
+        {
+            package.WriteEntry();
+            package.WriteFile("data.bin", [0x01, 0x02]);
+            package.WriteManifest(signatureVersion: 2);
+            package.WriteFile("data.bin", [0x01, 0x03]);
+
+            var verification = package.Verify();
+
+            verification.Valid.Should().BeFalse();
+            verification.Error.Should().Contain("data.bin").And.Contain("digest mismatch");
+        }
+        finally
+        {
+            Delete(package.Root);
+        }
+    }
+
+    [Fact]
+    public void V1PackageStillVerifiesAsEntryOnly()
+    {
+        using var package = new FakePackage(TempRoot(), "v1-entry-only");
+        try
+        {
+            package.WriteEntry();
+            package.WriteManifest(signatureVersion: 1, signed: true);
+
+            var verification = package.Verify();
+
+            verification.Valid.Should().BeTrue(verification.Error);
+            verification.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
+        }
+        finally
+        {
+            Delete(package.Root);
+        }
+    }
+
+    [Fact]
+    public void V2ManifestWithFilesRemovedFailsVerification()
+    {
+        using var package = new FakePackage(TempRoot(), "files-removed");
+        try
+        {
+            package.WriteEntry();
+            package.WriteManifest(signatureVersion: 2);
+
+            package.RemoveManifestFields("files");
+            var withoutFiles = package.Verify();
+            withoutFiles.Valid.Should().BeFalse();
+            withoutFiles.Error.Should().Contain("no files list");
+
+            package.RemoveManifestFields("signatureVersion");
+            var withoutVersionAndFiles = package.Verify();
+            withoutVersionAndFiles.Valid.Should().BeFalse();
+            withoutVersionAndFiles.Error.Should().Contain("signature is invalid");
+        }
+        finally
+        {
+            Delete(package.Root);
+        }
+    }
+
+    [Fact]
+    public void V2RefusesAPathThatEscapesTheModuleDirectory()
+    {
+        using var package = new FakePackage(TempRoot(), "traversal");
+        try
+        {
+            package.WriteEntry();
+            var entrySha256 = package.EntrySha256();
+            package.WriteManifest(
+                signatureVersion: 2,
+                files:
+                [
+                    new ModuleSignedFile("../evil.dll", new string('a', 64)),
+                    new ModuleSignedFile("Entry.dll", entrySha256),
+                ]);
+
+            var verification = package.Verify();
+
+            verification.Valid.Should().BeFalse();
+            verification.Error.Should().Contain("../evil.dll")
+                .And.Contain("not a relative path");
+        }
+        finally
+        {
+            Delete(package.Root);
+        }
+    }
+
+    [Fact]
+    public void AuditLabelsDistinguishSignedV2SignedEntryOnlyAndUnsigned()
+    {
+        AssertAuditLabel(2, signed: true, ModuleVerification.Signed);
+        AssertAuditLabel(1, signed: true, ModuleVerification.SignedEntryOnly);
+        AssertAuditLabel(1, signed: false, ModuleVerification.Unsigned);
+    }
+
+    private static void AssertAuditLabel(
+        int signatureVersion,
+        bool signed,
+        ModuleVerification expected)
+    {
+        var root = TempRoot();
+        try
+        {
+            using var package = new FakePackage(root, "audit-module");
+            package.WriteEntry();
+            package.WriteManifest(signatureVersion, signed);
+
+            var audit = ModuleTrustAudit.Inspect(
+                root,
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, package.KeyPath));
+
+            audit.Modules.Should().ContainSingle()
+                .Which.Verification.Should().Be(expected);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    private static List<ModuleSignedFile> ComputeFiles(string directory) =>
+        Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/'))
+            .Where(path => !string.Equals(path, "module.json", StringComparison.Ordinal))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .Select(path => new ModuleSignedFile(
+                path,
+                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, path))))
+            .ToList();
+
+    private static void CopySampleModule(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var source = Path.GetDirectoryName(typeof(ExternalModule).Assembly.Location)!;
+        foreach (var file in Directory.GetFiles(source))
+            File.Copy(file, Path.Combine(directory, Path.GetFileName(file)));
+    }
+
+    private static void WriteSampleManifest(
+        string directory,
+        ECDsa key,
+        IReadOnlyList<ModuleSignedFile> files)
+    {
+        const string assembly = "Re.Sample.ExternalModule.dll";
+        var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, assembly));
+        var payload = new ModuleSignaturePayload(
+            "external-sample",
+            "1.0.0",
+            digest,
+            ModuleContract.Version,
+            Permissions)
+        {
+            SignatureVersion = ModuleSignaturePayload.AllFilesVersion,
+            Files = files,
+        };
+        var signature = Convert.ToBase64String(
+            key.SignData(
+                payload.CanonicalBytes(),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+        File.WriteAllText(
+            Path.Combine(directory, "module.json"),
+            JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                id = "external-sample",
+                version = "1.0.0",
+                assembly,
+                entry = "Re.Sample.ExternalModule.ExternalModule",
+                minHostApi = ModuleContract.Version,
+                permissions = Permissions,
+                capabilities = new[] { "example:hello" },
+                sha256 = digest,
+                signature,
+                signatureAlgorithm = ModuleTrustVerifier.SignatureAlgorithm,
+                signatureVersion = ModuleSignaturePayload.AllFilesVersion,
+                files,
+            }));
+    }
+
+    private static string WritePublicKey(string root, ECDsa key, string? name = null)
+    {
+        var path = Path.Combine(root, name is null ? "public.pem" : name + ".pem");
+        File.WriteAllText(path, key.ExportSubjectPublicKeyInfoPem());
+        return path;
+    }
+
+    private static string TempRoot()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            "re-module-signature-tests",
+            Guid.NewGuid().ToString("n"),
+            "modules");
+        Directory.CreateDirectory(root);
+        return root;
+    }
+
+    private static void Delete(string directory)
+    {
+        var parent = Path.GetDirectoryName(directory);
+        if (parent is not null && Directory.Exists(parent))
+            Directory.Delete(parent, recursive: true);
+    }
+
+    private sealed class FakePackage : IDisposable
+    {
+        private readonly ECDsa _key;
+
+        public FakePackage(string root, string id)
+        {
+            Id = id;
+            Root = root;
+            DirectoryPath = Path.Combine(root, id);
+            System.IO.Directory.CreateDirectory(DirectoryPath);
+            _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            KeyPath = WritePublicKey(root, _key, id);
+        }
+
+        public string Id { get; }
+
+        public string Root { get; }
+
+        public string DirectoryPath { get; }
+
+        public string KeyPath { get; }
+
+        public void WriteEntry() => WriteFile("Entry.dll", [0x4d, 0x5a, 0x00]);
+
+        public void WriteFile(string relativePath, byte[] bytes)
+        {
+            var path = Path.Combine(DirectoryPath, relativePath);
+            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, bytes);
+        }
+
+        public string EntrySha256() =>
+            ModuleTrustVerifier.ComputeSha256(Path.Combine(DirectoryPath, "Entry.dll"));
+
+        public void WriteManifest(
+            int signatureVersion,
+            bool signed = true,
+            IReadOnlyList<ModuleSignedFile>? files = null)
+        {
+            var entryDigest = EntrySha256();
+            var declaredFiles = signatureVersion == 2
+                ? files ?? ComputeFiles(DirectoryPath)
+                : null;
+            var payload = new ModuleSignaturePayload(
+                Id,
+                "1.0.0",
+                entryDigest,
+                1,
+                Permissions)
+            {
+                SignatureVersion = signatureVersion,
+                Files = declaredFiles ?? [],
+            };
+            var signature = signed
+                ? Convert.ToBase64String(
+                    _key.SignData(
+                        payload.CanonicalBytes(),
+                        HashAlgorithmName.SHA256,
+                        DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
+                : null;
+
+            var manifest = new Dictionary<string, object?>
+            {
+                ["schemaVersion"] = 1,
+                ["id"] = Id,
+                ["version"] = "1.0.0",
+                ["assembly"] = "Entry.dll",
+                ["entry"] = "Fake.Module",
+                ["minHostApi"] = 1,
+                ["permissions"] = Permissions,
+                ["sha256"] = signed ? entryDigest : null,
+                ["signature"] = signature,
+                ["signatureAlgorithm"] = signed
+                    ? ModuleTrustVerifier.SignatureAlgorithm
+                    : null,
+            };
+            if (signatureVersion == 2)
+            {
+                manifest["signatureVersion"] = 2;
+                manifest["files"] = declaredFiles;
+            }
+
+            File.WriteAllText(
+                Path.Combine(DirectoryPath, "module.json"),
+                JsonSerializer.Serialize(manifest));
+        }
+
+        public void RemoveManifestFields(params string[] names)
+        {
+            var path = Path.Combine(DirectoryPath, "module.json");
+            var manifest = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            foreach (var name in names)
+                manifest.Remove(name);
+            File.WriteAllText(path, manifest.ToJsonString());
+        }
+
+        public ModulePackageVerification Verify() =>
+            ModuleTrustAudit.VerifyPackage(
+                DirectoryPath,
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned, KeyPath));
+
+        public void Dispose() => _key.Dispose();
+    }
+}

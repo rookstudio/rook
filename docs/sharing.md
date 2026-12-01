@@ -9,7 +9,7 @@ Nothing in this feature names a game. A game opts in by implementing `IShareGame
 `Re.Product.Sharing` and adding it in `Register`:
 
 ```csharp
-services.Find<ShareGameRegistry>()?.Add(new AcmeShareGame(/* the module's own services */));
+builder.AddShareGame(new AcmeShareGame(/* the module's own services */));
 ```
 
 The rest of the surface appears automatically under `rl share`, and the desktop shell renders it
@@ -52,7 +52,7 @@ rl share create TARGET [--game GAME] [--name NAME] [--description TEXT] [--autho
                         [--include-user-files]
 rl share list
 rl share show PROFILE
-rl share code PROFILE [--out FILE]
+rl share code PROFILE [--out FILE|-]
 rl share preview CODE_OR_FILE_OR_FOLDER_OR_URL
 rl share import CODE_OR_FILE_OR_FOLDER_OR_URL [--name NAME] [--follow]
                        [--allow-sources all] [--yes] [--force]
@@ -68,11 +68,15 @@ A complete owner path:
 
 ```bash
 rl share targets
-rl share create "My Fabric Pack" --game eco:minecraft --name "Friday Coop"
+# the first argument is the target id printed by `rl share targets`, not a display name
+rl share create my-instance --game eco:minecraft --name "Friday Coop"
 rl share code "Friday Coop" --out FridayCoop.rlshare
 # send the file, or publish it where friends can read it
 rl share publish "Friday Coop" --to "$HOME/Sync/rl-profiles"
 ```
+
+The destination is the `--to` option; it is not a second positional argument. Omit it and the
+command refuses instead of guessing a path.
 
 A friend:
 
@@ -92,6 +96,24 @@ rl share publish "Friday Coop" --to "$HOME/Sync/rl-profiles"
 
 `rl share refresh` captures the local target again and increments the revision. `publish` writes
 that revision atomically; a follower's next `sync` applies it.
+
+### Code output
+
+`rl share code PROFILE` prints a panel on a terminal. When stdout is redirected, or when
+`--out -` is given explicitly, stdout carries only the bare code and one newline; the profile,
+game, revision and next-step metadata move to stderr. Nothing wraps, quotes or prefixes the code,
+so `rl share code Coop > Coop.rlshare` and `rl share code Coop --out - | pbcopy` both work.
+`--out FILE` still writes the file instead. `--json` keeps the machine envelope and its payload;
+it never mixes the bare line into stdout.
+
+### Check exits
+
+`rl share update PROFILE --check` and `rl share sync --check` share one rule: exit 0 when the
+check completed, with the outcome (`current`, `update-available`, `local-changes`, `feed-older`,
+`revision-conflict`, `pinned`) in the status fields and typed payload. Exit 1 is reserved for a
+real failure: the feed could not be reached or read, it did not contain a valid code, or it served
+a different profile. A CI job can therefore poll for the outcome without treating every drift as
+an error.
 
 ## Update policy and safety
 

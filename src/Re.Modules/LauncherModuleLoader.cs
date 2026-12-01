@@ -2,9 +2,11 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using Re.Abi;
+using Re.Accounts;
 using Re.Application.Doctor;
 using Re.Application.Operations;
 using Re.Product;
+using Re.Product.Sharing;
 using Re.Module.Sdk;
 using Re.Modules;
 
@@ -40,6 +42,9 @@ public sealed class LauncherModuleSet
     /// <summary>Module-owned help groups.</summary>
     public List<ModuleCommandGroup> Groups { get; } = [];
 
+    /// <summary>Root command names contributed by game modules, for the launcher's home page.</summary>
+    public HashSet<string> GameCommandRoots { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Module-owned doctor probes.</summary>
     public List<IDoctorProbe> DoctorProbes { get; } = [];
 
@@ -53,8 +58,41 @@ public sealed class LauncherModuleSet
     /// <summary>Game snapshots contributed by modules, in load order.</summary>
     public List<ILauncherGame> LauncherGames { get; } = [];
 
+    /// <summary>Account providers contributed by modules, in load order. The composition applies
+    /// them to the seeded registry after the load succeeds; validation loads never mutate it.</summary>
+    public List<IAccountProvider> AccountProviders { get; } = [];
+
+    /// <summary>Shared-profile adapters contributed by modules, in load order. The composition
+    /// applies them to the seeded registry after the load succeeds.</summary>
+    public List<IShareGame> ShareGames { get; } = [];
+
     /// <summary>Human-readable load failures, surfaced as startup diagnostics.</summary>
     public List<string> Errors { get; } = [];
+
+    /// <summary>Non-fatal load observations that are worth surfacing but must not keep the
+    /// platform from starting, such as a module carrying a <c>Re.*</c> assembly the loader could
+    /// not classify as shared or module-owned. The copy keeps loading from the module directory.</summary>
+    public List<string> Warnings { get; } = [];
+
+    private readonly Dictionary<PluginId, ModuleVerification> _pluginVerification = new();
+
+    /// <summary>The trust evidence the loader established for the module that contributed
+    /// <paramref name="pluginId"/>. A plugin the loader did not record reads as unsigned.</summary>
+    public ModuleVerification VerificationOf(PluginId pluginId) =>
+        _pluginVerification.TryGetValue(pluginId, out var verification)
+            ? verification
+            : ModuleVerification.Unsigned;
+
+    /// <summary>Maps a contributed plugin to the trust tier the composition should claim:
+    /// <see cref="TrustLevel.Signed"/> only when the module's signature actually verified,
+    /// otherwise <see cref="TrustLevel.Unsigned"/>. Digest-only is not a publisher identity.</summary>
+    public TrustLevel TrustLevelOf(PluginId pluginId) =>
+        VerificationOf(pluginId) is ModuleVerification.Signed or ModuleVerification.SignedEntryOnly
+            ? TrustLevel.Signed
+            : TrustLevel.Unsigned;
+
+    internal void RecordPluginVerification(PluginId pluginId, ModuleVerification verification) =>
+        _pluginVerification.TryAdd(pluginId, verification);
 }
 
 /// <summary>Loads trusted startup modules from a directory of manifests. The platform has no
@@ -62,32 +100,8 @@ public sealed class LauncherModuleSet
 /// product services.</summary>
 public static class LauncherModuleLoader
 {
-    /// <summary>The platform assemblies a module must share with the host. Loading a second copy
-    /// would make <see cref="IPlugin"/> a different runtime type and silently break registration.</summary>
-    private static readonly HashSet<string> SharedAssemblies = new(StringComparer.Ordinal)
-    {
-        "Re.Abi",
-        "Re.Accounts",
-        "Re.Application",
-        "Re.Cli",
-        "Re.Cli.UiKit",
-        "Re.Contracts.Commands",
-        "Re.Contracts.Games",
-        "Re.Host",
-        "Re.Kernel",
-        "Re.Kernel.Contracts",
-        "Re.Modules",
-        "Re.Module.Sdk",
-        "Re.Platform.Local",
-        "Re.Product",
-        "Re.Vocab.Core",
-        "SkiaSharp",
-        "Respect.CommandLine",
-        "Respect.CommandLine.Abstractions",
-        "Respect.CommandLine.Completion",
-        "Spectre.Console",
-        "Spectre.Console.Ansi",
-    };
+    // The sharing decision lives in ModuleAssemblySharing below. It is not part of the load flow:
+    // both the scan-time diagnostic and the load context read the same predicate.
 
     /// <summary>Loads every module under <paramref name="root"/>; a missing directory is the
     /// supported platform-only composition. <paramref name="trustPolicy"/> defaults to permissive,
@@ -97,8 +111,9 @@ public static class LauncherModuleLoader
         ModuleServices services,
         ModuleTrustPolicy? trustPolicy = null,
         DateTimeOffset? now = null,
-        IReadOnlySet<string>? availableModuleIds = null) =>
-        Load([root], services, trustPolicy, now, availableModuleIds);
+        IReadOnlySet<string>? availableModuleIds = null,
+        ModuleRevocationList? revocations = null) =>
+        Load([root], services, trustPolicy, now, availableModuleIds, revocations);
 
     /// <summary>Loads every module under each root in order. Bundled roots belong before the
     /// writable user root; a duplicate id keeps the first manifest and reports the later one.</summary>
@@ -107,8 +122,14 @@ public static class LauncherModuleLoader
         ModuleServices services,
         ModuleTrustPolicy? trustPolicy = null,
         DateTimeOffset? now = null,
-        IReadOnlySet<string>? availableModuleIds = null)
+        IReadOnlySet<string>? availableModuleIds = null,
+        ModuleRevocationList? revocations = null)
     {
+        if (services.Find<AccountProviderRegistry>() is null)
+            services.Provide(new AccountProviderRegistry());
+        if (services.Find<ShareGameRegistry>() is null)
+            services.Provide(new ShareGameRegistry());
+
         var result = new LauncherModuleSet();
         var manifests = new List<ModuleManifest>();
         foreach (var root in roots)
@@ -139,31 +160,30 @@ public static class LauncherModuleLoader
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
             result.Errors.Add(policy.ConfigurationError);
 
-        ECDsa? trustKey = null;
-        string? trustKeyError = null;
-        if (!string.IsNullOrWhiteSpace(policy.PublicKeyPath))
-        {
-            if (!ModuleTrustVerifier.TryLoadPublicKey(
-                    policy.PublicKeyPath,
-                    out trustKey,
-                    out trustKeyError))
-            {
-                result.Errors.Add(trustKeyError!);
-            }
-        }
-        else
-        {
-            trustKeyError = "no module trust public key is configured (RL_MODULE_TRUST_KEY).";
-            if (policy.Mode == ModuleTrustMode.Pinned)
-                result.Errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
-        }
+        ECDsa? trustKey = ModuleTrustVerifier.LoadPolicyKey(policy, out var trustKeyError);
+        var keyConfigured = !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
+            || !string.IsNullOrWhiteSpace(policy.PublicKeyPem);
+        if (trustKeyError is not null && (keyConfigured || policy.Mode == ModuleTrustMode.Pinned))
+            result.Errors.Add(trustKeyError);
+        if (policy.Mode == ModuleTrustMode.Pinned && !keyConfigured)
+            result.Errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
 
         using var trustKeyLifetime = trustKey;
         if (policy.Mode == ModuleTrustMode.Pinned && trustKey is null)
             return result;
 
-        ModuleRevocationList? revocations = null;
-        if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
+        if (revocations is not null)
+        {
+            if (revocations.Stale)
+            {
+                result.Errors.Add(
+                    $"Module revocation list '{revocations.Source}' expired more than "
+                    + $"{policy.OfflineGraceDays} days ago; refusing modules until it is refreshed.");
+                if (policy.Mode == ModuleTrustMode.Pinned)
+                    return result;
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
             revocations = ModuleRevocationList.Load(
                 policy.RevocationPath,
@@ -199,11 +219,16 @@ public static class LauncherModuleLoader
                     $"Module '{manifest.Id}' is installed twice; the first manifest stays.");
         }
 
+        foreach (var manifest in unique)
+            ReportUnclassifiedAssemblies(manifest, result.Warnings);
+
         var ordered = Order(unique, result.Errors, availableModuleIds);
         var seenPluginIds = new HashSet<PluginId>();
         var seenProbeIds = new HashSet<string>(StringComparer.Ordinal);
         var seenReadinessIds = new HashSet<string>(StringComparer.Ordinal);
         var seenGameIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenAccountProviderIds = new HashSet<string>(StringComparer.Ordinal);
+        var seenShareGameIds = new HashSet<string>(StringComparer.Ordinal);
         var paths = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var manifest in ordered)
         {
@@ -229,15 +254,18 @@ public static class LauncherModuleLoader
                 var trust = ModuleTrustVerifier.VerifyManifest(
                     manifest.Id,
                     manifest.Version,
+                    manifest.Assembly,
                     manifest.Sha256,
                     manifest.Signature,
                     manifest.SignatureAlgorithm,
                     manifest.MinHostApi,
                     manifest.Permissions,
-                    path,
+                    manifest.Directory,
                     policy,
                     trustKey,
                     trustKeyError,
+                    manifest.SignatureVersion,
+                    manifest.Files,
                     revocations);
                 if (trust.Error is not null)
                 {
@@ -318,9 +346,13 @@ public static class LauncherModuleLoader
                             + "is ignored.");
                         continue;
                     }
+                    result.RecordPluginVerification(pluginId, trust.Verification);
                     result.Plugins.Add((pluginId, plugin));
                 }
-                result.Groups.AddRange(module.Groups);
+                var commandGroups = module.Groups;
+                result.Groups.AddRange(commandGroups);
+                if (manifest.IsGame)
+                    result.GameCommandRoots.UnionWith(commandGroups.Select(group => group.Name));
                 foreach (var probe in builder.DoctorProbes)
                 {
                     if (!seenProbeIds.Add(probe.Id))
@@ -354,6 +386,40 @@ public static class LauncherModuleLoader
                     }
                     result.LauncherGames.Add(game);
                 }
+                foreach (var provider in builder.AccountProviders)
+                {
+                    if (string.IsNullOrWhiteSpace(provider.Id))
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' registers an account provider with an empty id.");
+                        continue;
+                    }
+                    if (!seenAccountProviderIds.Add(provider.Id))
+                    {
+                        result.Errors.Add(
+                            $"Account provider '{provider.Id}' is declared twice; the later "
+                            + "declaration is ignored.");
+                        continue;
+                    }
+                    result.AccountProviders.Add(provider);
+                }
+                foreach (var game in builder.ShareGames)
+                {
+                    if (string.IsNullOrWhiteSpace(game.GameId))
+                    {
+                        result.Errors.Add(
+                            $"Module '{manifest.Id}' registers a share adapter with an empty game id.");
+                        continue;
+                    }
+                    if (!seenShareGameIds.Add(game.GameId))
+                    {
+                        result.Errors.Add(
+                            $"Share adapter for game '{game.GameId}' is declared twice; the later "
+                            + "declaration is ignored.");
+                        continue;
+                    }
+                    result.ShareGames.Add(game);
+                }
                 foreach (var (kind, handler) in builder.DaemonHandlers)
                 {
                     if (!result.DaemonHandlers.TryAdd(kind, handler))
@@ -371,6 +437,35 @@ public static class LauncherModuleLoader
         }
 
         return result;
+    }
+
+    /// <summary>Reports, without failing the load, a module directory that carries a
+    /// <c>Re.*</c> assembly the sharing predicate does not classify. Loading it as a module-local
+    /// copy is the current behavior; the warning exists so a forgotten platform assembly is visible
+    /// instead of silently duplicated.</summary>
+    private static void ReportUnclassifiedAssemblies(
+        ModuleManifest manifest,
+        List<string> warnings)
+    {
+        if (string.IsNullOrWhiteSpace(manifest.Directory)
+            || !Directory.Exists(manifest.Directory))
+        {
+            return;
+        }
+
+        foreach (var path in Directory
+            .EnumerateFiles(manifest.Directory, "*.dll", SearchOption.TopDirectoryOnly)
+            .Order(StringComparer.Ordinal))
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            if (!ModuleAssemblySharing.IsUnclassified(name))
+                continue;
+
+            warnings.Add(
+                $"Module '{manifest.Id}' carries platform assembly '{name}' that is neither "
+                + "shared with the host nor module-owned; it loads as a module-local copy. "
+                + "Add it to ModuleAssemblySharing.SharedAssemblies if the host also loads it.");
+        }
     }
 
     /// <summary>Resolves a manifest assembly inside its own module directory. A manifest is a
@@ -393,7 +488,9 @@ public static class LauncherModuleLoader
     }
 
     /// <summary>Topologically sorts modules by their <c>after</c> declarations, preserving manifest
-    /// order among independent modules.</summary>
+    /// order among independent modules. A module whose declared dependency is neither installed nor
+    /// provided by the caller is reported and skipped, never loaded; dependents of a skipped module
+    /// are skipped for the same reason.</summary>
     private static List<ModuleManifest> Order(
         IReadOnlyList<ModuleManifest> manifests,
         List<string> errors,
@@ -403,17 +500,21 @@ public static class LauncherModuleLoader
         var ordered = new List<ModuleManifest>(manifests.Count);
         var visiting = new HashSet<string>(StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
+        var skipped = new HashSet<string>(StringComparer.Ordinal);
 
-        void Visit(ModuleManifest manifest)
+        bool Visit(ModuleManifest manifest)
         {
             if (visited.Contains(manifest.Id))
-                return;
+                return true;
+            if (skipped.Contains(manifest.Id))
+                return false;
             if (!visiting.Add(manifest.Id))
             {
                 errors.Add($"Module dependency cycle reaches '{manifest.Id}'.");
-                return;
+                return false;
             }
 
+            var loadable = true;
             foreach (var dependency in manifest.After ?? [])
             {
                 if (!byId.TryGetValue(dependency, out var before))
@@ -422,14 +523,29 @@ public static class LauncherModuleLoader
                         continue;
                     errors.Add(
                         $"Module '{manifest.Id}' requires '{dependency}', which is not installed.");
-                    continue;
+                    loadable = false;
+                    break;
                 }
-                Visit(before);
+
+                if (!Visit(before))
+                {
+                    errors.Add(
+                        $"Module '{manifest.Id}' requires '{dependency}', which could not be loaded.");
+                    loadable = false;
+                    break;
+                }
             }
 
             visiting.Remove(manifest.Id);
+            if (!loadable)
+            {
+                skipped.Add(manifest.Id);
+                return false;
+            }
+
             visited.Add(manifest.Id);
             ordered.Add(manifest);
+            return true;
         }
 
         foreach (var manifest in manifests)
@@ -450,6 +566,10 @@ public static class LauncherModuleLoader
         public List<IEcosystemReadiness> Readiness { get; } = [];
 
         public List<ILauncherGame> LauncherGames { get; } = [];
+
+        public List<IAccountProvider> AccountProviders { get; } = [];
+
+        public List<IShareGame> ShareGames { get; } = [];
 
         public Dictionary<string, Func<DaemonRequest, CancellationToken, Task<SubmitResolution>>>
             DaemonHandlers { get; } = new(StringComparer.Ordinal);
@@ -476,6 +596,18 @@ public static class LauncherModuleLoader
         {
             ArgumentNullException.ThrowIfNull(game);
             LauncherGames.Add(game);
+        }
+
+        public void AddAccountProvider(IAccountProvider provider)
+        {
+            ArgumentNullException.ThrowIfNull(provider);
+            AccountProviders.Add(provider);
+        }
+
+        public void AddShareGame(IShareGame game)
+        {
+            ArgumentNullException.ThrowIfNull(game);
+            ShareGames.Add(game);
         }
 
         public void AddDaemonHandler(
@@ -512,7 +644,7 @@ public static class LauncherModuleLoader
             if (name is null)
                 return null;
 
-            if (SharedAssemblies.Contains(name)
+            if (ModuleAssemblySharing.ShouldShare(name)
                 || name.StartsWith("System.", StringComparison.Ordinal)
                 || name.StartsWith("Microsoft.", StringComparison.Ordinal)
                 || name.StartsWith("SQLitePCLRaw.", StringComparison.Ordinal))
@@ -522,9 +654,9 @@ public static class LauncherModuleLoader
                 return null;
             }
 
-            // Two module folders may both carry Re.Steam (or another game library). Sharing the
-            // first loaded copy is what keeps one runtime type identity; loading the second path
-            // would put two assemblies with the same name into this context.
+            // Two module folders may both carry the same game library. Sharing the first loaded
+            // copy is what keeps one runtime type identity; loading the second path would put two
+            // assemblies with the same name into this context.
             if (_loadedModules.TryGetValue(name, out var loaded))
                 return loaded;
 
@@ -542,4 +674,89 @@ public static class LauncherModuleLoader
             return null;
         }
     }
+}
+
+/// <summary>The one decision about which module-carried assemblies stay single. A platform
+/// assembly the host also loads must be shared, or its interfaces exist as two runtime types and
+/// registration silently stops matching; a module-owned assembly must stay private, or two games
+/// would fight over one copy. The shared list stays explicit on purpose: an unknown <c>Re.*</c>
+/// assembly is warned about, never guessed into or out of the platform.</summary>
+internal static class ModuleAssemblySharing
+{
+    /// <summary>Platform assemblies the host ships or compiles against, plus the third-party
+    /// libraries whose runtime types must keep one identity.</summary>
+    private static readonly HashSet<string> SharedAssemblies = new(StringComparer.Ordinal)
+    {
+        "Re.Abi",
+        "Re.Accounts",
+        "Re.Application",
+        "Re.Cli",
+        "Re.Cli.UiKit",
+        "Re.Contracts.Commands",
+        "Re.Contracts.Games",
+        "Re.Host",
+        "Re.Kernel",
+        "Re.Kernel.Contracts",
+        "Re.Module.Contracts",
+        "Re.Module.Sdk",
+        "Re.Modules",
+        "Re.Platform.Local",
+        "Re.Product",
+        "Re.Vocab.Core",
+        "SkiaSharp",
+        "Respect.CommandLine",
+        "Respect.CommandLine.Abstractions",
+        "Respect.CommandLine.Completion",
+        "Spectre.Console",
+        "Spectre.Console.Ansi",
+    };
+
+    /// <summary>The <c>Re.Module.*</c> names that are host platform rather than a module's own
+    /// assembly: contracts and the SDK shim. Every other <c>Re.Module.&lt;Game&gt;</c> belongs to
+    /// the module directory that carries it.</summary>
+    private static readonly HashSet<string> SharedModuleAssemblies = new(StringComparer.Ordinal)
+    {
+        "Re.Module.Contracts",
+        "Re.Module.Sdk",
+    };
+
+    /// <summary>Platform-adjacent libraries shipped with a module rather than the host: the host
+    /// has no compile-time reference, so sharing them would defer to the default context and fail
+    /// to resolve. They stay module-local until the host actually loads them.</summary>
+    private static readonly HashSet<string> ModuleOwnedAssemblies = new(StringComparer.Ordinal)
+    {
+        "Re.Sharing",
+        "Re.Steam",
+    };
+
+    /// <summary>True when the host and every module must resolve <paramref name="name"/> to the
+    /// same loaded copy. Module-owned families win even if a name were mistakenly listed.</summary>
+    public static bool ShouldShare(string name) =>
+        SharedAssemblies.Contains(name) && !IsModuleOwned(name);
+
+    /// <summary>True for a <c>Re.*</c> assembly, whether platform or module-owned.</summary>
+    public static bool IsPlatformAssembly(string name) =>
+        name.StartsWith("Re.", StringComparison.Ordinal);
+
+    /// <summary>True for an assembly a module owns: an ecosystem/game library
+    /// (<c>Re.Eco.*</c>, <c>Re.Sample.*</c>) or the module's own <c>Re.Module.&lt;Game&gt;</c>
+    /// assembly. The SDK and contracts are platform, not module-owned.</summary>
+    public static bool IsModuleOwned(string name)
+    {
+        if (SharedModuleAssemblies.Contains(name))
+            return false;
+        if (ModuleOwnedAssemblies.Contains(name))
+            return true;
+        if (name.StartsWith("Re.Eco.", StringComparison.Ordinal)
+            || name.StartsWith("Re.Sample.", StringComparison.Ordinal))
+        {
+            return true;
+        }
+        return name.StartsWith("Re.Module.", StringComparison.Ordinal);
+    }
+
+    /// <summary>True for a <c>Re.*</c> assembly that is neither shared nor module-owned. The
+    /// loader reports it and keeps the module-local copy rather than guessing.</summary>
+    public static bool IsUnclassified(string name) =>
+        IsPlatformAssembly(name) && !SharedAssemblies.Contains(name) && !IsModuleOwned(name);
 }

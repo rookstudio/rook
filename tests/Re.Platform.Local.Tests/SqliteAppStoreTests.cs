@@ -23,33 +23,6 @@ public sealed class SqliteAppStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task AssemblyQualifiedRowsSurviveUpgrade()
-    {
-        var entity = new EntityRef("test.profile", "upgraded");
-        var path = Path.Combine(_root, "product.db");
-        var store = new SqliteAppStore(path);
-        await store.SetAsync(entity, new Profile("kept", 7));
-
-        using (var connection = new SqliteConnection($"Data Source={path}"))
-        {
-            connection.Open();
-            using var command = connection.CreateCommand();
-            command.CommandText =
-                "UPDATE components SET type = $type WHERE kind = $kind AND id = $id;"
-                + "PRAGMA user_version=1;";
-            command.Parameters.AddWithValue("$type", typeof(Profile).AssemblyQualifiedName!);
-            command.Parameters.AddWithValue("$kind", entity.Kind);
-            command.Parameters.AddWithValue("$id", entity.Id);
-            command.ExecuteNonQuery();
-        }
-
-        var upgraded = new SqliteAppStore(path);
-
-        (await upgraded.GetAsync<Profile>(entity)).Should().Be(new Profile("kept", 7));
-        ReadVersion(path).Should().Be(2);
-    }
-
-    [Fact]
     public async Task MistypedReadReturnsNullAndReplacementChangesType()
     {
         var entity = new EntityRef("test.profile", "first");
@@ -115,6 +88,91 @@ public sealed class SqliteAppStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task FreshDatabaseIsCreatedAtSupportedSchema()
+    {
+        var path = Path.Combine(_root, "product.db");
+
+        var store = new SqliteAppStore(path);
+        await store.SetAsync(new EntityRef("test.profile", "first"), new Profile("alpha", 1));
+
+        ReadVersion(path).Should().Be(1);
+        HasIndex(path, "components_type").Should().BeTrue();
+        File.Exists($"{path}.bak-v0").Should().BeFalse(
+            "a database that did not exist has no state to back up");
+
+        _ = new SqliteAppStore(path);
+        File.Exists($"{path}.bak-v1").Should().BeFalse(
+            "reopening a current schema must not trigger a migration");
+    }
+
+    [Fact]
+    public async Task SyntheticOlderSchemaIsMigratedInPlace()
+    {
+        var path = Path.Combine(_root, "product.db");
+        CreateLegacyDatabase(path);
+
+        var store = new SqliteAppStore(path);
+
+        ReadVersion(path).Should().Be(1);
+        HasIndex(path, "components_type").Should().BeTrue();
+        (await store.GetAsync<Profile>(new EntityRef("legacy.profile", "old")))
+            .Should().Be(new Profile("legacy", 7));
+    }
+
+    [Fact]
+    public async Task MigrationSnapshotIsWrittenBeforeSchemaChanges()
+    {
+        var path = Path.Combine(_root, "product.db");
+        CreateLegacyDatabase(path);
+
+        var store = new SqliteAppStore(path);
+
+        var backup = $"{path}.bak-v0";
+        File.Exists(backup).Should().BeTrue();
+        ReadVersion(backup).Should().Be(0, "the backup must predate the migration");
+        RowCount(backup).Should().Be(1);
+        (await store.GetAsync<Profile>(new EntityRef("legacy.profile", "old")))
+            .Should().Be(new Profile("legacy", 7));
+
+        if (OperatingSystem.IsLinux())
+        {
+            File.GetUnixFileMode(backup).Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                "a backup holds the same private data as the database");
+        }
+    }
+
+    [Fact]
+    public void ExistingEmptyFileIsMigratedAndBackedUp()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "product.db");
+        File.WriteAllBytes(path, []);
+
+        _ = new SqliteAppStore(path);
+
+        ReadVersion(path).Should().Be(1);
+        File.Exists($"{path}.bak-v0").Should().BeTrue(
+            "an empty file that predates first use is still state this process did not create");
+    }
+
+    [Fact]
+    public void MigrationIsRefusedWhenBackupCannotBeWritten()
+    {
+        var path = Path.Combine(_root, "product.db");
+        CreateLegacyDatabase(path);
+        Directory.CreateDirectory($"{path}.bak-v0");
+
+        var act = () => new SqliteAppStore(path);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*backup could not be written*not modified*");
+        ReadVersion(path).Should().Be(0, "the failed open must not migrate without a backup");
+        RowCount(path).Should().Be(1);
+        File.Exists($"{path}.bak-v0").Should().BeFalse();
+    }
+
+    [Fact]
     public void FutureSchemaIsRefusedWithoutModification()
     {
         Directory.CreateDirectory(_root);
@@ -126,12 +184,21 @@ public sealed class SqliteAppStoreTests : IDisposable
             command.CommandText = "PRAGMA user_version=99";
             command.ExecuteNonQuery();
         }
+        SqliteConnection.ClearAllPools();
+        var before = File.ReadAllBytes(path);
 
         var act = () => new SqliteAppStore(path);
 
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*newer than supported*");
+        var error = act.Should().Throw<InvalidOperationException>().Which;
+        error.Message.Should()
+            .Contain(path)
+            .And.Contain("schema 99")
+            .And.Contain("supported schema 1")
+            .And.Contain("intact")
+            .And.Contain("was not modified")
+            .And.Contain($"mv '{path}'");
         ReadVersion(path).Should().Be(99);
+        File.ReadAllBytes(path).Should().Equal(before);
     }
 
     [Fact]
@@ -207,6 +274,115 @@ public sealed class SqliteAppStoreTests : IDisposable
         SqliteAppStore.InspectHealth(path).Should().Be(ProductStoreHealth.Unreadable);
     }
 
+    [Fact]
+    public void Inspect_AbsentFile_ReportsAbsenceAndCreatesNothing()
+    {
+        var path = Path.Combine(_root, "product.db");
+
+        var inspection = SqliteAppStore.Inspect(path);
+
+        inspection.Exists.Should().BeFalse();
+        inspection.UserVersion.Should().BeNull();
+        inspection.SupportedVersion.Should().Be(1);
+        inspection.Integrity.Should().Be(ProductStoreIntegrity.NotChecked);
+        inspection.Message.Should().Contain("No product database").And.Contain(path);
+        File.Exists(path).Should().BeFalse();
+        Directory.Exists(_root).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Inspect_InitializedStore_ReportsSchemaAndIntegrity()
+    {
+        var path = Path.Combine(_root, "product.db");
+        await Store().SetAsync(new EntityRef("test.profile", "first"), new Profile("alpha", 1));
+
+        var inspection = SqliteAppStore.Inspect(path);
+
+        inspection.Exists.Should().BeTrue();
+        inspection.UserVersion.Should().Be(1);
+        inspection.SupportedVersion.Should().Be(1);
+        inspection.Integrity.Should().Be(ProductStoreIntegrity.Ok);
+        inspection.Message.Should().Contain(path).And.Contain("passed an integrity check");
+    }
+
+    [Fact]
+    public void Inspect_UninitializedStore_ReportsPendingMigration()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "product.db");
+        using (var connection = new SqliteConnection($"Data Source={path}"))
+        {
+            connection.Open();
+        }
+
+        var inspection = SqliteAppStore.Inspect(path);
+
+        inspection.Exists.Should().BeTrue();
+        inspection.UserVersion.Should().Be(0);
+        inspection.Integrity.Should().Be(ProductStoreIntegrity.Ok);
+        inspection.Message.Should().Contain("schema 0").And.Contain("migrated");
+    }
+
+    [Fact]
+    public void Inspect_FutureSchema_ReportsRefusalDetails()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "product.db");
+        using (var connection = new SqliteConnection($"Data Source={path}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA user_version=99";
+            command.ExecuteNonQuery();
+        }
+
+        var inspection = SqliteAppStore.Inspect(path);
+
+        inspection.Exists.Should().BeTrue();
+        inspection.UserVersion.Should().Be(99);
+        inspection.SupportedVersion.Should().Be(1);
+        inspection.Integrity.Should().Be(ProductStoreIntegrity.Ok);
+        inspection.Message.Should()
+            .Contain(path)
+            .And.Contain("newer than supported schema 1")
+            .And.Contain("intact")
+            .And.Contain($"{path}.bak-v99");
+    }
+
+    [Fact]
+    public void Inspect_DamagedFile_ReportsDamageWithoutModification()
+    {
+        Directory.CreateDirectory(_root);
+        var path = Path.Combine(_root, "product.db");
+        File.WriteAllText(path, "not a database");
+        var before = File.ReadAllBytes(path);
+
+        var inspection = SqliteAppStore.Inspect(path);
+
+        inspection.Exists.Should().BeTrue();
+        inspection.UserVersion.Should().BeNull();
+        inspection.Integrity.Should().Be(ProductStoreIntegrity.Unreadable);
+        inspection.Message.Should().Contain("could not be read").And.Contain(path).And.Contain("mv ");
+        File.ReadAllBytes(path).Should().Equal(before);
+    }
+
+    [Fact]
+    public void NewDatabaseAndDirectoryArePrivateOnLinux()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var directory = Path.Combine(_root, "private");
+        var path = Path.Combine(directory, "product.db");
+
+        _ = new SqliteAppStore(path);
+
+        File.GetUnixFileMode(directory).Should().Be(
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        File.GetUnixFileMode(path).Should().Be(
+            UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();
@@ -217,6 +393,33 @@ public sealed class SqliteAppStoreTests : IDisposable
     private SqliteAppStore Store() =>
         new(Path.Combine(_root, "product.db"));
 
+    private static void CreateLegacyDatabase(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var connection = new SqliteConnection($"Data Source={path}");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            """
+            CREATE TABLE components(
+                kind     TEXT NOT NULL,
+                id       TEXT NOT NULL,
+                type     TEXT NOT NULL,
+                json     TEXT NOT NULL,
+                revision INTEGER NOT NULL CHECK(revision > 0),
+                PRIMARY KEY(kind, id)) WITHOUT ROWID;
+            INSERT INTO components(kind, id, type, json, revision)
+            VALUES(
+                'legacy.profile',
+                'old',
+                'Re.Platform.Local.Tests.SqliteAppStoreTests+Profile',
+                '{"Name":"legacy","Revision":7}',
+                3);
+            PRAGMA user_version=0;
+            """;
+        command.ExecuteNonQuery();
+    }
+
     private static int ReadVersion(string path)
     {
         using var connection = new SqliteConnection($"Data Source={path}");
@@ -226,6 +429,30 @@ public sealed class SqliteAppStoreTests : IDisposable
         return Convert.ToInt32(
             command.ExecuteScalar(),
             System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static long RowCount(string path)
+    {
+        using var connection = new SqliteConnection($"Data Source={path}");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM components";
+        return Convert.ToInt64(
+            command.ExecuteScalar(),
+            System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static bool HasIndex(string path, string name)
+    {
+        using var connection = new SqliteConnection($"Data Source={path}");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = $name";
+        command.Parameters.AddWithValue("$name", name);
+        return Convert.ToInt64(
+            command.ExecuteScalar(),
+            System.Globalization.CultureInfo.InvariantCulture) != 0;
     }
 
     public sealed record Profile(string Name, int Revision);

@@ -9,6 +9,10 @@ command -v jq >/dev/null || {
     printf 'publish-modules: jq is required\n' >&2
     exit 1
 }
+if [ "${RL_REQUIRE_SIGNED_MODULES:-0}" = 1 ] && [ -z "${RL_MODULE_SIGNING_KEY:-}" ]; then
+    printf 'publish-modules: RL_REQUIRE_SIGNED_MODULES=1 but RL_MODULE_SIGNING_KEY is not set; refusing to publish unsigned base modules\n' >&2
+    exit 1
+fi
 
 rm -rf "$publish_dir/modules"
 mkdir -p "$publish_dir/modules"
@@ -49,4 +53,12 @@ done
 
 find "$publish_dir" -type f \( -name '*.pdb' -o -name '*.xml' \) -delete
 ./scripts/check-module-provenance.sh --strip "$publish_dir"
+if [ -n "${RL_MODULE_SIGNING_KEY:-}" ]; then
+    for module_dir in "$publish_dir"/modules/*; do
+        [ -f "$module_dir/module.json" ] || continue
+        ./scripts/sign-module.sh "$module_dir" "$RL_MODULE_SIGNING_KEY"
+    done
+else
+    printf 'publish-modules: base modules are unsigned (set RL_MODULE_SIGNING_KEY to sign)\n' >&2
+fi
 printf 'publish-modules: base modules in %s\n' "$publish_dir/modules"

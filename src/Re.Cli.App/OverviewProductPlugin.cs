@@ -11,6 +11,7 @@ namespace Re.Cli.App;
 /// the aggregation; a game supplies its <see cref="ILauncherGame"/> snapshot and never names a
 /// terminal.</summary>
 [Command("re.platform/overview", Summary = "Show accounts and every game in one snapshot",
+    PayloadType = "LauncherOverview",
     Description =
         "Read every installed game's readiness, selected account and instances, plus the account "
         + "list, in one command. It reads local durable state only. This is the single read a "
@@ -59,6 +60,7 @@ internal sealed class OverviewCommand(OverviewSource source)
                     InstallState = inspected.InstallState,
                     InstallDetail = inspected.InstallDetail,
                     InstallEvidence = inspected.InstallEvidence,
+                    Image = inspected.Image,
                 };
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
@@ -68,19 +70,19 @@ internal sealed class OverviewCommand(OverviewSource source)
         })).ConfigureAwait(false);
         var readinessIds = source.Readiness.Select(report => report.Id)
             .ToHashSet(StringComparer.Ordinal);
-        var games = readiness
+        var games = Deduplicate(readiness
             .Concat(provided.Where(game => !readinessIds.Contains(game.Id)))
-            .ToArray();
+            .ToArray());
         var payload = new LauncherOverview(accountList.Views, accountList.SelectedId, games);
 
         var fields = new List<ResultField>();
         if (games.Length == 0)
         {
             fields.Add(new ResultField("Games", "no game modules installed"));
+            fields.Add(new ResultField("Next", "rl module install <package>"));
             fields.Add(new ResultField(
-                "Next",
-                "install a game package with 'rl module install <package>', then run "
-                + "'rl overview' again"));
+                "Advice",
+                "Install a game package, then run 'rl overview' again."));
         }
         foreach (var game in games)
         {
@@ -102,19 +104,41 @@ internal sealed class OverviewCommand(OverviewSource source)
         var sections = new List<PresentationSection>();
         if (games.Length > 0)
         {
-            sections.Add(new TableSection(
-                ["Game", "Ready", "Summary", "Next"],
-                games.Select(game => (IReadOnlyList<PresentedValue>)
-                [
-                    new(game.DisplayName, Emphasis.Accent),
-                    new(game.Ready ? "ready" : "not ready",
-                        game.Ready ? Emphasis.Positive : Emphasis.Warning),
-                    new(game.Summary),
-                    new(game.Next ?? "ready", Emphasis.Accent),
-                ]).ToList())
+            // A summary and a shell command are both sentences: squeezing them into adjacent
+            // table cells makes even an 80-column terminal break the command into fragments.
+            var cards = games.OrderBy(game => game.Ready).Select(game =>
             {
-                Title = "What to do next",
-            });
+                var details = new List<PresentedField>();
+                var install = game.InstallState != LauncherGameInstallState.Unknown;
+                details.Add(PresentedField.Of("Setup", game.Ready ? "ready" : "not ready",
+                    game.Ready ? Emphasis.Positive : Emphasis.Warning));
+                if (install)
+                    details.Add(PresentedField.Of("Installation", string.IsNullOrWhiteSpace(game.InstallDetail)
+                        ? game.InstallState : $"{game.InstallState} ({game.InstallDetail})"));
+                else
+                    details.Add(PresentedField.Of("Summary", game.Summary));
+                if (game.Capabilities.ContributesInstances)
+                {
+                    var selected = game.Instances.FirstOrDefault(instance => instance.Id == game.SelectedInstanceId);
+                    details.Add(PresentedField.Of("Instances", selected is null ? $"{game.Instances.Count}"
+                        : $"{game.Instances.Count} (selected: {selected.Name})"));
+                }
+                if (game.Capabilities.UsesAccounts && game.SelectedAccountId is { } id)
+                    details.Add(PresentedField.Of("Account", accountList.Views.FirstOrDefault(a => a.Id == id)?.Username ?? id));
+                if (!string.IsNullOrWhiteSpace(game.Next) && game.Next != "ready")
+                    details.Add(PresentedField.Of("Next", game.Next, Emphasis.Accent));
+                return new PresentedCard(game.DisplayName, game.Image, details);
+            }).ToArray();
+            sections.Add(new CardsSection(cards) { Title = $"Game library ({cards.Length})" });
+        }
+        else
+        {
+            sections.Add(new FieldsSection([
+                PresentedField.Of("Games", "No game modules installed."),
+                PresentedField.Of("Next", "rl module install <package>", Emphasis.Accent),
+                PresentedField.Of("Advice", "Install a game package, then run 'rl overview' again.",
+                    Emphasis.Muted),
+            ]) { Title = "Games" });
         }
         if (accountList.Views.Count > 0)
         {
@@ -131,10 +155,13 @@ internal sealed class OverviewCommand(OverviewSource source)
                 Title = "Accounts",
             });
         }
-        var view = sections.Count == 0
-            ? ProductPresentation.Panel("Launcher", fields)
-            : new PresentationView(sections);
-        return new RichProductResult(true, fields, view, payload);
+        else
+        {
+            sections.Add(new FieldsSection([PresentedField.Of("Accounts",
+                accountList.Error ?? "No accounts available.",
+                accountList.Error is null ? Emphasis.Muted : Emphasis.Warning)]) { Title = "Accounts" });
+        }
+        return new RichProductResult(true, fields, new PresentationView(sections), payload);
     }
 
     /// <summary>A failed inspection is a typed unavailable row, not a failed platform read: one
@@ -145,6 +172,30 @@ internal sealed class OverviewCommand(OverviewSource source)
 
     /// <summary>The first undone command, then the last command, matching the terminal status
     /// surface's order without depending on it.</summary>
+    private static LauncherGameState[] Deduplicate(LauncherGameState[] games)
+    {
+        var result = new List<LauncherGameState>(games.Length);
+        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var game in games)
+        {
+            if (!byName.TryGetValue(game.DisplayName, out var index))
+            {
+                byName[game.DisplayName] = result.Count;
+                result.Add(game);
+                continue;
+            }
+
+            var existing = result[index];
+            if (IsExternal(existing) && !IsExternal(game))
+                result[index] = game;
+        }
+
+        return result.ToArray();
+    }
+
+    private static bool IsExternal(LauncherGameState game) =>
+        !string.IsNullOrWhiteSpace(game.Capabilities.ExternalStore);
+
     private static string Next(EcosystemReadinessReport report) =>
         report.Next
         ?? report.Steps.FirstOrDefault(step => !step.Done && step.Command is not null)?.Command

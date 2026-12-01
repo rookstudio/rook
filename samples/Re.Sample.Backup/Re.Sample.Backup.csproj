@@ -8,7 +8,7 @@
   <ItemGroup>
     <!-- Contracts and the vocabulary only. No Re.Host, and no surface assembly: this is the shape of
          a real plugin, and the reference list is the proof. -->
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Abi\Re.Abi.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
   </ItemGroup>
 </Project>

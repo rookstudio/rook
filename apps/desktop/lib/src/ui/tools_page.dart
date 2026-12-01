@@ -394,6 +394,7 @@ class _ToolsPageState extends State<ToolsPage> {
                         CommandResultCard(
                           result: _result!,
                           title: 'Command result',
+                          onRunNext: widget.controller.runCommand,
                         ),
                       ],
                     ],

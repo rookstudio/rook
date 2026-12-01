@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
@@ -10,10 +10,12 @@ class LibraryPage extends StatelessWidget {
     super.key,
     required this.controller,
     required this.onOpenGame,
+    required this.onOpenDiscover,
   });
 
   final LauncherController controller;
   final ValueChanged<Game> onOpenGame;
+  final VoidCallback onOpenDiscover;
 
   @override
   Widget build(BuildContext context) {
@@ -62,13 +64,13 @@ class LibraryPage extends StatelessWidget {
                 EmptyState(
                   title: 'Nothing in the library',
                   body:
-                      'Games ship separately. Install a game package on the '
-                      'Modules page (or with `rl module install <package>`), '
-                      'then refresh. The launcher never bundles a game.',
+                      'Games ship separately. Discover installs a signed game '
+                      'package; its workspace appears here after a refresh. The '
+                      'launcher never bundles a game.',
                   icon: LauncherGlyphs.library,
                   action: FilledButton(
-                    onPressed: controller.refresh,
-                    child: const Text('Refresh overview'),
+                    onPressed: onOpenDiscover,
+                    child: const Text('Discover games'),
                   ),
                 )
               else

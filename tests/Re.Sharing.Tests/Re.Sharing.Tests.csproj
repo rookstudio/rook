@@ -15,7 +15,7 @@
     <ProjectReference Include="..\..\src\Re.Module.Testing\Re.Module.Testing.csproj" />
     <ProjectReference Include="..\..\src\Re.Module.Sdk\Re.Module.Sdk.csproj" />
     <ProjectReference Include="..\..\src\Re.Platform.Local\Re.Platform.Local.csproj" />
-    <ProjectReference Include="..\..\..\launcher-core\src\Re.Testing\Re.Testing.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Testing\Re.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="xunit" />

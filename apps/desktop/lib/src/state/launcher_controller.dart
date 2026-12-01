@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
+import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 
@@ -22,6 +23,9 @@ class LauncherController extends ChangeNotifier {
 
   final LauncherGateway _gateway;
   StreamSubscription<LauncherEvent>? _operationEvents;
+  Timer? _reconnectTimer;
+  int _reconnectAttempts = 0;
+  var _disposed = false;
   int _lastDeliveredSequence = 0;
 
   Overview? overview;
@@ -374,13 +378,39 @@ class LauncherController extends ChangeNotifier {
         .listen(
           (event) => _onEvent(operationId, event),
           onError: (Object exception) {
-            activeOperationId = null;
-            activeInstanceId = null;
-            activeKind = null;
-            error = _message(exception);
-            notifyListeners();
+            if (_operationEvents == null) return;
+            _scheduleOperationReconnect(operationId, exception);
           },
         );
+  }
+
+  /// A daemon restart closes the event stream and rotates its token. Retry with
+  /// bounded backoff from the last delivered sequence; the daemon replays from
+  /// there, so the shell neither loses nor duplicates an event.
+  void _scheduleOperationReconnect(String operationId, Object exception) {
+    if (_disposed ||
+        operationId != activeOperationId ||
+        operationStatus != null) {
+      return;
+    }
+    _reconnectAttempts++;
+    if (_reconnectAttempts > 6) {
+      activeOperationId = null;
+      activeInstanceId = null;
+      activeKind = null;
+      error = _message(exception);
+      notifyListeners();
+      return;
+    }
+    final delay = Duration(
+      milliseconds: (250 * (1 << (_reconnectAttempts - 1))).clamp(250, 8000),
+    );
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(delay, () async {
+      if (_disposed || operationId != activeOperationId) return;
+      await _subscribeOperation(operationId, afterSequence: _lastDeliveredSequence);
+      notifyListeners();
+    });
   }
 
   Future<void> _cancelOperationSubscription() async {
@@ -396,6 +426,8 @@ class LauncherController extends ChangeNotifier {
     }
     if (event.sequence <= _lastDeliveredSequence) return;
     _lastDeliveredSequence = event.sequence.toInt();
+    _reconnectAttempts = 0;
+    _reconnectTimer?.cancel();
     switch (event.whichKind()) {
       case Event_Kind.progress:
         progress = event.progress;
@@ -463,6 +495,8 @@ class LauncherController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
+    _reconnectTimer?.cancel();
     _operationEvents?.cancel();
     _gateway.dispose();
     super.dispose();

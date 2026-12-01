@@ -1,5 +1,4 @@
 using Re.Abi;
-using Re.Cli.Commands.Product;
 using Re.Contracts.Commands;
 
 namespace Re.Module.Sharing;
@@ -50,9 +49,9 @@ public sealed record ShareShowInput(
         + "'rl share publish'. User-owned configs are included only with --include-user-files.",
     Examples = new[]
     {
-        "rl share create MyInstance --game eco:minecraft --name Coop",
+        "rl share create MyInstance --game eco:example --name Coop",
         "rl share targets",
-        "rl share create default --game eco:valheim --name Vikings --include-user-files",
+        "rl share create default --game eco:example --name Vikings --include-user-files",
     })]
 public sealed class ShareCreateCommand(IShareOperations service)
     : ProductCommand<IShareOperations, ShareCreateInput>(service, "share.create");
@@ -63,7 +62,7 @@ public sealed record ShareCreateInput(
         "Local instance id, profile name or load-order name; see 'rl share targets'.")]
     string Target,
     [property: Option("--game", help:
-        "Game module id, e.g. eco:minecraft. Omit when the target id is unique across games.")]
+        "Game module id, e.g. eco:example. Omit when the target id is unique across games.")]
     string? Game = null,
     [property: Option("--name", help: "Profile name shown to other players.")]
     string? Name = null,
@@ -81,11 +80,14 @@ public sealed record ShareCreateInput(
     Execution = CommandExecution.ReadOnly,
     Description =
         "The code is self-contained and immutable. Send it through any chat or write it to a "
-        + ".rlshare file with --out. A file or URL also works as a feed for '--follow'.",
+        + ".rlshare file with --out. A file or URL also works as a feed for '--follow'. When "
+        + "stdout is redirected and --out is omitted, stdout carries only the bare code and the "
+        + "metadata goes to stderr; '--out -' does the same on a terminal.",
     Examples = new[]
     {
         "rl share code Coop",
         "rl share code Coop --out Coop.rlshare",
+        "rl share code Coop --out - > Coop.rlshare",
     })]
 public sealed class ShareCodeCommand(IShareOperations service)
     : ProductCommand<IShareOperations, ShareCodeInput>(service, "share.code");
@@ -93,7 +95,9 @@ public sealed class ShareCodeCommand(IShareOperations service)
 /// <summary>Input for code output.</summary>
 public sealed record ShareCodeInput(
     [property: Argument("profile", help: "Profile name or id.")] string Profile,
-    [property: Option("--out", help: "Write the code to this file instead of only printing it.",
+    [property: Option("--out", help:
+        "Write the code to this file instead of only printing it. '-' writes the bare code to "
+        + "stdout.",
         Control = ParamControl.File)]
     string? Out = null);
 
@@ -182,7 +186,9 @@ public sealed class ShareUpdateCommand(IShareOperations service)
 /// <summary>Input for one-profile update.</summary>
 public sealed record ShareUpdateInput(
     [property: Argument("profile", help: "Profile name or id.")] string Profile,
-    [property: Flag("--check", help: "Only read the feed and report the relative state.")]
+    [property: Flag("--check", help:
+        "Only read the feed and report the relative state; exit 0 when the check completed, "
+        + "1 only when the feed could not be read.")]
     bool Check = false,
     [property: Flag("--force", help: "Apply despite local edits or a feed rollback.",
         Effect = ParamEffect.Write)]
@@ -210,7 +216,9 @@ public sealed record ShareSyncInput(
     [property: Argument("profile", required: false, help:
         "Optional profile name or id; defaults to every tracked profile.")]
     string? Profile = null,
-    [property: Flag("--check", help: "Only report what would change; write nothing.")]
+    [property: Flag("--check", help:
+        "Only report what would change; write nothing. Exit 0 when every feed was read, "
+        + "1 only when a feed could not be read.")]
     bool Check = false,
     [property: Flag("--force", help: "Apply despite local edits or a feed rollback.",
         Effect = ParamEffect.Write)]
@@ -234,7 +242,7 @@ public sealed class SharePublishCommand(IShareOperations service)
 /// <summary>Input for publication.</summary>
 public sealed record SharePublishInput(
     [property: Argument("profile", help: "Owned profile name or id.")] string Profile,
-    [property: Argument("to", help: "A destination file or folder.")] string To);
+    [property: Option("--to", required: true, help: "A destination file or folder.")] string To);
 
 /// <summary>Re-captures an owned profile's local target and increments its revision.</summary>
 [Command("re.product/share.refresh", Summary = "Refresh an owned profile from its local target",

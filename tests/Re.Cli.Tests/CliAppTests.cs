@@ -11,27 +11,6 @@ namespace Re.Cli.Tests;
 public class CliAppTests
 {
     [Fact]
-    public async Task Game_ShowsContext_ExitZero()
-    {
-        var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir());
-        var captured = await harness.RunAsync(["game"]);
-
-        captured.Exit.Should().Be(0);
-        captured.Written.Should().NotBeNullOrWhiteSpace();
-    }
-
-    [Fact]
-    public async Task Json_Game_EmitsNullWhenNoContext()
-    {
-        var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir());
-        var captured = await harness.RunAsync(["--json", "game"]);
-
-        captured.Exit.Should().Be(0);
-        using var doc = ParseWholeOutput(captured);
-        Data(doc).GetProperty("game").ValueKind.Should().Be(JsonValueKind.Null);
-    }
-
-    [Fact]
     public async Task PluginList_ListsInstalledPlugins()
     {
         var harness = await SurfaceFixture.BuildCliAsync(
@@ -89,6 +68,20 @@ public class CliAppTests
         ids.Should().Contain("test.plugin").And.Contain("game.minecraft").And.Contain("re.cli");
     }
 
+    /// <summary>One mistyped command is one mistake: the router and the root parser must not each
+    /// report it.</summary>
+    [Fact]
+    public async Task UnknownCommand_IsReportedOnce()
+    {
+        var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir());
+        var captured = await harness.RunAsync(["bogus"]);
+
+        captured.Exit.Should().Be(2);
+        captured.Error.Split('\n')
+            .Count(line => line.Contains("bogus", StringComparison.Ordinal))
+            .Should().Be(1);
+    }
+
     /// <summary>Machine mode must emit the envelope alone; any table beside it makes stdout unparseable.</summary>
     [Fact]
     public async Task Json_PluginList_DrawsNoTableAlongsideTheEnvelope()
@@ -102,53 +95,6 @@ public class CliAppTests
 
         // camelCase-only envelope means "State" appears only if the fallback table ran.
         captured.Written.Should().NotContain("State");
-    }
-
-    [Fact]
-    public async Task GameFlag_OverridesPersistent()
-    {
-        var dir = SurfaceFixture.ConfigDir();
-        var harness = await SurfaceFixture.BuildCliAsync(
-            dir,
-            (new PluginId("game.minecraft"), new SurfaceFixture.GamePlugin(new GameId("minecraft"), "Minecraft"), TrustLevel.Trusted));
-        harness.Context.Select(new GameId("minecraft"));
-
-        var captured = await harness.RunAsync(["--json", "game", "--game", "terraria"]);
-
-        captured.Exit.Should().Be(0);
-        using var doc = ParseWholeOutput(captured);
-        Data(doc).GetProperty("game").GetString().Should().Be("terraria");
-    }
-
-    [Fact]
-    public async Task CorruptContextFile_ReportsActionableFailureAndPreservesEvidence()
-    {
-        var dir = SurfaceFixture.ConfigDir();
-        var harness = await SurfaceFixture.BuildCliAsync(dir);
-        Directory.CreateDirectory(dir);
-        var path = Path.Combine(dir, "context.json");
-        const string corrupt = "not-json{{";
-        File.WriteAllText(path, corrupt);
-
-        var captured = await harness.RunAsync(["--json", "game"]);
-
-        captured.Exit.Should().Be(1);
-        captured.Written.Should().Contain("corrupt");
-        File.ReadAllText(path).Should().Be(corrupt);
-    }
-
-    [Fact]
-    public async Task Select_WritesPersistent_AgainstDefinitions()
-    {
-        var dir = SurfaceFixture.ConfigDir();
-        var harness = await SurfaceFixture.BuildCliAsync(
-            dir,
-            (new PluginId("game.minecraft"), new SurfaceFixture.GamePlugin(new GameId("minecraft"), "Minecraft"), TrustLevel.Trusted));
-
-        var captured = await harness.RunAsync(["game", "select", "minecraft"]);
-
-        captured.Exit.Should().Be(0);
-        harness.Context.Current.Should().Be(new GameId("minecraft"));
     }
 
     [Fact]
@@ -193,33 +139,6 @@ public class CliAppTests
     }
 
     [Fact]
-    public async Task Select_UnknownGame_Refused_NoPersist()
-    {
-        var dir = SurfaceFixture.ConfigDir();
-        var harness = await SurfaceFixture.BuildCliAsync(
-            dir,
-            (new PluginId("game.minecraft"), new SurfaceFixture.GamePlugin(new GameId("minecraft"), "Minecraft"), TrustLevel.Trusted));
-
-        var captured = await harness.RunAsync(["game", "select", "terraria"]);
-
-        captured.Exit.Should().NotBe(0);
-        harness.Context.Current.Should().BeNull();
-    }
-
-    /// <summary>With no game plugin installed, select must refuse like an unknown game — not with an exception type name.</summary>
-    [Fact]
-    public async Task Select_WithNoGamePluginInstalled_RefusesInThePluginsWords()
-    {
-        var harness = await SurfaceFixture.BuildCliAsync(SurfaceFixture.ConfigDir());
-
-        var captured = await harness.RunAsync(["game", "select", "minecraft"]);
-
-        captured.Exit.Should().Be(1);
-        captured.Error.Should().Contain("is not registered").And.NotContain("KeyNotFound");
-        harness.Context.Current.Should().BeNull();
-    }
-
-    [Fact]
     public async Task BuiltinAndPluginCommands_RunThroughSamePath()
     {
         var harness = await SurfaceFixture.BuildCliAsync(
@@ -230,11 +149,8 @@ public class CliAppTests
         echo.Exit.Should().Be(0);
         echo.Written.Should().Contain("hi");
 
-        var game = await harness.RunAsync(["game"]);
-        game.Exit.Should().Be(0);
-
         harness.Host.Declarations(ReCliPlugin.PluginId)
-            .Select(d => d.Id.Value).Should().Contain("re.cli/game");
+            .Select(d => d.Id.Value).Should().Contain("re.cli/plugin.list");
         harness.Host.Declarations(SurfaceFixture.TestPlugin.Id)
             .Select(d => d.Id.Value).Should().Contain("test.echo");
     }

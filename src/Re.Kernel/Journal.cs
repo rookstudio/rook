@@ -27,7 +27,13 @@ public sealed record JournalEntry(
     StepId Step,
     JournalKind Kind,
     IReadOnlyList<Effect> Effects,
-    IReadOnlyDictionary<string, string> Expected);
+    IReadOnlyDictionary<string, string> Expected)
+{
+    /// <summary>Which declared realm root the step's targets are relative to, or null for the
+    /// session's default root. An init-only member so a journal written before roots existed still
+    /// reads as the single-root world it was written for.</summary>
+    public string? Root { get; init; }
+}
 
 /// <summary>The authoritative write-ahead journal: an intent is durable before the first external byte of its barrier; it records intentions, not previous data, so it is not a backup.</summary>
 public interface IJournal : IAsyncDisposable
@@ -71,6 +77,10 @@ public sealed class SqliteJournal : IJournal
         // an intent. The cost is paid per barrier, not per step.
         Execute("PRAGMA journal_mode=WAL");
         Execute("PRAGMA synchronous=FULL");
+        // The journal records every effect and the paths it touched; it is owner-only like the
+        // product store. SQLite creates the -wal/-shm sidecars with the database's mode.
+        if (!OperatingSystem.IsWindows())
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         Execute("""
             CREATE TABLE IF NOT EXISTS journal(
                 seq       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,8 +88,14 @@ public sealed class SqliteJournal : IJournal
                 step      TEXT NOT NULL,
                 kind      INTEGER NOT NULL,
                 effects   TEXT NOT NULL,
-                expected  TEXT NOT NULL)
+                expected  TEXT NOT NULL,
+                root      TEXT NULL)
             """);
+        // A journal written before realm roots existed has no root column. Adding it in place keeps
+        // every old row readable (its null root is the single world it was written for) and costs
+        // one ALTER on the first open of an existing workspace.
+        if (!HasColumn("root"))
+            Execute("ALTER TABLE journal ADD COLUMN root TEXT");
         Execute("CREATE INDEX IF NOT EXISTS journal_step ON journal(step, kind)");
     }
 
@@ -109,12 +125,14 @@ public sealed class SqliteJournal : IJournal
         await using var command = _connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
-            "INSERT INTO journal(operation, step, kind, effects, expected) VALUES($o,$s,$k,$e,$x)";
+            "INSERT INTO journal(operation, step, kind, effects, expected, root) " +
+            "VALUES($o,$s,$k,$e,$x,$r)";
         var o = command.Parameters.Add("$o", SqliteType.Text);
         var s = command.Parameters.Add("$s", SqliteType.Text);
         var k = command.Parameters.Add("$k", SqliteType.Integer);
         var e = command.Parameters.Add("$e", SqliteType.Text);
         var x = command.Parameters.Add("$x", SqliteType.Text);
+        var r = command.Parameters.Add("$r", SqliteType.Text);
 
         foreach (var (step, expected) in steps)
         {
@@ -123,6 +141,9 @@ public sealed class SqliteJournal : IJournal
             k.Value = (int)kind;
             e.Value = JsonSerializer.Serialize(step.Effects);
             x.Value = JsonSerializer.Serialize(expected);
+            // The root map is part of the operation's durable record: recovery needs to know which
+            // directory a relative target was written against, and a null root is the default world.
+            r.Value = (object?)step.Root ?? DBNull.Value;
             await command.ExecuteNonQueryAsync(ct);
         }
 
@@ -133,7 +154,7 @@ public sealed class SqliteJournal : IJournal
     public async Task<IReadOnlyList<JournalEntry>> UnclosedAsync(CancellationToken ct) =>
         await QueryAsync(
             """
-            SELECT seq, operation, step, kind, effects, expected FROM journal i
+            SELECT seq, operation, step, kind, effects, expected, root FROM journal i
             WHERE i.kind = 0
               AND NOT EXISTS (
                   SELECT 1 FROM journal o
@@ -144,7 +165,8 @@ public sealed class SqliteJournal : IJournal
     /// <inheritdoc />
     public async Task<IReadOnlyList<JournalEntry>> ReadAllAsync(CancellationToken ct) =>
         await QueryAsync(
-            "SELECT seq, operation, step, kind, effects, expected FROM journal ORDER BY seq", ct);
+            "SELECT seq, operation, step, kind, effects, expected, root FROM journal ORDER BY seq",
+            ct);
 
     private async Task<IReadOnlyList<JournalEntry>> QueryAsync(string sql, CancellationToken ct)
     {
@@ -160,8 +182,22 @@ public sealed class SqliteJournal : IJournal
                 (JournalKind)reader.GetInt32(3),
                 JsonSerializer.Deserialize<List<Effect>>(reader.GetString(4)) ?? new List<Effect>(),
                 JsonSerializer.Deserialize<Dictionary<string, string>>(reader.GetString(5))
-                    ?? new Dictionary<string, string>()));
+                    ?? new Dictionary<string, string>())
+            {
+                Root = reader.IsDBNull(6) ? null : reader.GetString(6),
+            });
         return rows;
+    }
+
+    private bool HasColumn(string name)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = "PRAGMA table_info(journal)";
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            if (string.Equals(reader.GetString(1), name, StringComparison.Ordinal))
+                return true;
+        return false;
     }
 
     private void Execute(string sql)

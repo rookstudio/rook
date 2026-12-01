@@ -1,37 +1,40 @@
 # Add a game module
 
-The core is a launcher with no game words in it. A game arrives as a startup module under
-`modules/`: one project, one manifest, one `ILauncherModule` implementation. The core discovers it
-from `modules/<id>/module.json` at startup; it never references the module project. Game modules are
+The base artifact has no game module. A game arrives as a startup module under `modules/`: one
+project, one manifest, one `ILauncherModule` implementation. The core discovers it from
+`modules/<id>/module.json` at startup; it never references the module project. Game modules are
 published separately from the launcher archive and installed into
 `$XDG_DATA_HOME/relauncher/user-modules`, so a launcher upgrade never removes a game.
 
 This is the checklist for the next game. Minecraft, Sunrise, Terraria, RimWorld and Valheim are
 the shipping examples: a launcher-managed ecosystem, a direct-download ecosystem, a Steam-only
 game, a store-less game with game-owned mods, and a Steam game with a third-party mod host.
-An external author should start with `docs/module-sdk.md` and the one-reference sample under
+An external author should start with `docs/module-sdk.md` and the minimal sample under
 `samples/Re.Sample.ExternalModule/`; the SDK also exposes `ModuleConformance.Inspect`. For a
 complete game-shaped example, copy `samples/Re.Sample.Game/`.
 Before adding a game that does not look like Minecraft (an external store, no launcher-managed
-instances, game-owned mods), read `docs/nonstandard-game-integration.md` first.
+instances, game-owned mods), read the shipped game READMEs under
+`../../rook-games/games/<id>/README.md` and keep the new adapter's differences local to its module.
 
 ## 1. Project and manifest
 
-Create `modules/Re.Module.<Game>/Re.Module.<Game>.csproj`, target `net10.0`, and reference the
-contracts the module actually uses: `Re.Module.Sdk`, `Re.Abi`, `Re.Product`, `Re.Cli`,
-`Re.Application`, `Re.Kernel`, `Re.Platform.Local`, and the module's own ecosystem project.
-`Re.Module.Sdk` owns `ILauncherModule`, `IModuleBuilder`, groups, services and the contract stamp;
-`Re.Modules` owns only the host loader/deployment/trust and should not be a module author's
-compile dependency. Reference `Respect.CommandLine` only through `Re.Cli` project references, as
-the shipping modules do.
+Create `modules/Re.Module.<Game>/Re.Module.<Game>.csproj`, target `net10.0`, and reference
+`Re.Module.Sdk` plus the module's own ecosystem project. The module contract, product-command
+ergonomics, account/share seams and progress/daemon contracts live in `Re.Module.Contracts`; the
+full SDK package adds the host, kernel, local-path and UI implementations a game needs. Do not
+reference `Re.Cli.App` or `Re.Modules`: the command surface is generated from declarations, and the
+loader implementation is not module API.
 
 Add `module.json` next to the project and copy it to the output:
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 1,
   "kind": "game",
   "id": "terraria",
+  "version": "1.0.0",
+  "minHostApi": 1,
+  "distribution": "registry",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",
   "after": ["accounts"]
@@ -56,8 +59,8 @@ using Re.Module.Sdk;
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 ```
 
-Contract version 3 keeps the host types in `Re.Module.Sdk` and scopes raw secrets/configuration;
-version 2 binaries are refused and must be rebuilt.
+Contract version 1 is the first stable module contract; a binary built against another stamp is
+refused before its types are constructed.
 
 ## 2. Module entry
 
@@ -92,6 +95,9 @@ public sealed class TerrariaModule : ILauncherModule
 
         // Claim daemon operation kinds only if the game has background work.
         builder.AddDaemonHandler("terraria-install", SubmitAsync);
+
+        // Optional global contributions: the loader applies these after a successful load.
+        builder.AddShareGame(new TerrariaShareGame(/* the module's own services */));
     }
 }
 ```
@@ -122,15 +128,18 @@ rl module new Acme.Game --output ~/src
 The generated tree has the project, `module.json`, a readiness contribution, one example product
 command and `tests/Acme.Game.Tests`. That test project runs `ModuleConformance.Inspect` and
 `ModuleTestHost` through load, command listing, readiness and a command run. In this checkout, pass
-`--sdk-project ./src/Re.Module.Sdk --testing-project ./src/Re.Module.Testing` to build against the
-source projects; the command never overwrites an existing target. Replace the example command, keep
-the module identity and contract stamp, and add acceptance tests for real install/launch behavior.
+`--contracts-project ./src/Re.Module.Contracts --testing-project ./src/Re.Module.Testing` to build
+against the source projects; add the full `Re.Module.Sdk` reference when the game opens kernel
+sessions or renders terminal UI. The command never overwrites an existing target. Replace the
+example command, keep the module identity and contract stamp, and add acceptance tests for real
+install/launch behavior.
 
 The repository keeps one complete game-shaped sample at `samples/Re.Sample.Game/`: manifest
 `kind: "game"`, readiness, a command that declares its typed payload, a fetch status page and its
 own ASCII art, plus a `ModuleTestHost` suite. Copy it when the scaffold's hello command is not
-enough of a starting point. `samples/Re.Sample.ExternalModule/` stays the one-reference minimal
-module for an external author.
+enough of a starting point. `samples/Re.Sample.ExternalModule/` stays the minimal module for an
+external author; the contracts consumer check compiles the same command, readiness, account and
+share shape against the `Re.Module.Contracts` package alone.
 
 ## 4. Ecosystem plugin
 
@@ -147,6 +156,20 @@ The ecosystem project should not reference the CLI or the host. It declares one 
 The planner returns `PlannedStep`s with declared effects, digests and a reversal. It must not write
 outside the storage boundary it declares. A game that cannot express an effect as a step is not
 reconcilable; it can still launch or expose a product command.
+
+### Rooted effects
+
+A step can address a writable root outside the kernel world. `IStorageBoundaryProvider` declares
+absolute `fs` roots; `ReconciliationWorkflow` opens one realm per declared root and uses the
+declared opaque target as the realm id. A `StepEnvelope` selects its root with the init-only
+`Root` member; `Effect.Target` stays relative to that root and opaque to the kernel. A delete is
+`EffectKinds.FileDelete` (`fs.delete`), declared as a write so the same `fs` grant and seal cover
+it. File writes replace an existing file; tree projections remain create-only. A step carries one
+root, so a plan that needs two roots in one atomic step must split into steps.
+
+Roots are declared by the host composition, not allowlisted by the kernel: a game declares the
+directories it owns (including its own config under `~/.config/...`), and a target that escapes
+its declared root is still refused with `realm.escape`.
 
 ## 5. Commands and product surface
 
@@ -175,8 +198,8 @@ fields and the `--json --help` command catalog, so keep labels stable.
 
 ### The status page
 
-`rl <game> status` draws through one core layout, the fetch page: an emblem beside boxed sections
-of glyph-labelled facts, then the command that moves the setup forward. A game supplies facts and
+`rl <game> status` draws through one core layout, the fetch page: an optional emblem beside sections
+of labelled facts, then the command that moves the setup forward. A game supplies facts and
 meaning, never drawing code — that is what keeps every ecosystem's status the same page and a new
 game free of a renderer. Describe the page with `FetchView` and return it in a
 `FetchProductResult` (or implement `IFetchPresentable` on the result record):
@@ -202,9 +225,12 @@ return new FetchProductResult(
     payload);
 ```
 
-`FetchIcon` names what a fact is about, so its glyph and colour are chosen once for every page;
-`Emphasis` colours the value by meaning. A game may also pass its own logo as ASCII art — lines of
-coloured runs in a `FetchArt` — the way a fetch tool draws the platform's mark:
+Each fact's `FetchIcon` selects one glyph from the renderer's small shared set; the glyph and the
+label carry the same colour, so a game picks a meaning rather than a codepoint. The glyphs live in
+the Nerd Font private-use range: a terminal without a Nerd Font draws a placeholder, while the label
+and value stay readable. `Emphasis` colours the value by meaning. A game may also pass its own logo
+as ASCII art — lines of coloured runs in a `FetchArt` — the way a fetch tool draws the platform's
+mark:
 
 ```csharp
 var logo = new FetchArt(
@@ -216,14 +242,16 @@ var logo = new FetchArt(
 ```
 
 The art is characters and `#rgb`/`#rrggbb` colours only, so it stays surface-neutral; the surface
-escapes it, colours each run, and aligns its top edge with the page heading. Without art the emblem is the
-ecosystem name's first three letters in block type, coloured from `ColorSeed`. Either one is
-dropped on a terminal too narrow to keep the boxes readable. A box grows with its facts, wraps
-inside a fixed maximum width, and degrades to plain text under `--no-color`. The view is never
-serialized: `--json` still reads the flat fields and the typed payload.
+escapes it, colours each run, and aligns its top edge with the page heading. Without art the emblem
+is the ecosystem name's first three letters in block type, coloured from `ColorSeed`. In unstyled
+output solid art becomes shade blocks chosen by luminance, so a logo survives without colour; the
+emblem is dropped only when it would leave too little width for the facts. Values wrap under their
+labels on narrow terminals. The view is never serialized: `--json` still reads the flat fields and
+the typed payload.
 
-Keep each fact on one line. The renderer pads every value to the widest label in its box, so one
-long label (`tModLoader bootstrap`) pushes every value right; prefer one or two words
+The renderer draws each section as a title and a side-less box, pads every value to the widest label
+in its section, and caps the box width so a long path wraps instead of stretching across the screen.
+One long label (`tModLoader bootstrap`) pushes every value right, so prefer one or two words
 (`Bootstrap`). Print paths under the home directory as `~/...`, keep counts and build ids short,
 and leave sentences to the flat fields that `--json` prints — the page is a glance, the fields are
 the report.
@@ -338,7 +366,9 @@ The install-state vocabulary is `unknown`, `unavailable`, `not-installed`, `queu
 external request that was merely accepted is not `installed`, and a missing client is
 `unavailable`, not a missing game. A game that implements `ILauncherGame` sets the same properties
 on its `LauncherGameState`; forgetting them defaults to a readiness-only surface, never to a fake
-instance list or an account chooser.
+instance list or an account chooser. A game with local art may also set
+`Image = new ImageRef(ImageRole.Emblem, path)`; the source is a local path, the surface may ignore
+it or draw it, and a missing or unreadable file must degrade to the surface's normal placeholder.
 
 ## 7. Shared profiles
 
@@ -346,15 +376,13 @@ A game becomes exportable by implementing `IShareGame` from `Re.Product.Sharing`
 `Register`:
 
 ```csharp
-var sharing = services.Find<ShareGameRegistry>();
-if (sharing is not null && sharing.Find(AcmeShareGame.GameIdentifier) is null)
-    sharing.Add(new AcmeShareGame(/* module services */));
+builder.AddShareGame(new AcmeShareGame(/* module services */));
 ```
 
-Registration must be replay-safe: `module install`/`update` validates a package by calling
-`Register` in the running process, where the previous version of the same module may already have
-contributed an adapter. Check for your own stable game id before adding; do not rely on a duplicate
-exception to distinguish a genuinely conflicting module from a replacement.
+The loader collects the adapter and applies it to the seeded registry only after the whole load
+succeeds. `module install`/`update` can therefore validate a package in the running process without
+mutating the live share or account registries; the loader reports a duplicate game id instead of
+letting the later declaration win.
 
 The adapter reads local targets, captures one into a game payload plus optional attachments, previews
 an import without writing, applies one generation through the game's existing installer, and
@@ -369,7 +397,7 @@ See [`sharing.md`](sharing.md) for the contract and the consent rules.
 
 ## 8. Build, publish, tests
 
-- Add the project to `launcher.slnx`.
+- Add the project to `rook.slnx`.
 - `gate.sh` discovers `modules/*/module.json` for publishing; a new module does not require editing
   the gate. The publish smoke asserts the core modules only; a full acceptance journey should be
   added under `tests/`.

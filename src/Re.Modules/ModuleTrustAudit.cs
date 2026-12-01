@@ -54,6 +54,24 @@ public sealed record ModuleTrustAuditResult(
     public int TrustRecords { get; init; }
 }
 
+/// <summary>The trust-only outcome for one unpacked package directory. Manifest schema, host API,
+/// assembly digest, signature, trust policy and declared dependencies were checked; no assembly
+/// was loaded and no module code ran.</summary>
+public sealed record ModulePackageVerification(
+    bool Valid,
+    string? Error,
+    string Id,
+    string Version,
+    string Entry,
+    string Assembly,
+    string Directory,
+    IReadOnlyList<string> Permissions,
+    IReadOnlyList<string> Capabilities,
+    IReadOnlyList<string> Dependencies,
+    ModuleVerification Verification,
+    string Sha256,
+    string TrustMode);
+
 /// <summary>Reads installed manifests and verifies their declared digest/signature without loading
 /// module assemblies. This is the safe audit path: the startup loader's own load must run before
 /// the plugin host exists, while an audit runs after the host already owns the module services.</summary>
@@ -62,7 +80,8 @@ public static class ModuleTrustAudit
     /// <summary>Audits every manifest directly below <paramref name="root"/>.</summary>
     public static ModuleTrustAuditResult Inspect(
         string root,
-        ModuleTrustPolicy? trustPolicy = null)
+        ModuleTrustPolicy? trustPolicy = null,
+        ModuleRevocationList? revocations = null)
     {
         var policy = trustPolicy ?? ModuleTrustPolicy.Permissive;
         var errors = new List<string>();
@@ -72,30 +91,29 @@ public static class ModuleTrustAudit
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
             errors.Add(policy.ConfigurationError);
 
-        ECDsa? key = null;
-        string? keyError = null;
-        if (!string.IsNullOrWhiteSpace(policy.PublicKeyPath))
-        {
-            if (!ModuleTrustVerifier.TryLoadPublicKey(policy.PublicKeyPath, out key, out keyError))
-                errors.Add(keyError!);
-        }
-        else
-        {
-            keyError = "no module trust public key is configured (RL_MODULE_TRUST_KEY).";
-            if (policy.Mode == ModuleTrustMode.Pinned)
-                errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
-        }
+        ECDsa? key = ModuleTrustVerifier.LoadPolicyKey(policy, out var keyError);
+        var keyConfigured = !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
+            || !string.IsNullOrWhiteSpace(policy.PublicKeyPem);
+        if (keyError is not null && keyConfigured)
+            errors.Add(keyError);
+        if (policy.Mode == ModuleTrustMode.Pinned && !keyConfigured)
+            errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
 
         using var keyLifetime = key;
         var trustMode = policy.Mode.ToString().ToLowerInvariant();
         if (policy.Mode == ModuleTrustMode.Pinned && key is null)
             return new ModuleTrustAuditResult(trustMode, entries, errors);
 
-        ModuleRevocationList? revocations = null;
+        ModuleRevocationList? revocationList = null;
         var revocationState = "not-configured";
-        if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
+        if (revocations is not null)
         {
-            revocations = ModuleRevocationList.Load(
+            revocationList = revocations;
+            revocationState = revocationList.Stale ? "stale" : "fresh";
+        }
+        else if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
+        {
+            revocationList = ModuleRevocationList.Load(
                 policy.RevocationPath,
                 key,
                 keyError,
@@ -109,8 +127,8 @@ public static class ModuleTrustAudit
             }
             else
             {
-                revocationState = revocations!.Stale ? "stale" : "fresh";
-                if (revocations.Stale)
+                revocationState = revocationList!.Stale ? "stale" : "fresh";
+                if (revocationList.Stale)
                 {
                     errors.Add(
                         $"Module revocation list '{policy.RevocationPath}' expired more than "
@@ -166,16 +184,19 @@ public static class ModuleTrustAudit
             var trust = ModuleTrustVerifier.VerifyManifest(
                 manifest.Id,
                 manifest.Version,
+                manifest.Assembly,
                 manifest.Sha256,
                 manifest.Signature,
                 manifest.SignatureAlgorithm,
                 manifest.MinHostApi,
                 permissions,
-                assemblyPath,
+                directory,
                 policy,
                 key,
                 keyError,
-                revocations);
+                manifest.SignatureVersion,
+                manifest.Files,
+                revocationList);
             entries.Add(new ModuleTrustAuditEntry(
                 manifest.Id,
                 manifest.Version,
@@ -207,6 +228,193 @@ public static class ModuleTrustAudit
             TrustStorePath = trustStore.Path,
             TrustRecords = trustStore.Records,
         };
+    }
+
+    /// <summary>Verifies one unpacked package directory without executing any of its code. The
+    /// checks are the admission checks that do not need an assembly load: manifest schema and host
+    /// API, assembly presence, digest, signature, trust policy, revocation and <c>after</c>
+    /// dependencies. Loadability of the entry type is deliberately not checked here.</summary>
+    public static ModulePackageVerification VerifyPackage(
+        string directory,
+        ModuleTrustPolicy? trustPolicy = null,
+        IReadOnlySet<string>? availableModuleIds = null,
+        DateTimeOffset? now = null,
+        ModuleRevocationList? revocations = null)
+    {
+        var policy = trustPolicy ?? ModuleTrustPolicy.Permissive;
+        var trustMode = policy.Mode.ToString().ToLowerInvariant();
+        var errors = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
+            errors.Add(policy.ConfigurationError);
+
+        ECDsa? key = ModuleTrustVerifier.LoadPolicyKey(policy, out var keyError);
+        var keyConfigured = !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
+            || !string.IsNullOrWhiteSpace(policy.PublicKeyPem);
+        if (keyError is not null && keyConfigured)
+            errors.Add(keyError);
+        if (policy.Mode == ModuleTrustMode.Pinned && !keyConfigured)
+            errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
+
+        using var keyLifetime = key;
+        if (policy.Mode == ModuleTrustMode.Pinned && key is null)
+            return Failure(errors, trustMode);
+
+        ModuleRevocationList? revocationList = revocations;
+        if (revocations is null && !string.IsNullOrWhiteSpace(policy.RevocationPath))
+        {
+            revocationList = ModuleRevocationList.Load(
+                policy.RevocationPath,
+                key,
+                keyError,
+                TimeSpan.FromDays(policy.OfflineGraceDays),
+                now ?? DateTimeOffset.UtcNow,
+                out var revocationError);
+            if (revocationError is not null)
+            {
+                errors.Add(revocationError);
+            }
+            else if (revocationList!.Stale)
+            {
+                errors.Add(
+                    $"Module revocation list '{policy.RevocationPath}' expired more than "
+                    + $"{policy.OfflineGraceDays} days ago.");
+            }
+        }
+
+        if (!ModuleManifestReader.TryRead(directory, out var manifest, out var manifestError))
+            return Failure([.. errors, manifestError], trustMode);
+
+        var assemblyPath = ResolveAssembly(directory, manifest.Assembly);
+        if (assemblyPath is null)
+        {
+            errors.Add(
+                $"Module '{manifest.Id}' assembly '{manifest.Assembly}' escapes its module directory.");
+            return Failure(errors, trustMode, manifest);
+        }
+
+        if (!File.Exists(assemblyPath))
+        {
+            errors.Add($"Module '{manifest.Id}' assembly '{assemblyPath}' is missing.");
+            return Failure(errors, trustMode, manifest);
+        }
+
+        var permissions = manifest.Permissions ?? [];
+        var dependencies = manifest.After ?? [];
+        var trust = ModuleTrustVerifier.VerifyManifest(
+            manifest.Id,
+            manifest.Version,
+            manifest.Assembly,
+            manifest.Sha256,
+            manifest.Signature,
+            manifest.SignatureAlgorithm,
+            manifest.MinHostApi,
+            permissions,
+            directory,
+            policy,
+            key,
+            keyError,
+            manifest.SignatureVersion,
+            manifest.Files,
+            revocationList);
+        if (trust.Error is not null)
+            errors.Add(trust.Error);
+
+        foreach (var dependency in dependencies)
+        {
+            if (availableModuleIds?.Contains(dependency) == true)
+                continue;
+            errors.Add(
+                $"Module '{manifest.Id}' requires '{dependency}', which is not installed.");
+        }
+
+        string sha256;
+        try
+        {
+            sha256 = ModuleTrustVerifier.ComputeSha256(assemblyPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            errors.Add($"Module '{manifest.Id}' could not be read: {exception.Message}");
+            sha256 = string.Empty;
+        }
+
+        return new ModulePackageVerification(
+            errors.Count == 0,
+            errors.Count == 0 ? null : string.Join(Environment.NewLine, errors),
+            manifest.Id,
+            manifest.Version,
+            manifest.Entry,
+            manifest.Assembly,
+            directory,
+            permissions,
+            manifest.Capabilities?.ToArray() ?? [],
+            dependencies,
+            trust.Verification,
+            sha256,
+            trustMode);
+
+        static ModulePackageVerification Failure(
+            IEnumerable<string> errors,
+            string trustMode,
+            ModuleManifest? manifest = null)
+        {
+            var messages = errors.ToArray();
+            return new ModulePackageVerification(
+                false,
+                messages.Length == 0 ? null : string.Join(Environment.NewLine, messages),
+                manifest?.Id ?? string.Empty,
+                manifest?.Version ?? string.Empty,
+                manifest?.Entry ?? string.Empty,
+                manifest?.Assembly ?? string.Empty,
+                manifest?.Directory ?? string.Empty,
+                manifest?.Permissions?.ToArray() ?? [],
+                manifest?.Capabilities?.ToArray() ?? [],
+                manifest?.After?.ToArray() ?? [],
+                ModuleVerification.Unsigned,
+                string.Empty,
+                trustMode);
+        }
+    }
+
+    /// <summary>Ids of installed modules whose manifest lists <paramref name="moduleId"/> in
+    /// <c>after</c>, read from every supplied root. Used to refuse removing a module that another
+    /// installed module still declares as a prerequisite.</summary>
+    public static IReadOnlyList<string> Dependents(
+        string moduleId,
+        IReadOnlyList<string> roots)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleId);
+        ArgumentNullException.ThrowIfNull(roots);
+
+        var dependents = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var root in roots)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+                continue;
+
+            foreach (var directory in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
+            {
+                if (string.Equals(
+                        Path.GetFileName(directory),
+                        ".staging",
+                        StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (!ModuleManifestReader.TryRead(directory, out var manifest, out _))
+                    continue;
+
+                if (string.Equals(manifest.Id, moduleId, StringComparison.Ordinal))
+                    continue;
+
+                if (manifest.After?.Contains(moduleId, StringComparer.Ordinal) == true)
+                    dependents.Add(manifest.Id);
+            }
+        }
+
+        return dependents.Order(StringComparer.Ordinal).ToArray();
     }
 
     private static string? ResolveAssembly(string directory, string assembly)

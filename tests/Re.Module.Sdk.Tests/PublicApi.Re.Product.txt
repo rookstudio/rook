@@ -1,0 +1,655 @@
+type Re.Product.AccountCompleter
+  ctor(Re.Product.IAccountListing)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Contracts.Commands.CompletionRequest, System.Threading.CancellationToken)
+type Re.Product.DaemonBackground
+  method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> SubmitAsync(Re.Application.Operations.DaemonGateway, System.Boolean, Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken, System.IProgress<Re.Application.OperationProgress>)
+  method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> UnavailableAsync(Re.Application.Operations.DaemonGateway, System.Threading.CancellationToken)
+type Re.Product.FetchArt
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtLine>)
+  method Re.Product.FetchArt <Clone>$()
+  method Re.Product.FetchArt FromPixels(System.Collections.Generic.IReadOnlyList<System.String>, System.String[])
+  method System.Boolean Equals(Re.Product.FetchArt)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.FetchArt, Re.Product.FetchArt)
+  method System.Boolean op_Inequality(Re.Product.FetchArt, Re.Product.FetchArt)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtLine>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtLine> Lines
+type Re.Product.FetchArtLine
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtRun>)
+  ctor(System.String, System.String)
+  method Re.Product.FetchArtLine <Clone>$()
+  method System.Boolean Equals(Re.Product.FetchArtLine)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.FetchArtLine, Re.Product.FetchArtLine)
+  method System.Boolean op_Inequality(Re.Product.FetchArtLine, Re.Product.FetchArtLine)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtRun>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtRun> Runs
+type Re.Product.FetchArtRun
+  ctor(System.String, System.String)
+  method Re.Product.FetchArtRun <Clone>$()
+  method System.Boolean Equals(Re.Product.FetchArtRun)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.FetchArtRun, Re.Product.FetchArtRun)
+  method System.Boolean op_Inequality(Re.Product.FetchArtRun, Re.Product.FetchArtRun)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Background
+  property System.String Color
+  property System.String Text
+type Re.Product.FetchEmblem
+  ctor(System.String, System.String)
+  method Re.Product.FetchEmblem <Clone>$()
+  method System.Boolean Equals(Re.Product.FetchEmblem)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.FetchEmblem, Re.Product.FetchEmblem)
+  method System.Boolean op_Inequality(Re.Product.FetchEmblem, Re.Product.FetchEmblem)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String ColorSeed
+  property System.String Name
+type Re.Product.FetchFact
+  ctor(Re.Product.FetchIcon, System.String, System.String, Re.Vocab.Core.Emphasis)
+  method Re.Product.FetchFact <Clone>$()
+  method System.Boolean Equals(Re.Product.FetchFact)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.FetchFact, Re.Product.FetchFact)
+  method System.Boolean op_Inequality(Re.Product.FetchFact, Re.Product.FetchFact)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.FetchIcon, ref System.String, ref System.String, ref Re.Vocab.Core.Emphasis)
+  property Re.Product.FetchIcon Icon
+  property Re.Vocab.Core.Emphasis Emphasis
+  property System.String Label
+  property System.String Value
+type Re.Product.FetchIcon
+  field Re.Product.FetchIcon Account = 1
+  field Re.Product.FetchIcon Accounts = 2
+  field Re.Product.FetchIcon Build = 8
+  field Re.Product.FetchIcon Clock = 23
+  field Re.Product.FetchIcon Data = 5
+  field Re.Product.FetchIcon Download = 24
+  field Re.Product.FetchIcon Info = 21
+  field Re.Product.FetchIcon Installed = 12
+  field Re.Product.FetchIcon Instance = 4
+  field Re.Product.FetchIcon Instances = 3
+  field Re.Product.FetchIcon Java = 10
+  field Re.Product.FetchIcon Key = 14
+  field Re.Product.FetchIcon Launcher = 0
+  field Re.Product.FetchIcon Loader = 9
+  field Re.Product.FetchIcon Mods = 11
+  field Re.Product.FetchIcon Package = 19
+  field Re.Product.FetchIcon Path = 6
+  field Re.Product.FetchIcon Play = 20
+  field Re.Product.FetchIcon Session = 13
+  field Re.Product.FetchIcon Shield = 22
+  field Re.Product.FetchIcon State = 17
+  field Re.Product.FetchIcon Steam = 15
+  field Re.Product.FetchIcon Target = 16
+  field Re.Product.FetchIcon Version = 7
+  field Re.Product.FetchIcon Warning = 18
+  field System.Int32 value__
+type Re.Product.FetchProductResult
+  ctor(System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.ResultField>, Re.Product.FetchView, System.Object)
+  method Re.Product.FetchProductResult <Clone>$()
+  method Re.Product.FetchView Fetch()
+  method System.Boolean Equals(Re.Product.FetchProductResult)
+  method System.Boolean Equals(Re.Product.ProductCommandResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.FetchProductResult, Re.Product.FetchProductResult)
+  method System.Boolean op_Inequality(Re.Product.FetchProductResult, Re.Product.FetchProductResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.ResultField>, ref Re.Product.FetchView, ref System.Object)
+  property Re.Product.FetchView View
+type Re.Product.FetchSection
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.FetchFact>)
+  method Re.Product.FetchSection <Clone>$()
+  method System.Boolean Equals(Re.Product.FetchSection)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.FetchSection, Re.Product.FetchSection)
+  method System.Boolean op_Inequality(Re.Product.FetchSection, Re.Product.FetchSection)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.FetchFact>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.FetchFact> Facts
+  property System.String Title
+type Re.Product.FetchView
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.FetchSection>)
+  method Re.Product.FetchView <Clone>$()
+  method System.Boolean Equals(Re.Product.FetchView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.FetchView, Re.Product.FetchView)
+  method System.Boolean op_Inequality(Re.Product.FetchView, Re.Product.FetchView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.FetchSection>)
+  property Re.Product.FetchArt Art
+  property Re.Product.FetchEmblem Emblem
+  property System.Collections.Generic.IReadOnlyList<Re.Product.FetchSection> Sections
+  property System.String Heading
+  property System.String Next
+type Re.Product.IAccountListing
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> ListAsync(System.Threading.CancellationToken)
+type Re.Product.IFetchPresentable
+  method Re.Product.FetchView Fetch()
+type Re.Product.ISettingsService
+  method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> GetAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> SetAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.LauncherSettingsList> ListAsync(System.Threading.CancellationToken)
+type Re.Product.LauncherCommandCatalog
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCommandView>)
+  method Re.Product.LauncherCommandCatalog <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherCommandCatalog)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherCommandCatalog, Re.Product.LauncherCommandCatalog)
+  method System.Boolean op_Inequality(Re.Product.LauncherCommandCatalog, Re.Product.LauncherCommandCatalog)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCommandView>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCommandView> Commands
+type Re.Product.LauncherCommandParamView
+  ctor(System.String, System.String, System.String, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean, System.String)
+  method Re.Product.LauncherCommandParamView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherCommandParamView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherCommandParamView, Re.Product.LauncherCommandParamView)
+  method System.Boolean op_Inequality(Re.Product.LauncherCommandParamView, Re.Product.LauncherCommandParamView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean, ref System.String)
+  property System.Boolean HasCompleter
+  property System.Boolean Required
+  property System.Collections.Generic.IReadOnlyList<System.String> Dependencies
+  property System.Collections.Generic.IReadOnlyList<System.String> EnumValues
+  property System.Collections.Generic.IReadOnlyList<System.String> Requires
+  property System.Nullable<System.Int32> Position
+  property System.String Control
+  property System.String Effect
+  property System.String Help
+  property System.String Kind
+  property System.String LongName
+  property System.String Name
+  property System.String ShortName
+  property System.String WireType
+type Re.Product.LauncherCommandView
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCommandParamView>, System.String, System.String, System.String)
+  method Re.Product.LauncherCommandView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherCommandView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherCommandView, Re.Product.LauncherCommandView)
+  method System.Boolean op_Inequality(Re.Product.LauncherCommandView, Re.Product.LauncherCommandView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCommandParamView>, ref System.String, ref System.String, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCommandParamView> Params
+  property System.Collections.Generic.IReadOnlyList<System.String> Examples
+  property System.Collections.Generic.IReadOnlyList<System.String> Path
+  property System.String Description
+  property System.String Execution
+  property System.String Id
+  property System.String PayloadType
+  property System.String Preflight
+  property System.String Summary
+type Re.Product.LauncherJavaInstallView
+  ctor(System.String, System.String, System.String, System.Nullable<System.Int32>, System.Int32)
+  method Re.Product.LauncherJavaInstallView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherJavaInstallView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherJavaInstallView, Re.Product.LauncherJavaInstallView)
+  method System.Boolean op_Inequality(Re.Product.LauncherJavaInstallView, Re.Product.LauncherJavaInstallView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>, ref System.Int32)
+  property System.Int32 Applied
+  property System.Nullable<System.Int32> RequiredMajor
+  property System.String Executable
+  property System.String InstanceId
+  property System.String Mode
+type Re.Product.LauncherJavaRuntimeList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherJavaRuntimeView>)
+  method Re.Product.LauncherJavaRuntimeList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherJavaRuntimeList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherJavaRuntimeList, Re.Product.LauncherJavaRuntimeList)
+  method System.Boolean op_Inequality(Re.Product.LauncherJavaRuntimeList, Re.Product.LauncherJavaRuntimeList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherJavaRuntimeView>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherJavaRuntimeView> Runtimes
+type Re.Product.LauncherJavaRuntimeView
+  ctor(System.String, System.String, System.String, System.Nullable<System.Int32>, System.String)
+  method Re.Product.LauncherJavaRuntimeView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherJavaRuntimeView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherJavaRuntimeView, Re.Product.LauncherJavaRuntimeView)
+  method System.Boolean op_Inequality(Re.Product.LauncherJavaRuntimeView, Re.Product.LauncherJavaRuntimeView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>, ref System.String)
+  property System.Nullable<System.Int32> RequiredMajor
+  property System.String Error
+  property System.String Executable
+  property System.String InstanceId
+  property System.String Mode
+type Re.Product.LauncherOperationListView
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherOperationSummaryView>)
+  method Re.Product.LauncherOperationListView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherOperationListView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherOperationListView, Re.Product.LauncherOperationListView)
+  method System.Boolean op_Inequality(Re.Product.LauncherOperationListView, Re.Product.LauncherOperationListView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherOperationSummaryView>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherOperationSummaryView> Operations
+type Re.Product.LauncherOperationSummaryView
+  ctor(System.String, System.String, System.String, System.Double, System.String, System.String, System.String)
+  method Re.Product.LauncherOperationSummaryView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherOperationSummaryView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherOperationSummaryView, Re.Product.LauncherOperationSummaryView)
+  method System.Boolean op_Inequality(Re.Product.LauncherOperationSummaryView, Re.Product.LauncherOperationSummaryView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Double, ref System.String, ref System.String, ref System.String)
+  property System.Double Fraction
+  property System.String CompletedAt
+  property System.String OperationId
+  property System.String Stage
+  property System.String StartedAt
+  property System.String Status
+  property System.String Title
+type Re.Product.LauncherPackExportView
+  ctor(System.String, System.String, System.String, System.String, System.Int32, System.Int32)
+  method Re.Product.LauncherPackExportView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherPackExportView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherPackExportView, Re.Product.LauncherPackExportView)
+  method System.Boolean op_Inequality(Re.Product.LauncherPackExportView, Re.Product.LauncherPackExportView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.Int32)
+  property System.Int32 Downloads
+  property System.Int32 Overrides
+  property System.String File
+  property System.String Format
+  property System.String Generation
+  property System.String InstanceId
+type Re.Product.LauncherPackImportView
+  ctor(System.String, System.String, System.String, System.String, System.Int32, System.Int32, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.LauncherFailureView>)
+  method Re.Product.LauncherPackImportView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherPackImportView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherPackImportView, Re.Product.LauncherPackImportView)
+  method System.Boolean op_Inequality(Re.Product.LauncherPackImportView, Re.Product.LauncherPackImportView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.Int32, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherFailureView>)
+  property System.Boolean Succeeded
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherFailureView> Failed
+  property System.Int32 Applied
+  property System.Int32 Skipped
+  property System.String InstanceId
+  property System.String OperationId
+  property System.String Outcome
+  property System.String Status
+type Re.Product.LauncherPackView
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Int32, System.Int32, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LauncherPackView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherPackView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherPackView, Re.Product.LauncherPackView)
+  method System.Boolean op_Inequality(Re.Product.LauncherPackView, Re.Product.LauncherPackView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Int32, ref System.Int32, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Components
+  property System.Collections.Generic.IReadOnlyList<System.String> Conflicts
+  property System.Int32 Downloads
+  property System.Int32 Overrides
+  property System.String Format
+  property System.String Name
+  property System.String Version
+type Re.Product.LauncherSettingView
+  ctor(System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LauncherSettingView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherSettingView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherSettingView, Re.Product.LauncherSettingView)
+  method System.Boolean op_Inequality(Re.Product.LauncherSettingView, Re.Product.LauncherSettingView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Allowed
+  property System.String Default
+  property System.String Description
+  property System.String Key
+  property System.String Source
+  property System.String Value
+type Re.Product.LauncherSettingsList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherSettingView>)
+  method Re.Product.LauncherSettingsList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherSettingsList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherSettingsList, Re.Product.LauncherSettingsList)
+  method System.Boolean op_Inequality(Re.Product.LauncherSettingsList, Re.Product.LauncherSettingsList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherSettingView>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherSettingView> Settings
+type Re.Product.LauncherShareCheckView
+  ctor(Re.Product.LauncherShareProfileView, System.String, System.Int32, System.String)
+  method Re.Product.LauncherShareCheckView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareCheckView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareCheckView, Re.Product.LauncherShareCheckView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareCheckView, Re.Product.LauncherShareCheckView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.LauncherShareProfileView, ref System.String, ref System.Int32, ref System.String)
+  property Re.Product.LauncherShareProfileView Profile
+  property System.Int32 RemoteRevision
+  property System.String Detail
+  property System.String Status
+type Re.Product.LauncherShareCodeView
+  ctor(Re.Product.LauncherShareProfileView, System.String)
+  method Re.Product.LauncherShareCodeView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareCodeView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareCodeView, Re.Product.LauncherShareCodeView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareCodeView, Re.Product.LauncherShareCodeView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.LauncherShareProfileView, ref System.String)
+  property Re.Product.LauncherShareProfileView Profile
+  property System.String Code
+type Re.Product.LauncherShareImportView
+  ctor(Re.Product.LauncherShareProfileView, System.Boolean, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LauncherShareImportView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareImportView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareImportView, Re.Product.LauncherShareImportView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareImportView, Re.Product.LauncherShareImportView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.LauncherShareProfileView, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property Re.Product.LauncherShareProfileView Profile
+  property System.Boolean Updated
+  property System.Collections.Generic.IReadOnlyList<System.String> Applied
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+type Re.Product.LauncherSharePreviewView
+  ctor(System.String, System.String, System.String, System.String, System.Int32, System.String, System.Int32, System.String, System.String, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareSourceView>, System.Int64, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LauncherSharePreviewView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherSharePreviewView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherSharePreviewView, Re.Product.LauncherSharePreviewView)
+  method System.Boolean op_Inequality(Re.Product.LauncherSharePreviewView, Re.Product.LauncherSharePreviewView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.String, ref System.Int32, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareSourceView>, ref System.Int64, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean CanApply
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareSourceView> Sources
+  property System.Collections.Generic.IReadOnlyList<System.String> Conflicts
+  property System.Collections.Generic.IReadOnlyList<System.String> Steps
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.Int32 CodeLength
+  property System.Int32 Revision
+  property System.Int64 DownloadBytes
+  property System.String Feed
+  property System.String GameId
+  property System.String GameName
+  property System.String Name
+  property System.String ProfileName
+  property System.String RevisionId
+  property System.String SourceKind
+  property System.String Summary
+type Re.Product.LauncherShareProfileList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareProfileView>)
+  method Re.Product.LauncherShareProfileList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareProfileList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareProfileList, Re.Product.LauncherShareProfileList)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareProfileList, Re.Product.LauncherShareProfileList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareProfileView>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareProfileView> Profiles
+type Re.Product.LauncherShareProfileView
+  ctor(System.String, System.String, System.String, System.String, System.String, System.Int32, System.String, System.String, System.String, System.String, System.String, System.String, System.Int32, System.Int64, System.String, System.String, System.DateTimeOffset, System.DateTimeOffset, System.Nullable<System.DateTimeOffset>, System.String, System.String, System.String)
+  method Re.Product.LauncherShareProfileView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareProfileView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareProfileView, Re.Product.LauncherShareProfileView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareProfileView, Re.Product.LauncherShareProfileView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.Int64, ref System.String, ref System.String, ref System.DateTimeOffset, ref System.DateTimeOffset, ref System.Nullable<System.DateTimeOffset>, ref System.String, ref System.String, ref System.String)
+  property System.DateTimeOffset CreatedAt
+  property System.DateTimeOffset UpdatedAt
+  property System.Int32 Attachments
+  property System.Int32 Revision
+  property System.Int64 ApproximateBytes
+  property System.Nullable<System.DateTimeOffset> LastCheckedAt
+  property System.String Author
+  property System.String Description
+  property System.String Feed
+  property System.String GameId
+  property System.String GameName
+  property System.String LastError
+  property System.String LocalTarget
+  property System.String Name
+  property System.String Policy
+  property System.String ProfileId
+  property System.String ProfileName
+  property System.String PublishedPath
+  property System.String PublishedRevisionId
+  property System.String RevisionId
+  property System.String Role
+  property System.String SourceKind
+type Re.Product.LauncherSharePublishView
+  ctor(Re.Product.LauncherShareProfileView, System.String)
+  method Re.Product.LauncherSharePublishView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherSharePublishView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherSharePublishView, Re.Product.LauncherSharePublishView)
+  method System.Boolean op_Inequality(Re.Product.LauncherSharePublishView, Re.Product.LauncherSharePublishView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.LauncherShareProfileView, ref System.String)
+  property Re.Product.LauncherShareProfileView Profile
+  property System.String Path
+type Re.Product.LauncherShareSourceView
+  ctor(System.String, System.String, System.String)
+  method Re.Product.LauncherShareSourceView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareSourceView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareSourceView, Re.Product.LauncherShareSourceView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareSourceView, Re.Product.LauncherShareSourceView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String Kind
+  property System.String Prefix
+  property System.String Purpose
+type Re.Product.LauncherShareSyncItemView
+  ctor(System.String, System.String, System.String, System.Int32, System.String)
+  method Re.Product.LauncherShareSyncItemView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareSyncItemView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareSyncItemView, Re.Product.LauncherShareSyncItemView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareSyncItemView, Re.Product.LauncherShareSyncItemView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.String)
+  property System.Int32 Revision
+  property System.String Detail
+  property System.String Name
+  property System.String ProfileId
+  property System.String Status
+type Re.Product.LauncherShareSyncView
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareSyncItemView>)
+  method Re.Product.LauncherShareSyncView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareSyncView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareSyncView, Re.Product.LauncherShareSyncView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareSyncView, Re.Product.LauncherShareSyncView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareSyncItemView>)
+  property System.Boolean Succeeded
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareSyncItemView> Items
+type Re.Product.LauncherShareTargetList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareTargetView>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LauncherShareTargetList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareTargetList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareTargetList, Re.Product.LauncherShareTargetList)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareTargetList, Re.Product.LauncherShareTargetList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareTargetView>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareTargetView> Targets
+  property System.Collections.Generic.IReadOnlyList<System.String> Errors
+type Re.Product.LauncherShareTargetView
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.Int32)
+  method Re.Product.LauncherShareTargetView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareTargetView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareTargetView, Re.Product.LauncherShareTargetView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareTargetView, Re.Product.LauncherShareTargetView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32)
+  property System.Int32 ContentCount
+  property System.String Detail
+  property System.String GameId
+  property System.String GameName
+  property System.String Id
+  property System.String Name
+  property System.String Version
+type Re.Product.LauncherSnapshotDeleteView
+  ctor(System.String, System.String, System.Boolean)
+  method Re.Product.LauncherSnapshotDeleteView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherSnapshotDeleteView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherSnapshotDeleteView, Re.Product.LauncherSnapshotDeleteView)
+  method System.Boolean op_Inequality(Re.Product.LauncherSnapshotDeleteView, Re.Product.LauncherSnapshotDeleteView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean Deleted
+  property System.String InstanceId
+  property System.String SnapshotId
+type Re.Product.LauncherSnapshotList
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.LauncherSnapshotView>)
+  method Re.Product.LauncherSnapshotList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherSnapshotList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherSnapshotList, Re.Product.LauncherSnapshotList)
+  method System.Boolean op_Inequality(Re.Product.LauncherSnapshotList, Re.Product.LauncherSnapshotList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherSnapshotView>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherSnapshotView> Snapshots
+  property System.String InstanceId
+type Re.Product.LauncherSnapshotRestoreView
+  ctor(System.String, System.String, System.Int32, System.String)
+  method Re.Product.LauncherSnapshotRestoreView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherSnapshotRestoreView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherSnapshotRestoreView, Re.Product.LauncherSnapshotRestoreView)
+  method System.Boolean op_Inequality(Re.Product.LauncherSnapshotRestoreView, Re.Product.LauncherSnapshotRestoreView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Int32, ref System.String)
+  property System.Int32 Files
+  property System.String InstanceId
+  property System.String SafetySnapshot
+  property System.String SnapshotId
+type Re.Product.LauncherSnapshotView
+  ctor(System.String, System.String, System.String, System.Int32, System.Int64, System.String, System.Boolean)
+  method Re.Product.LauncherSnapshotView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherSnapshotView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherSnapshotView, Re.Product.LauncherSnapshotView)
+  method System.Boolean op_Inequality(Re.Product.LauncherSnapshotView, Re.Product.LauncherSnapshotView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.Int64, ref System.String, ref System.Boolean)
+  property System.Boolean Automatic
+  property System.Int32 Files
+  property System.Int64 Bytes
+  property System.String CreatedUtc
+  property System.String InstanceId
+  property System.String Label
+  property System.String SnapshotId
+type Re.Product.LauncherStoreCollectionView
+  ctor(System.Boolean, System.Int32, System.Int32, System.Int64, System.Int32, System.Int64, System.Boolean)
+  method Re.Product.LauncherStoreCollectionView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherStoreCollectionView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherStoreCollectionView, Re.Product.LauncherStoreCollectionView)
+  method System.Boolean op_Inequality(Re.Product.LauncherStoreCollectionView, Re.Product.LauncherStoreCollectionView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Int32, ref System.Int32, ref System.Int64, ref System.Int32, ref System.Int64, ref System.Boolean)
+  property System.Boolean Confirmed
+  property System.Boolean NothingToCollect
+  property System.Int32 Collectable
+  property System.Int32 Collected
+  property System.Int32 Reachable
+  property System.Int64 ReclaimableBytes
+  property System.Int64 ReclaimedBytes
+type Re.Product.LauncherUpdateApplyView
+  ctor(System.String, System.String, System.String, System.Boolean)
+  method Re.Product.LauncherUpdateApplyView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherUpdateApplyView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherUpdateApplyView, Re.Product.LauncherUpdateApplyView)
+  method System.Boolean op_Inequality(Re.Product.LauncherUpdateApplyView, Re.Product.LauncherUpdateApplyView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean RestartRequired
+  property System.String Archive
+  property System.String Path
+  property System.String Version
+type Re.Product.LauncherUpdateView
+  ctor(System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.String)
+  method Re.Product.LauncherUpdateView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherUpdateView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherUpdateView, Re.Product.LauncherUpdateView)
+  method System.Boolean op_Inequality(Re.Product.LauncherUpdateView, Re.Product.LauncherUpdateView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String)
+  property System.Boolean Available
+  property System.Boolean Verified
+  property System.String Channel
+  property System.String CurrentVersion
+  property System.String LatestVersion
+  property System.String Notes
+  property System.String Source
+type Re.Product.ProductPresentation
+  method Re.Product.FetchFact Fact(Re.Product.FetchIcon, System.String, System.String, Re.Vocab.Core.Emphasis)
+  method Re.Product.FetchView Fetch(System.String, Re.Product.FetchEmblem, System.Collections.Generic.IReadOnlyList<Re.Product.FetchSection>, System.String, Re.Product.FetchArt)
+  method Re.Vocab.Core.PresentationView Panel(System.String, System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.ResultField>)
+  method Re.Vocab.Core.PresentationView Table(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IEnumerable<System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.PresentedValue>>)
+  method Re.Vocab.Core.PresentedValue Cell(System.String, Re.Vocab.Core.Emphasis)
+  method Re.Vocab.Core.PresentedValue ImageCell(Re.Vocab.Core.ImageRef, System.String)
+type Re.Product.ProductSettingException
+  ctor(System.String, System.String)
+  property System.String Code
+type Re.Product.ProductSettingKeys
+  field System.String LaunchConsent = launch.consent
+  field System.String RegistryUrl = registry.url
+  field System.String TrustMode = modules.trust-mode
+  field System.String UpdateChannel = updates.channel
+  field System.String UpdateManifest = updates.manifest

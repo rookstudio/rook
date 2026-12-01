@@ -33,7 +33,7 @@ public sealed class AccountsModule : ILauncherModule
             providers = new AccountProviderRegistry();
             services.Provide(providers);
         }
-        providers.Register(new OfflineAccountProvider());
+        builder.AddAccountProvider(new OfflineAccountProvider());
 
         var accounts = new AccountRepository(store);
         ISecretVault? vault = null;

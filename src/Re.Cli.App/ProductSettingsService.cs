@@ -1,0 +1,171 @@
+using Re.Abi;
+using Re.Product;
+
+namespace Re.Cli.App;
+
+/// <summary>The durable product settings record. One row per installation keeps the schema small;
+/// settings are a flat string map so adding a key does not need a migration.</summary>
+[Component(ComponentId, SchemaVersion)]
+internal sealed record ProductSettingsRecord
+{
+    public const string ComponentId = "re.product/settings";
+    public const int SchemaVersion = 1;
+
+    public Dictionary<string, string> Values { get; init; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>One known setting: its key, default, closed set, environment override and description.
+/// A definition is the single place the CLI, GUI and startup bridge agree on a setting's meaning.</summary>
+internal sealed record ProductSettingDefinition(
+    string Key,
+    string Default,
+    string EnvironmentVariable,
+    string Description,
+    IReadOnlyList<string> Allowed,
+    bool IsHttpsUrl = false);
+
+/// <summary>Reads and writes product settings through the component store. Environment variables
+/// win over stored values, and stored values win over defaults; the reported source makes that
+/// precedence visible instead of silently flattening it.</summary>
+internal sealed class ProductSettingsService(IStore store) : ISettingsService
+{
+    private static EntityRef Ref() => new(ProductSettingsRecord.ComponentId, "product");
+
+    internal static readonly IReadOnlyList<ProductSettingDefinition> Definitions =
+    [
+        new(
+            ProductSettingKeys.TrustMode,
+            "permissive",
+            "RL_MODULE_TRUST_MODE",
+            "Module trust policy applied at startup.",
+            ["permissive", "pinned"]),
+        new(
+            ProductSettingKeys.RegistryUrl,
+            string.Empty,
+            "RL_REGISTRY",
+            "Registry index URL; empty uses the official primary and mirror.",
+            [],
+            IsHttpsUrl: true),
+        new(
+            ProductSettingKeys.UpdateChannel,
+            "stable",
+            "RL_UPDATE_CHANNEL",
+            "Launcher update channel.",
+            ["stable", "beta"]),
+        new(
+            ProductSettingKeys.UpdateManifest,
+            string.Empty,
+            "RL_UPDATE_MANIFEST",
+            "Signed launcher update manifest URL or local path; empty disables checks.",
+            []),
+        new(
+            ProductSettingKeys.LaunchConsent,
+            "required",
+            "RL_LAUNCH_CONSENT",
+            "Whether launching a game asks for explicit consent.",
+            ["required", "off"]),
+    ];
+
+    public async Task<LauncherSettingsList> ListAsync(CancellationToken ct)
+    {
+        var values = await ReadAsync(ct).ConfigureAwait(false);
+        return new LauncherSettingsList(
+            Definitions.Select(definition => Resolve(definition, values)).ToArray());
+    }
+
+    public async Task<LauncherSettingView> GetAsync(string key, CancellationToken ct)
+    {
+        var definition = Definition(key);
+        var values = await ReadAsync(ct).ConfigureAwait(false);
+        return Resolve(definition, values);
+    }
+
+    public async Task<LauncherSettingView> SetAsync(
+        string key, string value, CancellationToken ct)
+    {
+        var definition = Definition(key);
+        var normalized = value.Trim();
+        Validate(definition, normalized);
+        var record = await store.GetAsync<ProductSettingsRecord>(Ref(), ct)
+            .ConfigureAwait(false) ?? new ProductSettingsRecord();
+        var values = new Dictionary<string, string>(record.Values, StringComparer.Ordinal)
+        {
+            [definition.Key] = normalized,
+        };
+        await store.SetAsync(
+            Ref(),
+            new ProductSettingsRecord { Values = values },
+            ct).ConfigureAwait(false);
+        return Resolve(definition, values);
+    }
+
+    private static ProductSettingDefinition Definition(string key)
+    {
+        var definition = Definitions.FirstOrDefault(
+            candidate => string.Equals(candidate.Key, key, StringComparison.Ordinal));
+        return definition ?? throw new ProductSettingException(
+            "SETTINGS_UNKNOWN_KEY",
+            $"'{key}' is not a product setting. Known keys: "
+            + string.Join(", ", Definitions.Select(item => item.Key)));
+    }
+
+    private static void Validate(ProductSettingDefinition definition, string value)
+    {
+        if (definition.Allowed.Count > 0 && !definition.Allowed.Contains(value, StringComparer.Ordinal))
+        {
+            throw new ProductSettingException(
+                "SETTINGS_INVALID_VALUE",
+                $"'{value}' is not valid for {definition.Key}. Expected one of: "
+                + string.Join(", ", definition.Allowed) + ".");
+        }
+        if (definition.IsHttpsUrl && value.Length > 0
+            && (!Uri.TryCreate(value, UriKind.Absolute, out var uri)
+                || uri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new ProductSettingException(
+                "SETTINGS_INVALID_VALUE",
+                $"{definition.Key} must be an https URL or empty.");
+        }
+    }
+
+    private static LauncherSettingView Resolve(
+        ProductSettingDefinition definition, IReadOnlyDictionary<string, string> stored)
+    {
+        var environment = Environment.GetEnvironmentVariable(definition.EnvironmentVariable);
+        if (!string.IsNullOrWhiteSpace(environment))
+        {
+            return new LauncherSettingView(
+                definition.Key,
+                environment.Trim(),
+                "environment",
+                definition.Default,
+                definition.Description,
+                definition.Allowed);
+        }
+        if (stored.TryGetValue(definition.Key, out var storedValue))
+        {
+            return new LauncherSettingView(
+                definition.Key,
+                storedValue,
+                "store",
+                definition.Default,
+                definition.Description,
+                definition.Allowed);
+        }
+        return new LauncherSettingView(
+            definition.Key,
+            definition.Default,
+            "default",
+            definition.Default,
+            definition.Description,
+            definition.Allowed);
+    }
+
+    private async Task<Dictionary<string, string>> ReadAsync(CancellationToken ct)
+    {
+        var record = await store.GetAsync<ProductSettingsRecord>(Ref(), ct).ConfigureAwait(false);
+        return record is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(record.Values, StringComparer.Ordinal);
+    }
+}

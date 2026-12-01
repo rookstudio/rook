@@ -205,11 +205,11 @@ public static class SurfaceFixture
         IFetcher? fetcher,
         params (PluginId Id, IPlugin Plugin, TrustLevel Trust)[] extraPlugins)
     {
-        var context = new GameContextResolver(configDir);
+        _ = configDir;
         var host = NewHost();
         host.AddPlugin(
             ReCliPlugin.PluginId,
-            new ReCliPlugin(host, context, workspace, fetcher),
+            new ReCliPlugin(host, workspace, fetcher),
             TrustLevel.Trusted);
         foreach (var (id, plugin, trust) in extraPlugins)
             host.AddPlugin(id, plugin, trust);
@@ -231,7 +231,7 @@ public static class SurfaceFixture
             Terminal = TerminalCapabilities.Plain,
         });
 
-        return new CliHarness(app, host, context, output, error);
+        return new CliHarness(app, host, output, error);
     }
 
     /// <summary>A built application over a live host, together with the two writers it prints
@@ -239,7 +239,6 @@ public static class SurfaceFixture
     public sealed record CliHarness(
         CommandLineApplication App,
         PluginHost Host,
-        GameContextResolver Context,
         StringWriter Output,
         StringWriter Error)
     {

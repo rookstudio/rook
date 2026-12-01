@@ -1,5 +1,4 @@
 using Re.Abi;
-using Re.Cli.Commands.Product;
 using Re.Contracts.Commands;
 using Re.Product;
 
@@ -51,7 +50,7 @@ public sealed record AccountShowInput(
 
 /// <summary>Selects an account for the default consumer or one explicit consumer.</summary>
 [Command("re.accounts/account.use", Summary = "Select an account",
-    Examples = new[] { "rl account use Steve", "rl account use Steve --for minecraft" })]
+    Examples = new[] { "rl account use Steve", "rl account use Steve --for game-id" })]
 public sealed class AccountUseCommand(IAccountOperations service)
     : ProductCommand<IAccountOperations, AccountUseInput>(service, "account.use");
 
@@ -60,8 +59,7 @@ public sealed record AccountUseInput(
     [property: Argument("account", help: "The account to select (id or display name).")]
     string Account,
     [property: Option("--for", help:
-        "Consumer id to bind, such as 'minecraft' or 'sunrise'. Defaults to the launcher-wide "
-        + "selection.")]
+        "Consumer id to bind, such as a game module id. Defaults to the launcher-wide selection.")]
     string? For = null);
 
 /// <summary>Refreshes one online account without exposing provider credentials.</summary>

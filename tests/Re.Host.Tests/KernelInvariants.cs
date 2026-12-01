@@ -64,7 +64,7 @@ public class KernelInvariants
 
     /// <summary>Invariant 10, runtime half: the host ships no built-in point, so every point in
     /// existence was declared by a plugin; the compile-time half is the domain-word grep over
-    /// Re.Abi and Re.Kernel.Contracts (launcher-core approval tests).</summary>
+    /// Re.Abi and Re.Kernel.Contracts (rook-core approval tests).</summary>
     [Fact]
     public async Task Inv10_HostShipsNoBuiltInExtensionPoint()
     {

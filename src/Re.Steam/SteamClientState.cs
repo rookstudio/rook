@@ -28,7 +28,18 @@ public static class SteamClientProbe
         {
             if (!File.Exists(pidFile))
                 continue;
-            if (!int.TryParse(File.ReadAllText(pidFile).Trim(), out var pid) || pid <= 0)
+            string text;
+            try
+            {
+                text = File.ReadAllText(pidFile).Trim();
+            }
+            catch (Exception exception) when (exception is
+                IOException or UnauthorizedAccessException)
+            {
+                return SteamClientState.NotRunning(
+                    $"Steam pid file '{pidFile}' is unreadable.");
+            }
+            if (!int.TryParse(text, out var pid) || pid <= 0)
                 return SteamClientState.NotRunning($"Steam pid file '{pidFile}' is malformed.");
 
             var name = processName?.Invoke(pid) ?? ResolveProcessName(pid);
@@ -46,7 +57,15 @@ public static class SteamClientProbe
 
     private static IEnumerable<string> PidFiles(string root, string? home)
     {
-        var full = Path.GetFullPath(root);
+        string full;
+        try
+        {
+            full = Path.GetFullPath(root);
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException)
+        {
+            yield break;
+        }
         yield return Path.Combine(full, "steam.pid");
         var parent = Directory.GetParent(full);
         if (parent is not null)

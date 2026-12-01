@@ -36,6 +36,10 @@
     <InternalsVisibleTo Include="rl" />
     <InternalsVisibleTo Include="Re.Module.Sdk.Tests" />
     <InternalsVisibleTo Include="Re.Modules" />
+    <InternalsVisibleTo Include="Re.Module.Steam" />
+    <InternalsVisibleTo Include="Re.Module.Steam.Tests" />
+    <InternalsVisibleTo Include="Re.Module.Library" />
+    <InternalsVisibleTo Include="Re.Module.Library.Tests" />
   </ItemGroup>
   <ItemGroup>
     <None Include="$(OutputPath)Re.Abi.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />

@@ -38,7 +38,10 @@ public sealed record SteamLaunchConfiguration(
 public static class SteamLaunchConfigurationProbe
 {
     /// <summary>Inspects one Steam root for an app's launch options and compatibility mapping.</summary>
-    public static SteamLaunchConfiguration Inspect(string root, uint appId)
+    public static SteamLaunchConfiguration Inspect(
+        string root,
+        uint appId,
+        IReadOnlyList<SteamLibrary>? libraries = null)
     {
         if (string.IsNullOrWhiteSpace(root))
         {
@@ -53,7 +56,7 @@ public static class SteamLaunchConfigurationProbe
         var launch = ReadLaunchOptions(root, appId);
         var (installed, version) = compat.Tool is null
             ? (null, null)
-            : FindTool(root, compat.Tool);
+            : FindTool(root, compat.Tool, libraries);
         return new SteamLaunchConfiguration(
             appId,
             launch.UserId,
@@ -115,13 +118,21 @@ public static class SteamLaunchConfigurationProbe
         if (!Directory.Exists(directory))
             return (null, null, "Steam has no userdata directory.");
 
-        var candidates = Directory.EnumerateDirectories(directory)
-            .Select(path => (
-                UserId: Path.GetFileName(path),
-                File: Path.Combine(path, "config", "localconfig.vdf")))
-            .Where(candidate => File.Exists(candidate.File))
-            .OrderByDescending(candidate => File.GetLastWriteTimeUtc(candidate.File))
-            .ToArray();
+        (string UserId, string File)[] candidates;
+        try
+        {
+            candidates = Directory.EnumerateDirectories(directory)
+                .Select(path => (
+                    UserId: Path.GetFileName(path),
+                    File: Path.Combine(path, "config", "localconfig.vdf")))
+                .Where(candidate => File.Exists(candidate.File))
+                .OrderByDescending(candidate => File.GetLastWriteTimeUtc(candidate.File))
+                .ToArray();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return (null, null, "Steam's userdata directory is unreadable.");
+        }
         if (candidates.Length == 0)
             return (null, null, "Steam has no per-user localconfig.vdf.");
 
@@ -150,23 +161,109 @@ public static class SteamLaunchConfigurationProbe
         return (candidates[0].UserId, null, null);
     }
 
-    private static (bool? Installed, string? Version) FindTool(string root, string name)
+    private static (bool? Installed, string? Version) FindTool(
+        string root,
+        string name,
+        IReadOnlyList<SteamLibrary>? libraries)
     {
-        var custom = Path.Combine(root, "compatibilitytools.d", name);
-        if (Directory.Exists(custom))
-            return (true, ReadToolVersion(custom));
+        if (string.IsNullOrWhiteSpace(name)
+            || name.Contains(Path.DirectorySeparatorChar)
+            || name.Contains(Path.AltDirectorySeparatorChar)
+            || name is "." or "..")
+            return (false, null);
 
-        // Built-in Proton names are Steam-owned; the client stores them under steamapps/common
-        // without a version file this probe can read.
-        if (name.StartsWith("proton", StringComparison.OrdinalIgnoreCase))
+        var toolName = NormalizeToolName(name);
+        var builtIn = name.StartsWith("proton", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("steamlinuxruntime", StringComparison.OrdinalIgnoreCase);
+        foreach (var toolRoot in ToolRoots(root, libraries))
         {
-            var common = Path.Combine(root, "steamapps", "common");
-            var installed = Directory.Exists(common)
-                && Directory.EnumerateDirectories(common, "Proton*").Any();
-            return (installed, null);
+            var direct = Path.Combine(toolRoot, "compatibilitytools.d", name);
+            if (Directory.Exists(direct))
+                return (true, ReadToolVersion(direct));
+
+            var custom = Path.Combine(toolRoot, "compatibilitytools.d");
+            if (Directory.Exists(custom))
+            {
+                var matched = MatchDirectory(custom, toolName);
+                if (matched is not null)
+                    return (true, ReadToolVersion(matched));
+            }
+
+            var common = Path.Combine(toolRoot, "steamapps", "common");
+            if (Directory.Exists(common))
+            {
+                var matched = MatchDirectory(common, toolName);
+                if (matched is not null)
+                    return (true, null);
+            }
         }
 
-        return (false, null);
+        // An unrecognised built-in name is not proof that Steam will refuse the launch: Steam can
+        // resolve runtime aliases this probe does not know. Return null so the caller does not
+        // block a launch on a false negative. A custom tool that is genuinely absent is false.
+        return builtIn ? (null, null) : (false, null);
+    }
+
+    private static string? MatchDirectory(string parent, string normalized)
+    {
+        try
+        {
+            return Directory.EnumerateDirectories(parent)
+                .FirstOrDefault(directory =>
+                    NormalizeToolName(Path.GetFileName(directory)) == normalized);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string NormalizeToolName(string value)
+    {
+        var text = value.ToLowerInvariant().Replace(".0", string.Empty, StringComparison.Ordinal);
+        var builder = new System.Text.StringBuilder(text.Length);
+        foreach (var character in text)
+        {
+            if (char.IsAsciiLetterOrDigit(character))
+                builder.Append(character);
+        }
+        return builder.ToString();
+    }
+
+    private static IEnumerable<string> ToolRoots(
+        string root,
+        IReadOnlyList<SteamLibrary>? libraries)
+    {
+        var roots = new List<string> { root };
+        if (libraries is not null)
+        {
+            foreach (var library in libraries)
+            {
+                if (!roots.Contains(library.Root, StringComparer.Ordinal))
+                    roots.Add(library.Root);
+            }
+        }
+
+        // Flatpak keeps the writable custom-tool tree under data/Steam while the client root is
+        // under .local/share/Steam. ProtonUp-Qt writes the common Flatpak location.
+        var marker = Path.Combine(".var", "app", "com.valvesoftware.Steam");
+        var index = root.IndexOf(marker, StringComparison.Ordinal);
+        if (index >= 0)
+        {
+            var appRoot = Path.Combine(root[..index], marker);
+            var dataRoot = Path.Combine(appRoot, "data", "Steam");
+            if (!roots.Contains(dataRoot, StringComparer.Ordinal))
+                roots.Add(dataRoot);
+        }
+
+        foreach (var value in roots.ToArray())
+        {
+            var parent = Path.GetDirectoryName(value);
+            if (parent is not null && !roots.Contains(parent, StringComparer.Ordinal))
+                roots.Add(parent);
+        }
+
+        return roots;
     }
 
     private static string? ReadToolVersion(string directory)

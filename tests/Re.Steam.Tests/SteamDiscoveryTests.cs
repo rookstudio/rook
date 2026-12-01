@@ -179,6 +179,33 @@ public sealed class SteamDiscoveryTests : IDisposable
     }
 
     [Fact]
+    public void DoesNotDuplicateALibraryReachedThroughASymlink()
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        var real = Path.Combine(_root, "real-steam");
+        var link = Path.Combine(_root, "steam-link");
+        Directory.CreateDirectory(Path.Combine(real, "steamapps"));
+        Directory.CreateSymbolicLink(link, real);
+        Directory.CreateDirectory(Path.Combine(real, "steamapps", "common", "Game"));
+        File.WriteAllText(
+            Path.Combine(real, "steamapps", "appmanifest_1.acf"),
+            """
+            "AppState" { "name" "Game" "StateFlags" "4" "installdir" "Game" }
+            """);
+        File.WriteAllText(
+            Path.Combine(real, "steamapps", "libraryfolders.vdf"),
+            $$"""
+            "libraryfolders" { "0" { "path" "{{real.Replace("\\", "\\\\")}}" } }
+            """);
+
+        var environment = SteamEnvironment.DiscoverAll(
+            new SteamDiscoveryOptions(Root: link, Home: _root));
+
+        environment!.Libraries.Should().ContainSingle();
+    }
+
+    [Fact]
     public void DiscoveryReport_NamesTheSearchedRootsWhenSteamIsAbsent()
     {
         var home = Path.Combine(_root, "empty-home");

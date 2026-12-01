@@ -35,7 +35,7 @@ public sealed class SteamClient(
         args.Add(appId.ToString(CultureInfo.InvariantCulture));
         if (arguments is not null)
             args.AddRange(arguments);
-        return new SteamCommandSpec(Environment.Executable, args);
+        return new SteamCommandSpec(Environment.Executable, args) { WaitForExit = false };
     }
 
     /// <summary>Builds the install request. Steam shows its own confirmation and download UI.</summary>
@@ -43,7 +43,15 @@ public sealed class SteamClient(
     {
         var args = Prefix();
         args.Add($"steam://install/{appId.ToString(CultureInfo.InvariantCulture)}");
-        return new SteamCommandSpec(Environment.Executable, args);
+        return new SteamCommandSpec(Environment.Executable, args) { WaitForExit = false };
+    }
+
+    /// <summary>Builds the repair/validate request for an installed app whose files are corrupt.</summary>
+    public SteamCommandSpec ValidateSpec(uint appId)
+    {
+        var args = Prefix();
+        args.Add($"steam://validate/{appId.ToString(CultureInfo.InvariantCulture)}");
+        return new SteamCommandSpec(Environment.Executable, args) { WaitForExit = false };
     }
 
     /// <summary>Builds one Workshop download invocation for every id. This is the Steam client's
@@ -58,7 +66,7 @@ public sealed class SteamClient(
             args.Add(appId.ToString(CultureInfo.InvariantCulture));
             args.Add(itemId.ToString(CultureInfo.InvariantCulture));
         }
-        return new SteamCommandSpec(Environment.Executable, args);
+        return new SteamCommandSpec(Environment.Executable, args) { WaitForExit = false };
     }
 
     /// <summary>Asks Steam to launch an installed app.</summary>
@@ -71,6 +79,10 @@ public sealed class SteamClient(
     /// <summary>Asks Steam to present its install flow for an app.</summary>
     public Task<SteamCommandResult> InstallAsync(uint appId, CancellationToken ct) =>
         _runner.RunAsync(InstallSpec(appId), ct);
+
+    /// <summary>Asks Steam to verify an installed app's files.</summary>
+    public Task<SteamCommandResult> ValidateAsync(uint appId, CancellationToken ct) =>
+        _runner.RunAsync(ValidateSpec(appId), ct);
 
     /// <summary>Asks the running Steam client to download Workshop items.</summary>
     public Task<SteamCommandResult> DownloadWorkshopAsync(
@@ -104,14 +116,15 @@ internal sealed class ProcessSteamCommandRunner : ISteamCommandRunner
         if (string.IsNullOrWhiteSpace(spec.Program))
             return new SteamCommandResult(false, null, string.Empty, "Steam executable is unavailable.");
 
+        var handoff = !spec.WaitForExit;
         using var process = new Process
         {
             StartInfo = new ProcessStartInfo
             {
                 FileName = spec.Program,
                 UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
+                RedirectStandardOutput = !handoff,
+                RedirectStandardError = !handoff,
                 CreateNoWindow = true,
             },
         };
@@ -129,6 +142,9 @@ internal sealed class ProcessSteamCommandRunner : ISteamCommandRunner
             return new SteamCommandResult(false, null, string.Empty, exception.Message);
         }
 
+        if (handoff)
+            return new SteamCommandResult(true, null, string.Empty, string.Empty);
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(DefaultTimeout);
         var stdout = ReadBoundedAsync(process.StandardOutput, timeout.Token);
@@ -141,7 +157,7 @@ internal sealed class ProcessSteamCommandRunner : ISteamCommandRunner
         {
             TryKill(process);
             return new SteamCommandResult(
-                true, null, await stdout.ConfigureAwait(false),
+                true, null, await ReadAfterKillAsync(stdout).ConfigureAwait(false),
                 "Steam did not finish the request within 30 seconds.");
         }
         catch (OperationCanceledException)
@@ -155,6 +171,18 @@ internal sealed class ProcessSteamCommandRunner : ISteamCommandRunner
             process.ExitCode,
             await stdout.ConfigureAwait(false),
             await stderr.ConfigureAwait(false));
+    }
+
+    private static async Task<string> ReadAfterKillAsync(Task<string> read)
+    {
+        try
+        {
+            return await read.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return string.Empty;
+        }
     }
 
     private static async Task<string> ReadBoundedAsync(

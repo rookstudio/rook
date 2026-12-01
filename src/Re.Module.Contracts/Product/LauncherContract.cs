@@ -1,3 +1,5 @@
+using Re.Vocab.Core;
+
 namespace Re.Product;
 
 /// <summary>The versioned machine contract a GUI (or any other non-terminal surface) reads from
@@ -56,7 +58,12 @@ public sealed record LauncherGameView(
     bool Ready,
     string Summary,
     string? Next,
-    IReadOnlyList<LauncherStepView> Steps);
+    IReadOnlyList<LauncherStepView> Steps)
+{
+    /// <summary>The game's own local image, when its module has one. A surface that cannot draw it
+    /// ignores this; a GUI can use the path without asking the module for another read.</summary>
+    public ImageRef? Image { get; init; }
+}
 
 /// <summary>Every installed game's readiness, the home screen's first read.</summary>
 public sealed record LauncherGameList(IReadOnlyList<LauncherGameView> Games);
@@ -368,6 +375,10 @@ public sealed record LauncherGameState(
 
     /// <summary>Structured local evidence for the state, or null when the module has none.</summary>
     public LauncherGameInstallEvidence? InstallEvidence { get; init; }
+
+    /// <summary>The game's own local image, when the module has one. The source is a local path
+    /// and may be absent; a surface must degrade to its normal text or generated art.</summary>
+    public ImageRef? Image { get; init; }
 }
 
 /// <summary>The whole first-screen snapshot, read from one command so a GUI never combines

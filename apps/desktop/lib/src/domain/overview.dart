@@ -34,9 +34,7 @@ class Overview {
           Account.fromJson(account),
       ],
       selectedAccountId: _string(source['selectedAccountId']),
-      games: [
-        for (final game in _list(source['games'])) Game.fromJson(game),
-      ],
+      games: [for (final game in _list(source['games'])) Game.fromJson(game)],
     );
   }
 
@@ -100,6 +98,7 @@ class Game {
     this.installState = '',
     this.installDetail = '',
     this.installEvidence,
+    this.imagePath = '',
   }) : steps = steps ?? <Step>[],
        instances = instances ?? <Instance>[],
        capabilities = capabilities ?? GameCapabilities();
@@ -124,6 +123,9 @@ class Game {
   /// Structured evidence behind [installState]; null when the module has none.
   final GameInstallEvidence? installEvidence;
 
+  /// A local image path the module attached to this card, or an empty string.
+  final String imagePath;
+
   bool hasInstallEvidence() => installEvidence != null;
 
   factory Game.fromJson(Object? json) {
@@ -147,6 +149,7 @@ class Game {
       installEvidence: value['installEvidence'] == null
           ? null
           : GameInstallEvidence.fromJson(value['installEvidence']),
+      imagePath: _string(_map(value['image'])['source']),
     );
   }
 
@@ -164,6 +167,7 @@ class Game {
     installState: installState,
     installDetail: installDetail,
     installEvidence: installEvidence?.copy(),
+    imagePath: imagePath,
   );
 }
 

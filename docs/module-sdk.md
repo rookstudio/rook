@@ -41,7 +41,7 @@ unknown fields are rejected. A missing `schemaVersion` means 1.
 
 Neither package is published to a public feed yet. Inside the workspace use project references, or
 the local feed produced by `scripts/check-sdk-consumer.sh`; the `PackageReference` forms become
-usable when the SDK release workflow publishes `1.0.0`.
+usable when the SDK release workflow publishes `1.1.0`.
 
 The in-tree sample uses project references because a local project reference does not flow through
 the package's `PrivateAssets` boundary, and it names only the contract assemblies:

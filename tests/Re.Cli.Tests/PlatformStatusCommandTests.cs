@@ -4,6 +4,7 @@ using Re.Abi;
 using Re.Cli.Commands;
 using Re.Host;
 using Re.Product;
+using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
 
@@ -107,6 +108,22 @@ public sealed class PlatformStatusCommandTests
             ("Ready", "not ready"),
             ("Summary", "account still missing"),
             ("Next", "rl account login"));
+    }
+
+    [Fact]
+    public async Task Status_CarriesALauncherGamesLocalImage()
+    {
+        var image = new ImageRef(ImageRole.Emblem, "/tmp/game.png");
+        var harness = await BuildAsync([], [new FakeLauncherGame(image)]);
+
+        var run = await harness.RunAsync(["--json", "status"]);
+
+        run.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var game = document.RootElement.GetProperty("data")
+            .GetProperty("payload").GetProperty("games")[0];
+        game.GetProperty("image").GetProperty("source").GetString().Should().Be("/tmp/game.png");
+        game.GetProperty("image").GetProperty("role").GetString().Should().Be("Emblem");
     }
 
     [Fact]
@@ -271,7 +288,7 @@ public sealed class PlatformStatusCommandTests
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
-    private sealed class FakeLauncherGame : ILauncherGame
+    private sealed class FakeLauncherGame(ImageRef? image = null) : ILauncherGame
     {
         public string Id => "eco:alone";
 
@@ -287,7 +304,10 @@ public sealed class PlatformStatusCommandTests
                 [new LauncherStepView("Setup", false, "rl alone setup")],
                 SelectedAccountId: null,
                 SelectedInstanceId: null,
-                Instances: []));
+                Instances: [])
+            {
+                Image = image,
+            });
     }
 
     private sealed class ThrowingReadiness(string id, string displayName) : IEcosystemReadiness

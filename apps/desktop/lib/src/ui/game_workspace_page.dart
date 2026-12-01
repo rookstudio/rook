@@ -334,7 +334,7 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
         children: [
           Row(
             children: [
-              GameMark(gameId: game.id, size: 40),
+              GameMark(gameId: game.id, size: 40, imagePath: game.imagePath),
               const SizedBox(width: 11),
               Expanded(
                 child: Text(

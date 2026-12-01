@@ -1,3 +1,5 @@
+using Re.Vocab.Core;
+
 namespace Re.Product;
 
 /// <summary>One ecosystem's first-run readiness, contributed by a game module. The core aggregates
@@ -36,6 +38,9 @@ public sealed record EcosystemReadinessReport(
 
     /// <summary>Structured local evidence for the state, or null when the module has none.</summary>
     public LauncherGameInstallEvidence? InstallEvidence { get; init; }
+
+    /// <summary>The ecosystem's own local image, when it has one.</summary>
+    public ImageRef? Image { get; init; }
 }
 
 /// <summary>One first-run step. <see cref="Command"/> is null for an informational step.</summary>

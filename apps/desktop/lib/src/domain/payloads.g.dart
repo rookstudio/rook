@@ -89,6 +89,66 @@ const Map<String, int> payloadSchemaVersions = {
   'ModuleRegistryView': 1,
 };
 
+class ImageCrop {
+  const ImageCrop({
+    this.x = 0,
+    this.y = 0,
+    this.width = 0,
+    this.height = 0,
+  });
+  final int x;
+  final int y;
+  final int width;
+  final int height;
+
+  factory ImageCrop.fromJson(Map<String, dynamic> json) =>
+      ImageCrop(
+        x: _int(json['x']),
+        y: _int(json['y']),
+        width: _int(json['width']),
+        height: _int(json['height']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'x': x,
+        'y': y,
+        'width': width,
+        'height': height,
+      };
+}
+
+class ImageRef {
+  const ImageRef({
+    this.role = '',
+    this.source = '',
+    this.fallbackSeed = null,
+    this.caption = null,
+    this.crop = null,
+  });
+  final String role;
+  final String source;
+  final String? fallbackSeed;
+  final String? caption;
+  final ImageCrop? crop;
+
+  factory ImageRef.fromJson(Map<String, dynamic> json) =>
+      ImageRef(
+        role: _string(json['role']),
+        source: _string(json['source']),
+        fallbackSeed: _stringOrNull(json['fallbackSeed']),
+        caption: _stringOrNull(json['caption']),
+        crop: json['crop'] == null ? null : ImageCrop.fromJson(_object(json['crop'])),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'role': role,
+        'source': source,
+        'fallbackSeed': fallbackSeed,
+        'caption': caption,
+        'crop': crop?.toJson(),
+      };
+}
+
 class LauncherAccountBindingView {
   const LauncherAccountBindingView({
     this.consumer = '',
@@ -500,6 +560,7 @@ class LauncherGameState {
     this.installState = '',
     this.installDetail = null,
     this.installEvidence = null,
+    this.image = null,
   });
   final String id;
   final String displayName;
@@ -514,6 +575,7 @@ class LauncherGameState {
   final String installState;
   final String? installDetail;
   final LauncherGameInstallEvidence? installEvidence;
+  final ImageRef? image;
 
   factory LauncherGameState.fromJson(Map<String, dynamic> json) =>
       LauncherGameState(
@@ -530,6 +592,7 @@ class LauncherGameState {
         installState: _string(json['installState']),
         installDetail: _stringOrNull(json['installDetail']),
         installEvidence: json['installEvidence'] == null ? null : LauncherGameInstallEvidence.fromJson(_object(json['installEvidence'])),
+        image: json['image'] == null ? null : ImageRef.fromJson(_object(json['image'])),
       );
 
   Map<String, dynamic> toJson() => {
@@ -546,6 +609,7 @@ class LauncherGameState {
         'installState': installState,
         'installDetail': installDetail,
         'installEvidence': installEvidence?.toJson(),
+        'image': image?.toJson(),
       };
 }
 
@@ -557,6 +621,7 @@ class LauncherGameView {
     this.summary = '',
     this.next = null,
     this.steps = const [],
+    this.image = null,
   });
   final String id;
   final String displayName;
@@ -564,6 +629,7 @@ class LauncherGameView {
   final String summary;
   final String? next;
   final List<LauncherStepView> steps;
+  final ImageRef? image;
 
   factory LauncherGameView.fromJson(Map<String, dynamic> json) =>
       LauncherGameView(
@@ -573,6 +639,7 @@ class LauncherGameView {
         summary: _string(json['summary']),
         next: _stringOrNull(json['next']),
         steps: _list(json['steps'], (item) => LauncherStepView.fromJson(_object(item))),
+        image: json['image'] == null ? null : ImageRef.fromJson(_object(json['image'])),
       );
 
   Map<String, dynamic> toJson() => {
@@ -582,6 +649,7 @@ class LauncherGameView {
         'summary': summary,
         'next': next,
         'steps': [for (final item in steps) item.toJson()],
+        'image': image?.toJson(),
       };
 }
 

@@ -47,7 +47,7 @@ public sealed class PlatformStatusCommand(
             .Concat(games
                 .Where(game => !readinessIds.Contains(game.Id))
                 .Select(game => InspectGameAsync(game, ct)));
-        var reports = await Task.WhenAll(inspections).ConfigureAwait(false);
+        var reports = Deduplicate(await Task.WhenAll(inspections).ConfigureAwait(false));
         if (reports.Length == 0)
         {
             return new RichProductResult(
@@ -82,7 +82,10 @@ public sealed class PlatformStatusCommand(
                 report.Summary,
                 next,
                 report.Steps.Select(step => new LauncherStepView(
-                    step.Label, step.Done, step.Command)).ToArray()));
+                    step.Label, step.Done, step.Command)).ToArray())
+            {
+                Image = report.Image,
+            });
             fields.Add(new ResultField("Ecosystem", report.DisplayName));
             fields.Add(new ResultField("Ready", report.Ready ? "ready" : "not ready"));
             fields.Add(new ResultField("Summary", report.Summary));
@@ -97,7 +100,8 @@ public sealed class PlatformStatusCommand(
                 facts.Add(PresentedField.Of("Steps", $"{report.Steps.Count(step => step.Done)} of {report.Steps.Count} complete"));
             if (next != Ready)
                 facts.Add(PresentedField.Of("Next", next, Emphasis.Accent));
-            (report.Ready ? ready : needsSetup).Add(new PresentedCard(report.DisplayName, null, facts));
+            (report.Ready ? ready : needsSetup).Add(
+                new PresentedCard(report.DisplayName, report.Image, facts));
         }
 
         // Only the human view puts unfinished setups first; the wire payload keeps module order.
@@ -112,6 +116,35 @@ public sealed class PlatformStatusCommand(
             new PresentationView(sections),
             new LauncherGameList(gameViews));
     }
+
+    /// <summary>A Steam card and a dedicated game module can describe the same installed game.
+    /// Keep one card, preferring the game module; the external Steam surface remains reachable by
+    /// its own command. The match is the display name, because the launcher has no cross-module
+    /// app-id mapping and names are the user-visible identity here.</summary>
+    private static EcosystemReadinessReport[] Deduplicate(
+        EcosystemReadinessReport[] reports)
+    {
+        var result = new List<EcosystemReadinessReport>(reports.Length);
+        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var report in reports)
+        {
+            if (!byName.TryGetValue(report.DisplayName, out var index))
+            {
+                byName[report.DisplayName] = result.Count;
+                result.Add(report);
+                continue;
+            }
+
+            var existing = result[index];
+            if (IsExternal(existing) && !IsExternal(report))
+                result[index] = report;
+        }
+
+        return result.ToArray();
+    }
+
+    private static bool IsExternal(EcosystemReadinessReport report) =>
+        !string.IsNullOrWhiteSpace(report.Capabilities.ExternalStore);
 
     /// <summary>The word shown when nothing is left to do.</summary>
     private const string Ready = "ready";
@@ -155,6 +188,7 @@ public sealed class PlatformStatusCommand(
                 InstallState = state.InstallState,
                 InstallDetail = state.InstallDetail,
                 InstallEvidence = state.InstallEvidence,
+                Image = state.Image,
             };
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

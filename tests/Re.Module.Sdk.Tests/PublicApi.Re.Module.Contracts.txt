@@ -489,6 +489,7 @@ type Re.Product.EcosystemReadinessReport
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ReadinessStep>, ref System.String)
   property Re.Product.LauncherGameCapabilities Capabilities
   property Re.Product.LauncherGameInstallEvidence InstallEvidence
+  property Re.Vocab.Core.ImageRef Image
   property System.Boolean Ready
   property System.Collections.Generic.IReadOnlyList<Re.Product.ReadinessStep> Steps
   property System.String DisplayName
@@ -697,6 +698,7 @@ type Re.Product.LauncherGameState
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherStepView>, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView>)
   property Re.Product.LauncherGameCapabilities Capabilities
   property Re.Product.LauncherGameInstallEvidence InstallEvidence
+  property Re.Vocab.Core.ImageRef Image
   property System.Boolean Ready
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView> Instances
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherStepView> Steps
@@ -718,6 +720,7 @@ type Re.Product.LauncherGameView
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherStepView>)
+  property Re.Vocab.Core.ImageRef Image
   property System.Boolean Ready
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherStepView> Steps
   property System.String DisplayName

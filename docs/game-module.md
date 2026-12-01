@@ -366,7 +366,9 @@ The install-state vocabulary is `unknown`, `unavailable`, `not-installed`, `queu
 external request that was merely accepted is not `installed`, and a missing client is
 `unavailable`, not a missing game. A game that implements `ILauncherGame` sets the same properties
 on its `LauncherGameState`; forgetting them defaults to a readiness-only surface, never to a fake
-instance list or an account chooser.
+instance list or an account chooser. A game with local art may also set
+`Image = new ImageRef(ImageRole.Emblem, path)`; the source is a local path, the surface may ignore
+it or draw it, and a missing or unreadable file must degrade to the surface's normal placeholder.
 
 ## 7. Shared profiles
 

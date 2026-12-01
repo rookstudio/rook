@@ -81,7 +81,7 @@ public sealed class SteamEnvironment
     /// <summary>The remembered user's launch options and Steam's compatibility-tool mapping for
     /// one app, read from the client's own files.</summary>
     public SteamLaunchConfiguration LaunchConfiguration(uint appId) =>
-        SteamLaunchConfigurationProbe.Inspect(Root, appId);
+        SteamLaunchConfigurationProbe.Inspect(Root, appId, Libraries);
 
     /// <summary>The best locally cached image for an app, or null when Steam has not downloaded
     /// one. Logos win over capsules, headers, heroes and icons so a status page shows the game's
@@ -111,12 +111,8 @@ public sealed class SteamEnvironment
         {
             if (!Directory.Exists(appCache))
                 return;
-            foreach (var path in Directory.EnumerateFiles(
-                appCache, name, SearchOption.AllDirectories)
-                .OrderBy(path => path, StringComparer.Ordinal))
-            {
+            foreach (var path in EnumerateFilesSafe(appCache, name))
                 Add(path, kind);
-            }
         }
 
         AddNamed("logo.png", SteamArtworkKind.Logo);
@@ -135,13 +131,11 @@ public sealed class SteamEnvironment
         // named roles so a full logo is never replaced by a tiny app icon.
         if (Directory.Exists(appCache))
         {
-            foreach (var path in Directory.EnumerateFiles(
-                appCache, "*", SearchOption.AllDirectories)
+            foreach (var path in EnumerateFilesSafe(appCache, "*")
                 .Where(path => !Path.GetFileName(path).Contains(
                     "blur", StringComparison.OrdinalIgnoreCase))
                 .Where(path => Path.GetExtension(path).ToLowerInvariant()
-                    is ".png" or ".jpg" or ".jpeg")
-                .OrderBy(path => path, StringComparer.Ordinal))
+                    is ".png" or ".jpg" or ".jpeg"))
             {
                 Add(path, SteamArtworkKind.Icon);
             }
@@ -306,6 +300,24 @@ public sealed class SteamEnvironment
         return candidates;
     }
 
+    private static string Canonical(string path)
+    {
+        try
+        {
+            var target = Directory.ResolveLinkTarget(path, returnFinalTarget: true);
+            var canonical = target is { } resolved && Directory.Exists(resolved.FullName)
+                ? Path.GetFullPath(resolved.FullName)
+                : Path.GetFullPath(path);
+            return Path.TrimEndingDirectorySeparator(canonical);
+        }
+        catch (Exception exception) when (exception is
+            IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException)
+        {
+            return path;
+        }
+    }
+
     private static string? NormalizeRoot(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -338,7 +350,7 @@ public sealed class SteamEnvironment
     private static IReadOnlyList<SteamLibrary> ReadLibraries(SteamLibrary primary)
     {
         var libraries = new List<SteamLibrary> { primary };
-        var seen = new HashSet<string>(StringComparer.Ordinal) { primary.Root };
+        var seen = new HashSet<string>(StringComparer.Ordinal) { Canonical(primary.Root) };
         var file = Path.Combine(primary.SteamApps, "libraryfolders.vdf");
         if (!File.Exists(file))
             return libraries;
@@ -361,17 +373,33 @@ public sealed class SteamEnvironment
                 }
 
                 var normalized = NormalizeRoot(path);
-                if (normalized is null || !seen.Add(normalized))
+                if (normalized is null || !seen.Add(Canonical(normalized)))
                     continue;
                 libraries.Add(new SteamLibrary(
                     normalized, Path.Combine(normalized, "steamapps")));
             }
         }
-        catch (Exception exception) when (exception is IOException or FormatException)
+        catch (Exception exception) when (exception is
+            IOException or UnauthorizedAccessException or FormatException)
         {
             // A corrupt optional library list must not hide the primary library.
         }
         return libraries;
+    }
+
+    private static IReadOnlyList<string> EnumerateFilesSafe(string directory, string pattern)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(directory, pattern, SearchOption.AllDirectories)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToArray();
+        }
+        catch (Exception exception) when (exception is
+            IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
     }
 
     private static AppRead ReadApps(
@@ -445,19 +473,35 @@ public sealed class SteamEnvironment
             var installDir = ValveKeyValues.String(state, "installdir");
             var name = ValveKeyValues.String(state, "name") ?? $"App {appId}";
             var common = Path.Combine(library.SteamApps, "common");
-            var install = string.IsNullOrWhiteSpace(installDir)
-                ? null
-                : Path.GetFullPath(Path.Combine(common, installDir));
-            if (install is null
-                || !install.StartsWith(
-                    Path.GetFullPath(common) + Path.DirectorySeparatorChar,
-                    StringComparison.Ordinal))
+            string? install = null;
+            if (string.IsNullOrWhiteSpace(installDir))
             {
                 issues.Add(new SteamManifestIssue(
-                    appId,
-                    manifest,
-                    "install directory escapes its Steam library"));
-                install = null;
+                    appId, manifest, "manifest has no installdir"));
+            }
+            else
+            {
+                try
+                {
+                    install = Path.GetFullPath(Path.Combine(common, installDir));
+                    var comparison = OperatingSystem.IsWindows()
+                        ? StringComparison.OrdinalIgnoreCase
+                        : StringComparison.Ordinal;
+                    if (!install.StartsWith(
+                        Path.GetFullPath(common) + Path.DirectorySeparatorChar,
+                        comparison))
+                    {
+                        issues.Add(new SteamManifestIssue(
+                            appId, manifest, "install directory escapes its Steam library"));
+                        install = null;
+                    }
+                }
+                catch (Exception exception) when (exception is
+                    ArgumentException or NotSupportedException)
+                {
+                    issues.Add(new SteamManifestIssue(
+                        appId, manifest, "install directory is invalid"));
+                }
             }
 
             var flags = ParseFlags(ValveKeyValues.String(state, "StateFlags"));
@@ -474,7 +518,9 @@ public sealed class SteamEnvironment
                     && Directory.Exists(install),
                 flags);
         }
-        catch (Exception exception) when (exception is IOException or FormatException)
+        catch (Exception exception) when (exception is
+            IOException or UnauthorizedAccessException or FormatException
+            or ArgumentException or NotSupportedException)
         {
             issues.Add(new SteamManifestIssue(appId, manifest, exception.Message));
         }
@@ -500,13 +546,20 @@ public sealed class SteamEnvironment
                 Path.Combine(root, "steam.exe"),
                 Path.Combine(root, "..", "steam.exe"),
             }
-            : new[]
-            {
-                "/usr/bin/steam",
-                "/usr/games/steam",
-                Path.Combine(root, "steam.sh"),
-                Path.Combine(root, "..", "steam.sh"),
-            };
+            : OperatingSystem.IsMacOS()
+                ? new[]
+                {
+                    Path.Combine(root, "Steam.app", "Contents", "MacOS", "steam_osx"),
+                    Path.Combine(root, "..", "Steam.app", "Contents", "MacOS", "steam_osx"),
+                    "/Applications/Steam.app/Contents/MacOS/steam_osx",
+                }
+                : new[]
+                {
+                    "/usr/bin/steam",
+                    "/usr/games/steam",
+                    Path.Combine(root, "steam.sh"),
+                    Path.Combine(root, "..", "steam.sh"),
+                };
 
         foreach (var candidate in candidates)
         {
@@ -515,9 +568,16 @@ public sealed class SteamEnvironment
                 return new ExecutableChoice(full, false);
         }
 
-        // A Steam root without a visible wrapper is still usable when `steam` is on PATH; the
-        // process call will produce the exact error if it is not.
-        return new ExecutableChoice("steam", false);
+        // A Steam root without a visible wrapper is still usable when `steam` is on PATH.
+        foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? string.Empty)
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = Path.Combine(directory, "steam");
+            if (File.Exists(candidate))
+                return new ExecutableChoice(candidate, false);
+        }
+
+        return new ExecutableChoice(string.Empty, false);
     }
 
     private static int ParseFlags(string? value) =>
@@ -525,10 +585,20 @@ public sealed class SteamEnvironment
             ? parsed
             : 0;
 
-    private static DateTimeOffset? ParseUnixTime(string? value) =>
-        long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds)
-            ? DateTimeOffset.FromUnixTimeSeconds(seconds)
-            : null;
+    private static DateTimeOffset? ParseUnixTime(string? value)
+    {
+        if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture,
+            out var seconds))
+            return null;
+        try
+        {
+            return DateTimeOffset.FromUnixTimeSeconds(seconds);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
 
     private sealed record ExecutableChoice(string Program, bool IsFlatpak);
 }

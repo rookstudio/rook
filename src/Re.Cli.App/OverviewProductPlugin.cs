@@ -60,6 +60,7 @@ internal sealed class OverviewCommand(OverviewSource source)
                     InstallState = inspected.InstallState,
                     InstallDetail = inspected.InstallDetail,
                     InstallEvidence = inspected.InstallEvidence,
+                    Image = inspected.Image,
                 };
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
@@ -69,9 +70,9 @@ internal sealed class OverviewCommand(OverviewSource source)
         })).ConfigureAwait(false);
         var readinessIds = source.Readiness.Select(report => report.Id)
             .ToHashSet(StringComparer.Ordinal);
-        var games = readiness
+        var games = Deduplicate(readiness
             .Concat(provided.Where(game => !readinessIds.Contains(game.Id)))
-            .ToArray();
+            .ToArray());
         var payload = new LauncherOverview(accountList.Views, accountList.SelectedId, games);
 
         var fields = new List<ResultField>();
@@ -126,7 +127,7 @@ internal sealed class OverviewCommand(OverviewSource source)
                     details.Add(PresentedField.Of("Account", accountList.Views.FirstOrDefault(a => a.Id == id)?.Username ?? id));
                 if (!string.IsNullOrWhiteSpace(game.Next) && game.Next != "ready")
                     details.Add(PresentedField.Of("Next", game.Next, Emphasis.Accent));
-                return new PresentedCard(game.DisplayName, null, details);
+                return new PresentedCard(game.DisplayName, game.Image, details);
             }).ToArray();
             sections.Add(new CardsSection(cards) { Title = $"Game library ({cards.Length})" });
         }
@@ -171,6 +172,30 @@ internal sealed class OverviewCommand(OverviewSource source)
 
     /// <summary>The first undone command, then the last command, matching the terminal status
     /// surface's order without depending on it.</summary>
+    private static LauncherGameState[] Deduplicate(LauncherGameState[] games)
+    {
+        var result = new List<LauncherGameState>(games.Length);
+        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var game in games)
+        {
+            if (!byName.TryGetValue(game.DisplayName, out var index))
+            {
+                byName[game.DisplayName] = result.Count;
+                result.Add(game);
+                continue;
+            }
+
+            var existing = result[index];
+            if (IsExternal(existing) && !IsExternal(game))
+                result[index] = game;
+        }
+
+        return result.ToArray();
+    }
+
+    private static bool IsExternal(LauncherGameState game) =>
+        !string.IsNullOrWhiteSpace(game.Capabilities.ExternalStore);
+
     private static string Next(EcosystemReadinessReport report) =>
         report.Next
         ?? report.Steps.FirstOrDefault(step => !step.Done && step.Command is not null)?.Command

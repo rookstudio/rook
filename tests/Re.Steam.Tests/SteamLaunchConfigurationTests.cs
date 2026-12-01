@@ -127,6 +127,37 @@ public sealed class SteamLaunchConfigurationTests : IDisposable
     }
 
     [Fact]
+    public void FindsABuiltInProtonToolInASecondaryLibrary()
+    {
+        var secondary = Path.Combine(_root, "library");
+        Directory.CreateDirectory(Path.Combine(secondary, "steamapps", "common", "Proton - Experimental"));
+        Directory.CreateDirectory(Path.Combine(_root, "steamapps"));
+        Directory.CreateDirectory(Path.Combine(_root, "config"));
+        File.WriteAllText(
+            Path.Combine(_root, "steamapps", "libraryfolders.vdf"),
+            $$"""
+            "libraryfolders"
+            {
+                "0" { "path" "{{_root.Replace("\\", "\\\\")}}" }
+                "1" { "path" "{{secondary.Replace("\\", "\\\\")}}" }
+            }
+            """);
+        File.WriteAllText(
+            Path.Combine(_root, "config", "config.vdf"),
+            """
+            "InstallConfigStore" { "Software" { "Valve" { "Steam" { "CompatToolMapping" {
+                "4508340" { "name" "proton_experimental" } } } } } }
+            """);
+
+        var environment = SteamEnvironment.Discover(
+            [4508340], new SteamDiscoveryOptions(Root: _root, Home: _root))!;
+        var configuration = environment.LaunchConfiguration(4508340);
+
+        configuration.CompatTool.Should().Be("proton_experimental");
+        configuration.CompatToolInstalled.Should().BeTrue();
+    }
+
+    [Fact]
     public void MissingAndMalformedFilesAreEvidenceNotErrors()
     {
         var absent = SteamLaunchConfigurationProbe.Inspect(_root, 4508340);

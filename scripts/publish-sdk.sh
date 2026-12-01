@@ -34,12 +34,10 @@ done
 dotnet nuget push "$feed/Re.Module.Sdk.$version.nupkg" \
     --source "$source" \
     --api-key "$key" \
-    --skip-duplicate \
-    --nologo
+    --skip-duplicate
 dotnet nuget push "$feed/Re.Module.Contracts.$version.nupkg" \
     --source "$source" \
     --api-key "$key" \
-    --skip-duplicate \
-    --nologo
+    --skip-duplicate
 printf 'published Re.Module.Sdk %s and Re.Module.Contracts %s to %s\n' \
     "$version" "$version" "$source"

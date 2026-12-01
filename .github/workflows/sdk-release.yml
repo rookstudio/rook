@@ -1,0 +1,82 @@
+name: SDK Release
+
+# Publishes the module compile contracts as NuGet packages. The app release and the SDK release
+# are separate because a module does not need the launcher's release cadence, but both use the same
+# pinned source revisions and the same gate.
+on:
+  push:
+    tags: ['sdk-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: SDK package version, for example 1.1.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Pack and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rook
+          ref: ${{ github.ref }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-core
+          path: rook-core
+          ref: 9f1e559045a5584091ac0649d31aaf519dad64f2
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Hoxiee/Respect.CommandLine
+          path: respect
+          ref: 80bf762ad5779bee6ad58103f90b7a7b398f5988
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: rook/global.json
+
+      - name: Resolve SDK version
+        id: version
+        shell: bash
+        working-directory: rook
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION:-${TAG#sdk-v}}"
+          [ -n "$version" ] || { printf 'SDK release: version is empty\n' >&2; exit 1; }
+          declared=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' src/Re.Module.Sdk/Re.Module.Sdk.csproj | head -1)
+          [ "$version" = "$declared" ] || {
+            printf 'SDK release: tag/input version %s != declared SDK %s\n' "$version" "$declared" >&2
+            exit 1
+          }
+          printf 'version=%s\n' "$version" >>"$GITHUB_OUTPUT"
+
+      - name: Gate the SDK checkout
+        working-directory: rook
+        env:
+          RespectRoot: ${{ github.workspace }}/respect
+        run: ./gate.sh
+
+      - name: Pack the public packages
+        working-directory: rook
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./scripts/pack-sdk.sh "$VERSION"
+
+      - name: Publish to NuGet
+        working-directory: rook
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_SOURCE: ${{ vars.NUGET_SOURCE }}
+        run: ./scripts/publish-sdk.sh "$VERSION"

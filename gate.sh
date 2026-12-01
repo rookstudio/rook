@@ -370,8 +370,17 @@ step 'daemon module hot reload'
 step 'fresh module template'
 ./scripts/check-module-template.sh || fail 'module template is not loadable'
 
+step 'public SDK package build'
+./scripts/pack-sdk.sh || fail 'public SDK packages did not build'
+
+step 'package-only SDK template'
+./scripts/check-sdk-template.sh || fail 'SDK package scaffold is not loadable'
+
 step 'linux package lifecycle'
 ./scripts/check-linux-package.sh "$archive" || fail 'linux package lifecycle'
+
+step 'signed release update'
+./scripts/check-release-update.sh "$archive" || fail 'signed release update'
 
 step 'desktop package'
 if command -v flutter >/dev/null 2>&1; then

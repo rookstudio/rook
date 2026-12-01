@@ -85,6 +85,11 @@ sibling checksum when present and fails closed on mismatch (`--sha256 HEX` pins 
 `--no-verify` opts out). The CLI installs under `${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/cli`
 and links as `~/.local/bin/rl`; the desktop bundle keeps its separate `relauncher/app` root.
 
+A release tag (`vX.Y.Z`) runs the signed release workflow, which publishes the CLI, desktop bundle,
+checksums and `update.json`; `rl update check` reads the stable source by default. The separate
+`sdk-vX.Y.Z` tag publishes `Re.Module.Contracts` and `Re.Module.Sdk`; the exact commands, required
+secrets and clean-install checks are in [`docs/releasing.md`](docs/releasing.md).
+
 The user module root is `$XDG_DATA_HOME/relauncher/user-modules` by default; replacing the launcher
 bundle on upgrade leaves it untouched. Packages from a registry can be installed with:
 

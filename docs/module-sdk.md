@@ -41,9 +41,12 @@ unknown fields are rejected. A missing `schemaVersion` means 1.
 <PackageReference Include="Re.Module.Sdk" Version="…" />
 ```
 
-Neither package is published to a public feed yet. Inside the workspace use project references, or
-the local feed produced by `scripts/check-sdk-consumer.sh`; the `PackageReference` forms become
-usable when the SDK release workflow publishes `1.1.0`.
+The release line publishes `Re.Module.Contracts` and `Re.Module.Sdk` at the same version through
+`.github/workflows/sdk-release.yml` (`sdk-v1.1.0` in the current line). The workflow requires the
+`NUGET_API_KEY` secret. Inside this checkout, build the same feed locally with
+`scripts/pack-sdk.sh`; `scripts/check-sdk-consumer.sh` compiles a consumer against it with a fresh
+package cache. The generated module scaffold uses the released package version by default, so a
+consumer outside this tree does not need a source checkout or a project reference.
 
 The in-tree sample uses project references because a local project reference does not flow through
 the package's `PrivateAssets` boundary, and it names only the contract assemblies:
@@ -179,8 +182,10 @@ under `tests/<Name>.Tests`. The generated tests start with `ModuleConformance.In
 host and run one command. The command refuses an existing target instead of merging into it.
 
 By default the generated project references the `Re.Module.Contracts` package and the generated
-tests use conformance only. `Re.Module.Testing` is project-reference only (it is not a standalone
-package). For development inside this checkout, point at both source projects instead:
+tests use conformance only. `Re.Module.Testing` remains project-reference only; it is a test host,
+not a published package. A package-only scaffold is checked by
+`scripts/check-sdk-template.sh` (part of the gate). For development inside this checkout, point at
+both source projects instead:
 
 ```bash
 rl module new Acme.Game --output /tmp \
@@ -290,6 +295,22 @@ not a malicious module.
   a schema change, not a compatibility shim.
 - Public API baselines cover `Re.Module.Contracts` and every bundled host assembly; this page does
   not claim a compatibility guarantee beyond the assembly stamp and the manifest rules above.
+
+## Release and support
+
+- `Re.Module.Contracts` and `Re.Module.Sdk` are released together at the SDK version. The current
+  line is `1.1.0`; `ModuleContract.Version` remains `1`, the first stable assembly contract.
+- `.github/workflows/sdk-release.yml` runs the gate, packs both packages and publishes them from an
+  `sdk-vX.Y.Z` tag. It requires the `NUGET_API_KEY` secret; `NUGET_SOURCE` can point at a mirror or
+  a staging feed.
+- A module built against contract version 1 may run on any host that still speaks contract 1 and
+  satisfies the manifest's `minHostApi`. The package version is not a runtime selector: the loader
+  checks the assembly stamp and the manifest, not the NuGet version string.
+- A change to the module entry surface increments `ModuleContract.Version` and requires a module
+  rebuild. A release that only adds host implementation behavior does not change that stamp.
+- External authors should build against the published packages and use
+  `ModuleConformance.Inspect`; the in-tree test host remains a project reference. Test against the
+  oldest host line you promise to support, not only the newest checkout.
 
 ## Signing
 

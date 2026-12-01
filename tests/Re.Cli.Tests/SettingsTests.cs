@@ -24,6 +24,10 @@ public sealed class SettingsTests
                 item.Key == ProductSettingKeys.UpdateChannel
                 && item.Value == "stable"
                 && item.Source == "default");
+            defaults.Settings.Should().Contain(item =>
+                item.Key == ProductSettingKeys.UpdateManifest
+                && item.Value == OfficialTrust.UpdateManifestUrl
+                && item.Source == "default");
 
             var stored = await settings.SetAsync(
                 ProductSettingKeys.UpdateChannel, "beta", CancellationToken.None);

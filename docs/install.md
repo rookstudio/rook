@@ -127,6 +127,23 @@ rl module install path/to/minecraft-1.0.0.tar.gz
 rl status
 ```
 
+## Updates
+
+The installed CLI checks the signed stable manifest at
+`https://github.com/rookstudio/rook/releases/latest/download/update.json` by default:
+
+```bash
+rl update check
+rl update apply
+```
+
+`update apply` downloads the archive named by the signed manifest, verifies the signed
+`SHA256SUMS`, extracts into a staging tree beside the CLI root and swaps the directory atomically.
+The running process keeps its old image; restart the CLI or desktop afterwards. Before the first
+public release the default URL has no manifest, and that state is reported as unavailable rather
+than as a successful update. Set `updates.manifest` or `RL_UPDATE_MANIFEST` to a local path or
+another HTTPS source for a staging or community channel.
+
 ## Desktop app
 
 The desktop bundle is installed separately and only owns `relauncher/app`:

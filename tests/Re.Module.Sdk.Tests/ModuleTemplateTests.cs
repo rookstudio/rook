@@ -94,6 +94,28 @@ public sealed class ModuleTemplateTests
         }
     }
 
+    [Fact]
+    public void DefaultScaffoldReferencesThePublicContractsPackage()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "re-module-template-tests", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var result = ModuleTemplate.Create(new ModuleTemplateRequest(
+                "Acme.Game",
+                OutputDirectory: root));
+
+            File.ReadAllText(result.Project).Should().Contain(
+                $"<PackageReference Include=\"Re.Module.Contracts\" Version=\"{ModuleTemplate.DefaultContractsVersion}\" />");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("2Acme")]

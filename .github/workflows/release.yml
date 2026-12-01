@@ -1,0 +1,225 @@
+name: Release
+
+# A tag is the release trigger. The workflow re-runs the gate on the tagged commit, signs the
+# checksums and update manifest with the release key, and publishes the CLI and desktop assets as
+# one immutable GitHub release. The launcher's default update source is:
+#   https://github.com/rookstudio/rook/releases/latest/download/update.json
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing v* tag to publish
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  ROOK_CORE_REF: 9f1e559045a5584091ac0649d31aaf519dad64f2
+  RESPECT_REF: 80bf762ad5779bee6ad58103f90b7a7b398f5988
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rook
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-core
+          path: rook-core
+          ref: ${{ env.ROOK_CORE_REF }}
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Hoxiee/Respect.CommandLine
+          path: respect
+          ref: ${{ env.RESPECT_REF }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: rook/global.json
+
+      - name: Install daemon and desktop build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            protobuf-compiler ninja-build libgtk-3-dev libsecret-1-dev \
+            liblzma-dev libblkid-dev pkg-config
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Resolve release identity
+        id: identity
+        shell: bash
+        working-directory: rook
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -n "${INPUT_TAG:-}" ]; then
+            tag="$INPUT_TAG"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || {
+            printf 'release: tag must look like vX.Y.Z or vX.Y.Z-prerelease, got %s\n' "$tag" >&2
+            exit 1
+          }
+          version="${tag#v}"
+          channel=stable
+          [[ "$version" == *-* ]] && channel=beta
+          ./scripts/release.sh check
+          [ "$(./scripts/release.sh version)" = "$version" ] || {
+            printf 'release: tag %s does not match launcher version %s\n' \
+              "$tag" "$(./scripts/release.sh version)" >&2
+            exit 1
+          }
+          printf 'tag=%s\n' "$tag" >>"$GITHUB_OUTPUT"
+          printf 'version=%s\n' "$version" >>"$GITHUB_OUTPUT"
+          printf 'channel=%s\n' "$channel" >>"$GITHUB_OUTPUT"
+
+      - name: Write release key
+        shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${RELEASE_SIGNING_KEY:-}" ] || {
+            printf 'release: RELEASE_SIGNING_KEY is not configured\n' >&2
+            exit 1
+          }
+          umask 077
+          printf '%s\n' "$RELEASE_SIGNING_KEY" >"$RUNNER_TEMP/release-key.pem"
+          actual=$(openssl pkey -in "$RUNNER_TEMP/release-key.pem" -pubout 2>/dev/null | sha256sum | awk '{print $1}')
+          expected=f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e
+          [ "$actual" = "$expected" ] || {
+            printf 'release: RELEASE_SIGNING_KEY public half is %s, expected %s\n' \
+              "$actual" "$expected" >&2
+            exit 1
+          }
+          printf 'RL_RELEASE_SIGNING_KEY=%s\n' "$RUNNER_TEMP/release-key.pem" >>"$GITHUB_ENV"
+
+      - name: Gate the tagged commit
+        working-directory: rook
+        env:
+          RespectRoot: ${{ github.workspace }}/respect
+          RL_DESKTOP_VERSION: ${{ steps.identity.outputs.version }}
+        run: ./gate.sh
+
+      - name: Sign release checksums
+        working-directory: rook
+        run: |
+          set -euo pipefail
+          ./scripts/release-checksums.sh artifacts
+          ./scripts/sign-release.sh artifacts "$RL_RELEASE_SIGNING_KEY"
+
+      - name: Build signed update manifest
+        id: update
+        working-directory: rook
+        shell: bash
+        env:
+          VERSION: ${{ steps.identity.outputs.version }}
+          CHANNEL: ${{ steps.identity.outputs.channel }}
+          TAG: ${{ steps.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          notes_file=".github/release-notes/$TAG.md"
+          if [ -f "$notes_file" ]; then
+            notes=$(cat "$notes_file")
+          else
+            notes="Rook $VERSION"
+          fi
+          ./scripts/build-update-manifest.sh "$VERSION" "$CHANNEL" "$notes" rl-linux-x64.tar.gz
+          test -s artifacts/update.json
+          test -s artifacts/update.json.sig
+          printf 'notes=%s\n' "$notes_file" >>"$GITHUB_OUTPUT"
+
+      - name: Publish the GitHub release
+        shell: bash
+        working-directory: rook
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.identity.outputs.tag }}
+          VERSION: ${{ steps.identity.outputs.version }}
+          CHANNEL: ${{ steps.identity.outputs.channel }}
+          NOTES_FILE: ${{ steps.update.outputs.notes }}
+        run: |
+          set -euo pipefail
+          assets=(
+            artifacts/rl-linux-x64.tar.gz
+            artifacts/rl-linux-x64.tar.gz.sha256
+            artifacts/SHA256SUMS
+            artifacts/SHA256SUMS.sig
+            artifacts/update.json
+            artifacts/update.json.sig
+            artifacts/BUILD-STAMP
+          )
+          if [ -f artifacts/relauncher-desktop-linux-x64.tar.gz ]; then
+            assets+=(artifacts/relauncher-desktop-linux-x64.tar.gz)
+            if [ -f artifacts/relauncher-desktop-linux-x64.tar.gz.sha256 ]; then
+              assets+=(artifacts/relauncher-desktop-linux-x64.tar.gz.sha256)
+            fi
+          fi
+          for asset in "${assets[@]}"; do
+            [ -s "$asset" ] || { printf 'release: missing asset %s\n' "$asset" >&2; exit 1; }
+          done
+          args=(--repo "$GITHUB_REPOSITORY" --title "Rook $VERSION" --verify-tag)
+          if [ -f "$NOTES_FILE" ]; then
+            args+=(--notes-file "$NOTES_FILE")
+          else
+            args+=(--notes "Rook $VERSION")
+          fi
+          if [ "$CHANNEL" = beta ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$TAG" "${assets[@]}" "${args[@]}"
+
+      - name: Verify the published CLI asset
+        shell: bash
+        working-directory: rook
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.identity.outputs.tag }}
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          gh release download "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --dir "$tmp" \
+            --pattern 'rl-linux-x64.tar.gz' \
+            --pattern 'SHA256SUMS' \
+            --pattern 'SHA256SUMS.sig'
+          mkdir -p "$tmp/home" "$tmp/data" "$tmp/config" "$tmp/cache" "$tmp/runtime"
+          env \
+            HOME="$tmp/home" \
+            XDG_DATA_HOME="$tmp/data" \
+            XDG_CONFIG_HOME="$tmp/config" \
+            XDG_CACHE_HOME="$tmp/cache" \
+            XDG_RUNTIME_DIR="$tmp/runtime" \
+            PATH="$tmp/home/.local/bin:$PATH" \
+            "$PWD/scripts/install.sh" "$tmp/rl-linux-x64.tar.gz" >/dev/null
+          env HOME="$tmp/home" XDG_DATA_HOME="$tmp/data" \
+            XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" \
+            XDG_RUNTIME_DIR="$tmp/runtime" \
+            PATH="$tmp/home/.local/bin:$PATH" \
+            rl --version >/dev/null
+          printf 'published CLI archive installs and starts\n'

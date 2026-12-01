@@ -48,6 +48,8 @@ internal sealed class ProductUpdateService(
     public async Task<LauncherUpdateView> CheckAsync(CancellationToken ct)
     {
         var channel = await ChannelAsync(ct).ConfigureAwait(false);
+        var configured = (await settings.GetAsync(ProductSettingKeys.UpdateManifest, ct)
+            .ConfigureAwait(false)).Value.Trim();
         var loaded = await ReadManifestAsync(ct).ConfigureAwait(false);
         if (loaded is null)
         {
@@ -57,8 +59,10 @@ internal sealed class ProductUpdateService(
                 _currentVersion,
                 Available: false,
                 Verified: false,
-                Source: string.Empty,
-                Notes: "No signed update source is configured. Set updates.manifest or RL_UPDATE_MANIFEST.");
+                Source: configured,
+                Notes: configured.Length == 0
+                    ? "No signed update source is configured. Set updates.manifest or RL_UPDATE_MANIFEST."
+                    : "No signed update manifest is published at the configured source yet.");
         }
         var available = IsNewer(loaded.LatestVersion, _currentVersion)
             && ChannelAllows(channel, loaded.Document.Channel);
@@ -148,7 +152,18 @@ internal sealed class ProductUpdateService(
         if (source.Length == 0)
             return null;
 
-        var bytes = await ReadResourceAsync(source, ct).ConfigureAwait(false);
+        byte[] bytes;
+        try
+        {
+            bytes = await ReadResourceAsync(source, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // The default source points at the latest public release. Before the first release is
+            // published, that URL has no manifest; an absent release is "not configured", while a
+            // present manifest with a missing or invalid signature remains a hard refusal.
+            return null;
+        }
         var signature = await ReadResourceAsync(source + ".sig", ct).ConfigureAwait(false);
         using (var key = ReleaseKey())
         {

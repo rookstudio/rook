@@ -54,7 +54,7 @@ internal sealed class ProductSettingsService(IStore store) : ISettingsService
             ["stable", "beta"]),
         new(
             ProductSettingKeys.UpdateManifest,
-            string.Empty,
+            OfficialTrust.UpdateManifestUrl,
             "RL_UPDATE_MANIFEST",
             "Signed launcher update manifest URL or local path; empty disables checks.",
             []),

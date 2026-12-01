@@ -5,25 +5,32 @@ production composition registers a backed operation and a test exercises it.
 
 ## Distribution
 
-- Package publication is manual through `rook-registry/scripts/release-registry.sh`; there is no CI
-  release automation. An expired or withdrawn release is handled by republishing the generated
-  branch, not by deleting the immutable release assets.
-- One ECDSA P-256 key signs the official index, child registries and module manifests; the launcher
-  embeds the public half
+- Launcher publication is tag-triggered through `.github/workflows/release.yml`, and SDK publication
+  through `.github/workflows/sdk-release.yml`. The workflows require the `RELEASE_SIGNING_KEY` and
+  `NUGET_API_KEY` secrets; a machine without them can run the gate and build artifacts but cannot
+  publish. Registry packages are still published manually through
+  `rook-registry/scripts/release-registry.sh`. An expired or withdrawn registry release is handled by
+  republishing the generated branch, not by deleting immutable release assets.
+- One ECDSA P-256 key signs release checksums, the update manifest, the official index, child
+  registries and module manifests; the launcher embeds the public half
   (SHA-256 `f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`). The private key
   stays outside the repository. Rotation needs a new launcher build with the replacement public key;
-  third-party publishers sign with their own key and a deployment-supplied anchor.
+  third-party publishers sign with their own key and a deployment-supplied anchor. Release and
+  registry key separation is not implemented yet; compromising the shared key compromises both.
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
   A key compromise still needs a new launcher anchor, because the feed uses the same release key.
-- The launcher and official modules are still `1.0.0`; no public release tag has been cut.
-  `ModuleContract` stays `1` because its surface did not change (the types moved to
-  `Re.Module.Contracts` with the same names); kernel-contract additions are additive and covered by
-  the approval lock. Bump the contract only with a `Re.Module.Contracts` surface change.
-- The gate writes `SHA256SUMS` and signs it only when `RL_RELEASE_SIGNING_KEY` is set; a release
-  without the key is checksum-only. A signature proves the sums came from the release key, not that
-  the `install.sh` that checked them is authentic. Obtain the sums through the release channel.
+- The launcher app and official games are still `1.0.0`; the generic `steam` and `library` modules are
+  `1.2.2`. No public launcher release tag has been cut from this checkout yet, so the default update
+  URL has no manifest until the first release workflow run. `ModuleContract` stays `1` because its
+  surface did not change (the types moved to `Re.Module.Contracts` with the same names);
+  kernel-contract additions are additive and covered by the approval lock. Bump the contract only
+  with a `Re.Module.Contracts` surface change.
+- The gate writes `SHA256SUMS` and signs it only when `RL_RELEASE_SIGNING_KEY` is set. The release
+  workflow requires that key; a local gate run without it is checksum-only. A signature proves the
+  sums came from the release key, not that the `install.sh` that checked them is authentic. Obtain
+  the sums through the release channel.
 
 ## Modules and trust
 
@@ -36,8 +43,10 @@ production composition registers a backed operation and a test exercises it.
 - `Re.Module.Contracts` and `Re.Module.Sdk` are packages, not isolation. Contracts owns the entry
   contract, conformance, product/account/share seams, progress and daemon submit contracts; Sdk is
   the full package with a compatibility shim for the old entry names. The gate packs both and
-  compiles a consumer against each. Isolated command execution is an execution mode in the host,
-  not a second ABI; WASM or fully out-of-process registration would still be a separate module ABI.
+  compiles a consumer against each; `.github/workflows/sdk-release.yml` publishes `1.1.0` when the
+  NuGet secret and `sdk-v1.1.0` tag exist. Isolated command execution is an execution mode in the
+  host, not a second ABI; WASM or fully out-of-process registration would still be a separate module
+  ABI.
 - `Re.Module.Sdk` bundles `Re.Cli.UiKit`, and the Minecraft module references that surface assembly
   directly. Progress rendering lives in `Re.Cli`; `Re.Product` carries only the progress contract
   and an injected `IProgress` seam.
@@ -98,9 +107,12 @@ production composition registers a backed operation and a test exercises it.
 - Windows and macOS daemon sockets, credential storage, process supervision and packaging remain
   unverified; the manual desktop workflow is not a native acceptance run, and native Steam/game
   client checks are not in the gate.
-- Launcher updates are signed but need a hosted `update.json` plus `.sig` and the release archive's
-  `SHA256SUMS`/`.sig`; the repository ships `scripts/build-update-manifest.sh` but no public update
-  host. `rl update apply` replaces the CLI tree and the desktop must restart.
+- The signed update source is
+  `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
+  publishes `update.json` and `.sig` beside the signed checksums. Before the first release the URL
+  has no manifest and `rl update check` reports an unavailable, unverified result instead of an
+  error. `rl update apply` replaces the CLI tree and the desktop must restart; the update does not
+  restart a running daemon for you.
 - The desktop shell has no tray icon, single-instance focus handoff or full localization yet; its
   copy is English and the shared prism_ui control strings are the only localization seam.
 - Linux Secret Service is required for online credentials; there is no plaintext fallback.

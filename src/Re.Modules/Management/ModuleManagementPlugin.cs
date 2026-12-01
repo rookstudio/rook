@@ -89,8 +89,9 @@ internal sealed record ModuleAuditInput();
 [Command("re.modules/module.new", Summary = "Create a new external module from the template",
     Description =
         "Write a loadable module project, manifest, generated tests and README. The template "
-        + "targets the current SDK contract and includes conformance plus a real ModuleTestHost "
-        + "journey. It never overwrites an existing target.",
+        + "targets the current public SDK contract and always includes conformance; pass a "
+        + "Module.Testing project reference when a real host journey is wanted. It never "
+        + "overwrites an existing target.",
     Examples = new[]
     {
         "rl module new Acme.Game --output ~/src",

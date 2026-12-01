@@ -6,6 +6,10 @@ namespace Re.Cli.App;
 /// <c>RL_MODULE_TRUST_KEY</c> when it publishes its own release.</summary>
 internal static class OfficialTrust
 {
+    /// <summary>The stable update channel published with the latest public launcher release.</summary>
+    public const string UpdateManifestUrl =
+        "https://github.com/rookstudio/rook/releases/latest/download/update.json";
+
     /// <summary>Lowercase SHA-256 of the PEM below, for release notes and key rotation checks.</summary>
     public const string PublicKeySha256 =
         "f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e";

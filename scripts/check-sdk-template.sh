@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Proves the public SDK path, not the project-reference path: a scaffold created with a package
+# version restores Re.Module.Contracts from a local NuGet feed, compiles outside the launcher tree,
+# and runs its generated conformance test.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+rl=${RL_BINARY:-artifacts/rl-publish/rl}
+[ -x "$rl" ] || {
+    printf 'missing published rl at %s; run the full gate first\n' "$rl" >&2
+    exit 1
+}
+version=$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' src/Re.Module.Contracts/Re.Module.Contracts.csproj | head -1)
+[ -n "$version" ] || { printf 'contracts package has no Version\n' >&2; exit 1; }
+feed="${RL_SDK_FEED:-$PWD/artifacts/sdk-feed}"
+[ -s "$feed/Re.Module.Contracts.$version.nupkg" ] || {
+    printf 'SDK feed is missing Re.Module.Contracts %s; run scripts/pack-sdk.sh first\n' "$version" >&2
+    exit 1
+}
+
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+mkdir -p "$root/home" "$root/dotnet" "$root/state" "$root/data" "$root/config" \
+    "$root/output" "$root/packages"
+module=TemplatePackageProbe
+
+env \
+    HOME="$root/home" \
+    DOTNET_CLI_HOME="$root/dotnet" \
+    XDG_STATE_HOME="$root/state" \
+    XDG_DATA_HOME="$root/data" \
+    XDG_CONFIG_HOME="$root/config" \
+    "$rl" --no-color module new "$module" \
+        --output "$root/output" \
+        --contracts-version "$version" >/dev/null
+
+root_project="$root/output/$module/$module.csproj"
+tests="$root/output/$module/tests/$module.Tests/$module.Tests.csproj"
+[ -f "$root_project" ] && [ -f "$tests" ] || {
+    printf 'package scaffold did not create the expected projects\n' >&2
+    exit 1
+}
+grep -q "<PackageReference Include=\"Re.Module.Contracts\" Version=\"$version\"" "$root_project" || {
+    printf 'scaffold did not use the public contracts package\n' >&2
+    cat "$root_project" >&2
+    exit 1
+}
+grep -q 'ProjectReference' "$root_project" && {
+    printf 'package scaffold unexpectedly contains a ProjectReference\n' >&2
+    exit 1
+}
+
+cat >"$root/NuGet.config" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="local-sdk" value="$feed" />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+</configuration>
+EOF
+
+env NUGET_PACKAGES="$root/packages" \
+    dotnet restore "$tests" \
+    --configfile "$root/NuGet.config" \
+    --nologo >"$root/restore.log" 2>&1 || {
+    cat "$root/restore.log" >&2
+    exit 1
+}
+env NUGET_PACKAGES="$root/packages" \
+    dotnet test "$tests" \
+    --configuration Release \
+    --no-restore \
+    --nologo \
+    -v:minimal >"$root/test.log" 2>&1 || {
+    cat "$root/test.log" >&2
+    exit 1
+}
+grep -q 'Passed:' "$root/test.log" || {
+    printf 'package scaffold tests produced no pass summary\n' >&2
+    cat "$root/test.log" >&2
+    exit 1
+}
+
+publish="$root/output/$module/publish"
+env NUGET_PACKAGES="$root/packages" \
+    dotnet publish "$root_project" \
+    --configuration Release \
+    --runtime linux-x64 \
+    --self-contained false \
+    --output "$publish" \
+    --nologo >"$root/publish.log" 2>&1 || {
+    cat "$root/publish.log" >&2
+    exit 1
+}
+[ -f "$publish/module.json" ] && [ -f "$publish/$module.dll" ] || {
+    printf 'package scaffold publish is missing its manifest or assembly\n' >&2
+    exit 1
+}
+env \
+    HOME="$root/home" \
+    DOTNET_CLI_HOME="$root/dotnet" \
+    XDG_STATE_HOME="$root/state" \
+    XDG_DATA_HOME="$root/data" \
+    XDG_CONFIG_HOME="$root/config" \
+    "$rl" --no-color module verify "$publish" >"$root/verify.log" 2>&1 || {
+    cat "$root/verify.log" >&2
+    exit 1
+}
+grep -q 'Validation:' "$root/verify.log" || {
+    printf 'package scaffold verify did not report validation evidence\n' >&2
+    exit 1
+}
+
+printf 'SDK package scaffold passed: %s\n' "$root/output/$module"

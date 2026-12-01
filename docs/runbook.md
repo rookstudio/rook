@@ -88,16 +88,21 @@ release until a native runner records the artifact and startup log.
 
 ## Release checks
 
-1. App and core gates green from the exact revisions pinned in CI.
+The launcher release is tag-triggered through `.github/workflows/release.yml`; the SDK release is
+tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure and asset list live in
+[`releasing.md`](releasing.md).
+
+1. App and core gates green from the exact revisions pinned in the release workflow.
 2. `VERSION`, `relaunchd --version`, desktop settings and the packaged `rl --version` agree where
    they describe the same product line; component-specific versions are labelled.
-3. `check-desktop-package.sh`, module provenance, SDK package consumer and module template checks
-   pass.
-4. `rl-linux-x64.tar.gz.sha256` is produced, uploaded and verified by a real install.
-5. No tag or push is claimed without a reproduced CI run. The `origin` remote is configured and the
-   registry index is published from the `registry` branch; the private signing key stays outside the
-   repository. A release is still blocked until a reproduced CI run and a fresh-clone install are
-   recorded. Artifacts carry a SHA-256 checksum, not a publisher signature.
+3. `check-desktop-package.sh`, module provenance, SDK package consumer, package-only SDK scaffold and
+   module template checks pass.
+4. `rl-linux-x64.tar.gz.sha256`, signed `SHA256SUMS`, and `update.json` plus `.sig` are uploaded and
+   verified by a real install.
+5. No tag or push is claimed without a reproduced CI run. The private signing key stays outside the
+   repository. A release is still blocked until the release workflow has a recorded green run and a
+   fresh-clone install is recorded. Artifacts carry a signed checksum; the installer binary itself
+   remains the trust anchor.
 
 ## Native and remote gate status
 

@@ -1,5 +1,6 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -120,6 +121,44 @@ public sealed class UpdateTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task A_missing_public_manifest_is_reported_as_not_configured()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-update-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var paths = new ProductPaths(
+                Path.Combine(root, "data"),
+                Path.Combine(root, "config"),
+                Path.Combine(root, "cache"));
+            var settings = new ProductSettingsService(new SqliteAppStore(paths.Store));
+            var updates = new ProductUpdateService(
+                new HttpClient(new NotFoundHandler()),
+                paths,
+                settings,
+                currentVersion: "1.0.0");
+
+            var check = await updates.CheckAsync(default);
+
+            check.Available.Should().BeFalse();
+            check.Verified.Should().BeFalse();
+            check.CurrentVersion.Should().Be("1.0.0");
+            check.Source.Should().Be(OfficialTrust.UpdateManifestUrl);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class NotFoundHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
     }
 
     private static void WriteArchive(string path)

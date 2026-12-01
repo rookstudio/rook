@@ -27,7 +27,7 @@ jobs:
         with:
           repository: rookstudio/rook-core
           path: rook-core
-          ref: 9acdeeb88d8a9294f680658a2fa083ed67ef9d72
+          ref: 9f1e559045a5584091ac0649d31aaf519dad64f2
 
       # Respect.CommandLine is developed alongside this repository and consumed by
       # project reference through the RespectRoot property. Keep the exact tested revision here;
@@ -36,7 +36,7 @@ jobs:
         with:
           repository: Hoxiee/Respect.CommandLine
           path: respect
-          ref: aac190f41a7b2ab1db73d03dd0a26c685f79f6ee
+          ref: 0af27fe973aaa0219a31b87f588726efb05bdc62
 
       - uses: actions/setup-dotnet@v4
         with:

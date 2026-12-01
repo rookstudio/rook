@@ -720,6 +720,15 @@ internal static class ModuleAssemblySharing
         "Re.Module.Sdk",
     };
 
+    /// <summary>Platform-adjacent libraries shipped with a module rather than the host: the host
+    /// has no compile-time reference, so sharing them would defer to the default context and fail
+    /// to resolve. They stay module-local until the host actually loads them.</summary>
+    private static readonly HashSet<string> ModuleOwnedAssemblies = new(StringComparer.Ordinal)
+    {
+        "Re.Sharing",
+        "Re.Steam",
+    };
+
     /// <summary>True when the host and every module must resolve <paramref name="name"/> to the
     /// same loaded copy. Module-owned families win even if a name were mistakenly listed.</summary>
     public static bool ShouldShare(string name) =>
@@ -736,6 +745,8 @@ internal static class ModuleAssemblySharing
     {
         if (SharedModuleAssemblies.Contains(name))
             return false;
+        if (ModuleOwnedAssemblies.Contains(name))
+            return true;
         if (name.StartsWith("Re.Eco.", StringComparison.Ordinal)
             || name.StartsWith("Re.Sample.", StringComparison.Ordinal))
         {

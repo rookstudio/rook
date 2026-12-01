@@ -24,6 +24,8 @@ type Re.Contracts.Commands.CommandDeclaration
   property System.String PayloadType
   property System.String Preflight
   property System.String Summary
+type Re.Contracts.Commands.CommandPath
+  method System.Boolean TryParse(System.String, ref System.String, ref System.Collections.Immutable.ImmutableArray<System.String>, ref System.String)
 type Re.Contracts.Commands.CompleterAttribute
   ctor(System.Type)
   property System.Object Config

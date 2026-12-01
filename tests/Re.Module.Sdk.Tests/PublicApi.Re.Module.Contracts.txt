@@ -469,6 +469,7 @@ type Re.Module.Sdk.ModuleOptions
   property System.Boolean IsDaemon
   property System.Boolean MachineReadable
   property System.Boolean PromptBridge
+  property System.Boolean SettingsScoped
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Configuration
   property System.Collections.Generic.IReadOnlySet<System.String> DeclaredSettings
   property System.IProgress<Re.Application.OperationProgress> Progress

@@ -1,11 +1,11 @@
 Re.Acceptance.Tests=5+0
-Re.Application.Tests=130+0
-Re.Cli.Tests=286+0
+Re.Application.Tests=147+0
+Re.Cli.Tests=300+0
 Re.Host.Tests=49+0
-Re.Kernel.Tests=207+0
-Re.Module.Sdk.Tests=35+0
+Re.Kernel.Tests=219+0
+Re.Module.Sdk.Tests=52+0
 Re.Module.Testing.Tests=4+0
-Re.Platform.Local.Tests=51+0
+Re.Platform.Local.Tests=52+0
 Re.Sample.Game.Tests=2+0
 Re.Sharing.Tests=14+0
-Re.Steam.Tests=42+0
+Re.Steam.Tests=47+0

@@ -173,7 +173,6 @@ consumer_rid=${RL_SDK_CONSUMER_RID:-$(dotnet --info | awk '/^ RID:/{print $2; ex
 dotnet restore "$consumer/Consumer.csproj" \
   --configfile "$consumer/NuGet.config" \
   --packages "$root/packages" \
-  --no-cache \
   --nologo \
   -p:RuntimeIdentifier="$consumer_rid"
 dotnet build "$consumer/Consumer.csproj" \
@@ -393,7 +392,6 @@ EOF
 dotnet restore "$contracts_consumer/Consumer.csproj" \
   --configfile "$contracts_consumer/NuGet.config" \
   --packages "$root/contracts-packages" \
-  --no-cache \
   --nologo
 dotnet build "$contracts_consumer/Consumer.csproj" \
   --configuration Release \

@@ -116,12 +116,16 @@ jobs:
             exit 1
           }
           printf 'RL_RELEASE_SIGNING_KEY=%s\n' "$RUNNER_TEMP/release-key.pem" >>"$GITHUB_ENV"
+          # The same official key signs the bundled base modules; without this an official
+          # archive is refused by pinned trust, including its own accounts and sharing modules.
+          printf 'RL_MODULE_SIGNING_KEY=%s\n' "$RUNNER_TEMP/release-key.pem" >>"$GITHUB_ENV"
 
       - name: Gate the tagged commit
         working-directory: rook
         env:
           RespectRoot: ${{ github.workspace }}/respect
           RL_DESKTOP_VERSION: ${{ steps.identity.outputs.version }}
+          RL_REQUIRE_SIGNED_MODULES: 1
         run: ./gate.sh
 
       - name: Sign release checksums

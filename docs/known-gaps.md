@@ -22,7 +22,7 @@ production composition registers a backed operation and a test exercises it.
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
   A key compromise still needs a new launcher anchor, because the feed uses the same release key.
 - The launcher app and official games are still `1.0.0`; the generic `steam` module is `1.2.2`
-  and the `library` module is `1.8.0`. No public launcher release tag has been cut from this
+  and the `library` module is `1.9.0`. No public launcher release tag has been cut from this
   checkout yet, so the default update
   URL has no manifest until the first release workflow run. `ModuleContract` stays `1` because its
   surface did not change (the types moved to `Re.Module.Contracts` with the same names);

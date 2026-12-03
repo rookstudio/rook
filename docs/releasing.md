@@ -71,8 +71,15 @@ scripts/release.sh sdk-tag --push   # publishes through .github/workflows/sdk-re
 scripts/publish-sdk.sh 1.1.0
 ```
 
-`NUGET_API_KEY` is required for publishing; `NUGET_SOURCE` defaults to NuGet.org. The
-`.github/workflows/sdk-release.yml` workflow runs the gate, packs both packages and publishes them.
+The GitHub SDK workflow uses **NuGet Trusted Publishing**; it does not store a long-lived
+`NUGET_API_KEY`. On nuget.org, add a Trusted Publishing policy for the account or organization that
+owns the packages with repository owner `rookstudio`, repository `rook`, and workflow file
+`sdk-release.yml`. Then store the NuGet profile name (not the email address) as the repository
+secret `NUGET_USER`. `NuGet/login@v1` exchanges the GitHub OIDC token for a one-hour key immediately
+before the push. `NUGET_SOURCE` defaults to NuGet.org. A local `scripts/publish-sdk.sh` invocation
+still accepts `NUGET_API_KEY`; that key is not used by the GitHub workflow.
+
+`.github/workflows/sdk-release.yml` runs the gate, packs both packages and publishes them.
 `Re.Module.Contracts` and `Re.Module.Sdk` must carry the same released version. `Re.Module.Testing`
 remains a source/project-reference test host, not a NuGet package; external authors use
 `ModuleConformance` unless they add that project reference.

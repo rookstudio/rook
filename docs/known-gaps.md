@@ -6,9 +6,10 @@ production composition registers a backed operation and a test exercises it.
 ## Distribution
 
 - Launcher publication is tag-triggered through `.github/workflows/release.yml`, and SDK publication
-  through `.github/workflows/sdk-release.yml`. The workflows require the `RELEASE_SIGNING_KEY` and
-  `NUGET_API_KEY` secrets; a machine without them can run the gate and build artifacts but cannot
-  publish. Registry packages are still published manually through
+  through `.github/workflows/sdk-release.yml`. The launcher needs the `RELEASE_SIGNING_KEY` secret;
+  the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name secret and a nuget.org
+  policy. A machine without these can run the gate and build artifacts but cannot publish. Registry
+  packages are still published manually through
   `rook-registry/scripts/release-registry.sh`. An expired or withdrawn registry release is handled by
   republishing the generated branch, not by deleting immutable release assets.
 - One ECDSA P-256 key signs release checksums, the update manifest, the official index, child
@@ -52,7 +53,8 @@ production composition registers a backed operation and a test exercises it.
   contract, conformance, product/account/share seams, progress and daemon submit contracts; Sdk is
   the full package with a compatibility shim for the old entry names. The gate packs both and
   compiles a consumer against each; `.github/workflows/sdk-release.yml` publishes `1.1.0` when the
-  NuGet secret and `sdk-v1.1.0` tag exist. Isolated command execution is an execution mode in the
+  Trusted Publishing policy, `NUGET_USER`, and `sdk-v1.1.0` tag exist. Isolated command execution is
+  an execution mode in the
   host, not a second ABI; WASM or fully out-of-process registration would still be a separate module
   ABI.
 - `Re.Module.Sdk` bundles `Re.Cli.UiKit`, and the Minecraft module references that surface assembly

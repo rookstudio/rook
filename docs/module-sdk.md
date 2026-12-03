@@ -42,8 +42,10 @@ unknown fields are rejected. A missing `schemaVersion` means 1.
 ```
 
 The release line publishes `Re.Module.Contracts` and `Re.Module.Sdk` at the same version through
-`.github/workflows/sdk-release.yml` (`sdk-v1.1.0` in the current line). The workflow requires the
-`NUGET_API_KEY` secret. Inside this checkout, build the same feed locally with
+`.github/workflows/sdk-release.yml` (`sdk-v1.1.0` in the current line). The workflow uses NuGet
+Trusted Publishing: configure the repository policy on nuget.org and set the NuGet profile name in
+the `NUGET_USER` secret; no long-lived API key is stored in GitHub. Inside this checkout, build the
+same feed locally with
 `scripts/pack-sdk.sh`; `scripts/check-sdk-consumer.sh` compiles a consumer against it with a fresh
 package cache. The generated module scaffold uses the released package version by default, so a
 consumer outside this tree does not need a source checkout or a project reference.
@@ -301,8 +303,8 @@ not a malicious module.
 - `Re.Module.Contracts` and `Re.Module.Sdk` are released together at the SDK version. The current
   line is `1.1.0`; `ModuleContract.Version` remains `1`, the first stable assembly contract.
 - `.github/workflows/sdk-release.yml` runs the gate, packs both packages and publishes them from an
-  `sdk-vX.Y.Z` tag. It requires the `NUGET_API_KEY` secret; `NUGET_SOURCE` can point at a mirror or
-  a staging feed.
+  `sdk-vX.Y.Z` tag. It uses NuGet Trusted Publishing with the `NUGET_USER` secret and a policy for
+  `rookstudio/rook` + `sdk-release.yml`; `NUGET_SOURCE` can point at a mirror or a staging feed.
 - A module built against contract version 1 may run on any host that still speaks contract 1 and
   satisfies the manifest's `minHostApi`. The package version is not a runtime selector: the loader
   checks the assembly stamp and the manifest, not the NuGet version string.

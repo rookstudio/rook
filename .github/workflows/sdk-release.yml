@@ -26,6 +26,7 @@ jobs:
         with:
           path: rook
           ref: ${{ github.ref }}
+          submodules: recursive
 
       - uses: actions/checkout@v4
         with:

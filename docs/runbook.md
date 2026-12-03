@@ -100,7 +100,9 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
 2. `VERSION`, `relaunchd --version`, desktop settings and the packaged `rl --version` agree where
    they describe the same product line; component-specific versions are labelled.
 3. `check-desktop-package.sh`, module provenance, SDK package consumer, package-only SDK scaffold and
-   module template checks pass.
+   module template checks pass. With the sibling `rook-modules` checkout, run
+   `ROOK_MODULES_ROOT=../rook-modules ./scripts/check-library-desktop.sh` to exercise the optional
+   local-library payloads and a supervised launch through the real daemon and gRPC edge.
 4. `rl-linux-x64.tar.gz.sha256`, signed `SHA256SUMS`, and `update.json` plus `.sig` are uploaded and
    verified by a real install.
 5. No tag or push is claimed without a reproduced CI run. The private signing key stays outside the

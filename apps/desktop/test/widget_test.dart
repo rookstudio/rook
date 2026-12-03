@@ -3,10 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:relauncher_desktop/src/app.dart';
 import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
+import 'package:relauncher_desktop/src/domain/library.dart';
 import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
 import 'package:relauncher_desktop/src/ui/command_panel.dart';
+import 'package:relauncher_desktop/src/ui/local_library_view.dart';
+import 'package:relauncher_desktop/src/ui/localizations.dart';
 import 'package:relauncher_desktop/src/ui/prompt_banner.dart';
 import 'package:relauncher_desktop/src/ui/theme.dart';
 import 'package:relauncher_desktop/src/version.dart';
@@ -533,6 +536,54 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  testWidgets('local library pages a large collection', (tester) async {
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = LauncherController(FakeLauncherGateway(seeded: false));
+    final games = [
+      for (var index = 0; index < 70; index++)
+        LocalLibraryGame(
+          id: 'bulk-$index',
+          name: 'Game ${index.toString().padLeft(2, '0')}',
+          ready: true,
+          summary: 'Ready; starts the executable directly.',
+        ),
+    ];
+
+    await tester.pumpWidget(
+      PrismApp(
+        theme: buildLauncherTheme(),
+        localizationsDelegates: const [LauncherUiDelegate()],
+        home: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: LocalLibraryBrowser(
+            controller: controller,
+            games: games,
+            onOpen: (_) {},
+            onCommand: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Game 00'), findsOneWidget);
+    expect(find.text('Game 59'), findsOneWidget);
+    expect(find.text('Game 60'), findsNothing);
+    expect(find.text('Show 10 more'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Show 10 more'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show 10 more'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Game 69'), findsOneWidget);
+    expect(find.text('Show 10 more'), findsNothing);
   });
 
   testWidgets('empty backend points at the accounts surface', (tester) async {

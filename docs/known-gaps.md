@@ -22,7 +22,7 @@ production composition registers a backed operation and a test exercises it.
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
   A key compromise still needs a new launcher anchor, because the feed uses the same release key.
 - The launcher app and official games are still `1.0.0`; the generic `steam` module is `1.2.2`
-  and the `library` module is `2.2.0`. No public launcher release tag has been cut from this
+  and the `library` module is `2.3.0`. No public launcher release tag has been cut from this
   checkout yet, so the default update
   URL has no manifest until the first release workflow run. `ModuleContract` stays `1` because its
   surface did not change (the types moved to `Re.Module.Contracts` with the same names);
@@ -121,6 +121,8 @@ production composition registers a backed operation and a test exercises it.
 
 - The desktop shell is an early shipping surface. The Linux bundle and package lifecycle are built
   and checked only when Flutter is installed; the gate skips that step, with a message, otherwise.
+  The local-library collection renders at most 60 cards per page and asks for another page rather
+  than mounting an unbounded grid; the command still materializes the full filtered list in memory.
   Windows and macOS bundles are not built or started on native runners here.
 - The desktop client requires the daemon token file (first of `RELAUNCHD_TOKEN_FILE`,
   `$XDG_RUNTIME_DIR/relauncher/daemon.token`, `$XDG_STATE_HOME/relauncher/daemon.token` or

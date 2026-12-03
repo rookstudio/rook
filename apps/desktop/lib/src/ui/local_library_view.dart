@@ -69,10 +69,15 @@ class LocalLibraryBrowser extends StatefulWidget {
 }
 
 class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
+  static const _pageSize = 60;
+
   final _search = TextEditingController();
   var _filter = _LibraryFilter.all;
   var _sort = _LibrarySort.name;
   var _grid = true;
+  var _shown = _pageSize;
+
+  void _resetPage() => _shown = _pageSize;
 
   @override
   void dispose() {
@@ -131,6 +136,8 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
       'run',
     ]);
     final visible = _visible;
+    final shown = visible.take(_shown).toList();
+    final remaining = visible.length - shown.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -188,7 +195,7 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
                 child: SearchField(
                   controller: _search,
                   hintText: 'Search local games',
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => setState(_resetPage),
                 ),
               ),
               SegmentedControl<_LibraryFilter>(
@@ -203,7 +210,10 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
                     (value, label),
                 ],
                 value: _filter,
-                onChanged: (value) => setState(() => _filter = value),
+                onChanged: (value) => setState(() {
+                  _filter = value;
+                  _resetPage();
+                }),
               ),
               SegmentedControl<_LibrarySort>(
                 size: TonalButtonSize.compact,
@@ -213,7 +223,10 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
                   (_LibrarySort.playtime, 'Playtime'),
                 ],
                 value: _sort,
-                onChanged: (value) => setState(() => _sort = value),
+                onChanged: (value) => setState(() {
+                  _sort = value;
+                  _resetPage();
+                }),
               ),
               SegmentedControl<bool>(
                 size: TonalButtonSize.compact,
@@ -234,6 +247,7 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
                   _search.clear();
                   setState(() {
                     _filter = _LibraryFilter.all;
+                    _resetPage();
                   });
                 },
                 child: const Text('Clear filters'),
@@ -256,7 +270,7 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
                   spacing: spacing,
                   runSpacing: spacing,
                   children: [
-                    for (final game in visible)
+                    for (final game in shown)
                       SizedBox(
                         width: width,
                         child: _LocalGameCard(
@@ -271,15 +285,25 @@ class _LocalLibraryBrowserState extends State<LocalLibraryBrowser> {
           else
             Column(
               children: [
-                for (final game in visible) ...[
+                for (final game in shown) ...[
                   _LocalGameRow(game: game, onOpen: () => widget.onOpen(game)),
                   const SizedBox(height: 8),
                 ],
               ],
             ),
+          if (remaining > 0) ...[
+            const SizedBox(height: 4),
+            Center(
+              child: TextButton(
+                onPressed: () => setState(() => _shown += _pageSize),
+                child: Text('Show $remaining more'),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Text(
-            '${visible.length} of ${widget.games.length} shown',
+            '${shown.length} of ${visible.length} matching · '
+            '${widget.games.length} total',
             style: AppTextStyle.caption1
                 .of(context)
                 .copyWith(color: scheme.onSurfaceVariant),

@@ -61,7 +61,9 @@ runs its declared `library list` and `library status` commands, then renders a
 searchable grid/list with favorites, hidden entries, playtime, runner/prefix
 facts and recipe actions. Add/import/install/edit buttons are generated from the
 same command catalog as every other module; the desktop does not hard-code a
-game recipe. Without that module the existing module-card library remains.
+game recipe. Large collections render 60 entries per page and load more on
+request instead of mounting an unbounded grid. Without that module the existing
+module-card library remains.
 
 ## Verify
 

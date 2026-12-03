@@ -74,9 +74,15 @@ done
 [ -s "$RELAUNCHD_TOKEN_FILE" ] || { tail -20 "$profile/edge.log" >&2; fail 'the token file never appeared'; }
 (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || fail 'the edge never listened'
 
-printf 'Running desktop transport contract on 127.0.0.1:%s...\n' "$port"
+defines=(--dart-define=RL_DAEMON_INTEGRATION=true --dart-define=RL_TEST_PORT="$port")
+if [ "${RL_LIBRARY_INTEGRATION:-0}" = 1 ]; then
+    defines+=(--dart-define=RL_LIBRARY_INTEGRATION=true)
+    printf 'Library acceptance enabled (RL_MODULES=%s)\n' "${RL_MODULES:-unset}"
+fi
+
+printf 'Running desktop daemon contracts on 127.0.0.1:%s...\n' "$port"
 (cd "$root/apps/desktop" && \
     RL_DAEMON_INTEGRATION=1 flutter test \
-        --dart-define=RL_DAEMON_INTEGRATION=true \
-        --dart-define=RL_TEST_PORT="$port" \
-        test_daemon/daemon_contract_test.dart)
+        "${defines[@]}" \
+        test_daemon/daemon_contract_test.dart \
+        test_daemon/library_contract_test.dart)

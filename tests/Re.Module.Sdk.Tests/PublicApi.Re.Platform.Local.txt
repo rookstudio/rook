@@ -121,5 +121,7 @@ type Re.Platform.Local.SqliteAppStore
   method Re.Platform.Local.ProductStoreInspection Inspect(System.String)
   method System.Collections.Generic.IAsyncEnumerable<System.ValueTuple<Re.Abi.EntityRef, T>> QueryAsync<T>(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task SetAsync<T>(Re.Abi.EntityRef, T, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Abi.StoreWriteResult<T>> TryAddAsync<T>(Re.Abi.EntityRef, T, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Abi.StoreWriteResult<T>> UpdateAsync<T>(Re.Abi.EntityRef, System.Func<T, T>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> DeleteAsync<T>(Re.Abi.EntityRef, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<T> GetAsync<T>(Re.Abi.EntityRef, System.Threading.CancellationToken)

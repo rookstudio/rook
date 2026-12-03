@@ -315,6 +315,201 @@ public sealed class ModuleRegistryTests
         error.Should().Contain("safe module id");
     }
 
+    [Fact]
+    public async Task RegistryUpdate_UpdatesAnInstalledRegistryModuleToANewerSignedOffer()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("external-sample", "1.0.0");
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("external-sample", "1.0.0"));
+        var rl = await fixture.HarnessAsync(path);
+
+        var installed = await rl.RunAsync(
+            "module", "registry", "install", "external-sample", "--registry", path);
+        installed.Exit.Should().Be(0, Because(installed));
+
+        fixture.WritePackage("external-sample", "2.0.0");
+        fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("external-sample", "1.0.0"),
+            fixture.Entry("external-sample", "2.0.0"));
+
+        var updated = await rl.RunAsync(
+            "module", "registry", "update", "external-sample", "--registry", path);
+
+        updated.Exit.Should().Be(0, Because(updated));
+        VersionAt(fixture.Root, "external-sample").Should().Be("2.0.0");
+        updated.Written.Should().Contain("1.0.0 -> 2.0.0").And.Contain("updated");
+        Directory.EnumerateDirectories(
+                Path.Combine(fixture.Root, ".backups", "external-sample"))
+            .Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task RegistryUpdate_SkipsAModuleAlreadyAtTheNewestOffer()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("external-sample", "2.0.0");
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("external-sample", "2.0.0"));
+        var rl = await fixture.HarnessAsync(path);
+
+        var installed = await rl.RunAsync(
+            "module", "registry", "install", "external-sample", "--registry", path);
+        installed.Exit.Should().Be(0, Because(installed));
+
+        var updated = await rl.RunAsync(
+            "module", "registry", "update", "external-sample", "--registry", path);
+
+        updated.Exit.Should().Be(0, Because(updated));
+        VersionAt(fixture.Root, "external-sample").Should().Be("2.0.0");
+        updated.Written.Should().Contain("up-to-date");
+        Directory.Exists(Path.Combine(fixture.Root, ".backups", "external-sample"))
+            .Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RegistryUpdateAll_UpdatesRegistryModulesAndSkipsLocalAndBundledOnes()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage(
+            "index-core", "1.0.0", "Re.Cli.Tests.IndexCoreModule", typeof(IndexCoreModule));
+        fixture.WritePackage(
+            "index-app",
+            "1.0.0",
+            "Re.Cli.Tests.IndexAppModule",
+            typeof(IndexAppModule),
+            ["index-core"]);
+        var dependency = new ModuleRegistryDependency("index-core", ">=1.0.0 <2.0.0");
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "1.0.0"),
+            fixture.Entry("index-app", "1.0.0", dependencies: [dependency]));
+        var bundledRoot = fixture.WriteBundledModule("bundled-tool", "1.0.0");
+        var local = fixture.WriteSourceDirectory("external-sample", "1.0.0");
+        var rl = await fixture.HarnessAsync(path, bundledRoot);
+
+        var installed = await rl.RunAsync(
+            "module", "registry", "install", "index-app", "--registry", path);
+        installed.Exit.Should().Be(0, Because(installed));
+        var localInstall = await rl.RunAsync("module", "install", local);
+        localInstall.Exit.Should().Be(0, Because(localInstall));
+
+        fixture.WritePackage(
+            "index-core", "1.1.0", "Re.Cli.Tests.IndexCoreModule", typeof(IndexCoreModule));
+        fixture.WritePackage(
+            "index-app",
+            "1.1.0",
+            "Re.Cli.Tests.IndexAppModule",
+            typeof(IndexAppModule),
+            ["index-core"]);
+        fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "1.0.0"),
+            fixture.Entry("index-core", "1.1.0"),
+            fixture.Entry("index-app", "1.0.0", dependencies: [dependency]),
+            fixture.Entry("index-app", "1.1.0", dependencies: [dependency]));
+
+        var updated = await rl.RunAsync(
+            "module", "registry", "update", "--all", "--registry", path);
+
+        updated.Exit.Should().Be(0, Because(updated));
+        VersionAt(fixture.Root, "index-core").Should().Be("1.1.0");
+        VersionAt(fixture.Root, "index-app").Should().Be("1.1.0");
+        VersionAt(fixture.Root, "external-sample").Should().Be("1.0.0");
+        VersionAt(bundledRoot, "bundled-tool").Should().Be("1.0.0");
+        updated.Written.Should().Contain("external-sample").And.Contain("skipped");
+    }
+
+    [Fact]
+    public async Task RegistryUpdateAll_ContinuesAfterAFailureAndNamesTheFailedId()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage(
+            "index-core", "1.0.0", "Re.Cli.Tests.IndexCoreModule", typeof(IndexCoreModule));
+        fixture.WritePackage(
+            "index-app",
+            "1.0.0",
+            "Re.Cli.Tests.IndexAppModule",
+            typeof(IndexAppModule),
+            ["index-core"]);
+        var dependency = new ModuleRegistryDependency("index-core", ">=1.0.0 <2.0.0");
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "1.0.0"),
+            fixture.Entry("index-app", "1.0.0", dependencies: [dependency]));
+        var rl = await fixture.HarnessAsync(path);
+
+        var installed = await rl.RunAsync(
+            "module", "registry", "install", "index-app", "--registry", path);
+        installed.Exit.Should().Be(0, Because(installed));
+
+        fixture.WritePackage(
+            "index-core", "1.1.0", "Re.Cli.Tests.IndexCoreModule", typeof(IndexCoreModule));
+        fixture.WritePackage(
+            "index-app",
+            "1.1.0",
+            "Re.Cli.Tests.IndexAppModule",
+            typeof(IndexAppModule),
+            ["index-core"]);
+        fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("index-core", "1.0.0"),
+            fixture.Entry(
+                "index-core",
+                "1.1.0",
+                sha256Override: new string('0', 64)),
+            fixture.Entry("index-app", "1.0.0", dependencies: [dependency]),
+            fixture.Entry("index-app", "1.1.0", dependencies: [dependency]));
+
+        var updated = await rl.RunAsync(
+            "module", "registry", "update", "--all", "--registry", path);
+
+        updated.Exit.Should().Be(1);
+        VersionAt(fixture.Root, "index-app").Should().Be("1.1.0");
+        VersionAt(fixture.Root, "index-core").Should().Be("1.0.0");
+        updated.Written.Should().Contain("index-core")
+            .And.Contain("failed")
+            .And.Contain("index-app");
+    }
+
+    [Fact]
+    public async Task RegistryUpdate_RefusesALocalDistributionAndAMissingId()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("external-sample", "2.0.0");
+        var path = fixture.WriteRegistry(
+            signed: true,
+            fixture.Entry("external-sample", "2.0.0"));
+        var local = fixture.WriteSourceDirectory("external-sample", "1.0.0");
+        var rl = await fixture.HarnessAsync(path);
+
+        var localInstall = await rl.RunAsync("module", "install", local);
+        localInstall.Exit.Should().Be(0, Because(localInstall));
+
+        var refused = await rl.RunAsync(
+            "module", "registry", "update", "external-sample", "--registry", path);
+
+        refused.Exit.Should().Be(1);
+        refused.Written.Should().Contain("distribution").And.Contain("registry");
+        VersionAt(fixture.Root, "external-sample").Should().Be("1.0.0");
+
+        var missing = await rl.RunAsync(
+            "module", "registry", "update", "absent-module", "--registry", path);
+
+        missing.Exit.Should().Be(1);
+        missing.Written.Should().Contain("not installed");
+    }
+
+    private static string VersionAt(string root, string id)
+    {
+        using var document = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(root, id, "module.json")));
+        return document.RootElement.GetProperty("version").GetString()!;
+    }
+
     private static string Because(SurfaceFixture.Captured captured) =>
         captured.Exit == 0
             ? string.Empty
@@ -348,17 +543,16 @@ public sealed class ModuleRegistryTests
 
         public string KeyPath { get; }
 
-        public string WritePackage(string id, string version)
+        public string WritePackage(
+            string id,
+            string version,
+            string entry = "Re.Sample.ExternalModule.ExternalModule",
+            Type? assemblyType = null,
+            IReadOnlyList<string>? after = null,
+            bool registryDistribution = true)
         {
-            var source = Path.Combine(Base, "source-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(source);
-            var assembly = typeof(Re.Sample.ExternalModule.ExternalModule).Assembly.Location;
-            File.Copy(assembly, Path.Combine(source, Path.GetFileName(assembly)));
-            var manifest = File.ReadAllText(SampleManifest())
-                .Replace("\"schemaVersion\": 1,",
-                    "\"schemaVersion\": 1,\n  \"version\": \"" + version + "\",");
-            File.WriteAllText(Path.Combine(source, "module.json"), manifest);
-
+            var source = WriteSource(
+                id, version, entry, assemblyType, after, registryDistribution);
             var archive = Path.Combine(Packages, $"{id}-{version}.tar.gz");
             var tar = archive + ".tar";
             TarFile.CreateFromDirectory(source, tar, includeBaseDirectory: true);
@@ -372,6 +566,70 @@ public sealed class ModuleRegistryTests
             return archive;
         }
 
+        /// <summary>An unpacked package directory, so a test can install the same module from a
+        /// local directory and prove the registry leaves that distribution alone.</summary>
+        public string WriteSourceDirectory(
+            string id,
+            string version,
+            string entry = "Re.Sample.ExternalModule.ExternalModule",
+            Type? assemblyType = null,
+            IReadOnlyList<string>? after = null) =>
+            WriteSource(
+                id, version, entry, assemblyType, after, registryDistribution: false);
+
+        public string WriteBundledModule(string id, string version)
+        {
+            var root = Path.Combine(Base, "bundled");
+            var directory = Path.Combine(root, id);
+            Directory.CreateDirectory(directory);
+            var assembly = typeof(Re.Sample.ExternalModule.ExternalModule).Assembly.Location;
+            File.Copy(assembly, Path.Combine(directory, Path.GetFileName(assembly)));
+            File.WriteAllText(
+                Path.Combine(directory, "module.json"),
+                JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 1,
+                    id,
+                    version,
+                    distribution = "bundled",
+                    assembly = Path.GetFileName(assembly),
+                    entry = "Re.Sample.ExternalModule.ExternalModule",
+                }));
+            return root;
+        }
+
+        private string WriteSource(
+            string id,
+            string version,
+            string entry,
+            Type? assemblyType,
+            IReadOnlyList<string>? after,
+            bool registryDistribution)
+        {
+            var source = Path.Combine(Base, "source-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(source);
+            var assembly = (assemblyType
+                    ?? typeof(Re.Sample.ExternalModule.ExternalModule))
+                .Assembly.Location;
+            File.Copy(assembly, Path.Combine(source, Path.GetFileName(assembly)));
+            var deps = Path.ChangeExtension(assembly, ".deps.json");
+            if (File.Exists(deps))
+                File.Copy(deps, Path.Combine(source, Path.GetFileName(deps)));
+            File.WriteAllText(
+                Path.Combine(source, "module.json"),
+                JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 1,
+                    id,
+                    version,
+                    distribution = registryDistribution ? "registry" : "bundled",
+                    assembly = Path.GetFileName(assembly),
+                    entry,
+                    after,
+                }));
+            return source;
+        }
+
         public ModuleRegistryEntry Entry(
             string id,
             string version,
@@ -379,7 +637,8 @@ public sealed class ModuleRegistryTests
             bool defaults = false,
             IReadOnlyList<string>? tags = null,
             string? packageId = null,
-            string? sha256Override = null)
+            string? sha256Override = null,
+            IReadOnlyList<ModuleRegistryDependency>? dependencies = null)
         {
             var package = Path.Combine(
                 Packages,
@@ -399,7 +658,8 @@ public sealed class ModuleRegistryTests
                 Default: defaults,
                 Tags: tags,
                 License: "MIT",
-                Source: "https://example.invalid/source");
+                Source: "https://example.invalid/source",
+                Dependencies: dependencies);
         }
 
         public string WriteRegistry(
@@ -496,14 +756,17 @@ public sealed class ModuleRegistryTests
             return path;
         }
 
-        public async Task<SurfaceFixture.CliHarness> HarnessAsync(string registry)
+        public async Task<SurfaceFixture.CliHarness> HarnessAsync(
+            string registry,
+            string? bundledRoot = null)
         {
             var services = new ModuleServices();
             services.Provide(new ProductPaths(Base, Base, Base));
             var plugin = new ModuleManagementPlugin(
                 new ModuleDeployment(
                     Root,
-                    new ModuleTrustPolicy(ModuleTrustMode.Permissive, KeyPath)),
+                    new ModuleTrustPolicy(ModuleTrustMode.Permissive, KeyPath),
+                    bundledRoot is null ? null : [bundledRoot]),
                 services);
             return await SurfaceFixture.BuildCliAsync(
                 SurfaceFixture.ConfigDir(),
@@ -521,25 +784,6 @@ public sealed class ModuleRegistryTests
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
             }
-        }
-
-        private static string SampleManifest()
-        {
-            var directory = new DirectoryInfo(AppContext.BaseDirectory);
-            while (directory is not null)
-            {
-                var candidate = Path.Combine(
-                    directory.FullName,
-                    "samples",
-                    "Re.Sample.ExternalModule",
-                    "module.json");
-                if (File.Exists(candidate))
-                    return candidate;
-                directory = directory.Parent;
-            }
-
-            throw new FileNotFoundException(
-                "The external sample module's module.json was not found above the test output.");
         }
     }
 }

@@ -52,7 +52,7 @@ internal sealed record ComponentQuarantine(
 /// <summary><see cref="IStore"/> wrapper that honours registered component migrations. A load
 /// that cannot migrate quarantines the entity without changing its component payload;
 /// non-component entities fall through untouched.</summary>
-internal sealed class ComponentStore : IStore
+internal sealed class ComponentStore : IStore, IStoreAtomic
 {
     private const string QuarantineKind = "re.host.component-quarantine";
 
@@ -113,6 +113,41 @@ internal sealed class ComponentStore : IStore
         var removed = await _inner.DeleteAsync<object>(entity, ct);
         await ClearQuarantineAsync(entity, ct);
         return removed;
+    }
+
+    /// <inheritdoc />
+    public Task<StoreWriteResult<T>> TryAddAsync<T>(
+        EntityRef entity,
+        T value,
+        CancellationToken ct = default) where T : class
+    {
+        RejectReserved(entity);
+        RejectMigratedComponent(entity);
+        return AtomicInner().TryAddAsync(entity, value, ct);
+    }
+
+    /// <inheritdoc />
+    public Task<StoreWriteResult<T>> UpdateAsync<T>(
+        EntityRef entity,
+        Func<T, T> update,
+        CancellationToken ct = default) where T : class
+    {
+        RejectReserved(entity);
+        RejectMigratedComponent(entity);
+        return AtomicInner().UpdateAsync(entity, update, ct);
+    }
+
+    private IStoreAtomic AtomicInner() =>
+        _inner as IStoreAtomic
+        ?? throw new NotSupportedException(
+            "The underlying store does not expose atomic insert/update.");
+
+    private void RejectMigratedComponent(EntityRef entity)
+    {
+        if (_definitions.ContainsKey(entity.Kind))
+            throw new NotSupportedException(
+                $"Entity kind '{entity.Kind}' is a migrated component; use GetAsync/SetAsync so "
+                + "the component migration boundary is honoured.");
     }
 
     public async IAsyncEnumerable<(EntityRef Entity, T Value)> QueryAsync<T>(

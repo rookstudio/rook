@@ -213,6 +213,31 @@ public class ComponentMigrationTests
     }
 
     [Fact]
+    public async Task AtomicWritesForwardForPlainEntitiesAndRefuseMigratedKinds()
+    {
+        var store = new ComponentStore(new InMemoryStore());
+        var plain = new EntityRef("library.game", "demo");
+        var profile = new Profile { Name = "alpha" };
+
+        var added = await store.TryAddAsync(plain, profile);
+        added.Written.Should().BeTrue();
+        (await store.TryAddAsync(plain, new Profile { Name = "other" }))
+            .Status.Should().Be(StoreWriteStatus.AlreadyExists);
+
+        var updated = await store.UpdateAsync<Profile>(
+            plain,
+            current => new Profile { Name = current.Name + "-next" });
+        updated.Written.Should().BeTrue();
+        (await store.GetAsync<Profile>(plain))!.Name.Should().Be("alpha-next");
+
+        store.Register(Definition(1));
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => store.TryAddAsync(Entity, new Profile { Name = "migrated" }));
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => store.UpdateAsync<Profile>(Entity, current => current));
+    }
+
+    [Fact]
     public async Task ReservedHostKind_CannotBeRegisteredOrMutatedThroughWrapper()
     {
         const string reserved = "re.host.component-quarantine";

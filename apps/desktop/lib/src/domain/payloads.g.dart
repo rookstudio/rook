@@ -53,6 +53,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return ModuleListView.fromJson(json);
     case 'ModuleRegistryInstallView':
       return ModuleRegistryInstallView.fromJson(json);
+    case 'ModuleRegistryUpdateView':
+      return ModuleRegistryUpdateView.fromJson(json);
     case 'ModuleRegistryView':
       return ModuleRegistryView.fromJson(json);
     default:
@@ -86,6 +88,7 @@ const Map<String, int> payloadSchemaVersions = {
   'ModuleAuditView': 1,
   'ModuleListView': 1,
   'ModuleRegistryInstallView': 1,
+  'ModuleRegistryUpdateView': 1,
   'ModuleRegistryView': 1,
 };
 
@@ -1866,6 +1869,74 @@ class ModuleRegistrySourceView {
         'source': source,
         'stale': stale,
         'warning': warning,
+      };
+}
+
+class ModuleRegistryUpdateRow {
+  const ModuleRegistryUpdateRow({
+    this.id = '',
+    this.from = '',
+    this.to = null,
+    this.status = '',
+    this.backup = null,
+    this.path = null,
+    this.reason = null,
+  });
+  final String id;
+  final String from;
+  final String? to;
+  final String status;
+  final String? backup;
+  final String? path;
+  final String? reason;
+
+  factory ModuleRegistryUpdateRow.fromJson(Map<String, dynamic> json) =>
+      ModuleRegistryUpdateRow(
+        id: _string(json['id']),
+        from: _string(json['from']),
+        to: _stringOrNull(json['to']),
+        status: _string(json['status']),
+        backup: _stringOrNull(json['backup']),
+        path: _stringOrNull(json['path']),
+        reason: _stringOrNull(json['reason']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'from': from,
+        'to': to,
+        'status': status,
+        'backup': backup,
+        'path': path,
+        'reason': reason,
+      };
+}
+
+class ModuleRegistryUpdateView {
+  const ModuleRegistryUpdateView({
+    this.requested = null,
+    this.all = false,
+    this.source = '',
+    this.modules = const [],
+  });
+  final String? requested;
+  final bool all;
+  final String source;
+  final List<ModuleRegistryUpdateRow> modules;
+
+  factory ModuleRegistryUpdateView.fromJson(Map<String, dynamic> json) =>
+      ModuleRegistryUpdateView(
+        requested: _stringOrNull(json['requested']),
+        all: _bool(json['all']),
+        source: _string(json['source']),
+        modules: _list(json['modules'], (item) => ModuleRegistryUpdateRow.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'requested': requested,
+        'all': all,
+        'source': source,
+        'modules': [for (final item in modules) item.toJson()],
       };
 }
 

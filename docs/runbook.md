@@ -59,6 +59,10 @@ runs that journey against a throwaway home and is part of `gate.sh`.
 
 Module rollback: `rl module rollback <id>` restores the newest `.backups/<id>/<timestamp>` after
 validating it with the current trust policy; the replaced tree becomes another rollback point.
+`rl module registry update <id>` or `rl module registry update --all` resolves newer signed registry
+offers and uses the same install path; a module installed from a local directory is skipped, and a
+bundled module is never replaced. A multi-package update is not one transaction, so inspect the
+per-id result before assuming every dependency moved.
 
 ## Test and skip baselines
 

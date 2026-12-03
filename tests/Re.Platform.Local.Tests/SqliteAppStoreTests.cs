@@ -383,6 +383,58 @@ public sealed class SqliteAppStoreTests : IDisposable
             UnixFileMode.UserRead | UnixFileMode.UserWrite);
     }
 
+    [Fact]
+    public async Task TryAddWinsExactlyOnceAcrossIndependentConnections()
+    {
+        var entity = new EntityRef("test.profile", "race");
+        var writers = Enumerable.Range(0, 4).Select(_ => Store()).ToArray();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 40).Select(index =>
+            writers[index % writers.Length].TryAddAsync(
+                entity,
+                new Profile($"writer-{index}", index))));
+
+        results.Count(result => result.Written).Should().Be(1);
+        results.Count(result => result.Status == StoreWriteStatus.AlreadyExists).Should().Be(39);
+        (await Store().GetAsync<Profile>(entity)).Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task UpdateIsAtomicAcrossIndependentConnections()
+    {
+        var entity = new EntityRef("test.profile", "counter");
+        await Store().SetAsync(entity, new Profile("counter", 0));
+        var writers = Enumerable.Range(0, 4).Select(_ => Store()).ToArray();
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 40).Select(index =>
+            writers[index % writers.Length].UpdateAsync<Profile>(
+                entity,
+                current => new Profile(current.Name, current.Revision + 1))));
+
+        results.Should().OnlyContain(result => result.Written);
+        results.Select(result => result.Revision).Should().BeEquivalentTo(
+            Enumerable.Range(2, 40).Select(value => (long)value));
+        (await Store().GetAsync<Profile>(entity)).Should().Be(new Profile("counter", 40));
+    }
+
+    [Fact]
+    public async Task AtomicWritesReportMissingAndMistypedAddresses()
+    {
+        var entity = new EntityRef("test.profile", "typed");
+        var store = Store();
+        await store.SetAsync(entity, new Profile("alpha", 1));
+
+        (await store.UpdateAsync<Other>(entity, value => value))
+            .Status.Should().Be(StoreWriteStatus.TypeMismatch);
+        (await store.TryAddAsync(entity, new Other("replacement")))
+            .Status.Should().Be(StoreWriteStatus.AlreadyExists);
+        (await store.UpdateAsync(
+                new EntityRef("test.profile", "absent"),
+                (Profile value) => value))
+            .Status.Should().Be(StoreWriteStatus.Missing);
+        (await store.GetAsync<Profile>(entity)).Should().Be(new Profile("alpha", 1));
+    }
+
     public void Dispose()
     {
         SqliteConnection.ClearAllPools();

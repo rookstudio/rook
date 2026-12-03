@@ -110,6 +110,104 @@ public sealed class SqliteAppStore : IStore
     }
 
     /// <inheritdoc />
+    public async Task<StoreWriteResult<T>> TryAddAsync<T>(
+        EntityRef entity,
+        T value,
+        CancellationToken ct = default) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var json = JsonSerializer.Serialize(value, _json);
+        await using var connection = await OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            """
+            INSERT INTO components(kind, id, type, json, revision)
+            VALUES($kind, $id, $type, $json, 1)
+            ON CONFLICT(kind, id) DO NOTHING
+            """;
+        command.Parameters.AddWithValue("$kind", entity.Kind);
+        command.Parameters.AddWithValue("$id", entity.Id);
+        command.Parameters.AddWithValue("$type", TypeName(typeof(T)));
+        command.Parameters.AddWithValue("$json", json);
+        var changed = await command.ExecuteNonQueryAsync(ct);
+        return changed == 1
+            ? new StoreWriteResult<T>(StoreWriteStatus.Written, 1, value)
+            : new StoreWriteResult<T>(StoreWriteStatus.AlreadyExists, 0, null);
+    }
+
+    /// <inheritdoc />
+    public async Task<StoreWriteResult<T>> UpdateAsync<T>(
+        EntityRef entity,
+        Func<T, T> update,
+        CancellationToken ct = default) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        await using var connection = await OpenAsync(ct);
+        // The read and the write share one immediate transaction: two CLI processes cannot both
+        // read the same revision and then overwrite each other's result.
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var type = TypeName(typeof(T));
+        string? json;
+        long revision;
+        await using (var read = connection.CreateCommand())
+        {
+            read.Transaction = transaction;
+            read.CommandText =
+                "SELECT type, json, revision FROM components WHERE kind = $kind AND id = $id";
+            read.Parameters.AddWithValue("$kind", entity.Kind);
+            read.Parameters.AddWithValue("$id", entity.Id);
+            await using var reader = await read.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct))
+            {
+                transaction.Rollback();
+                return new StoreWriteResult<T>(StoreWriteStatus.Missing, 0, null);
+            }
+
+            if (!string.Equals(reader.GetString(0), type, StringComparison.Ordinal))
+            {
+                transaction.Rollback();
+                return new StoreWriteResult<T>(StoreWriteStatus.TypeMismatch, 0, null);
+            }
+
+            json = reader.GetString(1);
+            revision = reader.GetInt64(2);
+        }
+
+        var current = JsonSerializer.Deserialize<T>(json, _json);
+        if (current is null)
+        {
+            transaction.Rollback();
+            return new StoreWriteResult<T>(StoreWriteStatus.TypeMismatch, 0, null);
+        }
+
+        var next = update(current);
+        ArgumentNullException.ThrowIfNull(next);
+        var nextJson = JsonSerializer.Serialize(next, _json);
+        await using (var write = connection.CreateCommand())
+        {
+            write.Transaction = transaction;
+            write.CommandText =
+                """
+                UPDATE components
+                SET json = $json, revision = revision + 1
+                WHERE kind = $kind AND id = $id
+                """;
+            write.Parameters.AddWithValue("$kind", entity.Kind);
+            write.Parameters.AddWithValue("$id", entity.Id);
+            write.Parameters.AddWithValue("$json", nextJson);
+            var changed = await write.ExecuteNonQueryAsync(ct);
+            if (changed != 1)
+            {
+                transaction.Rollback();
+                return new StoreWriteResult<T>(StoreWriteStatus.Missing, 0, null);
+            }
+        }
+
+        await transaction.CommitAsync(ct);
+        return new StoreWriteResult<T>(StoreWriteStatus.Written, revision + 1, next);
+    }
+
+    /// <inheritdoc />
     public async IAsyncEnumerable<(EntityRef Entity, T Value)> QueryAsync<T>(
         [EnumeratorCancellation] CancellationToken ct = default) where T : class
     {

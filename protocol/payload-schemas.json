@@ -673,6 +673,31 @@
         }
       }
     },
+    "ModuleRegistryUpdateView": {
+      "schemaVersion": 1,
+      "properties": {
+        "requested": {
+          "type": "string",
+          "nullable": true
+        },
+        "all": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "ref": "ModuleRegistryUpdateRow",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
     "ModuleRegistryView": {
       "schemaVersion": 1,
       "properties": {

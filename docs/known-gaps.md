@@ -58,9 +58,22 @@ production composition registers a backed operation and a test exercises it.
   whole-archive SHA-256 before extraction; a local directory install has no archive digest, so only
   v2 binds sibling files.
 - `rl module verify` is trust-only: it checks manifest, compatibility, digest, signature,
-  revocation and declared dependencies without loading the assembly. `install`, `update`, `rollback`
-  and `registry install` do run the package's module code during staging validation, so installing
-  executes trusted code even when deployment policy later refuses it.
+  revocation and declared dependencies without loading the assembly. `install`, `update`, `rollback`,
+  `registry install` and `registry update` do run the package's module code during staging
+  validation, so installing executes trusted code even when deployment policy later refuses it.
+- `rl module registry update ID` and `rl module registry update --all` resolve the newest signed
+  offer for modules whose manifest declares `distribution: registry` and use the same download,
+  staging, trust and rollback path as `registry install`. A module installed from a local directory
+  is skipped; a bundled module is never replaced. The resolver has no lockfile and a multi-package
+  update is not one transaction: a dependency that installed before a later failure remains on disk
+  with its previous version retained as a rollback point.
+- `IStore` remains the upsert/read/delete/query surface. `IStoreAtomic` is the optional
+  cross-process insert-if-absent and read-modify-write capability; the SQLite and in-memory stores
+  implement it, and `ComponentStore` forwards plain entities while refusing migrated component kinds
+  so the component migration boundary is never bypassed. The local-library repository uses it, so
+  two CLI processes cannot both create the same id or lose a launch-count update. A store that does
+  not expose `IStoreAtomic` still falls back to the repository's process-local gate; third-party
+  stores should implement the capability when they are shared by more than one process.
 - Isolated modules run command handlers in a worker process, but registration and product
   contributions still run in the host: this is not a sandbox. One module generation uses one
   collectible `AssemblyLoadContext`, so modules can share private dependencies; unloading is
@@ -69,7 +82,8 @@ production composition registers a backed operation and a test exercises it.
   the old context in the same process. A one-shot CLI process exits instead. The unload is a GC
   boundary, not a guarantee that an object graph with an external root disappears; on Windows a
   DLL mapped by the old generation can still prevent an in-place update until collection completes.
-  Registry installs resolve dependency ranges, but this is not a general-purpose package manager.
+  Registry installs and updates resolve dependency ranges, but there is no lockfile and this is not
+  a general-purpose package manager.
 - The account provider modules declare game-session capabilities; Microsoft advertises the Minecraft
   Java session flavor. A different game needs its own capability/provider contract.
 

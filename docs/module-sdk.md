@@ -452,17 +452,33 @@ rl module install ./Re.Sample.ExternalModule
 rl module install game-1.0.0.tar.gz
 rl module install ./Re.Sample.ExternalModule --replace
 rl module update game-1.0.0.tar.gz
+rl module registry update --all
 rl module rollback external-sample
 rl module remove external-sample --yes
 ```
 
 `rl module verify` is trust-only: it unpacks a package, reads `module.json`, checks schema and host
 API compatibility, the assembly digest, signature, revocation policy and declared `after`
-dependencies, and never loads the assembly or calls `Register`. `install`, `update`, `rollback` and
-`registry install` are different: they stage the package and run the production
+dependencies, and never loads the assembly or calls `Register`. `install`, `update`, `rollback`,
+`registry install` and `registry update` are different: they stage the package and run the production
 `LauncherModuleLoader`, which constructs the module and calls `Register`/`Configure`, because that
 is how the host proves the package is loadable. Installing a package therefore executes trusted
 code even if a later deployment policy refuses it at startup.
+
+`rl module registry update ID` and `--all` resolve the newest signed offer for installed modules
+whose manifest declares `distribution: registry`; they reuse the registry install path, so the
+archive digest, trust policy and rollback point are the same. A module installed from a local
+directory is skipped, a bundled module is never replaced, and an already-newest module is reported
+without reinstalling. The resolver has no lockfile; a multi-package update is not one transaction,
+and a later failure leaves earlier dependency installs in place with their previous directories
+retained as rollback points.
+
+Modules that store durable records receive `IStore`. The SQLite and in-memory implementations also
+expose the optional `IStoreAtomic` capability for cross-process insert-if-absent and
+read-modify-write; `ComponentStore` forwards it for plain entities but refuses migrated component
+kinds so the migration boundary is preserved. A repository should use it when more than one
+process may write the same record; otherwise its own process-local gate cannot prevent two CLI
+processes from racing.
 
 `module list` reports the writable root, the bundled roots, trust mode, revocation freshness,
 trust-history state, each module's version/entry/assembly, verified trust evidence, declared

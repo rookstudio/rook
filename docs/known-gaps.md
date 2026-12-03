@@ -22,7 +22,7 @@ production composition registers a backed operation and a test exercises it.
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
   A key compromise still needs a new launcher anchor, because the feed uses the same release key.
 - The launcher app and official games are still `1.0.0`; the generic `steam` module is `1.2.2`
-  and the `library` module is `2.1.0`. No public launcher release tag has been cut from this
+  and the `library` module is `2.2.0`. No public launcher release tag has been cut from this
   checkout yet, so the default update
   URL has no manifest until the first release workflow run. `ModuleContract` stays `1` because its
   surface did not change (the types moved to `Re.Module.Contracts` with the same names);
@@ -35,6 +35,13 @@ production composition registers a backed operation and a test exercises it.
 
 ## Modules and trust
 
+- The local library importers are read-only snapshots of another launcher's files. They do not run
+  the source client, do not keep watching it, and do not overwrite an existing Rook id. Steam
+  shortcuts and installed Steam apps are deliberately separate sources (`steam` and
+  `steam-apps`); the Steam module remains the canonical `steam:<id>` surface.
+- Online library metadata is opt-in and currently only supports Steam store records for entries
+  imported from `steam-apps`. Heroic, GOG, Bottles and RetroArch scans use local files only; remote
+  artwork URLs from those launchers are not fetched by the importer.
 - Modules are trusted startup code in the launcher process. Signatures are admission control, not a
   sandbox: a module can read the launcher's filesystem, environment and network.
 - A malformed command declaration is a registration diagnostic naming the plugin; that declaration

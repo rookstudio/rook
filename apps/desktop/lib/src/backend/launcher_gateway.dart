@@ -1,5 +1,5 @@
-import 'package:relauncher_desktop/src/domain/overview.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:rook_desktop/src/domain/overview.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
 
 /// One event stream item. The generated protobuf message is the wire truth; the
 /// UI only reads it.

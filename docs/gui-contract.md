@@ -225,26 +225,26 @@ but must not invent progress for an external store.
 
 ## Run every product command
 
-The wire package stays `relauncher.v1`; the handshake's `protocol_version` is 1.
+The wire package stays `rook.v1`; the handshake's `protocol_version` is 1.
 The wire carries the handshake, generic command RPCs, the command event, the operation list and
 the prompt bridge. The home-screen snapshot is not a typed RPC: the shell reads it with
 `RunCommand(['overview'])` and decodes `data.payload`. Legacy game-specific RPCs remain removed
 rather than kept as a second path, and no new game-shaped message replaces them.
 
-Every RPC must carry the daemon's per-run token in the `x-relauncher-token` metadata header. The
+Every RPC must carry the daemon's per-run token in the `x-rook-token` metadata header. The
 daemon writes 32 random bytes as 64 lowercase hex characters (`0600`, parent directory `0700`) to
-the first of `RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
-`$XDG_STATE_HOME/relauncher/daemon.token` or `$HOME/.local/state/relauncher/daemon.token`, with
-`relaunchd.pid` beside it. A missing or wrong token is `UNAUTHENTICATED`; the daemon is loopback-only
+the first of `ROOKD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/rook/daemon.token`,
+`$XDG_STATE_HOME/rook/daemon.token` or `$HOME/.local/state/rook/daemon.token`, with
+`rookd.pid` beside it. A missing or wrong token is `UNAUTHENTICATED`; the daemon is loopback-only
 and has no TLS, so the token file is the credential. A client that does not match the daemon's
 protocol version refuses to drive it, and the server likewise rejects a mismatched `Hello` with
 `FAILED_PRECONDITION`, naming both versions.
 
-`relaunchd` is the gRPC edge in front of the CLI's own daemon (`rl daemon run`), so a surface never
+`rookd` is the gRPC edge in front of the CLI's own daemon (`rl daemon run`), so a surface never
 has to reimplement a product rule, parse terminal text or run a child. The edge keeps the token and
 the gRPC limits; command execution and the operation ledger belong to the core daemon, which it
-reaches over a Unix socket (`RELAUNCH_RL_DAEMON_SOCKET`, then
-`$XDG_RUNTIME_DIR/relauncher/daemon.sock`, then `$XDG_DATA_HOME/relauncher/run/daemon.sock`). When
+reaches over a Unix socket (`ROOK_RL_DAEMON_SOCKET`, then
+`$XDG_RUNTIME_DIR/rook/daemon.sock`, then `$XDG_DATA_HOME/rook/run/daemon.sock`). When
 the socket is absent it starts `rl daemon run` once.
 
 - `RunCommand(argv)` runs one bounded command and returns `succeeded`, the flat
@@ -286,7 +286,7 @@ belong to the core daemon and keep running, so a surface reattaches and resumes
 `WatchEvents` from its last sequence. `ListOperations` is the core daemon's merged
 ledger: kernel operations and command sessions in one list, newest started first.
 
-`relaunchd` retries the core daemon after a crash: a socket that stopped listening is treated as a
+`rookd` retries the core daemon after a crash: a socket that stopped listening is treated as a
 dead core, one autostart is serialized across concurrent RPCs, and the client re-reads the token on
 every call because the edge regenerates it per run. The Flutter controller reconnects an operation
 stream from its last delivered sequence with bounded backoff.

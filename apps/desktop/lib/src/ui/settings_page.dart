@@ -1,15 +1,15 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
-import 'package:relauncher_desktop/src/domain/payloads.g.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
-import 'package:relauncher_desktop/src/state/command_data.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/command_panel.dart';
-import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
-import 'package:relauncher_desktop/src/version.dart';
+import 'package:rook_desktop/src/backend/launcher_gateway.dart';
+import 'package:rook_desktop/src/domain/payloads.g.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
+import 'package:rook_desktop/src/state/command_data.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/command_panel.dart';
+import 'package:rook_desktop/src/ui/components.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/version.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.controller});
@@ -128,7 +128,7 @@ class _SettingsPageState extends State<SettingsPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageIntro(
-                eyebrow: 'RELAUNCHER // SETTINGS',
+                eyebrow: 'ROOK // SETTINGS',
                 title: 'Settings',
                 subtitle:
                     'Durable product settings with their real source. '
@@ -179,8 +179,8 @@ class _SettingsPageState extends State<SettingsPage> {
                         : 'Real launcher daemon',
                     subtitle: _controller.backendIsFake
                         ? 'No socket, network, disk or game process is touched. '
-                              'Start relaunchd to drive real state.'
-                        : 'relaunchd ${_controller.daemonVersion ?? ''} · '
+                              'Start rookd to drive real state.'
+                        : 'rookd ${_controller.daemonVersion ?? ''} · '
                               'desktop $appVersion · '
                               'every install, launch and command call drives the real rl core.',
                     trailing: StatusPill(

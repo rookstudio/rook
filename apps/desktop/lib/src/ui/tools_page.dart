@@ -1,14 +1,14 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
-import 'package:relauncher_desktop/src/state/command_catalog.dart';
-import 'package:relauncher_desktop/src/state/command_data.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/command_form.dart';
-import 'package:relauncher_desktop/src/ui/command_panel.dart';
-import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
+import 'package:rook_desktop/src/state/command_catalog.dart';
+import 'package:rook_desktop/src/state/command_data.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/command_form.dart';
+import 'package:rook_desktop/src/ui/command_panel.dart';
+import 'package:rook_desktop/src/ui/components.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
 
 class ToolsPage extends StatefulWidget {
   const ToolsPage({super.key, required this.controller});
@@ -161,7 +161,7 @@ class _ToolsPageState extends State<ToolsPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageIntro(
-                eyebrow: 'RELAUNCHER // TOOLS',
+                eyebrow: 'ROOK // TOOLS',
                 title: 'Diagnostics',
                 subtitle:
                     'Doctor, the operation daemon and the raw product command surface. '

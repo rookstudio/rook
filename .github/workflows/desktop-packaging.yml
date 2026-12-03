@@ -14,11 +14,11 @@ jobs:
         include:
           - os: windows-latest
             build: windows
-            artifact: relauncher-desktop-windows-x64
+            artifact: rook-desktop-windows-x64
             path: rook/apps/desktop/build/windows/x64/runner/Release/
           - os: macos-latest
             build: macos
-            artifact: relauncher-desktop-macos
+            artifact: rook-desktop-macos
             path: rook/apps/desktop/build/macos/Build/Products/Release/
     runs-on: ${{ matrix.os }}
     steps:

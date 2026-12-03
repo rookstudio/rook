@@ -17,7 +17,7 @@ command -v sha256sum >/dev/null || {
   exit 1
 }
 
-archives=(rl-linux-x64.tar.gz relauncher-desktop-linux-x64.tar.gz)
+archives=(rl-linux-x64.tar.gz rook-desktop-linux-x64.tar.gz)
 present=()
 for name in "${archives[@]}"; do
   [ -f "$dir/$name" ] && present+=("$name")

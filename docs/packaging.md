@@ -10,7 +10,7 @@
   it automatically and fail closed on a mismatch. This is an integrity checksum, not a publisher
   signature.
 - `artifacts/SHA256SUMS` and `artifacts/SHA256SUMS.sig`: the release list covering
-  `rl-linux-x64.tar.gz` and, when built, `relauncher-desktop-linux-x64.tar.gz`, plus its detached
+  `rl-linux-x64.tar.gz` and, when built, `rook-desktop-linux-x64.tar.gz`, plus its detached
   ECDSA P-256 signature. The gate always writes the list; it signs it only when
   `RL_RELEASE_SIGNING_KEY` names the private key.
 
@@ -30,7 +30,7 @@ modules, so the base archive cannot grow a game by accident. Host-owned platform
 native Skia/SQLite assets and XML documentation are stripped from every package, so a module
 carries only its own code and private libraries. With `RL_REQUIRE_SIGNED_MODULES=1` it refuses to
 publish unless `RL_MODULE_SIGNING_KEY` is set; the gate sets neither. User installs target
-`$XDG_DATA_HOME/relauncher/user-modules`, outside both the CLI and desktop install roots.
+`$XDG_DATA_HOME/rook/user-modules`, outside both the CLI and desktop install roots.
 
 ## Release checksums and signature
 
@@ -63,17 +63,17 @@ and requires a modified archive to be rejected before anything is written.
 ## Install layout
 
 ```text
-$XDG_DATA_HOME/relauncher/
+$XDG_DATA_HOME/rook/
   cli/        # CLI binary + bundled modules (install.sh)
   app/        # desktop bundle (install-desktop.sh)
   user-modules/
 ```
 
-Runtime daemon state lives outside that tree under `$XDG_RUNTIME_DIR/relauncher`: the per-run
-`daemon.token` (`0600`, directory `0700`), the Rust adapter's `relaunchd.pid`, and the C# background
+Runtime daemon state lives outside that tree under `$XDG_RUNTIME_DIR/rook`: the per-run
+`daemon.token` (`0600`, directory `0700`), the Rust adapter's `rookd.pid`, and the C# background
 daemon's `daemon.pid` and Unix socket.
-The Rust `relaunchd` adapter listens on loopback TCP rather than a Unix socket, and every RPC to it
-presents the token in `x-relauncher-token`; the token is regenerated on each daemon start.
+The Rust `rookd` adapter listens on loopback TCP rather than a Unix socket, and every RPC to it
+presents the token in `x-rook-token`; the token is regenerated on each daemon start.
 
 `scripts/install.sh` replaces `cli` by staging and rename and links `~/.local/bin/rl`; a previous
 CLI tree at `app` (contains `rl`, no `run.sh`) is migrated to `cli` first. `install-desktop.sh`
@@ -128,7 +128,7 @@ flutter config --enable-macos-desktop
 flutter build macos --release
 ```
 
-The expected bundle is `build/macos/Build/Products/Release/relauncher_desktop.app`. Signing,
+The expected bundle is `build/macos/Build/Products/Release/rook_desktop.app`. Signing,
 notarization and Keychain behavior are untested.
 
 ## Known gaps

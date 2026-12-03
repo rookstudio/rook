@@ -2,8 +2,8 @@
 Type=Application
 Name=Rook
 Comment=Launch and manage installed games through modules
-Exec=relauncher-desktop
-Icon=relauncher
+Exec=rook-desktop
+Icon=rook
 Terminal=false
 Categories=Game;Utility;
-StartupWMClass=relauncher_desktop
+StartupWMClass=rook_desktop

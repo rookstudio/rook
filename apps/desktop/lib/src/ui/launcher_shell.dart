@@ -1,22 +1,22 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
-import 'package:relauncher_desktop/src/domain/overview.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/accounts_page.dart';
-import 'package:relauncher_desktop/src/ui/activity_page.dart';
-import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/home_page.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
-import 'package:relauncher_desktop/src/ui/library_page.dart';
-import 'package:relauncher_desktop/src/ui/game_workspace_page.dart';
-import 'package:relauncher_desktop/src/ui/modules_page.dart';
-import 'package:relauncher_desktop/src/ui/prompt_banner.dart';
-import 'package:relauncher_desktop/src/ui/registry_page.dart';
-import 'package:relauncher_desktop/src/ui/settings_page.dart';
-import 'package:relauncher_desktop/src/ui/sharing_page.dart';
-import 'package:relauncher_desktop/src/ui/tools_page.dart';
+import 'package:rook_desktop/src/backend/launcher_gateway.dart';
+import 'package:rook_desktop/src/domain/overview.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/accounts_page.dart';
+import 'package:rook_desktop/src/ui/activity_page.dart';
+import 'package:rook_desktop/src/ui/components.dart';
+import 'package:rook_desktop/src/ui/home_page.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/ui/library_page.dart';
+import 'package:rook_desktop/src/ui/game_workspace_page.dart';
+import 'package:rook_desktop/src/ui/modules_page.dart';
+import 'package:rook_desktop/src/ui/prompt_banner.dart';
+import 'package:rook_desktop/src/ui/registry_page.dart';
+import 'package:rook_desktop/src/ui/settings_page.dart';
+import 'package:rook_desktop/src/ui/sharing_page.dart';
+import 'package:rook_desktop/src/ui/tools_page.dart';
 
 enum LauncherSection {
   home,

@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:relauncher_desktop/src/backend/grpc_launcher_gateway.dart';
-import 'package:relauncher_desktop/src/domain/library.dart';
-import 'package:relauncher_desktop/src/state/command_data.dart';
+import 'package:rook_desktop/src/backend/grpc_launcher_gateway.dart';
+import 'package:rook_desktop/src/domain/library.dart';
+import 'package:rook_desktop/src/state/command_data.dart';
 
 /// Real library acceptance: scripts/check-library-desktop.sh builds the optional
 /// module, starts the real daemon with it and enables this suite. It is skipped

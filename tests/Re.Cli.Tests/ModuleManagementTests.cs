@@ -510,7 +510,7 @@ public sealed class ModuleManagementTests
         {
             Base = Path.Combine(
                 Path.GetTempPath(),
-                "relauncher-module-management",
+                "rook-module-management",
                 Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Base);
         }

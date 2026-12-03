@@ -3,7 +3,7 @@ namespace Re.Platform.Local;
 /// <summary>XDG-aware locations for durable product data, configuration and cache.</summary>
 public sealed record ProductPaths
 {
-    private const string ProductDirectory = "relauncher";
+    private const string ProductDirectory = "rook";
 
     private readonly string? _runtimeHome;
 
@@ -59,7 +59,7 @@ public sealed record ProductPaths
     {
         get
         {
-            var configured = Environment.GetEnvironmentVariable("RELAUNCH_RL_DAEMON_SOCKET");
+            var configured = Environment.GetEnvironmentVariable("ROOK_RL_DAEMON_SOCKET");
             return string.IsNullOrWhiteSpace(configured)
                 ? Path.Combine(RuntimeRoot, "daemon.sock")
                 : Path.GetFullPath(configured);

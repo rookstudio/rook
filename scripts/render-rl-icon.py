@@ -54,7 +54,7 @@ rows = [''.join(index(image.getpixel((x, y))) for x in range(32)) for y in range
 
 write_ico(brand / 'rl.ico', svg, (16, 24, 32, 48, 64, 128, 256))
 
-desktop_svg = (root / 'apps/desktop/linux/relauncher.svg').read_bytes()
+desktop_svg = (root / 'apps/desktop/linux/rook.svg').read_bytes()
 write_ico(root / 'apps/desktop/windows/runner/resources/app_icon.ico',
           desktop_svg, (16, 24, 32, 48, 64, 128, 256))
 

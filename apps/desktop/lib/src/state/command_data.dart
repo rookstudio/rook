@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:relauncher_desktop/src/domain/payloads.g.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:rook_desktop/src/domain/payloads.g.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
 
 /// Raised when a result claims a built-in payload contract this shell cannot
 /// safely decode. A newer daemon must not be rendered as if its shape matched.

@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:relauncher_desktop/src/backend/backend_resolver.dart';
-import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:rook_desktop/src/backend/backend_resolver.dart';
+import 'package:rook_desktop/src/backend/fake_launcher_gateway.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
 
 class _FailingGateway extends FakeLauncherGateway {
   @override

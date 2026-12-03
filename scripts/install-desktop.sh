@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # User-level install/uninstall for the packaged Linux desktop. The bundle lives at
-# `$XDG_DATA_HOME/relauncher/app`, apart from the CLI tree at `.../relauncher/cli`.
-# Product data and user-installed game modules under `.../relauncher/user-modules` are never
+# `$XDG_DATA_HOME/rook/app`, apart from the CLI tree at `.../rook/cli`.
+# Product data and user-installed game modules under `.../rook/user-modules` are never
 # touched by either install or uninstall.
 #
 # Usage:
@@ -15,12 +15,12 @@
 set -euo pipefail
 
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
-app="$data/relauncher/app"
-desktop="$data/applications/relauncher.desktop"
-icon="$data/icons/hicolor/scalable/apps/relauncher.svg"
+app="$data/rook/app"
+desktop="$data/applications/rook.desktop"
+icon="$data/icons/hicolor/scalable/apps/rook.svg"
 
 fail() { printf 'install-desktop: %s\n' "$1" >&2; exit 1; }
-running() { pgrep -f "$app/relauncher_desktop" >/dev/null 2>&1; }
+running() { pgrep -f "$app/rook_desktop" >/dev/null 2>&1; }
 
 uninstall=false
 no_verify=false
@@ -76,7 +76,7 @@ fi
 source="${source:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 [ -e "$source" ] || fail "package not found: $source"
 
-staging="$data/relauncher/.desktop-install.$$"
+staging="$data/rook/.desktop-install.$$"
 trap 'rm -rf "$staging"' EXIT
 
 # The official release public key (ECDSA P-256). It verifies SHA256SUMS.sig beside an archive;
@@ -164,7 +164,7 @@ fi
 
 running && fail "Rook desktop is running from $app; quit it before installing"
 
-old="$data/relauncher/.desktop-old.$$"
+old="$data/rook/.desktop-old.$$"
 mkdir -p "$staging" "$(dirname "$desktop")" "$(dirname "$icon")"
 
 if [ -d "$source" ]; then
@@ -199,9 +199,9 @@ rm -rf "$old"
 sed \
   -e "s|^Exec=.*|Exec=$app/run.sh|" \
   -e "s|^Icon=.*|Icon=$icon|" \
-  "$app/relauncher.desktop" >"$desktop"
-install -m644 "$app/relauncher.svg" "$icon"
-chmod +x "$app/run.sh" "$app/relauncher_desktop" "$app/relaunchd" "$app/rl"
+  "$app/rook.desktop" >"$desktop"
+install -m644 "$app/rook.svg" "$icon"
+chmod +x "$app/run.sh" "$app/rook_desktop" "$app/rookd" "$app/rl"
 command -v update-desktop-database >/dev/null 2>&1 && \
   update-desktop-database "$(dirname "$desktop")" >/dev/null 2>&1 || true
 printf 'Installed Rook %s at %s\n' "$(cat "$app/VERSION")" "$app"

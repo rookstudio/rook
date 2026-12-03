@@ -6,7 +6,7 @@ namespace Re.Platform.Local.Tests;
 public sealed class MetadataCacheHealthTests : IDisposable
 {
     private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "relauncher-metadata-health-" + Guid.NewGuid().ToString("N"));
+        Path.GetTempPath(), "rook-metadata-health-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose()
     {

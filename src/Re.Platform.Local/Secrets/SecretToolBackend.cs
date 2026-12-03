@@ -6,7 +6,7 @@ namespace Re.Platform.Local.Secrets;
 
 internal sealed class SecretToolBackend : ISecretServiceBackend
 {
-    private const string ApplicationAttribute = "relauncher";
+    private const string ApplicationAttribute = "rook";
     private const int DiagnosticLimit = 32 * 1024;
     private const int OutputLimit = 1024 * 1024;
     private readonly string _command;

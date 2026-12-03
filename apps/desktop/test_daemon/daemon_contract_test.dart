@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:relauncher_desktop/src/backend/grpc_launcher_gateway.dart';
-import 'package:relauncher_desktop/src/domain/payloads.g.dart';
-import 'package:relauncher_desktop/src/state/command_data.dart';
+import 'package:rook_desktop/src/backend/grpc_launcher_gateway.dart';
+import 'package:rook_desktop/src/domain/payloads.g.dart';
+import 'package:rook_desktop/src/state/command_data.dart';
 
 /// The real transport contract: a headless daemon and the gRPC edge are
 /// started by scripts/check-desktop-daemon.sh, then this suite speaks the same
@@ -26,7 +26,7 @@ void main() {
     final hello = await gateway.hello();
     expect(hello.protocolVersion, 1);
     expect(hello.schemaVersion, 1);
-    expect(hello.daemonVersion, startsWith('relaunchd-'));
+    expect(hello.daemonVersion, startsWith('rookd-'));
   });
 
   test('overview is a typed payload', () async {

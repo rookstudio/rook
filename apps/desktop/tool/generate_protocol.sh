@@ -14,4 +14,4 @@ mkdir -p "$root/apps/desktop/lib/src/protocol"
 protoc \
   -I "$root/protocol" \
   --dart_out=grpc:"$root/apps/desktop/lib/src/protocol" \
-  "$root/protocol/relauncher/v1/launcher.proto"
+  "$root/protocol/rook/v1/launcher.proto"

@@ -10,7 +10,7 @@ namespace Re.Platform.Local.Tests.Secrets;
 public sealed class SecretToolBackendTests : IDisposable
 {
     private readonly string _root =
-        Path.Combine(Path.GetTempPath(), "relauncher-secret-tool-" + Guid.NewGuid().ToString("N"));
+        Path.Combine(Path.GetTempPath(), "rook-secret-tool-" + Guid.NewGuid().ToString("N"));
 
     private readonly string _client;
 

@@ -639,7 +639,7 @@ pub(crate) struct OperationSummaryFrame {
 /// The socket the core daemon listens on, resolved exactly like `ProductPaths.FromEnvironment`.
 pub(crate) fn socket_path_from_environment() -> PathBuf {
     socket_path(
-        std::env::var("RELAUNCH_RL_DAEMON_SOCKET").ok(),
+        std::env::var("ROOK_RL_DAEMON_SOCKET").ok(),
         std::env::var("XDG_RUNTIME_DIR").ok(),
         std::env::var("XDG_DATA_HOME").ok(),
         std::env::var("HOME").ok(),
@@ -656,12 +656,12 @@ pub(crate) fn socket_path(
         return PathBuf::from(value);
     }
     if let Some(value) = absolute(runtime) {
-        return PathBuf::from(value).join("relauncher/daemon.sock");
+        return PathBuf::from(value).join("rook/daemon.sock");
     }
     let data = absolute(data)
         .or_else(|| non_empty(home).map(|home| format!("{home}/.local/share")))
         .unwrap_or_else(|| "/tmp".into());
-    PathBuf::from(data).join("relauncher/run/daemon.sock")
+    PathBuf::from(data).join("rook/run/daemon.sock")
 }
 
 fn non_empty(value: Option<String>) -> Option<String> {

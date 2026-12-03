@@ -4,7 +4,7 @@ The base artifact has no game module. A game arrives as a startup module under `
 project, one manifest, one `ILauncherModule` implementation. The core discovers it from
 `modules/<id>/module.json` at startup; it never references the module project. Game modules are
 published separately from the launcher archive and installed into
-`$XDG_DATA_HOME/relauncher/user-modules`, so a launcher upgrade never removes a game.
+`$XDG_DATA_HOME/rook/user-modules`, so a launcher upgrade never removes a game.
 
 This is the checklist for the next game. Minecraft, Sunrise, Terraria, RimWorld and Valheim are
 the shipping examples: a launcher-managed ecosystem, a direct-download ecosystem, a Steam-only

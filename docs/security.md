@@ -36,11 +36,11 @@ filesystem, network and process permissions, and the module's registration still
 
 ## Local daemon
 
-The Rust `relaunchd` adapter listens on loopback TCP and has no TLS. On every start it writes 32
-random bytes as 64 lowercase hex characters to the first of `RELAUNCHD_TOKEN_FILE`,
-`$XDG_RUNTIME_DIR/relauncher/daemon.token`, `$XDG_STATE_HOME/relauncher/daemon.token` or
-`$HOME/.local/state/relauncher/daemon.token`, with mode `0600` in a `0700` directory, and writes
-`relaunchd.pid` beside it. Every RPC must present that token in the `x-relauncher-token` metadata
+The Rust `rookd` adapter listens on loopback TCP and has no TLS. On every start it writes 32
+random bytes as 64 lowercase hex characters to the first of `ROOKD_TOKEN_FILE`,
+`$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token` or
+`$HOME/.local/state/rook/daemon.token`, with mode `0600` in a `0700` directory, and writes
+`rookd.pid` beside it. Every RPC must present that token in the `x-rook-token` metadata
 header; a missing or wrong value is `UNAUTHENTICATED`. The token is regenerated on every start, so
 a restarted daemon invalidates old connections. The token file is the credential: any process that
 can read it can drive the daemon.

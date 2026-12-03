@@ -2,15 +2,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/domain/overview.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
-import 'package:relauncher_desktop/src/state/command_catalog.dart';
-import 'package:relauncher_desktop/src/state/command_data.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/command_form.dart';
-import 'package:relauncher_desktop/src/ui/command_panel.dart';
-import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/domain/overview.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
+import 'package:rook_desktop/src/state/command_catalog.dart';
+import 'package:rook_desktop/src/state/command_data.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/command_form.dart';
+import 'package:rook_desktop/src/ui/command_panel.dart';
+import 'package:rook_desktop/src/ui/components.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
 
 /// One installed game as its own launcher. Everything specific to a game comes
 /// from its module: readiness and instances from the overview, and every action
@@ -156,7 +156,7 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
               ),
               const SizedBox(height: 6),
               PageIntro(
-                eyebrow: 'RELAUNCHER // ${_root.toUpperCase()}',
+                eyebrow: 'ROOK // ${_root.toUpperCase()}',
                 title: game.name,
                 subtitle: game.summary.isEmpty
                     ? 'A module-owned game surface.'

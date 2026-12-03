@@ -13,7 +13,7 @@ public sealed class VaultAvailabilityTests : IDisposable
 {
     private readonly string? _originalPath = Environment.GetEnvironmentVariable("PATH");
     private readonly string _root = Path.Combine(
-        Path.GetTempPath(), "relauncher-vault-path-" + Guid.NewGuid().ToString("N"));
+        Path.GetTempPath(), "rook-vault-path-" + Guid.NewGuid().ToString("N"));
 
     [Fact]
     public void InspectAvailability_ClientOnPath_IsAvailable()

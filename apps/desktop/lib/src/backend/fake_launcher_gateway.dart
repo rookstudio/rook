@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fixnum/fixnum.dart';
-import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
-import 'package:relauncher_desktop/src/domain/overview.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
+import 'package:rook_desktop/src/backend/launcher_gateway.dart';
+import 'package:rook_desktop/src/domain/overview.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
 
 /// An in-process fake of the v2 protocol. It exercises the same overview ->
 /// command -> event flow as the real daemon, but never touches the network,
@@ -273,11 +273,11 @@ class FakeLauncherGateway implements LauncherGateway {
       return _commandSuccess(
         fields: [
           CommandField(label: 'Daemon', value: 'running'),
-          CommandField(label: 'Socket', value: '/tmp/relauncher-fake.sock'),
+          CommandField(label: 'Socket', value: '/tmp/rook-fake.sock'),
         ],
         payload: {
           'listening': true,
-          'socketPath': '/tmp/relauncher-fake.sock',
+          'socketPath': '/tmp/rook-fake.sock',
           'pid': null,
           'pidAlive': false,
         },
@@ -367,7 +367,7 @@ class FakeLauncherGateway implements LauncherGateway {
         payload: {
           'modules': _fakeModules(),
           'trustMode': 'permissive',
-          'root': '/var/lib/relauncher/modules',
+          'root': '/var/lib/rook/modules',
           'diagnostics': <String>[],
           'warning': 'Modules run as trusted code in the launcher process; signatures are admission control, not a sandbox.',
         },
@@ -1442,9 +1442,9 @@ class FakeLauncherGateway implements LauncherGateway {
     {
       'id': 're:core',
       'version': '1.4.0',
-      'entry': 'ReLauncher.Core.dll',
-      'assembly': 'ReLauncher.Core',
-      'directory': '/var/lib/relauncher/modules/re.core',
+      'entry': 'Rook.Core.dll',
+      'assembly': 'Rook.Core',
+      'directory': '/var/lib/rook/modules/re.core',
       'permissions': ['process', 'write'],
       'capabilities': ['launcher:runtime'],
       'signed': false,
@@ -1455,7 +1455,7 @@ class FakeLauncherGateway implements LauncherGateway {
       'version': '0.9.2',
       'entry': 'Alpha.dll',
       'assembly': 'Alpha',
-      'directory': '/var/lib/relauncher/modules/eco.alpha',
+      'directory': '/var/lib/rook/modules/eco.alpha',
       'permissions': ['network', 'process'],
       'capabilities': ['game:alpha'],
       'signed': true,
@@ -1466,7 +1466,7 @@ class FakeLauncherGateway implements LauncherGateway {
       'version': '0.1.0',
       'entry': 'Beta.dll',
       'assembly': 'Beta',
-      'directory': '/var/lib/relauncher/modules/eco.beta',
+      'directory': '/var/lib/rook/modules/eco.beta',
       'permissions': <String>[],
       'capabilities': <String>[],
       'signed': false,

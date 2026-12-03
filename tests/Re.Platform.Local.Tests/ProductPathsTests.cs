@@ -13,14 +13,14 @@ public sealed class ProductPathsTests
             Path.Combine(root, "config"),
             Path.Combine(root, "cache"));
 
-        paths.Data.Should().Be(Path.Combine(root, "data", "relauncher"));
-        paths.Config.Should().Be(Path.Combine(root, "config", "relauncher"));
-        paths.Cache.Should().Be(Path.Combine(root, "cache", "relauncher"));
-        paths.Store.Should().Be(Path.Combine(root, "data", "relauncher", "product.db"));
+        paths.Data.Should().Be(Path.Combine(root, "data", "rook"));
+        paths.Config.Should().Be(Path.Combine(root, "config", "rook"));
+        paths.Cache.Should().Be(Path.Combine(root, "cache", "rook"));
+        paths.Store.Should().Be(Path.Combine(root, "data", "rook", "product.db"));
         paths.KernelWorkspace.Should().Be(
-            Path.Combine(root, "data", "relauncher", "kernel"));
+            Path.Combine(root, "data", "rook", "kernel"));
         paths.UserModules.Should().Be(
-            Path.Combine(root, "data", "relauncher", "user-modules"));
+            Path.Combine(root, "data", "rook", "user-modules"));
     }
 
     [Fact]
@@ -35,9 +35,9 @@ public sealed class ProductPathsTests
 
         var paths = ProductPaths.FromEnvironment();
 
-        paths.Data.Should().Be(Path.Combine(root, ".local", "share", "relauncher"));
-        paths.Config.Should().Be(Path.Combine(root, ".config", "relauncher"));
-        paths.Cache.Should().Be(Path.Combine(root, ".cache", "relauncher"));
+        paths.Data.Should().Be(Path.Combine(root, ".local", "share", "rook"));
+        paths.Config.Should().Be(Path.Combine(root, ".config", "rook"));
+        paths.Cache.Should().Be(Path.Combine(root, ".cache", "rook"));
     }
 
     [Fact]
@@ -53,9 +53,9 @@ public sealed class ProductPathsTests
 
         var paths = ProductPaths.FromEnvironment();
 
-        paths.Data.Should().Be(Path.Combine(root, ".local", "share", "relauncher"));
-        paths.Config.Should().Be(Path.Combine(root, ".config", "relauncher"));
-        paths.Cache.Should().Be(Path.Combine(root, ".cache", "relauncher"));
+        paths.Data.Should().Be(Path.Combine(root, ".local", "share", "rook"));
+        paths.Config.Should().Be(Path.Combine(root, ".config", "rook"));
+        paths.Cache.Should().Be(Path.Combine(root, ".cache", "rook"));
         paths.RuntimeRoot.Should().Be(Path.Combine(paths.Data, "run"));
     }
 
@@ -64,7 +64,7 @@ public sealed class ProductPathsTests
     {
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         using var environment = new EnvironmentScope(
-            ("RELAUNCH_RL_DAEMON_SOCKET", Path.Combine(root, "core.sock")),
+            ("ROOK_RL_DAEMON_SOCKET", Path.Combine(root, "core.sock")),
             ("XDG_RUNTIME_DIR", null));
 
         var paths = ProductPaths.FromEnvironment();

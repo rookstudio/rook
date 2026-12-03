@@ -7,7 +7,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 rl="$root/src/Re.Cli.App/bin/Debug/net10.0/rl"
-edge="$root/daemon/target/debug/relaunchd"
+edge="$root/daemon/target/debug/rookd"
 profile="$(mktemp -d)"
 core_pid=""
 edge_pid=""
@@ -40,8 +40,8 @@ export XDG_DATA_HOME="$profile/data"
 export XDG_CONFIG_HOME="$profile/config"
 export XDG_CACHE_HOME="$profile/cache"
 export XDG_RUNTIME_DIR="$profile/run"
-export RELAUNCH_RL_DAEMON_SOCKET="$profile/run/relauncher/daemon.sock"
-export RELAUNCHD_TOKEN_FILE="$profile/run/relauncher/daemon.token"
+export ROOK_RL_DAEMON_SOCKET="$profile/run/rook/daemon.sock"
+export ROOKD_TOKEN_FILE="$profile/run/rook/daemon.token"
 mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_RUNTIME_DIR"
 
 # Pick a free loopback port; retry if a process races us to it.
@@ -58,20 +58,20 @@ done
 "$rl" daemon run >"$profile/core.log" 2>&1 &
 core_pid=$!
 for _ in $(seq 1 200); do
-    [ -S "$RELAUNCH_RL_DAEMON_SOCKET" ] && break
+    [ -S "$ROOK_RL_DAEMON_SOCKET" ] && break
     kill -0 "$core_pid" 2>/dev/null || { tail -20 "$profile/core.log" >&2; fail 'the core daemon exited'; }
     sleep 0.05
 done
-[ -S "$RELAUNCH_RL_DAEMON_SOCKET" ] || { tail -20 "$profile/core.log" >&2; fail 'the core socket never appeared'; }
+[ -S "$ROOK_RL_DAEMON_SOCKET" ] || { tail -20 "$profile/core.log" >&2; fail 'the core socket never appeared'; }
 
-RELAUNCH_RL="$rl" "$edge" --listen "127.0.0.1:$port" >"$profile/edge.log" 2>&1 &
+ROOK_RL="$rl" "$edge" --listen "127.0.0.1:$port" >"$profile/edge.log" 2>&1 &
 edge_pid=$!
 for _ in $(seq 1 200); do
-    [ -s "$RELAUNCHD_TOKEN_FILE" ] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break
+    [ -s "$ROOKD_TOKEN_FILE" ] && (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && break
     kill -0 "$edge_pid" 2>/dev/null || { tail -20 "$profile/edge.log" >&2; fail 'the edge exited'; }
     sleep 0.05
 done
-[ -s "$RELAUNCHD_TOKEN_FILE" ] || { tail -20 "$profile/edge.log" >&2; fail 'the token file never appeared'; }
+[ -s "$ROOKD_TOKEN_FILE" ] || { tail -20 "$profile/edge.log" >&2; fail 'the token file never appeared'; }
 (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || fail 'the edge never listened'
 
 defines=(--dart-define=RL_DAEMON_INTEGRATION=true --dart-define=RL_TEST_PORT="$port")

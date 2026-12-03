@@ -188,6 +188,6 @@ custom asset pack belongs in the game's own distribution, not in a share code.
 The Sharing page is generated from the same commands the terminal uses: a profile list, a target
 picker for capture, a code preview with sources and byte counts, one-click copy, join, update and
 publish. It runs `rl share sync --check` when it opens for a read-only status, and the explicit
-"Sync now" action applies what the recorded consent allows. The desktop's `relaunchd` daemon also
+"Sync now" action applies what the recorded consent allows. The desktop's `rookd` daemon also
 runs a tracked-profile check every fifteen minutes, so a followed build stays current while the
 launcher is running; a one-shot CLI process schedules nothing.

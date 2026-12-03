@@ -81,7 +81,7 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 CODE="$(cat "$EXITFILE" 2>/dev/null || echo missing)"
-LOG="$XDG_DATA_HOME/relauncher/kernel/world/eco.minecraft/instance/live/logs/latest.log"
+LOG="$XDG_DATA_HOME/rook/kernel/world/eco.minecraft/instance/live/logs/latest.log"
 grep -q 'Setting user: LiveUser' "$LOG" || { echo "minecraft live: client did not authenticate the offline user" >&2; exit 1; }
 grep -q 'Backend library: LWJGL' "$LOG" || { echo "minecraft live: client did not reach LWJGL" >&2; exit 1; }
 [[ "$CODE" == 0 ]] || { echo "minecraft live: close exited $CODE" >&2; tail -30 "$OUT" >&2; exit 1; }

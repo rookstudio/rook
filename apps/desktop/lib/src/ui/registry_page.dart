@@ -1,10 +1,10 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/state/command_data.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/state/command_data.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/components.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
 
 /// The signed registry's discover surface. It shows modules, not commands: a
 /// game appears here because the registry offers it, not because Dart knows a
@@ -170,7 +170,7 @@ class _RegistryPageState extends State<RegistryPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageIntro(
-                eyebrow: 'RELAUNCHER // DISCOVER',
+                eyebrow: 'ROOK // DISCOVER',
                 title: 'Discover',
                 subtitle:
                     'Games and optional modules offered by the signed registry index. '

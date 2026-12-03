@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
-import 'package:relauncher_desktop/src/state/command_catalog.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/command_panel.dart';
-import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
-import 'package:relauncher_desktop/src/ui/path_picker.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
+import 'package:rook_desktop/src/state/command_catalog.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/command_panel.dart';
+import 'package:rook_desktop/src/ui/components.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/ui/path_picker.dart';
 
 import 'dart:io';
 

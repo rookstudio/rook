@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/domain/library.dart';
-import 'package:relauncher_desktop/src/state/command_catalog.dart';
-import 'package:relauncher_desktop/src/state/command_data.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/command_form.dart';
-import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/domain/library.dart';
+import 'package:rook_desktop/src/state/command_catalog.dart';
+import 'package:rook_desktop/src/state/command_data.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/command_form.dart';
+import 'package:rook_desktop/src/ui/components.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
 
 enum _LibraryFilter { all, ready, favorites, hidden }
 
@@ -675,7 +675,7 @@ class _LocalGameDetailState extends State<LocalGameDetail> {
           ),
           const SizedBox(height: 4),
           PageIntro(
-            eyebrow: 'RELAUNCHER // LOCAL GAME',
+            eyebrow: 'ROOK // LOCAL GAME',
             title: title,
             subtitle: subtitle.isEmpty ? item.summary : subtitle,
             trailing: StatusPill(

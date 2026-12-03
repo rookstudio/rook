@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Hermetic layout/version check for the packaged Linux desktop. Pass --build to
-# build the package first; otherwise use artifacts/relauncher-desktop-linux-x64.
+# build the package first; otherwise use artifacts/rook-desktop-linux-x64.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -8,13 +8,13 @@ if [ "${1:-}" = "--build" ]; then
   "$root/scripts/package-desktop.sh" >/dev/null
   shift
 fi
-package="${1:-$root/artifacts/relauncher-desktop-linux-x64}"
+package="${1:-$root/artifacts/rook-desktop-linux-x64}"
 [ -d "$package" ] || {
   printf 'Desktop package missing: %s\n' "$package" >&2
   exit 1
 }
 
-for file in VERSION run.sh relaunchd rl relauncher_desktop relauncher.desktop relauncher.svg; do
+for file in VERSION run.sh rookd rl rook_desktop rook.desktop rook.svg; do
   [ -e "$package/$file" ] || {
     printf 'Desktop package is missing %s\n' "$file" >&2
     exit 1
@@ -29,7 +29,7 @@ done
   exit 1
 }
 version="$(cat "$package/VERSION")"
-daemon_version="$("$package/relaunchd" --version | awk '{print $2}')"
+daemon_version="$("$package/rookd" --version | awk '{print $2}')"
 [ "$daemon_version" = "$version" ] || {
   printf 'daemon %s != package %s\n' "$daemon_version" "$version" >&2
   exit 1

@@ -30,7 +30,7 @@ public sealed record KernelWorkspace(string Root)
     /// <summary>The default workspace under the user's data directory.</summary>
     public static KernelWorkspace Default() => new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "relauncher", "kernel"));
+        "rook", "kernel"));
 
     /// <summary>Where committed bytes live.</summary>
     public string World => Path.Combine(Root, "world");

@@ -8,7 +8,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 version="${RL_DESKTOP_VERSION:-$(sed -n 's/^version:[[:space:]]*\([^+]*\).*/\1/p' "$root/apps/desktop/pubspec.yaml" | head -1)}"
 [ -n "$version" ] || { printf 'Could not read the desktop version.\n' >&2; exit 1; }
-name="relauncher-desktop-linux-x64"
+name="rook-desktop-linux-x64"
 out="$root/artifacts/$name"
 archive="$root/artifacts/$name.tar.gz"
 
@@ -17,7 +17,7 @@ archive="$root/artifacts/$name.tar.gz"
   exit 1
 }
 
-printf 'Building relaunchd (release)...\n'
+printf 'Building rookd (release)...\n'
 cargo build --release --manifest-path "$root/daemon/Cargo.toml"
 
 printf 'Building the desktop bundle (release)...\n'
@@ -28,12 +28,12 @@ printf 'Building the desktop bundle (release)...\n'
 
 rm -rf "$out" "$archive"
 mkdir -p "$out"
-cp "$root/daemon/target/release/relaunchd" "$out/"
+cp "$root/daemon/target/release/rookd" "$out/"
 cp -a "$root/artifacts/rl-publish/." "$out/"
 cp -a "$root/apps/desktop/build/linux/x64/release/bundle/." "$out/"
-install -Dm644 "$root/apps/desktop/linux/dev.relauncher.ReLauncher.desktop" \
-  "$out/relauncher.desktop"
-install -Dm644 "$root/apps/desktop/linux/relauncher.svg" "$out/relauncher.svg"
+install -Dm644 "$root/apps/desktop/linux/dev.rookstudio.Rook.desktop" \
+  "$out/rook.desktop"
+install -Dm644 "$root/apps/desktop/linux/rook.svg" "$out/rook.svg"
 printf '%s\n' "$version" >"$out/VERSION"
 install -Dm755 "$root/scripts/install-desktop.sh" "$out/install-desktop.sh"
 
@@ -42,16 +42,16 @@ cat >"$out/run.sh" <<'RUN'
 set -euo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 port="47654"
-log="${XDG_STATE_HOME:-$HOME/.local/state}/relauncher/desktop.log"
+log="${XDG_STATE_HOME:-$HOME/.local/state}/rook/desktop.log"
 mkdir -p "$(dirname "$log")"
-export RELAUNCH_RL="$dir/rl"
+export ROOK_RL="$dir/rl"
 version="$(cat "$dir/VERSION")"
-daemon_version="$("$dir/relaunchd" --version | awk '{print $2}')"
+daemon_version="$("$dir/rookd" --version | awk '{print $2}')"
 if [ "$daemon_version" != "$version" ]; then
-  printf 'relaunchd version %s does not match package %s\n' "$daemon_version" "$version" >&2
+  printf 'rookd version %s does not match package %s\n' "$daemon_version" "$version" >&2
   exit 1
 fi
-"$dir/relaunchd" --listen "127.0.0.1:$port" >"$log" 2>&1 &
+"$dir/rookd" --listen "127.0.0.1:$port" >"$log" 2>&1 &
 pid=$!
 cleanup() {
   kill "$pid" 2>/dev/null || true
@@ -63,17 +63,17 @@ for _ in $(seq 1 100); do
     break
   fi
   if ! kill -0 "$pid" 2>/dev/null; then
-    printf 'relaunchd exited. Log: %s\n' "$log" >&2
+    printf 'rookd exited. Log: %s\n' "$log" >&2
     tail -20 "$log" >&2 || true
     exit 1
   fi
   sleep 0.1
 done
 if ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-  printf 'relaunchd did not open 127.0.0.1:%s. Log: %s\n' "$port" "$log" >&2
+  printf 'rookd did not open 127.0.0.1:%s. Log: %s\n' "$port" "$log" >&2
   exit 1
 fi
-"$dir/relauncher_desktop"
+"$dir/rook_desktop"
 RUN
 chmod +x "$out/run.sh"
 
@@ -83,7 +83,7 @@ Rook desktop (Linux x64)
 Run ./run.sh, or install the user-level entry with:
   ./install-desktop.sh .
 
-Run starts the bundled relaunchd, opens the window, and stops the daemon when
+Run starts the bundled rookd, opens the window, and stops the daemon when
 the window closes. The package contains its own rl core and platform modules;
 no system .NET runtime or separate rl installation is required. Games are
 separate packages: install one from the Modules page or with
@@ -91,7 +91,7 @@ separate packages: install one from the Modules page or with
 
 The daemon listens only on loopback. Accounts, instances, mods and game files
 live in the normal XDG product directories, shared with the CLI. User-installed
-game modules live in $XDG_DATA_HOME/relauncher/user-modules and survive a
+game modules live in $XDG_DATA_HOME/rook/user-modules and survive a
 launcher upgrade.
 TXT
 

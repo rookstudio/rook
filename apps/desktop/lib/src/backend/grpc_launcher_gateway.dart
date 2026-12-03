@@ -4,19 +4,19 @@ import 'dart:io';
 
 import 'package:fixnum/fixnum.dart';
 import 'package:grpc/grpc.dart';
-import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
-import 'package:relauncher_desktop/src/domain/overview.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pbgrpc.dart'
+import 'package:rook_desktop/src/backend/launcher_gateway.dart';
+import 'package:rook_desktop/src/domain/overview.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pbgrpc.dart'
     as proto;
-import 'package:relauncher_desktop/src/version.dart';
+import 'package:rook_desktop/src/version.dart';
 
-/// Header relaunchd checks on every RPC. It is loopback-only auth: the token
+/// Header rookd checks on every RPC. It is loopback-only auth: the token
 /// keeps other local processes from driving the daemon.
-const String daemonTokenHeader = 'x-relauncher-token';
+const String daemonTokenHeader = 'x-rook-token';
 
 final RegExp _daemonTokenPattern = RegExp(r'^[0-9a-fA-F]{64}$');
 
-/// Reads the token relaunchd wrote at startup. The search order mirrors the
+/// Reads the token rookd wrote at startup. The search order mirrors the
 /// daemon: explicit override, runtime dir, then the persistent state dirs.
 String readDaemonToken({Map<String, String>? environment}) {
   final env = environment ?? Platform.environment;
@@ -26,13 +26,13 @@ String readDaemonToken({Map<String, String>? environment}) {
   }
 
   final candidates = <String>[
-    ?nonEmpty('RELAUNCHD_TOKEN_FILE'),
+    ?nonEmpty('ROOKD_TOKEN_FILE'),
     if (nonEmpty('XDG_RUNTIME_DIR') case final dir?)
-      '$dir/relauncher/daemon.token',
+      '$dir/rook/daemon.token',
     if (nonEmpty('XDG_STATE_HOME') case final dir?)
-      '$dir/relauncher/daemon.token',
+      '$dir/rook/daemon.token',
     if (nonEmpty('HOME') case final dir?)
-      '$dir/.local/state/relauncher/daemon.token',
+      '$dir/.local/state/rook/daemon.token',
   ];
 
   for (final path in candidates) {
@@ -78,7 +78,7 @@ class _DaemonTokenInterceptor implements ClientInterceptor {
   ) => invoker(method, requests, _stamp(options));
 }
 
-/// The real transport. It speaks loopback gRPC to `relaunchd`; widgets still
+/// The real transport. It speaks loopback gRPC to `rookd`; widgets still
 /// only see [LauncherGateway].
 class GrpcLauncherGateway implements LauncherGateway {
   GrpcLauncherGateway({
@@ -97,7 +97,7 @@ class GrpcLauncherGateway implements LauncherGateway {
            ) {
     _client = proto.LauncherServiceClient(
       _channel,
-      // Read the token per call: relaunchd writes a fresh token on every start, and
+      // Read the token per call: rookd writes a fresh token on every start, and
       // a reconnect after a daemon restart must not reuse the old one.
       interceptors: [_DaemonTokenInterceptor(readDaemonToken)],
     );
@@ -121,7 +121,7 @@ class GrpcLauncherGateway implements LauncherGateway {
       () => _client.hello(
         proto.HelloRequest(
           protocolVersion: launcherProtocolVersion,
-          appVersion: 'relauncher-desktop/$appVersion',
+          appVersion: 'rook-desktop/$appVersion',
         ),
         options: _unaryOptions,
       ),

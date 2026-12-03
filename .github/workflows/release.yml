@@ -176,10 +176,10 @@ jobs:
             artifacts/update.json.sig
             artifacts/BUILD-STAMP
           )
-          if [ -f artifacts/relauncher-desktop-linux-x64.tar.gz ]; then
-            assets+=(artifacts/relauncher-desktop-linux-x64.tar.gz)
-            if [ -f artifacts/relauncher-desktop-linux-x64.tar.gz.sha256 ]; then
-              assets+=(artifacts/relauncher-desktop-linux-x64.tar.gz.sha256)
+          if [ -f artifacts/rook-desktop-linux-x64.tar.gz ]; then
+            assets+=(artifacts/rook-desktop-linux-x64.tar.gz)
+            if [ -f artifacts/rook-desktop-linux-x64.tar.gz.sha256 ]; then
+              assets+=(artifacts/rook-desktop-linux-x64.tar.gz.sha256)
             fi
           fi
           for asset in "${assets[@]}"; do

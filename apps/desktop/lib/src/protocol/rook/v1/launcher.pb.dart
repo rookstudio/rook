@@ -1,6 +1,6 @@
 // This is a generated file - do not edit.
 //
-// Generated from relauncher/v1/launcher.proto.
+// Generated from rook/v1/launcher.proto.
 
 // @dart = 3.3
 
@@ -39,7 +39,7 @@ class HelloRequest extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'HelloRequest',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: HelloRequest.$_createMessage)
     ..aI(1, _omitFieldNames ? '' : 'protocolVersion')
     ..aOS(2, _omitFieldNames ? '' : 'appVersion')
@@ -110,7 +110,7 @@ class HelloResponse extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'HelloResponse',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: HelloResponse.$_createMessage)
     ..aI(1, _omitFieldNames ? '' : 'protocolVersion')
     ..aOS(2, _omitFieldNames ? '' : 'daemonVersion')
@@ -187,7 +187,7 @@ class RunCommandRequest extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'RunCommandRequest',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: RunCommandRequest.$_createMessage)
     ..pPS(1, _omitFieldNames ? '' : 'argv')
     ..hasRequiredFields = false;
@@ -238,7 +238,7 @@ class StartCommandRequest extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'StartCommandRequest',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: StartCommandRequest.$_createMessage)
     ..pPS(1, _omitFieldNames ? '' : 'argv')
     ..hasRequiredFields = false;
@@ -292,7 +292,7 @@ class CommandField extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'CommandField',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: CommandField.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'label')
     ..aOS(2, _omitFieldNames ? '' : 'value')
@@ -383,7 +383,7 @@ class CommandResult extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'CommandResult',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: CommandResult.$_createMessage)
     ..aOB(1, _omitFieldNames ? '' : 'succeeded')
     ..pPM<CommandField>(2, _omitFieldNames ? '' : 'fields',
@@ -520,7 +520,7 @@ class Diagnostic extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'Diagnostic',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: Diagnostic.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'code')
     ..aOS(2, _omitFieldNames ? '' : 'severity')
@@ -603,7 +603,7 @@ class ListOperationsRequest extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ListOperationsRequest',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: ListOperationsRequest.$_createMessage)
     ..hasRequiredFields = false;
 
@@ -664,7 +664,7 @@ class OperationSummary extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'OperationSummary',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: OperationSummary.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'operationId')
     ..aOS(2, _omitFieldNames ? '' : 'label')
@@ -771,7 +771,7 @@ class OperationList extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'OperationList',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: OperationList.$_createMessage)
     ..pPM<OperationSummary>(1, _omitFieldNames ? '' : 'operations',
         subBuilder: OperationSummary.$_createMessage)
@@ -823,7 +823,7 @@ class CancelOperationRequest extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'CancelOperationRequest',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: CancelOperationRequest.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'operationId')
     ..hasRequiredFields = false;
@@ -882,7 +882,7 @@ class CancelOperationResponse extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'CancelOperationResponse',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: CancelOperationResponse.$_createMessage)
     ..aOB(1, _omitFieldNames ? '' : 'accepted')
     ..hasRequiredFields = false;
@@ -943,7 +943,7 @@ class WatchEventsRequest extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'WatchEventsRequest',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: WatchEventsRequest.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'operationId')
     ..aInt64(2, _omitFieldNames ? '' : 'afterSequence')
@@ -1020,7 +1020,7 @@ class AnswerPromptRequest extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'AnswerPromptRequest',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: AnswerPromptRequest.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'operationId')
     ..aOS(2, _omitFieldNames ? '' : 'promptId')
@@ -1128,7 +1128,7 @@ class AnswerPromptResponse extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'AnswerPromptResponse',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: AnswerPromptResponse.$_createMessage)
     ..aOB(1, _omitFieldNames ? '' : 'accepted')
     ..hasRequiredFields = false;
@@ -1186,7 +1186,7 @@ class StartOperationResponse extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'StartOperationResponse',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: StartOperationResponse.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'operationId')
     ..hasRequiredFields = false;
@@ -1269,7 +1269,7 @@ class Event extends $pb.GeneratedMessage {
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'Event',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: Event.$_createMessage)
     ..oo(0, [10, 11, 13, 14, 15])
     ..aOS(1, _omitFieldNames ? '' : 'operationId')
@@ -1442,7 +1442,7 @@ class PromptRequest extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'PromptRequest',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: PromptRequest.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'promptId')
     ..aOS(2, _omitFieldNames ? '' : 'kind')
@@ -1583,7 +1583,7 @@ class Progress extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'Progress',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: Progress.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'stageKey')
     ..aOS(2, _omitFieldNames ? '' : 'stage')
@@ -1710,7 +1710,7 @@ class LogLine extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'LogLine',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: LogLine.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'level')
     ..aOS(2, _omitFieldNames ? '' : 'message')
@@ -1779,7 +1779,7 @@ class OperationFinished extends $pb.GeneratedMessage {
 
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'OperationFinished',
-      package: const $pb.PackageName(_omitMessageNames ? '' : 'relauncher.v1'),
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'rook.v1'),
       createEmptyInstance: OperationFinished.$_createMessage)
     ..aOS(1, _omitFieldNames ? '' : 'status')
     ..aOS(2, _omitFieldNames ? '' : 'error')

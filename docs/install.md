@@ -13,8 +13,8 @@ The CLI and the desktop app use separate install roots under the same XDG data d
 
 | Install | Root |
 |---|---|
-| CLI (`rl` plus its bundled `modules/`) | `${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/cli` |
-| Desktop bundle | `${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/app` |
+| CLI (`rl` plus its bundled `modules/`) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` |
+| Desktop bundle | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` |
 
 They share product state, never each other's files.
 
@@ -96,9 +96,9 @@ Build or download `rl-linux-x64.tar.gz`, then run the user-level installer from 
 scripts/install.sh path/to/rl-linux-x64.tar.gz
 ```
 
-It installs the CLI under `${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/cli`, replaces the
+It installs the CLI under `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`, replaces the
 previous tree by staging and rename, and links `~/.local/bin/rl` to `cli/rl`. A previous install
-that still lives at `relauncher/app` (it contains `rl` and no `run.sh`) is migrated to `cli` by
+that still lives at `rook/app` (it contains `rl` and no `run.sh`) is migrated to `cli` by
 rename first, so upgrading from an older layout needs no manual step.
 
 Optional shell completion:
@@ -112,14 +112,14 @@ scripts/install.sh --completion fish path/to/rl-linux-x64.tar.gz
 Without the installer:
 
 ```bash
-mkdir -p ~/.local/opt/relauncher
-tar -xzf rl-linux-x64.tar.gz -C ~/.local/opt/relauncher
-ln -sfn ~/.local/opt/relauncher/rl ~/.local/bin/rl
+mkdir -p ~/.local/opt/rook
+tar -xzf rl-linux-x64.tar.gz -C ~/.local/opt/rook
+ln -sfn ~/.local/opt/rook/rl ~/.local/bin/rl
 ```
 
 Keep the bundled `modules/` beside the executable. `rl` discovers those modules relative to the
 executable's real path, so a symlink is safe but a copied lone binary is not a complete install.
-Game modules are installed separately into `$XDG_DATA_HOME/relauncher/user-modules`; that directory
+Game modules are installed separately into `$XDG_DATA_HOME/rook/user-modules`; that directory
 lives outside both install roots and survives reinstall and upgrade.
 
 ```bash
@@ -146,24 +146,24 @@ another HTTPS source for a staging or community channel.
 
 ## Desktop app
 
-The desktop bundle is installed separately and only owns `relauncher/app`:
+The desktop bundle is installed separately and only owns `rook/app`:
 
 ```bash
-./scripts/install-desktop.sh artifacts/relauncher-desktop-linux-x64
+./scripts/install-desktop.sh artifacts/rook-desktop-linux-x64
 ```
 
 It verifies a tarball against signed `SHA256SUMS`/`SHA256SUMS.sig` or a sibling `.sha256` when
 given an archive (`--sha256`/`--no-verify` work as for the CLI), replaces `app` by staging and
 rename, and refuses while
-`$XDG_DATA_HOME/relauncher/app/relauncher_desktop` is running. It writes the desktop entry and icon
+`$XDG_DATA_HOME/rook/app/rook_desktop` is running. It writes the desktop entry and icon
 under `$XDG_DATA_HOME/applications` and `$XDG_DATA_HOME/icons`. `--uninstall` removes only those
 three things; the CLI tree, product data and user game modules are preserved.
 
 The client authenticates every RPC with the daemon's per-run token. It reads the first readable
-file of `RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
-`$XDG_STATE_HOME/relauncher/daemon.token` and `$HOME/.local/state/relauncher/daemon.token`, and
+file of `ROOKD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/rook/daemon.token`,
+`$XDG_STATE_HOME/rook/daemon.token` and `$HOME/.local/state/rook/daemon.token`, and
 reports `DAEMON_TOKEN_MISSING` when none exists. Start the daemon before the app (`run.sh` does) or
-point both at the same `RELAUNCHD_TOKEN_FILE`. The token is `0600` in a `0700` directory and is
+point both at the same `ROOKD_TOKEN_FILE`. The token is `0600` in a `0700` directory and is
 regenerated on every daemon start.
 
 ## First launch
@@ -209,15 +209,15 @@ rl minecraft instance launch main --allow-launch
 
 | What | Default |
 |---|---|
-| CLI tree (binary and bundled modules) | `$XDG_DATA_HOME/relauncher/cli` or `~/.local/share/relauncher/cli` |
-| Desktop bundle | `$XDG_DATA_HOME/relauncher/app` or `~/.local/share/relauncher/app` |
-| Product database, instances, accounts | `$XDG_DATA_HOME/relauncher` or `~/.local/share/relauncher` |
-| User-installed game modules | `$XDG_DATA_HOME/relauncher/user-modules` |
+| CLI tree (binary and bundled modules) | `$XDG_DATA_HOME/rook/cli` or `~/.local/share/rook/cli` |
+| Desktop bundle | `$XDG_DATA_HOME/rook/app` or `~/.local/share/rook/app` |
+| Product database, instances, accounts | `$XDG_DATA_HOME/rook` or `~/.local/share/rook` |
+| User-installed game modules | `$XDG_DATA_HOME/rook/user-modules` |
 | Kernel workspace and content store | inside the product data directory |
-| Configuration and selected game | `$XDG_CONFIG_HOME/relauncher` or `~/.config/relauncher` |
-| Download and metadata cache | `$XDG_CACHE_HOME/relauncher` or `~/.cache/relauncher` |
-| Daemon socket and pid | `$XDG_RUNTIME_DIR/relauncher` |
-| Daemon token | `$XDG_RUNTIME_DIR/relauncher/daemon.token` (then `$XDG_STATE_HOME`/`$HOME/.local/state` when unset) |
+| Configuration and selected game | `$XDG_CONFIG_HOME/rook` or `~/.config/rook` |
+| Download and metadata cache | `$XDG_CACHE_HOME/rook` or `~/.cache/rook` |
+| Daemon socket and pid | `$XDG_RUNTIME_DIR/rook` |
+| Daemon token | `$XDG_RUNTIME_DIR/rook/daemon.token` (then `$XDG_STATE_HOME`/`$HOME/.local/state` when unset) |
 
 Online credentials are never stored in the database; they live in Secret Service behind opaque
 references. An unavailable or locked vault is a named failure, not a plaintext fallback.
@@ -239,9 +239,9 @@ Remove the desktop bundle, desktop entry and icon only:
 To delete all product state as well:
 
 ```bash
-rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/relauncher"
-rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/relauncher"
-rm -rf "${XDG_CACHE_HOME:-$HOME/.cache/relauncher}"
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/rook"
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/rook"
+rm -rf "${XDG_CACHE_HOME:-$HOME/.cache/rook}"
 ```
 
 Removing the data directory also removes installed instances and the shared content store. Remove

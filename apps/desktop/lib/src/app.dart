@@ -1,18 +1,18 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/backend/backend_resolver.dart';
-import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
-import 'package:relauncher_desktop/src/ui/launcher_shell.dart';
-import 'package:relauncher_desktop/src/ui/localizations.dart';
-import 'package:relauncher_desktop/src/ui/theme.dart';
+import 'package:rook_desktop/src/backend/backend_resolver.dart';
+import 'package:rook_desktop/src/backend/launcher_gateway.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/ui/launcher_shell.dart';
+import 'package:rook_desktop/src/ui/localizations.dart';
+import 'package:rook_desktop/src/ui/theme.dart';
 
 /// The root widget. With no injected gateway, the app first tries the local
 /// gRPC daemon and falls back to the in-process fake when it is not running.
-class ReLauncherApp extends StatelessWidget {
-  const ReLauncherApp({super.key, this.gateway});
+class RookApp extends StatelessWidget {
+  const RookApp({super.key, this.gateway});
 
   final LauncherGateway? gateway;
 

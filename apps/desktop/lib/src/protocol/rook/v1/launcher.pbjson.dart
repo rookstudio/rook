@@ -1,6 +1,6 @@
 // This is a generated file - do not edit.
 //
-// Generated from relauncher/v1/launcher.proto.
+// Generated from rook/v1/launcher.proto.
 
 // @dart = 3.3
 
@@ -93,7 +93,7 @@ const CommandResult$json = {
       '3': 2,
       '4': 3,
       '5': 11,
-      '6': '.relauncher.v1.CommandField',
+      '6': '.rook.v1.CommandField',
       '10': 'fields'
     },
     {'1': 'payload_json', '3': 3, '4': 1, '5': 9, '10': 'payloadJson'},
@@ -107,7 +107,7 @@ const CommandResult$json = {
       '3': 9,
       '4': 3,
       '5': 11,
-      '6': '.relauncher.v1.Diagnostic',
+      '6': '.rook.v1.Diagnostic',
       '10': 'diagnostics'
     },
   ],
@@ -115,13 +115,13 @@ const CommandResult$json = {
 
 /// Descriptor for `CommandResult`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List commandResultDescriptor = $convert.base64Decode(
-    'Cg1Db21tYW5kUmVzdWx0EhwKCXN1Y2NlZWRlZBgBIAEoCFIJc3VjY2VlZGVkEjMKBmZpZWxkcx'
-    'gCIAMoCzIbLnJlbGF1bmNoZXIudjEuQ29tbWFuZEZpZWxkUgZmaWVsZHMSIQoMcGF5bG9hZF9q'
-    'c29uGAMgASgJUgtwYXlsb2FkSnNvbhIbCglkYXRhX2pzb24YBCABKAlSCGRhdGFKc29uEhQKBW'
-    'Vycm9yGAUgASgJUgVlcnJvchIbCglleGl0X2NvZGUYBiABKAVSCGV4aXRDb2RlEiEKDHBheWxv'
-    'YWRfdHlwZRgHIAEoCVILcGF5bG9hZFR5cGUSJQoOc2NoZW1hX3ZlcnNpb24YCCABKAVSDXNjaG'
-    'VtYVZlcnNpb24SOwoLZGlhZ25vc3RpY3MYCSADKAsyGS5yZWxhdW5jaGVyLnYxLkRpYWdub3N0'
-    'aWNSC2RpYWdub3N0aWNz');
+    'Cg1Db21tYW5kUmVzdWx0EhwKCXN1Y2NlZWRlZBgBIAEoCFIJc3VjY2VlZGVkEi0KBmZpZWxkcx'
+    'gCIAMoCzIVLnJvb2sudjEuQ29tbWFuZEZpZWxkUgZmaWVsZHMSIQoMcGF5bG9hZF9qc29uGAMg'
+    'ASgJUgtwYXlsb2FkSnNvbhIbCglkYXRhX2pzb24YBCABKAlSCGRhdGFKc29uEhQKBWVycm9yGA'
+    'UgASgJUgVlcnJvchIbCglleGl0X2NvZGUYBiABKAVSCGV4aXRDb2RlEiEKDHBheWxvYWRfdHlw'
+    'ZRgHIAEoCVILcGF5bG9hZFR5cGUSJQoOc2NoZW1hX3ZlcnNpb24YCCABKAVSDXNjaGVtYVZlcn'
+    'Npb24SNQoLZGlhZ25vc3RpY3MYCSADKAsyEy5yb29rLnYxLkRpYWdub3N0aWNSC2RpYWdub3N0'
+    'aWNz');
 
 @$core.Deprecated('Use diagnosticDescriptor instead')
 const Diagnostic$json = {
@@ -179,7 +179,7 @@ const OperationList$json = {
       '3': 1,
       '4': 3,
       '5': 11,
-      '6': '.relauncher.v1.OperationSummary',
+      '6': '.rook.v1.OperationSummary',
       '10': 'operations'
     },
   ],
@@ -187,8 +187,8 @@ const OperationList$json = {
 
 /// Descriptor for `OperationList`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List operationListDescriptor = $convert.base64Decode(
-    'Cg1PcGVyYXRpb25MaXN0Ej8KCm9wZXJhdGlvbnMYASADKAsyHy5yZWxhdW5jaGVyLnYxLk9wZX'
-    'JhdGlvblN1bW1hcnlSCm9wZXJhdGlvbnM=');
+    'Cg1PcGVyYXRpb25MaXN0EjkKCm9wZXJhdGlvbnMYASADKAsyGS5yb29rLnYxLk9wZXJhdGlvbl'
+    'N1bW1hcnlSCm9wZXJhdGlvbnM=');
 
 @$core.Deprecated('Use cancelOperationRequestDescriptor instead')
 const CancelOperationRequest$json = {
@@ -290,7 +290,7 @@ const Event$json = {
       '3': 10,
       '4': 1,
       '5': 11,
-      '6': '.relauncher.v1.Progress',
+      '6': '.rook.v1.Progress',
       '9': 0,
       '10': 'progress'
     },
@@ -299,7 +299,7 @@ const Event$json = {
       '3': 11,
       '4': 1,
       '5': 11,
-      '6': '.relauncher.v1.LogLine',
+      '6': '.rook.v1.LogLine',
       '9': 0,
       '10': 'log'
     },
@@ -308,7 +308,7 @@ const Event$json = {
       '3': 13,
       '4': 1,
       '5': 11,
-      '6': '.relauncher.v1.OperationFinished',
+      '6': '.rook.v1.OperationFinished',
       '9': 0,
       '10': 'finished'
     },
@@ -317,7 +317,7 @@ const Event$json = {
       '3': 14,
       '4': 1,
       '5': 11,
-      '6': '.relauncher.v1.CommandResult',
+      '6': '.rook.v1.CommandResult',
       '9': 0,
       '10': 'command'
     },
@@ -326,7 +326,7 @@ const Event$json = {
       '3': 15,
       '4': 1,
       '5': 11,
-      '6': '.relauncher.v1.PromptRequest',
+      '6': '.rook.v1.PromptRequest',
       '9': 0,
       '10': 'prompt'
     },
@@ -342,13 +342,12 @@ const Event$json = {
 /// Descriptor for `Event`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List eventDescriptor = $convert.base64Decode(
     'CgVFdmVudBIhCgxvcGVyYXRpb25faWQYASABKAlSC29wZXJhdGlvbklkEhoKCHNlcXVlbmNlGA'
-    'IgASgDUghzZXF1ZW5jZRIkCg5vY2N1cnJlZF9hdF9tcxgDIAEoA1IMb2NjdXJyZWRBdE1zEjUK'
-    'CHByb2dyZXNzGAogASgLMhcucmVsYXVuY2hlci52MS5Qcm9ncmVzc0gAUghwcm9ncmVzcxIqCg'
-    'Nsb2cYCyABKAsyFi5yZWxhdW5jaGVyLnYxLkxvZ0xpbmVIAFIDbG9nEj4KCGZpbmlzaGVkGA0g'
-    'ASgLMiAucmVsYXVuY2hlci52MS5PcGVyYXRpb25GaW5pc2hlZEgAUghmaW5pc2hlZBI4Cgdjb2'
-    '1tYW5kGA4gASgLMhwucmVsYXVuY2hlci52MS5Db21tYW5kUmVzdWx0SABSB2NvbW1hbmQSNgoG'
-    'cHJvbXB0GA8gASgLMhwucmVsYXVuY2hlci52MS5Qcm9tcHRSZXF1ZXN0SABSBnByb21wdEIGCg'
-    'RraW5kSgQIDBAN');
+    'IgASgDUghzZXF1ZW5jZRIkCg5vY2N1cnJlZF9hdF9tcxgDIAEoA1IMb2NjdXJyZWRBdE1zEi8K'
+    'CHByb2dyZXNzGAogASgLMhEucm9vay52MS5Qcm9ncmVzc0gAUghwcm9ncmVzcxIkCgNsb2cYCy'
+    'ABKAsyEC5yb29rLnYxLkxvZ0xpbmVIAFIDbG9nEjgKCGZpbmlzaGVkGA0gASgLMhoucm9vay52'
+    'MS5PcGVyYXRpb25GaW5pc2hlZEgAUghmaW5pc2hlZBIyCgdjb21tYW5kGA4gASgLMhYucm9vay'
+    '52MS5Db21tYW5kUmVzdWx0SABSB2NvbW1hbmQSMAoGcHJvbXB0GA8gASgLMhYucm9vay52MS5Q'
+    'cm9tcHRSZXF1ZXN0SABSBnByb21wdEIGCgRraW5kSgQIDBAN');
 
 @$core.Deprecated('Use promptRequestDescriptor instead')
 const PromptRequest$json = {

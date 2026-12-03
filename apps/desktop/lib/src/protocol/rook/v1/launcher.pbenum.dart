@@ -1,6 +1,6 @@
 // This is a generated file - do not edit.
 //
-// Generated from relauncher/v1/launcher.proto.
+// Generated from rook/v1/launcher.proto.
 
 // @dart = 3.3
 

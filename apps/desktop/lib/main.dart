@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
-import 'package:relauncher_desktop/src/app.dart';
-import 'package:relauncher_desktop/src/version.dart';
+import 'package:rook_desktop/src/app.dart';
+import 'package:rook_desktop/src/version.dart';
 
 void main(List<String> args) {
   if (args.contains('--version')) {
@@ -8,5 +8,5 @@ void main(List<String> args) {
     print('Rook $appVersion');
     return;
   }
-  runApp(const ReLauncherApp());
+  runApp(const RookApp());
 }

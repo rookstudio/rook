@@ -11,7 +11,7 @@ use crate::backend::{socket_path, Backend};
 
 fn temp_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "relaunchd-test-{label}-{}-{}",
+        "rookd-test-{label}-{}-{}",
         std::process::id(),
         now_nanos()
     ));
@@ -63,8 +63,8 @@ fn backend_for(socket: PathBuf) -> Backend {
     )
 }
 
-fn daemon_for(socket: PathBuf) -> RelaunchDaemon {
-    RelaunchDaemon {
+fn daemon_for(socket: PathBuf) -> RookDaemon {
+    RookDaemon {
         backend: backend_for(socket),
     }
 }
@@ -101,15 +101,15 @@ fn socket_resolution_matches_product_paths() {
             Some("/data".into()),
             Some("/home/u".into()),
         ),
-        PathBuf::from("/run/user/1/relauncher/daemon.sock")
+        PathBuf::from("/run/user/1/rook/daemon.sock")
     );
     assert_eq!(
         socket_path(None, None, Some("/data".into()), Some("/home/u".into())),
-        PathBuf::from("/data/relauncher/run/daemon.sock")
+        PathBuf::from("/data/rook/run/daemon.sock")
     );
     assert_eq!(
         socket_path(None, None, None, Some("/home/u".into())),
-        PathBuf::from("/home/u/.local/share/relauncher/run/daemon.sock")
+        PathBuf::from("/home/u/.local/share/rook/run/daemon.sock")
     );
     // A relative XDG value is ignored, exactly as ProductPaths ignores it.
     assert_eq!(
@@ -119,7 +119,7 @@ fn socket_resolution_matches_product_paths() {
             Some("relative".into()),
             Some("/home/u".into())
         ),
-        PathBuf::from("/home/u/.local/share/relauncher/run/daemon.sock")
+        PathBuf::from("/home/u/.local/share/rook/run/daemon.sock")
     );
 }
 
@@ -158,7 +158,7 @@ fn token_auth_rejects_missing_wrong_and_accepts_the_run_token() {
 #[test]
 fn the_token_file_is_private_and_regenerated_on_every_start() {
     let dir = temp_dir("token-file");
-    let path = dir.join("relauncher/daemon.token");
+    let path = dir.join("rook/daemon.token");
     let first = TokenAuth::create_at(&path).expect("first token");
     assert_eq!(first.token.len(), TOKEN_BYTES * 2);
     assert!(first
@@ -188,9 +188,9 @@ fn the_token_file_is_private_and_regenerated_on_every_start() {
 #[test]
 fn the_pid_file_sits_next_to_the_token_and_is_removed_on_drop() {
     let dir = temp_dir("pid-file");
-    let token_path = dir.join("relauncher/daemon.token");
+    let token_path = dir.join("rook/daemon.token");
     let pid_path = pid_path_for(&token_path);
-    assert_eq!(pid_path, dir.join("relauncher/relaunchd.pid"));
+    assert_eq!(pid_path, dir.join("rook/rookd.pid"));
 
     let pid = PidFile::create(&pid_path).expect("pid file");
     assert_eq!(
@@ -705,7 +705,7 @@ async fn answer_prompt_forwards_the_answer_and_refuses_stale_ids() {
 async fn a_missing_core_daemon_is_unavailable_after_the_autostart_wait() {
     let dir = temp_dir("autostart-missing");
     write_script(&dir, "rl", "#!/bin/sh\nexit 0\n");
-    let daemon = RelaunchDaemon {
+    let daemon = RookDaemon {
         backend: Backend::at(
             dir.join("daemon.sock"),
             dir.join("rl"),
@@ -726,7 +726,7 @@ async fn a_missing_core_daemon_is_unavailable_after_the_autostart_wait() {
 #[tokio::test]
 async fn the_live_server_rejects_a_missing_token_and_accepts_the_token_file_value() {
     let dir = temp_dir("live-auth");
-    let token_path = dir.join("relauncher/daemon.token");
+    let token_path = dir.join("rook/daemon.token");
     let auth = TokenAuth::create_at(&token_path).expect("token");
     let token = std::fs::read_to_string(&token_path).unwrap();
 
@@ -757,7 +757,7 @@ async fn the_live_server_rejects_a_missing_token_and_accepts_the_token_file_valu
     let mut grpc = tonic::client::Grpc::new(channel);
     grpc.ready().await.expect("client ready");
     let path = tonic::codegen::http::uri::PathAndQuery::from_static(
-        "/relauncher.v1.LauncherService/Hello",
+        "/rook.v1.LauncherService/Hello",
     );
     let codec = tonic_prost::ProstCodec::default();
 

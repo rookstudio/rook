@@ -633,7 +633,7 @@ internal sealed class ModuleRegistryLoader(
     {
         var paths = services.Find<ProductPaths>();
         return paths is null
-            ? Path.Combine(Path.GetTempPath(), "relauncher-registry-cache")
+            ? Path.Combine(Path.GetTempPath(), "rook-registry-cache")
             : Path.Combine(paths.Cache, "registry");
     }
 

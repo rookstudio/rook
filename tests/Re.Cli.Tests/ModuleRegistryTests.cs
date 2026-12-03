@@ -522,7 +522,7 @@ public sealed class ModuleRegistryTests
         {
             Base = Path.Combine(
                 Path.GetTempPath(),
-                "relauncher-registry-tests",
+                "rook-registry-tests",
                 Guid.NewGuid().ToString("N"));
             Root = Path.Combine(Base, "modules");
             Packages = Path.Combine(Base, "packages");

@@ -22,14 +22,14 @@ run() {
     PATH="$tmp/home/.local/bin:$PATH" "$@"
 }
 # A pre-split install kept the CLI at `app/`; the installer must migrate it to `cli/` by rename.
-mkdir -p "$tmp/data/relauncher/app"
-: >"$tmp/data/relauncher/app/rl"
-chmod +x "$tmp/data/relauncher/app/rl"
+mkdir -p "$tmp/data/rook/app"
+: >"$tmp/data/rook/app/rl"
+chmod +x "$tmp/data/rook/app/rl"
 run "$root/scripts/install.sh" "$archive" >/dev/null
 run rl --version >/dev/null
-[ -x "$tmp/data/relauncher/cli/rl" ] || { printf 'first install has no rl\n' >&2; exit 1; }
-[ ! -e "$tmp/data/relauncher/app" ] || { printf 'migration left the old app tree\n' >&2; exit 1; }
-mkdir -p "$tmp/data/relauncher/user-modules/persisted-module"
+[ -x "$tmp/data/rook/cli/rl" ] || { printf 'first install has no rl\n' >&2; exit 1; }
+[ ! -e "$tmp/data/rook/app" ] || { printf 'migration left the old app tree\n' >&2; exit 1; }
+mkdir -p "$tmp/data/rook/user-modules/persisted-module"
 if [ -n "$game_package" ]; then
   run rl module install "$game_package" >/dev/null
   run rl --no-color --help | grep -q 'minecraft'
@@ -39,7 +39,7 @@ fi
 run "$root/scripts/install.sh" "$archive" >/dev/null
 run rl --version >/dev/null
 run rl --no-color --help | grep -q 'account'
-[ -d "$tmp/data/relauncher/user-modules/persisted-module" ] || {
+[ -d "$tmp/data/rook/user-modules/persisted-module" ] || {
   printf 'reinstall deleted the user module root\n' >&2
   exit 1
 }
@@ -47,10 +47,10 @@ if [ -n "$game_package" ]; then
   run rl --no-color --help | grep -q 'minecraft'
 fi
 run "$root/scripts/install.sh" --uninstall >/dev/null
-[ ! -e "$tmp/data/relauncher/cli" ] || { printf 'uninstall left the cli tree\n' >&2; exit 1; }
-[ ! -e "$tmp/data/relauncher/app" ] || { printf 'cli install created the desktop app tree\n' >&2; exit 1; }
+[ ! -e "$tmp/data/rook/cli" ] || { printf 'uninstall left the cli tree\n' >&2; exit 1; }
+[ ! -e "$tmp/data/rook/app" ] || { printf 'cli install created the desktop app tree\n' >&2; exit 1; }
 [ ! -e "$tmp/home/.local/bin/rl" ] || { printf 'uninstall left the symlink\n' >&2; exit 1; }
-[ -d "$tmp/data/relauncher/user-modules/persisted-module" ] || {
+[ -d "$tmp/data/rook/user-modules/persisted-module" ] || {
   printf 'uninstall deleted the user module root\n' >&2
   exit 1
 }
@@ -84,7 +84,7 @@ if run env RL_RELEASE_TRUST_KEY="$tmp/release-key-public.pem" \
   printf 'a tampered archive with signed checksums was accepted\n' >&2
   exit 1
 fi
-[ ! -e "$tmp/data/relauncher/cli" ] || {
+[ ! -e "$tmp/data/rook/cli" ] || {
   printf 'rejected install still wrote the cli tree\n' >&2
   exit 1
 }

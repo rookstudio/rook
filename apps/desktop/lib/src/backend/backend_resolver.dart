@@ -1,6 +1,6 @@
-import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
-import 'package:relauncher_desktop/src/backend/grpc_launcher_gateway.dart';
-import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
+import 'package:rook_desktop/src/backend/fake_launcher_gateway.dart';
+import 'package:rook_desktop/src/backend/grpc_launcher_gateway.dart';
+import 'package:rook_desktop/src/backend/launcher_gateway.dart';
 
 /// Chooses the real daemon or the explicitly requested fake backend. A packaged
 /// build sets `RL_REQUIRE_DAEMON=1`: a failed handshake is then an error, never
@@ -40,7 +40,7 @@ class BackendResolver {
       }
       if (requireDaemon) {
         throw StateError(
-          'The local relaunchd did not answer its handshake: $error',
+          'The local rookd did not answer its handshake: $error',
         );
       }
       return (fakeFactory ?? FakeLauncherGateway.new)();

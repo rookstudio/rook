@@ -1,8 +1,8 @@
 syntax = "proto3";
 
-package relauncher.v1;
+package rook.v1;
 
-// The wire contract between any launcher surface and relaunchd (protocol v1).
+// The wire contract between any launcher surface and rookd (protocol v1).
 //
 // Rules:
 //  - field numbers are permanent; reserve them instead of reusing one;

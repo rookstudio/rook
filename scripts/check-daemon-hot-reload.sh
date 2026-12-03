@@ -92,7 +92,7 @@ if "$BIN" --no-color module list | grep -q 'external-sample'; then
   exit 1
 fi
 
-LOG="$XDG_RUNTIME_DIR/relauncher/daemon.log"
+LOG="$XDG_RUNTIME_DIR/rook/daemon.log"
 grep -q 'reloaded module generation' "$LOG" || {
   echo "daemon hot reload check: daemon log has no generation reload" >&2
   tail -20 "$LOG" >&2 || true

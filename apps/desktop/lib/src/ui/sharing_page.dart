@@ -2,11 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/state/command_data.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
-import 'package:relauncher_desktop/src/ui/path_picker.dart';
+import 'package:rook_desktop/src/state/command_data.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/components.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/ui/path_picker.dart';
 
 /// One durable share record as the profile list renders it.
 class _ShareProfile {
@@ -606,7 +606,7 @@ class _SharingPageState extends State<SharingPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageIntro(
-                eyebrow: 'RELAUNCHER // SHARED PROFILES',
+                eyebrow: 'ROOK // SHARED PROFILES',
                 title: 'Shared profiles',
                 subtitle:
                     'Portable game builds you own, import, publish and follow. '

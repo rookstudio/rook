@@ -478,14 +478,14 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
 }
 
 // The daemon re-enters itself for every command, exactly as the CLI invocation a person would type.
-// RELAUNCH_RL wins so a development build can point at a published binary; otherwise the running
+// ROOK_RL wins so a development build can point at a published binary; otherwise the running
 // executable is the launcher core, except under `dotnet run`, where it is the host and not `rl`.
 // A worker is the same binary or, under `dotnet run`, the driver plus this entry assembly.
-// RELAUNCH_RL wins so a development build can point both the daemon and the worker at a
+// ROOK_RL wins so a development build can point both the daemon and the worker at a
 // published binary.
 ICommandInvoker CreateIsolatedInvoker()
 {
-    var configured = Environment.GetEnvironmentVariable("RELAUNCH_RL");
+    var configured = Environment.GetEnvironmentVariable("ROOK_RL");
     if (!string.IsNullOrWhiteSpace(configured))
         return new IsolatedCommandInvoker(configured!);
 
@@ -507,7 +507,7 @@ ICommandInvoker CreateIsolatedInvoker()
 
 string ResolveCommandExecutable()
 {
-    var configured = Environment.GetEnvironmentVariable("RELAUNCH_RL");
+    var configured = Environment.GetEnvironmentVariable("ROOK_RL");
     if (!string.IsNullOrWhiteSpace(configured))
         return configured!;
     var process = Environment.ProcessPath;

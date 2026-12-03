@@ -27,7 +27,7 @@ use tonic::{Request, Response, Status};
 use backend::Backend;
 
 pub mod pb {
-    tonic::include_proto!("relauncher.v1");
+    tonic::include_proto!("rook.v1");
 }
 
 use pb::launcher_service_server::{LauncherService, LauncherServiceServer};
@@ -43,7 +43,7 @@ const SCHEMA_VERSION: i32 = 1;
 const DEFAULT_COMMAND_TIMEOUT_SECONDS: u64 = 180;
 
 fn command_timeout() -> Duration {
-    std::env::var("RELAUNCHD_COMMAND_TIMEOUT_SECONDS")
+    std::env::var("ROOKD_COMMAND_TIMEOUT_SECONDS")
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|seconds| *seconds > 0)
@@ -52,18 +52,18 @@ fn command_timeout() -> Duration {
 }
 
 /// Every RPC must carry this gRPC metadata key with the per-run token.
-const TOKEN_METADATA_KEY: &str = "x-relauncher-token";
+const TOKEN_METADATA_KEY: &str = "x-rook-token";
 /// Random bytes in the token. Rendered as lowercase hex, so 64 characters.
 const TOKEN_BYTES: usize = 32;
 /// One `StartCommand` may run for at most this long before the core daemon cancels it.
 const START_COMMAND_WALL_CLOCK: Duration = Duration::from_secs(30 * 60);
 
-struct RelaunchDaemon {
+struct RookDaemon {
     backend: Backend,
 }
 
 #[tonic::async_trait]
-impl LauncherService for RelaunchDaemon {
+impl LauncherService for RookDaemon {
     async fn hello(
         &self,
         request: Request<HelloRequest>,
@@ -77,7 +77,7 @@ impl LauncherService for RelaunchDaemon {
         }
         Ok(Response::new(HelloResponse {
             protocol_version: PROTOCOL_VERSION,
-            daemon_version: format!("relaunchd-{}", env!("CARGO_PKG_VERSION")),
+            daemon_version: format!("rookd-{}", env!("CARGO_PKG_VERSION")),
             schema_version: SCHEMA_VERSION,
         }))
     }
@@ -260,17 +260,17 @@ fn non_empty_env(key: &str) -> Option<String> {
 /// The token path is fixed for the Dart client: an explicit override first, then
 /// the per-user runtime directory, then the state directory, then `$HOME`.
 fn token_path_from_environment() -> PathBuf {
-    if let Some(value) = non_empty_env("RELAUNCHD_TOKEN_FILE") {
+    if let Some(value) = non_empty_env("ROOKD_TOKEN_FILE") {
         return PathBuf::from(value);
     }
     if let Some(value) = non_empty_env("XDG_RUNTIME_DIR") {
-        return PathBuf::from(value).join("relauncher/daemon.token");
+        return PathBuf::from(value).join("rook/daemon.token");
     }
     if let Some(value) = non_empty_env("XDG_STATE_HOME") {
-        return PathBuf::from(value).join("relauncher/daemon.token");
+        return PathBuf::from(value).join("rook/daemon.token");
     }
     let home = non_empty_env("HOME").unwrap_or_else(|| ".".into());
-    PathBuf::from(home).join(".local/state/relauncher/daemon.token")
+    PathBuf::from(home).join(".local/state/rook/daemon.token")
 }
 
 /// The pid file sits next to the token so a surface that already resolves the
@@ -278,8 +278,8 @@ fn token_path_from_environment() -> PathBuf {
 fn pid_path_for(token_path: &Path) -> PathBuf {
     token_path
         .parent()
-        .map(|parent| parent.join("relaunchd.pid"))
-        .unwrap_or_else(|| PathBuf::from("relaunchd.pid"))
+        .map(|parent| parent.join("rookd.pid"))
+        .unwrap_or_else(|| PathBuf::from("rookd.pid"))
 }
 
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
@@ -356,14 +356,14 @@ impl TokenAuth {
     fn authorize(&self, request: &Request<()>) -> Result<(), Status> {
         let Some(value) = request.metadata().get(TOKEN_METADATA_KEY) else {
             return Err(Status::unauthenticated(
-                "the x-relauncher-token metadata is missing",
+                "the x-rook-token metadata is missing",
             ));
         };
         if constant_time_eq(value.as_bytes(), self.token.as_bytes()) {
             Ok(())
         } else {
             Err(Status::unauthenticated(
-                "the x-relauncher-token metadata does not match this daemon",
+                "the x-rook-token metadata does not match this daemon",
             ))
         }
     }
@@ -395,7 +395,7 @@ impl Drop for PidFile {
 }
 
 fn rl_binary() -> PathBuf {
-    if let Ok(value) = std::env::var("RELAUNCH_RL") {
+    if let Ok(value) = std::env::var("ROOK_RL") {
         if !value.trim().is_empty() {
             return PathBuf::from(value);
         }
@@ -413,7 +413,7 @@ fn rl_binary() -> PathBuf {
         }
     }
     if let Ok(executable) = std::env::current_exe() {
-        // A packaged bundle ships `rl` beside `relaunchd`; that is the core the edge must start and
+        // A packaged bundle ships `rl` beside `rookd`; that is the core the edge must start and
         // the daemon must re-enter, so prefer it before any development artifact.
         if let Some(directory) = executable.parent() {
             let sibling = directory.join("rl");
@@ -449,15 +449,15 @@ fn now_nanos() -> u128 {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|arg| arg == "--version") {
-        println!("relaunchd {}", env!("CARGO_PKG_VERSION"));
+        println!("rookd {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("relaunchd {}", env!("CARGO_PKG_VERSION"));
-        println!("Usage: relaunchd [--listen HOST:PORT]");
+        println!("rookd {}", env!("CARGO_PKG_VERSION"));
+        println!("Usage: rookd [--listen HOST:PORT]");
         println!(
-            "Environment: RELAUNCHD_LISTEN, RELAUNCHD_TOKEN_FILE, RELAUNCH_RL, \
-             RELAUNCH_RL_DAEMON_SOCKET, RELAUNCHD_COMMAND_TIMEOUT_SECONDS"
+            "Environment: ROOKD_LISTEN, ROOKD_TOKEN_FILE, ROOK_RL, \
+             ROOK_RL_DAEMON_SOCKET, ROOKD_COMMAND_TIMEOUT_SECONDS"
         );
         return Ok(());
     }
@@ -468,7 +468,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect::<Vec<_>>()
         .windows(2)
         .find_map(|pair| (pair[0] == "--listen").then(|| pair[1].to_string()))
-        .or_else(|| std::env::var("RELAUNCHD_LISTEN").ok())
+        .or_else(|| std::env::var("ROOKD_LISTEN").ok())
         .unwrap_or_else(|| "127.0.0.1:47654".into());
     let address: SocketAddr = listen.parse()?;
     let backend = Backend::from_environment(rl_binary());
@@ -490,12 +490,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("token: {}", token_path.display());
     println!("pid: {}", pid_path.display());
 
-    println!("relaunchd listening on http://{address}");
+    println!("rookd listening on http://{address}");
     println!("protocol v{PROTOCOL_VERSION}, schema v{SCHEMA_VERSION}");
     println!("core: {}", backend.rl().display());
     println!("operation daemon: {}", backend.socket().display());
 
-    let daemon = RelaunchDaemon { backend };
+    let daemon = RookDaemon { backend };
     let interceptor = tonic::service::InterceptorLayer::new(move |request: Request<()>| {
         auth.authorize(&request)?;
         Ok(request)

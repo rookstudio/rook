@@ -395,7 +395,7 @@ Transport is the registry transport: https-only, a bounded document size, and ma
 a scheme re-check on every hop. The document must verify against the same module trust anchor as a
 module manifest before its entries are used; a tampered or unsigned feed is refused, never accepted
 as "nothing revoked". The last verified document is cached at
-`$XDG_CACHE_HOME/relauncher/revocations.json` for fifteen minutes, so repeated commands do not hit
+`$XDG_CACHE_HOME/rook/revocations.json` for fifteen minutes, so repeated commands do not hit
 the network. During an outage the cached copy is reused inside the offline grace; a 404 or an
 unreachable host is a warning, not a failure, unless the trust mode is pinned and
 `RL_MODULE_REVOCATIONS_URL` was set explicitly, in which case the command refuses when the list
@@ -500,7 +500,7 @@ that depend on it are skipped for the same reason. It never loads partially. Rem
 others still name follows the same rule from the other side: the command refuses and lists the
 dependents.
 
-The writable root defaults to `$XDG_DATA_HOME/relauncher/user-modules` (or
+The writable root defaults to `$XDG_DATA_HOME/rook/user-modules` (or
 `$RL_MODULES` when set for development). Bundled modules load first and cannot be shadowed by a
 user package: install/update/remove report that the launcher update owns them.
 

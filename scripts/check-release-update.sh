@@ -55,7 +55,7 @@ update_env=(
 run env "${update_env[@]}" rl --json update check |
     jq -e '.data.payload.available == true and .data.payload.verified == true' >/dev/null
 run env "${update_env[@]}" rl update apply >/dev/null
-[ -f "$tmp/data/relauncher/cli/modules/release-update-marker" ] || {
+[ -f "$tmp/data/rook/cli/modules/release-update-marker" ] || {
     printf 'signed update did not replace the CLI tree\n' >&2
     exit 1
 }

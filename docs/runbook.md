@@ -11,8 +11,8 @@ rl module audit
 ./scripts/check-linux-package.sh artifacts/rl-linux-x64.tar.gz
 ./scripts/package-desktop.sh
 ./scripts/check-desktop-package.sh
-XDG_DATA_HOME=/tmp/relauncher-desktop-test \
-  ./scripts/install-desktop.sh artifacts/relauncher-desktop-linux-x64
+XDG_DATA_HOME=/tmp/rook-desktop-test \
+  ./scripts/install-desktop.sh artifacts/rook-desktop-linux-x64
 ```
 
 `gate.sh` writes `artifacts/rl-linux-x64.tar.gz.sha256`; the installer verifies that sibling file
@@ -21,35 +21,35 @@ checksum together.
 
 Install roots are separate:
 
-- `${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/cli` — the CLI binary and bundled modules,
-  exposed as `~/.local/bin/rl`; a pre-split install at `relauncher/app` is migrated here by rename.
-- `${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/app` — the desktop bundle.
+- `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` — the CLI binary and bundled modules,
+  exposed as `~/.local/bin/rl`; a pre-split install at `rook/app` is migrated here by rename.
+- `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` — the desktop bundle.
 
 `scripts/install.sh --uninstall` removes only the CLI tree and its symlink.
 `scripts/install-desktop.sh --uninstall` removes only `app`, the desktop entry and the icon. Both
-preserve product data and `relauncher/user-modules`.
+preserve product data and `rook/user-modules`.
 
-The desktop package carries `relaunchd`, `rl`, the modules and a `VERSION` file. `run.sh` requires
+The desktop package carries `rookd`, `rl`, the modules and a `VERSION` file. `run.sh` requires
 the bundled edge (`RL_REQUIRE_DAEMON=true` at build time), refuses a version mismatch between `VERSION` and
-`relaunchd`, starts the C# operation daemon and then `relaunchd` on loopback `47654`, and stops
+`rookd`, starts the C# operation daemon and then `rookd` on loopback `47654`, and stops
 both it started when the window closes. A failed handshake is an error, never a silent fake
 backend. User-level desktop install writes only:
 
-- `$XDG_DATA_HOME/relauncher/app/` — the bundle;
-- `$XDG_DATA_HOME/applications/relauncher.desktop`;
-- `$XDG_DATA_HOME/icons/hicolor/scalable/apps/relauncher.svg`.
+- `$XDG_DATA_HOME/rook/app/` — the bundle;
+- `$XDG_DATA_HOME/applications/rook.desktop`;
+- `$XDG_DATA_HOME/icons/hicolor/scalable/apps/rook.svg`.
 
 It stages a new bundle and replaces the old tree by rename, and refuses to run while
-`$XDG_DATA_HOME/relauncher/app/relauncher_desktop` is running. Pass an archive instead of a
+`$XDG_DATA_HOME/rook/app/rook_desktop` is running. Pass an archive instead of a
 directory to verify its sibling `.sha256` (or `--sha256 HEX`); `--no-verify` is the explicit
 opt-out.
 
 Daemon paths: the C# background daemon's Unix socket and `daemon.pid`, and the Rust adapter's
-per-run token and `relaunchd.pid`, live under `$XDG_RUNTIME_DIR/relauncher` (or the
+per-run token and `rookd.pid`, live under `$XDG_RUNTIME_DIR/rook` (or the
 `$XDG_STATE_HOME`/`$HOME/.local/state` fallback for the token and state); journals live under the
 product state directory. The token is
 `0600` in a `0700` directory; every RPC to the Rust adapter, which listens on loopback TCP, must
-carry it in `x-relauncher-token`. Stop the C# daemon with `rl daemon stop`. A stale pid is reported,
+carry it in `x-rook-token`. Stop the C# daemon with `rl daemon stop`. A stale pid is reported,
 not signalled.
 
 `rl daemon cancel OPERATION` asks the daemon to cancel the operation's own token; closing an
@@ -97,7 +97,7 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
 [`releasing.md`](releasing.md).
 
 1. App and core gates green from the exact revisions pinned in the release workflow.
-2. `VERSION`, `relaunchd --version`, desktop settings and the packaged `rl --version` agree where
+2. `VERSION`, `rookd --version`, desktop settings and the packaged `rl --version` agree where
    they describe the same product line; component-specific versions are labelled.
 3. `check-desktop-package.sh`, module provenance, SDK package consumer, package-only SDK scaffold and
    module template checks pass. With the sibling `rook-modules` checkout, run

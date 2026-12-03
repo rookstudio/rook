@@ -241,7 +241,7 @@ public sealed class ModuleIndexTests
         {
             Base = Path.Combine(
                 Path.GetTempPath(),
-                "relauncher-index-tests",
+                "rook-index-tests",
                 Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(Base);
             Key = ECDsa.Create(ECCurve.NamedCurves.nistP256);

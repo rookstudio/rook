@@ -10,8 +10,8 @@
 # signature is verified against the official release key before the digest is checked; a
 # lone <ARCHIVE>.sha256 is verified as before. --sha256 HEX pins the digest explicitly, and
 # --no-verify skips verification only when asked. The CLI tree is
-# installed under ${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/cli, apart from the desktop
-# bundle at .../relauncher/app, and exposed as ~/.local/bin/rl.
+# installed under ${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli, apart from the desktop
+# bundle at .../rook/app, and exposed as ~/.local/bin/rl.
 set -euo pipefail
 
 completion=""
@@ -73,9 +73,9 @@ if [ "$no_verify" = true ] && [ -n "$expected_sha256" ]; then
 fi
 
 data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
-relauncher_root="$data_root/relauncher"
-cli="$relauncher_root/cli"
-desktop_app="$relauncher_root/app"
+rook_root="$data_root/rook"
+cli="$rook_root/cli"
+desktop_app="$rook_root/app"
 bin_dir="$HOME/.local/bin"
 
 fail() { printf 'install: %s\n' "$1" >&2; exit 1; }
@@ -103,7 +103,7 @@ archive="${archive:-$repo/artifacts/rl-linux-x64.tar.gz}"
 [ -f "$archive" ] || fail "archive not found: $archive"
 command -v tar >/dev/null || fail 'tar is required'
 
-staging="$relauncher_root/.rl-install.$$"
+staging="$rook_root/.rl-install.$$"
 trap 'rm -rf "$staging"' EXIT
 
 # The official release public key (ECDSA P-256). It verifies SHA256SUMS.sig beside an archive;
@@ -193,7 +193,7 @@ tar -xzf "$archive" -C "$staging"
 [ -d "$staging/modules" ] || fail 'archive has no modules directory'
 
 # Replace the tree by rename so a running rl keeps its old files open until it exits.
-old="$relauncher_root/.rl-old.$$"
+old="$rook_root/.rl-old.$$"
 if [ -d "$cli" ]; then mv "$cli" "$old"; fi
 if ! mv "$staging" "$cli"; then
     [ -d "$old" ] && mv "$old" "$cli"

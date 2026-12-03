@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:relauncher_desktop/src/state/command_catalog.dart';
+import 'package:rook_desktop/src/state/command_catalog.dart';
 
 void main() {
   test('declaration long names keep their dashes exactly once', () {

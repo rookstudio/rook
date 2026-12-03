@@ -1,11 +1,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/command_panel.dart';
-import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/command_panel.dart';
+import 'package:rook_desktop/src/ui/components.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
 
 class ActivityPage extends StatelessWidget {
   const ActivityPage({super.key, required this.controller});
@@ -24,7 +24,7 @@ class ActivityPage extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageIntro(
-                eyebrow: 'RELAUNCHER // ACTIVITY',
+                eyebrow: 'ROOK // ACTIVITY',
                 title: 'Activity',
                 subtitle: controller.operationRunning
                     ? 'One operation is live. Progress and logs update as events arrive.'

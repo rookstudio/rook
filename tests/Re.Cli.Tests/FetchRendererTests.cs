@@ -19,7 +19,7 @@ public class FetchRendererTests
         var written = Capture(console => FetchRenderer.Render(console, SampleView()));
 
         written.Should().Contain("Hoxiee @ fab")
-            .And.Contain("ReLauncherEx")
+            .And.Contain("RookEx")
             .And.Contain("Launcher").And.Contain("0.0.0-preview.37")
             .And.Contain("fab").And.Contain("Minecraft").And.Contain("1.21.1")
             .And.Contain("rl minecraft instance launch fab --allow-launch");
@@ -164,14 +164,14 @@ public class FetchRendererTests
         "Hoxiee @ fab",
         [
             new FetchSection(
-                "ReLauncherEx",
+                "RookEx",
                 [
                     new FetchFact(FetchIcon.Launcher, "Launcher", "0.0.0-preview.37"),
                     new FetchFact(FetchIcon.Account, "Account", "Hoxiee (elyby)"),
                     new FetchFact(
                         FetchIcon.Data,
                         "Data",
-                        "/home/hoshi/.local/share/relauncher/instances/fab/data/long/path"),
+                        "/home/hoshi/.local/share/rook/instances/fab/data/long/path"),
                     new FetchFact(FetchIcon.Instances, "Instances", "10"),
                 ]),
             new FetchSection(

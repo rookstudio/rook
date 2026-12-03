@@ -271,7 +271,7 @@ public static class SurfaceFixture
     public sealed record Captured(string Written, int Exit, string Error);
 
     public static string ConfigDir()
-        => Path.Combine(Path.GetTempPath(), "relauncher-cli-tests", Guid.NewGuid().ToString("N"));
+        => Path.Combine(Path.GetTempPath(), "rook-cli-tests", Guid.NewGuid().ToString("N"));
 }
 
 /// <summary>An id-type for builder tests: a record struct with a single public string ctor.</summary>

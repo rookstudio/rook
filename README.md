@@ -82,15 +82,15 @@ rl status
 
 `gate.sh` writes `artifacts/rl-linux-x64.tar.gz.sha256` beside the archive; the installer verifies a
 sibling checksum when present and fails closed on mismatch (`--sha256 HEX` pins a digest,
-`--no-verify` opts out). The CLI installs under `${XDG_DATA_HOME:-$HOME/.local/share}/relauncher/cli`
-and links as `~/.local/bin/rl`; the desktop bundle keeps its separate `relauncher/app` root.
+`--no-verify` opts out). The CLI installs under `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`
+and links as `~/.local/bin/rl`; the desktop bundle keeps its separate `rook/app` root.
 
 A release tag (`vX.Y.Z`) runs the signed release workflow, which publishes the CLI, desktop bundle,
 checksums and `update.json`; `rl update check` reads the stable source by default. The separate
 `sdk-vX.Y.Z` tag publishes `Re.Module.Contracts` and `Re.Module.Sdk`; the exact commands, required
 secrets and clean-install checks are in [`docs/releasing.md`](docs/releasing.md).
 
-The user module root is `$XDG_DATA_HOME/relauncher/user-modules` by default; replacing the launcher
+The user module root is `$XDG_DATA_HOME/rook/user-modules` by default; replacing the launcher
 bundle on upgrade leaves it untouched. Packages from a registry can be installed with:
 
 ```bash
@@ -116,15 +116,15 @@ The desktop shell and its daemon start together with one command:
 scripts/desktop.sh
 ```
 
-It builds the release daemon and Flutter bundle on first use, starts `relaunchd` on loopback, opens
+It builds the release daemon and Flutter bundle on first use, starts `rookd` on loopback, opens
 the window and stops the daemon it started when the window closes; an already-listening daemon is
 attached to instead. Without Flutter the gate skips the desktop package and this script cannot
 build the shell.
 
-The daemon writes a per-run token to the first of `RELAUNCHD_TOKEN_FILE`,
-`$XDG_RUNTIME_DIR/relauncher/daemon.token`, `$XDG_STATE_HOME/relauncher/daemon.token` or
-`$HOME/.local/state/relauncher/daemon.token` (mode `0600`, directory `0700`), with `relaunchd.pid`
-beside it. Every RPC carries it in the `x-relauncher-token` header; the client reads the same order
+The daemon writes a per-run token to the first of `ROOKD_TOKEN_FILE`,
+`$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token` or
+`$HOME/.local/state/rook/daemon.token` (mode `0600`, directory `0700`), with `rookd.pid`
+beside it. Every RPC carries it in the `x-rook-token` header; the client reads the same order
 and reports `DAEMON_TOKEN_MISSING` when none is readable. To package a self-contained Linux x64
 directory with its own `rl`, modules, daemon and Flutter bundle:
 
@@ -132,7 +132,7 @@ directory with its own `rl`, modules, daemon and Flutter bundle:
 scripts/package-desktop.sh
 ```
 
-The result is `artifacts/relauncher-desktop-linux-x64/` and its `.tar.gz`; run its `run.sh` to start.
+The result is `artifacts/rook-desktop-linux-x64/` and its `.tar.gz`; run its `run.sh` to start.
 
 ## Games
 

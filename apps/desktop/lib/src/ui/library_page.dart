@@ -1,13 +1,13 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/domain/library.dart';
-import 'package:relauncher_desktop/src/domain/overview.dart';
-import 'package:relauncher_desktop/src/state/command_catalog.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/command_form.dart';
-import 'package:relauncher_desktop/src/ui/local_library_view.dart';
-import 'package:relauncher_desktop/src/ui/components.dart';
-import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
+import 'package:rook_desktop/src/domain/library.dart';
+import 'package:rook_desktop/src/domain/overview.dart';
+import 'package:rook_desktop/src/state/command_catalog.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/command_form.dart';
+import 'package:rook_desktop/src/ui/local_library_view.dart';
+import 'package:rook_desktop/src/ui/components.dart';
+import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({
@@ -85,7 +85,7 @@ class _LibraryPageState extends State<LibraryPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageIntro(
-                eyebrow: 'RELAUNCHER // LIBRARY',
+                eyebrow: 'ROOK // LIBRARY',
                 title: 'Library',
                 subtitle:
                     '${local?.total ?? 0} local · '

@@ -113,7 +113,7 @@ production composition registers a backed operation and a test exercises it.
   sessions persist summary, frames, error and exit code in product.db, so a restarted daemon lists
   and replays that history.
 - One operation ledger: the C# daemon (`rl daemon run`) owns command execution, sequence-numbered
-  event history and the merged operation list. The Rust `relaunchd` edge serves the desktop over
+  event history and the merged operation list. The Rust `rookd` edge serves the desktop over
   loopback TCP and forwards every RPC to that daemon over a Unix socket, keeping no store of its
   own; `rl ops list` and the desktop see the same operations.
 
@@ -124,9 +124,9 @@ production composition registers a backed operation and a test exercises it.
   The local-library collection renders at most 60 cards per page and asks for another page rather
   than mounting an unbounded grid; the command still materializes the full filtered list in memory.
   Windows and macOS bundles are not built or started on native runners here.
-- The desktop client requires the daemon token file (first of `RELAUNCHD_TOKEN_FILE`,
-  `$XDG_RUNTIME_DIR/relauncher/daemon.token`, `$XDG_STATE_HOME/relauncher/daemon.token` or
-  `$HOME/.local/state/relauncher/daemon.token`) and reports `DAEMON_TOKEN_MISSING` when none is
+- The desktop client requires the daemon token file (first of `ROOKD_TOKEN_FILE`,
+  `$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token` or
+  `$HOME/.local/state/rook/daemon.token`) and reports `DAEMON_TOKEN_MISSING` when none is
   readable; it cannot drive another user's daemon or a different runtime directory.
 - Windows and macOS daemon sockets, credential storage, process supervision and packaging remain
   unverified; the manual desktop workflow is not a native acceptance run, and native Steam/game

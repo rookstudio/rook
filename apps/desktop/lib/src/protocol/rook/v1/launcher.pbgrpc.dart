@@ -1,6 +1,6 @@
 // This is a generated file - do not edit.
 //
-// Generated from relauncher/v1/launcher.proto.
+// Generated from rook/v1/launcher.proto.
 
 // @dart = 3.3
 
@@ -20,7 +20,7 @@ import 'launcher.pb.dart' as $0;
 
 export 'launcher.pb.dart';
 
-/// The wire contract between any launcher surface and relaunchd (protocol v1).
+/// The wire contract between any launcher surface and rookd (protocol v1).
 ///
 /// Rules:
 ///  - field numbers are permanent; reserve them instead of reusing one;
@@ -29,7 +29,7 @@ export 'launcher.pb.dart';
 ///    client can replay or discard without guessing;
 ///  - a command result is the core's own JSON; the adapter never reinterprets it;
 ///  - secrets never appear in these messages.
-@$pb.GrpcServiceName('relauncher.v1.LauncherService')
+@$pb.GrpcServiceName('rook.v1.LauncherService')
 class LauncherServiceClient extends $grpc.Client {
   /// The hostname for this service.
   static const $core.String defaultHost = '';
@@ -110,44 +110,44 @@ class LauncherServiceClient extends $grpc.Client {
   // method descriptors
 
   static final _$hello = $grpc.ClientMethod<$0.HelloRequest, $0.HelloResponse>(
-      '/relauncher.v1.LauncherService/Hello',
+      '/rook.v1.LauncherService/Hello',
       ($0.HelloRequest value) => value.writeToBuffer(),
       $0.HelloResponse.fromBuffer);
   static final _$runCommand =
       $grpc.ClientMethod<$0.RunCommandRequest, $0.CommandResult>(
-          '/relauncher.v1.LauncherService/RunCommand',
+          '/rook.v1.LauncherService/RunCommand',
           ($0.RunCommandRequest value) => value.writeToBuffer(),
           $0.CommandResult.fromBuffer);
   static final _$startCommand =
       $grpc.ClientMethod<$0.StartCommandRequest, $0.StartOperationResponse>(
-          '/relauncher.v1.LauncherService/StartCommand',
+          '/rook.v1.LauncherService/StartCommand',
           ($0.StartCommandRequest value) => value.writeToBuffer(),
           $0.StartOperationResponse.fromBuffer);
   static final _$listOperations =
       $grpc.ClientMethod<$0.ListOperationsRequest, $0.OperationList>(
-          '/relauncher.v1.LauncherService/ListOperations',
+          '/rook.v1.LauncherService/ListOperations',
           ($0.ListOperationsRequest value) => value.writeToBuffer(),
           $0.OperationList.fromBuffer);
   static final _$cancelOperation =
       $grpc.ClientMethod<$0.CancelOperationRequest, $0.CancelOperationResponse>(
-          '/relauncher.v1.LauncherService/CancelOperation',
+          '/rook.v1.LauncherService/CancelOperation',
           ($0.CancelOperationRequest value) => value.writeToBuffer(),
           $0.CancelOperationResponse.fromBuffer);
   static final _$answerPrompt =
       $grpc.ClientMethod<$0.AnswerPromptRequest, $0.AnswerPromptResponse>(
-          '/relauncher.v1.LauncherService/AnswerPrompt',
+          '/rook.v1.LauncherService/AnswerPrompt',
           ($0.AnswerPromptRequest value) => value.writeToBuffer(),
           $0.AnswerPromptResponse.fromBuffer);
   static final _$watchEvents =
       $grpc.ClientMethod<$0.WatchEventsRequest, $0.Event>(
-          '/relauncher.v1.LauncherService/WatchEvents',
+          '/rook.v1.LauncherService/WatchEvents',
           ($0.WatchEventsRequest value) => value.writeToBuffer(),
           $0.Event.fromBuffer);
 }
 
-@$pb.GrpcServiceName('relauncher.v1.LauncherService')
+@$pb.GrpcServiceName('rook.v1.LauncherService')
 abstract class LauncherServiceBase extends $grpc.Service {
-  $core.String get $name => 'relauncher.v1.LauncherService';
+  $core.String get $name => 'rook.v1.LauncherService';
 
   LauncherServiceBase() {
     $addMethod($grpc.ServiceMethod<$0.HelloRequest, $0.HelloResponse>(

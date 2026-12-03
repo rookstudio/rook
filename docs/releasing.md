@@ -39,8 +39,8 @@ The published assets are:
 ```text
 rl-linux-x64.tar.gz
 rl-linux-x64.tar.gz.sha256
-relauncher-desktop-linux-x64.tar.gz
-relauncher-desktop-linux-x64.tar.gz.sha256
+rook-desktop-linux-x64.tar.gz
+rook-desktop-linux-x64.tar.gz.sha256
 SHA256SUMS
 SHA256SUMS.sig
 update.json

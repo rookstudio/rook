@@ -1,25 +1,25 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:relauncher_desktop/src/app.dart';
-import 'package:relauncher_desktop/src/backend/fake_launcher_gateway.dart';
-import 'package:relauncher_desktop/src/domain/library.dart';
-import 'package:relauncher_desktop/src/domain/overview.dart';
-import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
-import 'package:relauncher_desktop/src/state/launcher_controller.dart';
-import 'package:relauncher_desktop/src/ui/command_panel.dart';
-import 'package:relauncher_desktop/src/ui/local_library_view.dart';
-import 'package:relauncher_desktop/src/ui/localizations.dart';
-import 'package:relauncher_desktop/src/ui/prompt_banner.dart';
-import 'package:relauncher_desktop/src/ui/theme.dart';
-import 'package:relauncher_desktop/src/version.dart';
+import 'package:rook_desktop/src/app.dart';
+import 'package:rook_desktop/src/backend/fake_launcher_gateway.dart';
+import 'package:rook_desktop/src/domain/library.dart';
+import 'package:rook_desktop/src/domain/overview.dart';
+import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
+import 'package:rook_desktop/src/state/launcher_controller.dart';
+import 'package:rook_desktop/src/ui/command_panel.dart';
+import 'package:rook_desktop/src/ui/local_library_view.dart';
+import 'package:rook_desktop/src/ui/localizations.dart';
+import 'package:rook_desktop/src/ui/prompt_banner.dart';
+import 'package:rook_desktop/src/ui/theme.dart';
+import 'package:rook_desktop/src/version.dart';
 
 Future<void> _pumpApp(WidgetTester tester, FakeLauncherGateway gateway) async {
   tester.view.physicalSize = const Size(1440, 1000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(ReLauncherApp(gateway: gateway));
+  await tester.pumpWidget(RookApp(gateway: gateway));
   await tester.pump(const Duration(milliseconds: 500));
 }
 
@@ -469,7 +469,7 @@ void main() {
     expect(find.text('SIGNED'), findsWidgets);
     expect(find.text('UNSIGNED'), findsOneWidget);
     expect(find.text('TRUST PERMISSIVE'), findsOneWidget);
-    expect(find.textContaining('/var/lib/relauncher/modules'), findsWidgets);
+    expect(find.textContaining('/var/lib/rook/modules'), findsWidgets);
     expect(find.text('GAME:ALPHA'), findsWidgets);
     expect(find.textContaining('trusted code'), findsWidgets);
     expect(find.text('Install package'), findsOneWidget);

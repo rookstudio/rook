@@ -707,7 +707,7 @@ internal sealed class ModuleManagementOperations(
         CancellationToken ct)
     {
         var cacheRoot = services.Find<ProductPaths>()?.Cache
-            ?? Path.Combine(Path.GetTempPath(), "relauncher-cache");
+            ?? Path.Combine(Path.GetTempPath(), "rook-cache");
         using var key = ModuleTrustVerifier.LoadPolicyKey(policy, out var keyError);
         return await ModuleRevocationFeed.LoadAsync(
                 policy,

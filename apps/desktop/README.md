@@ -1,6 +1,6 @@
 # Rook desktop
 
-Flutter desktop shell for the relauncher v1 wire package (protocol version 1). It talks to the local gRPC
+Flutter desktop shell for the rook v1 wire package (protocol version 1). It talks to the local gRPC
 daemon, which adapts the real `rl` core: overview, offline account creation,
 instance creation, install plans, downloads, cancellation and supervised launch
 all come from the same durable state as the CLI. An in-process fake remains for
@@ -37,13 +37,13 @@ cargo run --manifest-path daemon/Cargo.toml
 ```
 
 On every start the daemon writes a per-run token to the first of
-`RELAUNCHD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/relauncher/daemon.token`,
-`$XDG_STATE_HOME/relauncher/daemon.token` and
-`$HOME/.local/state/relauncher/daemon.token` (mode `0600`, directory `0700`), with
-`relaunchd.pid` beside it. Every client RPC must send it in the `x-relauncher-token`
+`ROOKD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/rook/daemon.token`,
+`$XDG_STATE_HOME/rook/daemon.token` and
+`$HOME/.local/state/rook/daemon.token` (mode `0600`, directory `0700`), with
+`rookd.pid` beside it. Every client RPC must send it in the `x-rook-token`
 metadata header; this client reads the same search order and reports
 `DAEMON_TOKEN_MISSING` when it finds no readable file. Start the daemon before
-the app, or set `RELAUNCHD_TOKEN_FILE` for both when the runtime directory
+the app, or set `ROOKD_TOKEN_FILE` for both when the runtime directory
 differs. A token from a previous daemon run is invalid.
 
 If nothing is listening, it falls back to `FakeLauncherGateway`. Force the fake
@@ -75,7 +75,7 @@ flutter build linux --release
 
 ## Protocol
 
-The source of truth is `../../protocol/relauncher/v1/launcher.proto`. Generated
+The source of truth is `../../protocol/rook/v1/launcher.proto`. Generated
 Dart messages live under `lib/src/protocol`. Regenerate with:
 
 ```bash
@@ -104,7 +104,7 @@ a registry offer installs through the same module command path as a local packag
 
 ## First-run path
 
-1. Start `relaunchd` (above).
+1. Start `rookd` (above).
 2. Run the app; the badge reads `GRPC DAEMON`.
 3. Discover: review the published signed registry (or pass a local/community
    index), then install only the games and optional modules you want. Modules → Install package remains available for

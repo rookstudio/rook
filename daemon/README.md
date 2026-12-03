@@ -1,7 +1,7 @@
-# relaunchd
+# rookd
 
 The local gRPC edge for Rook desktop surfaces (protocol v1). It adapts the
-versioned protocol in `../protocol/relauncher/v1/launcher.proto` to the CLI's own
+versioned protocol in `../protocol/rook/v1/launcher.proto` to the CLI's own
 daemon (`rl daemon run`) over a Unix domain socket. Command execution, the
 operation ledger, replay and cancellation all live in that one daemon; this
 process keeps no operation store and no command child. Durable state, downloads,
@@ -22,7 +22,7 @@ cargo run --manifest-path daemon/Cargo.toml
 ```
 
 It listens on `127.0.0.1:47654` by default. Override with `--listen` or
-`RELAUNCHD_LISTEN`:
+`ROOKD_LISTEN`:
 
 ```bash
 cargo run --manifest-path daemon/Cargo.toml -- --listen 127.0.0.1:50051
@@ -30,16 +30,16 @@ cargo run --manifest-path daemon/Cargo.toml -- --listen 127.0.0.1:50051
 
 The edge finds the core executable in this order:
 
-1. `RELAUNCH_RL=/absolute/path/to/rl`;
-2. `rl` beside the running `relaunchd` (the packaged bundle layout);
+1. `ROOK_RL=/absolute/path/to/rl`;
+2. `rl` beside the running `rookd` (the packaged bundle layout);
 3. a development build at `artifacts/rl-publish/rl` (also under `rook/`);
 4. `rl` on `PATH`.
 
 It then talks to the core daemon on the first of:
 
-1. `RELAUNCH_RL_DAEMON_SOCKET`;
-2. `$XDG_RUNTIME_DIR/relauncher/daemon.sock`;
-3. `$XDG_DATA_HOME/relauncher/run/daemon.sock` (`$HOME/.local/share` when unset).
+1. `ROOK_RL_DAEMON_SOCKET`;
+2. `$XDG_RUNTIME_DIR/rook/daemon.sock`;
+3. `$XDG_DATA_HOME/rook/run/daemon.sock` (`$HOME/.local/share` when unset).
 
 The same resolution is used by `rl` itself (`ProductPaths.DaemonSocket`). When the
 socket is absent, the edge runs `rl daemon run` once and waits up to ten seconds
@@ -54,23 +54,23 @@ flutter run -d linux --dart-define=RL_BACKEND=fake
 
 ## Authentication
 
-Every RPC must carry the per-run token in gRPC metadata `x-relauncher-token`.
+Every RPC must carry the per-run token in gRPC metadata `x-rook-token`.
 A missing or wrong token is rejected with `UNAUTHENTICATED`; the comparison is
 constant-time. The daemon does not use TLS, so the token is the only credential.
 
 On every start the daemon writes 32 random bytes as 64 lowercase hex characters
 (`0600`, parent directory `0700`) to the first of:
 
-1. `RELAUNCHD_TOKEN_FILE`;
-2. `$XDG_RUNTIME_DIR/relauncher/daemon.token` (when `XDG_RUNTIME_DIR` is set);
-3. `$XDG_STATE_HOME/relauncher/daemon.token`;
-4. `$HOME/.local/state/relauncher/daemon.token`.
+1. `ROOKD_TOKEN_FILE`;
+2. `$XDG_RUNTIME_DIR/rook/daemon.token` (when `XDG_RUNTIME_DIR` is set);
+3. `$XDG_STATE_HOME/rook/daemon.token`;
+4. `$HOME/.local/state/rook/daemon.token`.
 
 Startup prints `token: <path>`; the token value itself is never printed or
 logged. It is regenerated on every start, so a restarted daemon invalidates
 connections that still hold the previous token.
 
-Next to the token the daemon writes `relaunchd.pid` (`0600`) containing its
+Next to the token the daemon writes `rookd.pid` (`0600`) containing its
 decimal process id and a newline. The file is removed on a graceful shutdown
 and lets a script prove the listener on the port belongs to this daemon.
 

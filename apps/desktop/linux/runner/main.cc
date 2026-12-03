@@ -41,7 +41,7 @@ int main(int argc, char** argv) {
       return 0;
     }
     if (strcmp(argv[index], "--help") == 0 || strcmp(argv[index], "-h") == 0) {
-      std::printf("Rook %s\nUsage: relauncher_desktop\n", packaged_version().c_str());
+      std::printf("Rook %s\nUsage: rook_desktop\n", packaged_version().c_str());
       return 0;
     }
   }

@@ -1,11 +1,15 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:relauncher_desktop/src/domain/library.dart';
 import 'package:relauncher_desktop/src/domain/overview.dart';
+import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/state/launcher_controller.dart';
+import 'package:relauncher_desktop/src/ui/command_form.dart';
+import 'package:relauncher_desktop/src/ui/local_library_view.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 
-class LibraryPage extends StatelessWidget {
+class LibraryPage extends StatefulWidget {
   const LibraryPage({
     super.key,
     required this.controller,
@@ -18,9 +22,51 @@ class LibraryPage extends StatelessWidget {
   final VoidCallback onOpenDiscover;
 
   @override
+  State<LibraryPage> createState() => _LibraryPageState();
+}
+
+class _LibraryPageState extends State<LibraryPage> {
+  LocalLibraryGame? _selected;
+
+  LauncherController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    Future<void>.microtask(() async {
+      await controller.loadCommandCatalog();
+      await controller.loadLocalLibrary();
+    });
+  }
+
+  Future<void> _openCatalogCommand(CatalogCommand command) async {
+    await showCommandForm(context, controller, command);
+    if (!mounted) return;
+    await controller.loadLocalLibrary(force: true);
+  }
+
+  void _openLocalWorkspace(String id) {
+    final game = gameById(controller.overview, 'library:$id');
+    if (game != null) widget.onOpenGame(game);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final selected = _selected;
+    if (selected != null) {
+      final workspace = gameById(controller.overview, 'library:${selected.id}');
+      return LocalGameDetail(
+        controller: controller,
+        item: selected,
+        onBack: () => setState(() => _selected = null),
+        onOpenWorkspace: workspace == null ? null : _openLocalWorkspace,
+      );
+    }
     final overview = controller.overview;
-    final games = overview?.games ?? const <Game>[];
+    final local = controller.localLibrary;
+    final games = (overview?.games ?? const <Game>[])
+        .where((game) => local == null || !game.id.startsWith('library:'))
+        .toList();
     final instanceCount = games.fold<int>(
       0,
       (sum, game) => sum + game.instances.length,
@@ -42,6 +88,7 @@ class LibraryPage extends StatelessWidget {
                 eyebrow: 'RELAUNCHER // LIBRARY',
                 title: 'Library',
                 subtitle:
+                    '${local?.total ?? 0} local · '
                     '$instanceCount instance${instanceCount == 1 ? '' : 's'} · '
                     '$installed installed · ${games.length} module${games.length == 1 ? '' : 's'}',
                 trailing: wide
@@ -60,23 +107,53 @@ class LibraryPage extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 24),
-              if (games.isEmpty)
-                EmptyState(
-                  title: 'Nothing in the library',
-                  body:
-                      'Games ship separately. Discover installs a signed game '
-                      'package; its workspace appears here after a refresh. The '
-                      'launcher never bundles a game.',
-                  icon: LauncherGlyphs.library,
-                  action: FilledButton(
-                    onPressed: onOpenDiscover,
-                    child: const Text('Discover games'),
-                  ),
+              if (controller.localLibraryLoading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: LinearProgressIndicator(),
                 )
+              else if (controller.localLibraryError != null)
+                ErrorBanner(
+                  message: controller.localLibraryError!,
+                  onDismiss: controller.dismissError,
+                )
+              else if (local != null)
+                LocalLibraryBrowser(
+                  controller: controller,
+                  games: local.games,
+                  onOpen: (game) => setState(() => _selected = game),
+                  onCommand: _openCatalogCommand,
+                ),
+              if (local != null && games.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                SectionHeader(
+                  title: 'Module cards',
+                  caption: 'Games and tools contributed by the other installed modules.',
+                ),
+              ],
+              if (games.isEmpty)
+                if (local == null)
+                  EmptyState(
+                    title: 'Nothing in the library',
+                    body:
+                        'Games ship separately. Discover installs a signed game '
+                        'package; its workspace appears here after a refresh. The '
+                        'launcher never bundles a game.',
+                    icon: LauncherGlyphs.library,
+                    action: FilledButton(
+                      onPressed: widget.onOpenDiscover,
+                      child: const Text('Discover games'),
+                    ),
+                  )
+                else
+                  const SizedBox.shrink()
               else
                 for (final (index, game) in games.indexed) ...[
                   if (index > 0) const SizedBox(height: 26),
-                  _GameSection(game: game, onOpen: () => onOpenGame(game)),
+                  _GameSection(
+                    game: game,
+                    onOpen: () => widget.onOpenGame(game),
+                  ),
                 ],
             ],
           ),

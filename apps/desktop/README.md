@@ -56,6 +56,13 @@ supply create/install/play/configure or any other module command as forms, and a
 long command streams progress and logs into the operation dock. The shell does
 not know a game's name or command root in advance.
 
+The optional local-library module adds a richer collection to Library. The page
+runs its declared `library list` and `library status` commands, then renders a
+searchable grid/list with favorites, hidden entries, playtime, runner/prefix
+facts and recipe actions. Add/import/install/edit buttons are generated from the
+same command catalog as every other module; the desktop does not hard-code a
+game recipe. Without that module the existing module-card library remains.
+
 ## Verify
 
 ```bash
@@ -117,7 +124,9 @@ a registry offer installs through the same module command path as a local packag
 
 - `lib/src/ui/launcher_shell.dart` — sidebar/dock shell, top bar, install and launch consent entry points.
 - `lib/src/ui/home_page.dart` — featured game, profile and library summary.
-- `lib/src/ui/library_page.dart` — ecosystem/instance management.
+- `lib/src/ui/library_page.dart` — local-library collection plus module-owned game cards.
+- `lib/src/ui/local_library_view.dart` — local grid/list, search/filter, detail, playtime and recipe actions.
+- `lib/src/domain/library.dart` — tolerant local-library list/status payload models.
 - `lib/src/ui/activity_page.dart` — live operation progress and retained logs.
 - `lib/src/ui/settings_page.dart` — profile, protocol, durable product settings and signed updates.
 - `lib/src/domain/payloads.g.dart` — generated typed models for every declared payload contract.

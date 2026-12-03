@@ -85,6 +85,9 @@ class FakeLauncherGateway implements LauncherGateway {
         payload: {'commands': _fakeCatalog()},
       );
     }
+    if (argv.length >= 2 && argv[0] == 'library') {
+      return _fakeLibraryCommand(argv);
+    }
     if (argv.length >= 2 && argv[0] == 'settings') {
       const defaults = <String, (String, String, List<String>, String)>{
         'modules.trust-mode': (
@@ -153,7 +156,9 @@ class FakeLauncherGateway implements LauncherGateway {
           );
         }
         return _commandSuccess(
-          fields: [CommandField(label: key, value: view(key)['value']! as String)],
+          fields: [
+            CommandField(label: key, value: view(key)['value']! as String),
+          ],
           payload: view(key),
           payloadType: 'LauncherSettingView',
         );
@@ -731,6 +736,229 @@ class FakeLauncherGateway implements LauncherGateway {
     return index >= 0 && index + 1 < argv.length ? argv[index + 1] : null;
   }
 
+  CommandResult _fakeLibraryCommand(List<String> argv) {
+    final action = argv.length > 1 ? argv[1] : '';
+    if (action == 'list') {
+      final games = _fakeLibraryGames();
+      return _commandSuccess(
+        fields: [CommandField(label: 'Games', value: '${games.length}')],
+        payload: {'games': games, 'total': games.length},
+        payloadType: 'LocalGameList',
+      );
+    }
+    if (action == 'status') {
+      final id = argv.length > 2 ? argv[2] : '';
+      final game = _fakeLibraryGames()
+          .where((entry) => entry['id'] == id)
+          .firstOrNull;
+      if (game == null) {
+        return CommandResult(
+          succeeded: false,
+          error: 'No local game with id $id.',
+          diagnostics: [
+            Diagnostic(
+              code: 'library.not-found',
+              severity: 'error',
+              message: 'No local game with id $id.',
+            ),
+          ],
+        );
+      }
+      return _commandSuccess(
+        fields: [CommandField(label: 'Name', value: '${game['name']}')],
+        payload: _fakeLibraryDetail(game),
+        payloadType: 'LocalGameStatus',
+      );
+    }
+    if (action == 'play') {
+      final id = argv.length > 2 ? argv[2] : '';
+      return _commandSuccess(
+        fields: [
+          CommandField(label: 'Game', value: id),
+          CommandField(label: 'Supervised', value: 'true'),
+        ],
+        payload: {
+          'accepted': true,
+          'preview': false,
+          'action': 'play',
+          'id': id,
+          'supervised': true,
+          'operationId': 'fake-library-play',
+        },
+        payloadType: 'LocalGameActionResult',
+      );
+    }
+    if (action == 'set') {
+      return _commandSuccess(
+        fields: [
+          CommandField(label: 'Game', value: argv.length > 2 ? argv[2] : ''),
+        ],
+        payload: {'accepted': true, 'preview': false, 'action': 'set'},
+        payloadType: 'LocalGameActionResult',
+      );
+    }
+    return _commandSuccess(
+      fields: [CommandField(label: 'Action', value: action)],
+      payload: {'accepted': true, 'preview': false, 'action': action},
+    );
+  }
+
+  List<Map<String, Object?>> _fakeLibraryGames() => const [
+    {
+      'id': 'hades',
+      'name': 'Hades',
+      'sortName': 'Hades',
+      'year': 2020,
+      'developer': 'Supergiant Games',
+      'platform': 'Linux',
+      'genres': ['Action', 'Roguelike'],
+      'categories': ['Action'],
+      'tags': ['favorite'],
+      'runner': 'native',
+      'runnerKind': 'native',
+      'profileCount': 2,
+      'favorite': true,
+      'hidden': false,
+      'ready': true,
+      'summary': 'Ready; starts the executable directly.',
+      'lastLaunchedAt': '2026-11-30T19:20:00+00:00',
+      'playtimeSeconds': 7320,
+      'artworkPath': '',
+    },
+    {
+      'id': 'skyrim',
+      'name': 'Skyrim',
+      'sortName': 'Skyrim',
+      'year': 2011,
+      'developer': 'Bethesda Game Studios',
+      'platform': 'Windows',
+      'genres': ['RPG'],
+      'categories': ['RPG'],
+      'tags': ['wine'],
+      'runner': 'wine',
+      'runnerKind': 'wine',
+      'profileCount': 1,
+      'favorite': false,
+      'hidden': false,
+      'ready': true,
+      'summary': 'Ready; starts through wine.',
+      'lastLaunchedAt': '',
+      'playtimeSeconds': 0,
+      'artworkPath': '',
+    },
+    {
+      'id': 'retro-rom',
+      'name': 'Retro ROM',
+      'sortName': 'Retro ROM',
+      'year': 1994,
+      'developer': '',
+      'platform': 'SNES',
+      'genres': ['Platformer'],
+      'categories': ['RetroArch'],
+      'tags': ['emulator'],
+      'runner': 'retroarch',
+      'runnerKind': 'emulator',
+      'profileCount': 1,
+      'favorite': false,
+      'hidden': false,
+      'ready': false,
+      'summary': 'ROM or core is missing.',
+      'lastLaunchedAt': '',
+      'playtimeSeconds': 0,
+      'artworkPath': '',
+    },
+  ];
+
+  Map<String, Object?> _fakeLibraryDetail(Map<String, Object?> game) {
+    final wine = game['id'] == 'skyrim';
+    final id = game['id'] as String;
+    return {
+      ...game,
+      'description': wine
+          ? 'A local Wine recipe imported for the fake surface.'
+          : 'A local library recipe shown by the desktop fake.',
+      'notes': '',
+      'logoPath': '',
+      'logoFound': false,
+      'coverPath': '',
+      'coverFound': false,
+      'publisher': '',
+      'runnerId': '',
+      'wineArch': wine ? 'win64' : '',
+      'dllOverrides': wine ? ['d3d11'] : <String>[],
+      'wrappers': <String>[],
+      'executable': wine ? r'C:\Games\Skyrim\TESV.exe' : '/bin/true',
+      'workingDirectory': wine ? r'C:\Games\Skyrim' : '/tmp',
+      'prefix': wine ? '~/.wine/skyrim' : '',
+      'arguments': wine ? '-windowed' : '--fake',
+      'environmentKeys': wine ? ['WINEPREFIX', 'WINEARCH'] : <String>[],
+      'executableFound': true,
+      'runnerFound': true,
+      'workingDirectoryFound': true,
+      'prefixFound': wine,
+      'ready': game['ready'],
+      'next': wine ? 'rl library play skyrim --allow-launch' : '',
+      'command': wine
+          ? r'wine C:\Games\Skyrim\TESV.exe -windowed'
+          : '/bin/true --fake',
+      'defaultProfileId': 'default',
+      'selectedProfileId': 'default',
+      'addedAt': '2026-11-20T12:00:00+00:00',
+      'launchCount': game['playtimeSeconds'] == 0 ? 0 : 3,
+      'profiles': [
+        {
+          'id': 'default',
+          'name': 'Default',
+          'runner': game['runner'],
+          'runnerKind': game['runnerKind'],
+          'runnerId': '',
+          'wineArch': wine ? 'win64' : '',
+          'dllOverrides': wine ? ['d3d11'] : <String>[],
+          'wrappers': <String>[],
+          'executable': wine ? r'C:\Games\Skyrim\TESV.exe' : '/bin/true',
+          'workingDirectory': wine ? r'C:\Games\Skyrim' : '/tmp',
+          'prefix': wine ? '~/.wine/skyrim' : '',
+          'arguments': wine ? '-windowed' : '--fake',
+          'environmentKeys': wine ? ['WINEPREFIX', 'WINEARCH'] : <String>[],
+          'executableFound': true,
+          'runnerFound': true,
+          'workingDirectoryFound': true,
+          'prefixFound': wine,
+          'ready': game['ready'],
+          'isDefault': true,
+          'summary': game['summary'],
+          'command': wine
+              ? r'wine C:\Games\Skyrim\TESV.exe -windowed'
+              : '/bin/true --fake',
+        },
+        if (id == 'hades')
+          {
+            'id': 'modded',
+            'name': 'Modded',
+            'runner': 'native',
+            'runnerKind': 'native',
+            'runnerId': '',
+            'wineArch': '',
+            'dllOverrides': <String>[],
+            'wrappers': <String>[],
+            'executable': '/bin/true',
+            'workingDirectory': '/tmp',
+            'prefix': '',
+            'arguments': '--modded',
+            'environmentKeys': <String>[],
+            'executableFound': true,
+            'runnerFound': true,
+            'workingDirectoryFound': true,
+            'prefixFound': false,
+            'ready': true,
+            'isDefault': false,
+            'summary': 'Ready; starts the executable directly.',
+            'command': '/bin/true --modded',
+          },
+      ],
+    };
+  }
+
   CommandResult _commandSuccess({
     List<CommandField> fields = const [],
     Map<String, Object?>? payload,
@@ -760,6 +988,177 @@ class FakeLauncherGateway implements LauncherGateway {
   }
 
   List<Map<String, Object?>> _fakeCatalog() => [
+    {
+      'id': 're.product/library.list',
+      'path': ['library', 'list'],
+      'summary': 'List local games',
+      'description': 'Read the local library collection.',
+      'examples': ['rl library list'],
+      'execution': 'read-only',
+      'params': <Object>[],
+    },
+    {
+      'id': 're.product/library.status',
+      'path': ['library', 'status'],
+      'summary': 'Show a local game',
+      'description': 'Read one local recipe, its profiles and readiness.',
+      'examples': ['rl library status hades'],
+      'execution': 'read-only',
+      'params': [
+        _param(
+          'id',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'Local game id.',
+        ),
+      ],
+    },
+    {
+      'id': 're.product/library.play',
+      'path': ['library', 'play'],
+      'summary': 'Play a local game',
+      'description': 'Submit a supervised launch to the daemon.',
+      'examples': ['rl library play hades --allow-launch'],
+      'execution': 'long-running',
+      'params': [
+        _param(
+          'id',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'Local game id.',
+        ),
+        _param(
+          'allow-launch',
+          'Flag',
+          longName: '--allow-launch',
+          help: 'Actually launch the game.',
+          effect: 'process',
+        ),
+        _param(
+          'background',
+          'Flag',
+          longName: '--background',
+          help: 'Return after the daemon accepts the launch.',
+        ),
+      ],
+    },
+    {
+      'id': 're.product/library.add',
+      'path': ['library', 'add'],
+      'summary': 'Add a local game',
+      'description': 'Store a local launch recipe.',
+      'examples': ['rl library add demo --name Demo --executable /bin/true'],
+      'params': [
+        _param(
+          'id',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'Local game id.',
+        ),
+        _param(
+          'name',
+          'Option',
+          required: true,
+          longName: '--name',
+          help: 'Display name.',
+        ),
+        _param(
+          'executable',
+          'Option',
+          required: true,
+          longName: '--executable',
+          help: 'Game executable.',
+          effect: 'process',
+        ),
+      ],
+    },
+    {
+      'id': 're.product/library.import',
+      'path': ['library', 'import'],
+      'summary': 'Import local games',
+      'description': 'Scan another launcher without modifying it.',
+      'examples': ['rl library import --from heroic'],
+      'params': [
+        _param(
+          'from',
+          'Option',
+          required: true,
+          longName: '--from',
+          help: 'Import source.',
+        ),
+        _param('yes', 'Flag', longName: '--yes', help: 'Write the recipes.'),
+      ],
+    },
+    {
+      'id': 're.product/library.install.run',
+      'path': ['library', 'install', 'run'],
+      'summary': 'Run an installer recipe',
+      'description': 'Plan, consent and execute an installer recipe.',
+      'examples': [
+        'rl library install run recipe.yaml --install-dir ~/Games/Demo --yes',
+      ],
+      'params': [
+        _param(
+          'recipe',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'Recipe file.',
+        ),
+        _param(
+          'install-dir',
+          'Option',
+          longName: '--install-dir',
+          help: 'Install root.',
+          effect: 'write',
+        ),
+        _param(
+          'yes',
+          'Flag',
+          longName: '--yes',
+          help: 'Execute the plan.',
+          effect: 'write',
+        ),
+      ],
+    },
+    {
+      'id': 're.product/library.set',
+      'path': ['library', 'set'],
+      'summary': 'Update a local game',
+      'description': 'Update only the recipe fields supplied.',
+      'examples': ['rl library set hades --favorite'],
+      'params': [
+        _param(
+          'id',
+          'Argument',
+          required: true,
+          position: 0,
+          help: 'Local game id.',
+        ),
+        _param(
+          'favorite',
+          'Flag',
+          longName: '--favorite',
+          help: 'Mark as favorite.',
+        ),
+        _param(
+          'no-favorite',
+          'Flag',
+          longName: '--no-favorite',
+          help: 'Clear favorite.',
+        ),
+        _param(
+          'runner',
+          'Option',
+          longName: '--runner',
+          help: 'Runner command.',
+        ),
+        _param('prefix', 'Option', longName: '--prefix', help: 'Wine prefix.'),
+      ],
+    },
     {
       'id': 're.product/minecraft.instance.create',
       'path': ['minecraft', 'instance', 'create'],
@@ -974,70 +1373,72 @@ class FakeLauncherGateway implements LauncherGateway {
   ];
 
   List<Map<String, Object?>> _fakeRegistryModules() => [
-        {
-          'id': 'eco.alpha',
-          'version': '1.2.0',
-          'kind': 'game',
-          'displayName': 'Alpha',
-          'summary': 'A game that ships as a separate module.',
-          'optional': false,
-          'default': true,
-          'group': 'games',
-          'tags': ['sample'],
-          'dependencies': <String>[],
-          'packageUrl': 'fake://alpha-1.2.0.tar.gz',
-          'sha256': '0000000000000000000000000000000000000000000000000000000000000000',
-          'license': 'MIT',
-          'homepage': '',
-          'source': 'fake://alpha',
-          'installed': false,
-          'installedVersion': '',
-          'updateAvailable': true,
-        },
-        {
-          'id': 'eco.beta',
-          'version': '1.0.0',
-          'kind': 'extension',
-          'displayName': 'Beta provider',
-          'summary': 'An optional provider for Alpha.',
-          'optional': true,
-          'default': false,
-          'group': 'providers',
-          'tags': ['sample'],
-          'dependencies': <String>['eco.alpha *'],
-          'packageUrl': 'fake://beta-1.0.0.tar.gz',
-          'sha256': '0000000000000000000000000000000000000000000000000000000000000000',
-          'license': 'MIT',
-          'homepage': '',
-          'source': 'fake://beta',
-          'installed': false,
-          'installedVersion': '',
-          'updateAvailable': true,
-        },
-        {
-          'id': 're.core',
-          'version': '1.0.0',
-          'kind': 'extension',
-          'displayName': 'Launcher core',
-          'summary': 'Bundled platform support.',
-          'optional': false,
-          'default': true,
-          'group': 'platform',
-          'tags': <String>[],
-          'dependencies': <String>[],
-          'packageUrl': 'fake://core-1.0.0.tar.gz',
-          'sha256': '0000000000000000000000000000000000000000000000000000000000000000',
-          'license': 'MIT',
-          'homepage': '',
-          'source': 'fake://core',
-          'installed': true,
-          'installedVersion': '1.0.0',
-          'updateAvailable': false,
-        },
-      ];
+    {
+      'id': 'eco.alpha',
+      'version': '1.2.0',
+      'kind': 'game',
+      'displayName': 'Alpha',
+      'summary': 'A game that ships as a separate module.',
+      'optional': false,
+      'default': true,
+      'group': 'games',
+      'tags': ['sample'],
+      'dependencies': <String>[],
+      'packageUrl': 'fake://alpha-1.2.0.tar.gz',
+      'sha256':
+          '0000000000000000000000000000000000000000000000000000000000000000',
+      'license': 'MIT',
+      'homepage': '',
+      'source': 'fake://alpha',
+      'installed': false,
+      'installedVersion': '',
+      'updateAvailable': true,
+    },
+    {
+      'id': 'eco.beta',
+      'version': '1.0.0',
+      'kind': 'extension',
+      'displayName': 'Beta provider',
+      'summary': 'An optional provider for Alpha.',
+      'optional': true,
+      'default': false,
+      'group': 'providers',
+      'tags': ['sample'],
+      'dependencies': <String>['eco.alpha *'],
+      'packageUrl': 'fake://beta-1.0.0.tar.gz',
+      'sha256':
+          '0000000000000000000000000000000000000000000000000000000000000000',
+      'license': 'MIT',
+      'homepage': '',
+      'source': 'fake://beta',
+      'installed': false,
+      'installedVersion': '',
+      'updateAvailable': true,
+    },
+    {
+      'id': 're.core',
+      'version': '1.0.0',
+      'kind': 'extension',
+      'displayName': 'Launcher core',
+      'summary': 'Bundled platform support.',
+      'optional': false,
+      'default': true,
+      'group': 'platform',
+      'tags': <String>[],
+      'dependencies': <String>[],
+      'packageUrl': 'fake://core-1.0.0.tar.gz',
+      'sha256':
+          '0000000000000000000000000000000000000000000000000000000000000000',
+      'license': 'MIT',
+      'homepage': '',
+      'source': 'fake://core',
+      'installed': true,
+      'installedVersion': '1.0.0',
+      'updateAvailable': false,
+    },
+  ];
 
   List<Map<String, Object?>> _fakeModules() => [
-
     {
       'id': 're:core',
       'version': '1.4.0',

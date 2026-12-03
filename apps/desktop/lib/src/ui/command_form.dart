@@ -10,6 +10,7 @@ import 'package:relauncher_desktop/src/ui/command_panel.dart';
 import 'package:relauncher_desktop/src/ui/components.dart';
 import 'package:relauncher_desktop/src/ui/launcher_glyphs.dart';
 import 'package:relauncher_desktop/src/ui/path_picker.dart';
+
 import 'dart:io';
 
 /// A generated form for one declared command. It is the module-neutral surface:
@@ -20,6 +21,7 @@ Future<List<String>?> showCommandForm(
   LauncherController controller,
   CatalogCommand command, {
   bool returnArgv = false,
+  Map<String, String> initialValues = const {},
 }) {
   return showSheet<List<String>>(
     context: context,
@@ -28,6 +30,7 @@ Future<List<String>?> showCommandForm(
       controller: controller,
       command: command,
       returnArgv: returnArgv,
+      initialValues: initialValues,
     ),
   );
 }
@@ -37,11 +40,13 @@ class _CommandForm extends StatefulWidget {
     required this.controller,
     required this.command,
     this.returnArgv = false,
+    this.initialValues = const {},
   });
 
   final LauncherController controller;
   final CatalogCommand command;
   final bool returnArgv;
+  final Map<String, String> initialValues;
 
   @override
   State<_CommandForm> createState() => _CommandFormState();
@@ -64,7 +69,9 @@ class _CommandFormState extends State<_CommandForm> {
       if (param.isFlag) {
         _flags[param.name] = false;
       } else {
-        _values[param.name] = TextEditingController();
+        _values[param.name] = TextEditingController(
+          text: widget.initialValues[param.name] ?? '',
+        );
       }
     }
   }
@@ -96,7 +103,9 @@ class _CommandFormState extends State<_CommandForm> {
       if (!param.isFile && !param.isDirectory) continue;
       final value = _values[param.name]?.text.trim() ?? '';
       if (value.isEmpty) continue;
-      final exists = param.isFile ? File(value).existsSync() : Directory(value).existsSync();
+      final exists = param.isFile
+          ? File(value).existsSync()
+          : Directory(value).existsSync();
       if (!exists) return '${param.flag} path does not exist: $value';
     }
     return null;
@@ -454,7 +463,9 @@ class _CommandFormState extends State<_CommandForm> {
             const SizedBox(height: 4),
             Text(
               _invalidPath!,
-              style: AppTextStyle.caption1.of(context).copyWith(color: scheme.error),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.error),
             ),
           ],
           if (_missingRequirement != null) ...[

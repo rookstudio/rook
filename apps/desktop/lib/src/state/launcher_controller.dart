@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:relauncher_desktop/src/backend/launcher_gateway.dart';
+import 'package:relauncher_desktop/src/domain/library.dart';
 import 'package:relauncher_desktop/src/domain/overview.dart';
 import 'package:relauncher_desktop/src/state/command_catalog.dart';
 import 'package:relauncher_desktop/src/protocol/relauncher/v1/launcher.pb.dart';
@@ -29,7 +30,10 @@ class LauncherController extends ChangeNotifier {
   int _lastDeliveredSequence = 0;
 
   Overview? overview;
+  LocalLibrary? localLibrary;
   bool loading = true;
+  bool localLibraryLoading = false;
+  String? localLibraryError;
   String? error;
   String? activeOperationId;
   String? activeInstanceId;
@@ -46,6 +50,7 @@ class LauncherController extends ChangeNotifier {
   /// retained after the operation finishes so a form can show the fields the
   /// core returned without parsing rendered text.
   CommandResult? lastCommand;
+
   /// The question a running command is waiting for, if any. The daemon replays
   /// this event, so a reconnecting shell can answer work it did not start.
   PromptRequest? pendingPrompt;
@@ -139,11 +144,51 @@ class LauncherController extends ChangeNotifier {
     try {
       overview = await _gateway.getOverview();
       error = null;
+      if (localLibrary != null) {
+        await loadLocalLibrary(force: true);
+      }
       notifyListeners();
     } catch (exception) {
       error = _message(exception);
       notifyListeners();
     }
+  }
+
+  /// Whether the running module set exposes the local library collection.
+  bool get localLibraryAvailable => catalog.any(
+    (command) =>
+        command.path.length == 2 &&
+        command.path[0] == 'library' &&
+        command.path[1] == 'list',
+  );
+
+  /// Loads the local library through the same declared command the CLI uses.
+  /// A build without the library module simply leaves [localLibrary] null and
+  /// keeps the module-card view working.
+  Future<void> loadLocalLibrary({bool force = false}) async {
+    if (localLibraryLoading) return;
+    if (!force && localLibrary != null) return;
+    if (catalog.isEmpty) await loadCommandCatalog();
+    if (!localLibraryAvailable) {
+      localLibrary = null;
+      localLibraryError = null;
+      notifyListeners();
+      return;
+    }
+    localLibraryLoading = true;
+    localLibraryError = null;
+    notifyListeners();
+    final result = await runCommand(['library', 'list', '--include-hidden']);
+    final payload = decodeJsonObject(result.payloadJson);
+    if (result.succeeded && payload != null) {
+      localLibrary = LocalLibrary.fromJson(payload);
+    } else {
+      localLibraryError = result.error.isEmpty
+          ? 'The local library list was not readable.'
+          : result.error;
+    }
+    localLibraryLoading = false;
+    notifyListeners();
   }
 
   /// Runs one product command through the daemon and returns its machine
@@ -408,7 +453,10 @@ class LauncherController extends ChangeNotifier {
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(delay, () async {
       if (_disposed || operationId != activeOperationId) return;
-      await _subscribeOperation(operationId, afterSequence: _lastDeliveredSequence);
+      await _subscribeOperation(
+        operationId,
+        afterSequence: _lastDeliveredSequence,
+      );
       notifyListeners();
     });
   }
@@ -467,6 +515,9 @@ class LauncherController extends ChangeNotifier {
     } catch (_) {
       // The operation already gave its typed terminal state; a failed refresh
       // must not turn a successful install into a failed one.
+    }
+    if (localLibrary != null) {
+      await loadLocalLibrary(force: true);
     }
     await loadOperations();
     notifyListeners();

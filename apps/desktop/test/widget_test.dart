@@ -266,7 +266,10 @@ void main() {
       find.text('This action will start an external process.'),
       findsOneWidget,
     );
-    expect(find.text('I authorize these effects for this run.'), findsOneWidget);
+    expect(
+      find.text('I authorize these effects for this run.'),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
   });
@@ -379,25 +382,31 @@ void main() {
     expect(find.textContaining('minecraft instance create'), findsWidgets);
   });
 
-  testWidgets('raw runner routes a destructive command through its consent form', (
-    tester,
-  ) async {
-    final gateway = FakeLauncherGateway();
-    await _pumpApp(tester, gateway);
-    await tester.tap(find.text('Tools'));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'raw runner routes a destructive command through its consent form',
+    (tester) async {
+      final gateway = FakeLauncherGateway();
+      await _pumpApp(tester, gateway);
+      await tester.tap(find.text('Tools'));
+      await tester.pumpAndSettle();
 
-    await tester.enterText(
-      find.byType(TextField).first,
-      'module remove sample --yes',
-    );
-    await tester.tap(find.text('Run'));
-    await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).first,
+        'module remove sample --yes',
+      );
+      await tester.tap(find.text('Run'));
+      await tester.pumpAndSettle();
 
-    expect(find.textContaining('module remove'), findsWidgets);
-    expect(gateway.startedCommands, isEmpty);
-    expect(gateway.runCommands.where((argv) => argv.join(' ') == 'module remove sample --yes'), isEmpty);
-  });
+      expect(find.textContaining('module remove'), findsWidgets);
+      expect(gateway.startedCommands, isEmpty);
+      expect(
+        gateway.runCommands.where(
+          (argv) => argv.join(' ') == 'module remove sample --yes',
+        ),
+        isEmpty,
+      );
+    },
+  );
 
   testWidgets('unhealthy doctor renders findings without a refused banner', (
     tester,
@@ -475,6 +484,57 @@ void main() {
     expect(find.text('UNSIGNED'), findsWidgets);
   });
 
+  testWidgets('library renders local recipes and opens a detail page', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway();
+    await _pumpApp(tester, gateway);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationSidebar),
+        matching: find.text('Library'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Local games'), findsOneWidget);
+    expect(find.text('Hades'), findsWidgets);
+    expect(find.text('Skyrim'), findsWidgets);
+    expect(find.text('Retro ROM'), findsWidgets);
+
+    await tester.tap(find.text('List'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hades'), findsWidgets);
+    await tester.tap(find.text('Grid'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'skyrim');
+    await tester.pumpAndSettle();
+    expect(find.text('Skyrim'), findsWidgets);
+    expect(find.text('Hades'), findsNothing);
+
+    await tester.enterText(find.byType(TextField).first, '');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hades').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Playtime'), findsWidgets);
+    expect(find.textContaining('2h 2m'), findsWidgets);
+    expect(find.text('Profiles'), findsOneWidget);
+    expect(find.text('Default'), findsWidgets);
+    expect(find.text('Command workspace'), findsNothing);
+
+    await tester.tap(find.text('Play'));
+    await tester.pumpAndSettle();
+    expect(
+      gateway.startedCommands.any(
+        (argv) => argv.take(2).join(' ') == 'library play',
+      ),
+      isTrue,
+    );
+  });
+
   testWidgets('empty backend points at the accounts surface', (tester) async {
     final gateway = FakeLauncherGateway(seeded: false);
     await _pumpApp(tester, gateway);
@@ -487,7 +547,9 @@ void main() {
     expect(find.text('Saved accounts'), findsOneWidget);
     expect(find.text('Create an offline player'), findsOneWidget);
   });
-  testWidgets('discover page lists registry offers and optional modules', (tester) async {
+  testWidgets('discover page lists registry offers and optional modules', (
+    tester,
+  ) async {
     final gateway = FakeLauncherGateway();
     await _pumpApp(tester, gateway);
 
@@ -502,5 +564,4 @@ void main() {
     expect(find.text('Fake game source'), findsOneWidget);
     expect(find.text('FRESH'), findsOneWidget);
   });
-
 }

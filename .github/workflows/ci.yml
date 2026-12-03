@@ -27,7 +27,7 @@ jobs:
         with:
           repository: rookstudio/rook-core
           path: rook-core
-          ref: 9f1e559045a5584091ac0649d31aaf519dad64f2
+          ref: 77289f4f5502e3a9293d5974ea1dced28854122f
 
       # Respect.CommandLine is developed alongside this repository and consumed by
       # project reference through the RespectRoot property. Keep the exact tested revision here;

@@ -21,6 +21,7 @@ jobs:
   publish:
     name: Pack and publish
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4

@@ -21,8 +21,9 @@ production composition registers a backed operation and a test exercises it.
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
   A key compromise still needs a new launcher anchor, because the feed uses the same release key.
-- The launcher app and official games are still `1.0.0`; the generic `steam` and `library` modules are
-  `1.2.2`. No public launcher release tag has been cut from this checkout yet, so the default update
+- The launcher app and official games are still `1.0.0`; the generic `steam` module is `1.2.2`
+  and the `library` module is `1.3.0`. No public launcher release tag has been cut from this
+  checkout yet, so the default update
   URL has no manifest until the first release workflow run. `ModuleContract` stays `1` because its
   surface did not change (the types moved to `Re.Module.Contracts` with the same names);
   kernel-contract additions are additive and covered by the approval lock. Bump the contract only

@@ -1,5 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="28" fill="#101418"/>
-  <path d="M32 88V40h28c14 0 22 8 22 20 0 9-5 16-13 19l16 9H68L52 78h-4v10H32zm16-22h10c5 0 8-2 8-6s-3-6-8-6H48v12z" fill="#f2f5f7"/>
-  <circle cx="94" cy="88" r="8" fill="#5eead4"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<title>Rook</title>
+<desc>A white rook monogram with an orange play wedge on a dark rounded square.</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1D2028"/><stop offset="1" stop-color="#0C0E13"/></linearGradient></defs>
+<rect x="8" y="8" width="496" height="496" rx="112" fill="url(#bg)"/>
+<rect x="8.5" y="8.5" width="495" height="495" rx="111.5" fill="none" stroke="#fff" stroke-opacity=".08"/>
+<g transform="translate(21.5 36.9) scale(0.88)"><path fill="#F4F5F7" d="M120,106 H172 V146 H212 V106 H264 V146 H304 V106 H322 A96,96 0 0 1 344.0,295.4 L436.6,388 H352.6 L216.6,252 H324 A28,28 0 0 0 324,196 H150 A30,30 0 0 1 120,166 Z"/><polygon fill="#FF6A00" points="157.2,237.9 250.5,331.2 96.3,392.0"/></g>
 </svg>

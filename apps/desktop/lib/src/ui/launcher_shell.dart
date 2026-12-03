@@ -412,34 +412,11 @@ class _TopBar extends StatelessWidget {
 class _BrandMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Image.asset(
+      'assets/brand/rook-mark.png',
       width: 34,
       height: 34,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(11),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFB9F8C8), Color(0xFF2F9A5C)],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF7CE7A0).withValues(alpha: 0.22),
-            blurRadius: 18,
-            spreadRadius: 1,
-          ),
-        ],
-      ),
-      child: const Text(
-        'R',
-        style: TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w800,
-          color: Color(0xFF06140B),
-          height: 1,
-        ),
-      ),
+      filterQuality: FilterQuality.high,
     );
   }
 }

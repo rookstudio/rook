@@ -57,6 +57,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
     private const string QuarantineKind = "re.host.component-quarantine";
 
     private readonly IStore _inner;
+    private readonly SemaphoreSlim _atomicFallback = new(1, 1);
     private readonly Dictionary<string, IComponentRegistration> _definitions = new();
     private readonly Dictionary<EntityRef, ComponentQuarantine> _quarantined = new();
     private bool _quarantineLoaded;
@@ -116,31 +117,56 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
     }
 
     /// <inheritdoc />
-    public Task<StoreWriteResult<T>> TryAddAsync<T>(
+    public async Task<StoreWriteResult<T>> TryAddAsync<T>(
         EntityRef entity,
         T value,
         CancellationToken ct = default) where T : class
     {
         RejectReserved(entity);
         RejectMigratedComponent(entity);
-        return AtomicInner().TryAddAsync(entity, value, ct);
+        if (_inner is IStoreAtomic atomic)
+            return await atomic.TryAddAsync(entity, value, ct);
+
+        await _atomicFallback.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (await _inner.GetAsync<T>(entity, ct).ConfigureAwait(false) is not null)
+                return new StoreWriteResult<T>(StoreWriteStatus.AlreadyExists, 0, null);
+            await _inner.SetAsync(entity, value, ct).ConfigureAwait(false);
+            return new StoreWriteResult<T>(StoreWriteStatus.Written, 1, value);
+        }
+        finally
+        {
+            _atomicFallback.Release();
+        }
     }
 
     /// <inheritdoc />
-    public Task<StoreWriteResult<T>> UpdateAsync<T>(
+    public async Task<StoreWriteResult<T>> UpdateAsync<T>(
         EntityRef entity,
         Func<T, T> update,
         CancellationToken ct = default) where T : class
     {
         RejectReserved(entity);
         RejectMigratedComponent(entity);
-        return AtomicInner().UpdateAsync(entity, update, ct);
-    }
+        if (_inner is IStoreAtomic atomic)
+            return await atomic.UpdateAsync(entity, update, ct);
 
-    private IStoreAtomic AtomicInner() =>
-        _inner as IStoreAtomic
-        ?? throw new NotSupportedException(
-            "The underlying store does not expose atomic insert/update.");
+        await _atomicFallback.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var current = await _inner.GetAsync<T>(entity, ct).ConfigureAwait(false);
+            if (current is null)
+                return new StoreWriteResult<T>(StoreWriteStatus.Missing, 0, null);
+            var next = update(current);
+            await _inner.SetAsync(entity, next, ct).ConfigureAwait(false);
+            return new StoreWriteResult<T>(StoreWriteStatus.Written, 1, next);
+        }
+        finally
+        {
+            _atomicFallback.Release();
+        }
+    }
 
     private void RejectMigratedComponent(EntityRef entity)
     {

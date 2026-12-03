@@ -6,7 +6,7 @@ using Re.Abi;
 namespace Re.Platform.Local;
 
 /// <summary>A durable SQLite component store isolated from the kernel effect journal.</summary>
-public sealed class SqliteAppStore : IStore
+public sealed class SqliteAppStore : IStore, IStoreAtomic
 {
     private const int BusyTimeoutMilliseconds = 5_000;
 

@@ -88,6 +88,28 @@ public sealed class SqliteAppStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task AtomicInsertAndUpdateDoNotLoseConcurrentStores()
+    {
+        var entity = new EntityRef("test.profile", "atomic");
+        var adds = await Task.WhenAll(
+            Enumerable.Range(0, 8).Select(index => Store().TryAddAsync(
+                entity,
+                new Profile($"writer-{index}", 0))));
+
+        adds.Count(result => result.Written).Should().Be(1);
+        var created = await Store().GetAsync<Profile>(entity);
+        created.Should().NotBeNull();
+
+        await Task.WhenAll(
+            Enumerable.Range(0, 12).Select(_ => Store().UpdateAsync<Profile>(
+                entity,
+                current => current with { Revision = current.Revision + 1 })));
+
+        var final = await Store().GetAsync<Profile>(entity);
+        final!.Revision.Should().Be(12);
+    }
+
+    [Fact]
     public async Task FreshDatabaseIsCreatedAtSupportedSchema()
     {
         var path = Path.Combine(_root, "product.db");

@@ -91,6 +91,34 @@ public class ComponentMigrationTests
     }
 
     [Fact]
+    public async Task AtomicMutatorsFallBackWhenTheInnerStoreHasNoCapability()
+    {
+        var inner = new PlainStore(new InMemoryStore());
+        var store = new ComponentStore(inner);
+        var entity = new EntityRef("plain.profile", "one");
+
+        var first = await store.TryAddAsync(entity, new Profile { Name = "first" });
+        first.Status.Should().Be(StoreWriteStatus.Written);
+        var duplicate = await store.TryAddAsync(entity, new Profile { Name = "second" });
+        duplicate.Status.Should().Be(StoreWriteStatus.AlreadyExists);
+
+        var updated = await store.UpdateAsync<Profile>(
+            entity,
+            profile =>
+            {
+                profile.Name = "updated";
+                return profile;
+            });
+        updated.Status.Should().Be(StoreWriteStatus.Written);
+        (await inner.GetAsync<Profile>(entity))!.Name.Should().Be("updated");
+
+        var missing = await store.UpdateAsync<Profile>(
+            new EntityRef("plain.profile", "missing"),
+            profile => profile);
+        missing.Status.Should().Be(StoreWriteStatus.Missing);
+    }
+
+    [Fact]
     public async Task Query_WritesMigratedComponentBack()
     {
         var inner = new InMemoryStore();
@@ -256,5 +284,20 @@ public class ComponentMigrationTests
             () => store.GetAsync<Profile>(entity));
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => store.DeleteAsync<Profile>(entity));
+    }
+
+    private sealed class PlainStore(IStore inner) : IStore
+    {
+        public Task<T?> GetAsync<T>(EntityRef entity, CancellationToken ct = default)
+            where T : class => inner.GetAsync<T>(entity, ct);
+
+        public Task SetAsync<T>(EntityRef entity, T value, CancellationToken ct = default)
+            where T : class => inner.SetAsync(entity, value, ct);
+
+        public Task<bool> DeleteAsync<T>(EntityRef entity, CancellationToken ct = default)
+            where T : class => inner.DeleteAsync<T>(entity, ct);
+
+        public IAsyncEnumerable<(EntityRef Entity, T Value)> QueryAsync<T>(
+            CancellationToken ct = default) where T : class => inner.QueryAsync<T>(ct);
     }
 }

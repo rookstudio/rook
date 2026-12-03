@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: rook
+          submodules: recursive
 
       # The gate gates the SDK first (../rook-core/gate.sh), so CI needs the sibling
       # repository checked out beside this one — the same layout the gate's project

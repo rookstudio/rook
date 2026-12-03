@@ -56,8 +56,9 @@ archive. The stable update source is:
 https://github.com/rookstudio/rook/releases/latest/download/update.json
 ```
 
-Before the first release that URL is absent and `rl update check` reports a non-verified,
-unavailable result rather than pretending an update exists.
+The stable source serves the signed `1.0.0` manifest. Before the first release the URL was absent
+and `rl update check` reported a non-verified, unavailable result rather than pretending an update
+existed.
 
 ## SDK release
 

@@ -22,13 +22,12 @@ production composition registers a backed operation and a test exercises it.
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
   A key compromise still needs a new launcher anchor, because the feed uses the same release key.
-- The launcher app and official games are still `1.0.0`; the generic `steam` module is `1.2.2`
-  and the `library` module is `2.3.0`. No public launcher release tag has been cut from this
-  checkout yet, so the default update
-  URL has no manifest until the first release workflow run. `ModuleContract` stays `1` because its
-  surface did not change (the types moved to `Re.Module.Contracts` with the same names);
-  kernel-contract additions are additive and covered by the approval lock. Bump the contract only
-  with a `Re.Module.Contracts` surface change.
+- The launcher `v1.0.0` and SDK `1.1.0` are published; official game modules remain `1.0.0`, the
+  generic `steam` module is `1.2.2`, and the `library` module is `2.3.0`. The stable update URL
+  serves the signed `1.0.0` manifest. `ModuleContract` stays `1` because its surface did not change
+  (the types moved to `Re.Module.Contracts` with the same names); kernel-contract additions are
+  additive and covered by the approval lock. Bump the contract only with a
+  `Re.Module.Contracts` surface change.
 - The gate writes `SHA256SUMS` and signs it only when `RL_RELEASE_SIGNING_KEY` is set. The release
   workflow requires that key; a local gate run without it is checksum-only. A signature proves the
   sums came from the release key, not that the `install.sh` that checked them is authentic. Obtain
@@ -52,9 +51,9 @@ production composition registers a backed operation and a test exercises it.
 - `Re.Module.Contracts` and `Re.Module.Sdk` are packages, not isolation. Contracts owns the entry
   contract, conformance, product/account/share seams, progress and daemon submit contracts; Sdk is
   the full package with a compatibility shim for the old entry names. The gate packs both and
-  compiles a consumer against each; `.github/workflows/sdk-release.yml` publishes `1.1.0` when the
-  Trusted Publishing policy, `NUGET_USER`, and `sdk-v1.1.0` tag exist. Isolated command execution is
-  an execution mode in the
+  compiles a consumer against each; `.github/workflows/sdk-release.yml` publishes `1.1.0` through
+  NuGet Trusted Publishing using the configured policy, `NUGET_USER`, and `sdk-v1.1.0` tag.
+  Isolated command execution is an execution mode in the
   host, not a second ABI; WASM or fully out-of-process registration would still be a separate module
   ABI.
 - `Re.Module.Sdk` bundles `Re.Cli.UiKit`, and the Minecraft module references that surface assembly
@@ -135,10 +134,9 @@ production composition registers a backed operation and a test exercises it.
   client checks are not in the gate.
 - The signed update source is
   `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
-  publishes `update.json` and `.sig` beside the signed checksums. Before the first release the URL
-  has no manifest and `rl update check` reports an unavailable, unverified result instead of an
-  error. `rl update apply` replaces the CLI tree and the desktop must restart; the update does not
-  restart a running daemon for you.
+  publishes `update.json` and `.sig` beside the signed checksums. The stable source currently
+  serves the signed `1.0.0` manifest. `rl update apply` replaces the CLI tree and the desktop must
+  restart; the update does not restart a running daemon for you.
 - The desktop shell has no tray icon, single-instance focus handoff or full localization yet; its
   copy is English and the shared prism_ui control strings are the only localization seam.
 - Linux Secret Service is required for online credentials; there is no plaintext fallback.

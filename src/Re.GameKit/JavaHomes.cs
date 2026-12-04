@@ -97,6 +97,39 @@ public static class JavaHomes
             : null;
     }
 
+    /// <summary>Finds the first Java executable on <c>JAVA_HOME</c> or <c>PATH</c>. This is the
+    /// fallback for a caller that has no platform-environment service; it does not inspect version.</summary>
+    public static string? FindOnPath()
+    {
+        var javaHome = Environment.GetEnvironmentVariable("JAVA_HOME");
+        if (!string.IsNullOrWhiteSpace(javaHome))
+        {
+            var fromHome = Executable(javaHome);
+            if (File.Exists(fromHome))
+                return fromHome;
+        }
+        var path = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+        foreach (var directory in path.Split(
+            Path.PathSeparator,
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            try
+            {
+                var candidate = Path.Combine(directory, ExecutableName);
+                if (File.Exists(candidate))
+                    return candidate;
+            }
+            catch (Exception exception) when (exception is ArgumentException
+                or NotSupportedException)
+            {
+                // A malformed PATH entry is not a Java runtime; keep looking.
+            }
+        }
+        return null;
+    }
+
     /// <summary>Finds the highest qualifying home. Earlier sources win a tie, so a managed or
     /// game-bundled JRE is preferred over a system JDK of the same major.</summary>
     public static async Task<JavaHome?> FindAsync(

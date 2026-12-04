@@ -223,11 +223,6 @@ Add(
     TrustLevel.Trusted);
 
 Add(
-    LegacyMigrationPlugin.Id,
-    new LegacyMigrationPlugin(new LegacyMigrationService(paths)),
-    TrustLevel.Trusted);
-
-Add(
     PlatformStatusPlugin.Id,
     new PlatformStatusPlugin(modules.Games),
     TrustLevel.Signed);
@@ -282,7 +277,7 @@ var app = ReCliApplication.Create(
     new ApplicationOptions
     {
         Name = "rl",
-        Version = $"{typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "2.0.1"}"
+        Version = $"{typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "2.0.2"}"
             + $" (module contract {ModuleContract.Version}; "
             + $"contracts {typeof(ModuleContract).Assembly.GetName().Version?.ToString(3)})",
         Summary = PlatformStatusCommand.ApplicationSummary,
@@ -330,7 +325,6 @@ static IEnumerable<ReCliGroup> PlatformGroups() =>
     new("ops", "List the operations running in the daemon", 210),
     new("attach", "Follow a running background operation", 220),
     new("module", "List, install, verify, and remove launcher modules", 230),
-    new("migrate", "Import durable state from a legacy launcher", 235),
     new("plan", "Inspect and apply a raw plan", 300),
     new("plugin", "Inspect loaded plugins", 310),
     new("journal", "Read the effect journal", 320),

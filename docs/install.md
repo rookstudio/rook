@@ -140,7 +140,7 @@ rl update apply
 `update apply` downloads the archive named by the signed manifest, verifies the signed
 `SHA256SUMS`, extracts into a staging tree beside the CLI root and swaps the directory atomically.
 The running process keeps its old image; restart the CLI or desktop afterwards. The stable source
-currently serves the signed `2.0.1` manifest. A missing or unreadable manifest is reported as
+currently serves the signed `2.0.2` manifest. A missing or unreadable manifest is reported as
 unavailable rather than as a successful update. Set `updates.manifest` or `RL_UPDATE_MANIFEST` to a
 local path or another HTTPS source for a staging or community channel.
 

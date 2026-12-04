@@ -42,7 +42,7 @@ internal sealed class ProductUpdateService(
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string _currentVersion = Normalize(
-        currentVersion ?? Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "2.0.1");
+        currentVersion ?? Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "2.0.2");
     private readonly string _releaseKeyPem = releaseKeyPem ?? string.Empty;
 
     public async Task<LauncherUpdateView> CheckAsync(CancellationToken ct)

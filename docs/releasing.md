@@ -56,7 +56,7 @@ archive. The stable update source is:
 https://github.com/rookstudio/rook/releases/latest/download/update.json
 ```
 
-The stable source serves the signed `2.0.1` manifest. Before the first release the URL was absent
+The stable source serves the signed `2.0.2` manifest. Before the first release the URL was absent
 and `rl update check` reported a non-verified, unavailable result rather than pretending an update
 existed.
 

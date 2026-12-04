@@ -22,9 +22,9 @@ production composition registers a backed operation and a test exercises it.
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
   A key compromise still needs a new launcher anchor, because the feed uses the same release key.
-- The launcher `v2.0.1` is published; the SDK line on this branch is `2.0.0`, and official game
+- The launcher `v2.0.2` is published; the SDK line on this branch is `2.0.0`, and official game
   modules are `2.0.0`, the generic `steam` module is `2.0.0`, and the `library` module is
-  `3.0.0`, all rebuilt with `minHostApi: 2`. The stable update URL serves the signed `2.0.1`
+  `3.0.0`, all rebuilt with `minHostApi: 2`. The stable update URL serves the signed `2.0.2`
   manifest. `ModuleContract.Version` is `2`: the contribution model changed (one `IGameStatus` per
   game through `AddGame`, a neutral `LauncherInstanceView`, typed launch refusals and seeded
   platform services), so a module built against contract 1 is refused before load and must be
@@ -70,11 +70,6 @@ production composition registers a backed operation and a test exercises it.
   Lutris/Steam/Heroic/GOG/Bottles/RetroArch importers and installer engine live inside that module,
   and the host's `IImport<T>` binding is an internal plugin seam. A new provider ships in its own
   module rather than plugging into a shared provider registry.
-- Migration from a legacy `relauncher` installation is available through
-  `rl migrate relauncher`. It previews the legacy component rows, backs up the current product
-  database, then imports missing rows without overwriting current state; the legacy tree and its
-  contract-1 startup modules stay untouched. Games and accounts remain responsible for interpreting
-  their own component types after import.
 - `Re.Module.Sdk` bundles `Re.Cli.UiKit`, and the Minecraft module references that surface assembly
   directly. Progress rendering lives in `Re.Cli`; `Re.Product` carries only the progress contract
   and an injected `IProgress` seam.
@@ -154,7 +149,7 @@ production composition registers a backed operation and a test exercises it.
 - The signed update source is
   `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
   publishes `update.json` and `.sig` beside the signed checksums. The stable source currently
-  serves the signed `2.0.1` manifest. `rl update apply` replaces the CLI tree and the desktop must
+  serves the signed `2.0.2` manifest. `rl update apply` replaces the CLI tree and the desktop must
   restart; the update does not restart a running daemon for you.
 - The desktop shell has no tray icon, single-instance focus handoff or full localization yet; its
   copy is English and the shared prism_ui control strings are the only localization seam.

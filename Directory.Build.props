@@ -5,7 +5,7 @@
          two packages carry different copies of the same shared DLL. -->
     <!-- A plain Version is the release identity scripts/release.sh reads. The conditional module
          override below still wins for a module project packaged with ModuleVersion. -->
-    <Version>2.0.1</Version>
+    <Version>2.0.2</Version>
     <Version Condition="'$(ModuleProject)' == 'true' and '$(ModuleVersion)' != ''">$(ModuleVersion)</Version>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -15,8 +15,8 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Version Condition="'$(ModuleVersion)' == ''">2.0.1</Version>
-    <PackageVersion>2.0.1</PackageVersion>
+    <Version Condition="'$(ModuleVersion)' == ''">2.0.2</Version>
+    <PackageVersion>2.0.2</PackageVersion>
 
     <!-- Respect.CommandLine is developed alongside this repo, not consumed as a package yet, so the
          app project-references it. The path lives HERE, once, instead of being repeated in every

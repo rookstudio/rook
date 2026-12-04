@@ -144,7 +144,7 @@ packaged game module on this line is built against module contract 2 and declare
 rebuilt. Install a game and its commands appear under `rl <id>`:
 
 ```bash
-rl module install /path/to/<game>-1.0.0.tar.gz
+rl module install /path/to/<game>-2.0.0.tar.gz
 rl status
 rl <game> play
 ```

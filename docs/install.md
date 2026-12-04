@@ -123,7 +123,7 @@ Game modules are installed separately into `$XDG_DATA_HOME/rook/user-modules`; t
 lives outside both install roots and survives reinstall and upgrade.
 
 ```bash
-rl module install path/to/minecraft-1.0.0.tar.gz
+rl module install path/to/minecraft-2.0.0.tar.gz
 rl status
 ```
 
@@ -140,7 +140,7 @@ rl update apply
 `update apply` downloads the archive named by the signed manifest, verifies the signed
 `SHA256SUMS`, extracts into a staging tree beside the CLI root and swaps the directory atomically.
 The running process keeps its old image; restart the CLI or desktop afterwards. The stable source
-currently serves the signed `1.0.0` manifest. A missing or unreadable manifest is reported as
+currently serves the signed `2.0.0` manifest. A missing or unreadable manifest is reported as
 unavailable rather than as a successful update. Set `updates.manifest` or `RL_UPDATE_MANIFEST` to a
 local path or another HTTPS source for a staging or community channel.
 

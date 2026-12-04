@@ -1,6 +1,6 @@
 Re.Acceptance.Tests=5+0
 Re.Application.Tests=160+0
-Re.Cli.Tests=348+0
+Re.Cli.Tests=350+0
 Re.Host.Tests=51+0
 Re.Kernel.Tests=219+0
 Re.Module.Sdk.Tests=86+0

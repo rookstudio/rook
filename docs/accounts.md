@@ -40,8 +40,9 @@ Account {
 ```
 
 `Re.Accounts.AccountRepository` persists records under `account` and stores explicit
-`AccountBinding(consumerId, accountId)` records. There is no legacy account store or migration
-bridge; the account database is created only from the provider-neutral model.
+`AccountBinding(consumerId, accountId)` records. A pre-Rook `relauncher` component database can be
+previewed and imported with `rl migrate relauncher`; the import is additive and leaves the legacy
+tree untouched.
 
 The account database never contains tokens. The vault keeps an `AccountCredential` JSON bundle
 (`accessToken`, optional `refreshToken`) behind the handle.

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kind": "extension",
   "distribution": "bundled",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "id": "accounts",
   "assembly": "Re.Module.Accounts.dll",
   "entry": "Re.Module.Accounts.AccountsModule",

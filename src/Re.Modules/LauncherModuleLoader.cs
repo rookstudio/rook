@@ -797,6 +797,8 @@ internal static class ModuleAssemblySharing
     /// to resolve. They stay module-local until the host actually loads them.</summary>
     private static readonly HashSet<string> ModuleOwnedAssemblies = new(StringComparer.Ordinal)
     {
+        "Re.Accounts.ElyBy",
+        "Re.Accounts.Microsoft",
         "Re.Sharing",
         "Re.Steam",
     };

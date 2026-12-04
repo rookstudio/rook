@@ -22,9 +22,9 @@ production composition registers a backed operation and a test exercises it.
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
   A key compromise still needs a new launcher anchor, because the feed uses the same release key.
-- The launcher `v2.0.0` is published; the SDK line on this branch is `2.0.0`, and official game
+- The launcher `v2.0.1` is published; the SDK line on this branch is `2.0.0`, and official game
   modules are `2.0.0`, the generic `steam` module is `2.0.0`, and the `library` module is
-  `3.0.0`, all rebuilt with `minHostApi: 2`. The stable update URL serves the signed `2.0.0`
+  `3.0.0`, all rebuilt with `minHostApi: 2`. The stable update URL serves the signed `2.0.1`
   manifest. `ModuleContract.Version` is `2`: the contribution model changed (one `IGameStatus` per
   game through `AddGame`, a neutral `LauncherInstanceView`, typed launch refusals and seeded
   platform services), so a module built against contract 1 is refused before load and must be
@@ -154,7 +154,7 @@ production composition registers a backed operation and a test exercises it.
 - The signed update source is
   `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
   publishes `update.json` and `.sig` beside the signed checksums. The stable source currently
-  serves the signed `2.0.0` manifest. `rl update apply` replaces the CLI tree and the desktop must
+  serves the signed `2.0.1` manifest. `rl update apply` replaces the CLI tree and the desktop must
   restart; the update does not restart a running daemon for you.
 - The desktop shell has no tray icon, single-instance focus handoff or full localization yet; its
   copy is English and the shared prism_ui control strings are the only localization seam.

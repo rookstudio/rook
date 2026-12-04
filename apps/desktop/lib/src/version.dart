@@ -2,5 +2,5 @@
 /// `flutter build --build-name` and writes it beside the bundle.
 const appVersion = String.fromEnvironment(
   'RL_APP_VERSION',
-  defaultValue: '2.0.0',
+  defaultValue: '2.0.1',
 );

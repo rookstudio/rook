@@ -282,7 +282,7 @@ var app = ReCliApplication.Create(
     new ApplicationOptions
     {
         Name = "rl",
-        Version = $"{typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "2.0.0"}"
+        Version = $"{typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "2.0.1"}"
             + $" (module contract {ModuleContract.Version}; "
             + $"contracts {typeof(ModuleContract).Assembly.GetName().Version?.ToString(3)})",
         Summary = PlatformStatusCommand.ApplicationSummary,

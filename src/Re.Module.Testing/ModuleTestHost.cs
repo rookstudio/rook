@@ -517,6 +517,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var java = services.Find<IJavaRuntimeProbe>() ?? new TestJavaRuntimeProbe();
         if (services.Find<IJavaRuntimeProbe>() is null)
             services.Provide(java);
+        if (services.Find<HttpClient>() is null)
+            services.Provide(new HttpClient());
 
         // The host exists before module registration so the workflows a module imports are real
         // and share its event bus, store and kernel workspace.

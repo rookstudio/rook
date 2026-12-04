@@ -326,11 +326,17 @@ The same host services a CLI uses are the GUI's services:
 - `IProgress<OperationProgress>` for live install/repair progress; snapshots carry stage, files,
   bytes, fraction and current item.
 - `IPrompt.SelectAsync` for version/loader choices, `ConfirmAsync` for consent, `AskAsync` for a
-  free-form value and `ShowAsync` for provider sign-in instructions.
+  free-form value, `AskSecretAsync` for a password or one-time code, and `ShowAsync` for provider
+  sign-in instructions. A `secret` prompt must be rendered with obscured input and sent back as
+  `text`; a surface must not echo it into logs or history.
 - `IJobs` for operation lifecycle.
 - `IGameStatus` contributions for the home-screen snapshot; a game module registers one with
   `AddGame` and the core never names it. `rl overview` is the same aggregation a GUI host can call
-  directly, and the wire projection is `LauncherGameView`.
+  directly, and the wire projection is `LauncherGameView`. `selectedSubject` and `facts` carry a
+  server/branch/account selection that is not an instance; a surface renders them without parsing
+  game-specific strings.
+- `IServerBrowser` contributions feed `rl servers`; its `LauncherServerBrowserList` payload has a
+  generated desktop renderer, so a new server-oriented game needs no Dart code.
 - `ISecretVault` for credentials; never pass credential values through a payload.
 
 For a daemon-backed surface, the bridge is explicit:

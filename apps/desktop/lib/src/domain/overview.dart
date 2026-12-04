@@ -93,15 +93,18 @@ class Game {
     List<Step>? steps,
     this.selectedAccountId = '',
     this.selectedInstanceId = '',
+    this.selectedSubject,
     List<Instance>? instances,
     GameCapabilities? capabilities,
     this.installState = '',
     this.installDetail = '',
     this.installEvidence,
     this.imagePath = '',
+    Map<String, String>? facts,
   }) : steps = steps ?? <Step>[],
        instances = instances ?? <Instance>[],
-       capabilities = capabilities ?? GameCapabilities();
+       capabilities = capabilities ?? GameCapabilities(),
+       facts = facts ?? <String, String>{};
 
   final String id;
   final String name;
@@ -111,8 +114,17 @@ class Game {
   final List<Step> steps;
   String selectedAccountId;
   final String selectedInstanceId;
+
+  /// The non-instance subject the game would act on by default, when it
+  /// publishes one; null for games that select an instance or nothing.
+  final GameSubject? selectedSubject;
+
   final List<Instance> instances;
   final GameCapabilities capabilities;
+
+  /// Game-owned display facts that are not instances. The surface renders them
+  /// as neutral chips and never parses them into launch decisions.
+  final Map<String, String> facts;
 
   /// Stable install-state vocabulary; see `LauncherGameInstallState` in the core.
   final String installState;
@@ -139,6 +151,10 @@ class Game {
       steps: [for (final step in _list(value['steps'])) Step.fromJson(step)],
       selectedAccountId: _string(value['selectedAccountId']),
       selectedInstanceId: _string(value['selectedInstanceId']),
+      selectedSubject: value['selectedSubject'] is Map
+          ? GameSubject.fromJson(value['selectedSubject'])
+          : null,
+      facts: _stringMap(value['facts']),
       instances: [
         for (final instance in _list(value['instances']))
           Instance.fromJson(instance),
@@ -162,13 +178,40 @@ class Game {
     steps: [for (final step in steps) step.copy()],
     selectedAccountId: selectedAccountId,
     selectedInstanceId: selectedInstanceId,
+    selectedSubject: selectedSubject?.copy(),
     instances: [for (final instance in instances) instance.copy()],
     capabilities: capabilities.copy(),
     installState: installState,
     installDetail: installDetail,
     installEvidence: installEvidence?.copy(),
     imagePath: imagePath,
+    facts: Map<String, String>.of(facts),
   );
+}
+
+/// A neutral reference to what a game would act on by default, without
+/// pretending it is an instance or a game-specific concept. [kind] is a stable
+/// token such as `server`, `world` or `profile`.
+class GameSubject {
+  GameSubject({this.kind = '', this.id = '', this.displayName = ''});
+
+  final String kind;
+  final String id;
+
+  /// A module-supplied label; empty when the module publishes only an id.
+  final String displayName;
+
+  factory GameSubject.fromJson(Object? json) {
+    final value = _map(json);
+    return GameSubject(
+      kind: _string(value['kind']),
+      id: _string(value['id']),
+      displayName: _string(value['displayName']),
+    );
+  }
+
+  GameSubject copy() =>
+      GameSubject(kind: kind, id: id, displayName: displayName);
 }
 
 /// One first-run step in a game's readiness report.

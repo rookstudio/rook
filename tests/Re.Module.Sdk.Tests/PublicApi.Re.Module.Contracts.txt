@@ -54,11 +54,45 @@ type Re.Accounts.AccountCredentialCodec
   method Re.Accounts.AccountCredentialProjection ProjectAccessToken(Re.Abi.ISecretVault, Re.Abi.SecretRef)
   method System.String Serialize(Re.Accounts.AccountCredential)
   method System.Threading.Tasks.Task<Re.Accounts.AccountCredential> ReadAsync(Re.Abi.ISecretVault, Re.Abi.SecretRef, System.Threading.CancellationToken)
+type Re.Accounts.AccountCredentialInput
+  ctor(System.String, System.String, System.String)
+  method Re.Accounts.AccountCredentialInput <Clone>$()
+  method System.Boolean Equals(Re.Accounts.AccountCredentialInput)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Accounts.AccountCredentialInput, Re.Accounts.AccountCredentialInput)
+  method System.Boolean op_Inequality(Re.Accounts.AccountCredentialInput, Re.Accounts.AccountCredentialInput)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String Password
+  property System.String Totp
+  property System.String Username
 type Re.Accounts.AccountCredentialProjection
   method System.Threading.Tasks.Task DeleteAsync(Re.Abi.SecretRef, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Abi.SecretRef> StoreAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<T> UseAsync<T>(Re.Abi.SecretRef, System.Func<System.String, System.Threading.Tasks.Task<T>>, System.Threading.CancellationToken)
   property Re.Abi.SecretRef Reference
+type Re.Accounts.AccountCredentialPrompt
+  ctor(System.Object, System.IntPtr)
+  method System.IAsyncResult BeginInvoke(Re.Accounts.AccountCredentialRequest, System.Threading.CancellationToken, System.AsyncCallback, System.Object)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountCredentialInput> EndInvoke(System.IAsyncResult)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountCredentialInput> Invoke(Re.Accounts.AccountCredentialRequest, System.Threading.CancellationToken)
+type Re.Accounts.AccountCredentialRequest
+  ctor(System.String, System.String, System.Boolean, System.Boolean, System.Boolean, System.String)
+  method Re.Accounts.AccountCredentialRequest <Clone>$()
+  method System.Boolean Equals(Re.Accounts.AccountCredentialRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Accounts.AccountCredentialRequest, Re.Accounts.AccountCredentialRequest)
+  method System.Boolean op_Inequality(Re.Accounts.AccountCredentialRequest, Re.Accounts.AccountCredentialRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String)
+  property System.Boolean RequiresPassword
+  property System.Boolean RequiresTotp
+  property System.Boolean RequiresUsername
+  property System.String DefaultUsername
+  property System.String Message
+  property System.String ProviderId
 type Re.Accounts.AccountDraft
   ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Nullable<System.DateTimeOffset>)
   method Re.Accounts.AccountDraft <Clone>$()
@@ -85,6 +119,8 @@ type Re.Accounts.AccountLoginRequest
   method System.String ToString()
   method System.Void Deconstruct(ref Re.Accounts.AccountChallengePresenter, ref System.String)
   property Re.Accounts.AccountChallengePresenter PresentChallenge
+  property Re.Accounts.AccountCredentialPrompt AskCredentials
+  property Re.Accounts.AccountSecretPrompt AskSecret
   property System.String Name
 type Re.Accounts.AccountLoginResult
   ctor(Re.Accounts.AccountDraft, Re.Accounts.AccountCredential)
@@ -118,12 +154,21 @@ type Re.Accounts.AccountRefreshResult
   property Re.Accounts.Account Account
   property System.Boolean CredentialsRotated
   property System.Boolean OldCredentialCleanupPending
+type Re.Accounts.AccountSecretPrompt
+  ctor(System.Object, System.IntPtr)
+  method System.IAsyncResult BeginInvoke(System.String, System.String, System.Threading.CancellationToken, System.AsyncCallback, System.Object)
+  method System.Threading.Tasks.Task<System.String> EndInvoke(System.IAsyncResult)
+  method System.Threading.Tasks.Task<System.String> Invoke(System.String, System.String, System.Threading.CancellationToken)
 type Re.Accounts.IAccountProvider
   method System.Threading.Tasks.Task<Re.Accounts.AccountLoginResult> LoginAsync(Re.Accounts.AccountLoginRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Accounts.AccountLoginResult> RefreshAsync(Re.Accounts.Account, Re.Accounts.AccountCredential, System.Threading.CancellationToken)
   property System.Collections.Generic.IReadOnlyCollection<System.String> Capabilities
   property System.String DisplayName
   property System.String Id
+type Re.Accounts.IAccountRegistrar
+  method System.Threading.Tasks.Task LogoutAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.Account> AddAsync(System.String, Re.Accounts.AccountLoginResult, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.AccountRefreshResult> RefreshAsync(System.String, System.Threading.CancellationToken)
 type Re.Accounts.IOfflineIdentities
   method System.Threading.Tasks.Task<Re.Accounts.OfflineIdentity> EnsureAsync(System.String, System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Accounts.OfflineIdentity> GetAsync(System.String, System.Threading.CancellationToken)
@@ -270,6 +315,25 @@ type Re.Application.Doctor.IMetadataCacheDoctorProbe
 type Re.Application.Doctor.IProductStateDoctorProbe
 type Re.Application.Doctor.ISecretVaultDoctorProbe
 type Re.Application.Doctor.IStorageCapacityDoctorProbe
+type Re.Application.GameProgress
+  ctor(System.String, System.String, System.Double, System.Int64, System.Int64, System.Int64, System.Int64, System.String, System.String)
+  method Re.Application.GameProgress <Clone>$()
+  method System.Boolean Equals(Re.Application.GameProgress)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.GameProgress, Re.Application.GameProgress)
+  method System.Boolean op_Inequality(Re.Application.GameProgress, Re.Application.GameProgress)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Double, ref System.Int64, ref System.Int64, ref System.Int64, ref System.Int64, ref System.String, ref System.String)
+  property System.Double Fraction
+  property System.Int64 CompletedBytes
+  property System.Int64 CompletedItems
+  property System.Int64 TotalBytes
+  property System.Int64 TotalItems
+  property System.String CurrentItem
+  property System.String Stage
+  property System.String StageKey
+  property System.String Summary
 type Re.Application.OperationDiagnostic
   ctor(Re.Application.OperationDiagnosticSeverity, System.String, System.String, System.String, System.Boolean)
   method Re.Application.OperationDiagnostic <Clone>$()
@@ -490,12 +554,14 @@ type Re.Module.Sdk.ModuleOptions
   method System.String Setting(System.String)
   method System.String ToString()
   method System.Void Deconstruct(ref System.Boolean, ref System.IProgress<Re.Application.OperationProgress>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method System.Void Report(Re.Application.GameProgress)
   property System.Boolean IsDaemon
   property System.Boolean MachineReadable
   property System.Boolean PromptBridge
   property System.Boolean SettingsScoped
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Configuration
   property System.Collections.Generic.IReadOnlySet<System.String> DeclaredSettings
+  property System.IProgress<Re.Application.GameProgress> GameProgress
   property System.IProgress<Re.Application.OperationProgress> Progress
 type Re.Module.Sdk.ModuleServices
   ctor()
@@ -519,6 +585,19 @@ type Re.Platform.IPlatformPaths
   property System.String Home
 type Re.Platform.IProcessQuery
   method Re.Platform.ProcessQueryResult Find(System.String)
+type Re.Platform.IProcessSession
+  method System.Threading.Tasks.Task StopAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Platform.ProcessSessionResult> WaitAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> ReadOutputAsync(System.Int32, System.Threading.CancellationToken)
+  property System.Boolean HasExited
+  property System.Nullable<System.Int32> ExitCode
+  property System.Nullable<System.Int32> ProcessId
+  property System.String Id
+  property System.String OutputPath
+type Re.Platform.IProcessSessions
+  method Re.Platform.IProcessSession Find(System.String)
+  method System.Collections.Generic.IReadOnlyList<Re.Platform.IProcessSession> List()
+  method System.Threading.Tasks.Task<Re.Platform.IProcessSession> StartAsync(Re.Platform.ProcessSessionSpec, System.Threading.CancellationToken)
 type Re.Platform.JavaRuntimeInfo
   ctor(System.String, System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String)
   method Re.Platform.JavaRuntimeInfo <Clone>$()
@@ -546,6 +625,37 @@ type Re.Platform.ProcessQueryResult
   method System.Void Deconstruct(ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<System.Int32>)
   property System.Boolean Running
   property System.Collections.Generic.IReadOnlyList<System.Int32> ProcessIds
+type Re.Platform.ProcessSessionResult
+  ctor(System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.TimeSpan)
+  method Re.Platform.ProcessSessionResult <Clone>$()
+  method System.Boolean Equals(Re.Platform.ProcessSessionResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.ProcessSessionResult, Re.Platform.ProcessSessionResult)
+  method System.Boolean op_Inequality(Re.Platform.ProcessSessionResult, Re.Platform.ProcessSessionResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.TimeSpan)
+  property System.Boolean Started
+  property System.Boolean Successful
+  property System.Nullable<System.Int32> ExitCode
+  property System.String Error
+  property System.TimeSpan Duration
+type Re.Platform.ProcessSessionSpec
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Platform.ProcessSessionSpec <Clone>$()
+  method System.Boolean Equals(Re.Platform.ProcessSessionSpec)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Platform.ProcessSessionSpec, Re.Platform.ProcessSessionSpec)
+  method System.Boolean op_Inequality(Re.Platform.ProcessSessionSpec, Re.Platform.ProcessSessionSpec)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Boolean ScrubSensitiveEnvironment
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Censor
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.String Executable
+  property System.String WorkingDirectory
 type Re.Product.GameCapabilities
   ctor()
   method Re.Product.GameCapabilities <Clone>$()
@@ -572,9 +682,11 @@ type Re.Product.GameStatus
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ReadinessStep>, ref System.String)
   property Re.Product.GameCapabilities Capabilities
+  property Re.Product.GameSubjectRef SelectedSubject
   property Re.Product.LauncherGameInstallEvidence InstallEvidence
   property Re.Vocab.Core.ImageRef Image
   property System.Boolean Ready
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Facts
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView> Instances
   property System.Collections.Generic.IReadOnlyList<Re.Product.ReadinessStep> Steps
   property System.String DisplayName
@@ -585,6 +697,19 @@ type Re.Product.GameStatus
   property System.String SelectedAccountId
   property System.String SelectedInstanceId
   property System.String Summary
+type Re.Product.GameSubjectRef
+  ctor(System.String, System.String, System.String)
+  method Re.Product.GameSubjectRef <Clone>$()
+  method System.Boolean Equals(Re.Product.GameSubjectRef)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.GameSubjectRef, Re.Product.GameSubjectRef)
+  method System.Boolean op_Inequality(Re.Product.GameSubjectRef, Re.Product.GameSubjectRef)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String DisplayName
+  property System.String Id
+  property System.String Kind
 type Re.Product.IAccountOperations
 type Re.Product.IGameStatus
   method System.Threading.Tasks.Task<Re.Product.GameStatus> InspectAsync(System.Threading.CancellationToken)
@@ -596,6 +721,9 @@ type Re.Product.IModOperations
 type Re.Product.IPackOperations
 type Re.Product.IProductOperations
   method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> ExecuteAsync(System.String, System.Object, Re.Abi.IExecutionContext, System.Threading.CancellationToken)
+type Re.Product.IServerBrowser
+  method System.Threading.Tasks.Task<Re.Product.LauncherServerBrowserList> ListAsync(Re.Product.ServerBrowserQuery, System.Threading.CancellationToken)
+  property System.String GameId
 type Re.Product.ISnapshotOperations
 type Re.Product.IStoreOperations
 type Re.Product.IVersionOperations
@@ -767,9 +895,11 @@ type Re.Product.LauncherGameView
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherStepView>, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView>, ref System.String, ref System.String)
   property Re.Product.GameCapabilities Capabilities
+  property Re.Product.GameSubjectRef SelectedSubject
   property Re.Product.LauncherGameInstallEvidence InstallEvidence
   property Re.Vocab.Core.ImageRef Image
   property System.Boolean Ready
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Facts
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherInstanceView> Instances
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherStepView> Steps
   property System.String DisplayName
@@ -1076,6 +1206,41 @@ type Re.Product.LauncherRecoveryView
   property System.Collections.Generic.IReadOnlyList<System.String> Targets
   property System.String Case
   property System.String Step
+type Re.Product.LauncherServerBrowserList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherServerBrowserView>, System.String)
+  method Re.Product.LauncherServerBrowserList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherServerBrowserList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherServerBrowserList, Re.Product.LauncherServerBrowserList)
+  method System.Boolean op_Inequality(Re.Product.LauncherServerBrowserList, Re.Product.LauncherServerBrowserList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherServerBrowserView>, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherServerBrowserView> Servers
+  property System.String Next
+type Re.Product.LauncherServerBrowserView
+  ctor(System.String, System.String, System.String, System.String, System.Nullable<System.Int32>, System.Nullable<System.Int32>, System.Nullable<System.Int32>, System.Boolean, System.Boolean, System.String, System.String, System.String)
+  method Re.Product.LauncherServerBrowserView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherServerBrowserView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherServerBrowserView, Re.Product.LauncherServerBrowserView)
+  method System.Boolean op_Inequality(Re.Product.LauncherServerBrowserView, Re.Product.LauncherServerBrowserView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>, ref System.Nullable<System.Int32>, ref System.Nullable<System.Int32>, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String, ref System.String)
+  property System.Boolean Favorite
+  property System.Boolean PasswordProtected
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Facts
+  property System.Nullable<System.Int32> MaxPlayers
+  property System.Nullable<System.Int32> PingMs
+  property System.Nullable<System.Int32> Players
+  property System.String Address
+  property System.String GameId
+  property System.String Id
+  property System.String Map
+  property System.String Name
+  property System.String Region
+  property System.String Status
 type Re.Product.LauncherServerView
   ctor(System.String, System.Nullable<System.UInt16>)
   method Re.Product.LauncherServerView <Clone>$()
@@ -1216,6 +1381,23 @@ type Re.Product.RichProductResult
   method System.String ToString()
   method System.Void Deconstruct(ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.ResultField>, ref Re.Vocab.Core.PresentationView, ref System.Object)
   property Re.Vocab.Core.PresentationView View
+type Re.Product.ServerBrowserQuery
+  ctor(System.String, System.Boolean, System.Int32)
+  method Re.Product.ServerBrowserQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.ServerBrowserQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ServerBrowserQuery, Re.Product.ServerBrowserQuery)
+  method System.Boolean op_Inequality(Re.Product.ServerBrowserQuery, Re.Product.ServerBrowserQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Boolean, ref System.Int32)
+  property System.Boolean FavoritesOnly
+  property System.Int32 Limit
+  property System.String Search
+type Re.Product.ServerBrowserRegistry
+  ctor()
+  method System.Collections.Generic.IReadOnlyList<Re.Product.IServerBrowser> List()
+  method System.Void Add(Re.Product.IServerBrowser)
 type Re.Product.Sharing.IShareGame
   method System.Threading.Tasks.Task<Re.Product.Sharing.ShareApplyResult> ApplyAsync(Re.Product.Sharing.ShareApplyRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.Sharing.ShareCapture> CaptureAsync(Re.Product.Sharing.ShareCaptureRequest, System.Threading.CancellationToken)

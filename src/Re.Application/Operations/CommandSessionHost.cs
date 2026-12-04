@@ -412,7 +412,7 @@ public sealed class CommandSessionHost : IAsyncDisposable
                 return null;
             var id = Text(root, "id");
             var kind = Text(root, "kind");
-            if (string.IsNullOrEmpty(id) || kind is not ("confirm" or "ask" or "select" or "show"))
+            if (string.IsNullOrEmpty(id) || kind is not ("confirm" or "ask" or "secret" or "select" or "show"))
                 return null;
             var requiresAnswer = Boolean(root, "requiresAnswer") ?? kind != "show";
             var label = Text(root, "label");

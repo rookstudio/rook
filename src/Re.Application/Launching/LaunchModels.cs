@@ -10,7 +10,7 @@ public sealed record LaunchTarget(string Subject, string? Kind = null);
 /// <summary>Input for describing and optionally starting one process.</summary>
 public sealed record ApplicationLaunchRequest(
     LaunchTarget Target,
-    string? Identity = null,
+    LaunchIdentity? Identity = null,
     string? Executable = null,
     bool AllowLaunch = false,
     bool Offline = false);

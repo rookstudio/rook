@@ -79,6 +79,31 @@ void main() {
     expect(find.textContaining('exited successfully'), findsNothing);
   });
 
+  testWidgets(
+    'a neutral server list renders typed rows without the raw payload',
+    (tester) async {
+      final result = CommandResult(
+        succeeded: true,
+        payloadType: 'LauncherServerBrowserList',
+        schemaVersion: 2,
+        payloadJson: '{"servers":[{"id":"ss14://carp.test","name":"Carp","address":"ss14://carp.test","gameId":"eco:ss14","players":12,"maxPlayers":80,"favorite":true,"status":"hub"}]}',
+      );
+
+      await tester.pumpWidget(
+        PrismApp(
+          theme: buildLauncherTheme(),
+          home: SingleChildScrollView(child: CommandResultCard(result: result)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Carp'), findsOneWidget);
+      expect(find.text('ss14://carp.test'), findsOneWidget);
+      expect(find.text('12/80'), findsOneWidget);
+      expect(find.text('MACHINE PAYLOAD'), findsNothing);
+    },
+  );
+
   testWidgets('a failed result renders its diagnostic and runs the next argv', (
     tester,
   ) async {
@@ -188,6 +213,77 @@ void main() {
     expect(gateway.promptAnswers.single['selectedIndex'], 1);
     expect(controller.pendingPrompt, isNull);
     controller.dispose();
+  });
+
+  testWidgets('secret prompt obscures its answer and sends text', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway();
+    final controller = LauncherController(gateway);
+    await controller.startCommand(['prompt', 'secret']);
+    await tester.pump();
+
+    await tester.pumpWidget(
+      PrismApp(
+        theme: buildLauncherTheme(),
+        home: SingleChildScrollView(
+          child: PromptBanner(
+            controller: controller,
+            prompt: controller.pendingPrompt!,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.obscureText, isTrue);
+    expect(field.autocorrect, isFalse);
+    expect(field.enableSuggestions, isFalse);
+    expect(field.decoration?.hintText, 'Enter secret value');
+
+    await tester.enterText(find.byType(TextField), 'hunter2');
+    await tester.tap(find.text('Submit'));
+    await tester.pumpAndSettle();
+
+    expect(gateway.promptAnswers.single['text'], 'hunter2');
+    controller.dispose();
+  });
+
+  testWidgets('workspace renders a selected subject and neutral facts', (
+    tester,
+  ) async {
+    final gateway = FakeLauncherGateway(
+      overview: Overview(
+        games: [
+          Game(
+            id: 'eco:relay',
+            name: 'Relay Ops',
+            ready: true,
+            summary: 'Ready',
+            selectedSubject: GameSubject(
+              kind: 'server',
+              id: 'eu-1',
+              displayName: 'EU One',
+            ),
+            facts: const {
+              'engine': 'Relay 1.0',
+              'blank': '   ',
+              'future_token': 'accepted',
+            },
+          ),
+        ],
+      ),
+    );
+    await _pumpApp(tester, gateway);
+    await tester.tap(find.text('Open game'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Selected server'), findsOneWidget);
+    expect(find.text('EU One'), findsOneWidget);
+    expect(find.text('Engine: Relay 1.0'), findsOneWidget);
+    expect(find.text('Future Token: accepted'), findsOneWidget);
+    expect(find.textContaining('Blank:'), findsNothing);
   });
 
   testWidgets('a game that does not use accounts does not prompt for one', (

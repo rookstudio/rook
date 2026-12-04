@@ -47,6 +47,12 @@ type Re.Platform.Local.Jobs.LocalJobs
   method System.Boolean TryGetSnapshot(Re.Abi.JobId, ref Re.Platform.Local.Jobs.LocalJobSnapshot)
   method System.Collections.Generic.IReadOnlyList<Re.Platform.Local.Jobs.LocalJobSnapshot> GetSnapshots()
   method System.Threading.Tasks.Task<T> RunAsync<T>(System.String, System.Func<Re.Abi.IJobContext, System.Threading.CancellationToken, System.Threading.Tasks.Task<T>>, System.Threading.CancellationToken)
+type Re.Platform.Local.LocalProcessSessions
+  ctor(System.String)
+  method Re.Platform.IProcessSession Find(System.String)
+  method System.Collections.Generic.IReadOnlyList<Re.Platform.IProcessSession> List()
+  method System.Threading.Tasks.Task<Re.Platform.IProcessSession> StartAsync(Re.Platform.ProcessSessionSpec, System.Threading.CancellationToken)
+  method System.Threading.Tasks.ValueTask DisposeAsync()
 type Re.Platform.Local.Metadata.LocalMetadataCache
   method Re.Platform.Local.Metadata.MetadataCacheRootHealth InspectHealth(System.String)
 type Re.Platform.Local.Metadata.MetadataCacheRootHealth

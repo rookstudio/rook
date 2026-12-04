@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/icons.dart';
 import 'package:prism_ui/prism_ui.dart';
+import 'package:rook_desktop/src/domain/payloads.g.dart';
+import 'package:rook_desktop/src/state/command_data.dart';
 import 'package:rook_desktop/src/protocol/rook/v1/launcher.pb.dart';
 import 'package:rook_desktop/src/state/launcher_controller.dart';
 import 'package:rook_desktop/src/ui/components.dart';
@@ -33,6 +35,8 @@ class CommandResultCard extends StatelessWidget {
     final fields = result.fields;
     final payload = _pretty(result.payloadJson);
     final data = _pretty(result.dataJson);
+    final typed = typedCommandPayload(result);
+    final serverBrowser = typed is LauncherServerBrowserList ? typed : null;
     return Card(
       fill: scheme.surfaceContainer,
       radius: 22,
@@ -151,7 +155,20 @@ class CommandResultCard extends StatelessWidget {
                 ),
               ),
           ],
-          if (fields.isNotEmpty) ...[
+          if (serverBrowser != null) ...[
+            const SizedBox(height: 12),
+            _ServerBrowserRows(servers: serverBrowser.servers),
+            if (serverBrowser.next?.isNotEmpty == true) ...[
+              const SizedBox(height: 8),
+              SelectableText(
+                serverBrowser.next!,
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ],
+          ],
+          if (serverBrowser == null && fields.isNotEmpty) ...[
             const SizedBox(height: 12),
             for (final field in fields)
               Padding(
@@ -178,7 +195,7 @@ class CommandResultCard extends StatelessWidget {
                 ),
               ),
           ],
-          if (payload != null || data != null) ...[
+          if (serverBrowser == null && (payload != null || data != null)) ...[
             const SizedBox(height: 14),
             const MonoLabel('MACHINE PAYLOAD'),
             const SizedBox(height: 6),
@@ -215,6 +232,103 @@ class CommandResultCard extends StatelessWidget {
     } catch (_) {
       return text;
     }
+  }
+}
+
+/// A neutral server-browser result. The platform owns the shape, so every game
+/// that contributes an `IServerBrowser` gets the same list rendering.
+class _ServerBrowserRows extends StatelessWidget {
+  const _ServerBrowserRows({required this.servers});
+
+  final List<LauncherServerBrowserView> servers;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    if (servers.isEmpty) {
+      return Text(
+        'No servers matched.',
+        style: AppTextStyle.caption1
+            .of(context)
+            .copyWith(color: scheme.onSurfaceVariant),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, server) in servers.indexed) ...[
+          if (index > 0) const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: ShapeDecoration(
+              color: scheme.surfaceContainerLowest,
+              shape: AppShape.md,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        server.name.isEmpty ? server.address : server.name,
+                        style: AppTextStyle.subheadline.of(
+                          context,
+                          emphasized: true,
+                        ),
+                      ),
+                    ),
+                    if (server.favorite)
+                      const GlyphIcon(LauncherGlyphs.sparkle, size: 14),
+                    if (server.players != null) ...[
+                      const SizedBox(width: 8),
+                      MonoLabel(
+                        server.maxPlayers == null
+                            ? '${server.players}'
+                            : '${server.players}/${server.maxPlayers}',
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 3),
+                SelectableText(
+                  server.address,
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .copyWith(color: scheme.onSurfaceVariant),
+                ),
+                if (server.region != null || server.status != 'unknown')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      [
+                        if (server.region != null) server.region!,
+                        if (server.status != 'unknown') server.status,
+                      ].join(' · '),
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                if (server.facts.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        for (final entry in server.facts.entries)
+                          if (entry.value.trim().isNotEmpty)
+                            MonoLabel('${entry.key}: ${entry.value}'),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
   }
 }
 

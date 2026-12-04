@@ -396,9 +396,12 @@ public sealed class LaunchCommand : ICommand<LaunchInput, LaunchOutput>
         var result = await _workflow.LaunchAsync(
             new ApplicationLaunchRequest(
                 new LaunchTarget(input.Subject, input.Kind),
-                input.Identity,
+                input.Anonymous
+                    ? LaunchIdentity.Anonymous
+                    : input.Identity is { Length: > 0 } ? LaunchIdentity.Named(input.Identity) : null,
                 input.Executable,
-                input.AllowLaunch),
+                input.AllowLaunch,
+                input.Offline),
             ct);
         return new LaunchOutput(
             result.Subject.Kind,
@@ -421,6 +424,8 @@ public sealed class LaunchCommand : ICommand<LaunchInput, LaunchOutput>
 /// <param name="Kind">The subject kind, required when several ecosystems can start one.</param>
 /// <param name="Identity">The identity selected for this launch, interpreted by the ecosystem.</param>
 /// <param name="Executable">An exact executable target; null lets the ecosystem discover one.</param>
+/// <param name="Anonymous">Start without an identity even when one is selected.</param>
+/// <param name="Offline">Start without an online session; ecosystems without one ignore it.</param>
 public sealed record LaunchInput(
     [property: Argument("subject", help: "The subject to start.")] string Subject,
     [property: Flag("--allow-launch", help:
@@ -436,7 +441,13 @@ public sealed record LaunchInput(
     string? Identity = null,
     [property: Option("--executable", help:
         "An exact executable to run; omit to let the ecosystem discover one.")]
-    string? Executable = null);
+    string? Executable = null,
+    [property: Flag("--anonymous", help:
+        "Start without an identity even when one is selected.")]
+    bool Anonymous = false,
+    [property: Flag("--offline", help:
+        "Start without an online session; ecosystems that have no offline mode ignore it.")]
+    bool Offline = false);
 
 /// <summary>Typed surface result for one launch request.</summary>
 public sealed record LaunchOutput(

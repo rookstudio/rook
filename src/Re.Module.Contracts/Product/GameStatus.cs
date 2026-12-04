@@ -57,7 +57,21 @@ public sealed record GameStatus(
 
     /// <summary>The game's own local image, when it has one.</summary>
     public ImageRef? Image { get; init; }
+
+    /// <summary>The subject this game would act on by default, when it has one that is not an
+    /// instance. A server-oriented game names its selected server here; an instance-oriented game
+    /// keeps using <see cref="SelectedInstanceId"/>.</summary>
+    public GameSubjectRef? SelectedSubject { get; init; }
+
+    /// <summary>Game-owned display facts that are not instances: account, engine, server status,
+    /// branch, or anything else the game considers stable. A surface renders known keys and ignores
+    /// the rest; it never parses them to make a launch decision.</summary>
+    public IReadOnlyDictionary<string, string> Facts { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
 }
+
+/// <summary>A neutral subject reference a game publishes without pretending it is an instance.</summary>
+public sealed record GameSubjectRef(string Kind, string Id, string? DisplayName = null);
 
 /// <summary>One first-run step. <see cref="Command"/> is null for an informational step.</summary>
 public sealed record ReadinessStep(string Label, bool Done, string? Command);

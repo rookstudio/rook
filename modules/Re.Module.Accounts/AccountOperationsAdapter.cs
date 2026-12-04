@@ -91,7 +91,14 @@ internal sealed class AccountOperationsAdapter(
                         $"Waiting for {provider.DisplayName} sign-in to complete...",
                     ],
                     token),
-                input.Name),
+                input.Name)
+            {
+                AskCredentials = (request, token) => AskCredentialsAsync(
+                    provider, request, input.Username, context, token),
+                AskSecret = (label, hint, token) => context.CanPrompt
+                    ? context.Prompt.AskSecretAsync(label, null, token)
+                    : Task.FromResult<string?>(null),
+            },
             ct);
         var account = await service.AddAsync(provider.Id, login, ct);
 
@@ -110,6 +117,44 @@ internal sealed class AccountOperationsAdapter(
                 new ResultField("Selected", selected ? "yes" : "no"),
             ],
             View(account, selected));
+    }
+
+    private static async Task<AccountCredentialInput?> AskCredentialsAsync(
+        IAccountProvider provider,
+        AccountCredentialRequest request,
+        string? usernameHint,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        if (!context.CanPrompt)
+            return null;
+
+        var prefix = string.IsNullOrWhiteSpace(request.Message)
+            ? provider.DisplayName
+            : $"{provider.DisplayName}: {request.Message}";
+        var username = request.DefaultUsername ?? usernameHint;
+        if (request.RequiresUsername)
+        {
+            username = await context.Prompt.AskAsync(
+                $"{prefix} username", username, ct);
+            if (string.IsNullOrWhiteSpace(username))
+                return null;
+        }
+        username ??= string.Empty;
+
+        var password = request.RequiresPassword
+            ? await context.Prompt.AskSecretAsync($"{prefix} password", null, ct)
+            : string.Empty;
+        if (request.RequiresPassword && string.IsNullOrEmpty(password))
+            return null;
+
+        var totp = request.RequiresTotp
+            ? await context.Prompt.AskSecretAsync($"{prefix} one-time code", null, ct)
+            : null;
+        if (request.RequiresTotp && string.IsNullOrWhiteSpace(totp))
+            return null;
+
+        return new AccountCredentialInput(username, password!, totp);
     }
 
     private async Task<ProductCommandResult> ListAsync(CancellationToken ct)

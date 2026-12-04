@@ -239,7 +239,8 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
             WorkingDirectory(capability, spec.WorkingArea),
             spec.Environment.ToDictionary(p => p.Key, p => Replace(p.Value), StringComparer.Ordinal),
             spec.WaitForExit,
-            censor);
+            censor,
+            spec.ScrubSensitiveEnvironment);
     }
 
     // A discovered or explicit runtime is an absolute path the OS launches verbatim; a managed
@@ -266,7 +267,8 @@ internal sealed record ResolvedProcess(
     string WorkingDirectory,
     IReadOnlyDictionary<string, string> Environment,
     bool WaitForExit,
-    IReadOnlyDictionary<string, string> Censor);
+    IReadOnlyDictionary<string, string> Censor,
+    bool ScrubSensitiveEnvironment);
 
 internal sealed class LocalProcess
 {
@@ -344,6 +346,13 @@ internal sealed class LocalProcess
         };
         foreach (var argument in spec.Arguments)
             start.ArgumentList.Add(argument);
+        if (spec.ScrubSensitiveEnvironment)
+        {
+            foreach (var name in start.Environment.Keys.ToArray())
+                if (SensitiveEnvironment.IsSensitive(name)
+                    && !spec.Environment.ContainsKey(name))
+                    start.Environment.Remove(name);
+        }
         foreach (var (name, value) in spec.Environment)
             start.Environment[name] = value;
         return start;

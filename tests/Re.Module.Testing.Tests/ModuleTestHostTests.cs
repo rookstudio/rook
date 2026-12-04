@@ -300,6 +300,13 @@ public sealed class ModuleTestHostTests
             return Task.FromResult(defaultValue);
         }
 
+        public Task<string?> AskSecretAsync(
+            string label, string? defaultValue = null, CancellationToken ct = default)
+        {
+            Questions.Add(label);
+            return Task.FromResult(defaultValue);
+        }
+
         public Task<int?> SelectAsync(
             string label, IReadOnlyList<string> options, CancellationToken ct = default)
         {

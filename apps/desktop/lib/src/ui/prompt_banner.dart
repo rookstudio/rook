@@ -136,15 +136,20 @@ class _PromptBannerState extends State<PromptBanner> {
                   ),
                 ],
               ),
-            ] else if (prompt.kind == 'ask') ...[
+            ] else if (prompt.kind == 'ask' || prompt.kind == 'secret') ...[
               Text(prompt.label, style: AppTextStyle.body.of(context)),
               const SizedBox(height: 8),
               TextField(
                 controller: _text,
                 enabled: !_busy,
+                obscureText: prompt.kind == 'secret',
+                autocorrect: prompt.kind != 'secret',
+                enableSuggestions: prompt.kind != 'secret',
                 onSubmitted: (_) => _answer(text: _text.text),
                 decoration: InputDecoration(
-                  hintText: prompt.defaultText.isEmpty
+                  hintText: prompt.kind == 'secret'
+                      ? 'Enter secret value'
+                      : prompt.defaultText.isEmpty
                       ? 'Type an answer'
                       : prompt.defaultText,
                 ),

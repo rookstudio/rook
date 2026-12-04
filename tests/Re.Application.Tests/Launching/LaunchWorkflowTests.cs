@@ -19,12 +19,12 @@ public sealed class LaunchWorkflowTests
 
         var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
             new LaunchTarget("subject", Kind),
-            Identity: "chosen-one",
+            Identity: LaunchIdentity.Named("chosen-one"),
             AllowLaunch: true));
 
         result.Succeeded.Should().BeTrue();
         runner.Starts.Should().Be(1);
-        runner.Request.Should().Be(new LaunchRequest("chosen-one"));
+        runner.Request.Should().Be(new LaunchRequest(LaunchIdentity.Named("chosen-one")));
         await using var session = new KernelSession(workspace, []);
         var journal = await session.ReadJournalAsync(CancellationToken.None);
         journal.Select(item => item.Kind).Should().Equal(JournalKind.Intent, JournalKind.Outcome);
@@ -38,7 +38,7 @@ public sealed class LaunchWorkflowTests
 
         var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
             new LaunchTarget("subject", Kind),
-            Identity: "chosen-one"));
+            Identity: LaunchIdentity.Named("chosen-one")));
 
         result.Approved.Should().BeFalse();
         result.Succeeded.Should().BeTrue();
@@ -302,7 +302,7 @@ public sealed class LaunchWorkflowTests
         var (workflow, workspace) = await CreateAsync(runner);
 
         var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
-            new LaunchTarget("subject", Kind), Identity: "chosen-one", AllowLaunch: true));
+            new LaunchTarget("subject", Kind), Identity: LaunchIdentity.Named("chosen-one"), AllowLaunch: true));
 
         result.Approved.Should().BeTrue();
         result.Started.Should().BeFalse();
@@ -329,7 +329,7 @@ public sealed class LaunchWorkflowTests
         var (workflow, workspace) = await CreateAsync(runner);
 
         var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
-            new LaunchTarget("subject", Kind), Identity: "chosen-one", AllowLaunch: true));
+            new LaunchTarget("subject", Kind), Identity: LaunchIdentity.Named("chosen-one"), AllowLaunch: true));
 
         result.Succeeded.Should().BeTrue();
         runner.Starts.Should().Be(1);
@@ -360,7 +360,7 @@ public sealed class LaunchWorkflowTests
         var (workflow, _) = await CreateAsync(runner);
 
         var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
-            new LaunchTarget("subject", Kind), Identity: "chosen-one", AllowLaunch: true));
+            new LaunchTarget("subject", Kind), Identity: LaunchIdentity.Named("chosen-one"), AllowLaunch: true));
 
         runner.Starts.Should().Be(1);
         result.Started.Should().BeTrue();

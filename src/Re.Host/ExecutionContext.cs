@@ -45,6 +45,10 @@ internal sealed class UnavailablePrompt : IPrompt
     public Task<string?> AskAsync(string label, string? defaultValue = null, CancellationToken ct = default)
         => throw NewUnavailable();
 
+    public Task<string?> AskSecretAsync(
+        string label, string? defaultValue = null, CancellationToken ct = default)
+        => throw NewUnavailable();
+
     public Task<int?> SelectAsync(string label, IReadOnlyList<string> options, CancellationToken ct = default)
         => throw NewUnavailable();
 

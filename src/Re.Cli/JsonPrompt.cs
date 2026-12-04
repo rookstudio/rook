@@ -64,6 +64,26 @@ public sealed class JsonPrompt(TextReader answers, TextWriter requests) : IPromp
     }
 
     /// <inheritdoc />
+    public async Task<string?> AskSecretAsync(
+        string label,
+        string? defaultValue = null,
+        CancellationToken ct = default)
+    {
+        var id = NextId();
+        await WriteAsync(new
+        {
+            type = "prompt",
+            id,
+            kind = "secret",
+            label,
+            defaultText = defaultValue,
+            requiresAnswer = true,
+        }, ct).ConfigureAwait(false);
+        var answer = await ReadAnswerAsync(id, ct).ConfigureAwait(false);
+        return string.IsNullOrEmpty(answer.Text) ? defaultValue : answer.Text;
+    }
+
+    /// <inheritdoc />
     public async Task<int?> SelectAsync(
         string label,
         IReadOnlyList<string> options,

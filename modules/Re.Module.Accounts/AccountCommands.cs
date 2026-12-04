@@ -25,7 +25,10 @@ public sealed record AccountLoginInput(
     string Provider,
     [property: Option("--name", help:
         "Display name for an offline account. Offline accounts only.")]
-    string? Name = null);
+    string? Name = null,
+    [property: Option("--username", help:
+        "Default username for a provider that asks for one; the prompt still owns the value.")]
+    string? Username = null);
 
 /// <summary>Lists accounts without exposing credential handles or tokens.</summary>
 [Command("re.accounts/account.list", Summary = "List accounts",

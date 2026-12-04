@@ -74,7 +74,7 @@ public sealed class ProductionOperationWorkflowTests
             "launch:subject:stable",
             new ApplicationLaunchRequest(
                 new LaunchTarget("subject", Kind),
-                Identity: "player",
+                Identity: LaunchIdentity.Named("player"),
                 AllowLaunch: true));
 
         result.Status.Should().Be(OperationStatus.Succeeded);
@@ -96,7 +96,7 @@ public sealed class ProductionOperationWorkflowTests
             "launch:subject:dry",
             new ApplicationLaunchRequest(
                 new LaunchTarget("subject", Kind),
-                Identity: "player",
+                Identity: LaunchIdentity.Named("player"),
                 AllowLaunch: false));
 
         // A dry run proposes nothing, so the operation succeeds while its domain result reports that
@@ -120,7 +120,7 @@ public sealed class ProductionOperationWorkflowTests
             "launch:subject:missing",
             new ApplicationLaunchRequest(
                 new LaunchTarget("subject", Kind),
-                Identity: "player",
+                Identity: LaunchIdentity.Named("player"),
                 AllowLaunch: true));
 
         // A launch refused before any effect is a typed failure, not a thrown exception, and its
@@ -146,7 +146,7 @@ public sealed class ProductionOperationWorkflowTests
             "launch:subject:nonzero",
             new ApplicationLaunchRequest(
                 new LaunchTarget("subject", Kind),
-                Identity: "player",
+                Identity: LaunchIdentity.Named("player"),
                 AllowLaunch: true));
 
         // The process ran, so this is a failure with an effect: the exit code and started flag remain

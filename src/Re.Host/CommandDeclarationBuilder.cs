@@ -26,15 +26,24 @@ internal static class CommandDeclarationBuilder
         var properties = typeof(TIn).GetProperties(BindingFlags.Public | BindingFlags.Instance);
         var declarations = new List<ParamDeclaration>(properties.Length);
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var passthrough = 0;
 
         foreach (var property in properties)
+        {
+            if (property.GetCustomAttribute<PassthroughAttribute>() is not null)
+            {
+                ValidatePassthrough(property, ref passthrough);
+                continue;
+            }
+
             declarations.Add(BuildParam(property, seenNames));
+        }
 
         AssignArgumentPositions(declarations);
         return new CommandDeclaration(
             new CommandId(command.Id), command.Summary, command.Stability, declarations,
             command.Description, command.Examples, command.Execution, command.Preflight,
-            command.PayloadType);
+            command.PayloadType, command.Visibility);
     }
 
     /// <summary>The per-command completion config from the first <see cref="CompleterAttribute"/>
@@ -44,6 +53,25 @@ internal static class CommandDeclarationBuilder
         => typeof(TIn).GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(p => p.GetCustomAttribute<CompleterAttribute>())
             .FirstOrDefault(a => a?.Config is not null)?.Config;
+
+    private static void ValidatePassthrough(PropertyInfo property, ref int count)
+    {
+        if (++count > 1)
+            throw new InvalidOperationException(
+                $"command input '{property.DeclaringType?.Name}' declares more than one " +
+                $"[Passthrough] property; the tail after '--' has exactly one owner.");
+        if (property.PropertyType != typeof(string[]))
+            throw new InvalidOperationException(
+                $"passthrough property '{property.Name}' must be string[], not " +
+                $"{property.PropertyType.Name}.");
+        if (property.GetCustomAttribute<ArgumentAttribute>() is not null
+            || property.GetCustomAttribute<OptionAttribute>() is not null
+            || property.GetCustomAttribute<FlagAttribute>() is not null)
+        {
+            throw new InvalidOperationException(
+                $"passthrough property '{property.Name}' cannot also be an argument, option or flag.");
+        }
+    }
 
     private static ParamDeclaration BuildParam(PropertyInfo property, HashSet<string> seenNames)
     {

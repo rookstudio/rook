@@ -384,6 +384,47 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
               ],
             ),
           ],
+          if (game.selectedSubject case final subject?) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                GlyphIcon(
+                  LauncherGlyphs.info,
+                  size: 13,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 7),
+                MonoLabel('Selected ${subject.kind}'),
+                const SizedBox(width: 9),
+                Flexible(
+                  child: Text(
+                    subject.displayName.isNotEmpty
+                        ? subject.displayName
+                        : subject.id,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.caption1.of(context),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (game.facts.values.any((value) => value.trim().isNotEmpty)) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final key in game.facts.keys.toList()..sort())
+                  if (game.facts[key]!.trim().isNotEmpty)
+                    Chip(
+                      label:
+                          '${instanceFactLabel(key)}: '
+                          '${game.facts[key]!.trim()}',
+                    ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -598,8 +639,7 @@ class _InstanceCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (instance.javaLabel.isNotEmpty)
-                MonoLabel(instance.javaLabel),
+              if (instance.javaLabel.isNotEmpty) MonoLabel(instance.javaLabel),
             ],
           ),
           if (hasExtraFacts) ...[

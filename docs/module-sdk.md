@@ -151,7 +151,11 @@ the shape check.
 - one game status (`AddGame`) per game: setup steps, install evidence, capabilities, the account
   binding and every instance the game owns, returned from a single local read;
 - read-only doctor probes (`AddDoctorProbe`) and daemon operation handlers (`AddDaemonHandler`);
-- account providers (`AddAccountProvider`) and shared-profile adapters (`AddShareGame`).
+- account providers (`AddAccountProvider`), shared-profile adapters (`AddShareGame`) and
+  server browsers through the seeded `ServerBrowserRegistry`;
+- no process-session registration: `IProcessSessions` is host-owned and available through
+  `ModuleServices` for a module-owned long-lived process. The kernel's approved launch workflow
+  remains the only path for a consented game launch.
 
 A game module must call `AddGame`; the loader refuses a `kind: "game"` manifest that contributes
 no game status, and conformance reports `game.no-presence`. `GameStatus` is the contribution
@@ -186,8 +190,11 @@ run.Succeeded.Should().BeTrue(run.StandardError);
 `ModuleTestHostOptions` allows a module to supply shared `ModuleServices`, a prompt, progress,
 machine-readable/prompt-bridge flags, deployment configuration and the `TrustLevel` assigned to
 every contributed plugin. The defaults are deterministic: `InMemoryStore`, `InMemoryEvents`,
-`InMemoryJobs`, `InMemorySecretVault`, a recording progress sink and a non-interactive `TestPrompt`.
-A test that needs answers queues them with `AnswerConfirm`, `AnswerText` or `AnswerSelection`; an
+`InMemoryJobs`, `InMemorySecretVault`, a recording operation/game progress sink, a real
+`IProcessSessions` under the host's temp root and a non-interactive `TestPrompt`.
+A test that needs answers queues them with `AnswerConfirm`, `AnswerText`, `AnswerSecret` or
+`AnswerSelection`; `TestHttpHandler`, `TestAccounts` and `TestProcessSessions` cover HTTP, account
+and process seams without a real keyring or network. An
 empty queue takes the declared default and never blocks.
 
 The host seeds the platform services a game reads instead of calling `System.Environment`,

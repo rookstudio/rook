@@ -43,6 +43,22 @@ public sealed class JsonPromptTests
     }
 
     [Fact]
+    public async Task SecretNamesTheRequestSoTheSurfaceCanObscureIt()
+    {
+        var requests = new StringWriter();
+        var prompt = new JsonPrompt(
+            new StringReader("""{"type":"promptAnswer","id":"prompt-1","text":"s3cret"}"""),
+            requests);
+
+        var answer = await prompt.AskSecretAsync("Password");
+
+        answer.Should().Be("s3cret");
+        using var frame = JsonDocument.Parse(requests.ToString().Trim());
+        frame.RootElement.GetProperty("kind").GetString().Should().Be("secret");
+        frame.RootElement.GetProperty("requiresAnswer").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
     public async Task SelectRequiresAnExplicitInRangeSelection()
     {
         var requests = new StringWriter();

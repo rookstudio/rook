@@ -151,6 +151,8 @@ internal static class GameStatusProjection
         InstallDetail = status.InstallDetail,
         InstallEvidence = status.InstallEvidence,
         Image = status.Image,
+        SelectedSubject = status.SelectedSubject,
+        Facts = status.Facts,
     };
 
     /// <summary>A failed inspection is a typed unavailable row, not a failed platform read.</summary>

@@ -12,6 +12,7 @@ using Re.Host;
 using Respect.CommandLine;
 using Spectre.Console;
 using AbiCommandId = Re.Abi.CommandId;
+using AbiVisibility = Re.Abi.CommandVisibility;
 using RespectCommandId = Respect.CommandLine.CommandId;
 
 namespace Re.Cli;
@@ -78,9 +79,14 @@ internal static class RespectAdapter
             Examples = decl.Examples is null
                 ? []
                 : [.. decl.Examples.Select(example => new ExampleDescriptor { CommandLine = example })],
-            Visibility = decl.Stability == Stability.Deprecated
-                ? CommandVisibility.Deprecated : CommandVisibility.Normal,
-            DeprecationMessage = decl.Stability == Stability.Deprecated
+            Visibility = decl.Visibility switch
+            {
+                AbiVisibility.Hidden => Respect.CommandLine.CommandVisibility.Hidden,
+                AbiVisibility.Deprecated => Respect.CommandLine.CommandVisibility.Deprecated,
+                _ => Respect.CommandLine.CommandVisibility.Normal,
+            },
+            DeprecationMessage = decl.Visibility == AbiVisibility.Deprecated
+                || decl.Stability == Stability.Deprecated
                 ? "This command is deprecated." : null,
             Arguments = [.. arguments],
             Options = [.. options],
@@ -386,7 +392,9 @@ internal static class RespectAdapter
                         $"command '{_commandId.Value}': constructor parameter '{parameter.Name}' " +
                         $"of {_tIn.Name} has no matching property, so its wire name is unknown.");
 
-                args[i] = Resolve(values, parameter, WireName(property));
+                args[i] = property.GetCustomAttribute<PassthroughAttribute>() is not null
+                    ? values.UnparsedTokens.ToArray()
+                    : Resolve(values, parameter, WireName(property));
             }
 
             return ctor.Invoke(args);

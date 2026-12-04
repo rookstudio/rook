@@ -6,7 +6,7 @@ type Re.Contracts.Commands.ArgumentAttribute
   property System.String Help
   property System.String Name
 type Re.Contracts.Commands.CommandDeclaration
-  ctor(Re.Abi.CommandId, System.String, Re.Abi.Stability, System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.ParamDeclaration>, System.String, System.Collections.Generic.IReadOnlyList<System.String>, Re.Abi.CommandExecution, System.String, System.String)
+  ctor(Re.Abi.CommandId, System.String, Re.Abi.Stability, System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.ParamDeclaration>, System.String, System.Collections.Generic.IReadOnlyList<System.String>, Re.Abi.CommandExecution, System.String, System.String, Re.Abi.CommandVisibility)
   method Re.Contracts.Commands.CommandDeclaration <Clone>$()
   method System.Boolean Equals(Re.Contracts.Commands.CommandDeclaration)
   method System.Boolean Equals(System.Object)
@@ -14,9 +14,10 @@ type Re.Contracts.Commands.CommandDeclaration
   method System.Boolean op_Inequality(Re.Contracts.Commands.CommandDeclaration, Re.Contracts.Commands.CommandDeclaration)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref Re.Abi.CommandId, ref System.String, ref Re.Abi.Stability, ref System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.ParamDeclaration>, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref Re.Abi.CommandExecution, ref System.String, ref System.String)
+  method System.Void Deconstruct(ref Re.Abi.CommandId, ref System.String, ref Re.Abi.Stability, ref System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.ParamDeclaration>, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref Re.Abi.CommandExecution, ref System.String, ref System.String, ref Re.Abi.CommandVisibility)
   property Re.Abi.CommandExecution Execution
   property Re.Abi.CommandId Id
+  property Re.Abi.CommandVisibility Visibility
   property Re.Abi.Stability Stability
   property System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.ParamDeclaration> Params
   property System.Collections.Generic.IReadOnlyList<System.String> Examples

@@ -58,7 +58,21 @@ IAccountProvider {
   LoginAsync(AccountLoginRequest, ct)
   RefreshAsync(Account, AccountCredential, ct)
 }
+
+AccountLoginRequest {
+  PresentChallenge(...)          // device-code flow
+  Name                           // offline identity hint
+  AskCredentials(...)            // interactive username/password prompt
+  AskSecret(...)                 // one secret discovered after a challenge, e.g. TOTP
+}
 ```
+
+A provider that needs a password or one-time code calls `AskCredentials`; the account module owns
+the terminal or GUI prompt. `IPrompt.AskSecretAsync` masks terminal input and sends a `secret`
+prompt frame to a GUI, so a provider never reads a credential from an environment variable.
+`IAccountRegistrar` is the public write seam (`AddAsync`, `RefreshAsync`, `LogoutAsync`); a game
+uses it instead of casting to `AccountService` or `AccountRepository`. `Re.Module.Accounts` provides
+it alongside `IAccountDirectory` and `IAccountSessionBroker`.
 
 `AccountProviderRegistry` is seeded by the composition root; modules contribute providers through
 `IModuleBuilder.AddAccountProvider`, and the loader applies accepted contributions after a

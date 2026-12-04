@@ -50,6 +50,20 @@ public sealed record OperationProgress(
     string? CurrentItem = null,
     string? Summary = null);
 
+/// <summary>A game-neutral progress snapshot for module work that is not a kernel operation.
+/// Files and bytes are optional: an engine download fills them, a server probe may only know
+/// items. The platform adapter maps this onto its operation view.</summary>
+public sealed record GameProgress(
+    string StageKey,
+    string? Stage,
+    double Fraction,
+    long CompletedItems = 0,
+    long TotalItems = 0,
+    long CompletedBytes = 0,
+    long TotalBytes = 0,
+    string? CurrentItem = null,
+    string? Summary = null);
+
 /// <summary>Typed terminal result of an application operation.</summary>
 public sealed record OperationResult<T>
 {

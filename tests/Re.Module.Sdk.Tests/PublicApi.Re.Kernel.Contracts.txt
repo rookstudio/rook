@@ -90,6 +90,7 @@ type Re.Kernel.Contracts.ProcessSpec
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Collections.Generic.IReadOnlyDictionary<System.String, Re.Abi.SecretRef>, ref System.Boolean, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref Re.Kernel.Contracts.ProcessOwnership)
   property Re.Kernel.Contracts.ProcessOwnership Ownership
+  property System.Boolean ScrubSensitiveEnvironment
   property System.Boolean WaitForExit
   property System.Collections.Generic.IReadOnlyDictionary<System.String, Re.Abi.SecretRef> Secrets
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Areas
@@ -125,6 +126,8 @@ type Re.Kernel.Contracts.Reversibility
   field Re.Kernel.Contracts.Reversibility Compensable = 0
   field Re.Kernel.Contracts.Reversibility Irreversible = 1
   field System.Int32 value__
+type Re.Kernel.Contracts.SensitiveEnvironment
+  method System.Boolean IsSensitive(System.String)
 type Re.Kernel.Contracts.StepEnvelope
   ctor(Re.Kernel.Contracts.StepId, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>, Re.Kernel.Contracts.Reversibility, System.Boolean, Re.Kernel.Contracts.Payload)
   method Re.Kernel.Contracts.StepEnvelope <Clone>$()

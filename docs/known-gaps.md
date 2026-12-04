@@ -123,6 +123,10 @@ production composition registers a backed operation and a test exercises it.
   reconciles effects, it does not replay the remaining plan.
 - Writing reconciliation refuses a store and world on different volumes instead of silently
   copying. Relocate the store to the world volume.
+- `IProcessSessions` owns module-started long-lived processes with captured output and stop, but the
+  kernel's approved launch workflow still waits for the game and is cancelled with the command. A
+  cross-process stop of a kernel-supervised launch is not implemented; a module that needs it must
+  use its own durable session registry until the kernel exposes one.
 - Live command children do not survive a core-daemon restart, and the child itself is not resumed.
   The operation ledger and attach/replay do: kernel work stays in the durable journal, and command
   sessions persist summary, frames, error and exit code in product.db, so a restarted daemon lists

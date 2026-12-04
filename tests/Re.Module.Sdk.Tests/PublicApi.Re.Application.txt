@@ -240,7 +240,7 @@ type Re.Application.Inspection.PresentationWorkflow
   ctor(Re.Host.PluginHost)
   method System.Threading.Tasks.Task<Re.Application.Inspection.PresentationDescription> DescribeAsync(Re.Application.Inspection.PresentationTarget, System.Threading.CancellationToken)
 type Re.Application.Launching.ApplicationLaunchRequest
-  ctor(Re.Application.Launching.LaunchTarget, System.String, System.String, System.Boolean, System.Boolean)
+  ctor(Re.Application.Launching.LaunchTarget, Re.Vocab.Core.LaunchIdentity, System.String, System.Boolean, System.Boolean)
   method Re.Application.Launching.ApplicationLaunchRequest <Clone>$()
   method System.Boolean Equals(Re.Application.Launching.ApplicationLaunchRequest)
   method System.Boolean Equals(System.Object)
@@ -248,12 +248,12 @@ type Re.Application.Launching.ApplicationLaunchRequest
   method System.Boolean op_Inequality(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.ApplicationLaunchRequest)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref Re.Application.Launching.LaunchTarget, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean)
+  method System.Void Deconstruct(ref Re.Application.Launching.LaunchTarget, ref Re.Vocab.Core.LaunchIdentity, ref System.String, ref System.Boolean, ref System.Boolean)
   property Re.Application.Launching.LaunchTarget Target
+  property Re.Vocab.Core.LaunchIdentity Identity
   property System.Boolean AllowLaunch
   property System.Boolean Offline
   property System.String Executable
-  property System.String Identity
 type Re.Application.Launching.ApplicationLaunchResult
   ctor(Re.Abi.PluginId, Re.Abi.EntityRef, System.Boolean, System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, Re.Application.Launching.LaunchRefusal, System.Boolean, System.String)
   method Re.Application.Launching.ApplicationLaunchResult <Clone>$()

@@ -8,7 +8,7 @@ public sealed class AccountService(
     AccountRepository accounts,
     AccountProviderRegistry providers,
     Func<ISecretVault> vault)
-    : IAccountSessionBroker
+    : IAccountSessionBroker, IAccountRegistrar
 {
     private static readonly TimeSpan ExpirySkew = TimeSpan.FromMinutes(2);
 

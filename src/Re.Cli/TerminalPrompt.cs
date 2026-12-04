@@ -77,6 +77,46 @@ public sealed class TerminalPrompt : IPrompt
     }
 
     /// <inheritdoc />
+    public async Task<string?> AskSecretAsync(
+        string label, string? defaultValue = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var suffix = defaultValue is null ? string.Empty : " [stored]";
+        await AskLineAsync(label, suffix + ":", ct);
+
+        // Console.ReadKey is the only portable way to suppress echo. The supplied reader is used
+        // when no terminal is attached, which is also the case where echo has no observer.
+        if (!Console.IsInputRedirected && ReferenceEquals(_reader, Console.In))
+        {
+            var value = new System.Text.StringBuilder();
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                var key = Console.ReadKey(intercept: true);
+                if (key.Key == ConsoleKey.Enter)
+                {
+                    await _writer.WriteLineAsync().ConfigureAwait(false);
+                    await _writer.FlushAsync(ct).ConfigureAwait(false);
+                    break;
+                }
+                if (key.Key == ConsoleKey.Backspace)
+                {
+                    if (value.Length > 0)
+                        value.Length--;
+                    continue;
+                }
+                if (!char.IsControl(key.KeyChar))
+                    value.Append(key.KeyChar);
+            }
+            return value.Length == 0 ? defaultValue : value.ToString();
+        }
+
+        var answer = await _reader.ReadLineAsync(ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        return string.IsNullOrEmpty(answer) ? defaultValue : answer;
+    }
+
+    /// <inheritdoc />
     public async Task<int?> SelectAsync(
         string label, IReadOnlyList<string> options, CancellationToken ct = default)
     {

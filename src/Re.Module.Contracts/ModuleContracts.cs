@@ -90,6 +90,14 @@ public sealed record ModuleOptions(
     /// in tests.</summary>
     public bool IsDaemon { get; init; }
 
+    /// <summary>The neutral progress sink for module work. It supplements
+    /// <see cref="Progress"/>: a module that does not have a kernel operation id reports here, and
+    /// the host maps the snapshot onto its operation view.</summary>
+    public IProgress<Application.GameProgress>? GameProgress { get; init; }
+
+    /// <summary>Reports one game-neutral progress snapshot when a sink is attached.</summary>
+    public void Report(Application.GameProgress progress) => GameProgress?.Report(progress);
+
     /// <summary>True when <see cref="WithSettings"/> scoped this instance. Scoping is explicit
     /// even when the manifest declares no settings: a scoped module that reads any key must fail,
     /// while an options value built directly by a host keeps the legacy read behavior.</summary>

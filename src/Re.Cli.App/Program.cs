@@ -109,6 +109,7 @@ ModuleServices CreateModuleServices(
     var services = new ModuleServices();
     services.Provide(new AccountProviderRegistry());
     services.Provide(new ShareGameRegistry());
+    services.Provide(new ServerBrowserRegistry());
     services.Provide(paths);
     services.Provide(workspace);
     services.Provide<IStore>((moduleHost ?? host).Store);
@@ -124,6 +125,8 @@ ModuleServices CreateModuleServices(
     services.Provide<IPlatformEnvironment>(new SystemPlatformEnvironment());
     services.Provide<IPlatformPaths>(SystemPlatformPaths.FromEnvironment());
     services.Provide<IProcessQuery>(new SystemProcessQuery());
+    services.Provide<IProcessSessions>(
+        new LocalProcessSessions(Path.Combine(paths.RuntimeRoot, "processes")));
     services.Provide<IJavaRuntimeProbe>(new JavaVersionProbe());
     services.Provide(
         new ModuleOptions(
@@ -133,6 +136,9 @@ ModuleServices CreateModuleServices(
         {
             PromptBridge = daemonMode ? false : promptBridge,
             IsDaemon = daemonMode,
+            GameProgress = operationProgress is null
+                ? null
+                : new GameProgressAdapter(operationProgress),
         });
     // Host-owned services are final before module code runs. A module may add a new key for another
     // module, but cannot replace paths, the product store, the job runner or account providers.
@@ -233,6 +239,11 @@ Add(
     new OverviewProductPlugin(
         modules.Games,
         moduleServices.Find<IAccountDirectory>()),
+    TrustLevel.Signed);
+Add(
+    ServerBrowserProductPlugin.Id,
+    new ServerBrowserProductPlugin(
+        moduleServices.Require<ServerBrowserRegistry>()),
     TrustLevel.Signed);
 Add(
     DoctorProductPlugin.Id,
@@ -573,4 +584,30 @@ static async Task<SubmitResolution> ResolveSubmit(
     return modules.DaemonHandlers.TryGetValue(request.Kind, out var handler)
         ? await handler(request, token)
         : SubmitResolution.Refuse($"no module provides operation kind '{request.Kind}'");
+}
+
+
+/// <summary>Maps a module's neutral progress snapshot onto the operation view the CLI and daemon
+/// already render. The operation id is the module phase, not a fake kernel operation.</summary>
+internal sealed class GameProgressAdapter(IProgress<OperationProgress> sink)
+    : IProgress<GameProgress>
+{
+    private const string ModuleOperation = "module";
+
+    public void Report(GameProgress value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        sink.Report(new OperationProgress(
+            ModuleOperation,
+            OperationStatus.Running,
+            value.StageKey,
+            value.Stage,
+            value.Fraction,
+            value.CompletedItems,
+            value.TotalItems,
+            value.CompletedBytes,
+            value.TotalBytes,
+            value.CurrentItem,
+            value.Summary));
+    }
 }

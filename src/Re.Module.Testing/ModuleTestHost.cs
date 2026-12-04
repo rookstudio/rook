@@ -94,6 +94,7 @@ public sealed class TestPrompt : IPrompt
     private readonly object _gate = new();
     private readonly Queue<bool> _confirms = new();
     private readonly Queue<string?> _asks = new();
+    private readonly Queue<string?> _secrets = new();
     private readonly Queue<int?> _selections = new();
     private readonly List<PromptCall> _calls = [];
 
@@ -124,6 +125,14 @@ public sealed class TestPrompt : IPrompt
     {
         lock (_gate)
             _asks.Enqueue(value);
+        return this;
+    }
+
+    /// <summary>Queues the answer for the next secret prompt.</summary>
+    public TestPrompt AnswerSecret(string? value)
+    {
+        lock (_gate)
+            _secrets.Enqueue(value);
         return this;
     }
 
@@ -159,6 +168,20 @@ public sealed class TestPrompt : IPrompt
         {
             _calls.Add(new PromptCall("ask", label, []));
             value = _asks.Count > 0 ? _asks.Dequeue() : defaultValue;
+        }
+        return Task.FromResult(value);
+    }
+
+    /// <inheritdoc />
+    public Task<string?> AskSecretAsync(
+        string label, string? defaultValue = null, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        string? value;
+        lock (_gate)
+        {
+            _calls.Add(new PromptCall("secret", label, []));
+            value = _secrets.Count > 0 ? _secrets.Dequeue() : defaultValue;
         }
         return Task.FromResult(value);
     }
@@ -474,6 +497,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var accountProviders = services.Find<AccountProviderRegistry>()
             ?? new AccountProviderRegistry();
         var shareGames = services.Find<ShareGameRegistry>() ?? new ShareGameRegistry();
+        var serverBrowsers = services.Find<ServerBrowserRegistry>() ?? new ServerBrowserRegistry();
 
         if (services.Find<IStore>() is null)
             services.Provide<IStore>(store);
@@ -481,6 +505,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
             services.Provide(accountProviders);
         if (services.Find<ShareGameRegistry>() is null)
             services.Provide(shareGames);
+        if (services.Find<ServerBrowserRegistry>() is null)
+            services.Provide(serverBrowsers);
         if (services.Find<IEvents>() is null)
             services.Provide<IEvents>(events);
         if (services.Find<IJobs>() is null)
@@ -517,6 +543,13 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var java = services.Find<IJavaRuntimeProbe>() ?? new TestJavaRuntimeProbe();
         if (services.Find<IJavaRuntimeProbe>() is null)
             services.Provide(java);
+        var processSessions = services.Find<IProcessSessions>();
+        if (processSessions is null)
+        {
+            processSessions = new LocalProcessSessions(
+                Path.Combine(paths.RuntimeRoot, "processes"));
+            services.Provide(processSessions);
+        }
         if (services.Find<HttpClient>() is null)
             services.Provide(new HttpClient());
 
@@ -552,6 +585,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         {
             PromptBridge = options.PromptBridge,
             IsDaemon = existingOptions?.IsDaemon ?? false,
+            GameProgress = existingOptions?.GameProgress ?? new RecordingGameProgress(),
         };
         IReadOnlyList<string> declaredSettings = options.Settings.Count > 0
             ? options.Settings

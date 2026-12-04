@@ -45,7 +45,7 @@ public sealed class LaunchCommandTests
         output.Approved.Should().BeTrue();
         output.Successful.Should().BeTrue();
         runner.Starts.Should().Be(1);
-        runner.Request.Should().Be(new LaunchRequest("chosen-one"));
+        runner.Request.Should().Be(new LaunchRequest(LaunchIdentity.Named("chosen-one")));
         runner.Approved.Should().Be(runner.Description);
         var journal = await new JournalShowCommand(workspace).HandleAsync(
             new JournalShowInput(null), new NoContext(), CancellationToken.None);

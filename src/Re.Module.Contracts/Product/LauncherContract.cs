@@ -82,6 +82,14 @@ public sealed record LauncherGameView(
 
     /// <summary>The game's own local image, when its module has one.</summary>
     public ImageRef? Image { get; init; }
+
+    /// <summary>The subject this game would act on by default, when it has one that is not an
+    /// instance. Server-oriented games publish their selected server here.</summary>
+    public GameSubjectRef? SelectedSubject { get; init; }
+
+    /// <summary>Game-owned display facts that are not instances.</summary>
+    public IReadOnlyDictionary<string, string> Facts { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
 }
 
 /// <summary>Every installed game's readiness, the home screen's first read.</summary>

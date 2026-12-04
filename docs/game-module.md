@@ -175,6 +175,20 @@ the kernel resolves it only at the process boundary). A launch preview carries t
 description in `LaunchPreview.Description`, and an approved launch passes the same instance to the
 ecosystem's `StartAsync`, so the preview and the started process cannot diverge.
 
+`StartAsync` must treat that approved description as authoritative: start its executable, arguments
+and environment verbatim instead of re-planning. Re-planning in the start path makes a network read
+part of consent and lets the started process diverge from what the person saw.
+
+`LaunchRequest.Identity` is a typed `LaunchIdentity(LaunchIdentityMode, Id?)`, not a raw string:
+`Default` means the ecosystem selection, `Named(id)` is an explicit ecosystem identity and
+`Anonymous` means no identity even when one is selected. `Offline` remains a separate flag for an
+offline execution mode; a game that has no offline mode ignores it.
+
+A command that is internal to the launcher declares `Visibility = CommandVisibility.Hidden`; it
+still routes when named, but ordinary help and completion omit it. An input property marked
+`[Passthrough] string[]` receives the raw tokens after `--`, which is the supported path for a
+launcher handoff or another tool that owns its own argument grammar.
+
 A refusal is not a prose string. `ApplicationLaunchResult.Refusal` is a
 `LaunchRefusal(Code, Message, Next)`: a surface reads the stable code and, when present, the `Next`
 command that resolves it. The result also carries `Preview` for both a dry run and an approved
@@ -395,6 +409,17 @@ what makes a new game discoverable without changing the core or its help text. `
 the same contribution, and the GUI decodes it as `LauncherGameView`; one local inspection feeds the
 terminal and the home screen, so they cannot disagree or ask the game twice. Never return an
 instance or an account binding the game does not actually own.
+
+A game with a server list registers an `IServerBrowser` in the seeded
+`ServerBrowserRegistry` during `Register`; the platform command `rl servers` aggregates every
+registered browser into the neutral `LauncherServerBrowserList` payload. The browser is read-only
+and must not install or launch anything. The game id must be the same `IGameStatus.Id`.
+
+A game that has a selected subject but no instance model publishes
+`GameStatus.SelectedSubject = new GameSubjectRef(kind, id, displayName)`; a server browser is the
+canonical case. `GameStatus.Facts` carries the remaining game-owned, non-instance display facts
+(account, engine, auth state) as stable string keys. A surface renders known keys and ignores the
+rest. Do not fake an instance to carry either.
 
 Instance rows are deliberately game-neutral. `LauncherInstanceView` carries the identity and state
 fields plus a `Facts` dictionary keyed by stable tokens such as `loader`, `java`, `memory` or

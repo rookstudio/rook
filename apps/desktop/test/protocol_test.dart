@@ -200,4 +200,52 @@ void main() {
     expect(instance.loaderLabel, isEmpty);
     expect(instance.facts['build'], '120');
   });
+
+  test('a game decodes its selected subject and neutral facts', () {
+    final game = Game.fromJson(const {
+      'id': 'eco:relay',
+      'displayName': 'Relay Ops',
+      'selectedSubject': {
+        'kind': 'server',
+        'id': 'eu-1',
+        'displayName': 'EU One',
+      },
+      'facts': {'engine': 'Relay 1.0', 'branch': 'stable'},
+      'futureKey': {'nested': true},
+    });
+
+    expect(game.selectedSubject!.kind, 'server');
+    expect(game.selectedSubject!.id, 'eu-1');
+    expect(game.selectedSubject!.displayName, 'EU One');
+    expect(game.facts['engine'], 'Relay 1.0');
+    expect(game.facts['branch'], 'stable');
+
+    final copy = game.copy();
+    expect(copy.selectedSubject!.displayName, 'EU One');
+    expect(copy.facts['engine'], 'Relay 1.0');
+  });
+
+  test('a subject without a display name keeps its id', () {
+    final game = Game.fromJson(const {
+      'selectedSubject': {'kind': 'profile', 'id': 'slot-2'},
+    });
+
+    expect(game.selectedSubject!.kind, 'profile');
+    expect(game.selectedSubject!.id, 'slot-2');
+    expect(game.selectedSubject!.displayName, isEmpty);
+  });
+
+  test('malformed subjects and facts stay harmless', () {
+    final game = Game.fromJson(const {
+      'selectedSubject': 'not-a-map',
+      'facts': {'known': '1', 'number': 3, 'null': null},
+    });
+
+    expect(game.selectedSubject, isNull);
+    expect(game.facts, {'known': '1'});
+
+    final missing = Game.fromJson(null);
+    expect(missing.selectedSubject, isNull);
+    expect(missing.facts, isEmpty);
+  });
 }

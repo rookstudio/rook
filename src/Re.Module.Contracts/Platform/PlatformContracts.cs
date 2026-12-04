@@ -74,3 +74,76 @@ public interface IJavaRuntimeProbe
         int minimumMajor,
         CancellationToken ct = default);
 }
+
+/// <summary>One long-lived process a module starts outside the kernel's launch workflow, such as
+/// an engine host or a tool that must be observed and stopped by id. The platform owns the process,
+/// output capture and inherited-environment scrub; the module owns the arguments and the decision
+/// to start it.</summary>
+public sealed record ProcessSessionSpec(
+    string Executable,
+    IReadOnlyList<string> Arguments,
+    string WorkingDirectory,
+    IReadOnlyDictionary<string, string> Environment)
+{
+    /// <summary>Literal values replaced in captured output, keyed by the literal; the value is
+    /// the replacement text. A module should add every secret it projects.</summary>
+    public IReadOnlyDictionary<string, string> Censor { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Whether inherited credential-shaped variables are removed. Defaults to true.</summary>
+    public bool ScrubSensitiveEnvironment { get; init; } = true;
+}
+
+/// <summary>The terminal conclusion of one session process.</summary>
+public sealed record ProcessSessionResult(
+    bool Started,
+    bool Successful,
+    int? ExitCode,
+    string? Error,
+    TimeSpan Duration);
+
+/// <summary>A process the platform started and can observe, read and stop by id. Disposing a
+/// running session stops it; a caller that wants the process to outlive the command must use a
+/// detached handoff instead.</summary>
+public interface IProcessSession : IAsyncDisposable
+{
+    /// <summary>Stable id for this session, unique within the process and log directory.</summary>
+    string Id { get; }
+
+    /// <summary>Operating-system process id, or null when the process never started.</summary>
+    int? ProcessId { get; }
+
+    /// <summary>Whether the process has exited.</summary>
+    bool HasExited { get; }
+
+    /// <summary>Exit code after exit, or null while running or when unknown.</summary>
+    int? ExitCode { get; }
+
+    /// <summary>The captured combined stdout/stderr log, or null when capture is unavailable.</summary>
+    string? OutputPath { get; }
+
+    /// <summary>Waits for exit. Cancelling the wait does not kill the process; call
+    /// <see cref="StopAsync"/> for that.</summary>
+    Task<ProcessSessionResult> WaitAsync(CancellationToken ct = default);
+
+    /// <summary>Terminates the process tree and waits for it to exit.</summary>
+    Task StopAsync(CancellationToken ct = default);
+
+    /// <summary>Reads a bounded tail of the captured output.</summary>
+    Task<string> ReadOutputAsync(int maxChars = 64 * 1024, CancellationToken ct = default);
+}
+
+/// <summary>The host-owned process-session seam. It is for module-owned long-lived processes; an
+/// approved game launch belongs to the kernel's <c>IProcessStarter</c> and keeps its journal and
+/// capability semantics.</summary>
+public interface IProcessSessions
+{
+    /// <summary>Starts one process and returns its observable session.</summary>
+    Task<IProcessSession> StartAsync(ProcessSessionSpec spec, CancellationToken ct = default);
+
+    /// <summary>Sessions started by this host, including finished ones retained for inspection.</summary>
+    IReadOnlyList<IProcessSession> List();
+
+    /// <summary>Finds a live or retained session by id.</summary>
+    IProcessSession? Find(string id);
+}

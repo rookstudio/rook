@@ -21,6 +21,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return LauncherOperationListView.fromJson(json);
     case 'LauncherOverview':
       return LauncherOverview.fromJson(json);
+    case 'LauncherServerBrowserList':
+      return LauncherServerBrowserList.fromJson(json);
     case 'LauncherSettingView':
       return LauncherSettingView.fromJson(json);
     case 'LauncherSettingsList':
@@ -72,6 +74,7 @@ const Map<String, int> payloadSchemaVersions = {
   'LauncherGameList': 2,
   'LauncherOperationListView': 2,
   'LauncherOverview': 2,
+  'LauncherServerBrowserList': 2,
   'LauncherSettingView': 2,
   'LauncherSettingsList': 2,
   'LauncherShareCheckView': 2,
@@ -125,6 +128,30 @@ class GameCapabilities {
         'managesInstall': managesInstall,
         'managesLaunch': managesLaunch,
         'externalStore': externalStore,
+      };
+}
+
+class GameSubjectRef {
+  const GameSubjectRef({
+    this.kind = '',
+    this.id = '',
+    this.displayName = null,
+  });
+  final String kind;
+  final String id;
+  final String? displayName;
+
+  factory GameSubjectRef.fromJson(Map<String, dynamic> json) =>
+      GameSubjectRef(
+        kind: _string(json['kind']),
+        id: _string(json['id']),
+        displayName: _stringOrNull(json['displayName']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'kind': kind,
+        'id': id,
+        'displayName': displayName,
       };
 }
 
@@ -572,6 +599,8 @@ class LauncherGameView {
     this.installDetail = null,
     this.installEvidence = null,
     this.image = null,
+    this.selectedSubject = null,
+    this.facts = const {},
   });
   final String id;
   final String displayName;
@@ -587,6 +616,8 @@ class LauncherGameView {
   final String? installDetail;
   final LauncherGameInstallEvidence? installEvidence;
   final ImageRef? image;
+  final GameSubjectRef? selectedSubject;
+  final Map<String, String> facts;
 
   factory LauncherGameView.fromJson(Map<String, dynamic> json) =>
       LauncherGameView(
@@ -604,6 +635,8 @@ class LauncherGameView {
         installDetail: _stringOrNull(json['installDetail']),
         installEvidence: json['installEvidence'] == null ? null : LauncherGameInstallEvidence.fromJson(_object(json['installEvidence'])),
         image: json['image'] == null ? null : ImageRef.fromJson(_object(json['image'])),
+        selectedSubject: json['selectedSubject'] == null ? null : GameSubjectRef.fromJson(_object(json['selectedSubject'])),
+        facts: _map(json['facts'], (item) => _string(item)),
       );
 
   Map<String, dynamic> toJson() => {
@@ -621,6 +654,8 @@ class LauncherGameView {
         'installDetail': installDetail,
         'installEvidence': installEvidence?.toJson(),
         'image': image?.toJson(),
+        'selectedSubject': selectedSubject?.toJson(),
+        'facts': facts,
       };
 }
 
@@ -753,6 +788,90 @@ class LauncherOverview {
         'accounts': [for (final item in accounts) item.toJson()],
         'selectedAccountId': selectedAccountId,
         'games': [for (final item in games) item.toJson()],
+      };
+}
+
+class LauncherServerBrowserList {
+  const LauncherServerBrowserList({
+    this.servers = const [],
+    this.next = null,
+  });
+  final List<LauncherServerBrowserView> servers;
+  final String? next;
+
+  factory LauncherServerBrowserList.fromJson(Map<String, dynamic> json) =>
+      LauncherServerBrowserList(
+        servers: _list(json['servers'], (item) => LauncherServerBrowserView.fromJson(_object(item))),
+        next: _stringOrNull(json['next']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'servers': [for (final item in servers) item.toJson()],
+        'next': next,
+      };
+}
+
+class LauncherServerBrowserView {
+  const LauncherServerBrowserView({
+    this.id = '',
+    this.name = '',
+    this.address = '',
+    this.gameId = '',
+    this.players = null,
+    this.maxPlayers = null,
+    this.pingMs = null,
+    this.favorite = false,
+    this.passwordProtected = false,
+    this.status = '',
+    this.region = null,
+    this.map = null,
+    this.facts = const {},
+  });
+  final String id;
+  final String name;
+  final String address;
+  final String gameId;
+  final int? players;
+  final int? maxPlayers;
+  final int? pingMs;
+  final bool favorite;
+  final bool passwordProtected;
+  final String status;
+  final String? region;
+  final String? map;
+  final Map<String, String> facts;
+
+  factory LauncherServerBrowserView.fromJson(Map<String, dynamic> json) =>
+      LauncherServerBrowserView(
+        id: _string(json['id']),
+        name: _string(json['name']),
+        address: _string(json['address']),
+        gameId: _string(json['gameId']),
+        players: _intOrNull(json['players']),
+        maxPlayers: _intOrNull(json['maxPlayers']),
+        pingMs: _intOrNull(json['pingMs']),
+        favorite: _bool(json['favorite']),
+        passwordProtected: _bool(json['passwordProtected']),
+        status: _string(json['status']),
+        region: _stringOrNull(json['region']),
+        map: _stringOrNull(json['map']),
+        facts: _map(json['facts'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'address': address,
+        'gameId': gameId,
+        'players': players,
+        'maxPlayers': maxPlayers,
+        'pingMs': pingMs,
+        'favorite': favorite,
+        'passwordProtected': passwordProtected,
+        'status': status,
+        'region': region,
+        'map': map,
+        'facts': facts,
       };
 }
 

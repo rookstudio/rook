@@ -51,6 +51,153 @@ public sealed class ModuleRegistryTests
     }
 
     [Fact]
+    public void SignedRegistry_VerifiesAgainstASecondaryTrustKey()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("external-sample", "1.0.0");
+        using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var secondaryPath = Path.Combine(fixture.Base, "secondary.pem");
+        File.WriteAllText(secondaryPath, secondary.ExportSubjectPublicKeyInfoPem());
+        var path = fixture.WriteRegistrySignedBy(
+            secondary,
+            fixture.Entry("external-sample", "1.0.0"));
+
+        using var keys = ModuleTrustVerifier.LoadPolicyKeys(
+            new ModuleTrustPolicy
+            {
+                Keys =
+                [
+                    ModuleTrustKey.FromPath("primary", fixture.KeyPath),
+                    ModuleTrustKey.FromPath("secondary", secondaryPath),
+                ],
+            },
+            out var keyError);
+        keyError.Should().BeNull();
+
+        var registry = ModuleRegistry.LoadFile(
+            path,
+            keys.Keys,
+            allowUnsigned: false,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out var error);
+
+        error.Should().BeNull();
+        registry.Should().NotBeNull();
+        registry!.Document.Modules!.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void SignedRegistry_RefusesAKeyOutsideTheConfiguredSet()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("external-sample", "1.0.0");
+        using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var foreign = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var secondaryPath = Path.Combine(fixture.Base, "secondary.pem");
+        File.WriteAllText(secondaryPath, secondary.ExportSubjectPublicKeyInfoPem());
+        var path = fixture.WriteRegistrySignedBy(
+            foreign,
+            fixture.Entry("external-sample", "1.0.0"));
+
+        using var keys = ModuleTrustVerifier.LoadPolicyKeys(
+            new ModuleTrustPolicy
+            {
+                Keys =
+                [
+                    ModuleTrustKey.FromPath("primary", fixture.KeyPath),
+                    ModuleTrustKey.FromPath("secondary", secondaryPath),
+                ],
+            },
+            out _);
+
+        var registry = ModuleRegistry.LoadFile(
+            path,
+            keys.Keys,
+            allowUnsigned: false,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out var error);
+
+        registry.Should().BeNull();
+        error.Should().NotBeNull().And.Contain("signature")
+            .And.Contain("does not match any of the 2");
+    }
+
+    [Fact]
+    public void SignedIndex_VerifiesAgainstASecondaryTrustKey()
+    {
+        using var fixture = new RegistryFixture();
+        using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var secondaryPath = Path.Combine(fixture.Base, "secondary.pem");
+        File.WriteAllText(secondaryPath, secondary.ExportSubjectPublicKeyInfoPem());
+        var document = fixture.IndexDocument(
+            "https://example.invalid/registries/minecraft/registry.json");
+        var path = Path.Combine(fixture.Base, "secondary-index.json");
+        File.WriteAllText(path, JsonSerializer.Serialize(document with
+        {
+            Signature = Convert.ToBase64String(secondary.SignData(
+                document.CanonicalBytes(),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+        }));
+
+        using var keys = ModuleTrustVerifier.LoadPolicyKeys(
+            new ModuleTrustPolicy
+            {
+                Keys =
+                [
+                    ModuleTrustKey.FromPath("primary", fixture.KeyPath),
+                    ModuleTrustKey.FromPath("secondary", secondaryPath),
+                ],
+            },
+            out var keyError);
+
+        var index = ModuleRegistryIndex.LoadFile(
+            path,
+            keys.Keys,
+            allowUnsigned: false,
+            offlineGraceDays: 30,
+            DateTimeOffset.UtcNow,
+            out var error);
+
+        error.Should().BeNull();
+        index.Should().NotBeNull();
+        keyError.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task RegistryLoader_UsesThePolicyKeySet()
+    {
+        using var fixture = new RegistryFixture();
+        fixture.WritePackage("external-sample", "1.0.0");
+        using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var secondaryPath = Path.Combine(fixture.Base, "secondary.pem");
+        File.WriteAllText(secondaryPath, secondary.ExportSubjectPublicKeyInfoPem());
+        var path = fixture.WriteRegistrySignedBy(
+            secondary,
+            fixture.Entry("external-sample", "1.0.0"));
+
+        var loader = new ModuleRegistryLoader(
+            new ModuleDeployment(
+                fixture.Root,
+                new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+                {
+                    Keys =
+                    [
+                        ModuleTrustKey.FromPath("primary", fixture.KeyPath),
+                        ModuleTrustKey.FromPath("secondary", secondaryPath),
+                    ],
+                }),
+            new ModuleServices());
+
+        var loaded = await loader.LoadAsync(path, refresh: true, CancellationToken.None);
+
+        loaded.Error.Should().BeNull();
+        loaded.Registry.Should().NotBeNull();
+    }
+
+    [Fact]
     public void UnsignedRegistry_IsAcceptedOnlyWhenPermissive()
     {
         using var fixture = new RegistryFixture();
@@ -238,14 +385,14 @@ public sealed class ModuleRegistryTests
             fixture.Entry("beta", "1.0.0", packageId: "beta"));
         var alphaRegistry = ModuleRegistry.LoadFile(
             alpha,
-            null,
+            key: null,
             allowUnsigned: true,
             offlineGraceDays: 30,
             DateTimeOffset.UtcNow,
             out _)!;
         var betaRegistry = ModuleRegistry.LoadFile(
             beta,
-            null,
+            key: null,
             allowUnsigned: true,
             offlineGraceDays: 30,
             DateTimeOffset.UtcNow,
@@ -666,6 +813,27 @@ public sealed class ModuleRegistryTests
             bool signed,
             params ModuleRegistryEntry[] entries) =>
             WriteDocument(Base, "Test registry", signed, entries);
+
+        /// <summary>Writes a registry document signed by an arbitrary key, for multi-key tests.</summary>
+        public string WriteRegistrySignedBy(ECDsa key, params ModuleRegistryEntry[] entries)
+        {
+            var now = DateTimeOffset.UtcNow;
+            var document = new ModuleRegistryDocument(
+                Name: "Test registry",
+                IssuedAt: now,
+                ExpiresAt: now.AddDays(30),
+                Modules: entries);
+            var signed = document with
+            {
+                Signature = Convert.ToBase64String(key.SignData(
+                    document.CanonicalBytes(),
+                    HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+            };
+            var path = Path.Combine(Base, "registry-secondary.json");
+            File.WriteAllText(path, JsonSerializer.Serialize(signed));
+            return path;
+        }
 
         public string WriteRegistryAt(
             string directory,

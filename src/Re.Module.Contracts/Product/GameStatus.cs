@@ -1,0 +1,63 @@
+using Re.Vocab.Core;
+
+namespace Re.Product;
+
+/// <summary>The one status contribution a game module makes. It replaces the split readiness and
+/// launcher-game surfaces: a game returns its setup steps, install evidence and instance list from
+/// a single read, so the terminal status and the GUI overview cannot disagree or inspect it twice.
+/// An extension module that has no game page simply does not contribute one.</summary>
+public interface IGameStatus
+{
+    /// <summary>Stable ecosystem identity, for example <c>eco:example</c>. It is the same id in
+    /// every surface and does not change when the command root changes.</summary>
+    string Id { get; }
+
+    /// <summary>Human name shown in the platform status and the game picker.</summary>
+    string DisplayName { get; }
+
+    /// <summary>Reads local durable state only; never fetches metadata or bytes.</summary>
+    Task<GameStatus> InspectAsync(CancellationToken ct = default);
+}
+
+/// <summary>One game as both the setup surface and the home screen read it. Flat fields are the
+/// plain-text truth; <see cref="Instances"/> and the install state are the same facts the GUI
+/// renders. A game that genuinely has no instance model returns an empty list and says so through
+/// <see cref="Capabilities"/>.</summary>
+public sealed record GameStatus(
+    string Id,
+    string DisplayName,
+    bool Ready,
+    string Summary,
+    IReadOnlyList<ReadinessStep> Steps,
+    string? Next = null)
+{
+    /// <summary>Every instance the game owns, in stable display order. The platform never infers
+    /// an instance from a path or a process; the game returns exactly what it owns.</summary>
+    public IReadOnlyList<LauncherInstanceView> Instances { get; init; } = [];
+
+    /// <summary>The instance the game would launch by default, or null when none is selected.</summary>
+    public string? SelectedInstanceId { get; init; }
+
+    /// <summary>The account binding the game would launch with, when it participates in the shared
+    /// account broker; null means the game does not use the shared account selection.</summary>
+    public string? SelectedAccountId { get; init; }
+
+    /// <summary>What this game actually contributes to a surface. Defaults to none so a game that
+    /// forgets to declare capabilities never gets fake instance or account affordances.</summary>
+    public GameCapabilities Capabilities { get; init; } = new();
+
+    /// <summary>A stable install state, or <see cref="LauncherGameInstallState.Unknown"/>.</summary>
+    public string InstallState { get; init; } = LauncherGameInstallState.Unknown;
+
+    /// <summary>Short evidence for the install state, safe to show.</summary>
+    public string? InstallDetail { get; init; }
+
+    /// <summary>Structured local evidence for the state, or null when the module has none.</summary>
+    public LauncherGameInstallEvidence? InstallEvidence { get; init; }
+
+    /// <summary>The game's own local image, when it has one.</summary>
+    public ImageRef? Image { get; init; }
+}
+
+/// <summary>One first-run step. <see cref="Command"/> is null for an informational step.</summary>
+public sealed record ReadinessStep(string Label, bool Done, string? Command);

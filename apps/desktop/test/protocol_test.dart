@@ -10,7 +10,7 @@ void main() {
     final data = jsonDecode('''
       {
         "succeeded": true,
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "payload": {
           "accounts": [
             {
@@ -42,13 +42,16 @@ void main() {
                   "name": "Main",
                   "gameId": "eco:minecraft",
                   "gameVersion": "1.21.1",
-                  "loader": null,
                   "selected": true,
                   "installed": true,
                   "pendingInstall": false,
                   "accountId": "offline:steve",
-                  "java": {"mode": "Automatic", "target": null, "requiredMajor": 21},
-                  "launch": null
+                  "facts": {
+                    "loader": "Fabric 0.16.10",
+                    "java": "Automatic · Java 21",
+                    "memory": "4096 MiB"
+                  },
+                  "image": null
                 }
               ],
               "capabilities": {
@@ -74,7 +77,7 @@ void main() {
 
     final overview = Overview.fromJson(data);
 
-    expect(overview.schemaVersion, 1);
+    expect(overview.schemaVersion, 2);
     expect(overview.accounts.single.offline, isTrue);
     expect(overview.accounts.single.selected, isTrue);
     expect(overview.selectedAccountId, 'offline:steve');
@@ -86,8 +89,10 @@ void main() {
     expect(game.installEvidence!.buildId, '26902183');
     final instance = game.instances.single;
     expect(instance.id, 'main');
-    expect(instance.loader.name, isEmpty);
-    expect(instance.java.requiredMajor, 21);
+    expect(instance.gameVersion, '1.21.1');
+    expect(instance.loaderLabel, 'Fabric 0.16.10');
+    expect(instance.javaLabel, 'Automatic · Java 21');
+    expect(instance.facts['memory'], '4096 MiB');
     expect(game.selectedInstanceId, 'main');
   });
 
@@ -165,27 +170,34 @@ void main() {
     expect(decoded.sequence, Int64(3));
   });
 
-  test('instance parses the java policy and launch settings', () {
+  test('instance parses neutral facts and keeps unknown tokens', () {
     final instance = Instance.fromJson(const {
       'id': 'main',
-      'java': {'mode': 'Managed', 'requiredMajor': 21},
-      'launch': {
-        'minimumMemoryMiB': 512,
-        'maximumMemoryMiB': 4096,
-        'window': {'width': 1280, 'height': 720},
-        'server': {'address': 'example.invalid', 'port': 25565},
-        'extraJvmArguments': ['-XX:+UseG1GC'],
-        'environmentVariables': {'A': 'B'},
+      'facts': {
+        'loader': 'NeoForge 21.1.80',
+        'java': 'Managed 21',
+        'memory': '8192 MiB',
+        'branch': 'experimental',
       },
+      'image': {'role': 'cover', 'source': '/art/main.png'},
     });
 
-    expect(instance.java.mode, 'Managed');
-    expect(instance.java.requiredMajor, 21);
-    expect(instance.launch.maximumMemoryMiB, 4096);
-    expect(instance.launch.window.width, 1280);
-    expect(instance.launch.window.fullscreen, isFalse);
-    expect(instance.launch.server.port, 25565);
-    expect(instance.launch.environmentVariables['A'], 'B');
-    expect(instance.loader.name, isEmpty);
+    expect(instance.loaderLabel, 'NeoForge 21.1.80');
+    expect(instance.javaLabel, 'Managed 21');
+    expect(instance.facts['memory'], '8192 MiB');
+    expect(instance.facts['branch'], 'experimental');
+    expect(instance.imagePath, '/art/main.png');
+  });
+
+  test('instances without a loader stay neutral outside Minecraft', () {
+    final instance = Instance.fromJson(const {
+      'id': 'profile-1',
+      'gameId': 'eco:other',
+      'gameVersion': '1.0',
+      'facts': {'build': '120'},
+    });
+
+    expect(instance.loaderLabel, isEmpty);
+    expect(instance.facts['build'], '120');
   });
 }

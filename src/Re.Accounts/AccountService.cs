@@ -36,7 +36,7 @@ public sealed class AccountService(
                 ct);
         }
 
-        var account = new Account
+        var initial = new Account
         {
             Id = accountId,
             Provider = providerId,
@@ -47,9 +47,32 @@ public sealed class AccountService(
             CredentialHandle = freshCredential?.Value,
         };
 
+        Account account;
+        string? replacedHandle = null;
         try
         {
-            await accounts.SaveAsync(account, ct);
+            var added = await accounts.TryAddAsync(initial, ct);
+            if (added.Status == StoreWriteStatus.TypeMismatch)
+                throw Occupied(accountId);
+            account = added.Written
+                ? added.Value ?? initial
+                : await accounts.UpdateAsync(
+                    accountId,
+                    current =>
+                    {
+                        replacedHandle = current.CredentialHandle;
+                        return current with
+                        {
+                            Username = result.Draft.DisplayName,
+                            ProfileId = result.Draft.ProfileId,
+                            // The login owns only the profile keys it publishes; consumer-only
+                            // UUIDs stored through OfflineIdentities must survive the merge.
+                            Profiles = MergeProfiles(current.Profiles, result.Draft.Profiles),
+                            ExpiryUtc = result.Draft.ExpiryUtc,
+                            CredentialHandle = freshCredential?.Value,
+                        };
+                    },
+                    ct);
         }
         catch
         {
@@ -58,7 +81,7 @@ public sealed class AccountService(
             throw;
         }
 
-        if (existing?.CredentialHandle is { } oldHandle)
+        if (replacedHandle is { } oldHandle)
         {
             try
             {
@@ -107,18 +130,22 @@ public sealed class AccountService(
 
             var newReference = await vault().StoreAsync(
                 AccountCredentialCodec.Serialize(credential), ct);
-            var updated = account with
-            {
-                Username = refreshed.Draft.DisplayName,
-                ProfileId = refreshed.Draft.ProfileId,
-                Profiles = refreshed.Draft.Profiles,
-                ExpiryUtc = refreshed.Draft.ExpiryUtc,
-                CredentialHandle = newReference.Value,
-            };
-
+            Account updated;
             try
             {
-                await accounts.SaveAsync(updated, ct);
+                updated = await accounts.UpdateAsync(
+                    account.Id,
+                    stored => stored with
+                    {
+                        Username = refreshed.Draft.DisplayName,
+                        ProfileId = refreshed.Draft.ProfileId,
+                        // A refresh knows only the provider profiles it returns; consumer UUIDs
+                        // stored for other capabilities must not be dropped.
+                        Profiles = MergeProfiles(stored.Profiles, refreshed.Draft.Profiles),
+                        ExpiryUtc = refreshed.Draft.ExpiryUtc,
+                        CredentialHandle = newReference.Value,
+                    },
+                    ct);
             }
             catch
             {
@@ -228,6 +255,24 @@ public sealed class AccountService(
             serialized => Task.FromResult(AccountCredentialCodec.Deserialize(serialized).AccessToken),
             ct);
     }
+
+    private static IReadOnlyDictionary<string, string>? MergeProfiles(
+        IReadOnlyDictionary<string, string>? current,
+        IReadOnlyDictionary<string, string>? incoming)
+    {
+        if (incoming is not { Count: > 0 })
+            return current;
+        if (current is not { Count: > 0 })
+            return new Dictionary<string, string>(incoming, StringComparer.Ordinal);
+
+        var merged = new Dictionary<string, string>(current, StringComparer.Ordinal);
+        foreach (var (key, value) in incoming)
+            merged[key] = value;
+        return merged;
+    }
+
+    private static InvalidOperationException Occupied(string accountId) =>
+        new($"The stored entity for account '{accountId}' is not account metadata.");
 
     private async Task<Account?> FindByNameAsync(
         string providerId,

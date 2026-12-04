@@ -533,56 +533,84 @@ class _InstanceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.colorScheme;
+    final loader = instanceLoader(instance);
+    final hasExtraFacts = instance.facts.entries.any(
+      (entry) =>
+          entry.key != 'loader' &&
+          entry.key != 'java' &&
+          entry.value.trim().isNotEmpty,
+    );
+    final detail = [
+      instance.id,
+      if (instance.gameVersion.isNotEmpty) instance.gameVersion,
+      if (loader.isNotEmpty) loader,
+      instance.installed ? 'installed' : 'not installed',
+    ].join(' · ');
     return Card(
       fill: scheme.surfaceContainer,
       radius: 20,
       padding: const EdgeInsets.all(14),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GameMark(gameId: instance.gameId, size: 38),
-          const SizedBox(width: 11),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            children: [
+              GameMark(
+                gameId: instance.gameId,
+                size: 38,
+                imagePath: instance.imagePath.isEmpty
+                    ? null
+                    : instance.imagePath,
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
-                      child: Text(
-                        instance.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyle.subheadline.of(
-                          context,
-                          emphasized: true,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            instance.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyle.subheadline.of(
+                              context,
+                              emphasized: true,
+                            ),
+                          ),
                         ),
-                      ),
+                        if (instance.selected) ...[
+                          const SizedBox(width: 7),
+                          StatusPill(label: 'DEFAULT', color: scheme.primary),
+                        ],
+                      ],
                     ),
-                    if (instance.selected) ...[
-                      const SizedBox(width: 7),
-                      StatusPill(label: 'DEFAULT', color: scheme.primary),
-                    ],
+                    const SizedBox(height: 2),
+                    Text(
+                      detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.caption1
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  '${instance.id} · ${instance.gameVersion}'
-                  '${instance.loader.name.isEmpty ? '' : ' · ${instance.loader.name} ${instance.loader.version}'}'
-                  ' · ${instance.installed ? 'installed' : 'not installed'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyle.caption1
-                      .of(context)
-                      .copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ),
+              ),
+              if (instance.javaLabel.isNotEmpty)
+                MonoLabel(instance.javaLabel),
+            ],
           ),
-          if (instance.java.mode.isNotEmpty)
-            MonoLabel(
-              '${instance.java.mode}'
-              '${instance.java.requiredMajor > 0 ? ' ${instance.java.requiredMajor}' : ''}',
+          if (hasExtraFacts) ...[
+            const SizedBox(height: 10),
+            const Divider(height: 1),
+            const SizedBox(height: 6),
+            InstanceFactsTable(
+              instance: instance,
+              exclude: const {'loader', 'java'},
             ),
+          ],
         ],
       ),
     );

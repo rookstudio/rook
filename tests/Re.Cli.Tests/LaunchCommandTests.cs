@@ -63,7 +63,12 @@ public sealed class LaunchCommandTests
             new LaunchInput("subject", AllowLaunch: true, Executable: "/wrong/java"),
             new NoContext(), CancellationToken.None);
 
-        output.Refusal.Should().Be("Java 17 is not installed");
+        output.Refusal.Should().NotBeNull();
+        var refusal = output.Refusal!;
+        refusal.Code.Should().Be("launch.undescribable");
+        refusal.Message.Should().Be(
+            "No process effect can be proposed until the launch is describable.");
+        refusal.Next.Should().Contain("Java 17 is not installed");
         output.Approved.Should().BeFalse();
         output.Succeeded.Should().BeFalse();
         runner.Starts.Should().Be(0);
@@ -85,7 +90,12 @@ public sealed class LaunchCommandTests
             new LaunchInput("subject", AllowLaunch: true),
             new NoContext(), CancellationToken.None);
 
-        await bare.Should().ThrowAsync<InvalidOperationException>().WithMessage("*--kind*");
+        var output = await bare();
+
+        output.Refusal.Should().NotBeNull();
+        var refusal = output.Refusal!;
+        refusal.Code.Should().Be("launch.ambiguous-kind");
+        refusal.Message.Should().Contain("--kind");
         first.Starts.Should().Be(0);
         second.Starts.Should().Be(0);
     }

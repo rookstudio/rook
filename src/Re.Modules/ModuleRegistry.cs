@@ -227,7 +227,7 @@ public sealed class ModuleRegistry
     /// <summary>Loads a registry from a file. The source path is retained for relative package URLs.</summary>
     public static ModuleRegistry? LoadFile(
         string path,
-        ECDsa? key,
+        IReadOnlyList<ModuleTrustKeyMaterial>? keys,
         bool allowUnsigned,
         int offlineGraceDays,
         DateTimeOffset now,
@@ -238,7 +238,7 @@ public sealed class ModuleRegistry
             return Load(
                 File.ReadAllText(path),
                 System.IO.Path.GetFullPath(path),
-                key,
+                keys,
                 allowUnsigned,
                 offlineGraceDays,
                 now,
@@ -254,13 +254,29 @@ public sealed class ModuleRegistry
         }
     }
 
-    /// <summary>Parses and verifies a registry document. A missing signature is accepted only when
-    /// <paramref name="allowUnsigned"/> is true (permissive development); a present signature is
-    /// always verified.</summary>
+    /// <summary>Loads a registry from a file and verifies it against a single key.</summary>
+    public static ModuleRegistry? LoadFile(
+        string path,
+        ECDsa? key,
+        bool allowUnsigned,
+        int offlineGraceDays,
+        DateTimeOffset now,
+        out string? error) =>
+        LoadFile(
+            path,
+            SingleKey(key),
+            allowUnsigned,
+            offlineGraceDays,
+            now,
+            out error);
+
+    /// <summary>Parses and verifies a registry document against an ordered key set. A missing
+    /// signature is accepted only when <paramref name="allowUnsigned"/> is true (permissive
+    /// development); a present signature must match any configured key.</summary>
     public static ModuleRegistry? Load(
         string json,
         string source,
-        ECDsa? key,
+        IReadOnlyList<ModuleTrustKeyMaterial>? keys,
         bool allowUnsigned,
         int offlineGraceDays,
         DateTimeOffset now,
@@ -334,15 +350,15 @@ public sealed class ModuleRegistry
                 return null;
             }
         }
-        else if (key is null)
+        else if (keys is not { Count: > 0 })
         {
             error = $"Module registry '{source}' is signed, but no registry trust key is configured.";
             return null;
         }
         else
         {
-            var signatureError = ModuleTrustVerifier.VerifySignature(
-                key,
+            var signatureError = VerifySignature(
+                keys!,
                 document.CanonicalBytes(),
                 document.Signature);
             if (signatureError is not null)
@@ -380,6 +396,56 @@ public sealed class ModuleRegistry
         }
 
         return new ModuleRegistry(document, source, stale);
+    }
+
+    /// <summary>Parses and verifies a registry document against a single key.</summary>
+    public static ModuleRegistry? Load(
+        string json,
+        string source,
+        ECDsa? key,
+        bool allowUnsigned,
+        int offlineGraceDays,
+        DateTimeOffset now,
+        out string? error) =>
+        Load(
+            json,
+            source,
+            SingleKey(key),
+            allowUnsigned,
+            offlineGraceDays,
+            now,
+            out error);
+
+    private static IReadOnlyList<ModuleTrustKeyMaterial>? SingleKey(ECDsa? key)
+    {
+        if (key is null)
+            return null;
+        return
+        [
+            new ModuleTrustKeyMaterial(
+                "default",
+                key,
+                ModuleTrustVerifier.ComputeSignerHash(key)),
+        ];
+    }
+
+    /// <summary>Verifies a document signature against every key in order; the first match wins.</summary>
+    private static string? VerifySignature(
+        IReadOnlyList<ModuleTrustKeyMaterial> keys,
+        byte[] data,
+        string? signature)
+    {
+        string? lastError = null;
+        foreach (var key in keys)
+        {
+            lastError = ModuleTrustVerifier.VerifySignature(key.Key, data, signature);
+            if (lastError is null)
+                return null;
+        }
+
+        return keys.Count == 1
+            ? lastError
+            : $"does not match any of the {keys.Count} configured trust keys: {lastError}";
     }
 
     /// <summary>Resolves one requested module plus its required dependencies. Optional ids are

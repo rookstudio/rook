@@ -59,9 +59,10 @@ on one line, and redirected progress prints only its final status. Lists switch 
 when columns would crowd a narrow terminal. Use `--no-color` for unstyled text without artwork and
 `--json` for the structured result; no alternate screen, pager or icon font is required.
 `rl kernel snapshot SUBJECT --kind KIND` reports what a snapshot would cover for any ecosystem that
-claims the snapshotable verb. Exit codes: `0` means the requested state is in place (including an
-already-stopped daemon and an empty operation list), `1` means failure or refusal, `2` means the
-command line was misused.
+claims the snapshotable verb. `rl --version` prints the launcher version, the module contract
+version (`2`) and the bundled contracts assembly version. Exit codes: `0` means the requested state
+is in place (including an already-stopped daemon and an empty operation list), `1` means failure or
+refusal, `2` means the command line was misused.
 
 ## Prerequisites
 
@@ -136,9 +137,11 @@ The result is `artifacts/rook-desktop-linux-x64/` and its `.tar.gz`; run its `ru
 
 ## Games
 
-Games are startup modules: a package declares its commands, product plugins, readiness probes and
-share adapter, and the base binary contains no game command group or launch branch. Install one and
-its commands appear under `rl <id>`:
+Games are startup modules: a package declares its commands, product plugins, one game status and
+its share adapter, and the base binary contains no game command group or launch branch. Every
+packaged game module on this line is built against module contract 2 and declares
+`"minHostApi": 2`; an assembly built against contract 1 is refused before load and must be
+rebuilt. Install a game and its commands appear under `rl <id>`:
 
 ```bash
 rl module install /path/to/<game>-1.0.0.tar.gz

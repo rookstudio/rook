@@ -109,11 +109,11 @@ internal sealed class ModuleRegistryLoader(
         bool refresh,
         CancellationToken ct)
     {
-        using var key = TrustKey();
+        using var keys = TrustKeys();
         var index = ModuleRegistryIndex.Load(
             read.Json!,
             source,
-            key,
+            keys.Keys,
             AllowUnsigned(),
             deployment.TrustPolicy.OfflineGraceDays,
             DateTimeOffset.UtcNow,
@@ -158,7 +158,11 @@ internal sealed class ModuleRegistryLoader(
                 continue;
             }
 
-            var registry = LoadRegistryJson(registryRead.Json, registryUrl, out var registryError);
+            var registry = LoadRegistryJson(
+                registryRead.Json,
+                registryUrl,
+                keys.Keys,
+                out var registryError);
             if (registry is null)
             {
                 warnings.Add(
@@ -356,16 +360,23 @@ internal sealed class ModuleRegistryLoader(
 
     private ModuleRegistry? LoadRegistryJson(string json, string source, out string? error)
     {
-        using var key = TrustKey();
-        return ModuleRegistry.Load(
+        using var keys = TrustKeys();
+        return LoadRegistryJson(json, source, keys.Keys, out error);
+    }
+
+    private ModuleRegistry? LoadRegistryJson(
+        string json,
+        string source,
+        IReadOnlyList<ModuleTrustKeyMaterial> keys,
+        out string? error) =>
+        ModuleRegistry.Load(
             json,
             source,
-            key,
+            keys,
             AllowUnsigned(),
             deployment.TrustPolicy.OfflineGraceDays,
             DateTimeOffset.UtcNow,
             out error);
-    }
 
     /// <summary>Reads a registry or index document from HTTP or disk. HTTP documents are cached by
     /// URL; a failed refresh falls back to the cached document with a warning.</summary>
@@ -637,25 +648,27 @@ internal sealed class ModuleRegistryLoader(
             : Path.Combine(paths.Cache, "registry");
     }
 
-    private ECDsa? TrustKey()
+    /// <summary>The ordered registry trust keys. <c>RL_REGISTRY_TRUST_KEY</c> replaces the single
+    /// deployment default key and coexists with an explicit multi-key policy, so a secondary
+    /// module or registry key verifies a document without displacing the anchor.</summary>
+    private ModuleTrustKeySet TrustKeys()
     {
-        var path = Environment.GetEnvironmentVariable("RL_REGISTRY_TRUST_KEY");
-        if (string.IsNullOrWhiteSpace(path))
-            path = deployment.TrustPolicy.PublicKeyPath;
-        if (!string.IsNullOrWhiteSpace(path))
+        var policy = deployment.TrustPolicy;
+        IReadOnlyList<ModuleTrustKey> configured = policy.EffectiveKeys();
+        var registryKeyPath = Environment.GetEnvironmentVariable("RL_REGISTRY_TRUST_KEY");
+        if (!string.IsNullOrWhiteSpace(registryKeyPath))
         {
-            return ModuleTrustVerifier.TryLoadPublicKey(path, out var fileKey, out _)
-                ? fileKey
-                : null;
+            var registryKey = ModuleTrustKey.FromPath("registry", registryKeyPath.Trim());
+            var keys = new List<ModuleTrustKey>(configured.Count + 1) { registryKey };
+            // A configured multi-key set keeps every key; a single default key is replaced.
+            if (policy.Keys.Count > 0)
+                keys.AddRange(configured);
+            configured = keys;
         }
 
-        return !string.IsNullOrWhiteSpace(deployment.TrustPolicy.PublicKeyPem)
-            && ModuleTrustVerifier.TryImportPublicKey(
-                deployment.TrustPolicy.PublicKeyPem,
-                out var embeddedKey,
-                out _)
-                ? embeddedKey
-                : null;
+        return ModuleTrustVerifier.LoadPolicyKeys(
+            configured.Count == 0 ? policy : policy with { Keys = configured },
+            out _);
     }
 
     private bool AllowUnsigned() =>

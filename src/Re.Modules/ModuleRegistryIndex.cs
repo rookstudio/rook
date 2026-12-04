@@ -97,7 +97,7 @@ public sealed class ModuleRegistryIndex
 
     public static ModuleRegistryIndex? LoadFile(
         string path,
-        ECDsa? key,
+        IReadOnlyList<ModuleTrustKeyMaterial>? keys,
         bool allowUnsigned,
         int offlineGraceDays,
         DateTimeOffset now,
@@ -108,7 +108,7 @@ public sealed class ModuleRegistryIndex
             return Load(
                 File.ReadAllText(path),
                 Path.GetFullPath(path),
-                key,
+                keys,
                 allowUnsigned,
                 offlineGraceDays,
                 now,
@@ -124,10 +124,26 @@ public sealed class ModuleRegistryIndex
         }
     }
 
+    /// <summary>Loads a registry index from a file and verifies it against a single key.</summary>
+    public static ModuleRegistryIndex? LoadFile(
+        string path,
+        ECDsa? key,
+        bool allowUnsigned,
+        int offlineGraceDays,
+        DateTimeOffset now,
+        out string? error) =>
+        LoadFile(
+            path,
+            SingleKey(key),
+            allowUnsigned,
+            offlineGraceDays,
+            now,
+            out error);
+
     public static ModuleRegistryIndex? Load(
         string json,
         string source,
-        ECDsa? key,
+        IReadOnlyList<ModuleTrustKeyMaterial>? keys,
         bool allowUnsigned,
         int offlineGraceDays,
         DateTimeOffset now,
@@ -203,7 +219,7 @@ public sealed class ModuleRegistryIndex
                 return null;
             }
         }
-        else if (key is null)
+        else if (keys is not { Count: > 0 })
         {
             error = $"Module registry index '{source}' is signed, but no registry trust key is "
                 + "configured.";
@@ -211,8 +227,8 @@ public sealed class ModuleRegistryIndex
         }
         else
         {
-            var signatureError = ModuleTrustVerifier.VerifySignature(
-                key,
+            var signatureError = VerifySignature(
+                keys!,
                 document.CanonicalBytes(),
                 document.Signature);
             if (signatureError is not null)
@@ -255,6 +271,56 @@ public sealed class ModuleRegistryIndex
         }
 
         return new ModuleRegistryIndex(document, source, stale);
+    }
+
+    /// <summary>Parses and verifies a registry index document against a single key.</summary>
+    public static ModuleRegistryIndex? Load(
+        string json,
+        string source,
+        ECDsa? key,
+        bool allowUnsigned,
+        int offlineGraceDays,
+        DateTimeOffset now,
+        out string? error) =>
+        Load(
+            json,
+            source,
+            SingleKey(key),
+            allowUnsigned,
+            offlineGraceDays,
+            now,
+            out error);
+
+    private static IReadOnlyList<ModuleTrustKeyMaterial>? SingleKey(ECDsa? key)
+    {
+        if (key is null)
+            return null;
+        return
+        [
+            new ModuleTrustKeyMaterial(
+                "default",
+                key,
+                ModuleTrustVerifier.ComputeSignerHash(key)),
+        ];
+    }
+
+    /// <summary>Verifies a document signature against every key in order; the first match wins.</summary>
+    private static string? VerifySignature(
+        IReadOnlyList<ModuleTrustKeyMaterial> keys,
+        byte[] data,
+        string? signature)
+    {
+        string? lastError = null;
+        foreach (var key in keys)
+        {
+            lastError = ModuleTrustVerifier.VerifySignature(key.Key, data, signature);
+            if (lastError is null)
+                return null;
+        }
+
+        return keys.Count == 1
+            ? lastError
+            : $"does not match any of the {keys.Count} configured trust keys: {lastError}";
     }
 
     /// <summary>Resolves one registry URL against the index source.</summary>

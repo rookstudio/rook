@@ -3,6 +3,7 @@ using FluentAssertions;
 using Re.Application.Doctor;
 using Re.Kernel;
 using Re.Kernel.Contracts;
+using Re.Product;
 using Xunit;
 
 namespace Re.Application.Tests.Doctor;
@@ -64,6 +65,110 @@ public sealed class ProductDoctorTests
         report.Diagnostics.Should().ContainSingle().Which.Code.Should().Be("probe-failed");
         json.Should().NotContain(sentinel);
         json.ToLowerInvariant().Should().NotContain("token").And.NotContain("secretref");
+    }
+
+    [Fact]
+    public void ModuleLoadErrors_KeepOnlyAValidatedModuleId()
+    {
+        const string path = "/home/fixture/secret-store/modules/example.dll";
+        const string exception = "System.IO.FileNotFoundException: access denied";
+
+        var findings = ModuleLoadFindings.FromErrors(
+        [
+            $"Module 'example' assembly '{path}' is missing.",
+            $"Module manifest '{path}.json' could not be read: {exception}",
+            $"Module '../{path}' registration failed: {exception}",
+        ]);
+
+        findings.Should().HaveCount(3);
+        findings.Should().OnlyContain(item =>
+            item.Code == DoctorCodes.ModuleLoadFailed
+            && item.Severity == DoctorSeverity.Warning
+            && item.Remediation == DoctorRemediations.RetryOrInspectSubsystem
+            && item.RepairDisposition == DoctorRepairDisposition.None);
+        findings[0].Message.Should().Be("Module 'example' failed to load.");
+        findings[0].Details!["module"].Should().Be("example");
+        findings[1].Message.Should().Be(ModuleLoadFindings.GenericMessage);
+        findings[1].Details.Should().BeNull();
+        findings[2].Message.Should().Be(ModuleLoadFindings.GenericMessage);
+        findings[2].Details.Should().BeNull();
+
+        var json = JsonSerializer.Serialize(findings);
+        json.Should().NotContain(path)
+            .And.NotContain("FileNotFoundException")
+            .And.NotContain("access denied");
+    }
+
+    [Fact]
+    public async Task ModuleLoadFailure_RedactsProbeEvidenceFromReportAndView()
+    {
+        const string path = "/home/fixture/secret-store/modules/example.dll";
+        const string exception = "System.IO.FileNotFoundException: access denied";
+        var raw = new DoctorFinding(
+            DoctorCodes.ModuleLoadFailed,
+            DoctorSeverity.Error,
+            path,
+            DoctorRepairDisposition.ExplicitRecovery)
+        {
+            Message = $"Module manifest '{path}' could not be read: {exception}",
+            Details = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["module"] = path,
+                ["exception"] = exception,
+            },
+        };
+        var doctor = new ProductDoctor(
+            [new Probe("module-load", DoctorArea.Ecosystem, [raw])]);
+
+        var report = await doctor.InspectAsync();
+        var diagnostic = report.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Remediation.Should().Be(DoctorRemediations.RetryOrInspectSubsystem);
+        diagnostic.Message.Should().Be(ModuleLoadFindings.GenericMessage);
+        diagnostic.Details.Should().BeNull();
+        diagnostic.Severity.Should().Be(DoctorSeverity.Error);
+        diagnostic.RepairDisposition.Should().Be(DoctorRepairDisposition.ExplicitRecovery);
+
+        var json = JsonSerializer.Serialize(report);
+        json.Should().NotContain(path)
+            .And.NotContain("FileNotFoundException")
+            .And.NotContain("access denied");
+
+        var view = new LauncherDoctorView(
+            report.IsHealthy,
+            report.Truncated,
+            report.Diagnostics.Select(item => new LauncherDoctorDiagnosticView(
+                item.Area.ToString(),
+                item.Probe,
+                item.Code,
+                item.Severity.ToString(),
+                item.Remediation,
+                item.RepairDisposition.ToString())
+            {
+                Message = item.Message,
+                Details = item.Details,
+            }).ToArray());
+        var viewJson = JsonSerializer.Serialize(view);
+        viewJson.Should().NotContain(path)
+            .And.NotContain("FileNotFoundException")
+            .And.NotContain("access denied");
+    }
+
+    [Fact]
+    public async Task ModuleLoadFailure_KeepsValidatedModuleId()
+    {
+        var report = await new ProductDoctor(
+        [
+            new Probe(
+                "module-load",
+                DoctorArea.Ecosystem,
+                ModuleLoadFindings.FromErrors(
+                    ["Module 'example' assembly '/secret/example.dll' is missing."])),
+        ]).InspectAsync();
+
+        var diagnostic = report.Diagnostics.Should().ContainSingle().Which;
+        diagnostic.Message.Should().Be("Module 'example' failed to load.");
+        diagnostic.Details!["module"].Should().Be("example");
+        diagnostic.Remediation.Should().Be(DoctorRemediations.RetryOrInspectSubsystem);
     }
 
     [Fact]

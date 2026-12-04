@@ -79,16 +79,51 @@ public sealed record ModuleRevocationList(
         DateTimeOffset now,
         out string? error)
     {
+        if (!TryReadDocument(path, out var json, out error))
+            return null;
+
+        return LoadFromJson(json, path, key, keyError, offlineGrace, now, out error);
+    }
+
+    /// <summary>Reads and verifies a revocation document against an ordered key set. The first key
+    /// whose signature matches accepts the list; a document signed by no configured key fails.</summary>
+    public static ModuleRevocationList? LoadWithKeys(
+        string path,
+        IReadOnlyList<ModuleTrustKeyMaterial> keys,
+        string? keyError,
+        TimeSpan offlineGrace,
+        DateTimeOffset now,
+        out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (!TryReadDocument(path, out var json, out error))
+            return null;
+
+        return LoadFromJsonWithKeys(
+            json,
+            path,
+            keys,
+            keyError,
+            offlineGrace,
+            now,
+            out error);
+    }
+
+    /// <summary>Reads a revocation document, or reports why it could not be read.</summary>
+    private static bool TryReadDocument(string path, out string json, out string? error)
+    {
+        json = string.Empty;
         if (string.IsNullOrWhiteSpace(path))
         {
             error = "No module revocation path is configured.";
-            return null;
+            return false;
         }
 
-        string json;
         try
         {
             json = File.ReadAllText(path);
+            error = null;
+            return true;
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
@@ -96,10 +131,8 @@ public sealed record ModuleRevocationList(
             or NotSupportedException)
         {
             error = $"Module revocation list '{path}' could not be read: {exception.Message}";
-            return null;
+            return false;
         }
-
-        return LoadFromJson(json, path, key, keyError, offlineGrace, now, out error);
     }
 
     /// <summary>Verifies a revocation document already read from a file, URL or cache. The source
@@ -108,6 +141,55 @@ public sealed record ModuleRevocationList(
         string json,
         string source,
         ECDsa? key,
+        string? keyError,
+        TimeSpan offlineGrace,
+        DateTimeOffset now,
+        out string? error) =>
+        LoadFromJsonCore(
+            json,
+            source,
+            SingleKey(key),
+            keyError,
+            offlineGrace,
+            now,
+            out error);
+
+    /// <summary>The one entry a single-key call verifies against.</summary>
+    private static IReadOnlyList<(string? Id, ECDsa Key)> SingleKey(ECDsa? key)
+    {
+        if (key is null)
+            return [];
+        return [(null, key)];
+    }
+
+    /// <summary>Verifies a revocation document against an ordered key set. A signature from any
+    /// configured key accepts the list; freshness and grace still apply unchanged.</summary>
+    public static ModuleRevocationList? LoadFromJsonWithKeys(
+        string json,
+        string source,
+        IReadOnlyList<ModuleTrustKeyMaterial> keys,
+        string? keyError,
+        TimeSpan offlineGrace,
+        DateTimeOffset now,
+        out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        IReadOnlyList<(string? Id, ECDsa Key)> resolved =
+            [.. keys.Select(material => ((string?)material.Id, material.Key))];
+        return LoadFromJsonCore(
+            json,
+            source,
+            resolved,
+            keyError,
+            offlineGrace,
+            now,
+            out error);
+    }
+
+    private static ModuleRevocationList? LoadFromJsonCore(
+        string json,
+        string source,
+        IReadOnlyList<(string? Id, ECDsa Key)> keys,
         string? keyError,
         TimeSpan offlineGrace,
         DateTimeOffset now,
@@ -169,20 +251,31 @@ public sealed record ModuleRevocationList(
             return null;
         }
 
-        if (key is null)
+        if (keys.Count == 0)
         {
             error = $"Module revocation list '{source}' cannot be verified: "
                 + (keyError ?? "no module trust public key is configured.");
             return null;
         }
 
-        var signatureError = ModuleTrustVerifier.VerifySignature(
-            key,
-            document.CanonicalBytes(),
-            document.Signature);
+        var canonical = document.CanonicalBytes();
+        string? signatureError = null;
+        foreach (var (_, key) in keys)
+        {
+            signatureError = ModuleTrustVerifier.VerifySignature(
+                key,
+                canonical,
+                document.Signature);
+            if (signatureError is null)
+                break;
+        }
+
         if (signatureError is not null)
         {
-            error = $"Module revocation list '{source}' signature is invalid: {signatureError}";
+            var detail = keys.Count == 1
+                ? signatureError
+                : $"does not match any of the {keys.Count} configured trust keys: {signatureError}";
+            error = $"Module revocation list '{source}' signature is invalid: {detail}";
             return null;
         }
 
@@ -320,12 +413,46 @@ public static class ModuleRevocationFeed
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentNullException.ThrowIfNull(http);
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheRoot);
-        return LoadCoreAsync(policy, key, keyError, cacheRoot, now, http, ct);
+        return LoadCoreAsync(policy, key, null, keyError, cacheRoot, now, http, ct);
+    }
+
+    /// <summary>Loads and verifies the feed against an ordered key set. A document signed by any
+    /// configured key is accepted; the first matching key ends verification.</summary>
+    public static Task<ModuleRevocationFeedResult> LoadWithKeysAsync(
+        ModuleTrustPolicy policy,
+        IReadOnlyList<ModuleTrustKeyMaterial> keys,
+        string? keyError,
+        string cacheRoot,
+        DateTimeOffset now,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(keys);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheRoot);
+        return LoadCoreAsync(policy, null, keys, keyError, cacheRoot, now, SharedHttp, ct);
+    }
+
+    /// <summary>Test seam for the multi-key path: fetch through a caller-supplied client.</summary>
+    internal static Task<ModuleRevocationFeedResult> LoadWithKeysAsync(
+        ModuleTrustPolicy policy,
+        IReadOnlyList<ModuleTrustKeyMaterial> keys,
+        string? keyError,
+        string cacheRoot,
+        DateTimeOffset now,
+        HttpClient http,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        ArgumentNullException.ThrowIfNull(keys);
+        ArgumentNullException.ThrowIfNull(http);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheRoot);
+        return LoadCoreAsync(policy, null, keys, keyError, cacheRoot, now, http, ct);
     }
 
     private static async Task<ModuleRevocationFeedResult> LoadCoreAsync(
         ModuleTrustPolicy policy,
         ECDsa? key,
+        IReadOnlyList<ModuleTrustKeyMaterial>? keys,
         string? keyError,
         string cacheRoot,
         DateTimeOffset now,
@@ -333,15 +460,45 @@ public static class ModuleRevocationFeed
         CancellationToken ct)
     {
         var grace = TimeSpan.FromDays(policy.OfflineGraceDays);
+        var hasKeys = keys is { Count: > 0 };
+        ModuleRevocationList? LoadLocal(string path, out string? loadError) =>
+            hasKeys
+                ? ModuleRevocationList.LoadWithKeys(
+                    path,
+                    keys!,
+                    keyError,
+                    grace,
+                    now,
+                    out loadError)
+                : ModuleRevocationList.Load(
+                    path,
+                    key,
+                    keyError,
+                    grace,
+                    now,
+                    out loadError);
+        ModuleRevocationList? LoadDocument(string json, string source, out string? loadError) =>
+            hasKeys
+                ? ModuleRevocationList.LoadFromJsonWithKeys(
+                    json,
+                    source,
+                    keys!,
+                    keyError,
+                    grace,
+                    now,
+                    out loadError)
+                : ModuleRevocationList.LoadFromJson(
+                    json,
+                    source,
+                    key,
+                    keyError,
+                    grace,
+                    now,
+                    out loadError);
+
         if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
-            var local = ModuleRevocationList.Load(
-                policy.RevocationPath,
-                key,
-                keyError,
-                grace,
-                now,
-                out var localError);
+            var local = LoadLocal(policy.RevocationPath, out var localError);
             return local is null
                 ? new ModuleRevocationFeedResult(null, "unusable", false, null, localError)
                 : Accept(local, fromCache: false, warning: null, policy.OfflineGraceDays);
@@ -366,7 +523,7 @@ public static class ModuleRevocationFeed
                 null);
         }
 
-        if (key is null)
+        if (!hasKeys && key is null)
         {
             var message = "The module revocation feed cannot be verified: "
                 + (keyError ?? "no module trust public key is configured.");
@@ -379,14 +536,7 @@ public static class ModuleRevocationFeed
         var cachedJson = TryReadCache(cacheFile);
         if (cachedJson is not null && CacheIsFresh(cacheFile, now))
         {
-            var cached = ModuleRevocationList.LoadFromJson(
-                cachedJson,
-                cacheFile,
-                key,
-                keyError,
-                grace,
-                now,
-                out _);
+            var cached = LoadDocument(cachedJson, cacheFile, out _);
             if (cached is not null)
                 return Accept(cached, fromCache: true, warning: null, policy.OfflineGraceDays);
         }
@@ -404,14 +554,7 @@ public static class ModuleRevocationFeed
                 continue;
             }
 
-            var verified = ModuleRevocationList.LoadFromJson(
-                json,
-                url,
-                key,
-                keyError,
-                grace,
-                now,
-                out var verificationError);
+            var verified = LoadDocument(json, url, out var verificationError);
             if (verified is null)
             {
                 // A signed document that fails verification is not a transient outage: never fall
@@ -430,14 +573,7 @@ public static class ModuleRevocationFeed
 
         if (cachedJson is not null)
         {
-            var fallback = ModuleRevocationList.LoadFromJson(
-                cachedJson,
-                cacheFile,
-                key,
-                keyError,
-                grace,
-                now,
-                out _);
+            var fallback = LoadDocument(cachedJson, cacheFile, out _);
             if (fallback is not null)
             {
                 var warning = string.Join(" ", failures)

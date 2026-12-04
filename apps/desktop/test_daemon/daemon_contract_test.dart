@@ -33,7 +33,7 @@ void main() {
     final result = await gateway.runCommand(const ['overview']);
     expect(result.succeeded, isTrue);
     expect(result.payloadType, 'LauncherOverview');
-    expect(result.schemaVersion, 1);
+    expect(result.schemaVersion, 2);
     expect(typedCommandPayload(result), isA<LauncherOverview>());
   });
 

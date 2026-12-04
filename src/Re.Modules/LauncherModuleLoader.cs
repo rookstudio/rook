@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using System.Security.Cryptography;
 using Re.Abi;
 using Re.Accounts;
 using Re.Application.Doctor;
@@ -31,6 +30,17 @@ public sealed record LoadedModule(
 
     /// <summary>What the loader actually verified before executing the module.</summary>
     public ModuleVerification Verification { get; init; } = ModuleVerification.Unsigned;
+
+    /// <summary>The contract major read from the assembly's <c>Re.Module.Contracts</c> reference.
+    /// Admission guarantees it equals <see cref="ModuleContract.Version"/>.</summary>
+    public int ContractVersion { get; init; } = ModuleContract.Version;
+
+    /// <summary>The full referenced contract assembly version, for module-list diagnostics.</summary>
+    public string ContractAssemblyVersion { get; init; } = ModuleAbi.HostAssemblyVersion;
+
+    /// <summary>The contract version the manifest optionally claimed, kept only as metadata; the
+    /// PE reference above is authoritative.</summary>
+    public int? DeclaredContractVersion { get; init; }
 }
 
 /// <summary>Everything a startup module scan produced. Errors are values, never a reason to keep the
@@ -64,11 +74,10 @@ public sealed class LauncherModuleSet : IDisposable
     public Dictionary<string, Func<DaemonRequest, CancellationToken, Task<SubmitResolution>>> DaemonHandlers
         { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Ecosystem readiness reports contributed by modules, in load order.</summary>
-    public List<IEcosystemReadiness> Readiness { get; } = [];
-
-    /// <summary>Game snapshots contributed by modules, in load order.</summary>
-    public List<ILauncherGame> LauncherGames { get; } = [];
+    /// <summary>Game status contributions from modules, in load order. Each entry is the one
+    /// <see cref="IGameStatus"/> a game module owns; the platform aggregates them without naming a
+    /// game.</summary>
+    public List<IGameStatus> Games { get; } = [];
 
     /// <summary>Account providers contributed by modules, in load order. The composition applies
     /// them to the seeded registry after the load succeeds; validation loads never mutate it.</summary>
@@ -119,8 +128,7 @@ public sealed class LauncherModuleSet : IDisposable
         GameCommandRoots.Clear();
         DoctorProbes.Clear();
         DaemonHandlers.Clear();
-        Readiness.Clear();
-        LauncherGames.Clear();
+        Games.Clear();
         AccountProviders.Clear();
         ShareGames.Clear();
         _pluginVerification.Clear();
@@ -203,16 +211,15 @@ public static class LauncherModuleLoader
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
             result.Errors.Add(policy.ConfigurationError);
 
-        ECDsa? trustKey = ModuleTrustVerifier.LoadPolicyKey(policy, out var trustKeyError);
-        var keyConfigured = !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
-            || !string.IsNullOrWhiteSpace(policy.PublicKeyPem);
+        using var trustKeys = ModuleTrustVerifier.LoadPolicyKeys(policy, out var trustKeyError);
+        var keyConfigured = policy.HasConfiguredKey;
         if (trustKeyError is not null && (keyConfigured || policy.Mode == ModuleTrustMode.Pinned))
             result.Errors.Add(trustKeyError);
         if (policy.Mode == ModuleTrustMode.Pinned && !keyConfigured)
             result.Errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
 
-        using var trustKeyLifetime = trustKey;
-        if (policy.Mode == ModuleTrustMode.Pinned && trustKey is null)
+        if (policy.Mode == ModuleTrustMode.Pinned
+            && (trustKeys.Keys.Count == 0 || trustKeys.Error is not null))
             return result;
 
         if (revocations is not null)
@@ -228,9 +235,9 @@ public static class LauncherModuleLoader
         }
         else if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
-            revocations = ModuleRevocationList.Load(
+            revocations = ModuleTrustVerifier.LoadRevocation(
                 policy.RevocationPath,
-                trustKey,
+                trustKeys.Keys,
                 trustKeyError,
                 TimeSpan.FromDays(policy.OfflineGraceDays),
                 now ?? DateTimeOffset.UtcNow,
@@ -268,7 +275,6 @@ public static class LauncherModuleLoader
         var ordered = Order(unique, result.Errors, availableModuleIds);
         var seenPluginIds = new HashSet<PluginId>();
         var seenProbeIds = new HashSet<string>(StringComparer.Ordinal);
-        var seenReadinessIds = new HashSet<string>(StringComparer.Ordinal);
         var seenGameIds = new HashSet<string>(StringComparer.Ordinal);
         var seenAccountProviderIds = new HashSet<string>(StringComparer.Ordinal);
         var seenShareGameIds = new HashSet<string>(StringComparer.Ordinal);
@@ -280,46 +286,79 @@ public static class LauncherModuleLoader
                 paths[manifest.Id] = path;
         }
 
-        var context = new ModuleLoadContext([.. paths.Values]);
-        if (paths.Count > 0)
-            result.AttachContext(context);
-        else
-            context.Unload(); // No manifest reached an assembly; nothing can own the context.
-
+        // Admission happens before any resolver knows a directory. A refused module must not stay
+        // reachable as a sibling dependency: its bytes were never trusted, and a per-module
+        // resolver would otherwise load them for an admitted module that names the same assembly.
+        var admitted = new List<(ModuleManifest Manifest, string Path, ModuleTrustCheck Trust, ModuleAbiCheck Abi)>();
         foreach (var manifest in ordered)
         {
             if (!paths.TryGetValue(manifest.Id, out var path))
                 continue;
+            if (!File.Exists(path))
+            {
+                result.Errors.Add($"Module '{manifest.Id}' assembly '{path}' is missing.");
+                continue;
+            }
+
+            var trust = ModuleTrustVerifier.VerifyManifest(
+                manifest.Id,
+                manifest.Version,
+                manifest.Assembly,
+                manifest.Sha256,
+                manifest.Signature,
+                manifest.SignatureAlgorithm,
+                manifest.MinHostApi,
+                manifest.Permissions,
+                manifest.Directory,
+                policy,
+                null,
+                trustKeyError,
+                manifest.SignatureVersion,
+                manifest.Files,
+                revocations,
+                trustKeys.Keys);
+            if (trust.Error is not null)
+            {
+                result.Errors.Add(trust.Error);
+                continue;
+            }
+
+            var abi = ModuleAbi.Inspect(path);
+            if (abi.Describe(manifest.Id) is { } abiError)
+            {
+                result.Errors.Add(abiError);
+                continue;
+            }
+
+            var dependencyErrors = ModuleAbi.InspectDependencies(manifest.Directory, path);
+            if (dependencyErrors.Count > 0)
+            {
+                foreach (var (dependency, error) in dependencyErrors)
+                {
+                    result.Errors.Add(
+                        $"Module '{manifest.Id}' dependency '{Path.GetFileName(dependency)}' "
+                        + $"{error}.");
+                }
+                continue;
+            }
+
+            admitted.Add((manifest, path, trust, abi));
+        }
+
+        var context = new ModuleLoadContext([.. admitted.Select(item => item.Path)]);
+        if (admitted.Count > 0)
+            result.AttachContext(context);
+        else
+            context.Unload(); // No manifest reached an assembly; nothing can own the context.
+
+        foreach (var admission in admitted)
+        {
+            var manifest = admission.Manifest;
+            var path = admission.Path;
+            var trust = admission.Trust;
+            var abi = admission.Abi;
             try
             {
-                if (!File.Exists(path))
-                {
-                    result.Errors.Add($"Module '{manifest.Id}' assembly '{path}' is missing.");
-                    continue;
-                }
-
-                var trust = ModuleTrustVerifier.VerifyManifest(
-                    manifest.Id,
-                    manifest.Version,
-                    manifest.Assembly,
-                    manifest.Sha256,
-                    manifest.Signature,
-                    manifest.SignatureAlgorithm,
-                    manifest.MinHostApi,
-                    manifest.Permissions,
-                    manifest.Directory,
-                    policy,
-                    trustKey,
-                    trustKeyError,
-                    manifest.SignatureVersion,
-                    manifest.Files,
-                    revocations);
-                if (trust.Error is not null)
-                {
-                    result.Errors.Add(trust.Error);
-                    continue;
-                }
-
                 var assembly = context.LoadFromAssemblyPath(path);
                 var contract = assembly.GetCustomAttribute<LauncherModuleContractAttribute>();
                 if (contract is null || contract.Version != ModuleContract.Version)
@@ -368,14 +407,12 @@ public static class LauncherModuleLoader
                     if (sharedOptions is not null)
                         services.ReplaceForHost(sharedOptions);
                 }
-                if (manifest.IsGame
-                    && builder.Readiness.Count == 0
-                    && builder.LauncherGames.Count == 0)
+                if (manifest.IsGame && builder.Games.Count == 0)
                 {
                     result.Errors.Add(
                         $"Game module '{manifest.Id}' declares kind 'game' but contributes no "
-                        + "ecosystem readiness or launcher game; the GUI cannot list it. Add "
-                        + "AddReadiness(...) or AddLauncherGame(...).");
+                        + "game status; the GUI cannot list it. Add AddGame(...).");
+                    continue;
                 }
                 result.Modules.Add(
                     new LoadedModule(module, builder.Plugins)
@@ -384,6 +421,10 @@ public static class LauncherModuleLoader
                         Capabilities = manifest.Capabilities?.ToArray() ?? [],
                         Execution = ModuleExecution.Normalize(manifest.Execution),
                         Verification = trust.Verification,
+                        ContractVersion = abi.ActualVersion?.Major ?? ModuleContract.Version,
+                        ContractAssemblyVersion = abi.ActualVersion?.ToString()
+                            ?? ModuleAbi.HostAssemblyVersion,
+                        DeclaredContractVersion = manifest.ContractVersion,
                     });
                 foreach (var (pluginId, plugin) in builder.Plugins)
                 {
@@ -412,27 +453,16 @@ public static class LauncherModuleLoader
                     }
                     result.DoctorProbes.Add(probe);
                 }
-                foreach (var readiness in builder.Readiness)
-                {
-                    if (!seenReadinessIds.Add(readiness.Id))
-                    {
-                        result.Errors.Add(
-                            $"Ecosystem readiness '{readiness.Id}' is declared twice; the later "
-                            + "declaration is ignored.");
-                        continue;
-                    }
-                    result.Readiness.Add(readiness);
-                }
-                foreach (var game in builder.LauncherGames)
+                foreach (var game in builder.Games)
                 {
                     if (!seenGameIds.Add(game.Id))
                     {
                         result.Errors.Add(
-                            $"Launcher game '{game.Id}' is declared twice; the later declaration "
+                            $"Game status '{game.Id}' is declared twice; the later declaration "
                             + "is ignored.");
                         continue;
                     }
-                    result.LauncherGames.Add(game);
+                    result.Games.Add(game);
                 }
                 foreach (var provider in builder.AccountProviders)
                 {
@@ -611,9 +641,7 @@ public static class LauncherModuleLoader
 
         public List<IDoctorProbe> DoctorProbes { get; } = [];
 
-        public List<IEcosystemReadiness> Readiness { get; } = [];
-
-        public List<ILauncherGame> LauncherGames { get; } = [];
+        public List<IGameStatus> Games { get; } = [];
 
         public List<IAccountProvider> AccountProviders { get; } = [];
 
@@ -634,16 +662,10 @@ public static class LauncherModuleLoader
             DoctorProbes.Add(probe);
         }
 
-        public void AddReadiness(IEcosystemReadiness readiness)
-        {
-            ArgumentNullException.ThrowIfNull(readiness);
-            Readiness.Add(readiness);
-        }
-
-        public void AddLauncherGame(ILauncherGame game)
+        public void AddGame(IGameStatus game)
         {
             ArgumentNullException.ThrowIfNull(game);
-            LauncherGames.Add(game);
+            Games.Add(game);
         }
 
         public void AddAccountProvider(IAccountProvider provider)

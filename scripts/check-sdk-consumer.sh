@@ -310,7 +310,7 @@ public sealed class ContractsModule : ILauncherModule
     public void Register(IModuleBuilder builder)
     {
         builder.AddPlugin(new PluginId("contracts.consumer"), new ContractsPlugin());
-        builder.AddReadiness(new ContractsReadiness());
+        builder.AddGame(new ContractsReadiness());
         builder.AddAccountProvider(new ContractsProvider());
         builder.AddShareGame(new ContractsShareGame());
     }
@@ -336,12 +336,12 @@ public sealed class HelloCommand(IContractsOperations service)
 public sealed record HelloInput(
     [property: Argument("name", help: "Name to greet.")] string Name);
 
-internal sealed class ContractsReadiness : IEcosystemReadiness
+internal sealed class ContractsReadiness : IGameStatus
 {
     public string Id => "eco:contracts";
     public string DisplayName => "Contracts";
-    public Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct = default) =>
-        Task.FromResult(new EcosystemReadinessReport(
+    public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+        Task.FromResult(new GameStatus(
             "eco:contracts", "Contracts", true, "ready", []));
 }
 

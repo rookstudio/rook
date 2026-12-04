@@ -49,7 +49,9 @@ internal sealed class SecretVaultInspection : ISecretVaultInspection
 
 
 /// <summary>Reports startup module load failures through the doctor, so a module that did not load
-/// is visible in <c>rl doctor --json</c> instead of only on stderr. A clean load is informational.</summary>
+/// is visible in <c>rl doctor --json</c> instead of only on stderr. Loader errors carry assembly
+/// paths and exception text, so only a validated module id is retained. A clean load is
+/// informational.</summary>
 internal sealed class ModuleLoadDoctorProbe(IReadOnlyList<string> errors, int moduleCount = 1)
     : IDoctorProbe
 {
@@ -64,13 +66,7 @@ internal sealed class ModuleLoadDoctorProbe(IReadOnlyList<string> errors, int mo
     {
         ct.ThrowIfCancellationRequested();
         if (errors.Count > 0)
-        {
-            return Task.FromResult<IReadOnlyList<DoctorFinding>>(
-                errors.Select(error => new DoctorFinding(
-                    DoctorCodes.ModuleLoadFailed,
-                    DoctorSeverity.Warning,
-                    error)).ToArray());
-        }
+            return Task.FromResult(ModuleLoadFindings.FromErrors(errors));
 
         return Task.FromResult<IReadOnlyList<DoctorFinding>>(
         [

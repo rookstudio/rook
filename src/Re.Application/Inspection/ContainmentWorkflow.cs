@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Application.SubjectRouting;
 using Re.Host;
 using Re.Vocab.Core;
 
@@ -19,7 +20,17 @@ public sealed record ContainmentDescription(
 /// kind whose ecosystem exports none is never auto-selected.</summary>
 public sealed class ContainmentWorkflow(PluginHost host)
 {
-    private readonly PluginHost _host = host ?? throw new ArgumentNullException(nameof(host));
+    private static readonly SubjectRouteNaming Naming = new(
+        CodePrefix: "containment",
+        NoProvider: "no installed ecosystem describes storage boundaries, so there is nothing to inspect",
+        UnknownKindLead: "no installed ecosystem declares the kind",
+        UnknownKindSuffix: " with storage boundaries",
+        AmbiguousLead: "several installed ecosystems describe storage boundaries",
+        AmbiguousTail: "name one unambiguous kind with --kind so containment is never chosen by registration order",
+        MissingExportNoun: "storage-boundary provider",
+        MissingExportCode: "missing-storage");
+
+    private readonly SubjectRouter _router = new(host ?? throw new ArgumentNullException(nameof(host)));
 
     /// <summary>Asks the selected ecosystem for the subject's writable roots and sealed subtrees.</summary>
     public async Task<ContainmentDescription> DescribeAsync(
@@ -29,43 +40,14 @@ public sealed class ContainmentWorkflow(PluginHost host)
         ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrWhiteSpace(target.Subject);
 
-        var contributions = _host
-            .ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds)
-            .Contributions
-            .Where(item => Provider(item.Source) is not null)
-            .ToArray();
-        if (contributions.Length == 0)
-            throw new InvalidOperationException(
-                "no installed ecosystem describes storage boundaries, so there is nothing to inspect");
+        var route = _router.Resolve<IStorageBoundaryProvider>(
+            target.Subject, target.Kind, aspect: null, naming: Naming);
+        if (route.Refusal is { } refusal)
+            throw refusal.AsException();
 
-        var candidates = target.Kind is null
-            ? contributions
-            : contributions.Where(item => string.Equals(
-                item.Value.Kind, target.Kind, StringComparison.Ordinal)).ToArray();
-        if (candidates.Length == 0)
-            throw new InvalidOperationException(
-                $"no installed ecosystem declares the kind '{target.Kind}' with storage boundaries "
-                + "(installed: "
-                + string.Join(", ", contributions.Select(item => $"'{item.Value.Kind}'")) + ")");
-        if (candidates.Length > 1)
-            throw new InvalidOperationException(
-                "several installed ecosystems describe storage boundaries ("
-                + string.Join(", ", candidates.Select(item => $"'{item.Value.Kind}' from "
-                    + $"'{item.Source.Value}'"))
-                + "); name one unambiguous kind with --kind so containment is never chosen by "
-                + "registration order");
-
-        var selected = candidates[0];
-        var provider = Provider(selected.Source)
-            ?? throw new InvalidOperationException(
-                $"ecosystem '{selected.Source.Value}' declares '{selected.Value.Kind}' but exports "
-                + "no storage-boundary provider");
-        var subject = new EntityRef(selected.Value.Kind, target.Subject);
-        var boundaries = await provider.DescribeAsync(subject, ct).ConfigureAwait(false);
-        return new ContainmentDescription(subject, selected.Source, boundaries);
+        var resolved = route.Route!;
+        var boundaries = await resolved.Service.DescribeAsync(resolved.Subject, ct)
+            .ConfigureAwait(false);
+        return new ContainmentDescription(resolved.Subject, resolved.Source, boundaries);
     }
-
-    private IStorageBoundaryProvider? Provider(PluginId source) =>
-        _host.Services(source).GetService(typeof(IStorageBoundaryProvider))
-            as IStorageBoundaryProvider;
 }

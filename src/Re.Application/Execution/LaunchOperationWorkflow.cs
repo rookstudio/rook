@@ -57,8 +57,8 @@ public sealed class LaunchOperationWorkflow
                 {
                     execution.AddDiagnostic(new OperationDiagnostic(
                         OperationDiagnosticSeverity.Error,
-                        result.Refusal is not null ? "launch.refused" : "launch.failed",
-                        result.Refusal ?? result.Error ?? "The launched process did not complete successfully.",
+                        result.Refusal?.Code ?? "launch.failed",
+                        result.Refusal?.Message ?? result.Error ?? "The launched process did not complete successfully.",
                         Recoverable: result.RecoveryRequired));
                 }
                 token.ThrowIfCancellationRequested();

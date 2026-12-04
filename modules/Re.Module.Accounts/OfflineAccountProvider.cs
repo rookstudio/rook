@@ -2,8 +2,8 @@ using Re.Accounts;
 
 namespace Re.Module.Accounts;
 
-/// <summary>The always-present local identity. It carries no credential, and each game derives its
-/// own local profile from the display name.</summary>
+/// <summary>The always-present local identity. It carries no credential; a game stores its
+/// per-consumer UUID through <c>IOfflineIdentities</c> rather than deriving one from the name.</summary>
 internal sealed class OfflineAccountProvider : IAccountProvider
 {
     /// <inheritdoc />
@@ -41,12 +41,7 @@ internal sealed class OfflineAccountProvider : IAccountProvider
             new AccountProviderException(
                 "refresh-unavailable", "An offline account has no credential to refresh."));
 
-    /// <summary>The single offline-name rule, shared with the neutral provisioner so validation
+    /// <summary>The single offline-name rule, shared with the neutral identity CRUD so validation
     /// cannot drift from what the provider accepts.</summary>
-    internal static bool IsValidName(string? name) =>
-        name is { Length: >= 3 and <= 16 }
-        && name.All(character => character is >= 'A' and <= 'Z'
-            or >= 'a' and <= 'z'
-            or >= '0' and <= '9'
-            or '_');
+    internal static bool IsValidName(string? name) => OfflineIdentityNames.IsValid(name);
 }

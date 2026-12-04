@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Re.Abi;
 
 namespace Re.Accounts;
@@ -7,6 +8,10 @@ namespace Re.Accounts;
 public sealed class AccountRepository(IStore store) : IAccountDirectory
 {
     private const string AccountKind = "account";
+
+    // One process-local gate per store instance, so every repository around the same store
+    // serializes its read-modify-write fallback even when the store itself is not atomic.
+    private static readonly ConditionalWeakTable<IStore, SemaphoreSlim> Gates = new();
 
     /// <summary>Reads one account by launcher identifier.</summary>
     public Task<Account?> GetAsync(string accountId, CancellationToken ct = default)
@@ -40,6 +45,67 @@ public sealed class AccountRepository(IStore store) : IAccountDirectory
         ArgumentNullException.ThrowIfNull(account);
         Validate(account);
         return store.SetAsync(Entity(account.Id), account, ct);
+    }
+
+    /// <summary>Inserts a new account without replacing an existing record. Uses the store's
+    /// transaction when available and a process-local gate otherwise.</summary>
+    internal async Task<StoreWriteResult<Account>> TryAddAsync(
+        Account account,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        Validate(account);
+        var entity = Entity(account.Id);
+        if (store is IStoreAtomic atomic)
+            return await atomic.TryAddAsync(entity, account, ct);
+
+        var gate = Gate;
+        await gate.WaitAsync(ct);
+        try
+        {
+            // A non-atomic store cannot distinguish an absent address from one holding another
+            // type; the caller sees the same missing/occupied refusal either way.
+            if (await store.GetAsync<Account>(entity, ct) is not null)
+                return new StoreWriteResult<Account>(StoreWriteStatus.AlreadyExists, 0, null);
+            await store.SetAsync(entity, account, ct);
+            return new StoreWriteResult<Account>(StoreWriteStatus.Written, 0, account);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>Applies <paramref name="update"/> to the current account as one atomic mutation,
+    /// so a concurrent writer cannot be overwritten with a stale copy.</summary>
+    internal async Task<Account> UpdateAsync(
+        string accountId,
+        Func<Account, Account> update,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        ArgumentNullException.ThrowIfNull(update);
+        var entity = Entity(accountId);
+
+        Account Apply(Account current) => Mutate(accountId, current, update);
+
+        if (store is IStoreAtomic atomic)
+            return Unwrap(accountId, await atomic.UpdateAsync<Account>(entity, Apply, ct));
+
+        var gate = Gate;
+        await gate.WaitAsync(ct);
+        try
+        {
+            var current = await store.GetAsync<Account>(entity, ct)
+                ?? throw Missing(accountId);
+            var next = Apply(current);
+            await store.SetAsync(entity, next, ct);
+            return next;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     /// <summary>Lists accounts in stable identifier order.</summary>
@@ -123,7 +189,37 @@ public sealed class AccountRepository(IStore store) : IAccountDirectory
         return deleted;
     }
 
-    private static EntityRef Entity(string id) => new(AccountKind, id);
+    internal static EntityRef Entity(string id) => new(AccountKind, id);
+
+    private SemaphoreSlim Gate => Gates.GetValue(store, _ => new SemaphoreSlim(1, 1));
+
+    private static Account Mutate(
+        string accountId,
+        Account current,
+        Func<Account, Account> update)
+    {
+        var next = update(current);
+        ArgumentNullException.ThrowIfNull(next);
+        if (!string.Equals(next.Id, accountId, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                $"An account update changed the identifier '{accountId}'.");
+        Validate(next);
+        return next;
+    }
+
+    private static Account Unwrap(string accountId, StoreWriteResult<Account> result) =>
+        result.Status switch
+        {
+            StoreWriteStatus.Written when result.Value is not null => result.Value,
+            StoreWriteStatus.TypeMismatch => throw Occupied(accountId),
+            _ => throw Missing(accountId),
+        };
+
+    private static InvalidOperationException Missing(string accountId) =>
+        new($"Account '{accountId}' does not exist.");
+
+    private static InvalidOperationException Occupied(string accountId) =>
+        new($"The stored entity for account '{accountId}' is not account metadata.");
 
     private static EntityRef BindingEntity(string consumerId) =>
         new("account:binding", consumerId);

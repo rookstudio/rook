@@ -450,7 +450,7 @@ public sealed record LaunchOutput(
     string Consent,
     string? Caveat,
     IReadOnlyList<string> Recovered,
-    string? Refusal = null) : IPresentableResult, ICommandOutcome
+    LaunchRefusal? Refusal = null) : IPresentableResult, ICommandOutcome
 {
     internal static LaunchOutput Declined(string kind, string subject, string consent) => new(
         kind, subject, Approved: false, Started: false, Successful: false, ExitCode: null,
@@ -460,7 +460,7 @@ public sealed record LaunchOutput(
     /// from a decline: a decline is answered by consenting, and this is answered by fixing
     /// something.</summary>
     internal static LaunchOutput Refused(
-        string kind, string subject, string consent, string refusal) => new(
+        string kind, string subject, string consent, LaunchRefusal refusal) => new(
         kind, subject, Approved: false, Started: false, Successful: false, ExitCode: null,
         Error: null, consent, Caveat: null, Recovered: Array.Empty<string>(), refusal);
 
@@ -485,8 +485,12 @@ public sealed record LaunchOutput(
                 : "not started"),
             new("Consent", Consent),
         };
-        if (Refusal is not null)
-            fields.Add(new ResultField("Refused", Refusal));
+        if (Refusal is { } refusal)
+        {
+            fields.Add(new ResultField("Refused", $"{refusal.Code}: {refusal.Message}"));
+            if (refusal.Next is not null)
+                fields.Add(new ResultField("Next", refusal.Next));
+        }
         else if (!Approved)
             fields.Add(new ResultField(
                 "Next", "re-run with --allow-launch to consent to the irreversible process"));

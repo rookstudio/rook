@@ -23,18 +23,32 @@ are attenuated per plugin; see [`security.md`](security.md).
 
 ## Contract version
 
-`ModuleContract.Version` is **1**, the first stable module contract. A module compiled against a
-different stamp is refused before its contract types are constructed; rebuild it against
-`Re.Module.Contracts` instead of copying an old binary.
+`ModuleContract.Version` is **2**. It is the contribution model that replaced the split readiness
+and launcher-game surfaces: one `IGameStatus` per game, a game-neutral `LauncherInstanceView`,
+typed launch refusals and a seeded platform service set. A module compiled against contract 1 or
+any other stamp is refused and must be rebuilt against `Re.Module.Contracts` 2.0.0.
+
+Admission happens twice, in this order:
+
+- Before `Assembly.LoadFromAssemblyPath`, the loader reads the module assembly's PE metadata and
+  requires its `Re.Module.Contracts` assembly reference to have the host's major version. A
+  mismatched or missing reference is refused with `MODULE_ABI_MISMATCH` /
+  `module.abi-mismatch`, naming both versions, and the assembly never enters the process.
+- After load, the `[assembly: LauncherModuleContract(ModuleContract.Version)]` attribute must name
+  exactly the host's version. That stamp remains the second check for an assembly that lies about
+  or omits its reference.
 
 The manifest schema is separate from the assembly contract. `module.json` schema **1** is the one
 format: it carries identity, kind, distribution, permissions, settings and capabilities, and
-unknown fields are rejected. A missing `schemaVersion` means 1.
+unknown fields are rejected. A missing `schemaVersion` means 1. Rebuilt modules declare
+`"minHostApi": 2`; a module that names `minHostApi` 2 on a host that speaks contract 2 loads, and
+one that still names 1 is accepted by the manifest check but then refused by the assembly check if
+it was built against the old contract.
 
 ## Reference
 
 ```xml
-<!-- extension module: commands, readiness, account or share contributions -->
+<!-- extension module: commands, game status, account or share contributions -->
 <PackageReference Include="Re.Module.Contracts" Version="…" />
 
 <!-- game module: also opens kernel sessions or renders terminal UI -->
@@ -42,7 +56,7 @@ unknown fields are rejected. A missing `schemaVersion` means 1.
 ```
 
 The release line publishes `Re.Module.Contracts` and `Re.Module.Sdk` at the same version through
-`.github/workflows/sdk-release.yml` (`sdk-v1.1.0` in the current line). The workflow uses NuGet
+`.github/workflows/sdk-release.yml` (`sdk-v2.0.0` in the current line). The workflow uses NuGet
 Trusted Publishing: configure the repository policy on nuget.org and set the NuGet profile name in
 the `NUGET_USER` secret; no long-lived API key is stored in GitHub. Inside this checkout, build the
 same feed locally with
@@ -70,8 +84,8 @@ implementation assemblies with their public NuGet dependencies.
 `scripts/check-sdk-consumer.sh` publishes both packages at the exact `<Version>` into
 `artifacts/sdk-feed`, restores each from a fresh package cache with source mapping, and compiles a
 consumer against it. The full consumer touches account, share, application, host, UI, kernel and
-platform types; the contracts consumer declares commands, readiness, an account provider and a
-share adapter without naming any implementation assembly. The script also locks the contracts
+platform types; the contracts consumer declares commands, an account provider and a share adapter
+without naming any implementation assembly. The script also locks the contracts
 package lib set and rejects a nuspec dependency on SkiaSharp, Spectre or SQLite, so the thin
 surface cannot silently regrow.
 
@@ -81,12 +95,13 @@ deliberately (set `RL_UPDATE_SDK_API_BASELINE=1` for one test run). This is an A
 gate, not a semantic versioning oracle: runtime behavior still needs the conformance and acceptance
 suites.
 
-A module still implements `ILauncherModule`, contributes `IPlugin`s, commands, readiness, optional
-launcher games, account providers and share adapters exactly as a first-party module does. The SDK
-exists so an author does not have to reference `Re.Cli.App`, `Re.Modules` loader internals or the
-GUI. An extension module can depend on `Re.Module.Contracts` alone; a game module that opens kernel
-sessions, uses local path services or renders terminal UI references `Re.Module.Sdk`. Both remain
-trusted in-process code with the same caveats.
+A module still implements `ILauncherModule`; a game contributes one `IGameStatus` through
+`AddGame`, while any module contributes `IPlugin`s, commands, account providers and share adapters
+exactly as a first-party module does. The SDK exists so an author does not have to reference
+`Re.Cli.App`, `Re.Modules` loader internals or the GUI. An extension module can depend on
+`Re.Module.Contracts` alone; a game module that opens kernel sessions, uses local path services or
+renders terminal UI references `Re.Module.Sdk`. Both remain trusted in-process code with the same
+caveats.
 
 See `samples/Re.Sample.ExternalModule/` for a complete one-file module and `module.json`.
 `scripts/check-sdk-consumer.sh` packs both packages and builds a throwaway consumer against each;
@@ -117,10 +132,11 @@ reports:
 
 - a registration or plugin-configuration exception;
 - empty or duplicate module groups;
-- duplicate plugin, readiness, game, account-provider, share-game or daemon-operation ids;
+- duplicate plugin, game-status, account-provider, share-game or daemon-operation ids;
 - an empty account-provider or share-game id;
-- a game module that contributes neither readiness nor a launcher game (`game.no-presence`);
+- a game module that contributes no `IGameStatus` (`game.no-presence`);
 - a command type without `[Command]`, an empty id, or a duplicate id;
+- an empty `PayloadType` name when a declaration sets one;
 - a command whose `re.product/<root>.<path>` id routes through a root no module group declares.
 
 It does **not** prove behavior, consent correctness or isolation. Add a module-owned acceptance
@@ -132,9 +148,16 @@ the shape check.
 `IModuleBuilder` is the complete registration seam. A module may add:
 
 - plugins (`AddPlugin`) that declare commands, components, exports and extension points;
-- ecosystem readiness (`AddReadiness`) and an optional home-screen snapshot (`AddLauncherGame`);
+- one game status (`AddGame`) per game: setup steps, install evidence, capabilities, the account
+  binding and every instance the game owns, returned from a single local read;
 - read-only doctor probes (`AddDoctorProbe`) and daemon operation handlers (`AddDaemonHandler`);
 - account providers (`AddAccountProvider`) and shared-profile adapters (`AddShareGame`).
+
+A game module must call `AddGame`; the loader refuses a `kind: "game"` manifest that contributes
+no game status, and conformance reports `game.no-presence`. `GameStatus` is the contribution
+record; the platform projects it to `LauncherGameView` for a surface, so a GUI never binds to a
+game's internal naming. The platform vocabulary (subject kinds) is host-owned and stays trusted
+even when the module's plugins are admitted at `Unsigned` under permissive trust.
 
 Account and share contributions are collected during registration, then applied to the seeded
 `AccountProviderRegistry` and `ShareGameRegistry` only after the whole load succeeds. A failed
@@ -154,22 +177,29 @@ using Re.Module.Testing;
 await using var host = await ModuleTestHost.StartAsync(new AcmeModule());
 host.Commands.Should().ContainSingle()
     .Which.Route.Should().Be("re.product/acme.hello");
-host.Readiness.Should().ContainSingle().Which.Id.Should().Be("eco:acme");
+host.Games.Should().ContainSingle().Which.Id.Should().Be("eco:acme");
 
 var run = await host.RunAsync("acme", "hello", "world");
 run.Succeeded.Should().BeTrue(run.StandardError);
 ```
 
 `ModuleTestHostOptions` allows a module to supply shared `ModuleServices`, a prompt, progress,
-machine-readable/prompt-bridge flags and deployment configuration. The defaults are deterministic:
-`InMemoryStore`, `InMemoryEvents`, `InMemoryJobs`, `InMemorySecretVault`, a recording progress sink
-and a non-interactive `TestPrompt`. A test that needs answers queues them with
-`AnswerConfirm`, `AnswerText` or `AnswerSelection`; an empty queue takes the declared default and
-never blocks.
+machine-readable/prompt-bridge flags, deployment configuration and the `TrustLevel` assigned to
+every contributed plugin. The defaults are deterministic: `InMemoryStore`, `InMemoryEvents`,
+`InMemoryJobs`, `InMemorySecretVault`, a recording progress sink and a non-interactive `TestPrompt`.
+A test that needs answers queues them with `AnswerConfirm`, `AnswerText` or `AnswerSelection`; an
+empty queue takes the declared default and never blocks.
+
+The host seeds the platform services a game reads instead of calling `System.Environment`,
+`Process` or `DateTime` directly: `IPlatformEnvironment`, `IProcessQuery`, `IJavaRuntimeProbe`
+and `TimeProvider` (plus `ProductPaths`, `KernelWorkspace`, `ReconciliationWorkflow` and
+`LaunchWorkflow`). It also registers the host-owned `PlatformVocabularyPlugin` at
+`TrustLevel.Trusted`, so a module admitted at `TrustLevel.Unsigned` can still contribute subject
+kinds and exercise a launch, which is the permissive-trust packaging case.
 
 Use the host for the module's own acceptance suite as well as the generated happy path: it exposes
-the live `Host`, command declarations, readiness, games, doctor probes, claimed daemon kinds, and
-the seeded `AccountProviders` and `ShareGames` registries.
+the live `Host`, command declarations, `Games`, doctor probes, claimed daemon kinds, and the seeded
+`AccountProviders` and `ShareGames` registries.
 It does not exercise durable SQLite, a real JVM, Steam, a terminal or a network.
 
 ## Scaffold
@@ -226,7 +256,7 @@ The extended schema is optional:
   "assembly": "Re.Sample.ExternalModule.dll",
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "after": [],
-  "minHostApi": 1,
+  "minHostApi": 2,
   "permissions": ["network", "process"],
   "settings": ["RELIB_MY_CLIENT_ID"],
   "capabilities": ["example:hello"],
@@ -269,8 +299,8 @@ Do not rely on one module unloading while another from the same generation still
 `distribution` is `bundled` (the launcher archive) or `registry` (published separately through the
 official registry); absent means bundled. It is descriptive packaging policy, not a trust level.
 `kind` is `game` for a playable ecosystem and `extension` (or absent) for account providers, tools
-and shared services. A game module must contribute `AddReadiness(...)` or `AddLauncherGame(...)` so
-the overview can list it; the loader reports a startup diagnostic when it does not, and
+and shared services. A game module must contribute one `IGameStatus` with `AddGame(...)` so the
+overview can list it; the loader refuses a `kind: "game"` manifest that contributes none, and
 `ModuleConformance.Inspect(module, kind: ModuleKind.Game)` fails with `game.no-presence`. An unknown
 kind is refused before assembly load. It is a routing hint for surfaces, not a trust level: official
 and community modules declare the same field, and `module list`/`module audit` report it as `kind`
@@ -287,12 +317,15 @@ not a malicious module.
 
 ## Compatibility policy
 
-- Assembly contract: exact match with `ModuleContract.Version`. A mismatch is refused before the
-  module type is constructed; rebuild the module against the current Contracts package.
+- Assembly contract: the pre-load PE reference must name `Re.Module.Contracts` major 2, and the
+  post-load assembly stamp must equal `ModuleContract.Version` (2) exactly. Either mismatch is
+  refused before the module type is constructed; rebuild the module against the current Contracts
+  package. There is no binary fallback or negotiation.
 - Manifest schema: this host accepts schema 1 only. A missing `schemaVersion` means 1. A future
   format must add a new schema version rather than silently reusing this one.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
-  `ModuleContract.Version` are refused with a named diagnostic.
+  `ModuleContract.Version` (2) are refused with a named diagnostic. Rebuilt in-tree modules declare
+  2; the scaffold writes `minHostApi: 2` and package version `2.0.0` by default.
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
 - Public API baselines cover `Re.Module.Contracts` and every bundled host assembly; this page does
@@ -301,13 +334,14 @@ not a malicious module.
 ## Release and support
 
 - `Re.Module.Contracts` and `Re.Module.Sdk` are released together at the SDK version. The current
-  line is `1.1.0`; `ModuleContract.Version` remains `1`, the first stable assembly contract.
+  line is `2.0.0`; `ModuleContract.Version` is `2`.
 - `.github/workflows/sdk-release.yml` runs the gate, packs both packages and publishes them from an
   `sdk-vX.Y.Z` tag. It uses NuGet Trusted Publishing with the `NUGET_USER` secret and a policy for
   `rookstudio/rook` + `sdk-release.yml`; `NUGET_SOURCE` can point at a mirror or a staging feed.
-- A module built against contract version 1 may run on any host that still speaks contract 1 and
-  satisfies the manifest's `minHostApi`. The package version is not a runtime selector: the loader
-  checks the assembly stamp and the manifest, not the NuGet version string.
+- A module built against contract 2 may run on any host that still speaks contract 2 and satisfies
+  the manifest's `minHostApi`. A module built against contract 1 is refused before load and must be
+  rebuilt; the package version is not a runtime selector: the loader checks the PE reference, the
+  assembly stamp and the manifest, not the NuGet version string.
 - A change to the module entry surface increments `ModuleContract.Version` and requires a module
   rebuild. A release that only adds host implementation behavior does not change that stamp.
 - External authors should build against the published packages and use
@@ -424,8 +458,9 @@ cannot brick an otherwise valid installation.
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` contract version 1; publish package version `1.0.0`;
-  declare manifest schema 1 if you use `capabilities`.
+- Build the module against `Re.Module.Sdk` contract version 2; publish package version `2.0.0`
+  and declare `minHostApi: 2` in the manifest (the scaffold does both by default). Manifest
+  schema stays 1 if you use `capabilities`.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
 - Publish the module folder with `module.json`, its assembly and its private dependencies.

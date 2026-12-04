@@ -27,8 +27,8 @@ internal sealed record ModuleManifest
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
     /// <summary>What the module is for: <c>"game"</c> for a playable ecosystem, <c>"extension"</c>
-    /// or absent for account providers, tools and shared services. A game module must contribute
-    /// readiness or a launcher game, so no surface can silently omit it.</summary>
+    /// or absent for account providers, tools and shared services. A game module must contribute a
+    /// game status, so no surface can silently omit it.</summary>
     public string? Kind { get; init; }
 
     /// <summary>True when the manifest declares a playable ecosystem.</summary>
@@ -62,6 +62,11 @@ internal sealed record ModuleManifest
     public string Version { get; init; } = "1.0.0";
 
     public int MinHostApi { get; init; } = 1;
+
+    /// <summary>The contract version the manifest claims the module was built against. Optional and
+    /// descriptive only: the loader reads the assembly's <c>Re.Module.Contracts</c> reference from PE
+    /// metadata, and that reference remains authoritative.</summary>
+    public int? ContractVersion { get; init; }
 
     public IReadOnlyList<string>? Permissions { get; init; }
 

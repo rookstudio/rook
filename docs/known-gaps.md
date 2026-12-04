@@ -22,12 +22,13 @@ production composition registers a backed operation and a test exercises it.
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
   A key compromise still needs a new launcher anchor, because the feed uses the same release key.
-- The launcher `v1.0.0` and SDK `1.1.0` are published; official game modules remain `1.0.0`, the
-  generic `steam` module is `1.2.2`, and the `library` module is `2.3.0`. The stable update URL
-  serves the signed `1.0.0` manifest. `ModuleContract` stays `1` because its surface did not change
-  (the types moved to `Re.Module.Contracts` with the same names); kernel-contract additions are
-  additive and covered by the approval lock. Bump the contract only with a
-  `Re.Module.Contracts` surface change.
+- The launcher `v1.0.0` is published; the SDK line on this branch is `2.0.0`, and official game
+  modules remain `1.0.0`, the generic `steam` module is `1.2.2`, and the `library` module is
+  `2.3.0`, all rebuilt with `minHostApi: 2`. The stable update URL serves the signed `1.0.0`
+  manifest. `ModuleContract.Version` is `2`: the contribution model changed (one `IGameStatus` per
+  game through `AddGame`, a neutral `LauncherInstanceView`, typed launch refusals and seeded
+  platform services), so a module built against contract 1 is refused before load and must be
+  rebuilt. Kernel-contract additions remain additive and are covered by the approval lock.
 - The gate writes `SHA256SUMS` and signs it only when `RL_RELEASE_SIGNING_KEY` is set. The release
   workflow requires that key; a local gate run without it is checksum-only. A signature proves the
   sums came from the release key, not that the `install.sh` that checked them is authentic. Obtain
@@ -51,11 +52,27 @@ production composition registers a backed operation and a test exercises it.
 - `Re.Module.Contracts` and `Re.Module.Sdk` are packages, not isolation. Contracts owns the entry
   contract, conformance, product/account/share seams, progress and daemon submit contracts; Sdk is
   the full package with a compatibility shim for the old entry names. The gate packs both and
-  compiles a consumer against each; `.github/workflows/sdk-release.yml` publishes `1.1.0` through
-  NuGet Trusted Publishing using the configured policy, `NUGET_USER`, and `sdk-v1.1.0` tag.
+  compiles a consumer against each; `.github/workflows/sdk-release.yml` publishes `2.0.0` through
+  NuGet Trusted Publishing using the configured policy, `NUGET_USER`, and `sdk-v2.0.0` tag.
   Isolated command execution is an execution mode in the
   host, not a second ABI; WASM or fully out-of-process registration would still be a separate module
   ABI.
+- A module is one hand-written `ILauncherModule.Register`: commands are registered with
+  `builder.AddCommand<TCommand, TInput, TResult>()` and their typed payload is named by the
+  declaration's `PayloadType` string. There is no generator that derives the command surface or the
+  payload registry from a schema; the built-in Dart/JSON payload registry covers the platform
+  payloads, and a module payload is handed to a GUI as a raw map for the module's own adapter.
+- Consent is enforced by the command handler, not by the platform. `ParamEffect`, `preflight`,
+  `execution` and the generated form's authorization switch are catalog/presentation metadata; the
+  command still has to refuse without `--allow-sources`, `--allow-launch` or `--yes`. A third-party
+  command that ignores those flags is a module bug, not a platform rejection.
+- There is no public contract for a third-party install or import provider: the local library's
+  Lutris/Steam/Heroic/GOG/Bottles/RetroArch importers and installer engine live inside that module,
+  and the host's `IImport<T>` binding is an internal plugin seam. A new provider ships in its own
+  module rather than plugging into a shared provider registry.
+- Migration from a legacy `relauncher` installation is not implemented as a first-class import.
+  The launcher reads its own state roots and the documented local-library sources; an old tree is
+  not discovered, translated or moved by the launcher.
 - `Re.Module.Sdk` bundles `Re.Cli.UiKit`, and the Minecraft module references that surface assembly
   directly. Progress rendering lives in `Re.Cli`; `Re.Product` carries only the progress contract
   and an injected `IProgress` seam.
@@ -146,6 +163,10 @@ production composition registers a backed operation and a test exercises it.
 - Minecraft, Sunrise, Terraria, RimWorld and Valheim are separate modules in `rook-games`. Their
   hermetic journeys are in the games gate; live JVM/Steam checks remain opt-in and are documented in
   each game's README.
+- Steam and Library home cards are registration-time snapshots: each module calls `AddGame` once
+  per app or entry that exists when it registers. An app installed or a library entry imported
+  after the module loaded appears in the next process, not in the current overview; there is no
+  dynamically growing game-status registry.
 - Terraria is Steam-only: Steam owns its install, updates and process, and the launcher reports
   ownership as unknown and refuses a launch it cannot prove.
 - Sunrise's installer downloads and unpacks directly, and Steam-owned install/update/launch

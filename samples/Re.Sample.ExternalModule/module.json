@@ -2,6 +2,7 @@
   "schemaVersion": 1,
   "id": "external-sample",
   "assembly": "Re.Sample.ExternalModule.dll",
+  "minHostApi": 2,
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "capabilities": [
     "example:hello"

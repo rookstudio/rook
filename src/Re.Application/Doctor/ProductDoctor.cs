@@ -1,3 +1,8 @@
+using System.Runtime.CompilerServices;
+
+// The CLI composition root builds the module-load probe from this assembly's doctor primitives.
+[assembly: InternalsVisibleTo("rl")]
+
 namespace Re.Application.Doctor;
 
 /// <summary>Typed, GUI-neutral request for a complete read-only product inspection.</summary>
@@ -63,7 +68,7 @@ public sealed class ProductDoctor : IProductDoctor
             {
                 throw;
             }
-            catch
+            catch (Exception exception)
             {
                 findings =
                 [
@@ -71,13 +76,21 @@ public sealed class ProductDoctor : IProductDoctor
                         DoctorCodes.ProbeFailed,
                         DoctorSeverity.Error,
                         DoctorRemediations.RetryOrInspectSubsystem,
-                        DoctorRepairDisposition.None),
+                        DoctorRepairDisposition.None)
+                    {
+                        Message = $"probe threw {exception.GetType().Name}.",
+                        Details = new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["exception"] = exception.GetType().Name,
+                        },
+                    },
                 ];
             }
 
-            foreach (var finding in findings.OrderBy(item => item.Code, StringComparer.Ordinal))
+            foreach (var rawFinding in findings.OrderBy(item => item.Code, StringComparer.Ordinal))
             {
                 ct.ThrowIfCancellationRequested();
+                var finding = ModuleLoadFindings.Sanitize(rawFinding);
                 Validate(finding);
                 if (diagnostics.Count == _diagnosticLimit)
                 {
@@ -91,7 +104,11 @@ public sealed class ProductDoctor : IProductDoctor
                     finding.Code,
                     finding.Severity,
                     finding.Remediation,
-                    finding.RepairDisposition));
+                    finding.RepairDisposition)
+                {
+                    Message = finding.Message,
+                    Details = finding.Details,
+                });
             }
 
             if (truncated)
@@ -108,4 +125,113 @@ public sealed class ProductDoctor : IProductDoctor
         if (finding.Remediation is not null)
             ArgumentException.ThrowIfNullOrWhiteSpace(finding.Remediation);
     }
+}
+
+/// <summary>Projects startup module-load failures onto bounded, non-secret doctor findings. Loader
+/// errors routinely embed absolute assembly paths and exception text, so nothing from the raw
+/// error is copied: only a validated module identifier survives, and everything else collapses to
+/// the stable finding code and remediation.</summary>
+internal static class ModuleLoadFindings
+{
+    /// <summary>Longest module identifier echoed into report evidence.</summary>
+    internal const int MaxModuleIdLength = 64;
+
+    /// <summary>Evidence used when no safe module identifier can be recovered.</summary>
+    internal const string GenericMessage = "A startup module failed to load.";
+
+    /// <summary>Creates one finding per load error, preserving error count without error text.</summary>
+    internal static IReadOnlyList<DoctorFinding> FromErrors(IReadOnlyList<string> errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        if (errors.Count == 0)
+            return [];
+
+        var findings = new DoctorFinding[errors.Count];
+        for (var index = 0; index < errors.Count; index++)
+            findings[index] = CreateValidated(TryReadModuleId(errors[index]));
+        return findings;
+    }
+
+    /// <summary>Rebuilds a module-load finding so a probe can never leak its raw evidence through
+    /// the report. Findings with any other code pass through untouched.</summary>
+    internal static DoctorFinding Sanitize(DoctorFinding finding)
+    {
+        ArgumentNullException.ThrowIfNull(finding);
+        if (!string.Equals(finding.Code, DoctorCodes.ModuleLoadFailed, StringComparison.Ordinal))
+            return finding;
+
+        var moduleId = TryReadDetailModuleId(finding) ?? TryReadModuleId(finding.Message);
+        return CreateValidated(moduleId, finding.Severity, finding.RepairDisposition);
+    }
+
+    /// <summary>Builds the fixed module-load finding around an already-validated identifier.</summary>
+    internal static DoctorFinding Create(
+        string? moduleId,
+        DoctorSeverity severity = DoctorSeverity.Warning,
+        DoctorRepairDisposition disposition = DoctorRepairDisposition.None) =>
+        CreateValidated(NormalizeModuleId(moduleId), severity, disposition);
+
+    private static DoctorFinding CreateValidated(
+        string? safeId,
+        DoctorSeverity severity = DoctorSeverity.Warning,
+        DoctorRepairDisposition disposition = DoctorRepairDisposition.None)
+    {
+        return new DoctorFinding(
+            DoctorCodes.ModuleLoadFailed,
+            severity,
+            DoctorRemediations.RetryOrInspectSubsystem,
+            disposition)
+        {
+            Message = safeId is null ? GenericMessage : $"Module '{safeId}' failed to load.",
+            Details = safeId is null
+                ? null
+                : new Dictionary<string, string>(StringComparer.Ordinal) { ["module"] = safeId },
+        };
+    }
+
+    /// <summary>Extracts the module id from a loader error that begins with a module subject. Other
+    /// loader messages (manifest paths, trust configuration, registry reads) yield nothing.</summary>
+    internal static string? TryReadModuleId(string? error)
+    {
+        if (string.IsNullOrWhiteSpace(error))
+            return null;
+
+        var text = error.AsSpan().TrimStart();
+        var prefixLength = text.StartsWith("Module '", StringComparison.Ordinal)
+            ? "Module '".Length
+            : text.StartsWith("Game module '", StringComparison.Ordinal)
+                ? "Game module '".Length
+                : -1;
+        if (prefixLength < 0)
+            return null;
+
+        var quoted = text[prefixLength..];
+        var close = quoted.IndexOf('\'');
+        return close <= 0 ? null : NormalizeModuleId(quoted[..close]);
+    }
+
+    /// <summary>Returns the identifier only when it is a short token, never a path or exception
+    /// fragment. Anything else is discarded.</summary>
+    internal static string? NormalizeModuleId(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : NormalizeModuleId(value.AsSpan());
+
+    private static string? NormalizeModuleId(ReadOnlySpan<char> value)
+    {
+        if (value.IsEmpty || value.Length > MaxModuleIdLength)
+            return null;
+
+        foreach (var character in value)
+        {
+            if (!char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '_'))
+                return null;
+        }
+
+        return value.ToString();
+    }
+
+    private static string? TryReadDetailModuleId(DoctorFinding finding) =>
+        finding.Details is { } details
+        && details.TryGetValue("module", out var moduleId)
+            ? NormalizeModuleId(moduleId)
+            : null;
 }

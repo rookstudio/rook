@@ -1,12 +1,17 @@
 using Re.Accounts;
 using Re.Application;
 using Re.Application.Doctor;
+using Re.Application.Launching;
 using Re.Application.Operations;
+using Re.Application.Reconciliation;
 using Re.Abi;
 using Re.Contracts.Commands;
 using Re.Cli;
 using Re.Host;
+using Re.Kernel;
 using Re.Module.Sdk;
+using Re.Platform;
+using Re.Platform.Local;
 using Re.Product;
 using Re.Product.Sharing;
 using Re.Testing;
@@ -24,6 +29,11 @@ public sealed record ModuleTestHostOptions
     /// <summary>The shared services the module may resolve during registration. Defaults to a new
     /// registry seeded with in-memory platform services.</summary>
     public ModuleServices? Services { get; init; }
+
+    /// <summary>Trust tier assigned to every plugin the module contributes. Defaults to
+    /// <see cref="Re.Abi.TrustLevel.Signed"/>; a test that exercises permissive packaging sets
+    /// <see cref="Re.Abi.TrustLevel.Unsigned"/> while the platform vocabulary stays trusted.</summary>
+    public TrustLevel TrustLevel { get; init; } = Re.Abi.TrustLevel.Signed;
 
     /// <summary>The prompt implementation the host exposes. Defaults to a non-interactive
     /// <see cref="TestPrompt"/> so an automated run never blocks.</summary>
@@ -210,6 +220,123 @@ public sealed class RecordingProgress : IProgress<OperationProgress>
     }
 }
 
+/// <summary>A settable clock for deterministic module tests. Time advances only when the test
+/// says so; the host seeds it as the process <see cref="TimeProvider"/> unless one was supplied.</summary>
+public sealed class TestTimeProvider : TimeProvider
+{
+    private long _ticks;
+
+    /// <summary>The value returned by <see cref="GetUtcNow"/>; settable by the test.</summary>
+    public DateTimeOffset UtcNow { get; set; } = new(2024, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <inheritdoc />
+    public override DateTimeOffset GetUtcNow() => UtcNow;
+
+    /// <inheritdoc />
+    public override long GetTimestamp() => Interlocked.Increment(ref _ticks);
+
+    /// <inheritdoc />
+    public override long TimestampFrequency => 1;
+
+    /// <summary>Moves the clock forward without touching the monotonic timestamp counter.</summary>
+    public void Advance(TimeSpan by) => UtcNow += by;
+}
+
+/// <summary>An environment seam with explicit variables and folders, so a module never reads the
+/// machine running the test. Unset variables and folders return null or empty.</summary>
+public sealed class TestPlatformEnvironment : IPlatformEnvironment
+{
+    private readonly Dictionary<string, string?> _variables = new(StringComparer.Ordinal);
+    private readonly Dictionary<Environment.SpecialFolder, string> _folders = [];
+
+    /// <summary>The login name reported to the module.</summary>
+    public string UserName { get; set; } = "tester";
+
+    /// <inheritdoc />
+    public bool IsWindows { get; set; } = OperatingSystem.IsWindows();
+
+    /// <inheritdoc />
+    public bool IsLinux { get; set; } = OperatingSystem.IsLinux();
+
+    /// <summary>Sets an environment variable visible to the module.</summary>
+    public TestPlatformEnvironment SetVariable(string name, string? value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        _variables[name] = value;
+        return this;
+    }
+
+    /// <summary>Sets the path a well-known folder resolves to.</summary>
+    public TestPlatformEnvironment SetFolder(Environment.SpecialFolder folder, string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        _folders[folder] = path;
+        return this;
+    }
+
+    /// <inheritdoc />
+    public string? GetEnvironmentVariable(string name) =>
+        _variables.TryGetValue(name, out var value) ? value : null;
+
+    /// <inheritdoc />
+    public string GetFolderPath(Environment.SpecialFolder folder) =>
+        _folders.TryGetValue(folder, out var path) ? path : string.Empty;
+
+    /// <inheritdoc />
+    public string ExpandEnvironmentVariables(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        foreach (var (name, replacement) in _variables)
+        {
+            if (replacement is null)
+                continue;
+            value = value
+                .Replace($"%{name}%", replacement, StringComparison.Ordinal)
+                .Replace($"${name}", replacement, StringComparison.Ordinal);
+        }
+        return value;
+    }
+}
+
+/// <summary>A process table the test fills explicitly; an unregistered name is not running.</summary>
+public sealed class TestProcessQuery : IProcessQuery
+{
+    private readonly Dictionary<string, int[]> _processes = new(StringComparer.Ordinal);
+
+    /// <summary>Declares the process ids a name resolves to.</summary>
+    public TestProcessQuery Set(string processName, params int[] processIds)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(processName);
+        ArgumentNullException.ThrowIfNull(processIds);
+        _processes[processName] = processIds;
+        return this;
+    }
+
+    /// <inheritdoc />
+    public ProcessQueryResult Find(string processName) =>
+        _processes.TryGetValue(processName, out var ids)
+            ? new ProcessQueryResult(ids.Length > 0, ids)
+            : new ProcessQueryResult(false, []);
+}
+
+/// <summary>A Java probe with no process start. It reports a missing runtime unless the test
+/// replaces <see cref="OnInspect"/>.</summary>
+public sealed class TestJavaRuntimeProbe : IJavaRuntimeProbe
+{
+    /// <summary>Produces the answer for one executable and minimum major; defaults to a missing
+    /// runtime so no test starts a process.</summary>
+    public Func<string, int, JavaRuntimeInfo> OnInspect { get; set; } =
+        (executable, _) => new JavaRuntimeInfo(executable, false, false, null, "Not installed.");
+
+    /// <inheritdoc />
+    public Task<JavaRuntimeInfo> InspectAsync(
+        string executable, int minimumMajor, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(OnInspect(executable, minimumMajor));
+    }
+}
+
 /// <summary>A real <see cref="PluginHost"/> and the real CLI application, assembled over module
 /// declarations and in-memory services. Tests exercise the shipping registration, activation,
 /// command parsing, dispatch and rendering path; only external I/O is substituted.</summary>
@@ -219,12 +346,14 @@ public sealed class ModuleTestHost : IAsyncDisposable
     private readonly StringWriter _output;
     private readonly StringWriter _error;
     private readonly PluginHost _host;
+    private readonly string? _tempRoot;
 
     private ModuleTestHost(
         PluginHost host,
         CommandLineApplication application,
         StringWriter output,
         StringWriter error,
+        string? tempRoot,
         IStore store,
         IEvents events,
         IJobs jobs,
@@ -232,9 +361,13 @@ public sealed class ModuleTestHost : IAsyncDisposable
         IPrompt prompt,
         IProgress<OperationProgress> progress,
         ModuleServices services,
+        ProductPaths paths,
+        KernelWorkspace workspace,
+        ReconciliationWorkflow reconciliation,
+        LaunchWorkflow launch,
+        TimeProvider time,
         IReadOnlyList<ModuleCommand> commands,
-        IReadOnlyList<IEcosystemReadiness> readiness,
-        IReadOnlyList<ILauncherGame> games,
+        IReadOnlyList<IGameStatus> games,
         IReadOnlyList<IDoctorProbe> doctorProbes,
         IReadOnlyList<string> daemonKinds,
         AccountProviderRegistry accountProviders,
@@ -244,6 +377,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         _application = application;
         _output = output;
         _error = error;
+        _tempRoot = tempRoot;
         Store = store;
         Events = events;
         Jobs = jobs;
@@ -251,8 +385,12 @@ public sealed class ModuleTestHost : IAsyncDisposable
         Prompt = prompt;
         Progress = progress;
         Services = services;
+        Paths = paths;
+        Workspace = workspace;
+        Reconciliation = reconciliation;
+        Launch = launch;
+        Time = time;
         Commands = commands;
-        Readiness = readiness;
         Games = games;
         DoctorProbes = doctorProbes;
         DaemonKinds = daemonKinds;
@@ -284,14 +422,26 @@ public sealed class ModuleTestHost : IAsyncDisposable
     /// <summary>The progress sink supplied through <c>ModuleOptions</c>.</summary>
     public IProgress<OperationProgress> Progress { get; }
 
+    /// <summary>The product paths seeded for the module; defaults to a per-host temp root.</summary>
+    public ProductPaths Paths { get; }
+
+    /// <summary>The kernel workspace seeded for the module.</summary>
+    public KernelWorkspace Workspace { get; }
+
+    /// <summary>The reconciliation workflow over this host and workspace.</summary>
+    public ReconciliationWorkflow Reconciliation { get; }
+
+    /// <summary>The launch workflow over this host, workspace and reconciliation.</summary>
+    public LaunchWorkflow Launch { get; }
+
+    /// <summary>The clock seeded for the module.</summary>
+    public TimeProvider Time { get; }
+
     /// <summary>Every command the module registered after activation.</summary>
     public IReadOnlyList<ModuleCommand> Commands { get; }
 
-    /// <summary>Readiness contributions the module registered.</summary>
-    public IReadOnlyList<IEcosystemReadiness> Readiness { get; }
-
-    /// <summary>Home-screen games the module registered.</summary>
-    public IReadOnlyList<ILauncherGame> Games { get; }
+    /// <summary>Game status contributions the module registered.</summary>
+    public IReadOnlyList<IGameStatus> Games { get; }
 
     /// <summary>Doctor probes the module registered.</summary>
     public IReadOnlyList<IDoctorProbe> DoctorProbes { get; }
@@ -335,16 +485,84 @@ public sealed class ModuleTestHost : IAsyncDisposable
             services.Provide<IEvents>(events);
         if (services.Find<IJobs>() is null)
             services.Provide<IJobs>(jobs);
-        if (services.Find<ModuleOptions>() is null)
+
+        string? tempRoot = null;
+        var paths = services.Find<ProductPaths>();
+        if (paths is null)
         {
-            services.Provide(new ModuleOptions(
-                options.MachineReadable,
-                progress,
-                options.Configuration)
-            {
-                PromptBridge = options.PromptBridge,
-            }.WithSettings(options.Settings));
+            tempRoot = Path.Combine(
+                Path.GetTempPath(), "re-module-testing", Guid.NewGuid().ToString("n"));
+            Directory.CreateDirectory(tempRoot);
+            paths = new ProductPaths(
+                Path.Combine(tempRoot, "data"),
+                Path.Combine(tempRoot, "config"),
+                Path.Combine(tempRoot, "cache"),
+                Path.Combine(tempRoot, "run"));
+            services.Provide(paths);
         }
+
+        var workspace = services.Find<KernelWorkspace>() ?? new KernelWorkspace(paths.KernelWorkspace);
+        if (services.Find<KernelWorkspace>() is null)
+            services.Provide(workspace);
+        var time = services.Find<TimeProvider>() ?? new TestTimeProvider();
+        if (services.Find<TimeProvider>() is null)
+            services.Provide(time);
+        var environment = services.Find<IPlatformEnvironment>()
+            ?? new TestPlatformEnvironment();
+        if (services.Find<IPlatformEnvironment>() is null)
+            services.Provide(environment);
+        var processes = services.Find<IProcessQuery>() ?? new TestProcessQuery();
+        if (services.Find<IProcessQuery>() is null)
+            services.Provide(processes);
+        var java = services.Find<IJavaRuntimeProbe>() ?? new TestJavaRuntimeProbe();
+        if (services.Find<IJavaRuntimeProbe>() is null)
+            services.Provide(java);
+
+        // The host exists before module registration so the workflows a module imports are real
+        // and share its event bus, store and kernel workspace.
+        var host = new PluginHost(store, events, jobs, secrets, prompt: prompt);
+        var reconciliation = services.Find<ReconciliationWorkflow>()
+            ?? new ReconciliationWorkflow(host, workspace);
+        if (services.Find<ReconciliationWorkflow>() is null)
+            services.Provide(reconciliation);
+        var launch = services.Find<LaunchWorkflow>()
+            ?? new LaunchWorkflow(host, workspace, reconciliation);
+        if (services.Find<LaunchWorkflow>() is null)
+            services.Provide(launch);
+
+        // A pre-seeded ModuleOptions must not mask the options the test explicitly supplied. Merge
+        // its configuration, and preserve its declared-settings scope when the caller did not
+        // declare a new set; the registry keeps every other service untouched.
+        var existingOptions = services.Find<ModuleOptions>();
+        var configuration = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (existingOptions is not null)
+        {
+            foreach (var (key, value) in existingOptions.Configuration)
+                configuration[key] = value;
+        }
+        foreach (var (key, value) in options.Configuration)
+            configuration[key] = value;
+
+        var seededOptions = new ModuleOptions(
+            options.MachineReadable,
+            progress,
+            configuration)
+        {
+            PromptBridge = options.PromptBridge,
+            IsDaemon = existingOptions?.IsDaemon ?? false,
+        };
+        IReadOnlyList<string> declaredSettings = options.Settings.Count > 0
+            ? options.Settings
+            : existingOptions is { SettingsScoped: true }
+                ? existingOptions.DeclaredSettings.ToArray()
+                : [];
+        seededOptions = seededOptions.WithSettings(declaredSettings);
+        services.Provide(seededOptions);
+
+        host.AddPlugin(
+            PlatformVocabularyPlugin.PluginId,
+            new PlatformVocabularyPlugin(),
+            TrustLevel.Trusted);
 
         var builder = new TestModuleBuilder(services);
         module.Register(builder);
@@ -353,9 +571,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         foreach (var game in builder.ShareGames)
             shareGames.Add(game);
 
-        var host = new PluginHost(store, events, jobs, secrets, prompt: prompt);
         foreach (var (id, plugin) in builder.Plugins)
-            host.AddPlugin(id, plugin, TrustLevel.Signed);
+            host.AddPlugin(id, plugin, options.TrustLevel);
         await host.BuildAsync(ct);
 
         var commands = host.InstalledPlugins
@@ -388,6 +605,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
             application,
             output,
             error,
+            tempRoot,
             store,
             events,
             jobs,
@@ -395,9 +613,13 @@ public sealed class ModuleTestHost : IAsyncDisposable
             prompt,
             progress,
             services,
+            paths,
+            workspace,
+            reconciliation,
+            launch,
+            time,
             commands,
-            builder.Readiness,
-            builder.LauncherGames,
+            builder.Games,
             builder.DoctorProbes,
             builder.DaemonKinds,
             accountProviders,
@@ -434,6 +656,19 @@ public sealed class ModuleTestHost : IAsyncDisposable
         await _host.DeactivateAsync();
         _output.Dispose();
         _error.Dispose();
+        if (_tempRoot is not null)
+        {
+            try
+            {
+                Directory.Delete(_tempRoot, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
     }
 
     private sealed class TestModuleBuilder(ModuleServices services) : IModuleBuilder
@@ -441,8 +676,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         public ModuleServices Services { get; } = services;
         public List<(PluginId Id, IPlugin Plugin)> Plugins { get; } = [];
         public List<IDoctorProbe> DoctorProbes { get; } = [];
-        public List<IEcosystemReadiness> Readiness { get; } = [];
-        public List<ILauncherGame> LauncherGames { get; } = [];
+        public List<IGameStatus> Games { get; } = [];
         public List<IAccountProvider> AccountProviders { get; } = [];
         public List<IShareGame> ShareGames { get; } = [];
         public List<string> DaemonKinds { get; } = [];
@@ -459,16 +693,10 @@ public sealed class ModuleTestHost : IAsyncDisposable
             DoctorProbes.Add(probe);
         }
 
-        public void AddReadiness(IEcosystemReadiness readiness)
-        {
-            ArgumentNullException.ThrowIfNull(readiness);
-            Readiness.Add(readiness);
-        }
-
-        public void AddLauncherGame(ILauncherGame game)
+        public void AddGame(IGameStatus game)
         {
             ArgumentNullException.ThrowIfNull(game);
-            LauncherGames.Add(game);
+            Games.Add(game);
         }
 
         public void AddAccountProvider(IAccountProvider provider)

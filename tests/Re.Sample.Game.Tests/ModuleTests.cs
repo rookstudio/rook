@@ -21,7 +21,7 @@ public sealed class ModuleTests
     }
 
     [Fact]
-    public async Task ModuleLoadsRunsAndReportsReadiness()
+    public async Task ModuleLoadsRunsAndReportsStatus()
     {
         await using var host = await ModuleTestHost.StartAsync(new GameModule());
 
@@ -29,13 +29,17 @@ public sealed class ModuleTests
         command.Route.Should().Be("re.product/sample.status");
         command.Declaration.PayloadType.Should().Be("SampleStatus");
 
-        host.Readiness.Should().ContainSingle().Which.Id.Should().Be("eco:sample");
+        host.Games.Should().ContainSingle().Which.Id.Should().Be("eco:sample");
         host.Host.State(new PluginId("re.sample")).Should().Be(PluginState.Active);
 
-        var report = await host.Readiness[0].InspectAsync();
-        report.Ready.Should().BeTrue();
-        report.DisplayName.Should().Be("Re.Sample.Game");
-        report.Capabilities.ManagesInstall.Should().BeTrue();
+        var status = await host.Games[0].InspectAsync();
+        status.Ready.Should().BeTrue();
+        status.DisplayName.Should().Be("Re.Sample.Game");
+        status.Capabilities.ManagesInstall.Should().BeTrue();
+        status.Capabilities.ContributesInstances.Should().BeTrue();
+        status.SelectedInstanceId.Should().Be("default");
+        status.Instances.Should().ContainSingle()
+            .Which.Facts["engine"].Should().Be("SampleEngine 0.1");
 
         var run = await host.RunAsync("sample", "status");
         run.Succeeded.Should().BeTrue(run.StandardError);

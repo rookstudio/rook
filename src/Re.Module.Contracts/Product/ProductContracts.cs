@@ -51,6 +51,12 @@ public record ProductCommandResult(
     /// the launcher assembly version and only changes when a payload shape changes incompatibly.</summary>
     public int SchemaVersion { get; init; } = LauncherContract.Version;
 
+    /// <summary>The typed failure, when the command did not succeed. A surface reads
+    /// <see cref="ProductError.Code"/> and <see cref="ProductError.Next"/> instead of parsing the
+    /// flat fields; the fields remain for plain text and older scripts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ProductError? Error { get; init; }
+
     /// <inheritdoc />
     public IReadOnlyList<ResultField> Describe() => Fields;
 
@@ -60,13 +66,40 @@ public record ProductCommandResult(
 
     /// <summary>Creates a failed result containing one actionable diagnostic.</summary>
     public static ProductCommandResult Failure(string diagnostic) =>
-        new(false, [new ResultField("Error", diagnostic)]);
+        new(false, [new ResultField("Error", diagnostic)])
+        {
+            Error = new ProductError("command.failed", diagnostic),
+        };
 
     /// <summary>Creates a failed result with a stable machine code and an actionable diagnostic.
-    /// The CLI envelope turns the two fields into a structured Diagnostic for a surface.</summary>
+    /// The CLI envelope turns the structured error into a Diagnostic for a surface.</summary>
     public static ProductCommandResult Refusal(string code, string diagnostic) =>
-        new(false, [new ResultField("Error code", code), new ResultField("Error", diagnostic)]);
+        new(false, [new ResultField("Error code", code), new ResultField("Error", diagnostic)])
+        {
+            Error = new ProductError(code, diagnostic),
+        };
+
+    /// <summary>Creates a failed result from a typed error, keeping the code, next action and
+    /// details available to every surface.</summary>
+    public static ProductCommandResult Failed(ProductError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return new(false, [new ResultField("Error code", error.Code), new ResultField("Error", error.Message)])
+        {
+            Error = error,
+        };
+    }
 }
+
+/// <summary>A stable, non-secret command failure. <see cref="Code"/> is a machine token,
+/// <see cref="Message"/> is the human diagnostic, <see cref="Next"/> is the command that continues
+/// the workflow, and <see cref="Details"/> carries evidence a surface may display without parsing
+/// prose.</summary>
+public sealed record ProductError(
+    string Code,
+    string Message,
+    string? Next = null,
+    IReadOnlyDictionary<string, string>? Details = null);
 
 /// <summary>A product result that also offers a rich presentation (cards, tables, images) for a
 /// surface that can draw one, while its inherited flat fields stay the plain-text truth and its

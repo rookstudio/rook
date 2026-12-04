@@ -394,6 +394,20 @@ public sealed class DaemonCommandTests
         explicitDiagnostic.Hint.Should().Be("Run the audit first.");
         explicitDiagnostic.Next.Should().Equal("module", "audit");
 
+        var structured = CommandEnvelope.Parse(
+            """
+            {"status":"Failure","exitCode":1,"data":{"succeeded":false,
+              "error":{"code":"launch.not-trusted","message":"Sign the module.",
+                       "next":"rl module verify hytale","details":{"module":"hytale"}}}}
+            """,
+            string.Empty,
+            1);
+        var structuredDiagnostic = structured.Diagnostics.Should().ContainSingle().Which;
+        structuredDiagnostic.Code.Should().Be("launch.not-trusted");
+        structuredDiagnostic.Message.Should().Be("Sign the module.");
+        structuredDiagnostic.Next.Should().Equal("module", "verify", "hytale");
+        structuredDiagnostic.Details.Should().ContainKey("module").WhoseValue.Should().Be("hytale");
+
         var notJson = CommandEnvelope.Parse("not json", "boom", 2);
         notJson.Succeeded.Should().BeFalse();
         notJson.Error.Should().Contain("did not return JSON").And.Contain("boom");

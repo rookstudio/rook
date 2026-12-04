@@ -9,7 +9,7 @@ library;
 /// The whole home-screen read: accounts and every module's game state.
 class Overview {
   Overview({
-    this.schemaVersion = 1,
+    this.schemaVersion = 2,
     List<Account>? accounts,
     this.selectedAccountId = '',
     List<Game>? games,
@@ -28,7 +28,7 @@ class Overview {
     final hasPayload = root.containsKey('payload');
     final source = hasPayload ? _map(root['payload']) : root;
     return Overview(
-      schemaVersion: _int(hasPayload ? root['schemaVersion'] : null, 1),
+      schemaVersion: _int(hasPayload ? root['schemaVersion'] : null, 2),
       accounts: [
         for (final account in _list(source['accounts']))
           Account.fromJson(account),
@@ -191,35 +191,44 @@ class Step {
   Step copy() => Step(label: label, done: done, command: command);
 }
 
-/// One instance as a list row or detail panel reads it.
+/// One instance as a list row or detail panel reads it. Game-specific details
+/// arrive as display facts, keyed by a stable token such as `loader`, `java`,
+/// `memory` or `branch`; an unknown game needs no Dart change.
 class Instance {
   Instance({
     this.id = '',
     this.name = '',
     this.gameId = '',
     this.gameVersion = '',
-    Loader? loader,
     this.selected = false,
     this.installed = false,
     this.pendingInstall = false,
     this.accountId = '',
-    JavaPolicy? java,
-    LaunchSettings? launch,
-  }) : loader = loader ?? Loader(),
-       java = java ?? JavaPolicy(),
-       launch = launch ?? LaunchSettings();
+    Map<String, String>? facts,
+    this.imagePath = '',
+  }) : facts = facts ?? <String, String>{};
 
   final String id;
   final String name;
   final String gameId;
   final String gameVersion;
-  final Loader loader;
   final bool selected;
   final bool installed;
   final bool pendingInstall;
   final String accountId;
-  final JavaPolicy java;
-  final LaunchSettings launch;
+
+  /// Game-owned display facts; the surface renders the keys it knows and
+  /// ignores the rest instead of parsing them into launch decisions.
+  final Map<String, String> facts;
+
+  /// A local image path the module attached to this instance, or empty.
+  final String imagePath;
+
+  /// The loader display string the game published, or empty for vanilla.
+  String get loaderLabel => facts['loader']?.trim() ?? '';
+
+  /// The Java policy display string the game published, or empty.
+  String get javaLabel => facts['java']?.trim() ?? '';
 
   factory Instance.fromJson(Object? json) {
     final value = _map(json);
@@ -228,13 +237,12 @@ class Instance {
       name: _string(value['name']),
       gameId: _string(value['gameId']),
       gameVersion: _string(value['gameVersion']),
-      loader: Loader.fromJson(value['loader']),
       selected: _bool(value['selected']),
       installed: _bool(value['installed']),
       pendingInstall: _bool(value['pendingInstall']),
       accountId: _string(value['accountId']),
-      java: JavaPolicy.fromJson(value['java']),
-      launch: LaunchSettings.fromJson(value['launch']),
+      facts: _stringMap(value['facts']),
+      imagePath: _string(_map(value['image'])['source']),
     );
   }
 
@@ -243,151 +251,13 @@ class Instance {
     name: name,
     gameId: gameId,
     gameVersion: gameVersion,
-    loader: loader.copy(),
     selected: selected,
     installed: installed,
     pendingInstall: pendingInstall,
     accountId: accountId,
-    java: java.copy(),
-    launch: launch.copy(),
+    facts: Map<String, String>.of(facts),
+    imagePath: imagePath,
   );
-}
-
-/// One exact loader pin on an instance, with its stable uid and display name.
-class Loader {
-  Loader({this.uid = '', this.name = '', this.version = ''});
-
-  final String uid;
-  final String name;
-  final String version;
-
-  factory Loader.fromJson(Object? json) {
-    final value = _map(json);
-    return Loader(
-      uid: _string(value['uid']),
-      name: _string(value['name']),
-      version: _string(value['version']),
-    );
-  }
-
-  Loader copy() => Loader(uid: uid, name: name, version: version);
-}
-
-/// The Java policy an instance carries.
-class JavaPolicy {
-  JavaPolicy({this.mode = '', this.target = '', this.requiredMajor = 0});
-
-  /// Automatic, Managed or Explicit, as the core names them.
-  final String mode;
-  final String target;
-
-  /// Zero means the instance did not resolve a required major.
-  final int requiredMajor;
-
-  factory JavaPolicy.fromJson(Object? json) {
-    final value = _map(json);
-    return JavaPolicy(
-      mode: _string(value['mode']),
-      target: _string(value['target']),
-      requiredMajor: _int(value['requiredMajor']),
-    );
-  }
-
-  JavaPolicy copy() =>
-      JavaPolicy(mode: mode, target: target, requiredMajor: requiredMajor);
-}
-
-/// The full launch preference set, without credentials or machine paths.
-class LaunchSettings {
-  LaunchSettings({
-    this.minimumMemoryMiB = 0,
-    this.maximumMemoryMiB = 0,
-    WindowSettings? window,
-    ServerSettings? server,
-    List<String>? extraJvmArguments,
-    Map<String, String>? environmentVariables,
-    this.preLaunchCommand = '',
-    this.postExitCommand = '',
-  }) : window = window ?? WindowSettings(),
-       server = server ?? ServerSettings(),
-       extraJvmArguments = extraJvmArguments ?? <String>[],
-       environmentVariables = environmentVariables ?? <String, String>{};
-
-  final int minimumMemoryMiB;
-  final int maximumMemoryMiB;
-  final WindowSettings window;
-  final ServerSettings server;
-  final List<String> extraJvmArguments;
-  final Map<String, String> environmentVariables;
-  final String preLaunchCommand;
-  final String postExitCommand;
-
-  factory LaunchSettings.fromJson(Object? json) {
-    final value = _map(json);
-    return LaunchSettings(
-      minimumMemoryMiB: _int(value['minimumMemoryMiB']),
-      maximumMemoryMiB: _int(value['maximumMemoryMiB']),
-      window: WindowSettings.fromJson(value['window']),
-      server: ServerSettings.fromJson(value['server']),
-      extraJvmArguments: [
-        for (final argument in _list(value['extraJvmArguments']))
-          _string(argument),
-      ],
-      environmentVariables: _stringMap(value['environmentVariables']),
-      preLaunchCommand: _string(value['preLaunchCommand']),
-      postExitCommand: _string(value['postExitCommand']),
-    );
-  }
-
-  LaunchSettings copy() => LaunchSettings(
-    minimumMemoryMiB: minimumMemoryMiB,
-    maximumMemoryMiB: maximumMemoryMiB,
-    window: window.copy(),
-    server: server.copy(),
-    extraJvmArguments: List<String>.of(extraJvmArguments),
-    environmentVariables: Map<String, String>.of(environmentVariables),
-    preLaunchCommand: preLaunchCommand,
-    postExitCommand: postExitCommand,
-  );
-}
-
-/// The window shape an instance launches with.
-class WindowSettings {
-  WindowSettings({this.width = 0, this.height = 0, this.fullscreen = false});
-
-  final int width;
-  final int height;
-  final bool fullscreen;
-
-  factory WindowSettings.fromJson(Object? json) {
-    final value = _map(json);
-    return WindowSettings(
-      width: _int(value['width']),
-      height: _int(value['height']),
-      fullscreen: _bool(value['fullscreen']),
-    );
-  }
-
-  WindowSettings copy() =>
-      WindowSettings(width: width, height: height, fullscreen: fullscreen);
-}
-
-/// The optional server an instance joins after launch.
-class ServerSettings {
-  ServerSettings({this.address = '', this.port = 0});
-
-  final String address;
-  final int port;
-
-  factory ServerSettings.fromJson(Object? json) {
-    final value = _map(json);
-    return ServerSettings(
-      address: _string(value['address']),
-      port: _int(value['port']),
-    );
-  }
-
-  ServerSettings copy() => ServerSettings(address: address, port: port);
 }
 
 /// What a module actually fills, so a surface never infers it from an empty list.

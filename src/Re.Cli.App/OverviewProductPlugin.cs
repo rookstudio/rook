@@ -8,7 +8,7 @@ namespace Re.Cli.App;
 
 /// <summary>The one home-screen read a GUI needs: every game's readiness and instances plus every
 /// account, gathered from the same module contributions the terminal surfaces use. The core owns
-/// the aggregation; a game supplies its <see cref="ILauncherGame"/> snapshot and never names a
+/// the aggregation; a game supplies its <see cref="IGameStatus"/> snapshot and never names a
 /// terminal.</summary>
 [Command("re.platform/overview", Summary = "Show accounts and every game in one snapshot",
     PayloadType = "LauncherOverview",
@@ -25,54 +25,9 @@ internal sealed class OverviewCommand(OverviewSource source)
         OverviewInput input, IExecutionContext context, CancellationToken ct)
     {
         var accountList = await AccountsAsync(source.Accounts, ct).ConfigureAwait(false);
-        var provided = await Task.WhenAll(source.Games.Select(async game =>
-        {
-            try
-            {
-                return await game.InspectGameAsync(ct).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                return Failed(game.Id, game.DisplayName, exception.Message);
-            }
-        })).ConfigureAwait(false);
-        var byId = provided.ToDictionary(game => game.Id, StringComparer.Ordinal);
-        var readiness = await Task.WhenAll(source.Readiness.Select(async report =>
-        {
-            if (byId.TryGetValue(report.Id, out var existing))
-                return existing;
-            try
-            {
-                var inspected = await report.InspectAsync(ct).ConfigureAwait(false);
-                return new LauncherGameState(
-                    inspected.EcosystemId,
-                    inspected.DisplayName,
-                    inspected.Ready,
-                    inspected.Summary,
-                    inspected.Next ?? Next(inspected),
-                    inspected.Steps.Select(step => new LauncherStepView(
-                        step.Label, step.Done, step.Command)).ToArray(),
-                    SelectedAccountId: null,
-                    SelectedInstanceId: null,
-                    Instances: [])
-                {
-                    Capabilities = inspected.Capabilities,
-                    InstallState = inspected.InstallState,
-                    InstallDetail = inspected.InstallDetail,
-                    InstallEvidence = inspected.InstallEvidence,
-                    Image = inspected.Image,
-                };
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                return Failed(report.Id, report.DisplayName, exception.Message);
-            }
-        })).ConfigureAwait(false);
-        var readinessIds = source.Readiness.Select(report => report.Id)
-            .ToHashSet(StringComparer.Ordinal);
-        var games = Deduplicate(readiness
-            .Concat(provided.Where(game => !readinessIds.Contains(game.Id)))
-            .ToArray());
+        // Every game is inspected exactly once, through the same projection `rl status` uses, so
+        // the two surfaces cannot disagree about a next command or an instance.
+        var games = await GameStatusProjection.InspectAsync(source.Games, ct).ConfigureAwait(false);
         var payload = new LauncherOverview(accountList.Views, accountList.SelectedId, games);
 
         var fields = new List<ResultField>();
@@ -89,7 +44,7 @@ internal sealed class OverviewCommand(OverviewSource source)
             fields.Add(new ResultField("Game", $"{game.DisplayName} ({game.Id})"));
             fields.Add(new ResultField("Ready", game.Ready ? "ready" : "not ready"));
             fields.Add(new ResultField("Summary", game.Summary));
-            fields.Add(new ResultField("Next", game.Next ?? "ready"));
+            fields.Add(new ResultField("Next", game.Next ?? GameStatusProjection.Ready));
         }
         foreach (var account in accountList.Views)
         {
@@ -125,7 +80,7 @@ internal sealed class OverviewCommand(OverviewSource source)
                 }
                 if (game.Capabilities.UsesAccounts && game.SelectedAccountId is { } id)
                     details.Add(PresentedField.Of("Account", accountList.Views.FirstOrDefault(a => a.Id == id)?.Username ?? id));
-                if (!string.IsNullOrWhiteSpace(game.Next) && game.Next != "ready")
+                if (!string.IsNullOrWhiteSpace(game.Next) && game.Next != GameStatusProjection.Ready)
                     details.Add(PresentedField.Of("Next", game.Next, Emphasis.Accent));
                 return new PresentedCard(game.DisplayName, game.Image, details);
             }).ToArray();
@@ -163,44 +118,6 @@ internal sealed class OverviewCommand(OverviewSource source)
         }
         return new RichProductResult(true, fields, new PresentationView(sections), payload);
     }
-
-    /// <summary>A failed inspection is a typed unavailable row, not a failed platform read: one
-    /// broken game must not hide the other games or the account list.</summary>
-    private static LauncherGameState Failed(string id, string displayName, string error) =>
-        new(id, displayName, Ready: false, Summary: $"inspection failed: {error}", Next: null,
-            Steps: [], SelectedAccountId: null, SelectedInstanceId: null, Instances: []);
-
-    /// <summary>The first undone command, then the last command, matching the terminal status
-    /// surface's order without depending on it.</summary>
-    private static LauncherGameState[] Deduplicate(LauncherGameState[] games)
-    {
-        var result = new List<LauncherGameState>(games.Length);
-        var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var game in games)
-        {
-            if (!byName.TryGetValue(game.DisplayName, out var index))
-            {
-                byName[game.DisplayName] = result.Count;
-                result.Add(game);
-                continue;
-            }
-
-            var existing = result[index];
-            if (IsExternal(existing) && !IsExternal(game))
-                result[index] = game;
-        }
-
-        return result.ToArray();
-    }
-
-    private static bool IsExternal(LauncherGameState game) =>
-        !string.IsNullOrWhiteSpace(game.Capabilities.ExternalStore);
-
-    private static string Next(EcosystemReadinessReport report) =>
-        report.Next
-        ?? report.Steps.FirstOrDefault(step => !step.Done && step.Command is not null)?.Command
-        ?? report.Steps.LastOrDefault(step => step.Command is not null)?.Command
-        ?? "ready";
 
     /// <summary>Accounts are a picker convenience; an unavailable account store must not hide the
     /// game snapshots, so a failure is carried as data plus a field instead of failing the read.</summary>
@@ -243,15 +160,14 @@ internal sealed record OverviewInput();
 /// <summary>Registered by the composition root with the game contributions and account directory
 /// the loaded modules produced.</summary>
 internal sealed class OverviewProductPlugin(
-    IReadOnlyList<ILauncherGame> games,
-    IReadOnlyList<IEcosystemReadiness> readiness,
+    IReadOnlyList<IGameStatus> games,
     IAccountDirectory? accounts) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.overview");
 
     public void Configure(IPluginBuilder builder)
     {
-        builder.Export(_ => new OverviewSource(games, readiness, accounts));
+        builder.Export(_ => new OverviewSource(games, accounts));
         builder.AddCommand<OverviewCommand, OverviewInput, ProductCommandResult>();
     }
 
@@ -263,6 +179,5 @@ internal sealed class OverviewProductPlugin(
 
 /// <summary>The game and account sources one overview read aggregates.</summary>
 internal sealed record OverviewSource(
-    IReadOnlyList<ILauncherGame> Games,
-    IReadOnlyList<IEcosystemReadiness> Readiness,
+    IReadOnlyList<IGameStatus> Games,
     IAccountDirectory? Accounts);

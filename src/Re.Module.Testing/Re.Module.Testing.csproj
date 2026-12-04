@@ -13,6 +13,9 @@
     <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />
     <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" />
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
+    <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
+    <ProjectReference Include="..\Re.Kernel\Re.Kernel.csproj" />
+    <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
     <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" />
     <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />

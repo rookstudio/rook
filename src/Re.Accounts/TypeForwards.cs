@@ -15,3 +15,5 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo(typeof(global::Re.Accounts.AccountLoginResult))]
 [assembly: TypeForwardedTo(typeof(global::Re.Accounts.AccountProviderException))]
 [assembly: TypeForwardedTo(typeof(global::Re.Accounts.IAccountProvider))]
+[assembly: TypeForwardedTo(typeof(global::Re.Accounts.OfflineIdentity))]
+[assembly: TypeForwardedTo(typeof(global::Re.Accounts.IOfflineIdentities))]

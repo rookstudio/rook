@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Application.SubjectRouting;
 using Re.Host;
 using Re.Vocab.Core;
 
@@ -18,7 +19,17 @@ public sealed record PresentationDescription(
 /// ecosystem by registration order and a kind that does not claim the verb is never offered.</summary>
 public sealed class PresentationWorkflow(PluginHost host)
 {
-    private readonly PluginHost _host = host ?? throw new ArgumentNullException(nameof(host));
+    private static readonly SubjectRouteNaming Naming = new(
+        CodePrefix: "presentation",
+        NoProvider: "no installed ecosystem claims the presentable verb, so there is nothing to describe",
+        UnknownKindLead: "no installed ecosystem declares the kind",
+        UnknownKindSuffix: " presentable",
+        AmbiguousLead: "several installed ecosystems claim the presentable verb",
+        AmbiguousTail: "name one unambiguous kind with --kind so settings are never chosen by registration order",
+        MissingExportNoun: "settings describer",
+        DeclaredAs: "presentable");
+
+    private readonly SubjectRouter _router = new(host ?? throw new ArgumentNullException(nameof(host)));
 
     /// <summary>Asks the selected ecosystem to describe the subject's settings as data.</summary>
     public async Task<PresentationDescription> DescribeAsync(
@@ -28,41 +39,13 @@ public sealed class PresentationWorkflow(PluginHost host)
         ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrWhiteSpace(target.Subject);
 
-        var contributions = _host
-            .ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds)
-            .Contributions
-            .Where(item => item.Value.Aspects.Contains(Aspects.Presentable))
-            .ToArray();
-        if (contributions.Length == 0)
-            throw new InvalidOperationException(
-                "no installed ecosystem claims the presentable verb, so there is nothing to describe");
+        var route = _router.Resolve<IPresentable>(
+            target.Subject, target.Kind, Aspects.Presentable, Naming);
+        if (route.Refusal is { } refusal)
+            throw refusal.AsException();
 
-        var candidates = target.Kind is null
-            ? contributions
-            : contributions.Where(item => string.Equals(
-                item.Value.Kind, target.Kind, StringComparison.Ordinal)).ToArray();
-        if (candidates.Length == 0)
-            throw new InvalidOperationException(
-                $"no installed ecosystem declares the kind '{target.Kind}' presentable "
-                + "(installed: "
-                + string.Join(", ", contributions.Select(item => $"'{item.Value.Kind}'")) + ")");
-        if (candidates.Length > 1)
-            throw new InvalidOperationException(
-                "several installed ecosystems claim the presentable verb ("
-                + string.Join(", ", candidates.Select(item => $"'{item.Value.Kind}' from "
-                    + $"'{item.Source.Value}'"))
-                + "); name one unambiguous kind with --kind so settings are never chosen by "
-                + "registration order");
-
-        var selected = candidates[0];
-        var services = _host.Services(selected.Source);
-        if (services.GetService(typeof(IPresentable)) is not IPresentable describer)
-            throw new InvalidOperationException(
-                $"ecosystem '{selected.Source.Value}' declares '{selected.Value.Kind}' presentable "
-                + "but exports no settings describer");
-
-        var subject = new EntityRef(selected.Value.Kind, target.Subject);
-        var fields = await describer.DescribeAsync(subject, ct).ConfigureAwait(false);
-        return new PresentationDescription(subject, selected.Source, fields);
+        var resolved = route.Route!;
+        var fields = await resolved.Service.DescribeAsync(resolved.Subject, ct).ConfigureAwait(false);
+        return new PresentationDescription(resolved.Subject, resolved.Source, fields);
     }
 }

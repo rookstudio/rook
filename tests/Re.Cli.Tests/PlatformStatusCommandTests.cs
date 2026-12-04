@@ -8,12 +8,12 @@ using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
 
-/// <summary>The platform-wide first-run surface: it aggregates the readiness reports games
-/// contribute and names the next command, without the core naming a game.</summary>
+/// <summary>The platform-wide first-run surface: it aggregates the game statuses modules contribute
+/// and names the next command, without the core naming a game.</summary>
 public sealed class PlatformStatusCommandTests
 {
     [Fact]
-    public async Task Status_WithNoReadiness_ReportsNoGameModulesInstalled()
+    public async Task Status_WithNoGames_ReportsNoGameModulesInstalled()
     {
         var harness = await BuildAsync([]);
 
@@ -27,18 +27,18 @@ public sealed class PlatformStatusCommandTests
     }
 
     [Fact]
-    public async Task Status_AggregatesReadyAndUnreadyEcosystems()
+    public async Task Status_AggregatesReadyAndUnreadyGames()
     {
         var harness = await BuildAsync(
         [
-            Readiness(
+            Game(
                 "eco:forest",
                 "Forest",
                 ready: true,
                 "all set",
                 new ReadinessStep("Account", true, "rl account login"),
                 new ReadinessStep("Java", true, "rl java install")),
-            Readiness(
+            Game(
                 "eco:ocean",
                 "Ocean",
                 ready: false,
@@ -63,17 +63,17 @@ public sealed class PlatformStatusCommandTests
     }
 
     [Fact]
-    public async Task Status_JsonCarriesTheFourColumnsPerEcosystem()
+    public async Task Status_JsonCarriesTheFourColumnsPerGame()
     {
         var harness = await BuildAsync(
         [
-            Readiness(
+            Game(
                 "eco:forest",
                 "Forest",
                 ready: true,
                 "all set",
                 new ReadinessStep("Account", true, "rl account login")),
-            Readiness(
+            Game(
                 "eco:ocean",
                 "Ocean",
                 ready: false,
@@ -111,10 +111,10 @@ public sealed class PlatformStatusCommandTests
     }
 
     [Fact]
-    public async Task Status_CarriesALauncherGamesLocalImage()
+    public async Task Status_CarriesAGamesLocalImage()
     {
         var image = new ImageRef(ImageRole.Emblem, "/tmp/game.png");
-        var harness = await BuildAsync([], [new FakeLauncherGame(image)]);
+        var harness = await BuildAsync([new FakeGameStatus("eco:alone", "Alone", image)]);
 
         var run = await harness.RunAsync(["--json", "status"]);
 
@@ -127,9 +127,49 @@ public sealed class PlatformStatusCommandTests
     }
 
     [Fact]
-    public async Task Status_IncludesLauncherGamesWithoutReadiness()
+    public async Task Status_ProjectsInstancesInstallStateAndCapabilities()
     {
-        var harness = await BuildAsync([], [new FakeLauncherGame()]);
+        var status = new GameStatus("eco:forest", "Forest", false, "needs setup", [])
+        {
+            Instances =
+            [
+                new LauncherInstanceView(
+                    "inst:one", "Survival", "eco:forest", "1.21",
+                    Selected: true, Installed: true, PendingInstall: false, AccountId: "acc"),
+            ],
+            SelectedInstanceId = "inst:one",
+            SelectedAccountId = "acc",
+            Capabilities = new GameCapabilities
+            {
+                ContributesInstances = true,
+                UsesAccounts = true,
+                ManagesInstall = true,
+            },
+            InstallState = LauncherGameInstallState.Installed,
+            InstallDetail = "manifest complete",
+        };
+        var harness = await BuildAsync([new FakeGameStatus(status)]);
+
+        var run = await harness.RunAsync(["--json", "status"]);
+
+        run.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var game = document.RootElement.GetProperty("data")
+            .GetProperty("payload").GetProperty("games")[0];
+        game.GetProperty("selectedInstanceId").GetString().Should().Be("inst:one");
+        game.GetProperty("selectedAccountId").GetString().Should().Be("acc");
+        game.GetProperty("installState").GetString().Should().Be("installed");
+        game.GetProperty("capabilities").GetProperty("contributesInstances").GetBoolean()
+            .Should().BeTrue();
+        var instance = game.GetProperty("instances").EnumerateArray().Single();
+        instance.GetProperty("id").GetString().Should().Be("inst:one");
+        instance.GetProperty("selected").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Status_IncludesEveryContributedGame()
+    {
+        var harness = await BuildAsync([new FakeGameStatus("eco:alone", "Alone")]);
 
         var run = await harness.RunAsync(["status"]);
 
@@ -138,12 +178,12 @@ public sealed class PlatformStatusCommandTests
     }
 
     [Fact]
-    public async Task Status_OneBrokenReadinessDoesNotHideTheOthers()
+    public async Task Status_OneBrokenInspectionDoesNotHideTheOthers()
     {
         var harness = await BuildAsync(
         [
-            new ThrowingReadiness("eco:broken", "Broken"),
-            Readiness(
+            new ThrowingGameStatus("eco:broken", "Broken"),
+            Game(
                 "eco:forest",
                 "Forest",
                 ready: false,
@@ -161,20 +201,20 @@ public sealed class PlatformStatusCommandTests
     }
 
     [Fact]
-    public void Next_PrefersTheReportSuppliedCommand()
+    public void Next_PrefersTheStatusSuppliedCommand()
     {
-        var report = new EcosystemReadinessReport(
-            "eco:forest", "Forest", Ready: false, "not ready",
+        var status = new GameStatus(
+            "eco:forest", "Forest", false, "not ready",
             [new ReadinessStep("Account", false, "rl account login")],
             Next: "rl forest play");
 
-        PlatformStatusCommand.Next(report).Should().Be("rl forest play");
+        PlatformStatusCommand.Next(status).Should().Be("rl forest play");
     }
 
     [Fact]
     public void Next_IsTheFirstUndoneStepThatNamesACommand()
     {
-        var report = Report(
+        var status = Status(
             "eco:forest",
             "Forest",
             ready: false,
@@ -184,13 +224,13 @@ public sealed class PlatformStatusCommandTests
             new ReadinessStep("Mods", false, "rl mods add"),
             new ReadinessStep("Instance", false, "rl instance create"));
 
-        PlatformStatusCommand.Next(report).Should().Be("rl mods add");
+        PlatformStatusCommand.Next(status).Should().Be("rl mods add");
     }
 
     [Fact]
-    public void Next_ForAReadyEcosystem_IsTheLastStepThatNamesACommand()
+    public void Next_ForAReadyGame_IsTheLastStepThatNamesACommand()
     {
-        var report = Report(
+        var status = Status(
             "eco:forest",
             "Forest",
             ready: true,
@@ -199,20 +239,20 @@ public sealed class PlatformStatusCommandTests
             new ReadinessStep("Java", true, "rl java install"),
             new ReadinessStep("Launch", true, "rl forest launch"));
 
-        PlatformStatusCommand.Next(report).Should().Be("rl forest launch");
+        PlatformStatusCommand.Next(status).Should().Be("rl forest launch");
     }
 
     [Fact]
     public void Next_WithNoCommands_IsReady()
     {
-        var report = Report(
+        var status = Status(
             "eco:forest",
             "Forest",
             ready: true,
             "all set",
             new ReadinessStep("Account", true, null));
 
-        PlatformStatusCommand.Next(report).Should().Be("ready");
+        PlatformStatusCommand.Next(status).Should().Be("ready");
     }
 
     [Fact]
@@ -243,15 +283,15 @@ public sealed class PlatformStatusCommandTests
         catalog.Diagnostics.Should().BeEmpty();
     }
 
-    private static IEcosystemReadiness Readiness(
+    private static IGameStatus Game(
         string id,
         string displayName,
         bool ready,
         string summary,
         params ReadinessStep[] steps) =>
-        new FakeReadiness(Report(id, displayName, ready, summary, steps));
+        new FakeGameStatus(Status(id, displayName, ready, summary, steps));
 
-    private static EcosystemReadinessReport Report(
+    private static GameStatus Status(
         string id,
         string displayName,
         bool ready,
@@ -259,26 +299,21 @@ public sealed class PlatformStatusCommandTests
         params ReadinessStep[] steps) =>
         new(id, displayName, ready, summary, steps);
 
-    private static Task<SurfaceFixture.CliHarness> BuildAsync(
-        IReadOnlyList<IEcosystemReadiness> readiness,
-        IReadOnlyList<ILauncherGame>? games = null)
+    private static Task<SurfaceFixture.CliHarness> BuildAsync(IReadOnlyList<IGameStatus> games)
     {
-        var plugin = new StatusPlugin(readiness, games ?? []);
+        var plugin = new StatusPlugin(games);
         return SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),
             (StatusPlugin.Id, plugin, TrustLevel.Trusted));
     }
 
-    private sealed class StatusPlugin(
-        IReadOnlyList<IEcosystemReadiness> readiness,
-        IReadOnlyList<ILauncherGame> games) : IPlugin
+    private sealed class StatusPlugin(IReadOnlyList<IGameStatus> games) : IPlugin
     {
         public static readonly PluginId Id = new("test.platform.status");
 
         public void Configure(IPluginBuilder builder)
         {
-            builder.Export<IReadOnlyList<IEcosystemReadiness>>(_ => readiness);
-            builder.Export<IReadOnlyList<ILauncherGame>>(_ => games);
+            builder.Export<IReadOnlyList<IGameStatus>>(_ => games);
             builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, ProductCommandResult>();
         }
 
@@ -288,45 +323,38 @@ public sealed class PlatformStatusCommandTests
         public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
     }
 
-    private sealed class FakeLauncherGame(ImageRef? image = null) : ILauncherGame
+    private sealed class FakeGameStatus : IGameStatus
     {
-        public string Id => "eco:alone";
+        private readonly GameStatus _status;
 
-        public string DisplayName => "Alone";
+        public FakeGameStatus(GameStatus status) => _status = status;
 
-        public Task<LauncherGameState> InspectGameAsync(CancellationToken ct = default) =>
-            Task.FromResult(new LauncherGameState(
-                Id,
-                DisplayName,
-                Ready: false,
+        public FakeGameStatus(string id, string displayName, ImageRef? image = null) =>
+            _status = new GameStatus(
+                id,
+                displayName,
+                false,
                 "needs setup",
-                "rl alone setup",
-                [new LauncherStepView("Setup", false, "rl alone setup")],
-                SelectedAccountId: null,
-                SelectedInstanceId: null,
-                Instances: [])
+                [new ReadinessStep("Setup", false, "rl alone setup")])
             {
                 Image = image,
-            });
+            };
+
+        public string Id => _status.Id;
+
+        public string DisplayName => _status.DisplayName;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(_status);
     }
 
-    private sealed class ThrowingReadiness(string id, string displayName) : IEcosystemReadiness
+    private sealed class ThrowingGameStatus(string id, string displayName) : IGameStatus
     {
         public string Id => id;
 
         public string DisplayName => displayName;
 
-        public Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct = default) =>
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             throw new InvalidOperationException("probe exploded");
-    }
-
-    private sealed class FakeReadiness(EcosystemReadinessReport report) : IEcosystemReadiness
-    {
-        public string Id => report.EcosystemId;
-
-        public string DisplayName => report.DisplayName;
-
-        public Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct = default) =>
-            Task.FromResult(report);
     }
 }

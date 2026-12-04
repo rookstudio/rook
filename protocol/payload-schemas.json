@@ -1,9 +1,9 @@
 {
   "generatedBy": "tools/Re.PayloadGen",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "payloads": {
     "LauncherAccountBindingsView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "bindings": {
           "type": "array",
@@ -16,7 +16,7 @@
       }
     },
     "LauncherAccountList": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "accounts": {
           "type": "array",
@@ -33,7 +33,7 @@
       }
     },
     "LauncherCommandCatalog": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "commands": {
           "type": "array",
@@ -46,7 +46,7 @@
       }
     },
     "LauncherDaemonStatusView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "listening": {
           "type": "boolean",
@@ -71,7 +71,7 @@
       }
     },
     "LauncherDoctorView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "healthy": {
           "type": "boolean",
@@ -92,7 +92,7 @@
       }
     },
     "LauncherGameList": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "games": {
           "type": "array",
@@ -105,7 +105,7 @@
       }
     },
     "LauncherOperationListView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "operations": {
           "type": "array",
@@ -118,7 +118,7 @@
       }
     },
     "LauncherOverview": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "accounts": {
           "type": "array",
@@ -135,7 +135,7 @@
         "games": {
           "type": "array",
           "items": {
-            "ref": "LauncherGameState",
+            "ref": "LauncherGameView",
             "nullable": false
           },
           "nullable": false
@@ -143,7 +143,7 @@
       }
     },
     "LauncherSettingView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "key": {
           "type": "string",
@@ -176,7 +176,7 @@
       }
     },
     "LauncherSettingsList": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "settings": {
           "type": "array",
@@ -189,7 +189,7 @@
       }
     },
     "LauncherShareCheckView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "profile": {
           "ref": "LauncherShareProfileView",
@@ -210,7 +210,7 @@
       }
     },
     "LauncherShareCodeView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "profile": {
           "ref": "LauncherShareProfileView",
@@ -223,7 +223,7 @@
       }
     },
     "LauncherShareImportView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "profile": {
           "ref": "LauncherShareProfileView",
@@ -252,7 +252,7 @@
       }
     },
     "LauncherSharePreviewView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "name": {
           "type": "string",
@@ -337,7 +337,7 @@
       }
     },
     "LauncherShareProfileList": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "profiles": {
           "type": "array",
@@ -350,7 +350,7 @@
       }
     },
     "LauncherShareProfileView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "profileId": {
           "type": "string",
@@ -446,7 +446,7 @@
       }
     },
     "LauncherSharePublishView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "profile": {
           "ref": "LauncherShareProfileView",
@@ -459,7 +459,7 @@
       }
     },
     "LauncherShareSyncView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "items": {
           "type": "array",
@@ -476,7 +476,7 @@
       }
     },
     "LauncherShareTargetList": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "targets": {
           "type": "array",
@@ -497,7 +497,7 @@
       }
     },
     "LauncherUpdateApplyView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "version": {
           "type": "string",
@@ -518,7 +518,7 @@
       }
     },
     "LauncherUpdateView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "channel": {
           "type": "string",
@@ -551,7 +551,7 @@
       }
     },
     "ModuleAuditView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "trustMode": {
           "type": "string",
@@ -608,7 +608,7 @@
       }
     },
     "ModuleListView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "modules": {
           "type": "array",
@@ -649,7 +649,7 @@
       }
     },
     "ModuleRegistryInstallView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "requested": {
           "type": "string",
@@ -674,7 +674,7 @@
       }
     },
     "ModuleRegistryUpdateView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "requested": {
           "type": "string",
@@ -699,7 +699,7 @@
       }
     },
     "ModuleRegistryView": {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
       "properties": {
         "source": {
           "type": "string",

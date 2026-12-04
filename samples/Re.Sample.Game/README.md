@@ -8,14 +8,15 @@ A game module owns exactly three things:
 
 1. **Manifest kind** — `module.json` declares `"kind": "game"`, so the launcher lists it as a game
    ecosystem rather than an app plugin.
-2. **Readiness** — an `IEcosystemReadiness` with a stable `eco:<game>` id tells the overview whether
-   the game is installed, how it is managed and what to do next.
+2. **Game status** — an `IGameStatus` with a stable `eco:<game>` id tells the overview whether
+   the game is installed, which instances it owns, how it is managed and what to do next.
 3. **A payload-declaring command plus art** — every product command carries its typed payload name
    (here `SampleStatus`) and its own ASCII art, so a surface renders the game without a central
    game list.
 
-The example is self-contained: readiness reports a local install and `sample status` prints a
-compact fetch page with flat fields, a typed `SampleStatusView`, an emblem and logo art.
+The example is self-contained: the game status reports a local install and one neutral instance,
+and `sample status` prints a compact fetch page with flat fields, a typed `SampleStatus`, an emblem
+and logo art.
 
 ## Build and test
 
@@ -27,7 +28,8 @@ dotnet test ../../tests/Re.Sample.Game.Tests/Re.Sample.Game.Tests.csproj
 ```
 
 The test project runs `ModuleConformance.Inspect` with `ModuleKind.Game` and the real
-`ModuleTestHost`, covering load, command listing, readiness and an end-to-end `sample status` run.
+`ModuleTestHost`, covering load, command listing, game status and an end-to-end `sample status`
+run.
 
 ## Publish and install
 
@@ -43,7 +45,7 @@ described in `docs/module-sdk.md`.
 
 ## Next steps
 
-- Replace `GameReadiness` and `GameOperations` with the game's real install detection and
+- Replace `SampleGameStatus` and `GameOperations` with the game's real install detection and
   operations; keep the module id, the command route and the payload type stable.
 - Keep `[assembly: LauncherModuleContract(ModuleContract.Version)]` so the host can verify the
   ABI the module was built against.

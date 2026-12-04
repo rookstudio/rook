@@ -21,7 +21,7 @@ void main() {
   test('a built-in payload decodes to its generated model', () {
     final decoded = typedCommandPayload(result(
       type: 'LauncherAccountList',
-      version: 1,
+      version: 2,
       payload: {
         'accounts': [
           {
@@ -41,6 +41,67 @@ void main() {
     expect(list.selectedAccountId, 'offline:alice');
     expect(list.accounts.single.username, 'alice');
     expect(list.accounts.single.offline, isTrue);
+  });
+
+  test('overview decodes games and neutral instance facts', () {
+    final decoded = typedCommandPayload(result(
+      type: 'LauncherOverview',
+      version: 2,
+      payload: {
+        'accounts': const [],
+        'selectedAccountId': null,
+        'games': [
+          {
+            'id': 'eco:minecraft',
+            'displayName': 'Minecraft',
+            'ready': true,
+            'summary': 'Ready',
+            'next': null,
+            'steps': const [],
+            'instances': [
+              {
+                'id': 'main',
+                'name': 'Main',
+                'gameId': 'eco:minecraft',
+                'gameVersion': '1.21.1',
+                'selected': true,
+                'installed': true,
+                'pendingInstall': false,
+                'accountId': null,
+                'facts': {'loader': 'Fabric 0.16.10', 'memory': '4096 MiB'},
+                'image': null,
+              },
+            ],
+            'selectedInstanceId': 'main',
+            'selectedAccountId': null,
+            'capabilities': {
+              'contributesInstances': true,
+              'usesAccounts': false,
+              'hasMods': true,
+              'managesInstall': true,
+              'managesLaunch': true,
+              'externalStore': null,
+            },
+            'installState': 'installed',
+            'installDetail': null,
+            'installEvidence': null,
+            'image': null,
+          },
+        ],
+      },
+    ));
+
+    expect(decoded, isA<LauncherOverview>());
+    final overview = decoded! as LauncherOverview;
+    final game = overview.games.single;
+    expect(game, isA<LauncherGameView>());
+    expect(game.selectedInstanceId, 'main');
+    expect(game.capabilities.hasMods, isTrue);
+    expect(game.installState, 'installed');
+    final instance = game.instances.single;
+    expect(instance.gameVersion, '1.21.1');
+    expect(instance.facts['loader'], 'Fabric 0.16.10');
+    expect(instance.facts['memory'], '4096 MiB');
   });
 
   test('a newer built-in schema is refused, not coerced', () {

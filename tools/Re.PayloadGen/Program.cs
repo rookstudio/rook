@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Re.Abi;
+using Re.Product;
 
 var options = Options.Parse(args);
 if (options.Error is { Length: > 0 } error)
@@ -208,7 +209,7 @@ static string EmitDart(
     builder.AppendLine("/// The schema version each payload root declares.");
     builder.AppendLine("const Map<String, int> payloadSchemaVersions = {");
     foreach (var name in roots.Keys)
-        builder.AppendLine($"  '{name}': 1,");
+        builder.AppendLine($"  '{name}': {LauncherContract.Version},");
     builder.AppendLine("};");
     builder.AppendLine();
 
@@ -282,7 +283,7 @@ static string EmitSchema(
     {
         payloads[name] = new
         {
-            schemaVersion = 1,
+            schemaVersion = LauncherContract.Version,
             properties = Properties(type)
                 .Select(PropertyModel.Create)
                 .ToDictionary(property => property.WireName, property => property.Schema),
@@ -291,7 +292,7 @@ static string EmitSchema(
     var document = new
     {
         generatedBy = "tools/Re.PayloadGen",
-        schemaVersion = 1,
+        schemaVersion = LauncherContract.Version,
         payloads,
     };
     return JsonSerializer.Serialize(document, new JsonSerializerOptions

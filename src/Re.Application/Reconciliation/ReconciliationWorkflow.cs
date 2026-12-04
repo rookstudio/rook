@@ -1,4 +1,5 @@
 using Re.Abi;
+using Re.Application.SubjectRouting;
 using Re.Host;
 using Re.Kernel;
 using Re.Kernel.Contracts;
@@ -12,6 +13,7 @@ public sealed class ReconciliationWorkflow
     private readonly PluginHost _host;
     private readonly KernelWorkspace _workspace;
     private readonly IFetcher? _fetcher;
+    private readonly SubjectRouter _router;
 
     /// <summary>Creates a workflow over the host and kernel surroundings.</summary>
     public ReconciliationWorkflow(
@@ -22,6 +24,7 @@ public sealed class ReconciliationWorkflow
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _workspace = workspace ?? KernelWorkspace.Default();
         _fetcher = fetcher;
+        _router = new SubjectRouter(_host);
     }
 
     /// <summary>Builds and validates a plan without applying an effect.</summary>
@@ -31,7 +34,7 @@ public sealed class ReconciliationWorkflow
     {
         var route = Resolve(target, "plan");
         var planned = await route.Planner.PlanAsync(route.Subject, ct);
-        var storage = await DescribeStorageAsync(route, ct);
+        var storage = await SubjectRouter.DescribeStorageAsync(route.Storage, route.Subject, ct);
 
         using var owned = _fetcher is null ? new HttpFetcher() : null;
         var fetcher = _fetcher ?? owned!;
@@ -180,7 +183,7 @@ public sealed class ReconciliationWorkflow
     {
         var route = Resolve(target, "inspect");
         var planned = await route.Planner.PlanAsync(route.Subject, ct);
-        var storage = await DescribeStorageAsync(route, ct);
+        var storage = await SubjectRouter.DescribeStorageAsync(route.Storage, route.Subject, ct);
         await using var session = OpenSession(storage, [], fetcher: null);
         var unsatisfied = await session.Reconciler.UnsatisfiedAsync(
             planned.Select(item => item.Step).ToArray(),
@@ -214,7 +217,7 @@ public sealed class ReconciliationWorkflow
         // Storage boundaries are declaration-only, so they are read before recovery: an interrupted
         // step written against an external root must be observed against that same root, not the
         // workspace world. The recovery report and the apply that follows then describe one world.
-        var storage = await DescribeStorageAsync(route, ct);
+        var storage = await SubjectRouter.DescribeStorageAsync(route.Storage, route.Subject, ct);
 
         RecoveryReport recovered;
         await using (var recoverySession = new KernelSession(
@@ -390,75 +393,54 @@ public sealed class ReconciliationWorkflow
                 item.Step, item.Case, item.Targets)).ToArray(),
             unconsented);
 
+    private static SubjectRouteNaming Naming(string verb) => new(
+        CodePrefix: "reconciliation",
+        NoProvider: $"no installed ecosystem claims the reconcile verb, so there is nothing to {verb}",
+        UnknownKindLead: "no installed ecosystem declares the kind",
+        AmbiguousLead: "several installed ecosystems claim the reconcile verb",
+        AmbiguousTail: $"name one unambiguous kind with --kind so the {verb} is never chosen by registration order",
+        MissingExportNoun: "planner",
+        DeclaredAs: "reconcilable",
+        MissingExportCode: "missing-planner");
+
+    private static readonly SubjectRouteNaming StorageNaming = new(
+        CodePrefix: "reconciliation",
+        NoProvider: "no installed ecosystem claims the reconcile verb",
+        UnknownKindLead: "no installed ecosystem declares the kind",
+        AmbiguousLead: "several installed ecosystems claim the reconcile verb",
+        AmbiguousTail: "name one unambiguous kind with --kind",
+        MissingExportNoun: "storage boundary provider",
+        MissingExportHint: "filesystem authority cannot be inferred from a subject id",
+        MissingExportCode: "missing-storage");
+
     private RoutedReconciliation Resolve(ReconciliationTarget target, string verb)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrWhiteSpace(target.Subject);
-        var contributions = _host
-            .ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds)
-            .Contributions
-            .Where(item => item.Value.Aspects.Contains(Aspects.Reconcilable))
-            .ToArray();
-        if (contributions.Length == 0)
-            throw new InvalidOperationException(
-                $"no installed ecosystem claims the reconcile verb, so there is nothing to {verb}");
 
-        var candidates = target.Kind is null
-            ? contributions
-            : contributions.Where(item => string.Equals(
-                item.Value.Kind, target.Kind, StringComparison.Ordinal)).ToArray();
-        if (candidates.Length == 0)
-            throw new InvalidOperationException(
-                $"no installed ecosystem declares the kind '{target.Kind}' (installed: "
-                + string.Join(", ", contributions.Select(item => $"'{item.Value.Kind}'")) + ")");
-        if (candidates.Length > 1)
-            throw new InvalidOperationException(
-                "several installed ecosystems claim the reconcile verb ("
-                + string.Join(", ", candidates.Select(item => $"'{item.Value.Kind}' from "
-                    + $"'{item.Source.Value}'"))
-                + $"); name one unambiguous kind with --kind so the {verb} is never chosen by "
-                + "registration order");
+        var planner = _router.Resolve<IReconcilable>(
+            target.Subject, target.Kind, Aspects.Reconcilable, Naming(verb));
+        if (planner.Refusal is { } plannerRefusal)
+            throw plannerRefusal.AsException();
+        var plannerRoute = planner.Route!;
 
-        var selected = candidates[0];
-        var services = _host.Services(selected.Source);
-        if (services.GetService(typeof(IReconcilable)) is not IReconcilable planner)
-            throw new InvalidOperationException(
-                $"ecosystem '{selected.Source.Value}' declares '{selected.Value.Kind}' reconcilable "
-                + "but exports no planner");
-        if (services.GetService(typeof(IStorageBoundaryProvider))
-            is not IStorageBoundaryProvider storage)
-        {
-            throw new InvalidOperationException(
-                $"ecosystem '{selected.Source.Value}' owns '{selected.Value.Kind}' but exports no "
-                + "storage boundary provider; filesystem authority cannot be inferred from a subject id");
-        }
+        var storage = _router.Resolve<IStorageBoundaryProvider>(
+            target.Subject, target.Kind, Aspects.Reconcilable, StorageNaming,
+            source: plannerRoute.Source);
+        if (storage.Refusal is { } storageRefusal)
+            throw storageRefusal.AsException();
 
         var sources = _host.ExtensionPoint<SourceDeclaration>(VocabularyPoints.Sources)
             .Contributions
-            .Where(item => item.Source == selected.Source)
+            .Where(item => item.Source == plannerRoute.Source)
             .Select(item => item.Value)
             .ToArray();
         return new RoutedReconciliation(
-            selected.Source,
-            new EntityRef(selected.Value.Kind, target.Subject),
-            planner,
-            storage,
+            plannerRoute.Source,
+            plannerRoute.Subject,
+            plannerRoute.Service,
+            storage.Route!.Service,
             sources);
-    }
-
-    private static async Task<SubjectStorage> DescribeStorageAsync(
-        RoutedReconciliation route,
-        CancellationToken ct)
-    {
-        var declaration = await route.Storage.DescribeAsync(route.Subject, ct);
-        return new SubjectStorage(
-            declaration.WritableRoots.Where(root => root.Kind == "fs")
-                .Select(root => root.Target)
-                .Distinct(StringComparer.Ordinal)
-                .ToArray(),
-            declaration.SealedSubtrees.Where(seal => seal.Kind == "fs")
-                .Select(seal => new Seal(seal.Kind, seal.Prefix, seal.Reason))
-                .ToArray());
     }
 
     private KernelSession OpenSession(
@@ -524,8 +506,4 @@ public sealed class ReconciliationWorkflow
         IReconcilable Planner,
         IStorageBoundaryProvider Storage,
         IReadOnlyList<SourceDeclaration> Sources);
-
-    private sealed record SubjectStorage(
-        IReadOnlyList<string> WritableRoots,
-        IReadOnlyList<Seal> Seals);
 }

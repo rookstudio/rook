@@ -154,7 +154,16 @@ public sealed record DoctorFinding(
     string Code,
     DoctorSeverity Severity,
     string? Remediation = null,
-    DoctorRepairDisposition RepairDisposition = DoctorRepairDisposition.None);
+    DoctorRepairDisposition RepairDisposition = DoctorRepairDisposition.None)
+{
+    /// <summary>Human-readable evidence for this finding, or null when the code speaks for itself.
+    /// The value is safe to display: no credentials and no secret-bearing paths.</summary>
+    public string? Message { get; init; }
+
+    /// <summary>Structured, non-secret evidence such as a path, version or incident count. Keys
+    /// are stable tokens so a surface can render them without parsing the message.</summary>
+    public IReadOnlyDictionary<string, string>? Details { get; init; }
+}
 
 /// <summary>A safe diagnostic exposed to CLI and future GUI surfaces.</summary>
 public sealed record DoctorDiagnostic(
@@ -163,7 +172,14 @@ public sealed record DoctorDiagnostic(
     string Code,
     DoctorSeverity Severity,
     string? Remediation,
-    DoctorRepairDisposition RepairDisposition);
+    DoctorRepairDisposition RepairDisposition)
+{
+    /// <summary>Human-readable evidence copied from the probe finding.</summary>
+    public string? Message { get; init; }
+
+    /// <summary>Structured, non-secret evidence copied from the probe finding.</summary>
+    public IReadOnlyDictionary<string, string>? Details { get; init; }
+}
 
 /// <summary>Immutable result of a complete product health inspection.</summary>
 public sealed record DoctorReport(

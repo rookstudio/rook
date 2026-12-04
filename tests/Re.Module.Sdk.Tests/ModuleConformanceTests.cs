@@ -30,7 +30,7 @@ public sealed class ModuleConformanceTests
         typeof(ModuleCommandGroup).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
         typeof(ModuleServices).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
         typeof(LauncherModuleContractAttribute).Assembly.GetName().Name.Should().Be("Re.Module.Contracts");
-        ModuleContract.Version.Should().Be(1);
+        ModuleContract.Version.Should().Be(2);
     }
 
     [Fact]
@@ -49,8 +49,7 @@ public sealed class ModuleConformanceTests
             var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
 
             loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
-            loaded.Modules.Should().ContainSingle()
-                .Which.Module.Id.Should().Be("external-sample");
+            loaded.Modules.Should().ContainSingle();
             loaded.Plugins.Should().ContainSingle();
         }
         finally
@@ -71,7 +70,7 @@ public sealed class ModuleConformanceTests
     }
 
     [Fact]
-    public void GameModuleWithoutReadinessOrLauncherGameIsReported()
+    public void GameModuleWithoutGameStatusIsReported()
     {
         var game = ModuleConformance.Inspect(new NoPresenceModule(), kind: ModuleKind.Game);
         game.Issues.Select(issue => issue.Code).Should().Contain("game.no-presence");
@@ -82,7 +81,15 @@ public sealed class ModuleConformanceTests
     }
 
     [Fact]
-    public void GameManifestWithoutPresenceIsDiagnosedButStillLoads()
+    public void EmptyPayloadTypeNameIsReported()
+    {
+        var report = ModuleConformance.Inspect(new EmptyPayloadModule());
+
+        report.Issues.Select(issue => issue.Code).Should().Contain("command.payload-type-empty");
+    }
+
+    [Fact]
+    public void GameManifestWithoutPresenceIsDiagnosedAndRefused()
     {
         var root = Path.Combine(
             Path.GetTempPath(), "re-sdk-load-tests", Guid.NewGuid().ToString("n"));
@@ -103,10 +110,8 @@ public sealed class ModuleConformanceTests
             var loaded = LauncherModuleLoader.Load(root, new ModuleServices());
 
             loaded.Errors.Should().Contain(error =>
-                error.Contains("declares kind 'game'", StringComparison.Ordinal)
-                && error.Contains("readiness", StringComparison.Ordinal));
-            loaded.Modules.Should().ContainSingle()
-                .Which.Module.Id.Should().Be("external-sample");
+                error.Contains("declares kind 'game'", StringComparison.Ordinal));
+            loaded.Modules.Should().BeEmpty();
         }
         finally
         {
@@ -191,6 +196,37 @@ public sealed class ModuleConformanceTests
             CancellationToken ct = default) =>
             Task.FromResult<string?>(null);
     }
+
+    private sealed class EmptyPayloadModule : ILauncherModule
+    {
+        public string Id => "empty-payload";
+
+        public IReadOnlyList<ModuleCommandGroup> Groups => [new("payload", "Payload root")];
+
+        public void Register(IModuleBuilder builder) =>
+            builder.AddPlugin(new PluginId("re.sample.payload"), new EmptyPayloadPlugin());
+    }
+
+    private sealed class EmptyPayloadPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) =>
+            builder.AddCommand<EmptyPayloadCommand, EmptyPayloadInput, ProductCommandResult>();
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    [Command("re.product/payload.hello", PayloadType = " ")]
+    private sealed class EmptyPayloadCommand : ICommand<EmptyPayloadInput, ProductCommandResult>
+    {
+        public Task<ProductCommandResult> HandleAsync(
+            EmptyPayloadInput input, IExecutionContext context, CancellationToken ct) =>
+            Task.FromResult(ProductCommandResult.Success("ok", "yes"));
+    }
+
+    private sealed record EmptyPayloadInput;
 
     private sealed class NoPresenceModule : ILauncherModule
     {

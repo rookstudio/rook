@@ -47,7 +47,7 @@ public sealed class AccountsModule : ILauncherModule
         services.Provide<IAccountDirectory>(accounts);
         services.Provide(service);
         services.Provide<IAccountSessionBroker>(service);
-        services.Provide<IOfflineAccounts>(new OfflineAccountProvisioner(accounts, service, providers));
+        services.Provide<IOfflineIdentities>(new OfflineIdentities(accounts, store));
 
         builder.AddPlugin(
             AccountProductPlugin.Id,

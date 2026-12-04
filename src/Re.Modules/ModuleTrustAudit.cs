@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Re.Module.Sdk;
 
 namespace Re.Modules;
@@ -95,17 +94,15 @@ public static class ModuleTrustAudit
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
             errors.Add(policy.ConfigurationError);
 
-        ECDsa? key = ModuleTrustVerifier.LoadPolicyKey(policy, out var keyError);
-        var keyConfigured = !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
-            || !string.IsNullOrWhiteSpace(policy.PublicKeyPem);
+        using var keys = ModuleTrustVerifier.LoadPolicyKeys(policy, out var keyError);
+        var keyConfigured = policy.HasConfiguredKey;
         if (keyError is not null && keyConfigured)
             errors.Add(keyError);
         if (policy.Mode == ModuleTrustMode.Pinned && !keyConfigured)
             errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
 
-        using var keyLifetime = key;
         var trustMode = policy.Mode.ToString().ToLowerInvariant();
-        if (policy.Mode == ModuleTrustMode.Pinned && key is null)
+        if (policy.Mode == ModuleTrustMode.Pinned && keys.Keys.Count == 0)
             return new ModuleTrustAuditResult(trustMode, entries, errors);
 
         ModuleRevocationList? revocationList = null;
@@ -117,9 +114,9 @@ public static class ModuleTrustAudit
         }
         else if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
-            revocationList = ModuleRevocationList.Load(
+            revocationList = ModuleRevocationList.LoadWithKeys(
                 policy.RevocationPath,
-                key,
+                keys.Keys,
                 keyError,
                 TimeSpan.FromDays(policy.OfflineGraceDays),
                 DateTimeOffset.UtcNow,
@@ -196,11 +193,12 @@ public static class ModuleTrustAudit
                 permissions,
                 directory,
                 policy,
-                key,
+                null,
                 keyError,
                 manifest.SignatureVersion,
                 manifest.Files,
-                revocationList);
+                revocationList,
+                keys.Keys);
             entries.Add(new ModuleTrustAuditEntry(
                 manifest.Id,
                 manifest.Version,
@@ -253,24 +251,22 @@ public static class ModuleTrustAudit
         if (!string.IsNullOrWhiteSpace(policy.ConfigurationError))
             errors.Add(policy.ConfigurationError);
 
-        ECDsa? key = ModuleTrustVerifier.LoadPolicyKey(policy, out var keyError);
-        var keyConfigured = !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
-            || !string.IsNullOrWhiteSpace(policy.PublicKeyPem);
+        using var keys = ModuleTrustVerifier.LoadPolicyKeys(policy, out var keyError);
+        var keyConfigured = policy.HasConfiguredKey;
         if (keyError is not null && keyConfigured)
             errors.Add(keyError);
         if (policy.Mode == ModuleTrustMode.Pinned && !keyConfigured)
             errors.Add("Module trust is pinned but RL_MODULE_TRUST_KEY is not set.");
 
-        using var keyLifetime = key;
-        if (policy.Mode == ModuleTrustMode.Pinned && key is null)
+        if (policy.Mode == ModuleTrustMode.Pinned && keys.Keys.Count == 0)
             return Failure(errors, trustMode);
 
         ModuleRevocationList? revocationList = revocations;
         if (revocations is null && !string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
-            revocationList = ModuleRevocationList.Load(
+            revocationList = ModuleRevocationList.LoadWithKeys(
                 policy.RevocationPath,
-                key,
+                keys.Keys,
                 keyError,
                 TimeSpan.FromDays(policy.OfflineGraceDays),
                 now ?? DateTimeOffset.UtcNow,
@@ -317,11 +313,12 @@ public static class ModuleTrustAudit
             permissions,
             directory,
             policy,
-            key,
+            null,
             keyError,
             manifest.SignatureVersion,
             manifest.Files,
-            revocationList);
+            revocationList,
+            keys.Keys);
         if (trust.Error is not null)
             errors.Add(trust.Error);
 

@@ -14,7 +14,7 @@ typed payload lives at `data.payload`:
 {
   "data": {
     "succeeded": true,
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "fields": [
       { "label": "Instances", "value": "main" }
     ],
@@ -25,21 +25,15 @@ typed payload lives at `data.payload`:
           "name": "Main",
           "gameId": "eco:minecraft",
           "gameVersion": "1.21.1",
-          "loader": null,
           "selected": true,
           "installed": true,
           "pendingInstall": false,
           "accountId": null,
-          "java": { "mode": "Automatic", "target": null, "requiredMajor": null },
-          "launch": {
-            "minimumMemoryMiB": 512,
-            "maximumMemoryMiB": 4096,
-            "window": { "width": 854, "height": 480, "fullscreen": false },
-            "server": { "address": null, "port": null },
-            "extraJvmArguments": [],
-            "environmentVariables": {},
-            "preLaunchCommand": null,
-            "postExitCommand": null
+          "facts": {
+            "loader": "Fabric 0.16.9",
+            "java": "Automatic",
+            "memory": "512-4096 MiB",
+            "branch": "stable"
           }
         }
       ],
@@ -51,14 +45,20 @@ typed payload lives at `data.payload`:
 
 `fields` remain the plain-text truth and the compatibility surface for existing scripts. `payload`
 is omitted when a command has no typed shape yet. `payloadType` names that shape and `schemaVersion`
-is `Re.Product.LauncherContract.Version`; bump it only for an incompatible payload change. Both are
-carried beside `payload` in `data`, so a surface never has to infer the shape from the command it
-ran. `diagnostics` carries machine-readable failures:
+is `Re.Product.LauncherContract.Version` (`2` for the neutral instance view and the single game
+row); bump it only for an incompatible payload change. Both are carried beside `payload` in `data`,
+so a surface never has to infer the shape from the command it ran. A failing command carries the
+typed `ProductError` as `data.error`, with the normalized `diagnostics` array beside it:
 
 ```json
 {
   "succeeded": false,
-  "error": "The instance is missing.",
+  "error": {
+    "code": "INSTANCE_MISSING",
+    "message": "The instance is missing.",
+    "next": "rl minecraft instance create --help",
+    "details": { "instance": "main" }
+  },
   "diagnostics": [
     {
       "code": "INSTANCE_MISSING",
@@ -71,8 +71,12 @@ ran. `diagnostics` carries machine-readable failures:
 }
 ```
 
-The `next` array is argv without the executable. A GUI renders the code, hint and a run action;
-it never branches on the human `error` string.
+`ProductError` carries the stable machine `code`, the human `message`, the `next` command as text
+and optional non-secret `details`. The `diagnostics` entry normalizes the same failure for a
+transport caller: its `next` is argv without the executable. A GUI renders the code, hint and a run
+action; it never branches on the human `error` message. A `DoctorFinding` follows the same shape at
+the probe level with `Message` and `Details`, and the doctor payload copies both into each
+diagnostic.
 
 ### Command catalog
 
@@ -144,8 +148,8 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 
 | Command | `data.payload` type | Use |
 |---|---|---|
-| `rl overview` | `LauncherOverview` | Home screen in one read: accounts plus every game's readiness and instances |
-| `rl status` | `LauncherGameList` | Readiness-only game list (kept for the terminal first run) |
+| `rl overview` | `LauncherOverview` | Home screen in one read: accounts plus every game's status (setup, install evidence, capabilities, instances) |
+| `rl status` | `LauncherGameList` | Every game's status as a `LauncherGameView` row: setup steps, install state and instances, not a setup-only list |
 | `rl account login` / `show` / `refresh` | `LauncherAccountView` | Account picker/detail |
 | `rl account list` | `LauncherAccountList` | Account picker |
 | `rl account use` | `LauncherAccountSelection` | Confirmation of a consumer binding |
@@ -181,7 +185,7 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl settings get` / `set` | `LauncherSettingView` | One setting; env > store > default precedence |
 | `rl update check` | `LauncherUpdateView` | Signed manifest check, channel and availability |
 | `rl update apply` | `LauncherUpdateApplyView` | Verified archive staged into the CLI root |
-| `rl doctor` | `LauncherDoctorView` | Health verdict and every probe finding |
+| `rl doctor` | `LauncherDoctorView` | Health verdict and every probe finding, each with `message` and structured `details` |
 | `rl module list` | `ModuleListView` | Installed modules with kind and origin (`bundled`/`user`), the writable root and bundled roots, verified trust evidence, permissions, declared capabilities, diagnostics and the trusted-code warning |
 | `rl module audit` | `ModuleAuditView` | Non-executing manifest trust audit across bundled and user roots, with module origin and the trusted-code warning |
 | `rl module registry list` / `verify` | `ModuleRegistryView` | Signed registry offers, display metadata, optional/default flags, dependencies, installed state and the trusted-code warning |
@@ -202,15 +206,18 @@ prints only the bare transfer code on stdout when stdout is redirected and `--ou
 when `--out -` is passed on a terminal; its human panel moves to stderr in both cases. A caller
 that always wants the panel must not redirect stdout and must omit `--out -`.
 
-The payload records live in `src/Re.Product/LauncherContract.cs` and
-`src/Re.Product/LauncherSurfacePayloads.cs`; the command catalog lives in
-`src/Re.Product/LauncherCommandCatalog.cs`. The `Module*` payloads (`ModuleListView`,
-`ModuleAuditView`, `ModuleRegistryView`, `ModuleRegistryInstallView`, `ModuleNewView` and their
-nested rows) live with their commands in `src/Re.Modules/Management/ModuleManagementPlugin.cs`. `rl overview` is the preferred
-first read for a GUI: it gathers every game that contributes an `ILauncherGame`, falls back to an
-`IEcosystemReadiness`-only row for a game that has no instance model yet, and returns the account
-picker in the same snapshot. A broken game becomes an unavailable row rather than failing the whole
-read.
+The payload records live in `src/Re.Module.Contracts/Product/LauncherContract.cs` and
+`src/Re.Module.Contracts/Product/GameStatus.cs` (re-exported by `src/Re.Product/TypeForwards.cs`);
+`src/Re.Product/LauncherSurfacePayloads.cs` carries the game-specific payloads and the command
+catalog lives in `src/Re.Product/LauncherCommandCatalog.cs`. `LauncherInstanceView` is deliberately
+game-neutral: game-specific display data goes in its `Facts` dictionary, not in new columns every
+game must imitate. The `Module*` payloads (`ModuleListView`, `ModuleAuditView`,
+`ModuleRegistryView`, `ModuleRegistryInstallView`, `ModuleNewView` and their nested rows) live with
+their commands in `src/Re.Modules/Management/ModuleManagementPlugin.cs`. `rl overview` is the
+preferred first read for a GUI: it inspects every `IGameStatus` a module registered through
+`AddGame` exactly once and returns the account picker in the same snapshot. A game with no instance
+model is a row with an empty `instances` list and `capabilities.contributesInstances=false`, never a
+synthetic instance. A broken game becomes an unavailable row rather than failing the whole read.
 
 The gRPC wire carries no game-shaped message. The home-screen read is
 `RunCommand(['overview'])`: the shell decodes `data.payload` (`LauncherOverview`) into its own
@@ -251,10 +258,12 @@ the socket is absent it starts `rl daemon run` once.
   `fields`, `payload_json` (empty when the command has no typed payload) and
   `data_json` (the whole `data` object, including legacy root properties kept
   beside the typed payload). A command-level refusal is a normal result with
-  `succeeded=false` and `error`; only a transport failure is a gRPC error.
+  `succeeded=false` and a typed `error` object; only a transport failure is a gRPC error.
   `RunCommand(['overview'])` is the home-screen read: the decoded `payload`
   inside `data_json` is `LauncherOverview`, with accounts plus every game's
-  readiness, instances, capabilities and install evidence.
+  status, instances, capabilities and install evidence. `succeeded=false` results
+  carry the typed `ProductError` in `data.error` and the normalized
+  `diagnostics` array.
 - `StartCommand(argv)` runs a command whose standard error matters while it
   works (provider sign-in, setup, a foreground repair). Each stderr line arrives
   as a `log` event, the parsed terminal result arrives as a `command` event,
@@ -299,7 +308,7 @@ mutations. A surface must route a command declared `long-running` or
 its synchronous Run button for those commands. The Tools raw runner resolves the
 same catalog before choosing a path.
 The Flutter shell uses `rl commands` to build one generated workspace per
-installed game module: readiness and instances come from `rl overview`, and every
+installed game module: game status and instances come from `rl overview`, and every
 button comes from the declared command path and parameters. The same generator
 serves Minecraft, Sunrise and any future module; the raw runner in Tools covers
 the low-level diagnostic commands (`plan`, `plugin`, `journal`, `kernel`,
@@ -319,8 +328,9 @@ The same host services a CLI uses are the GUI's services:
 - `IPrompt.SelectAsync` for version/loader choices, `ConfirmAsync` for consent, `AskAsync` for a
   free-form value and `ShowAsync` for provider sign-in instructions.
 - `IJobs` for operation lifecycle.
-- `ILauncherGame` contributions for the home-screen snapshot; a game module can provide one without
-  the core naming it. `rl overview` is the same aggregation a GUI host can call directly.
+- `IGameStatus` contributions for the home-screen snapshot; a game module registers one with
+  `AddGame` and the core never names it. `rl overview` is the same aggregation a GUI host can call
+  directly, and the wire projection is `LauncherGameView`.
 - `ISecretVault` for credentials; never pass credential values through a payload.
 
 For a daemon-backed surface, the bridge is explicit:

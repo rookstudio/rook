@@ -45,6 +45,10 @@ type Re.Accounts.IAccountSessionBroker
   method System.Threading.Tasks.Task<Re.Accounts.AccountSession> AcquireAsync(Re.Accounts.Account, System.Collections.Generic.IReadOnlyCollection<System.String>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Accounts.AccountSession> AcquireAsync(Re.Accounts.Account, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.String> ReadAccessTokenAsync(Re.Accounts.AccountSession, System.Threading.CancellationToken)
-type Re.Accounts.IOfflineAccounts
-  method System.Boolean IsValidName(System.String)
-  method System.Threading.Tasks.Task<Re.Accounts.Account> EnsureAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.Accounts.OfflineIdentities
+  ctor(Re.Accounts.AccountRepository, Re.Abi.IStore)
+  method System.Threading.Tasks.Task<Re.Accounts.OfflineIdentity> EnsureAsync(System.String, System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.OfflineIdentity> GetAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Accounts.OfflineIdentity> SelectAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> DeleteAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Accounts.OfflineIdentity>> ListAsync(System.String, System.Threading.CancellationToken)

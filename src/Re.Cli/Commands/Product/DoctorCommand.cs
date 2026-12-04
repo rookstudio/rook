@@ -90,7 +90,11 @@ public sealed record DoctorResult : ProductCommandResult, IRichlyPresentable
                 item.Code,
                 Severity(item.Severity),
                 item.Remediation,
-                Token(item.RepairDisposition.ToString()))).ToArray());
+                Token(item.RepairDisposition.ToString()))
+            {
+                Message = item.Message,
+                Details = item.Details,
+            }).ToArray());
 
     /// <summary>A drawing surface reads the health check as a verdict panel over a diagnostics
     /// table: one status word coloured by health, then a row per check whose leading glyph and
@@ -134,6 +138,9 @@ public sealed record DoctorResult : ProductCommandResult, IRichlyPresentable
     // restatement of the level.
     private static string DetailText(DoctorDiagnostic diagnostic) =>
         diagnostic.Code
+        + (string.IsNullOrWhiteSpace(diagnostic.Message)
+            ? string.Empty
+            : $"; {diagnostic.Message}")
         + (diagnostic.Remediation is null
             ? string.Empty
             : $"; {diagnostic.Remediation}")
@@ -170,6 +177,9 @@ public sealed record DoctorResult : ProductCommandResult, IRichlyPresentable
 
     private static string Detail(DoctorDiagnostic diagnostic) =>
         $"{Severity(diagnostic.Severity)}: {diagnostic.Code}"
+        + (string.IsNullOrWhiteSpace(diagnostic.Message)
+            ? string.Empty
+            : $"; {diagnostic.Message}")
         + (diagnostic.Remediation is null
             ? string.Empty
             : $"; remediation: {diagnostic.Remediation}")

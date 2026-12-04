@@ -108,7 +108,11 @@ public sealed record DaemonCommandDiagnostic(
     string Severity,
     string Message,
     string? Hint,
-    IReadOnlyList<string> Next);
+    IReadOnlyList<string> Next)
+{
+    /// <summary>Structured, non-secret evidence a detail pane may show.</summary>
+    public IReadOnlyDictionary<string, string>? Details { get; init; }
+}
 
 /// <summary>The parsed terminal envelope of one <c>rl</c> invocation, shaped exactly like the gRPC
 /// CommandResult so the edge only copies fields. Payload and data stay JSON strings: that is the

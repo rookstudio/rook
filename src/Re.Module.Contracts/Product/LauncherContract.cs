@@ -8,8 +8,9 @@ namespace Re.Product;
 /// <c>--json</c> output the nested path is <c>data.payload</c>.</summary>
 public static class LauncherContract
 {
-    /// <summary>Version of the typed payload shapes. Bump only for an incompatible change.</summary>
-    public const int Version = 1;
+    /// <summary>Version of the typed payload shapes. Version 2 replaces the Minecraft-shaped
+    /// instance view with neutral facts and folds readiness and instances into one game row.</summary>
+    public const int Version = 2;
 }
 
 /// <summary>One account a surface can list or select, with no credential material.</summary>
@@ -51,17 +52,35 @@ public sealed record LauncherAccountSelection(string AccountId, string Consumer)
 /// <summary>One first-run step in a game's readiness report.</summary>
 public sealed record LauncherStepView(string Label, bool Done, string? Command);
 
-/// <summary>One installed game's readiness, with a runnable next command when it is not ready.</summary>
+/// <summary>One installed game as a GUI or terminal surface reads it: readiness, install evidence,
+/// selection and every instance. This is the wire projection of <see cref="GameStatus"/>; the
+/// contribution model is not serialized directly, so a surface never depends on a game's internal
+/// naming.</summary>
 public sealed record LauncherGameView(
     string Id,
     string DisplayName,
     bool Ready,
     string Summary,
     string? Next,
-    IReadOnlyList<LauncherStepView> Steps)
+    IReadOnlyList<LauncherStepView> Steps,
+    IReadOnlyList<LauncherInstanceView> Instances,
+    string? SelectedInstanceId,
+    string? SelectedAccountId)
 {
-    /// <summary>The game's own local image, when its module has one. A surface that cannot draw it
-    /// ignores this; a GUI can use the path without asking the module for another read.</summary>
+    /// <summary>What this game actually fills. Defaults to none so a surface never invents an
+    /// instance or account affordance.</summary>
+    public GameCapabilities Capabilities { get; init; } = new();
+
+    /// <summary>A stable install state, or <see cref="LauncherGameInstallState.Unknown"/>.</summary>
+    public string InstallState { get; init; } = LauncherGameInstallState.Unknown;
+
+    /// <summary>Human-readable evidence for <see cref="InstallState"/>.</summary>
+    public string? InstallDetail { get; init; }
+
+    /// <summary>Structured local evidence for the install state.</summary>
+    public LauncherGameInstallEvidence? InstallEvidence { get; init; }
+
+    /// <summary>The game's own local image, when its module has one.</summary>
     public ImageRef? Image { get; init; }
 }
 
@@ -75,7 +94,14 @@ public sealed record LauncherDoctorDiagnosticView(
     string Code,
     string Severity,
     string? Remediation,
-    string RepairDisposition);
+    string RepairDisposition)
+{
+    /// <summary>Human-readable evidence for the finding.</summary>
+    public string? Message { get; init; }
+
+    /// <summary>Structured, non-secret evidence for a detail view.</summary>
+    public IReadOnlyDictionary<string, string>? Details { get; init; }
+}
 
 /// <summary>The complete product doctor result as a GUI reads it. The flat fields remain the
 /// terminal and compatibility surface; <c>healthy</c>, <c>truncated</c> and <c>diagnostics</c> stay
@@ -108,19 +134,28 @@ public sealed record LauncherLaunchView(
     string? PreLaunchCommand,
     string? PostExitCommand);
 
-/// <summary>One instance as a GUI list row or detail panel reads it.</summary>
+/// <summary>One instance as a GUI list row or detail panel reads it. The record is deliberately
+/// game-neutral: loader, Java, memory and window are facts a particular game publishes through
+/// <see cref="Facts"/>, not fields every game must pretend to have.</summary>
 public sealed record LauncherInstanceView(
     string Id,
     string Name,
     string GameId,
-    string GameVersion,
-    LauncherLoaderView? Loader,
+    string? GameVersion,
     bool Selected,
     bool Installed,
     bool PendingInstall,
-    string? AccountId,
-    LauncherJavaView Java,
-    LauncherLaunchView Launch);
+    string? AccountId)
+{
+    /// <summary>Game-owned display facts, keyed by a stable token such as <c>loader</c>,
+    /// <c>java</c>, <c>memory</c> or <c>branch</c>. A surface renders the values it knows and
+    /// ignores the rest; it never parses them to make a launch decision.</summary>
+    public IReadOnlyDictionary<string, string> Facts { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>The instance's own local image, when the game has one.</summary>
+    public ImageRef? Image { get; init; }
+}
 
 /// <summary>All instances plus the selected id, or an empty list when none exist.</summary>
 public sealed record LauncherInstanceList(
@@ -270,20 +305,6 @@ public sealed record LauncherInstallResult(
     IReadOnlyList<LauncherRecoveryView> Recovered,
     IReadOnlyList<string> UnconsentedSources);
 
-/// <summary>A game's contribution to the single home-screen snapshot: readiness plus its durable
-/// instances. The platform neither names the game nor knows how to list its instances.</summary>
-public interface ILauncherGame
-{
-    /// <summary>Stable ecosystem identity, shared with <see cref="LauncherGameView.Id"/>.</summary>
-    string Id { get; }
-
-    /// <summary>Human name shown in the picker.</summary>
-    string DisplayName { get; }
-
-    /// <summary>Reads local durable state only; never fetches metadata or bytes.</summary>
-    Task<LauncherGameState> InspectGameAsync(CancellationToken ct = default);
-}
-
 /// <summary>The stable install-state vocabulary a surface can branch on without parsing a status
 /// sentence. A launcher-managed game uses <see cref="Installed"/> only after its own seal; an
 /// external store may report an asynchronous request or a pending update.</summary>
@@ -322,9 +343,9 @@ public sealed record LauncherGameInstallEvidence(
     DateTimeOffset? UpdatedAt);
 
 /// <summary>What a game module actually contributes to the launcher surface. Capabilities replace
-/// guessing from empty lists: a readiness-only or external-store game says so explicitly, and the
+/// guessing from empty lists: an external-store or command-only game says so explicitly, and the
 /// GUI renders only sections the module can fill.</summary>
-public sealed record LauncherGameCapabilities
+public sealed record GameCapabilities
 {
     /// <summary>Whether the module contributes the platform instance model. False means its
     /// instance-like objects are game-owned and are reached through its commands.</summary>
@@ -348,42 +369,9 @@ public sealed record LauncherGameCapabilities
     public string? ExternalStore { get; init; }
 }
 
-/// <summary>One game as the GUI home screen reads it: readiness, selection and every instance.</summary>
-public sealed record LauncherGameState(
-    string Id,
-    string DisplayName,
-    bool Ready,
-    string Summary,
-    string? Next,
-    IReadOnlyList<LauncherStepView> Steps,
-    string? SelectedAccountId,
-    string? SelectedInstanceId,
-    IReadOnlyList<LauncherInstanceView> Instances)
-{
-    /// <summary>The sections this module actually fills. Defaults to none so a game that forgets to
-    /// declare capabilities is rendered conservatively rather than with fake instance or account
-    /// affordances.</summary>
-    public LauncherGameCapabilities Capabilities { get; init; } = new();
-
-    /// <summary>A stable install state, or <see cref="LauncherGameInstallState.Unknown"/> when the
-    /// module does not model it.</summary>
-    public string InstallState { get; init; } = LauncherGameInstallState.Unknown;
-
-    /// <summary>Human-readable evidence for <see cref="InstallState"/>, without paths or secrets
-    /// that a surface should not show.</summary>
-    public string? InstallDetail { get; init; }
-
-    /// <summary>Structured local evidence for the state, or null when the module has none.</summary>
-    public LauncherGameInstallEvidence? InstallEvidence { get; init; }
-
-    /// <summary>The game's own local image, when the module has one. The source is a local path
-    /// and may be absent; a surface must degrade to its normal text or generated art.</summary>
-    public ImageRef? Image { get; init; }
-}
-
 /// <summary>The whole first-screen snapshot, read from one command so a GUI never combines
 /// half-updated state from several calls.</summary>
 public sealed record LauncherOverview(
     IReadOnlyList<LauncherAccountView> Accounts,
     string? SelectedAccountId,
-    IReadOnlyList<LauncherGameState> Games);
+    IReadOnlyList<LauncherGameView> Games);

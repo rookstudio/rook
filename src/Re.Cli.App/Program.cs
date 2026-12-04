@@ -14,6 +14,7 @@ using Re.Kernel;
 using Re.Modules;
 using Re.Modules.Management;
 using Re.Module.Sdk;
+using Re.Platform;
 using Re.Platform.Local;
 using Re.Platform.Local.Jobs;
 using Re.Platform.Local.Secrets;
@@ -117,6 +118,12 @@ ModuleServices CreateModuleServices(
     services.Provide(moduleLaunch ?? launch);
     services.Provide(daemonGateway);
     services.Provide(http);
+    // Platform seams a game reads instead of calling System.Environment/Process directly. The
+    // Re.Platform.Local adapters are host-owned and seeded once, like the store and job runner.
+    services.Provide<TimeProvider>(TimeProvider.System);
+    services.Provide<IPlatformEnvironment>(new SystemPlatformEnvironment());
+    services.Provide<IProcessQuery>(new SystemProcessQuery());
+    services.Provide<IJavaRuntimeProbe>(new JavaVersionProbe());
     services.Provide(
         new ModuleOptions(
             daemonMode ? false : machineReadable,
@@ -202,8 +209,8 @@ catch (Exception exception) when (exception is InvalidOperationException
 foreach (var (id, plugin) in modules.Plugins)
     Add(id, plugin, modules.TrustLevelOf(id));
 
-// The platform-wide first-run surface: it reads every readiness report the modules contributed,
-// so its table can tell a newcomer what to run next without the core naming a game.
+// The platform-wide first-run surface: it reads every game status the modules contributed, so its
+// table can tell a newcomer what to run next without the core naming a game.
 Add(
     SettingsProductPlugin.Id,
     new SettingsProductPlugin(productSettings),
@@ -217,14 +224,13 @@ Add(
 
 Add(
     PlatformStatusPlugin.Id,
-    new PlatformStatusPlugin(modules.Readiness, modules.LauncherGames),
+    new PlatformStatusPlugin(modules.Games),
     TrustLevel.Signed);
 
 Add(
     OverviewProductPlugin.Id,
     new OverviewProductPlugin(
-        modules.LauncherGames,
-        modules.Readiness,
+        modules.Games,
         moduleServices.Find<IAccountDirectory>()),
     TrustLevel.Signed);
 Add(
@@ -271,6 +277,9 @@ var app = ReCliApplication.Create(
     new ApplicationOptions
     {
         Name = "rl",
+        Version = $"{typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"}"
+            + $" (module contract {ModuleContract.Version}; "
+            + $"contracts {typeof(ModuleContract).Assembly.GetName().Version?.ToString(3)})",
         Summary = PlatformStatusCommand.ApplicationSummary,
         Description = PlatformStatusCommand.ApplicationDescription,
         Help = HelpOptions.Compact with

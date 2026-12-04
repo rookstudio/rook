@@ -84,10 +84,11 @@ grep -q 'Passed:' "$root/test.log" || {
 }
 
 publish="$root/output/$module/publish"
+rid=${RID:-linux-x64}
 env NUGET_PACKAGES="$root/packages" \
     dotnet publish "$root_project" \
     --configuration Release \
-    --runtime linux-x64 \
+    --runtime "$rid" \
     --self-contained false \
     --output "$publish" \
     --nologo >"$root/publish.log" 2>&1 || {

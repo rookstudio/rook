@@ -708,10 +708,10 @@ internal sealed class ModuleManagementOperations(
     {
         var cacheRoot = services.Find<ProductPaths>()?.Cache
             ?? Path.Combine(Path.GetTempPath(), "rook-cache");
-        using var key = ModuleTrustVerifier.LoadPolicyKey(policy, out var keyError);
-        return await ModuleRevocationFeed.LoadAsync(
+        using var keys = ModuleTrustVerifier.LoadPolicyKeys(policy, out var keyError);
+        return await ModuleRevocationFeed.LoadWithKeysAsync(
                 policy,
-                key,
+                keys.Keys,
                 keyError,
                 cacheRoot,
                 DateTimeOffset.UtcNow,

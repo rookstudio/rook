@@ -46,7 +46,8 @@ grep -q 'Passed:' "$root/tests.log" || {
     exit 1
 }
 
-dotnet publish "$project" --configuration Release --runtime linux-x64 \
+rid=${RID:-linux-x64}
+dotnet publish "$project" --configuration Release --runtime "$rid" \
     --self-contained false --output "$publish" --nologo -v:minimal \
     >"$root/publish.log" 2>&1 || {
     cat "$root/publish.log" >&2

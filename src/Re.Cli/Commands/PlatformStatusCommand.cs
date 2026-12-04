@@ -5,8 +5,8 @@ using Re.Vocab.Core;
 namespace Re.Cli.Commands;
 
 /// <summary>Shows what to do next across every installed game. The core owns the aggregation and
-/// the words; each game contributes an <see cref="IEcosystemReadiness"/> report through its startup
-/// module, so this command never names a game.</summary>
+/// the words; each game contributes one <see cref="IGameStatus"/> through its startup module, so
+/// this command never names a game.</summary>
 [Command(
     "re.platform/status",
     Summary = "Show what to do next across installed games",
@@ -16,9 +16,7 @@ namespace Re.Cli.Commands;
         + "newcomer can start without knowing which game is installed. Use --json for "
         + "machine-readable results.",
     Examples = new[] { "rl status" })]
-public sealed class PlatformStatusCommand(
-    IReadOnlyList<IEcosystemReadiness> readiness,
-    IReadOnlyList<ILauncherGame> games)
+public sealed class PlatformStatusCommand(IReadOnlyList<IGameStatus> games)
     : ICommand<PlatformStatusInput, ProductCommandResult>
 {
     /// <summary>Root-help one-line summary: a newcomer-facing description that names no game.</summary>
@@ -35,20 +33,10 @@ public sealed class PlatformStatusCommand(
     public async Task<ProductCommandResult> HandleAsync(
         PlatformStatusInput input, IExecutionContext context, CancellationToken ct)
     {
-        // One broken module must not hide every other game's next step. A failed inspection is a
-        // typed "unknown" row for that ecosystem, not a failed platform command. A module may
-        // contribute readiness directly, a launcher game, or both; a game-only contribution is
-        // inspected here instead of disappearing from `rl status`.
-        var readinessIds = readiness
-            .Select(item => item.Id)
-            .ToHashSet(StringComparer.Ordinal);
-        var inspections = readiness
-            .Select(item => InspectReadinessAsync(item, ct))
-            .Concat(games
-                .Where(game => !readinessIds.Contains(game.Id))
-                .Select(game => InspectGameAsync(game, ct)));
-        var reports = Deduplicate(await Task.WhenAll(inspections).ConfigureAwait(false));
-        if (reports.Length == 0)
+        // One broken module must not hide every other game's next step: the shared projection
+        // isolates a failed inspection as a typed "unknown" row and reads each game exactly once.
+        var views = await GameStatusProjection.InspectAsync(games, ct).ConfigureAwait(false);
+        if (views.Length == 0)
         {
             return new RichProductResult(
                 true,
@@ -68,40 +56,28 @@ public sealed class PlatformStatusCommand(
                 new LauncherGameList([]));
         }
 
-        var fields = new List<ResultField>(reports.Length * 4);
+        var fields = new List<ResultField>(views.Length * 4);
         var ready = new List<PresentedCard>();
         var needsSetup = new List<PresentedCard>();
-        var gameViews = new List<LauncherGameView>(reports.Length);
-        foreach (var report in reports)
+        foreach (var view in views)
         {
-            var next = Next(report);
-            gameViews.Add(new LauncherGameView(
-                report.EcosystemId,
-                report.DisplayName,
-                report.Ready,
-                report.Summary,
-                next,
-                report.Steps.Select(step => new LauncherStepView(
-                    step.Label, step.Done, step.Command)).ToArray())
-            {
-                Image = report.Image,
-            });
-            fields.Add(new ResultField("Ecosystem", report.DisplayName));
-            fields.Add(new ResultField("Ready", report.Ready ? "ready" : "not ready"));
-            fields.Add(new ResultField("Summary", report.Summary));
+            var next = view.Next ?? GameStatusProjection.Ready;
+            fields.Add(new ResultField("Ecosystem", view.DisplayName));
+            fields.Add(new ResultField("Ready", view.Ready ? "ready" : "not ready"));
+            fields.Add(new ResultField("Summary", view.Summary));
             fields.Add(new ResultField("Next", next));
             var facts = new List<PresentedField>
             {
-                PresentedField.Of("Setup", report.Ready ? "ready" : "not ready",
-                    report.Ready ? Emphasis.Positive : Emphasis.Warning),
-                PresentedField.Of("Summary", report.Summary),
+                PresentedField.Of("Setup", view.Ready ? "ready" : "not ready",
+                    view.Ready ? Emphasis.Positive : Emphasis.Warning),
+                PresentedField.Of("Summary", view.Summary),
             };
-            if (report.Steps.Count > 0)
-                facts.Add(PresentedField.Of("Steps", $"{report.Steps.Count(step => step.Done)} of {report.Steps.Count} complete"));
-            if (next != Ready)
+            if (view.Steps.Count > 0)
+                facts.Add(PresentedField.Of("Steps", $"{view.Steps.Count(step => step.Done)} of {view.Steps.Count} complete"));
+            if (next != GameStatusProjection.Ready)
                 facts.Add(PresentedField.Of("Next", next, Emphasis.Accent));
-            (report.Ready ? ready : needsSetup).Add(
-                new PresentedCard(report.DisplayName, report.Image, facts));
+            (view.Ready ? ready : needsSetup).Add(
+                new PresentedCard(view.DisplayName, view.Image, facts));
         }
 
         // Only the human view puts unfinished setups first; the wire payload keeps module order.
@@ -114,116 +90,120 @@ public sealed class PlatformStatusCommand(
             true,
             fields,
             new PresentationView(sections),
-            new LauncherGameList(gameViews));
+            new LauncherGameList(views));
+    }
+
+    /// <summary>The next thing a person should run: the first undone step that names a command,
+    /// otherwise the last step that names one, otherwise <c>ready</c>.</summary>
+    internal static string Next(GameStatus status) => GameStatusProjection.Next(status);
+}
+
+/// <summary>Input for <see cref="PlatformStatusCommand"/>: it takes none.</summary>
+public sealed record PlatformStatusInput();
+
+/// <summary>The single inspection and wire projection shared by <c>rl status</c> and
+/// <c>rl overview</c>, so one game is read once and both surfaces agree on the next command.</summary>
+internal static class GameStatusProjection
+{
+    /// <summary>The word shown when nothing is left to do.</summary>
+    internal const string Ready = "ready";
+
+    /// <summary>Inspects every game once, isolates a failed inspection to its own row, and keeps
+    /// one card when an external store and a dedicated module describe the same display name.</summary>
+    internal static async Task<LauncherGameView[]> InspectAsync(
+        IReadOnlyList<IGameStatus> games, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(games);
+        var views = await Task.WhenAll(games.Select(game => InspectAsync(game, ct)))
+            .ConfigureAwait(false);
+        return Deduplicate(views);
+    }
+
+    /// <summary>Reads one game and projects it, turning a failure into a typed unavailable row
+    /// instead of a failed platform read.</summary>
+    internal static async Task<LauncherGameView> InspectAsync(IGameStatus game, CancellationToken ct)
+    {
+        try
+        {
+            return Project(await game.InspectAsync(ct).ConfigureAwait(false));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return Failed(game.Id, game.DisplayName, exception.Message);
+        }
+    }
+
+    /// <summary>Projects the one status a game returns into the wire row a GUI reads.</summary>
+    internal static LauncherGameView Project(GameStatus status) => new(
+        status.Id,
+        status.DisplayName,
+        status.Ready,
+        status.Summary,
+        Next(status),
+        status.Steps.Select(step => new LauncherStepView(step.Label, step.Done, step.Command))
+            .ToArray(),
+        status.Instances,
+        status.SelectedInstanceId,
+        status.SelectedAccountId)
+    {
+        Capabilities = status.Capabilities,
+        InstallState = status.InstallState,
+        InstallDetail = status.InstallDetail,
+        InstallEvidence = status.InstallEvidence,
+        Image = status.Image,
+    };
+
+    /// <summary>A failed inspection is a typed unavailable row, not a failed platform read.</summary>
+    internal static LauncherGameView Failed(string id, string displayName, string error) =>
+        new(id, displayName, Ready: false, Summary: $"inspection failed: {error}", Next: null,
+            Steps: [], Instances: [], SelectedInstanceId: null, SelectedAccountId: null);
+
+    /// <summary>The next thing a person should run: the first undone step that names a command,
+    /// otherwise the last step that names one, otherwise <c>ready</c>.</summary>
+    internal static string Next(GameStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(status);
+        if (!string.IsNullOrWhiteSpace(status.Next))
+            return status.Next!;
+        foreach (var step in status.Steps)
+        {
+            if (!step.Done && !string.IsNullOrWhiteSpace(step.Command))
+                return step.Command!;
+        }
+
+        for (var index = status.Steps.Count - 1; index >= 0; index--)
+        {
+            if (!string.IsNullOrWhiteSpace(status.Steps[index].Command))
+                return status.Steps[index].Command!;
+        }
+
+        return Ready;
     }
 
     /// <summary>A Steam card and a dedicated game module can describe the same installed game.
-    /// Keep one card, preferring the game module; the external Steam surface remains reachable by
+    /// Keep one card, preferring the game module; the external store surface remains reachable by
     /// its own command. The match is the display name, because the launcher has no cross-module
     /// app-id mapping and names are the user-visible identity here.</summary>
-    private static EcosystemReadinessReport[] Deduplicate(
-        EcosystemReadinessReport[] reports)
+    private static LauncherGameView[] Deduplicate(LauncherGameView[] games)
     {
-        var result = new List<EcosystemReadinessReport>(reports.Length);
+        var result = new List<LauncherGameView>(games.Length);
         var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var report in reports)
+        foreach (var game in games)
         {
-            if (!byName.TryGetValue(report.DisplayName, out var index))
+            if (!byName.TryGetValue(game.DisplayName, out var index))
             {
-                byName[report.DisplayName] = result.Count;
-                result.Add(report);
+                byName[game.DisplayName] = result.Count;
+                result.Add(game);
                 continue;
             }
 
-            var existing = result[index];
-            if (IsExternal(existing) && !IsExternal(report))
-                result[index] = report;
+            if (IsExternal(result[index]) && !IsExternal(game))
+                result[index] = game;
         }
 
         return result.ToArray();
     }
 
-    private static bool IsExternal(EcosystemReadinessReport report) =>
-        !string.IsNullOrWhiteSpace(report.Capabilities.ExternalStore);
-
-    /// <summary>The word shown when nothing is left to do.</summary>
-    private const string Ready = "ready";
-
-    private static async Task<EcosystemReadinessReport> InspectReadinessAsync(
-        IEcosystemReadiness item,
-        CancellationToken ct)
-    {
-        try
-        {
-            return await item.InspectAsync(ct).ConfigureAwait(false);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            return new EcosystemReadinessReport(
-                item.Id,
-                item.DisplayName,
-                Ready: false,
-                Summary: $"inspection failed: {exception.Message}",
-                Steps: []);
-        }
-    }
-
-    private static async Task<EcosystemReadinessReport> InspectGameAsync(
-        ILauncherGame game,
-        CancellationToken ct)
-    {
-        try
-        {
-            var state = await game.InspectGameAsync(ct).ConfigureAwait(false);
-            return new EcosystemReadinessReport(
-                state.Id,
-                state.DisplayName,
-                state.Ready,
-                state.Summary,
-                state.Steps.Select(step => new ReadinessStep(step.Label, step.Done, step.Command))
-                    .ToArray(),
-                state.Next)
-            {
-                Capabilities = state.Capabilities,
-                InstallState = state.InstallState,
-                InstallDetail = state.InstallDetail,
-                InstallEvidence = state.InstallEvidence,
-                Image = state.Image,
-            };
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            return new EcosystemReadinessReport(
-                game.Id,
-                game.DisplayName,
-                Ready: false,
-                Summary: $"inspection failed: {exception.Message}",
-                Steps: []);
-        }
-    }
-
-    /// <summary>The next thing a person should run: the first undone step that names a command,
-    /// otherwise the last step that names one, otherwise <c>ready</c>.</summary>
-    internal static string Next(EcosystemReadinessReport report)
-    {
-        ArgumentNullException.ThrowIfNull(report);
-        if (!string.IsNullOrWhiteSpace(report.Next))
-            return report.Next!;
-        foreach (var step in report.Steps)
-        {
-            if (!step.Done && !string.IsNullOrWhiteSpace(step.Command))
-                return step.Command;
-        }
-
-        for (var index = report.Steps.Count - 1; index >= 0; index--)
-        {
-            if (!string.IsNullOrWhiteSpace(report.Steps[index].Command))
-                return report.Steps[index].Command!;
-        }
-
-        return Ready;
-    }
+    private static bool IsExternal(LauncherGameView game) =>
+        !string.IsNullOrWhiteSpace(game.Capabilities.ExternalStore);
 }
-
-/// <summary>Input for <see cref="PlatformStatusCommand"/>: it takes none.</summary>
-public sealed record PlatformStatusInput();

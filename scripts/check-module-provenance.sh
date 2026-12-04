@@ -23,15 +23,18 @@ command -v jq >/dev/null || {
 
 export LC_ALL=C
 tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
+trap 'rm -f "$tmp" "$tmp".*' EXIT
 : >"$tmp"
 module_count=0
 stripped=0
 
 classify() {
     case "$1" in
+        # Re.Module.Contracts and Re.Module.Sdk are host-owned contracts even though their names
+        # match the Re.Module.* module pattern, so they must be listed before the module branch.
         Re.Abi|Re.Accounts|Re.Application|Re.Cli|Re.Cli.UiKit|Re.Host|Re.Kernel|\
-        Re.Kernel.Contracts|Re.Modules|Re.Module.Sdk|Re.Platform.Local|Re.Product|Re.Vocab.Core|\
+        Re.Kernel.Contracts|Re.Modules|Re.Module.Contracts|Re.Module.Sdk|\
+        Re.Platform.Local|Re.Product|Re.Vocab.Core|\
         Re.Contracts.*|Respect.*|Spectre.*|Microsoft.Extensions.*|SkiaSharp|\
         Microsoft.Data.Sqlite|SQLitePCLRaw.*)
             printf 'platform-contract'
@@ -49,6 +52,19 @@ classify() {
             printf 'dependency'
             ;;
     esac
+}
+
+# A host-owned assembly that slips past the classifier would be shipped inside a module, and the
+# strip below would silently keep it. Pin the names that sit closest to the module branch.
+for probe in Re.Module.Contracts Re.Module.Sdk; do
+    [ "$(classify "$probe")" = platform-contract ] || {
+        printf 'provenance: classifier self-check failed: %s is not platform-contract\n' "$probe" >&2
+        exit 1
+    }
+done
+[ "$(classify Re.Module.Accounts)" = module ] || {
+    printf 'provenance: classifier self-check failed: Re.Module.Accounts is not a module\n' >&2
+    exit 1
 }
 
 for module in "$publish_dir"/modules/*; do
@@ -82,6 +98,18 @@ for module in "$publish_dir"/modules/*; do
         printf '%s\t%s\t%s\n' "$name" "$digest" "$kind" >>"$entries"
         printf '%s\t%s\t%s\t%s\n' "$id" "$name" "$digest" "$kind" >>"$tmp"
     done
+
+    if [ "$strip" = true ]; then
+        for assembly in "$module"/*.dll; do
+            [ -f "$assembly" ] || continue
+            kind=$(classify "$(basename "$assembly" .dll)")
+            if [ "$kind" = platform-contract ]; then
+                printf 'provenance: --strip left host-owned assembly %s in %s\n' \
+                    "$(basename "$assembly")" "$module" >&2
+                exit 1
+            fi
+        done
+    fi
 
     assemblies=$(jq -Rn \
         '[inputs | split("\t") | {name: .[0], sha256: .[1], kind: .[2]}]' \

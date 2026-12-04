@@ -21,6 +21,8 @@ void main() {
     expect(minecraft.capabilities.managesInstall, isTrue);
     expect(minecraft.capabilities.managesLaunch, isTrue);
     expect(minecraft.instances.length, 2);
+    expect(minecraft.instances.first.facts['java'], 'Automatic · Java 21');
+    expect(minecraft.instances.last.facts['loader'], 'Fabric 0.16.10');
     final sunrise = overview.games.firstWhere(
       (game) => game.id == 'eco:sunrise',
     );

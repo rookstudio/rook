@@ -54,7 +54,7 @@ internal static class LauncherGuide
             new("rl <command> --help", "Arguments, options and examples"),
             new("rl --json <command>", "Machine-readable output"),
             new("rl --no-color <command>", "Disable colors"),
-            new("rl --version", "Launcher version"),
+            new("rl --version", "Launcher, module contract and contracts-assembly versions"),
             new("exit 0", "The requested state is in place (an already-stopped daemon counts)"),
             new("exit 1", "The operation failed"),
             new("exit 2", "The command line was misused"),

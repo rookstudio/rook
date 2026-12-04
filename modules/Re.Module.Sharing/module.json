@@ -6,5 +6,5 @@
   "id": "sharing",
   "assembly": "Re.Module.Sharing.dll",
   "entry": "Re.Module.Sharing.SharingModule",
-  "minHostApi": 1
+  "minHostApi": 2
 }

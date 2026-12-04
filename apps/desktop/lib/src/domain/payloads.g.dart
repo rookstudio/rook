@@ -64,33 +64,69 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
 
 /// The schema version each payload root declares.
 const Map<String, int> payloadSchemaVersions = {
-  'LauncherAccountBindingsView': 1,
-  'LauncherAccountList': 1,
-  'LauncherCommandCatalog': 1,
-  'LauncherDaemonStatusView': 1,
-  'LauncherDoctorView': 1,
-  'LauncherGameList': 1,
-  'LauncherOperationListView': 1,
-  'LauncherOverview': 1,
-  'LauncherSettingView': 1,
-  'LauncherSettingsList': 1,
-  'LauncherShareCheckView': 1,
-  'LauncherShareCodeView': 1,
-  'LauncherShareImportView': 1,
-  'LauncherSharePreviewView': 1,
-  'LauncherShareProfileList': 1,
-  'LauncherShareProfileView': 1,
-  'LauncherSharePublishView': 1,
-  'LauncherShareSyncView': 1,
-  'LauncherShareTargetList': 1,
-  'LauncherUpdateApplyView': 1,
-  'LauncherUpdateView': 1,
-  'ModuleAuditView': 1,
-  'ModuleListView': 1,
-  'ModuleRegistryInstallView': 1,
-  'ModuleRegistryUpdateView': 1,
-  'ModuleRegistryView': 1,
+  'LauncherAccountBindingsView': 2,
+  'LauncherAccountList': 2,
+  'LauncherCommandCatalog': 2,
+  'LauncherDaemonStatusView': 2,
+  'LauncherDoctorView': 2,
+  'LauncherGameList': 2,
+  'LauncherOperationListView': 2,
+  'LauncherOverview': 2,
+  'LauncherSettingView': 2,
+  'LauncherSettingsList': 2,
+  'LauncherShareCheckView': 2,
+  'LauncherShareCodeView': 2,
+  'LauncherShareImportView': 2,
+  'LauncherSharePreviewView': 2,
+  'LauncherShareProfileList': 2,
+  'LauncherShareProfileView': 2,
+  'LauncherSharePublishView': 2,
+  'LauncherShareSyncView': 2,
+  'LauncherShareTargetList': 2,
+  'LauncherUpdateApplyView': 2,
+  'LauncherUpdateView': 2,
+  'ModuleAuditView': 2,
+  'ModuleListView': 2,
+  'ModuleRegistryInstallView': 2,
+  'ModuleRegistryUpdateView': 2,
+  'ModuleRegistryView': 2,
 };
+
+class GameCapabilities {
+  const GameCapabilities({
+    this.contributesInstances = false,
+    this.usesAccounts = false,
+    this.hasMods = false,
+    this.managesInstall = false,
+    this.managesLaunch = false,
+    this.externalStore = null,
+  });
+  final bool contributesInstances;
+  final bool usesAccounts;
+  final bool hasMods;
+  final bool managesInstall;
+  final bool managesLaunch;
+  final String? externalStore;
+
+  factory GameCapabilities.fromJson(Map<String, dynamic> json) =>
+      GameCapabilities(
+        contributesInstances: _bool(json['contributesInstances']),
+        usesAccounts: _bool(json['usesAccounts']),
+        hasMods: _bool(json['hasMods']),
+        managesInstall: _bool(json['managesInstall']),
+        managesLaunch: _bool(json['managesLaunch']),
+        externalStore: _stringOrNull(json['externalStore']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'contributesInstances': contributesInstances,
+        'usesAccounts': usesAccounts,
+        'hasMods': hasMods,
+        'managesInstall': managesInstall,
+        'managesLaunch': managesLaunch,
+        'externalStore': externalStore,
+      };
+}
 
 class ImageCrop {
   const ImageCrop({
@@ -420,6 +456,8 @@ class LauncherDoctorDiagnosticView {
     this.severity = '',
     this.remediation = null,
     this.repairDisposition = '',
+    this.message = null,
+    this.details = null,
   });
   final String area;
   final String probe;
@@ -427,6 +465,8 @@ class LauncherDoctorDiagnosticView {
   final String severity;
   final String? remediation;
   final String repairDisposition;
+  final String? message;
+  final Map<String, String>? details;
 
   factory LauncherDoctorDiagnosticView.fromJson(Map<String, dynamic> json) =>
       LauncherDoctorDiagnosticView(
@@ -436,6 +476,8 @@ class LauncherDoctorDiagnosticView {
         severity: _string(json['severity']),
         remediation: _stringOrNull(json['remediation']),
         repairDisposition: _string(json['repairDisposition']),
+        message: _stringOrNull(json['message']),
+        details: json['details'] == null ? null : _map(json['details'], (item) => _string(item)),
       );
 
   Map<String, dynamic> toJson() => {
@@ -445,6 +487,8 @@ class LauncherDoctorDiagnosticView {
         'severity': severity,
         'remediation': remediation,
         'repairDisposition': repairDisposition,
+        'message': message,
+        'details': details,
       };
 }
 
@@ -469,42 +513,6 @@ class LauncherDoctorView {
         'healthy': healthy,
         'truncated': truncated,
         'diagnostics': [for (final item in diagnostics) item.toJson()],
-      };
-}
-
-class LauncherGameCapabilities {
-  const LauncherGameCapabilities({
-    this.contributesInstances = false,
-    this.usesAccounts = false,
-    this.hasMods = false,
-    this.managesInstall = false,
-    this.managesLaunch = false,
-    this.externalStore = null,
-  });
-  final bool contributesInstances;
-  final bool usesAccounts;
-  final bool hasMods;
-  final bool managesInstall;
-  final bool managesLaunch;
-  final String? externalStore;
-
-  factory LauncherGameCapabilities.fromJson(Map<String, dynamic> json) =>
-      LauncherGameCapabilities(
-        contributesInstances: _bool(json['contributesInstances']),
-        usesAccounts: _bool(json['usesAccounts']),
-        hasMods: _bool(json['hasMods']),
-        managesInstall: _bool(json['managesInstall']),
-        managesLaunch: _bool(json['managesLaunch']),
-        externalStore: _stringOrNull(json['externalStore']),
-      );
-
-  Map<String, dynamic> toJson() => {
-        'contributesInstances': contributesInstances,
-        'usesAccounts': usesAccounts,
-        'hasMods': hasMods,
-        'managesInstall': managesInstall,
-        'managesLaunch': managesLaunch,
-        'externalStore': externalStore,
       };
 }
 
@@ -548,17 +556,17 @@ class LauncherGameList {
       };
 }
 
-class LauncherGameState {
-  const LauncherGameState({
+class LauncherGameView {
+  const LauncherGameView({
     this.id = '',
     this.displayName = '',
     this.ready = false,
     this.summary = '',
     this.next = null,
     this.steps = const [],
-    this.selectedAccountId = null,
-    this.selectedInstanceId = null,
     this.instances = const [],
+    this.selectedInstanceId = null,
+    this.selectedAccountId = null,
     required this.capabilities,
     this.installState = '',
     this.installDetail = null,
@@ -571,27 +579,27 @@ class LauncherGameState {
   final String summary;
   final String? next;
   final List<LauncherStepView> steps;
-  final String? selectedAccountId;
-  final String? selectedInstanceId;
   final List<LauncherInstanceView> instances;
-  final LauncherGameCapabilities capabilities;
+  final String? selectedInstanceId;
+  final String? selectedAccountId;
+  final GameCapabilities capabilities;
   final String installState;
   final String? installDetail;
   final LauncherGameInstallEvidence? installEvidence;
   final ImageRef? image;
 
-  factory LauncherGameState.fromJson(Map<String, dynamic> json) =>
-      LauncherGameState(
+  factory LauncherGameView.fromJson(Map<String, dynamic> json) =>
+      LauncherGameView(
         id: _string(json['id']),
         displayName: _string(json['displayName']),
         ready: _bool(json['ready']),
         summary: _string(json['summary']),
         next: _stringOrNull(json['next']),
         steps: _list(json['steps'], (item) => LauncherStepView.fromJson(_object(item))),
-        selectedAccountId: _stringOrNull(json['selectedAccountId']),
-        selectedInstanceId: _stringOrNull(json['selectedInstanceId']),
         instances: _list(json['instances'], (item) => LauncherInstanceView.fromJson(_object(item))),
-        capabilities: LauncherGameCapabilities.fromJson(_object(json['capabilities'])),
+        selectedInstanceId: _stringOrNull(json['selectedInstanceId']),
+        selectedAccountId: _stringOrNull(json['selectedAccountId']),
+        capabilities: GameCapabilities.fromJson(_object(json['capabilities'])),
         installState: _string(json['installState']),
         installDetail: _stringOrNull(json['installDetail']),
         installEvidence: json['installEvidence'] == null ? null : LauncherGameInstallEvidence.fromJson(_object(json['installEvidence'])),
@@ -605,53 +613,13 @@ class LauncherGameState {
         'summary': summary,
         'next': next,
         'steps': [for (final item in steps) item.toJson()],
-        'selectedAccountId': selectedAccountId,
-        'selectedInstanceId': selectedInstanceId,
         'instances': [for (final item in instances) item.toJson()],
+        'selectedInstanceId': selectedInstanceId,
+        'selectedAccountId': selectedAccountId,
         'capabilities': capabilities.toJson(),
         'installState': installState,
         'installDetail': installDetail,
         'installEvidence': installEvidence?.toJson(),
-        'image': image?.toJson(),
-      };
-}
-
-class LauncherGameView {
-  const LauncherGameView({
-    this.id = '',
-    this.displayName = '',
-    this.ready = false,
-    this.summary = '',
-    this.next = null,
-    this.steps = const [],
-    this.image = null,
-  });
-  final String id;
-  final String displayName;
-  final bool ready;
-  final String summary;
-  final String? next;
-  final List<LauncherStepView> steps;
-  final ImageRef? image;
-
-  factory LauncherGameView.fromJson(Map<String, dynamic> json) =>
-      LauncherGameView(
-        id: _string(json['id']),
-        displayName: _string(json['displayName']),
-        ready: _bool(json['ready']),
-        summary: _string(json['summary']),
-        next: _stringOrNull(json['next']),
-        steps: _list(json['steps'], (item) => LauncherStepView.fromJson(_object(item))),
-        image: json['image'] == null ? null : ImageRef.fromJson(_object(json['image'])),
-      );
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'displayName': displayName,
-        'ready': ready,
-        'summary': summary,
-        'next': next,
-        'steps': [for (final item in steps) item.toJson()],
         'image': image?.toJson(),
       };
 }
@@ -661,40 +629,37 @@ class LauncherInstanceView {
     this.id = '',
     this.name = '',
     this.gameId = '',
-    this.gameVersion = '',
-    this.loader = null,
+    this.gameVersion = null,
     this.selected = false,
     this.installed = false,
     this.pendingInstall = false,
     this.accountId = null,
-    required this.java,
-    required this.launch,
+    this.facts = const {},
+    this.image = null,
   });
   final String id;
   final String name;
   final String gameId;
-  final String gameVersion;
-  final LauncherLoaderView? loader;
+  final String? gameVersion;
   final bool selected;
   final bool installed;
   final bool pendingInstall;
   final String? accountId;
-  final LauncherJavaView java;
-  final LauncherLaunchView launch;
+  final Map<String, String> facts;
+  final ImageRef? image;
 
   factory LauncherInstanceView.fromJson(Map<String, dynamic> json) =>
       LauncherInstanceView(
         id: _string(json['id']),
         name: _string(json['name']),
         gameId: _string(json['gameId']),
-        gameVersion: _string(json['gameVersion']),
-        loader: json['loader'] == null ? null : LauncherLoaderView.fromJson(_object(json['loader'])),
+        gameVersion: _stringOrNull(json['gameVersion']),
         selected: _bool(json['selected']),
         installed: _bool(json['installed']),
         pendingInstall: _bool(json['pendingInstall']),
         accountId: _stringOrNull(json['accountId']),
-        java: LauncherJavaView.fromJson(_object(json['java'])),
-        launch: LauncherLaunchView.fromJson(_object(json['launch'])),
+        facts: _map(json['facts'], (item) => _string(item)),
+        image: json['image'] == null ? null : ImageRef.fromJson(_object(json['image'])),
       );
 
   Map<String, dynamic> toJson() => {
@@ -702,105 +667,12 @@ class LauncherInstanceView {
         'name': name,
         'gameId': gameId,
         'gameVersion': gameVersion,
-        'loader': loader?.toJson(),
         'selected': selected,
         'installed': installed,
         'pendingInstall': pendingInstall,
         'accountId': accountId,
-        'java': java.toJson(),
-        'launch': launch.toJson(),
-      };
-}
-
-class LauncherJavaView {
-  const LauncherJavaView({
-    this.mode = '',
-    this.target = null,
-    this.requiredMajor = null,
-  });
-  final String mode;
-  final String? target;
-  final int? requiredMajor;
-
-  factory LauncherJavaView.fromJson(Map<String, dynamic> json) =>
-      LauncherJavaView(
-        mode: _string(json['mode']),
-        target: _stringOrNull(json['target']),
-        requiredMajor: _intOrNull(json['requiredMajor']),
-      );
-
-  Map<String, dynamic> toJson() => {
-        'mode': mode,
-        'target': target,
-        'requiredMajor': requiredMajor,
-      };
-}
-
-class LauncherLaunchView {
-  const LauncherLaunchView({
-    this.minimumMemoryMiB = 0,
-    this.maximumMemoryMiB = 0,
-    required this.window,
-    required this.server,
-    this.extraJvmArguments = const [],
-    this.environmentVariables = const {},
-    this.preLaunchCommand = null,
-    this.postExitCommand = null,
-  });
-  final int minimumMemoryMiB;
-  final int maximumMemoryMiB;
-  final LauncherWindowView window;
-  final LauncherServerView server;
-  final List<String> extraJvmArguments;
-  final Map<String, String> environmentVariables;
-  final String? preLaunchCommand;
-  final String? postExitCommand;
-
-  factory LauncherLaunchView.fromJson(Map<String, dynamic> json) =>
-      LauncherLaunchView(
-        minimumMemoryMiB: _int(json['minimumMemoryMiB']),
-        maximumMemoryMiB: _int(json['maximumMemoryMiB']),
-        window: LauncherWindowView.fromJson(_object(json['window'])),
-        server: LauncherServerView.fromJson(_object(json['server'])),
-        extraJvmArguments: _list(json['extraJvmArguments'], (item) => _string(item)),
-        environmentVariables: _map(json['environmentVariables'], (item) => _string(item)),
-        preLaunchCommand: _stringOrNull(json['preLaunchCommand']),
-        postExitCommand: _stringOrNull(json['postExitCommand']),
-      );
-
-  Map<String, dynamic> toJson() => {
-        'minimumMemoryMiB': minimumMemoryMiB,
-        'maximumMemoryMiB': maximumMemoryMiB,
-        'window': window.toJson(),
-        'server': server.toJson(),
-        'extraJvmArguments': extraJvmArguments,
-        'environmentVariables': environmentVariables,
-        'preLaunchCommand': preLaunchCommand,
-        'postExitCommand': postExitCommand,
-      };
-}
-
-class LauncherLoaderView {
-  const LauncherLoaderView({
-    this.uid = '',
-    this.name = '',
-    this.version = '',
-  });
-  final String uid;
-  final String name;
-  final String version;
-
-  factory LauncherLoaderView.fromJson(Map<String, dynamic> json) =>
-      LauncherLoaderView(
-        uid: _string(json['uid']),
-        name: _string(json['name']),
-        version: _string(json['version']),
-      );
-
-  Map<String, dynamic> toJson() => {
-        'uid': uid,
-        'name': name,
-        'version': version,
+        'facts': facts,
+        'image': image?.toJson(),
       };
 }
 
@@ -868,39 +740,19 @@ class LauncherOverview {
   });
   final List<LauncherAccountView> accounts;
   final String? selectedAccountId;
-  final List<LauncherGameState> games;
+  final List<LauncherGameView> games;
 
   factory LauncherOverview.fromJson(Map<String, dynamic> json) =>
       LauncherOverview(
         accounts: _list(json['accounts'], (item) => LauncherAccountView.fromJson(_object(item))),
         selectedAccountId: _stringOrNull(json['selectedAccountId']),
-        games: _list(json['games'], (item) => LauncherGameState.fromJson(_object(item))),
+        games: _list(json['games'], (item) => LauncherGameView.fromJson(_object(item))),
       );
 
   Map<String, dynamic> toJson() => {
         'accounts': [for (final item in accounts) item.toJson()],
         'selectedAccountId': selectedAccountId,
         'games': [for (final item in games) item.toJson()],
-      };
-}
-
-class LauncherServerView {
-  const LauncherServerView({
-    this.address = null,
-    this.port = null,
-  });
-  final String? address;
-  final int? port;
-
-  factory LauncherServerView.fromJson(Map<String, dynamic> json) =>
-      LauncherServerView(
-        address: _stringOrNull(json['address']),
-        port: _intOrNull(json['port']),
-      );
-
-  Map<String, dynamic> toJson() => {
-        'address': address,
-        'port': port,
       };
 }
 
@@ -1469,30 +1321,6 @@ class LauncherUpdateView {
         'verified': verified,
         'source': source,
         'notes': notes,
-      };
-}
-
-class LauncherWindowView {
-  const LauncherWindowView({
-    this.width = 0,
-    this.height = 0,
-    this.fullscreen = false,
-  });
-  final int width;
-  final int height;
-  final bool fullscreen;
-
-  factory LauncherWindowView.fromJson(Map<String, dynamic> json) =>
-      LauncherWindowView(
-        width: _int(json['width']),
-        height: _int(json['height']),
-        fullscreen: _bool(json['fullscreen']),
-      );
-
-  Map<String, dynamic> toJson() => {
-        'width': width,
-        'height': height,
-        'fullscreen': fullscreen,
       };
 }
 

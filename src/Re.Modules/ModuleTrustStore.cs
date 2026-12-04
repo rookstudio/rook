@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -228,17 +225,23 @@ public static class ModuleTrustStore
     };
 
     /// <summary>The lowercase SHA-256 of a public key's SubjectPublicKeyInfo, suitable for a trust
-    /// history. Null when no key is configured.</summary>
+    /// history. Null when no key is configured. With an ordered key set the value is every signer
+    /// fingerprint, deduplicated and sorted ordinally, joined by commas; a single key is unchanged.</summary>
     public static string? ComputeSigner(ModuleTrustPolicy policy)
     {
-        var key = ModuleTrustVerifier.LoadPolicyKey(policy, out _);
-        if (key is null)
-            return null;
+        var signers = ComputeSigners(policy);
+        return signers.Count == 0 ? null : string.Join(",", signers);
+    }
 
-        using (key)
-        {
-            return Convert.ToHexStringLower(
-                SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
-        }
+    /// <summary>Every configured signer fingerprint, deduplicated and sorted ordinally. The stable
+    /// order makes a multi-key policy produce the same identity across key-set reordering.</summary>
+    public static IReadOnlyList<string> ComputeSigners(ModuleTrustPolicy policy)
+    {
+        using var keys = ModuleTrustVerifier.LoadPolicyKeys(policy, out _);
+        return keys.Keys
+            .Select(key => key.Sha256)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 }

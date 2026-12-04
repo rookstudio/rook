@@ -8,7 +8,7 @@ using Re.Vocab.Core;
 
 namespace Re.Sample.Game;
 
-/// <summary>The complete copyable game-module example. It owns its readiness (so the launcher's
+/// <summary>The complete copyable game-module example. It owns its game status (so the launcher's
 /// overview lists the game without knowing it), its declared command with a typed payload, and its
 /// own art. It references no launcher app, CLI or GUI assembly.</summary>
 public sealed class GameModule : ILauncherModule
@@ -26,19 +26,19 @@ public sealed class GameModule : ILauncherModule
     public void Register(IModuleBuilder builder)
     {
         // Required for kind "game": the overview lists this game without the core knowing it.
-        builder.AddReadiness(new GameReadiness());
+        builder.AddGame(new SampleGameStatus());
         builder.AddPlugin(new PluginId("re.sample"), new GamePlugin());
     }
 }
 
-internal sealed class GameReadiness : IEcosystemReadiness
+internal sealed class SampleGameStatus : IGameStatus
 {
     public string Id => "eco:sample";
 
     public string DisplayName => "Re.Sample.Game";
 
-    public Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct = default) =>
-        Task.FromResult(new EcosystemReadinessReport(
+    public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+        Task.FromResult(new GameStatus(
             Id,
             DisplayName,
             true,
@@ -49,11 +49,32 @@ internal sealed class GameReadiness : IEcosystemReadiness
             ],
             "rl sample play")
         {
-            Capabilities = new LauncherGameCapabilities
+            Capabilities = new GameCapabilities
             {
+                ContributesInstances = true,
                 ManagesInstall = true,
                 ManagesLaunch = true,
             },
+            Instances =
+            [
+                new LauncherInstanceView(
+                    "default",
+                    "Re.Sample.Game",
+                    Id,
+                    "0.1",
+                    Selected: true,
+                    Installed: true,
+                    PendingInstall: false,
+                    AccountId: null)
+                {
+                    Facts = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["engine"] = "SampleEngine 0.1",
+                        ["home"] = "~/.local/share/sample",
+                    },
+                },
+            ],
+            SelectedInstanceId = "default",
             InstallState = LauncherGameInstallState.Installed,
             InstallDetail = "local sample",
         });
@@ -111,12 +132,12 @@ internal sealed class GameOperations : IGameOperations
                 true,
                 fields,
                 view,
-                new SampleStatusView("0.1", true, "rl sample play")));
+                new SampleStatus("0.1", true, "rl sample play")));
     }
 }
 
-/// <summary>The status page's typed payload; the catalog advertises it as <c>SampleStatus</c>.</summary>
-internal sealed record SampleStatusView(string Engine, bool Installed, string Next);
+/// <summary>The status page's typed payload; its name matches the declared <c>PayloadType</c>.</summary>
+internal sealed record SampleStatus(string Engine, bool Installed, string Next);
 
 [Command("re.product/sample.status", Summary = "Show Re.Sample.Game status",
     PayloadType = "SampleStatus",

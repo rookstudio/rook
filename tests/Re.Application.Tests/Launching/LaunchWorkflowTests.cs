@@ -48,6 +48,32 @@ public sealed class LaunchWorkflowTests
     }
 
     [Fact]
+    public async Task PreviewAndApprovedLaunchShareTheExactDescription()
+    {
+        var runner = new RecordingLaunch();
+        var (workflow, _) = await CreateAsync(runner);
+
+        var preview = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind)));
+
+        preview.Preview.Should().NotBeNull();
+        var describedPreview = preview.Preview!;
+        describedPreview.Description.Should().BeSameAs(runner.Described);
+        describedPreview.Description.Environment.Values.Should().Equal("preview-and-approved");
+        describedPreview.Effects.Should().NotBeEmpty();
+
+        var approved = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        approved.Preview.Should().NotBeNull();
+        var approvedPreview = approved.Preview!;
+        approvedPreview.Description.Should().BeSameAs(runner.Approved);
+        runner.Approved.Should().NotBeNull();
+        approvedPreview.Description.Should().BeEquivalentTo(runner.Described);
+        approvedPreview.Description.Environment.Values.Should().Equal("preview-and-approved");
+    }
+
+    [Fact]
     public async Task DryRunDoesNotReadVaultOrMintAlias()
     {
         var runner = new RecordingLaunch();
@@ -92,7 +118,10 @@ public sealed class LaunchWorkflowTests
             Material(source, expiryUtc: DateTimeOffset.UtcNow.AddMinutes(-1)));
 
         result.Approved.Should().BeFalse();
-        result.Refusal.Should().Be("The launch credential has expired.");
+        result.Refusal.Should().NotBeNull();
+        var refusal = result.Refusal!;
+        refusal.Code.Should().Be("launch.credential-expired");
+        refusal.Message.Should().Be("The launch credential has expired.");
         runner.Starts.Should().Be(0);
         source.Uses.Should().Be(0);
     }
@@ -127,7 +156,10 @@ public sealed class LaunchWorkflowTests
         result.Successful.Should().BeFalse();
         result.ExitCode.Should().BeNull();
         result.Error.Should().BeNull();
-        result.Refusal.Should().Be(
+        result.Refusal.Should().NotBeNull();
+        var refusal = result.Refusal!;
+        refusal.Code.Should().Be("launch.recovery-required");
+        refusal.Message.Should().Be(
             "Launch is blocked because recovery requires a human decision before another process can start.");
         result.Recovered.Should().Equal($"{interrupted.Id.Value}: {recoveryCase}");
         result.Consent.Should().Contain("IRREVERSIBLE");
@@ -485,6 +517,7 @@ public sealed class LaunchWorkflowTests
     {
         public int Starts { get; private set; }
         public LaunchRequest? Request { get; private set; }
+        public LaunchDescription? Described { get; private set; }
         public LaunchDescription? Approved { get; private set; }
         public bool IncludeApprovedSecrets { get; init; }
         public string? Caveat { get; init; }
@@ -495,7 +528,9 @@ public sealed class LaunchWorkflowTests
         public Task<LaunchDescription> DescribeAsync(
             EntityRef subject,
             LaunchRequest request,
-            CancellationToken ct) => Task.FromResult(new LaunchDescription(
+            CancellationToken ct)
+        {
+            var described = new LaunchDescription(
                 "/bin/sh",
                 ["-c", "exit 0"],
                 subject.Id,
@@ -504,7 +539,16 @@ public sealed class LaunchWorkflowTests
                 ProcessOwnership.Platform,
                 Caveat,
                 PreLaunch,
-                PostExit));
+                PostExit)
+            {
+                Environment = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["RE_LAUNCH_TEST"] = "preview-and-approved",
+                },
+            };
+            Described = described;
+            return Task.FromResult(described);
+        }
 
         public async Task<ProcessOutcome> StartAsync(
             EntityRef subject,

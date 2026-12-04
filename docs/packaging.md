@@ -18,6 +18,10 @@ The gate needs the .NET 10 SDK, the Rust toolchain (`cargo`), `jq`, `bc`, `strin
 `tar`, `sha256sum` (coreutils) and, on a first run, network access for the SDK package consumer
 check. `protobuf-compiler` is required for the daemon.
 
+`rl --version` prints the launcher version, the module contract version (`ModuleContract.Version`,
+currently `2`) and the bundled `Re.Module.Contracts` assembly version (`2.0.0`), so a deployed
+binary states both sides of the module compatibility boundary without loading a module.
+
 Official game packages are built by the sibling
 [rook-games](https://github.com/rookstudio/rook-games) repository, not by this gate. Its
 `gate.sh` builds each game, runs its tests, creates the module archive under
@@ -26,11 +30,36 @@ not install games, so a green launcher result proves the base and never depends 
 present.
 
 `scripts/publish-modules.sh` selects bundled modules by the manifest's `kind` and rejects game
-modules, so the base archive cannot grow a game by accident. Host-owned platform assemblies,
-native Skia/SQLite assets and XML documentation are stripped from every package, so a module
-carries only its own code and private libraries. With `RL_REQUIRE_SIGNED_MODULES=1` it refuses to
-publish unless `RL_MODULE_SIGNING_KEY` is set; the gate sets neither. User installs target
-`$XDG_DATA_HOME/rook/user-modules`, outside both the CLI and desktop install roots.
+modules, so the base archive cannot grow a game by accident. It publishes each module with the
+manifest's `version` passed as `-p:ModuleVersion`, so the module assembly and the manifest describe the
+same release; an explicit `AssemblyVersion` on a shared contract assembly is not overridden by the
+publish command. Every packaged module on this release line
+is built against `Re.Module.Contracts` 2.0.0 and declares `minHostApi: 2`; a module built against another
+contract major is refused before its assembly is loaded, so packaging a stale binary is not a
+working shortcut.
+
+Host-owned assemblies are stripped from every package: `check-module-provenance.sh --strip`
+removes anything the host shares, including `Re.Module.Contracts` and `Re.Module.Sdk` (which are
+platform contracts despite their `Re.Module.*` names), native Skia/SQLite assets and XML
+documentation, so a module carries only its own code and private libraries. After stripping it
+rescans the package and fails if any `platform-contract` DLL is still present. Module-owned
+libraries such as `Re.Steam` stay in the package; when more than one module ships the same one,
+their bytes must agree.
+
+Module publishes are RID-specific by default: `linux-x64` unless `RID` is set, or unless
+`--rid <rid>` is passed to the packaging script. `--portable` or `RL_MODULE_PORTABLE=1` omits
+`--runtime`, producing a portable (non-RID-specific) package for local or evaluator use. The
+release scripts keep the `linux-x64` default; portability is opt-in and not a release default.
+With `RL_REQUIRE_SIGNED_MODULES=1` the base publish refuses to run unless `RL_MODULE_SIGNING_KEY`
+is set; the gate sets neither. User installs target `$XDG_DATA_HOME/rook/user-modules`, outside
+both the CLI and desktop install roots.
+
+The game and official-module packagers also read the version from `module.json` for the publish
+properties and the archive name (`<id>-<version>.tar.gz`), and fail before building when the
+registry source entry under `registries/<registry>/modules/` declares a different version or
+points its `package.url` at another filename. `build-registry.py` then hashes the staged archive
+into `registry.json`. Generated `artifacts/`, `registry.json` and `packages/` outputs remain
+ignored by Git.
 
 ## Release checksums and signature
 

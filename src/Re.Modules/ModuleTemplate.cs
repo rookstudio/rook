@@ -28,14 +28,14 @@ public sealed record ModuleTemplateResult(
 
 /// <summary>Creates a fresh external module from the same SDK shape the in-tree sample uses. The
 /// generated project builds and publishes on its own; generated tests run conformance and the real
-/// test host, so a scaffold starts with load, command, readiness and run coverage.</summary>
+/// test host, so a scaffold starts with load, command, game status and run coverage.</summary>
 public static partial class ModuleTemplate
 {
     /// <summary>The host API the generated manifest requires.</summary>
-    public const int MinimumHostApi = 1;
+    public const int MinimumHostApi = 2;
 
     /// <summary>The default contracts package version written when no project reference is supplied.</summary>
-    public const string DefaultContractsVersion = "1.1.0";
+    public const string DefaultContractsVersion = "2.0.0";
 
     /// <summary>Creates the scaffold. A non-empty target directory is an error rather than a
     /// merge, so a typo cannot overwrite a module.</summary>
@@ -296,19 +296,19 @@ public static partial class ModuleTemplate
             /// <inheritdoc />
             public void Register(IModuleBuilder builder)
             {
-                builder.AddReadiness(new {{stem}}Readiness());
+                builder.AddGame(new {{stem}}GameStatus());
                 builder.AddPlugin(new PluginId("{{pluginId}}"), new {{stem}}Plugin());
             }
         }
 
-        internal sealed class {{stem}}Readiness : IEcosystemReadiness
+        internal sealed class {{stem}}GameStatus : IGameStatus
         {
             public string Id => "eco:{{id}}";
 
             public string DisplayName => "{{name}}";
 
-            public Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct = default) =>
-                Task.FromResult(new EcosystemReadinessReport(
+            public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+                Task.FromResult(new GameStatus(
                     Id,
                     DisplayName,
                     true,
@@ -362,7 +362,7 @@ public static partial class ModuleTemplate
         # {{name}}
 
         Generated external module for Rook. The module id is `{{id}}` and the command root is
-        `{{group}}`. It implements `ILauncherModule`, contributes readiness and one example product
+        `{{group}}`. It implements `ILauncherModule`, contributes game status and one example product
         command, and has no reference to the launcher app or GUI.
 
         ## Build and test
@@ -396,7 +396,7 @@ public static partial class ModuleTemplate
         - Keep the module id and `[assembly: LauncherModuleContract(ModuleContract.Version)]`.
         - Add real acceptance tests for install, launch and failure paths; conformance proves shape,
           not behavior.
-        - Remove the example `{{className}}Readiness` only after contributing real readiness.
+        - Remove the example game status contribution only after contributing real game status.
         """;
 
     private static string TestSource(string name, string className, string id, string group) =>
@@ -435,17 +435,17 @@ public static partial class ModuleTemplate
         public sealed class ModuleHostTests
         {
             [Fact]
-            public async Task ModuleLoadsRunsAndReportsReadiness()
+            public async Task ModuleLoadsRunsAndReportsStatus()
             {
                 await using var host = await ModuleTestHost.StartAsync(new {{className}}());
 
                 host.Commands.Should().ContainSingle()
                     .Which.Route.Should().Be("re.product/{{group}}.hello");
-                host.Readiness.Should().ContainSingle()
+                host.Games.Should().ContainSingle()
                     .Which.Id.Should().Be("eco:{{id}}");
                 host.Host.State(new Re.Abi.PluginId("re.{{id}}")).Should().Be(Re.Abi.PluginState.Active);
 
-                var report = await host.Readiness[0].InspectAsync();
+                var report = await host.Games[0].InspectAsync();
                 report.Ready.Should().BeTrue();
 
                 var run = await host.RunAsync("{{group}}", "hello", "world");

@@ -1,3 +1,6 @@
+type Re.Platform.Local.JavaVersionProbe
+  ctor(System.Nullable<System.TimeSpan>)
+  method System.Threading.Tasks.Task<Re.Platform.JavaRuntimeInfo> InspectAsync(System.String, System.Int32, System.Threading.CancellationToken)
 type Re.Platform.Local.Jobs.LocalJobProgress
   ctor(System.String, System.Double, System.Int64, System.Int64, System.DateTimeOffset)
   method Re.Platform.Local.Jobs.LocalJobProgress <Clone>$()
@@ -125,3 +128,14 @@ type Re.Platform.Local.SqliteAppStore
   method System.Threading.Tasks.Task<Re.Abi.StoreWriteResult<T>> UpdateAsync<T>(Re.Abi.EntityRef, System.Func<T, T>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> DeleteAsync<T>(Re.Abi.EntityRef, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<T> GetAsync<T>(Re.Abi.EntityRef, System.Threading.CancellationToken)
+type Re.Platform.Local.SystemPlatformEnvironment
+  ctor()
+  method System.String ExpandEnvironmentVariables(System.String)
+  method System.String GetEnvironmentVariable(System.String)
+  method System.String GetFolderPath(System.Environment+SpecialFolder)
+  property System.Boolean IsLinux
+  property System.Boolean IsWindows
+  property System.String UserName
+type Re.Platform.Local.SystemProcessQuery
+  ctor()
+  method Re.Platform.ProcessQueryResult Find(System.String)

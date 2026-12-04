@@ -25,12 +25,114 @@ String formatBytes(int bytes) {
       : 2)} ${units[unit]}';
 }
 
-String instanceLoader(Instance instance) => instance.loader.name.isEmpty
-    ? 'Vanilla'
-    : '${instance.loader.name} ${instance.loader.version}';
+String instanceLoader(Instance instance) {
+  final loader = instance.loaderLabel;
+  if (loader.isNotEmpty) return loader;
+  // Minecraft always has a loader concept, where empty means vanilla. Other
+  // games publish a loader fact only when they have one.
+  return instance.gameId == 'eco:minecraft' ? 'Vanilla' : '';
+}
 
-String instanceMeta(Instance instance) =>
-    '${instance.gameVersion} · ${instanceLoader(instance)}';
+String instanceMeta(Instance instance) {
+  final loader = instanceLoader(instance);
+  if (loader.isEmpty) return instance.gameVersion;
+  if (instance.gameVersion.isEmpty) return loader;
+  return '${instance.gameVersion} · $loader';
+}
+
+/// The display label for a game-owned fact token. Known tokens get their
+/// product spelling; unknown tokens are humanized so a new game's facts still
+/// read as a table.
+String instanceFactLabel(String key) => switch (key) {
+  'loader' => 'Loader',
+  'java' => 'Java',
+  'memory' => 'Memory',
+  'window' => 'Window',
+  'server' => 'Server',
+  'branch' => 'Branch',
+  'version' => 'Version',
+  _ =>
+    key
+        .replaceAll('_', ' ')
+        .replaceAll('-', ' ')
+        .replaceAllMapped(
+          RegExp(r'([a-z0-9])([A-Z])'),
+          (match) => '${match[1]} ${match[2]}',
+        )
+        .split(' ')
+        .where((word) => word.isNotEmpty)
+        .map((word) => '${word[0].toUpperCase()}${word.substring(1)}')
+        .join(' '),
+};
+
+/// A neutral facts table for whatever a game chose to publish. The surface
+/// never guesses Minecraft-shaped fields; it renders every token it receives,
+/// with the well-known ones first.
+class InstanceFactsTable extends StatelessWidget {
+  const InstanceFactsTable({
+    super.key,
+    required this.instance,
+    this.exclude = const {},
+  });
+
+  final Instance instance;
+
+  /// Facts the surrounding layout already rendered as their own field.
+  final Set<String> exclude;
+
+  static const _priority = ['loader', 'java', 'memory', 'window', 'server'];
+
+  @override
+  Widget build(BuildContext context) {
+    final facts = instance.facts;
+    if (facts.isEmpty) return const SizedBox.shrink();
+    final scheme = context.colorScheme;
+    final keys = facts.keys
+        .where(
+          (key) => !exclude.contains(key) && facts[key]!.trim().isNotEmpty,
+        )
+        .toList();
+    if (keys.isEmpty) return const SizedBox.shrink();
+    int rank(String key) {
+      final index = _priority.indexOf(key);
+      return index < 0 ? _priority.length : index;
+    }
+
+    keys.sort((left, right) {
+      final byRank = rank(left).compareTo(rank(right));
+      return byRank != 0 ? byRank : left.compareTo(right);
+    });
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final key in keys)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 92,
+                  child: Text(
+                    instanceFactLabel(key),
+                    style: AppTextStyle.caption1
+                        .of(context)
+                        .copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+                Expanded(
+                  child: SelectableText(
+                    facts[key]!,
+                    style: AppTextStyle.caption1.of(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
 
 Account? selectedAccount(Overview? overview) {
   if (overview == null) return null;

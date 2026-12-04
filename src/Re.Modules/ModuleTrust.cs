@@ -42,8 +42,65 @@ public enum ModuleTrustMode
     Pinned,
 }
 
+/// <summary>One key in a deployment's ordered trust set. A key is materialized either from a PEM
+/// file (<see cref="Path"/>) or from an embedded PEM (<see cref="Pem"/>). The id is the stable label
+/// a verification reports when this key matches; it is never a permission grant.</summary>
+public sealed record ModuleTrustKey(string Id, string? Path = null, string? Pem = null)
+{
+    /// <summary>A key loaded from a PEM file.</summary>
+    public static ModuleTrustKey FromPath(string id, string path) => new(id, Path: path);
+
+    /// <summary>A key loaded from an embedded PEM string.</summary>
+    public static ModuleTrustKey FromPem(string id, string pem) => new(id, Pem: pem);
+}
+
+/// <summary>A resolved public key with the stable identity a verification reports. The caller owns
+/// the key and disposes the material when its scan completes.</summary>
+public sealed class ModuleTrustKeyMaterial(string id, ECDsa key, string sha256) : IDisposable
+{
+    /// <summary>The configured key id.</summary>
+    public string Id { get; } = id;
+
+    /// <summary>The imported P-256 public key.</summary>
+    public ECDsa Key { get; } = key;
+
+    /// <summary>Lowercase SHA-256 of the key's SubjectPublicKeyInfo.</summary>
+    public string Sha256 { get; } = sha256;
+
+    /// <inheritdoc />
+    public void Dispose() => Key.Dispose();
+}
+
+/// <summary>An ordered set of resolved trust keys. Disposing it releases every imported key.</summary>
+public sealed class ModuleTrustKeySet : IDisposable
+{
+    /// <summary>An empty set carrying one configuration diagnostic.</summary>
+    public static ModuleTrustKeySet Empty { get; } = new([], null);
+
+    internal ModuleTrustKeySet(
+        IReadOnlyList<ModuleTrustKeyMaterial> keys,
+        string? error)
+    {
+        Keys = keys;
+        Error = error;
+    }
+
+    /// <summary>The keys in configuration order. Verification tries them in that order.</summary>
+    public IReadOnlyList<ModuleTrustKeyMaterial> Keys { get; }
+
+    /// <summary>Why a configured key could not be loaded, or null when every key loaded.</summary>
+    public string? Error { get; }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        foreach (var key in Keys)
+            key.Dispose();
+    }
+}
+
 /// <summary>The trust settings a module scan runs under. Defaults to permissive so an existing
-/// unsigned installation keeps loading; a distribution can pin the trust key.</summary>
+/// unsigned installation keeps loading; a distribution can pin one key or an ordered key set.</summary>
 public sealed record ModuleTrustPolicy(
     ModuleTrustMode Mode = ModuleTrustMode.Permissive,
     string? PublicKeyPath = null)
@@ -51,6 +108,30 @@ public sealed record ModuleTrustPolicy(
     /// <summary>An in-memory public key PEM used when <see cref="PublicKeyPath"/> is absent. The
     /// launcher uses it for the official release key; a deployment file path still wins.</summary>
     public string? PublicKeyPem { get; init; }
+
+    /// <summary>An ordered multi-key trust set. When non-empty it takes precedence over the single
+    /// <see cref="PublicKeyPath"/>/<see cref="PublicKeyPem"/> default key. Verification tries every
+    /// key in order and reports which one matched.</summary>
+    public IReadOnlyList<ModuleTrustKey> Keys { get; init; } = [];
+
+    /// <summary>True when a single key, an embedded PEM or a multi-key set is configured.</summary>
+    public bool HasConfiguredKey =>
+        Keys.Count > 0
+        || !string.IsNullOrWhiteSpace(PublicKeyPath)
+        || !string.IsNullOrWhiteSpace(PublicKeyPem);
+
+    /// <summary>The keys in configuration order. A policy without an explicit set resolves its
+    /// single default key under the id <c>default</c> (file) or <c>embedded</c> (PEM).</summary>
+    public IReadOnlyList<ModuleTrustKey> EffectiveKeys()
+    {
+        if (Keys.Count > 0)
+            return Keys;
+        if (!string.IsNullOrWhiteSpace(PublicKeyPath))
+            return [ModuleTrustKey.FromPath("default", PublicKeyPath.Trim())];
+        if (!string.IsNullOrWhiteSpace(PublicKeyPem))
+            return [ModuleTrustKey.FromPem("embedded", PublicKeyPem)];
+        return [];
+    }
 
     /// <summary>The settings an installation without any trust configuration gets: existing
     /// unsigned modules load unchanged.</summary>
@@ -74,9 +155,10 @@ public sealed record ModuleTrustPolicy(
     /// negative value is a configuration error. Defaults to 30 days.</summary>
     public int OfflineGraceDays { get; init; } = 30;
 
-    /// <summary>Reads <c>RL_MODULE_TRUST_MODE</c> and <c>RL_MODULE_TRUST_KEY</c>. A missing mode is
-    /// permissive; an unknown mode falls back to pinned with a diagnostic. <paramref name="read"/>
-    /// exists so tests do not have to mutate the process environment.</summary>
+    /// <summary>Reads <c>RL_MODULE_TRUST_MODE</c>, the single <c>RL_MODULE_TRUST_KEY</c> and the
+    /// ordered <c>RL_MODULE_TRUST_KEYS</c> set. A missing mode is permissive; an unknown mode falls
+    /// back to pinned with a diagnostic. <paramref name="read"/> exists so tests do not have to
+    /// mutate the process environment.</summary>
     public static ModuleTrustPolicy FromEnvironment(Func<string, string?>? read = null)
     {
         read ??= Environment.GetEnvironmentVariable;
@@ -96,6 +178,14 @@ public sealed record ModuleTrustPolicy(
 
         var keyPath = read("RL_MODULE_TRUST_KEY");
         keyPath = string.IsNullOrWhiteSpace(keyPath) ? null : keyPath.Trim();
+        var keysText = read("RL_MODULE_TRUST_KEYS");
+        IReadOnlyList<ModuleTrustKey> keys = string.IsNullOrWhiteSpace(keysText)
+            ? []
+            : ParseTrustKeys(keysText, ref error);
+        // The audit path still reads PublicKeyPath; expose the first configured key there when no
+        // single default is set, while the loader verifies the whole ordered set.
+        if (keyPath is null && keys.Count > 0)
+            keyPath = keys.FirstOrDefault(key => !string.IsNullOrWhiteSpace(key.Path))?.Path;
         var revocationPath = read("RL_MODULE_REVOCATIONS");
         revocationPath = string.IsNullOrWhiteSpace(revocationPath)
             ? null
@@ -118,12 +208,93 @@ public sealed record ModuleTrustPolicy(
 
         return new ModuleTrustPolicy(mode, keyPath)
         {
+            Keys = keys,
             ConfigurationError = error,
             RevocationPath = revocationPath,
             RevocationsUrl = revocationsUrl,
             OfflineGraceDays = graceDays,
         };
     }
+
+    /// <summary>Parses <c>RL_MODULE_TRUST_KEYS</c>: <c>id=path</c> entries separated by
+    /// <c>;</c> or <c>:</c>. A colon is only a separator when the text after it starts another
+    /// <c>id=</c> entry, so a Windows drive path inside a value survives.</summary>
+    private static IReadOnlyList<ModuleTrustKey> ParseTrustKeys(string text, ref string? error)
+    {
+        var keys = new List<ModuleTrustKey>();
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var segment in SplitKeyEntries(text))
+        {
+            var entry = segment.Trim();
+            if (entry.Length == 0)
+                continue;
+
+            var separator = entry.IndexOf('=');
+            if (separator <= 0 || separator == entry.Length - 1)
+            {
+                AppendKeyError(ref error, $"RL_MODULE_TRUST_KEYS entry '{entry}' is not 'id=path'.");
+                continue;
+            }
+
+            var id = entry[..separator].Trim();
+            var path = entry[(separator + 1)..].Trim();
+            if (id.Length == 0 || path.Length == 0)
+            {
+                AppendKeyError(ref error, $"RL_MODULE_TRUST_KEYS entry '{entry}' has an empty id or path.");
+                continue;
+            }
+
+            if (!seenIds.Add(id))
+            {
+                AppendKeyError(ref error, $"RL_MODULE_TRUST_KEYS declares key id '{id}' twice.");
+                continue;
+            }
+
+            keys.Add(ModuleTrustKey.FromPath(id, path));
+        }
+
+        if (keys.Count == 0 && error is null)
+            AppendKeyError(ref error, "RL_MODULE_TRUST_KEYS declares no usable 'id=path' entry.");
+        return keys;
+    }
+
+    private static IEnumerable<string> SplitKeyEntries(string text)
+    {
+        var start = 0;
+        for (var index = 0; index < text.Length; index++)
+        {
+            var character = text[index];
+            if (character == ';')
+            {
+                yield return text[start..index];
+                start = index + 1;
+                continue;
+            }
+
+            if (character != ':')
+                continue;
+
+            var rest = text[(index + 1)..].TrimStart();
+            var equals = rest.IndexOf('=');
+            if (equals <= 0)
+                continue;
+
+            var nextId = rest[..equals];
+            if (nextId.Any(character => !char.IsAsciiLetterOrDigit(character)
+                    && character is not ('-' or '_' or '.')))
+            {
+                continue;
+            }
+
+            yield return text[start..index];
+            start = index + 1;
+        }
+
+        yield return text[start..];
+    }
+
+    private static void AppendKeyError(ref string? error, string message) =>
+        error = error is null ? message : error + " " + message;
 
     private static ModuleTrustMode UnknownMode(string text, ref string? error)
     {
@@ -192,8 +363,17 @@ public sealed record ModuleSignaturePayload(
     public byte[] CanonicalBytes() => Encoding.UTF8.GetBytes(Canonical());
 }
 
-/// <summary>The trust evidence or the refusal reason for one manifest.</summary>
-public sealed record ModuleTrustCheck(string? Error, ModuleVerification Verification);
+/// <summary>The trust evidence or the refusal reason for one manifest. When a signature matched,
+/// <see cref="SignerId"/> names the configured key and <see cref="SignerSha256"/> is its stable
+/// fingerprint; both are null for an unsigned or digest-only manifest.</summary>
+public sealed record ModuleTrustCheck(string? Error, ModuleVerification Verification)
+{
+    /// <summary>The configured key id whose signature matched, or null.</summary>
+    public string? SignerId { get; init; }
+
+    /// <summary>The matching key's SubjectPublicKeyInfo SHA-256, or null.</summary>
+    public string? SignerSha256 { get; init; }
+}
 
 /// <summary>Digest and public-key signature verification for module assemblies. Verification only:
 /// private keys never enter the launcher.</summary>
@@ -233,27 +413,77 @@ public static class ModuleTrustVerifier
                 + $"file is {actual}.";
     }
 
-    /// <summary>Loads the trust key a policy names, preferring a file path over an embedded PEM.
-    /// Returns null with a diagnostic when neither is configured or the material is invalid.</summary>
+    /// <summary>Loads the first trust key a policy names. Existing single-key callers (audit,
+    /// revocation) keep this shape; the loader uses <see cref="LoadPolicyKeys"/> so an ordered set
+    /// is verified in full.</summary>
     public static ECDsa? LoadPolicyKey(ModuleTrustPolicy policy, out string? error)
     {
-        if (!string.IsNullOrWhiteSpace(policy.PublicKeyPath))
+        var keys = policy.EffectiveKeys();
+        if (keys.Count == 0)
         {
-            return TryLoadPublicKey(policy.PublicKeyPath, out var fileKey, out error)
+            error = "no module trust public key is configured (RL_MODULE_TRUST_KEY).";
+            return null;
+        }
+
+        return LoadKey(keys[0], out error);
+    }
+
+    /// <summary>Loads every configured key in order. A bad key is reported but does not hide the
+    /// usable keys; pinned admission still refuses when the set ends up empty.</summary>
+    public static ModuleTrustKeySet LoadPolicyKeys(ModuleTrustPolicy policy, out string? error)
+    {
+        var configured = policy.EffectiveKeys();
+        if (configured.Count == 0)
+        {
+            error = "no module trust public key is configured (RL_MODULE_TRUST_KEY).";
+            return ModuleTrustKeySet.Empty;
+        }
+
+        var materials = new List<ModuleTrustKeyMaterial>(configured.Count);
+        var errors = new List<string>();
+        foreach (var key in configured)
+        {
+            var loaded = LoadKey(key, out var keyError);
+            if (loaded is null)
+            {
+                errors.Add($"trust key '{key.Id}': {keyError}");
+                continue;
+            }
+
+            materials.Add(new ModuleTrustKeyMaterial(
+                key.Id,
+                loaded,
+                ComputeSignerHash(loaded)));
+        }
+
+        error = errors.Count == 0 ? null : string.Join(" ", errors);
+        return new ModuleTrustKeySet(materials, error);
+    }
+
+    /// <summary>Loads one configured key: its PEM file wins over an embedded PEM.</summary>
+    private static ECDsa? LoadKey(ModuleTrustKey key, out string? error)
+    {
+        if (!string.IsNullOrWhiteSpace(key.Path))
+        {
+            return TryLoadPublicKey(key.Path, out var fileKey, out error)
                 ? fileKey
                 : null;
         }
 
-        if (!string.IsNullOrWhiteSpace(policy.PublicKeyPem))
+        if (!string.IsNullOrWhiteSpace(key.Pem))
         {
-            return TryImportPublicKey(policy.PublicKeyPem, out var embeddedKey, out error)
+            return TryImportPublicKey(key.Pem, out var embeddedKey, out error)
                 ? embeddedKey
                 : null;
         }
 
-        error = "no module trust public key is configured (RL_MODULE_TRUST_KEY).";
+        error = $"module trust key '{key.Id}' carries neither a path nor a PEM.";
         return null;
     }
+
+    /// <summary>The stable lowercase SHA-256 of a key's SubjectPublicKeyInfo.</summary>
+    public static string ComputeSignerHash(ECDsa key) =>
+        Convert.ToHexStringLower(SHA256.HashData(key.ExportSubjectPublicKeyInfo()));
 
     /// <summary>Loads a public-key PEM from disk. A private-key PEM is refused: the launcher never
     /// needs signing material.</summary>
@@ -391,8 +621,12 @@ public static class ModuleTrustVerifier
         string? keyError,
         int signatureVersion = ModuleSignaturePayload.EntryOnlyVersion,
         IReadOnlyList<ModuleSignedFile>? files = null,
-        ModuleRevocationList? revocations = null)
+        ModuleRevocationList? revocations = null,
+        IReadOnlyList<ModuleTrustKeyMaterial>? keys = null)
     {
+        using var keyScope = ResolveVerificationKeys(policy, key, keys, keyError);
+        string? signerId = null;
+        string? signerSha256 = null;
         if (signatureVersion is not (ModuleSignaturePayload.EntryOnlyVersion
             or ModuleSignaturePayload.AllFilesVersion))
         {
@@ -456,11 +690,11 @@ public static class ModuleTrustVerifier
                     ModuleVerification.Unsigned);
             }
 
-            if (key is null)
+            if (keyScope.Keys.Count == 0)
             {
                 return new ModuleTrustCheck(
                     $"Module '{id}' is signed but its signature cannot be verified: "
-                    + (keyError ?? "no module trust public key is configured."),
+                    + (keyScope.Error ?? "no module trust public key is configured."),
                     ModuleVerification.Unsigned);
             }
 
@@ -470,11 +704,26 @@ public static class ModuleTrustVerifier
                 SignatureVersion = signatureVersion,
                 Files = allFiles ? [.. signedFiles] : [],
             };
-            var signatureError = VerifySignature(key, payload, signatureText);
+            string? signatureError = null;
+            foreach (var candidate in keyScope.Keys)
+            {
+                signatureError = VerifySignature(candidate.Key, payload, signatureText);
+                if (signatureError is null)
+                {
+                    signerId = candidate.Id;
+                    signerSha256 = candidate.Sha256;
+                    break;
+                }
+            }
+
             if (signatureError is not null)
-                return new ModuleTrustCheck(
-                    $"Module '{id}' signature is invalid: {signatureError}",
-                    ModuleVerification.Unsigned);
+            {
+                var detail = keyScope.Keys.Count == 1
+                    ? $"Module '{id}' signature is invalid: {signatureError}"
+                    : $"Module '{id}' signature does not match any of the "
+                        + $"{keyScope.Keys.Count} configured trust keys: {signatureError}";
+                return new ModuleTrustCheck(detail, ModuleVerification.Unsigned);
+            }
         }
 
         if (allFiles)
@@ -510,7 +759,100 @@ public static class ModuleTrustVerifier
                     : ModuleVerification.SignedEntryOnly
                 : hasDigest
                     ? ModuleVerification.DigestOnly
-                    : ModuleVerification.Unsigned);
+                    : ModuleVerification.Unsigned)
+        {
+            SignerId = signerId,
+            SignerSha256 = signerSha256,
+        };
+    }
+
+    /// <summary>The ordered keys a manifest check may verify against. An explicit resolved set
+    /// wins; otherwise a multi-key policy is loaded here so the audit path sees every key without
+    /// changing its call shape. A single already-loaded key stays caller-owned.</summary>
+    private static VerificationKeyScope ResolveVerificationKeys(
+        ModuleTrustPolicy policy,
+        ECDsa? key,
+        IReadOnlyList<ModuleTrustKeyMaterial>? keys,
+        string? keyError)
+    {
+        if (keys is { Count: > 0 })
+        {
+            return new VerificationKeyScope(
+                [.. keys.Select(material => (
+                    (string?)material.Id, material.Key, (string?)material.Sha256))],
+                null,
+                keyError);
+        }
+
+        if (policy.Keys.Count > 0)
+        {
+            var owned = LoadPolicyKeys(policy, out var loadError);
+            return new VerificationKeyScope(
+                [.. owned.Keys.Select(material => (
+                    (string?)material.Id, material.Key, (string?)material.Sha256))],
+                owned,
+                keyError ?? loadError);
+        }
+
+        if (key is not null)
+        {
+            return new VerificationKeyScope(
+                [(null, key, (string?)ComputeSignerHash(key))],
+                null,
+                keyError);
+        }
+
+        return new VerificationKeyScope([], null, keyError);
+    }
+
+    private sealed class VerificationKeyScope(
+        IReadOnlyList<(string? Id, ECDsa Key, string? Sha256)> keys,
+        ModuleTrustKeySet? owned,
+        string? error) : IDisposable
+    {
+        public IReadOnlyList<(string? Id, ECDsa Key, string? Sha256)> Keys { get; } = keys;
+
+        public string? Error { get; } = error;
+
+        public void Dispose() => owned?.Dispose();
+    }
+
+    /// <summary>Reads and verifies a revocation list against every configured key in order. The
+    /// first matching key wins; when none matches the last verification diagnostic is reported.</summary>
+    public static ModuleRevocationList? LoadRevocation(
+        string path,
+        IReadOnlyList<ModuleTrustKeyMaterial> keys,
+        string? keyError,
+        TimeSpan offlineGrace,
+        DateTimeOffset now,
+        out string? error)
+    {
+        if (keys.Count == 0)
+        {
+            return ModuleRevocationList.Load(path, null, keyError, offlineGrace, now, out error);
+        }
+
+        ModuleRevocationList? list = null;
+        string? lastError = null;
+        foreach (var key in keys)
+        {
+            list = ModuleRevocationList.Load(
+                path,
+                key.Key,
+                keyError,
+                offlineGrace,
+                now,
+                out lastError);
+            if (list is not null)
+            {
+                error = null;
+                return list;
+            }
+        }
+
+        error = lastError ?? $"Module revocation list '{path}' signature does not match any "
+            + "configured trust key.";
+        return null;
     }
 
     /// <summary>Whole-directory guarantees for signature version 2: the entry assembly is listed,

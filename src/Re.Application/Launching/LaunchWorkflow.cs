@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Application.Reconciliation;
+using Re.Application.SubjectRouting;
 using Re.Host;
 using Re.Kernel;
 using Re.Kernel.Contracts;
@@ -15,6 +16,7 @@ public sealed class LaunchWorkflow
     private readonly ReconciliationWorkflow _reconciliation;
     private readonly LaunchSecretBroker _secrets;
     private readonly Func<string> _operationNonce;
+    private readonly SubjectRouter _router;
 
     /// <summary>Creates a launch workflow over the host and kernel surroundings.</summary>
     public LaunchWorkflow(
@@ -29,6 +31,7 @@ public sealed class LaunchWorkflow
         _reconciliation = reconciliation ?? new ReconciliationWorkflow(host, _workspace);
         _secrets = secrets ?? new LaunchSecretBroker();
         _operationNonce = operationNonce ?? (() => Guid.NewGuid().ToString("N"));
+        _router = new SubjectRouter(_host);
     }
 
     /// <summary>Describes and, after explicit approval, starts one subject.</summary>
@@ -48,7 +51,10 @@ public sealed class LaunchWorkflow
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var route = Resolve(input.Target);
+        var resolution = Resolve(input.Target);
+        if (resolution.Refusal is { } resolutionRefusal)
+            return Refused(resolutionRefusal);
+        var route = resolution.Route!;
         var request = new LaunchRequest(input.Identity, input.Executable, input.Offline);
         LaunchDescription description;
         try
@@ -57,41 +63,38 @@ public sealed class LaunchWorkflow
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return Refused(
-                route,
+            return Refused(route, new LaunchRefusal(
+                "launch.undescribable",
                 "No process effect can be proposed until the launch is describable.",
-                ex.Message);
+                ex.Message));
         }
 
-        var storage = await DescribeStorageAsync(route, ct);
+        var storage = await SubjectRouter.DescribeStorageAsync(route.Storage, route.Subject, ct);
         var operation = new OperationId(
             $"process:{route.Subject.Kind}:{route.Subject.Id}:{_operationNonce()}");
         if (await UninstalledAsync(route, ct) is { } installationRefusal)
-            return Refused(route, "No process effect was approved.", installationRefusal);
+            return Refused(route, installationRefusal);
         if (!input.AllowLaunch)
         {
             var dryPlan = Plan(operation, description);
             var dryProposal = new Proposal(operation, dryPlan.All);
-            return Result(route, Consent(dryProposal));
+            var dryConsent = Consent(dryProposal);
+            return Result(route, dryConsent) with
+            {
+                Preview = Preview(route, description, dryPlan.All, dryConsent),
+            };
         }
 
         if (secret is not null && description.Secrets.Count != 0)
         {
-            return Refused(
-                route,
-                "No process effect was approved.",
-                "A scoped launch credential cannot be combined with consumer-owned secrets.");
+            return Refused(route, new LaunchRefusal(
+                "launch.secret-conflict",
+                "A scoped launch credential cannot be combined with consumer-owned secrets."));
         }
 
-        LaunchSecretLease? secretLease;
-        try
-        {
-            secretLease = MintSecret(secret, route, operation);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return Refused(route, "No process effect was approved.", ex.Message);
-        }
+        var (secretLease, secretRefusal) = MintSecret(secret, route, operation);
+        if (secretRefusal is { } refusal)
+            return Refused(route, refusal);
         using var lease = secretLease;
         if (secretLease is not null)
         {
@@ -111,6 +114,7 @@ public sealed class LaunchWorkflow
         var plan = Plan(operation, description);
         var proposal = new Proposal(operation, plan.All);
         var consent = Consent(proposal);
+        var preview = Preview(route, description, plan.All, consent);
 
         await using var session = new KernelSession(
             _workspace,
@@ -126,14 +130,15 @@ public sealed class LaunchWorkflow
         if (recovered.Steps.Any(item =>
             item.Case is RecoveryCase.Quarantined or RecoveryCase.Indeterminate))
         {
-            return Refused(
-                route,
-                consent,
-                "Launch is blocked because recovery requires a human decision before another process can start.") with
+            return Result(route, consent) with
             {
+                Refusal = new LaunchRefusal(
+                    "launch.recovery-required",
+                    "Launch is blocked because recovery requires a human decision before another process can start."),
                 Caveat = description.Caveat,
                 Recovered = recoveryDiagnostics,
                 RecoveryRequired = true,
+                Preview = preview,
             };
         }
 
@@ -148,7 +153,8 @@ public sealed class LaunchWorkflow
                 .Bind(operation, hookStep)
                 .StartAsync(HookSpec(hook), ct);
             if (!hookOutcome.Successful)
-                return HookFailure(route, consent, description, recoveryDiagnostics, hook, hookOutcome);
+                return HookFailure(
+                    route, consent, description, preview, recoveryDiagnostics, hook, hookOutcome);
         }
 
         var outcome = await route.Runner.StartAsync(
@@ -192,7 +198,10 @@ public sealed class LaunchWorkflow
             description.Caveat,
             recoveryDiagnostics,
             Diagnostics: hookDiagnostics
-                ?? (outcome.Started && !outcome.Successful ? ProcessDiagnostics(outcome) : null));
+                ?? (outcome.Started && !outcome.Successful ? ProcessDiagnostics(outcome) : null))
+        {
+            Preview = preview,
+        };
     }
 
     /// <summary>An aborted launch whose pre-launch hook exited non-zero: nothing owned by the game
@@ -202,6 +211,7 @@ public sealed class LaunchWorkflow
         RoutedLaunch route,
         string consent,
         LaunchDescription description,
+        LaunchPreview preview,
         IReadOnlyList<string> recoveryDiagnostics,
         LaunchHook hook,
         ProcessOutcome outcome) => new(
@@ -215,7 +225,10 @@ public sealed class LaunchWorkflow
             consent,
             description.Caveat,
             recoveryDiagnostics,
-            Diagnostics: outcome.Error ?? ProcessDiagnostics(outcome));
+            Diagnostics: outcome.Error ?? ProcessDiagnostics(outcome))
+        {
+            Preview = preview,
+        };
 
     /// <summary>A bounded tail of what a failed process wrote, so an operator sees why it exited
     /// rather than a bare code. Standard error first, since that is where a crashed runtime reports;
@@ -232,7 +245,7 @@ public sealed class LaunchWorkflow
         return text.Length <= max ? text : "…" + text[^max..];
     }
 
-    private async Task<string?> UninstalledAsync(RoutedLaunch route, CancellationToken ct)
+    private async Task<LaunchRefusal?> UninstalledAsync(RoutedLaunch route, CancellationToken ct)
     {
         var claimsInstall = _host
             .ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds)
@@ -249,102 +262,103 @@ public sealed class LaunchWorkflow
                 new ReconciliationTarget(route.Subject.Id, route.Subject.Kind), ct);
             return inspection.IsSatisfied
                 ? null
-                : $"'{route.Subject.Id}' is not installed: {inspection.Unsatisfied.Count} of "
+                : new LaunchRefusal(
+                    "launch.not-installed",
+                    $"'{route.Subject.Id}' is not installed: {inspection.Unsatisfied.Count} of "
                     + $"{inspection.Planned} planned step(s) are not in place, the first being "
                     + $"{inspection.Unsatisfied[0]}. Run: plan apply {route.Subject.Id} --kind "
-                    + $"{route.Subject.Kind} --allow-sources all";
+                    + $"{route.Subject.Kind} --allow-sources all",
+                    $"rl plan apply {route.Subject.Id} --kind {route.Subject.Kind} "
+                    + "--allow-sources all");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return $"whether '{route.Subject.Id}' is installed could not be established, so "
-                + $"nothing was started: {ex.Message}";
+            return new LaunchRefusal(
+                "launch.not-installed",
+                $"whether '{route.Subject.Id}' is installed could not be established, so "
+                + $"nothing was started: {ex.Message}");
         }
     }
 
-    private RoutedLaunch Resolve(LaunchTarget target)
+    private static readonly SubjectRouteNaming LaunchNaming = new(
+        CodePrefix: "launch",
+        NoProvider: "no installed ecosystem offers the process verb, so there is nothing to start",
+        UnknownKindLead: "no installed process-capable ecosystem declares the kind",
+        AmbiguousLead: "several installed ecosystems claim the process verb",
+        AmbiguousTail: "name one unambiguous kind with --kind so the process is never chosen by registration order",
+        MissingExportNoun: "process runner",
+        DeclaredAs: "launchable",
+        MissingExportCode: "missing-runner",
+        NoProviderNext: "Install a game module or sign the local module for pinned trust.");
+
+    private static readonly SubjectRouteNaming LaunchStorageNaming = new(
+        CodePrefix: "launch",
+        NoProvider: LaunchNaming.NoProvider,
+        UnknownKindLead: LaunchNaming.UnknownKindLead,
+        AmbiguousLead: LaunchNaming.AmbiguousLead,
+        AmbiguousTail: LaunchNaming.AmbiguousTail,
+        MissingExportNoun: "storage boundary provider",
+        MissingExportHint: "filesystem authority cannot be inferred from a subject id",
+        MissingExportCode: "missing-storage");
+
+    private LaunchResolution Resolve(LaunchTarget target)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentException.ThrowIfNullOrWhiteSpace(target.Subject);
-        var launchable = _host
-            .ExtensionPoint<SubjectKindDeclaration>(VocabularyPoints.SubjectKinds)
-            .Contributions
-            .Where(item => item.Value.Aspects.Contains(Aspects.Launchable))
-            .ToArray();
-        if (launchable.Length == 0)
-            throw new InvalidOperationException(
-                "no installed ecosystem claims the process verb, so there is nothing to start");
 
-        var candidates = target.Kind is null
-            ? launchable
-            : launchable.Where(item => string.Equals(
-                item.Value.Kind, target.Kind, StringComparison.Ordinal)).ToArray();
-        if (candidates.Length == 0)
-            throw new InvalidOperationException(
-                $"no installed process-capable ecosystem declares the kind '{target.Kind}' "
-                + "(installed: "
-                + string.Join(", ", launchable.Select(item => $"'{item.Value.Kind}'")) + ")");
-        if (candidates.Length > 1)
-            throw new InvalidOperationException(
-                "several installed ecosystems claim the process verb ("
-                + string.Join(", ", candidates.Select(item => $"'{item.Value.Kind}' from "
-                    + $"'{item.Source.Value}'"))
-                + "); name one unambiguous kind with --kind so the process is never chosen by "
-                + "registration order");
+        var runner = _router.Resolve<ILaunchable>(
+            target.Subject, target.Kind, Aspects.Launchable, LaunchNaming);
+        if (runner.Refusal is { } runnerRefusal)
+            return LaunchResolution.Refused(Translate(runnerRefusal));
+        var runnerRoute = runner.Route!;
 
-        var selected = candidates[0];
-        var services = _host.Services(selected.Source);
-        if (services.GetService(typeof(ILaunchable)) is not ILaunchable runner)
-            throw new InvalidOperationException(
-                $"ecosystem '{selected.Source.Value}' declares '{selected.Value.Kind}' launchable "
-                + "but exports no process runner");
-        if (services.GetService(typeof(IStorageBoundaryProvider))
-            is not IStorageBoundaryProvider storage)
-        {
-            throw new InvalidOperationException(
-                $"ecosystem '{selected.Source.Value}' owns '{selected.Value.Kind}' but exports no "
-                + "storage boundary provider; filesystem authority cannot be inferred from a subject id");
-        }
+        var storage = _router.Resolve<IStorageBoundaryProvider>(
+            target.Subject, target.Kind, Aspects.Launchable, LaunchStorageNaming,
+            source: runnerRoute.Source);
+        if (storage.Refusal is { } storageRefusal)
+            return LaunchResolution.Refused(Translate(storageRefusal));
 
-        return new RoutedLaunch(
-            selected.Source,
-            new EntityRef(selected.Value.Kind, target.Subject),
-            runner,
-            storage);
+        return LaunchResolution.Resolved(new RoutedLaunch(
+            runnerRoute.Source,
+            runnerRoute.Subject,
+            runnerRoute.Service,
+            storage.Route!.Service));
     }
 
-    private LaunchSecretLease? MintSecret(
+    private static LaunchRefusal Translate(SubjectRouteRefusal refusal) =>
+        new(refusal.Code, refusal.Message, refusal.Next);
+
+    private (LaunchSecretLease? Lease, LaunchRefusal? Refusal) MintSecret(
         LaunchSecretMaterial? secret,
         RoutedLaunch route,
         OperationId operation)
     {
         if (secret is null)
-            return null;
+            return (null, null);
         if (secret.ExpiryUtc is { } expiry && expiry <= DateTimeOffset.UtcNow)
-            throw new InvalidOperationException("The launch credential has expired.");
+        {
+            return (null, new LaunchRefusal(
+                "launch.credential-expired",
+                "The launch credential has expired."));
+        }
 
-        return _secrets.Mint(
-            secret.Provider,
-            secret.Source,
-            secret.Reference,
-            secret.Placeholder,
-            route.Source,
-            operation.Value,
-            TimeSpan.FromMinutes(1));
-    }
-
-    private static async Task<SubjectStorage> DescribeStorageAsync(
-        RoutedLaunch route,
-        CancellationToken ct)
-    {
-        var declaration = await route.Storage.DescribeAsync(route.Subject, ct);
-        return new SubjectStorage(
-            declaration.WritableRoots.Where(root => root.Kind == "fs")
-                .Select(root => root.Target)
-                .Distinct(StringComparer.Ordinal)
-                .ToArray(),
-            declaration.SealedSubtrees.Where(seal => seal.Kind == "fs")
-                .Select(seal => new Seal(seal.Kind, seal.Prefix, seal.Reason))
-                .ToArray());
+        try
+        {
+            return (
+                _secrets.Mint(
+                    secret.Provider,
+                    secret.Source,
+                    secret.Reference,
+                    secret.Placeholder,
+                    route.Source,
+                    operation.Value,
+                    TimeSpan.FromMinutes(1)),
+                null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return (null, new LaunchRefusal("launch.credential-expired", ex.Message));
+        }
     }
 
     // The ordered steps of one launch operation: any pre-launch hooks, the main process, then any
@@ -425,10 +439,33 @@ public sealed class LaunchWorkflow
         Caveat: null,
         Recovered: []);
 
-    private static ApplicationLaunchResult Refused(
+    private static ApplicationLaunchResult Refused(RoutedLaunch route, LaunchRefusal refusal) =>
+        Result(route, string.Empty) with { Refusal = refusal };
+
+    private static ApplicationLaunchResult Refused(LaunchRefusal refusal) => new(
+        new PluginId("re.launch"),
+        new EntityRef("launch", "unresolved"),
+        Approved: false,
+        Started: false,
+        Successful: false,
+        ExitCode: null,
+        Error: null,
+        Consent: string.Empty,
+        Caveat: null,
+        Recovered: [],
+        Refusal: refusal);
+
+    private static LaunchPreview Preview(
         RoutedLaunch route,
-        string consent,
-        string refusal) => Result(route, consent) with { Refusal = refusal };
+        LaunchDescription description,
+        IReadOnlyList<StepEnvelope> steps,
+        string consent) => new(
+            route.Source,
+            route.Subject,
+            description,
+            steps.SelectMany(step => step.Effects).ToArray(),
+            consent,
+            description.Caveat);
 
     private sealed record RoutedLaunch(
         PluginId Source,
@@ -436,14 +473,16 @@ public sealed class LaunchWorkflow
         ILaunchable Runner,
         IStorageBoundaryProvider Storage);
 
+    private sealed record LaunchResolution(RoutedLaunch? Route, LaunchRefusal? Refusal)
+    {
+        public static LaunchResolution Resolved(RoutedLaunch route) => new(route, null);
+        public static LaunchResolution Refused(LaunchRefusal refusal) => new(null, refusal);
+    }
+
     private readonly record struct LaunchPlan(
         IReadOnlyList<(StepEnvelope Step, LaunchHook Hook)> Pre,
         StepEnvelope Main,
         IReadOnlyList<(StepEnvelope Step, LaunchHook Hook)> Post,
         IReadOnlyList<StepEnvelope> All,
         IReadOnlyList<string> Processes);
-
-    private sealed record SubjectStorage(
-        IReadOnlyList<string> WritableRoots,
-        IReadOnlyList<Seal> Seals);
 }

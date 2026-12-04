@@ -65,11 +65,11 @@ existed.
 The SDK packages have their own version and tag:
 
 ```bash
-scripts/pack-sdk.sh 1.1.0
+scripts/pack-sdk.sh 2.0.0
 scripts/check-sdk-template.sh
 scripts/release.sh sdk-tag --push   # publishes through .github/workflows/sdk-release.yml
 # or publish locally:
-scripts/publish-sdk.sh 1.1.0
+scripts/publish-sdk.sh 2.0.0
 ```
 
 The GitHub SDK workflow uses **NuGet Trusted Publishing**; it does not store a long-lived

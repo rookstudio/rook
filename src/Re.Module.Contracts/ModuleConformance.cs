@@ -26,9 +26,10 @@ public sealed record ModuleConformanceReport(
 }
 
 /// <summary>The one-reference SDK entry point. It checks the shape every module must have before
-/// the platform will load it: a non-empty id, unique groups/plugins/readiness/game/daemon ids, and
-/// declarative commands whose attribute id resolves to a declared group root. It does not sandbox
-/// code or prove behavior; those remain separate trust and acceptance concerns.</summary>
+/// the platform will load it: a non-empty id, unique groups/plugins/game-status/account/share/
+/// daemon ids, and declarative commands whose attribute id resolves to a declared group root and
+/// whose optional payload type name is non-empty. It does not sandbox code, activate plugins or
+/// execute commands; those remain separate trust and acceptance concerns.</summary>
 public static class ModuleConformance
 {
     /// <summary>Registers <paramref name="module"/> with an empty capture builder and checks the
@@ -69,10 +70,8 @@ public static class ModuleConformance
 
         CheckUnique(moduleBuilder.PluginIds, "plugin.duplicate",
             value => $"Plugin '{value}' is added twice.", issues);
-        CheckUnique(moduleBuilder.ReadinessIds, "readiness.duplicate",
-            value => $"Readiness '{value}' is added twice.", issues);
         CheckUnique(moduleBuilder.GameIds, "game.duplicate",
-            value => $"Launcher game '{value}' is added twice.", issues);
+            value => $"Game status '{value}' is added twice.", issues);
         CheckUnique(moduleBuilder.AccountProviderIds, "account-provider.duplicate",
             value => $"Account provider '{value}' is added twice.", issues);
         CheckUnique(moduleBuilder.ShareGameIds, "share-game.duplicate",
@@ -83,15 +82,12 @@ public static class ModuleConformance
             "An account provider has an empty id.", issues);
         CheckRequired(moduleBuilder.ShareGameIds, "share-game.id-empty",
             "A share adapter has an empty game id.", issues);
-        if (kind == ModuleKind.Game
-            && moduleBuilder.GameIds.Count == 0
-            && moduleBuilder.ReadinessIds.Count == 0)
+        if (kind == ModuleKind.Game && moduleBuilder.GameIds.Count == 0)
         {
             issues.Add(new ModuleConformanceIssue(
                 "game.no-presence",
-                $"Game module '{SafeId(module)}' contributes neither ecosystem readiness nor a "
-                + "launcher game; the GUI will not list it. Add AddReadiness(...) or "
-                + "AddLauncherGame(...)."));
+                $"Game module '{SafeId(module)}' contributes no game status; the GUI will not "
+                + "list it. Add AddGame(...)."));
         }
 
         var commands = new List<Type>();
@@ -137,6 +133,15 @@ public static class ModuleConformance
                     issues.Add(new ModuleConformanceIssue(
                         "command.id-duplicate",
                         $"Command id '{attribute.Id}' is declared twice."));
+                }
+
+                if (attribute.PayloadType is { } payloadType
+                    && string.IsNullOrWhiteSpace(payloadType))
+                {
+                    issues.Add(new ModuleConformanceIssue(
+                        "command.payload-type-empty",
+                        $"Command '{attribute.Id}' declares an empty payload type name; "
+                        + "omit PayloadType or give the machine payload its stable name."));
                 }
 
                 var root = RouteRoot(attribute.Id);
@@ -204,7 +209,6 @@ public static class ModuleConformance
         public ModuleServices Services { get; } = services;
         public List<(PluginId Id, IPlugin Plugin)> Plugins { get; } = [];
         public List<string> PluginIds { get; } = [];
-        public List<string> ReadinessIds { get; } = [];
         public List<string> GameIds { get; } = [];
         public List<string> AccountProviderIds { get; } = [];
         public List<string> ShareGameIds { get; } = [];
@@ -218,10 +222,7 @@ public static class ModuleConformance
 
         public void AddDoctorProbe(Re.Application.Doctor.IDoctorProbe probe) => _ = probe;
 
-        public void AddReadiness(IEcosystemReadiness readiness) =>
-            ReadinessIds.Add(readiness.Id);
-
-        public void AddLauncherGame(ILauncherGame game) => GameIds.Add(game.Id);
+        public void AddGame(IGameStatus game) => GameIds.Add(game.Id);
 
         public void AddAccountProvider(Re.Accounts.IAccountProvider provider) =>
             AccountProviderIds.Add(provider.Id);

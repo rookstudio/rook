@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -954,6 +955,196 @@ public sealed class ModuleTrustTests
         {
             Delete(root);
         }
+    }
+
+    [Fact]
+    public void Audit_VerifiesAManifestSignedByASecondaryKey()
+    {
+        var root = TempDirectory();
+        try
+        {
+            using var primary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var primaryPath = WriteKey(root, "primary", primary);
+            var secondaryPath = WriteKey(root, "secondary", secondary);
+            CopySampleModule(root, signed: true, secondary);
+            var policy = MultiKeyPolicy(ModuleTrustMode.Pinned, primaryPath, secondaryPath);
+
+            var audit = ModuleTrustAudit.Inspect(root, policy);
+
+            audit.Healthy.Should().BeTrue(string.Join("; ", audit.Errors));
+            audit.Modules.Should().ContainSingle()
+                .Which.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
+
+            var package = ModuleTrustAudit.VerifyPackage(
+                Path.Combine(root, "external-sample"),
+                policy);
+            package.Valid.Should().BeTrue(package.Error);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Revocation_VerifiesAgainstASecondaryKey()
+    {
+        var root = TempDirectory();
+        try
+        {
+            using var primary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var primaryPath = WriteKey(root, "primary", primary);
+            var secondaryPath = WriteKey(root, "secondary", secondary);
+            var now = DateTimeOffset.UtcNow;
+            var path = WriteRevocation(
+                root,
+                secondary,
+                now,
+                now.AddDays(30),
+                new ModuleRevocationEntry("external-sample", Reason: "withdrawn"));
+            using var keys = ModuleTrustVerifier.LoadPolicyKeys(
+                MultiKeyPolicy(ModuleTrustMode.Pinned, primaryPath, secondaryPath),
+                out var keyError);
+
+            var list = ModuleRevocationList.LoadWithKeys(
+                path,
+                keys.Keys,
+                keyError,
+                TimeSpan.FromDays(30),
+                now,
+                out var error);
+
+            error.Should().BeNull();
+            list.Should().NotBeNull();
+            list!.Match("external-sample", "1.0.0", null).Should().Contain("revoked");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Revocation_RefusesASignatureOutsideTheKeySet()
+    {
+        var root = TempDirectory();
+        try
+        {
+            using var primary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var foreign = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var primaryPath = WriteKey(root, "primary", primary);
+            var secondaryPath = WriteKey(root, "secondary", secondary);
+            var now = DateTimeOffset.UtcNow;
+            var path = WriteRevocation(
+                root,
+                foreign,
+                now,
+                now.AddDays(30),
+                new ModuleRevocationEntry("external-sample", Reason: "foreign"));
+            using var keys = ModuleTrustVerifier.LoadPolicyKeys(
+                MultiKeyPolicy(ModuleTrustMode.Pinned, primaryPath, secondaryPath),
+                out var keyError);
+
+            var list = ModuleRevocationList.LoadWithKeys(
+                path,
+                keys.Keys,
+                keyError,
+                TimeSpan.FromDays(30),
+                now,
+                out var error);
+
+            list.Should().BeNull();
+            error.Should().NotBeNull().And.Contain("signature")
+                .And.Contain("does not match any of the 2");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task RevocationFeed_AcceptsADocumentSignedByASecondaryKey()
+    {
+        var root = TempDirectory();
+        try
+        {
+            using var primary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var primaryPath = WriteKey(root, "primary", primary);
+            var secondaryPath = WriteKey(root, "secondary", secondary);
+            var now = DateTimeOffset.UtcNow;
+            var document = new ModuleRevocationDocument(
+                IssuedAt: now.AddHours(-1),
+                ExpiresAt: now.AddDays(30));
+            var signed = document with
+            {
+                Signature = Convert.ToBase64String(secondary.SignData(
+                    document.CanonicalBytes(),
+                    HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+            };
+
+            using var keys = ModuleTrustVerifier.LoadPolicyKeys(
+                MultiKeyPolicy(ModuleTrustMode.Pinned, primaryPath, secondaryPath),
+                out var keyError);
+            var policy = new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+            {
+                RevocationsUrl = "https://registry.test/revocations.json",
+            };
+            using var client = new HttpClient(
+                new StaticResponseHandler(JsonSerializer.Serialize(signed)));
+
+            var result = await ModuleRevocationFeed.LoadWithKeysAsync(
+                policy,
+                keys.Keys,
+                keyError,
+                root,
+                now,
+                client);
+
+            result.Error.Should().BeNull();
+            result.List.Should().NotBeNull();
+            result.State.Should().Be("fresh");
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    private static ModuleTrustPolicy MultiKeyPolicy(
+        ModuleTrustMode mode,
+        string primaryPath,
+        string secondaryPath) =>
+        new(mode)
+        {
+            Keys =
+            [
+                ModuleTrustKey.FromPath("primary", primaryPath),
+                ModuleTrustKey.FromPath("secondary", secondaryPath),
+            ],
+        };
+
+    private static string WriteKey(string root, string name, ECDsa key)
+    {
+        var path = Path.Combine(root, name + ".pem");
+        File.WriteAllText(path, key.ExportSubjectPublicKeyInfoPem());
+        return path;
+    }
+
+    private sealed class StaticResponseHandler(string json) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            });
     }
 
     private static string WriteRevocation(

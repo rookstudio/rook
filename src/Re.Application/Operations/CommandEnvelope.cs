@@ -116,6 +116,8 @@ internal static class CommandEnvelope
             return ReadDiagnosticArray(diagnostics);
         if (succeeded)
             return [];
+        if (StructuredError(data) is { } structured)
+            return [structured];
 
         var code = Field(fields, "Error code") ?? Field(fields, "Code") ?? "CORE_REFUSED";
         var message = Field(fields, "Error")
@@ -129,6 +131,43 @@ internal static class CommandEnvelope
         var next = ParseArgv(nextText);
         var hint = Field(fields, "Hint") ?? (next.Count == 0 ? nextText : null);
         return [new DaemonCommandDiagnostic(code, "error", message, hint, next)];
+    }
+
+    private static DaemonCommandDiagnostic? StructuredError(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("error", out var error)
+            || error.ValueKind != JsonValueKind.Object)
+            return null;
+
+        var code = StringProperty(error, "code");
+        var message = StringProperty(error, "message");
+        if (code.Length == 0 && message.Length == 0)
+            return null;
+        var nextText = StringProperty(error, "next");
+        var next = ParseArgv(nextText);
+        var details = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (error.TryGetProperty("details", out var detailsValue)
+            && detailsValue.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in detailsValue.EnumerateObject())
+            {
+                if (property.Value.ValueKind == JsonValueKind.String)
+                    details[property.Name] = property.Value.GetString() ?? string.Empty;
+                else if (property.Value.ValueKind is JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)
+                    details[property.Name] = property.Value.GetRawText();
+            }
+        }
+
+        return new DaemonCommandDiagnostic(
+            code.Length == 0 ? "CORE_REFUSED" : code,
+            "error",
+            message,
+            next.Count == 0 && nextText.Length > 0 ? nextText : null,
+            next)
+        {
+            Details = details.Count == 0 ? null : details,
+        };
     }
 
     private static IReadOnlyList<DaemonCommandDiagnostic> ReadDiagnosticArray(JsonElement diagnostics)

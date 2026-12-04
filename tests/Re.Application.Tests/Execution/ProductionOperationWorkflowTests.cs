@@ -128,9 +128,11 @@ public sealed class ProductionOperationWorkflowTests
         result.Status.Should().Be(OperationStatus.Failed);
         result.IsSuccess.Should().BeFalse();
         result.Value.Should().NotBeNull();
-        result.Value!.Refusal.Should().NotBeNullOrWhiteSpace();
-        result.Value.Started.Should().BeFalse();
-        result.Diagnostics.Should().Contain(item => item.Code == "launch.refused");
+        var launchResult = result.Value!;
+        launchResult.Refusal.Should().NotBeNull();
+        launchResult.Refusal!.Code.Should().Be("launch.not-installed");
+        launchResult.Started.Should().BeFalse();
+        result.Diagnostics.Should().Contain(item => item.Code == "launch.not-installed");
         fixture.Launchable.Starts.Should().Be(0);
     }
 

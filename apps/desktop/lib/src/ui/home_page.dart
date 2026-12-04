@@ -423,7 +423,11 @@ class _InstanceRow extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
       child: Row(
         children: [
-          GameMark(gameId: instance.gameId, size: 38),
+          GameMark(
+            gameId: instance.gameId,
+            size: 38,
+            imagePath: instance.imagePath.isEmpty ? null : instance.imagePath,
+          ),
           const SizedBox(width: 11),
           Expanded(
             child: Column(

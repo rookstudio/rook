@@ -4,7 +4,39 @@
 # must remain game-free.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-publish_dir=${1:-artifacts/rl-publish}
+
+publish_dir=artifacts/rl-publish
+rid=${RID:-linux-x64}
+portable=false
+if [ "${RL_MODULE_PORTABLE:-0}" = 1 ]; then
+    portable=true
+fi
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --portable)
+            portable=true
+            shift
+            ;;
+        --rid)
+            [ $# -ge 2 ] || { printf 'publish-modules: --rid needs a value\n' >&2; exit 2; }
+            rid=$2
+            shift 2
+            ;;
+        --rid=*)
+            rid=${1#*=}
+            shift
+            ;;
+        --*)
+            printf 'publish-modules: unknown option %s\n' "$1" >&2
+            exit 2
+            ;;
+        *)
+            publish_dir=$1
+            shift
+            ;;
+    esac
+done
+[ -n "$rid" ] || { printf 'publish-modules: RID cannot be empty\n' >&2; exit 2; }
 command -v jq >/dev/null || {
     printf 'publish-modules: jq is required\n' >&2
     exit 1
@@ -24,8 +56,13 @@ for module_dir in modules/*/; do
     id=$(jq -r '.id // empty' "$manifest")
     kind=$(jq -r '.kind // "extension"' "$manifest")
     distribution=$(jq -r '.distribution // "bundled"' "$manifest")
+    version=$(jq -r '.version // empty' "$manifest")
     [ -n "$id" ] || {
         printf 'publish-modules: %s has no id\n' "$manifest" >&2
+        exit 1
+    }
+    [ -n "$version" ] || {
+        printf 'publish-modules: %s has no version\n' "$manifest" >&2
         exit 1
     }
     if [ "$kind" = game ] || [ "$distribution" = registry ]; then
@@ -34,14 +71,19 @@ for module_dir in modules/*/; do
     fi
 
     output="$publish_dir/modules/$id"
-    dotnet publish "$module_dir" \
-        --configuration Release \
-        --runtime linux-x64 \
-        --self-contained false \
-        -p:DebugType=None \
-        -p:DebugSymbols=false \
-        --output "$output" \
-        --nologo || {
+    publish_args=(
+        --configuration Release
+        --self-contained false
+        -p:DebugType=None
+        -p:DebugSymbols=false
+        -p:ModuleVersion="$version"
+        --output "$output"
+        --nologo
+    )
+    if [ "$portable" = false ]; then
+        publish_args+=(--runtime "$rid")
+    fi
+    dotnet publish "$module_dir" "${publish_args[@]}" || {
         printf 'publish-modules: failed to publish %s\n' "$id" >&2
         exit 1
     }

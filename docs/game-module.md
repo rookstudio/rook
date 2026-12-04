@@ -33,7 +33,7 @@ Add `module.json` next to the project and copy it to the output:
   "kind": "game",
   "id": "terraria",
   "version": "1.0.0",
-  "minHostApi": 1,
+  "minHostApi": 2,
   "distribution": "registry",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",
@@ -44,9 +44,10 @@ Add `module.json` next to the project and copy it to the output:
 `id` is the stable module identity; `assembly` is relative to the module directory; `entry` is the
 `ILauncherModule` type; `after` is an optional topological dependency list. `kind` is `game` for a
 playable ecosystem and `extension` (or absent) for account providers, tools and shared services. A
-`game` module must contribute `AddReadiness(...)` or `AddLauncherGame(...)`: the loader adds a
-startup diagnostic when it does not, and `ModuleConformance.Inspect(module, kind: ModuleKind.Game)`
-fails with `game.no-presence`. That is what keeps a game from loading as commands no GUI lists.
+`game` module must contribute one `IGameStatus` with `AddGame(...)`: the loader refuses a
+`kind: "game"` manifest that contributes none, and `ModuleConformance.Inspect(module, kind:
+ModuleKind.Game)` fails with `game.no-presence`. That is what keeps a game from loading as commands
+no GUI lists.
 The loader refuses a manifest that escapes its directory, a mismatched entry type, a
 contract-version mismatch, an unknown `kind`, or a dependency cycle, and surfaces the failure as a
 startup diagnostic without taking the platform down.
@@ -59,8 +60,10 @@ using Re.Module.Sdk;
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 ```
 
-Contract version 1 is the first stable module contract; a binary built against another stamp is
-refused before its types are constructed.
+Contract version 2 is the current module contract. Before the assembly is loaded the host reads
+its `Re.Module.Contracts` PE reference and refuses a different major with
+`MODULE_ABI_MISMATCH`; after load it also checks the `LauncherModuleContract` stamp exactly. A
+binary built against another stamp is refused before its types are constructed.
 
 ## 2. Module entry
 
@@ -88,8 +91,8 @@ public sealed class TerrariaModule : ILauncherModule
         // The product plugin owns commands and durable product use cases.
         builder.AddPlugin(TerrariaProductPlugin.Id, new TerrariaProductPlugin(/* ... */));
 
-        // Required for kind "game": the overview must have something to list.
-        builder.AddReadiness(new TerrariaReadiness(/* ... */));
+        // Required for kind "game": one status the overview lists and inspects once.
+        builder.AddGame(new TerrariaGameStatus(/* ... */));
         // Optional: module-owned diagnostics.
         builder.AddDoctorProbe(new TerrariaStorageDoctorProbe(/* ... */));
 
@@ -104,10 +107,18 @@ public sealed class TerrariaModule : ILauncherModule
 
 `Register` runs before the plugin host is built. Required shared services are seeded by
 `Re.Cli.App` (`IStore`, `IJobs`, `KernelWorkspace`, `ReconciliationWorkflow`, `LaunchWorkflow`,
-`DaemonGateway`, `HttpClient`, account contracts, `ModuleOptions`). A module may publish its own
-service with `services.Provide<T>` for another module to consume; loading order is declared by
-`after`. The raw `ISecretVault` is deliberately not in this registry: a plugin reaches only its
-scoped activation-context view, so a foreign `SecretRef` is refused.
+`DaemonGateway`, `HttpClient`, account contracts, `ModuleOptions`, and the platform seams
+`TimeProvider`, `IPlatformEnvironment`, `IProcessQuery` and `IJavaRuntimeProbe`). Read those seams
+instead of calling `System.Environment`, `Process` or `DateTime` directly: the test host replaces
+them deterministically. A module may publish its own service with `services.Provide<T>` for another
+module to consume; loading order is declared by `after`. The raw `ISecretVault` is deliberately not
+in this registry: a plugin reaches only its scoped activation-context view, so a foreign
+`SecretRef` is refused.
+
+Games that need a local offline identity use `IOfflineIdentities` (it replaces the old
+`IOfflineAccounts` seam): list, ensure, select and delete without owning a profile store. The
+stable UUID is stored per consumer in `Account.Profiles`, so it survives a rename and is never
+re-derived from the display name.
 
 Deployment settings are read from `ModuleOptions.Setting("RELIB_...")`; the composition root
 exposes only the launcher-owned `RELIB_*`/`RL_*` values and the loader further scopes them to the
@@ -125,9 +136,9 @@ silently taking a default, while the daemon must ask.
 rl module new Acme.Game --output ~/src
 ```
 
-The generated tree has the project, `module.json`, a readiness contribution, one example product
+The generated tree has the project, `module.json`, a game-status contribution, one example product
 command and `tests/Acme.Game.Tests`. That test project runs `ModuleConformance.Inspect` and
-`ModuleTestHost` through load, command listing, readiness and a command run. In this checkout, pass
+`ModuleTestHost` through load, command listing, game status and a command run. In this checkout, pass
 `--contracts-project ./src/Re.Module.Contracts --testing-project ./src/Re.Module.Testing` to build
 against the source projects; add the full `Re.Module.Sdk` reference when the game opens kernel
 sessions or renders terminal UI. The command never overwrites an existing target. Replace the
@@ -135,11 +146,11 @@ example command, keep the module identity and contract stamp, and add acceptance
 install/launch behavior.
 
 The repository keeps one complete game-shaped sample at `samples/Re.Sample.Game/`: manifest
-`kind: "game"`, readiness, a command that declares its typed payload, a fetch status page and its
+`kind: "game"`, game status, a command that declares its typed payload, a fetch status page and its
 own ASCII art, plus a `ModuleTestHost` suite. Copy it when the scaffold's hello command is not
 enough of a starting point. `samples/Re.Sample.ExternalModule/` stays the minimal module for an
-external author; the contracts consumer check compiles the same command, readiness, account and
-share shape against the `Re.Module.Contracts` package alone.
+external author; the contracts consumer check compiles the command, account and share shape against
+the `Re.Module.Contracts` package alone.
 
 ## 4. Ecosystem plugin
 
@@ -156,6 +167,20 @@ The ecosystem project should not reference the CLI or the host. It declares one 
 The planner returns `PlannedStep`s with declared effects, digests and a reversal. It must not write
 outside the storage boundary it declares. A game that cannot express an effect as a step is not
 reconcilable; it can still launch or expose a product command.
+
+A `launchable` contribution describes the process as a `LaunchDescription`. That record carries the
+executable, arguments, working area, named areas, secret references, ownership, caveat and its
+`Environment` dictionary of non-secret additions (a value may name a secret entry as a placeholder;
+the kernel resolves it only at the process boundary). A launch preview carries that exact
+description in `LaunchPreview.Description`, and an approved launch passes the same instance to the
+ecosystem's `StartAsync`, so the preview and the started process cannot diverge.
+
+A refusal is not a prose string. `ApplicationLaunchResult.Refusal` is a
+`LaunchRefusal(Code, Message, Next)`: a surface reads the stable code and, when present, the `Next`
+command that resolves it. The result also carries `Preview` for both a dry run and an approved
+launch, so a surface never calls the ecosystem a second time to render argv. Under permissive trust
+an unsigned module may contribute subject kinds and launch through this workflow; signatures are
+admission control, not launch authorization.
 
 ### Rooted effects
 
@@ -195,6 +220,14 @@ returns `ProductCommandResult` (flat fields for `--json` and plain text), `RichP
 (the same fields plus a `PresentationView` for the terminal) or `FetchProductResult` (the same
 fields plus a `FetchView`, the fetch-tool status page described below). A GUI consumes the flat
 fields and the `--json --help` command catalog, so keep labels stable.
+
+On failure, return `ProductCommandResult.Refusal(code, message)` or `Failed(new ProductError(...))`
+instead of only a prose field. `ProductCommandResult.Error` is a `ProductError(Code, Message,
+Next, Details)`: the machine token, the diagnostic, the command that continues the workflow and
+structured non-secret evidence. The CLI keeps the flat `Error`/`Error code` fields for older
+scripts and an envelope carries the typed error to a GUI; the daemon maps it to a diagnostic. A
+doctor probe reports the same shape: `DoctorFinding.Message` is human evidence and
+`DoctorFinding.Details` is a stable `IReadOnlyDictionary<string,string>` of non-secret facts.
 
 ### The status page
 
@@ -311,20 +344,20 @@ The core never maps command ids to payload shapes: the module owns the name, and
 switch on it in its own code or ignore it. `--json` keeps the typed payload in `payload`; the name
 is a rendering hint, not a new wire contract.
 
-## 6. First-run readiness
+## 6. Game status
 
-Implement `IEcosystemReadiness` and register it with `builder.AddReadiness`:
+Implement `IGameStatus` and register it with `builder.AddGame`:
 
 ```csharp
-public sealed class TerrariaReadiness(/* local state */) : IEcosystemReadiness
+public sealed class TerrariaGameStatus(/* local state */) : IGameStatus
 {
     public string Id => "eco:terraria";
     public string DisplayName => "Terraria";
 
-    public async Task<EcosystemReadinessReport> InspectAsync(CancellationToken ct)
+    public async Task<GameStatus> InspectAsync(CancellationToken ct = default)
     {
         // Read local durable state only: no network, no writes.
-        return new EcosystemReadinessReport(
+        return new GameStatus(
             Id, DisplayName, Ready: false, Summary: "no world",
             [
                 new ReadinessStep("Create a world", false,
@@ -333,21 +366,48 @@ public sealed class TerrariaReadiness(/* local state */) : IEcosystemReadiness
                     "rl terraria instance install world --allow-sources all"),
                 new ReadinessStep("Play", false,
                     "rl terraria instance launch world --allow-launch"),
-            ]);
+            ],
+            Next: "rl terraria instance launch world --allow-launch")
+        {
+            Instances =
+            [
+                new LauncherInstanceView(
+                    "world", "World", Id, "1.4.4",
+                    Selected: true, Installed: true, PendingInstall: false, AccountId: null)
+                {
+                    Facts = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["loader"] = "tModLoader 2026.1",
+                        ["branch"] = "stable",
+                    },
+                },
+            ],
+            SelectedInstanceId = "world",
+            InstallState = LauncherGameInstallState.Installed,
+            InstallDetail = "Steam app 105600",
+        };
     }
 }
 ```
 
-`rl status` aggregates every report and prints the first undone step with a command. This is what
-makes a new game discoverable without changing the core or its help text.
+`rl status` aggregates every game status and prints the first undone step with a command. This is
+what makes a new game discoverable without changing the core or its help text. `rl overview` reads
+the same contribution, and the GUI decodes it as `LauncherGameView`; one local inspection feeds the
+terminal and the home screen, so they cannot disagree or ask the game twice. Never return an
+instance or an account binding the game does not actually own.
+
+Instance rows are deliberately game-neutral. `LauncherInstanceView` carries the identity and state
+fields plus a `Facts` dictionary keyed by stable tokens such as `loader`, `java`, `memory` or
+`branch`. A game publishes only the facts it owns; a surface renders the keys it knows and ignores
+the rest, and never parses a fact to make a launch decision. There is no Minecraft-shaped instance
+record every game has to imitate.
 
 Declare what the module actually contributes; the GUI never infers it from an empty list:
 
 ```csharp
-return new EcosystemReadinessReport(
-    Id, DisplayName, ready, summary, steps, next)
+return new GameStatus(Id, DisplayName, ready, summary, steps, next)
 {
-    Capabilities = new LauncherGameCapabilities
+    Capabilities = new GameCapabilities
     {
         ContributesInstances = false, // game-owned instances, reached through commands
         UsesAccounts = false,         // Steam owns identity
@@ -358,17 +418,21 @@ return new EcosystemReadinessReport(
     },
     InstallState = LauncherGameInstallState.Installed,
     InstallDetail = "tModLoader",
+    InstallEvidence = new LauncherGameInstallEvidence(
+        "steam-appmanifest", BuildId: "12345678", UpdatedAt: timestamp),
+    Image = new ImageRef(ImageRole.Emblem, path),
 };
 ```
 
 The install-state vocabulary is `unknown`, `unavailable`, `not-installed`, `queued`, `installing`,
-`update-pending`, `installed`, and `files-corrupt`. Readiness must use the state it can prove: an
+`update-pending`, `installed`, and `files-corrupt`. A game must use the state it can prove: an
 external request that was merely accepted is not `installed`, and a missing client is
-`unavailable`, not a missing game. A game that implements `ILauncherGame` sets the same properties
-on its `LauncherGameState`; forgetting them defaults to a readiness-only surface, never to a fake
-instance list or an account chooser. A game with local art may also set
-`Image = new ImageRef(ImageRole.Emblem, path)`; the source is a local path, the surface may ignore
-it or draw it, and a missing or unreadable file must degrade to the surface's normal placeholder.
+`unavailable`, not a missing game. Install evidence is local manifest data, not progress or proof
+of ownership. A game that genuinely has no instance model returns an empty `Instances` list and
+sets `ContributesInstances = false`; forgetting the capabilities defaults to none, so a surface
+never invents a fake instance list or an account chooser. A game with local art may set `Image` to
+an `ImageRef(ImageRole.Emblem, path)`; the source is a local path, the surface may ignore it or
+draw it, and a missing or unreadable file must degrade to the surface's normal placeholder.
 
 ## 7. Shared profiles
 
@@ -404,10 +468,11 @@ See [`sharing.md`](sharing.md) for the contract and the consent rules.
 - Add the module's tests to the solution and the gate's test set.
 - Prove the journey with `Re.Testing` or a dedicated acceptance fixture: a fresh store, create an
   instance, plan/install with canned bytes, launch the stub process, and inspect the journal.
-- Signed modules are trusted startup code today. Digest and ECDSA signature verification exist,
-  and a pinned deployment refuses unsigned packages; there is still no sandbox. A running daemon
-  hot-unloads a module generation; a one-shot process exits. Permissions are advisory metadata,
-  not enforcement.
+- Modules are trusted startup code today. Digest and ECDSA signature verification exist, and a
+  pinned deployment refuses unsigned packages; there is still no sandbox. Under permissive trust an
+  unsigned module still loads, contributes subject kinds and launches through the consented
+  workflow. A running daemon hot-unloads a module generation; a one-shot process exits.
+  Permissions are advisory metadata, not enforcement.
 - `Re.Steam` and Steam install-state tokens are available for external-store games. They read the
   client's manifests and launch requests; they never download a game or own its process.
 

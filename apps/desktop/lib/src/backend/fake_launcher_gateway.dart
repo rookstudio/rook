@@ -318,7 +318,7 @@ class FakeLauncherGateway implements LauncherGateway {
                 label: instance.id,
                 value:
                     'Automatic → /usr/lib/jvm/java-21-openjdk/bin/java'
-                    '${instance.java.requiredMajor > 0 ? ' (Java ${instance.java.requiredMajor})' : ''}',
+                    '${instance.javaLabel.isNotEmpty ? ' (${instance.javaLabel})' : ''}',
               ),
         ],
       );
@@ -983,7 +983,7 @@ class FakeLauncherGateway implements LauncherGateway {
       payloadJson: payloadJson,
       dataJson: dataJson,
       payloadType: payloadType,
-      schemaVersion: payloadType.isEmpty ? 0 : 1,
+      schemaVersion: payloadType.isEmpty ? 0 : 2,
     );
   }
 
@@ -1515,7 +1515,7 @@ class FakeLauncherGateway implements LauncherGateway {
 
   static Overview _emptyOverview() {
     return Overview(
-      schemaVersion: 1,
+      schemaVersion: 2,
       games: [
         Game(
           id: 'eco:minecraft',
@@ -1558,7 +1558,10 @@ class FakeLauncherGateway implements LauncherGateway {
       selected: true,
       installed: true,
       accountId: 'offline:steve',
-      java: JavaPolicy(mode: 'Automatic', requiredMajor: 21),
+      facts: {
+        'java': 'Automatic · Java 21',
+        'memory': '4096 MiB',
+      },
     );
     final fabricLab = Instance(
       id: 'fabric-lab',
@@ -1568,14 +1571,13 @@ class FakeLauncherGateway implements LauncherGateway {
       selected: false,
       installed: false,
       accountId: 'offline:steve',
-      loader: Loader(
-        uid: 'net.fabricmc.fabric-loader',
-        name: 'Fabric',
-        version: '0.16.10',
-      ),
+      facts: {
+        'loader': 'Fabric 0.16.10',
+        'memory': '2048 MiB',
+      },
     );
     return Overview(
-      schemaVersion: 1,
+      schemaVersion: 2,
       selectedAccountId: 'offline:steve',
       accounts: [
         Account(

@@ -15,27 +15,29 @@ public sealed class PlatformVocabularyPlugin : IPlugin
     /// <inheritdoc />
     public void Configure(IPluginBuilder builder)
     {
-        // All honored: every ecosystem's kinds coexist. Signed is the floor because the platform
-        // routes verbs on kind declarations.
+        // All honored: every ecosystem's kinds coexist. Trust is decided where the bytes are
+        // admitted (pinned distribution refuses an unsigned package) and again at a sensitive verb;
+        // a kind declaration itself is not an authorization grant, so an unsigned module in
+        // permissive mode can still contribute one and have its commands diagnosed honestly.
         builder.DefineExtensionPoint<SubjectKindDeclaration>(
             VocabularyPoints.SubjectKinds,
             new ExtensionPointPolicy(
                 Cardinality.Many,
                 Ordering.DeclarationOrder,
                 OnConflict.AllHonored,
-                MinimumTrust: TrustLevel.Signed,
+                MinimumTrust: TrustLevel.Unsigned,
                 Wire: WireMode.Serializable));
 
-        // Declaring reach buys nothing on its own — a surface still has to be told yes — so the
-        // floor is the same Signed as a kind declaration, and every contribution is honored: two
-        // ecosystems needing the same host is not a conflict, and each is granted its own anyway.
+        // Declaring reach buys nothing on its own — a surface still has to be told yes — so a
+        // source declaration needs no publisher identity either; every contribution is honored and
+        // each consumer is granted its own. Two ecosystems needing the same host is not a conflict.
         builder.DefineExtensionPoint<SourceDeclaration>(
             VocabularyPoints.Sources,
             new ExtensionPointPolicy(
                 Cardinality.Many,
                 Ordering.DeclarationOrder,
                 OnConflict.AllHonored,
-                MinimumTrust: TrustLevel.Signed,
+                MinimumTrust: TrustLevel.Unsigned,
                 Wire: WireMode.Serializable));
     }
 

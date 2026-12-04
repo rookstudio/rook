@@ -9,18 +9,21 @@ using Re.Product.Sharing;
 
 namespace Re.Module.Sdk;
 
-/// <summary>The module contract version. This is the first stable module contract; a module built
+/// <summary>The module contract version. This is the second stable module contract; a module built
 /// against another version is refused before any of its types are constructed. The SDK is a
 /// compile and registration boundary, not a sandbox: modules are trusted startup code.</summary>
 public static class ModuleContract
 {
-    /// <summary>The only contract version this host understands.</summary>
-    public const int Version = 1;
+    /// <summary>The only contract version this host understands. Version 2 makes the contribution
+    /// model explicit: one <see cref="IGameStatus"/> per game, a neutral instance view, typed
+    /// launch refusals and a game-neutral platform service set. A module built against an older or
+    /// newer contract is refused before its types are constructed.</summary>
+    public const int Version = 2;
 }
 
 /// <summary>What a module contributes to the launcher. A <see cref="Game"/> module must give the
-/// overview something to show — ecosystem readiness or a launcher-game snapshot — so it cannot
-/// load as a set of commands that no surface lists; an <see cref="Extension"/> module (accounts,
+/// overview something to show — one <see cref="IGameStatus"/> — so it cannot load as a set of
+/// commands that no surface lists; an <see cref="Extension"/> module (accounts,
 /// tools) may add commands without a game page.</summary>
 public enum ModuleKind
 {
@@ -159,14 +162,10 @@ public interface IModuleBuilder
     /// <summary>Services shared by the core and every loaded module.</summary>
     ModuleServices Services { get; }
 
-    /// <summary>Contributes this ecosystem's first-run readiness to the platform-wide status, so a
-    /// newcomer can be told what to do without the core naming a game.</summary>
-    void AddReadiness(IEcosystemReadiness readiness);
-
-    /// <summary>Contributes this game's home-screen snapshot: readiness plus its instances. A game
-    /// that only knows readiness still contributes that through
-    /// <see cref="AddReadiness"/>.</summary>
-    void AddLauncherGame(ILauncherGame game);
+    /// <summary>Contributes the one game status a game module owns: setup steps, install evidence
+    /// and instances in a single read. The platform aggregates these without naming a game; a game
+    /// with no instance model returns an empty list and declares capabilities accordingly.</summary>
+    void AddGame(IGameStatus game);
 
     /// <summary>Registers one account provider. The loader seeds the account provider registry
     /// before modules register and applies accepted contributions after the whole load succeeds; a

@@ -1,8 +1,8 @@
 using System.Runtime.CompilerServices;
 
-// The module entry contract moved to Re.Module.Contracts. These forwards keep an already-built
-// module (including the packages published as registry-2026-11-29.2) loadable against the new host:
-// its assembly reference to Re.Module.Sdk resolves to the same types in the contracts assembly.
+// The module entry contract moved to Re.Module.Contracts. These forwards keep a module built
+// against the previous assembly layout source-compatible at the type level; the pre-load PE check
+// still refuses a module whose Re.Module.Contracts reference is not contract 2.
 [assembly: TypeForwardedTo(typeof(Re.Module.Sdk.ModuleContract))]
 [assembly: TypeForwardedTo(typeof(Re.Module.Sdk.ModuleKind))]
 [assembly: TypeForwardedTo(typeof(Re.Module.Sdk.ModuleKinds))]

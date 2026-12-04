@@ -255,7 +255,7 @@ type Re.Application.Launching.ApplicationLaunchRequest
   property System.String Executable
   property System.String Identity
 type Re.Application.Launching.ApplicationLaunchResult
-  ctor(Re.Abi.PluginId, Re.Abi.EntityRef, System.Boolean, System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Boolean, System.String)
+  ctor(Re.Abi.PluginId, Re.Abi.EntityRef, System.Boolean, System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, Re.Application.Launching.LaunchRefusal, System.Boolean, System.String)
   method Re.Application.Launching.ApplicationLaunchResult <Clone>$()
   method System.Boolean Equals(Re.Application.Launching.ApplicationLaunchResult)
   method System.Boolean Equals(System.Object)
@@ -263,9 +263,11 @@ type Re.Application.Launching.ApplicationLaunchResult
   method System.Boolean op_Inequality(Re.Application.Launching.ApplicationLaunchResult, Re.Application.Launching.ApplicationLaunchResult)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref Re.Abi.PluginId, ref Re.Abi.EntityRef, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Boolean, ref System.String)
+  method System.Void Deconstruct(ref Re.Abi.PluginId, ref Re.Abi.EntityRef, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref Re.Application.Launching.LaunchRefusal, ref System.Boolean, ref System.String)
   property Re.Abi.EntityRef Subject
   property Re.Abi.PluginId Source
+  property Re.Application.Launching.LaunchPreview Preview
+  property Re.Application.Launching.LaunchRefusal Refusal
   property System.Boolean Approved
   property System.Boolean RecoveryRequired
   property System.Boolean Started
@@ -277,7 +279,35 @@ type Re.Application.Launching.ApplicationLaunchResult
   property System.String Consent
   property System.String Diagnostics
   property System.String Error
-  property System.String Refusal
+type Re.Application.Launching.LaunchPreview
+  ctor(Re.Abi.PluginId, Re.Abi.EntityRef, Re.Vocab.Core.LaunchDescription, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>, System.String, System.String)
+  method Re.Application.Launching.LaunchPreview <Clone>$()
+  method System.Boolean Equals(Re.Application.Launching.LaunchPreview)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Launching.LaunchPreview, Re.Application.Launching.LaunchPreview)
+  method System.Boolean op_Inequality(Re.Application.Launching.LaunchPreview, Re.Application.Launching.LaunchPreview)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Abi.PluginId, ref Re.Abi.EntityRef, ref Re.Vocab.Core.LaunchDescription, ref System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>, ref System.String, ref System.String)
+  property Re.Abi.EntityRef Subject
+  property Re.Abi.PluginId Source
+  property Re.Vocab.Core.LaunchDescription Description
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect> Effects
+  property System.String Caveat
+  property System.String Consent
+type Re.Application.Launching.LaunchRefusal
+  ctor(System.String, System.String, System.String)
+  method Re.Application.Launching.LaunchRefusal <Clone>$()
+  method System.Boolean Equals(Re.Application.Launching.LaunchRefusal)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Launching.LaunchRefusal, Re.Application.Launching.LaunchRefusal)
+  method System.Boolean op_Inequality(Re.Application.Launching.LaunchRefusal, Re.Application.Launching.LaunchRefusal)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String Code
+  property System.String Message
+  property System.String Next
 type Re.Application.Launching.LaunchSecretMaterial
   ctor(Re.Abi.PluginId, Re.Abi.ISecretVault, Re.Abi.SecretRef, System.String, System.Nullable<System.DateTimeOffset>)
   method Re.Application.Launching.LaunchSecretMaterial <Clone>$()
@@ -440,6 +470,7 @@ type Re.Application.Operations.DaemonCommandDiagnostic
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Details
   property System.Collections.Generic.IReadOnlyList<System.String> Next
   property System.String Code
   property System.String Hint

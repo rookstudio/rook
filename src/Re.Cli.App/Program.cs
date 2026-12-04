@@ -122,6 +122,7 @@ ModuleServices CreateModuleServices(
     // Re.Platform.Local adapters are host-owned and seeded once, like the store and job runner.
     services.Provide<TimeProvider>(TimeProvider.System);
     services.Provide<IPlatformEnvironment>(new SystemPlatformEnvironment());
+    services.Provide<IPlatformPaths>(SystemPlatformPaths.FromEnvironment());
     services.Provide<IProcessQuery>(new SystemProcessQuery());
     services.Provide<IJavaRuntimeProbe>(new JavaVersionProbe());
     services.Provide(

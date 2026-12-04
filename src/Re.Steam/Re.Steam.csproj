@@ -8,4 +8,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Steam.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" />
+  </ItemGroup>
 </Project>

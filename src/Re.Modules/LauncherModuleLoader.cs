@@ -799,6 +799,7 @@ internal static class ModuleAssemblySharing
     {
         "Re.Accounts.ElyBy",
         "Re.Accounts.Microsoft",
+        "Re.GameKit",
         "Re.Sharing",
         "Re.Steam",
     };

@@ -512,6 +512,11 @@ type Re.Platform.IPlatformEnvironment
   property System.Boolean IsLinux
   property System.Boolean IsWindows
   property System.String UserName
+type Re.Platform.IPlatformPaths
+  property System.String CacheHome
+  property System.String ConfigHome
+  property System.String DataHome
+  property System.String Home
 type Re.Platform.IProcessQuery
   method Re.Platform.ProcessQueryResult Find(System.String)
 type Re.Platform.JavaRuntimeInfo

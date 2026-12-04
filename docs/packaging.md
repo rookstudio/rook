@@ -43,7 +43,7 @@ removes anything the host shares, including `Re.Module.Contracts` and `Re.Module
 platform contracts despite their `Re.Module.*` names), native Skia/SQLite assets and XML
 documentation, so a module carries only its own code and private libraries. After stripping it
 rescans the package and fails if any `platform-contract` DLL is still present. Module-owned
-libraries such as `Re.Steam` stay in the package; when more than one module ships the same one,
+libraries such as `Re.Steam` and `Re.GameKit` stay in the package; when more than one module ships the same one,
 their bytes must agree.
 
 Module publishes are RID-specific by default: `linux-x64` unless `RID` is set, or unless

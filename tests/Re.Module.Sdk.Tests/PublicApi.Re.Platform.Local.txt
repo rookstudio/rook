@@ -136,6 +136,12 @@ type Re.Platform.Local.SystemPlatformEnvironment
   property System.Boolean IsLinux
   property System.Boolean IsWindows
   property System.String UserName
+type Re.Platform.Local.SystemPlatformPaths
+  method Re.Platform.Local.SystemPlatformPaths FromEnvironment()
+  property System.String CacheHome
+  property System.String ConfigHome
+  property System.String DataHome
+  property System.String Home
 type Re.Platform.Local.SystemProcessQuery
   ctor()
   method Re.Platform.ProcessQueryResult Find(System.String)

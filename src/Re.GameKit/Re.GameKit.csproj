@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Re.GameKit</AssemblyName>
+    <RootNamespace>Re.GameKit</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <PackageDescription>Game-facing building blocks: confined paths, atomic files, bounded archives, verified downloads, tool processes and Java discovery.</PackageDescription>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Re.GameKit.Tests" />
+  </ItemGroup>
+</Project>

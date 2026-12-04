@@ -468,7 +468,7 @@ cannot brick an otherwise valid installation.
   Run `scripts/check-module-provenance.sh --strip <publish-root>` after publishing a module set:
   it removes platform-contract copies, writes `provenance.json` beside each module and fails if two
   modules carry different bytes under the same shared assembly name. Game libraries such as
-  `Re.Steam` stay module-local; when more than one module carries one, their bytes must agree.
+  `Re.Steam` and `Re.GameKit` stay module-local; when more than one module carries one, their bytes must agree.
   A module package can still include a shared assembly for a self-contained deployment; the
   provenance check makes the duplication and disagreement visible.
 - For a redeployable package, ship `sha256`, `signature` and `signatureAlgorithm` and verify under

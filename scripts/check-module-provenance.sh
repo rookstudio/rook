@@ -39,7 +39,7 @@ classify() {
         Microsoft.Data.Sqlite|SQLitePCLRaw.*)
             printf 'platform-contract'
             ;;
-        Re.Steam)
+        Re.GameKit|Re.Steam)
             printf 'shared-game-library'
             ;;
         Re.Eco.*|ReLib*)

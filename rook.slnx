@@ -24,6 +24,7 @@
     <Project Path="samples/Re.Sample.ExternalModule/Re.Sample.ExternalModule.csproj" />
     <Project Path="samples/Re.Sample.Game/Re.Sample.Game.csproj" />
     <Project Path="src/Re.Steam/Re.Steam.csproj" />
+    <Project Path="src/Re.GameKit/Re.GameKit.csproj" />
     <Project Path="src/Re.Cli.App/Re.Cli.App.csproj" />
   </Folder>
   <Folder Name="/Tests/">
@@ -32,6 +33,7 @@
     <Project Path="tests/Re.Kernel.Tests/Re.Kernel.Tests.csproj" />
     <Project Path="tests/Re.Kernel.CrashHarness/Re.Kernel.CrashHarness.csproj" />
     <Project Path="tests/Re.Steam.Tests/Re.Steam.Tests.csproj" />
+    <Project Path="tests/Re.GameKit.Tests/Re.GameKit.Tests.csproj" />
     <Project Path="tests/Re.Application.Tests/Re.Application.Tests.csproj" />
     <Project Path="tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj" />
     <Project Path="tests/Re.Acceptance.Tests/Re.Acceptance.Tests.csproj" />

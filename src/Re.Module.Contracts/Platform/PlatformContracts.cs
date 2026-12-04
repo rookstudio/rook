@@ -24,6 +24,23 @@ public interface IPlatformEnvironment
     bool IsLinux { get; }
 }
 
+/// <summary>The host's raw per-user paths. A game chooses its own subtree; this interface only
+/// answers where the platform keeps home, durable data, configuration and cache.</summary>
+public interface IPlatformPaths
+{
+    /// <summary>The current user's home directory.</summary>
+    string Home { get; }
+
+    /// <summary>Durable application data root (XDG data, APPDATA, Application Support).</summary>
+    string DataHome { get; }
+
+    /// <summary>Configuration root (XDG config, APPDATA, Application Support).</summary>
+    string ConfigHome { get; }
+
+    /// <summary>Rebuildable cache root (XDG cache, LOCALAPPDATA, Library/Caches).</summary>
+    string CacheHome { get; }
+}
+
 /// <summary>One bounded answer about a host process, without leaking an OS-specific process API
 /// into a game module.</summary>
 public sealed record ProcessQueryResult(

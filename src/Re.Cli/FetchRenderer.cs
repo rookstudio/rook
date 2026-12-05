@@ -8,11 +8,11 @@ using Spectre.Console.Rendering;
 
 namespace Re.Cli;
 
-/// <summary>Draws a <see cref="FetchView"/> in the fetch-tool idiom: a block-letter emblem or icon
-/// beside a stack of boxed key/value sections, one glyph-and-colour language for every fact, and a
+/// <summary>Draws a <see cref="FetchView"/> in the fetch-tool idiom: the game's supplied logo beside
+/// a stack of boxed key/value sections, one glyph-and-colour language for every fact, and a
 /// "next command" line under the boxes. This is the one place a game's status page is laid out;
-/// an ecosystem supplies facts and meaning only, so every game's status reads the same and adding
-/// one never means writing a renderer.</summary>
+/// an ecosystem supplies facts, meaning and its own real logo, so every game's status reads the
+/// same and adding one never means writing a renderer.</summary>
 internal static class FetchRenderer
 {
     /// <summary>The widest a fact box grows before its values wrap; a page stays a card even on a
@@ -43,7 +43,7 @@ internal static class FetchRenderer
 
         var consoleWidth = Math.Max(24, console.Profile.Width);
         var accent = AccentOf(view);
-        var emblem = EmblemOf(console, view, accent);
+        var emblem = EmblemOf(console, view);
         var showEmblem = emblem is not null
             && console.Profile.Capabilities.Unicode
             && emblem.Width + LogoGap + MinBodyWidth <= consoleWidth;
@@ -248,22 +248,15 @@ internal static class FetchRenderer
             Convert.ToByte(hex[5..7], 16));
     }
 
-    /// <summary>The emblem beside the page: the game's own art when it supplies one, otherwise the
-    /// abbreviated name in block letters. Null only when there is nothing to draw.</summary>
-    private static Emblem? EmblemOf(IAnsiConsole console, FetchView view, Color accent)
+    /// <summary>The emblem beside the page: only the game's own art. A page without art draws no
+    /// emblem; the renderer never invents block letters from the game name.</summary>
+    private static Emblem? EmblemOf(IAnsiConsole console, FetchView view)
     {
-        if (view.Art is { Lines.Count: > 0 } art)
-        {
-            var lines = art.Lines.Select(line => ArtLine(console, line)).ToArray();
-            var width = art.Lines.Max(line => line.Runs.Sum(run => run.Text.GetCellWidth()));
-            return new Emblem(new Rows(lines), width);
-        }
-
-        var mark = Abbreviate(view.Emblem?.Name ?? view.Heading);
-        if (mark.Length == 0)
+        if (view.Art is not { Lines.Count: > 0 } art)
             return null;
-        var figlet = new FigletText(mark).Color(accent);
-        return new Emblem(figlet, WidthOf(console, figlet));
+        var lines = art.Lines.Select(line => ArtLine(console, line)).ToArray();
+        var width = art.Lines.Max(line => line.Runs.Sum(run => run.Text.GetCellWidth()));
+        return new Emblem(new Rows(lines), width);
     }
 
     /// <summary>One art line as escaped, coloured markup: art characters can never be read as
@@ -315,40 +308,6 @@ internal static class FetchRenderer
         }
 
         return true;
-    }
-
-    /// <summary>The shortest name that still identifies the page: its first word, three letters,
-    /// upper case, so every game gets the same block-letter treatment.</summary>
-    private static string Abbreviate(string name)
-    {
-        var word = name.Split([' ', '\t', '-', '_'], StringSplitOptions.RemoveEmptyEntries)
-            .FirstOrDefault();
-        var letters = new string((word ?? string.Empty).Where(char.IsLetter).Take(3).ToArray());
-        return letters.ToUpperInvariant();
-    }
-
-    /// <summary>A renderable's true width, measured from its own segments: a <see cref="FigletText"/>
-    /// reports the available width when asked, so the graphic itself is the only honest source.</summary>
-    private static int WidthOf(IAnsiConsole console, IRenderable renderable)
-    {
-        var widest = 0;
-        var line = 0;
-        var options = new RenderOptions(
-            console.Profile.Capabilities, new Size(int.MaxValue, int.MaxValue));
-        foreach (var segment in renderable.Render(options, int.MaxValue))
-        {
-            if (segment.IsLineBreak)
-            {
-                widest = Math.Max(widest, line);
-                line = 0;
-            }
-            else
-            {
-                line += segment.Text.GetCellWidth();
-            }
-        }
-
-        return Math.Max(widest, line);
     }
 
     /// <summary>The glyph a fact's kind draws; the set is deliberately small and shared, so a game

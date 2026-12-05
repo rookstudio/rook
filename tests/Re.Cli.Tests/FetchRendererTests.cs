@@ -8,9 +8,9 @@ using Spectre.Console;
 namespace Re.Cli.Tests;
 
 /// <summary>Locks the shared fetch page: one layout draws every game's status from facts alone — a
-/// heading, boxed sections of glyph-labelled facts, the next command and a palette — the emblem
-/// degrades away on a narrow terminal instead of breaking the boxes, and a value carrying markup
-/// brackets stays literal.</summary>
+/// heading, boxed sections of glyph-labelled facts, the next command and a palette — the game's
+/// supplied logo sits beside them, the emblem degrades away on a narrow terminal instead of breaking
+/// the boxes, and a value carrying markup brackets stays literal.</summary>
 public class FetchRendererTests
 {
     [Fact]
@@ -26,13 +26,15 @@ public class FetchRendererTests
     }
 
     [Fact]
-    public void Render_DrawsTheEmblemBesideTheBoxes()
+    public void Render_DoesNotInventBlockLettersWithoutArt()
     {
-        var written = Capture(console => FetchRenderer.Render(console, SampleView()));
+        var written = Capture(
+            console => FetchRenderer.Render(console, SampleView() with { Art = null }));
 
-        // The emblem is the name's first three letters in block capitals; the standard figlet font
-        // draws "MIN" with a two-line M crown, which a text-only fallback would never contain.
-        written.Should().Contain("_ _").And.Contain("|  \\/  |");
+        written.Should().NotContain("_ _")
+            .And.NotContain("|  \\/  |")
+            .And.Contain("Hoxiee @ fab")
+            .And.Contain("Minecraft");
     }
 
     [Fact]
@@ -99,7 +101,7 @@ public class FetchRendererTests
         var written = Capture(
             console => FetchRenderer.Render(console, SampleView()), width: 50, color: false);
 
-        written.Should().NotContain("| \\/  |")
+        written.Should().NotContain("▀")
             .And.Contain("Instances").And.Contain("Minecraft");
     }
 
@@ -185,8 +187,12 @@ public class FetchRendererTests
         ])
     {
         Emblem = new FetchEmblem("Minecraft", "minecraft"),
+        Art = SampleArt(),
         Next = "rl minecraft instance launch fab --allow-launch",
     };
+
+    private static FetchArt SampleArt() =>
+        new([.. Enumerable.Range(0, 16).Select(_ => new FetchArtLine(new string('▀', 32)))]);
 
     private static string Capture(Action<IAnsiConsole> write, int width = 190, bool color = true)
     {

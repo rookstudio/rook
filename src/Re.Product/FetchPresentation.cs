@@ -24,7 +24,8 @@ public sealed record FetchView(string Heading, IReadOnlyList<FetchSection> Secti
     public FetchEmblem? Emblem { get; init; }
 
     /// <summary>ASCII art drawn in place of the generated emblem — a game's own logo, the way a
-    /// fetch tool draws the platform's mark. Null falls back to the abbreviated block letters.</summary>
+    /// fetch tool draws the platform's mark. Null draws no emblem; the surface never invents block
+    /// letters from the heading.</summary>
     public FetchArt? Art { get; init; }
 }
 
@@ -101,9 +102,10 @@ public sealed record FetchArtRun(string Text, string? Color = null)
     public string? Background { get; init; }
 }
 
-/// <summary>The mark drawn beside a fetch page: the name the surface abbreviates and the seed its
-/// accent colour derives from, so the same game always keeps the same colour.</summary>
-/// <param name="Name">The name to abbreviate, usually the ecosystem's display name.</param>
+/// <summary>The stable identity drawn beside a fetch page: the name a surface may use as metadata
+/// and the seed its accent colour derives from. A page's visible mark comes only from
+/// <see cref="FetchView.Art"/>; the renderer never generates one from this name.</summary>
+/// <param name="Name">The name this page identifies, usually the ecosystem's display name.</param>
 /// <param name="ColorSeed">A stable seed — the ecosystem id — for the emblem's accent colour.</param>
 public sealed record FetchEmblem(string Name, string ColorSeed);
 

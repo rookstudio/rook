@@ -14,14 +14,17 @@ and creates one immutable GitHub release.
 
 ## Launcher release
 
-Prepare the version in `Directory.Build.props` and the desktop `pubspec.yaml`, then commit:
+`scripts/release.sh prepare` writes every version carrier — `Directory.Build.props`,
+`apps/desktop/pubspec.yaml`, `daemon/Cargo.toml`/`Cargo.lock`, `apps/desktop/lib/src/version.dart`
+and the Windows `Runner.rc` — and then re-runs the same consistency check as the gate. Commit all
+of them together:
 
 ```bash
 cd rook
 scripts/release.sh check
 scripts/release.sh prepare 1.1.0
-git diff -- Directory.Build.props apps/desktop/pubspec.yaml
-git add Directory.Build.props apps/desktop/pubspec.yaml
+git diff -- Directory.Build.props apps/desktop daemon
+git add Directory.Build.props apps/desktop daemon
 git commit -m "chore(release): prepare v1.1.0"
 scripts/release.sh tag --push
 ```
@@ -56,7 +59,7 @@ archive. The stable update source is:
 https://github.com/rookstudio/rook/releases/latest/download/update.json
 ```
 
-The stable source serves the signed `2.0.2` manifest. Before the first release the URL was absent
+The stable source serves the signed manifest for the published launcher. Before the first release the URL was absent
 and `rl update check` reported a non-verified, unavailable result rather than pretending an update
 existed.
 

@@ -1,143 +1,8 @@
 type Re.Product.AccountCompleter
   ctor(Re.Product.IAccountListing)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Contracts.Commands.CompletionRequest, System.Threading.CancellationToken)
-type Re.Product.DaemonBackground
-  method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> SubmitAsync(Re.Application.Operations.DaemonGateway, System.Boolean, Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken, System.IProgress<Re.Application.OperationProgress>)
-  method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> UnavailableAsync(Re.Application.Operations.DaemonGateway, System.Threading.CancellationToken)
-type Re.Product.FetchArt
-  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtLine>)
-  method Re.Product.FetchArt <Clone>$()
-  method Re.Product.FetchArt FromPixels(System.Collections.Generic.IReadOnlyList<System.String>, System.String[])
-  method System.Boolean Equals(Re.Product.FetchArt)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.FetchArt, Re.Product.FetchArt)
-  method System.Boolean op_Inequality(Re.Product.FetchArt, Re.Product.FetchArt)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtLine>)
-  property System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtLine> Lines
-type Re.Product.FetchArtLine
-  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtRun>)
-  ctor(System.String, System.String)
-  method Re.Product.FetchArtLine <Clone>$()
-  method System.Boolean Equals(Re.Product.FetchArtLine)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.FetchArtLine, Re.Product.FetchArtLine)
-  method System.Boolean op_Inequality(Re.Product.FetchArtLine, Re.Product.FetchArtLine)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtRun>)
-  property System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtRun> Runs
-type Re.Product.FetchArtRun
-  ctor(System.String, System.String)
-  method Re.Product.FetchArtRun <Clone>$()
-  method System.Boolean Equals(Re.Product.FetchArtRun)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.FetchArtRun, Re.Product.FetchArtRun)
-  method System.Boolean op_Inequality(Re.Product.FetchArtRun, Re.Product.FetchArtRun)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String)
-  property System.String Background
-  property System.String Color
-  property System.String Text
-type Re.Product.FetchEmblem
-  ctor(System.String, System.String)
-  method Re.Product.FetchEmblem <Clone>$()
-  method System.Boolean Equals(Re.Product.FetchEmblem)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.FetchEmblem, Re.Product.FetchEmblem)
-  method System.Boolean op_Inequality(Re.Product.FetchEmblem, Re.Product.FetchEmblem)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String)
-  property System.String ColorSeed
-  property System.String Name
-type Re.Product.FetchFact
-  ctor(Re.Product.FetchIcon, System.String, System.String, Re.Vocab.Core.Emphasis)
-  method Re.Product.FetchFact <Clone>$()
-  method System.Boolean Equals(Re.Product.FetchFact)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.FetchFact, Re.Product.FetchFact)
-  method System.Boolean op_Inequality(Re.Product.FetchFact, Re.Product.FetchFact)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref Re.Product.FetchIcon, ref System.String, ref System.String, ref Re.Vocab.Core.Emphasis)
-  property Re.Product.FetchIcon Icon
-  property Re.Vocab.Core.Emphasis Emphasis
-  property System.String Label
-  property System.String Value
-type Re.Product.FetchIcon
-  field Re.Product.FetchIcon Account = 1
-  field Re.Product.FetchIcon Accounts = 2
-  field Re.Product.FetchIcon Build = 8
-  field Re.Product.FetchIcon Clock = 23
-  field Re.Product.FetchIcon Data = 5
-  field Re.Product.FetchIcon Download = 24
-  field Re.Product.FetchIcon Info = 21
-  field Re.Product.FetchIcon Installed = 12
-  field Re.Product.FetchIcon Instance = 4
-  field Re.Product.FetchIcon Instances = 3
-  field Re.Product.FetchIcon Java = 10
-  field Re.Product.FetchIcon Key = 14
-  field Re.Product.FetchIcon Launcher = 0
-  field Re.Product.FetchIcon Loader = 9
-  field Re.Product.FetchIcon Mods = 11
-  field Re.Product.FetchIcon Package = 19
-  field Re.Product.FetchIcon Path = 6
-  field Re.Product.FetchIcon Play = 20
-  field Re.Product.FetchIcon Session = 13
-  field Re.Product.FetchIcon Shield = 22
-  field Re.Product.FetchIcon State = 17
-  field Re.Product.FetchIcon Steam = 15
-  field Re.Product.FetchIcon Target = 16
-  field Re.Product.FetchIcon Version = 7
-  field Re.Product.FetchIcon Warning = 18
-  field System.Int32 value__
-type Re.Product.FetchProductResult
-  ctor(System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.ResultField>, Re.Product.FetchView, System.Object)
-  method Re.Product.FetchProductResult <Clone>$()
-  method Re.Product.FetchView Fetch()
-  method System.Boolean Equals(Re.Product.FetchProductResult)
-  method System.Boolean Equals(Re.Product.ProductCommandResult)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.FetchProductResult, Re.Product.FetchProductResult)
-  method System.Boolean op_Inequality(Re.Product.FetchProductResult, Re.Product.FetchProductResult)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.ResultField>, ref Re.Product.FetchView, ref System.Object)
-  property Re.Product.FetchView View
-type Re.Product.FetchSection
-  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.FetchFact>)
-  method Re.Product.FetchSection <Clone>$()
-  method System.Boolean Equals(Re.Product.FetchSection)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.FetchSection, Re.Product.FetchSection)
-  method System.Boolean op_Inequality(Re.Product.FetchSection, Re.Product.FetchSection)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.FetchFact>)
-  property System.Collections.Generic.IReadOnlyList<Re.Product.FetchFact> Facts
-  property System.String Title
-type Re.Product.FetchView
-  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.FetchSection>)
-  method Re.Product.FetchView <Clone>$()
-  method System.Boolean Equals(Re.Product.FetchView)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.FetchView, Re.Product.FetchView)
-  method System.Boolean op_Inequality(Re.Product.FetchView, Re.Product.FetchView)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.FetchSection>)
-  property Re.Product.FetchArt Art
-  property Re.Product.FetchEmblem Emblem
-  property System.Collections.Generic.IReadOnlyList<Re.Product.FetchSection> Sections
-  property System.String Heading
-  property System.String Next
 type Re.Product.IAccountListing
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> ListAsync(System.Threading.CancellationToken)
-type Re.Product.IFetchPresentable
-  method Re.Product.FetchView Fetch()
 type Re.Product.ISettingsService
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> GetAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> SetAsync(System.String, System.String, System.Threading.CancellationToken)
@@ -637,13 +502,6 @@ type Re.Product.LauncherUpdateView
   property System.String LatestVersion
   property System.String Notes
   property System.String Source
-type Re.Product.ProductPresentation
-  method Re.Product.FetchFact Fact(Re.Product.FetchIcon, System.String, System.String, Re.Vocab.Core.Emphasis)
-  method Re.Product.FetchView Fetch(System.String, Re.Product.FetchEmblem, System.Collections.Generic.IReadOnlyList<Re.Product.FetchSection>, System.String, Re.Product.FetchArt)
-  method Re.Vocab.Core.PresentationView Panel(System.String, System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.ResultField>)
-  method Re.Vocab.Core.PresentationView Table(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IEnumerable<System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.PresentedValue>>)
-  method Re.Vocab.Core.PresentedValue Cell(System.String, Re.Vocab.Core.Emphasis)
-  method Re.Vocab.Core.PresentedValue ImageCell(Re.Vocab.Core.ImageRef, System.String)
 type Re.Product.ProductSettingException
   ctor(System.String, System.String)
   property System.String Code

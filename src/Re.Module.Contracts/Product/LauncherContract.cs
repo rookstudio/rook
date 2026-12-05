@@ -8,7 +8,7 @@ namespace Re.Product;
 /// <c>--json</c> output the nested path is <c>data.payload</c>.</summary>
 public static class LauncherContract
 {
-    /// <summary>Version of the typed payload shapes. Version 2 replaces the Minecraft-shaped
+    /// <summary>Version of the typed payload shapes. Version 2 replaces the game-shaped
     /// instance view with neutral facts and folds readiness and instances into one game row.</summary>
     public const int Version = 2;
 }

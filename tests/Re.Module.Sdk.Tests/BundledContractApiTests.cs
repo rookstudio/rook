@@ -20,6 +20,8 @@ public sealed class BundledContractApiTests
     [InlineData("Re.Kernel.Contracts")]
     [InlineData("Re.Platform.Local")]
     [InlineData("Re.Cli.UiKit")]
+    [InlineData("Re.GameKit")]
+    [InlineData("Re.Steam")]
     public void BundledContractSurfaceMatchesBaseline(string assemblyName)
     {
         var assembly = Surface(assemblyName);

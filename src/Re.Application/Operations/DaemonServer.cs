@@ -78,6 +78,52 @@ public sealed class DaemonServer
         }
     }
 
+    /// <summary>Binds the endpoint without deleting another live daemon's socket. A failed bind is
+    /// probed: a live listener means another launcher won the race, while a refused connection
+    /// means the file is stale and may be replaced once. This closes the probe-to-unlink window a
+    /// second start could otherwise use to orphan the first daemon's socket.</summary>
+    private static async Task<Socket> BindEndpointAsync(
+        string socketPath, CancellationToken ct)
+    {
+        var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            listener.Bind(new UnixDomainSocketEndPoint(socketPath));
+            return listener;
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
+        {
+            listener.Dispose();
+            if (await DaemonClient.IsListeningAsync(socketPath, ct).ConfigureAwait(false))
+                throw new DaemonAlreadyRunningException(socketPath);
+        }
+        catch
+        {
+            listener.Dispose();
+            throw;
+        }
+
+        // The endpoint refused a connection, so it is stale. Replace it once; a concurrent daemon
+        // that binds first makes this second attempt fail with the same refusal.
+        File.Delete(socketPath);
+        listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            listener.Bind(new UnixDomainSocketEndPoint(socketPath));
+            return listener;
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
+        {
+            listener.Dispose();
+            throw new DaemonAlreadyRunningException(socketPath);
+        }
+        catch
+        {
+            listener.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>Binds the socket and serves until the token trips or a stop request arrives. A live
     /// listener or a pid file that still identifies a live launcher process is refused with
     /// <see cref="DaemonAlreadyRunningException"/> before the socket is touched; only a stale socket
@@ -92,19 +138,7 @@ public sealed class DaemonServer
 
         await EnsureStartableAsync(socketPath, pidPath, ct).ConfigureAwait(false);
 
-        // Nothing is listening, so a leftover socket file is stale and safe to replace.
-        if (File.Exists(socketPath))
-            File.Delete(socketPath);
-        using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        try
-        {
-            listener.Bind(new UnixDomainSocketEndPoint(socketPath));
-        }
-        catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
-        {
-            // Another daemon bound between our probe and ours; its socket stays untouched.
-            throw new DaemonAlreadyRunningException(socketPath);
-        }
+        using var listener = await BindEndpointAsync(socketPath, ct).ConfigureAwait(false);
         listener.Listen(backlog: 16);
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(socketPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);

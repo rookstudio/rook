@@ -10,7 +10,7 @@
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
     <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
-    <ProjectReference Include="..\Re.Module.Sdk\Re.Module.Sdk.csproj" />
+    <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
     <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
   </ItemGroup>
   <ItemGroup>

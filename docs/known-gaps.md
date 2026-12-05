@@ -22,13 +22,12 @@ production composition registers a backed operation and a test exercises it.
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
   A key compromise still needs a new launcher anchor, because the feed uses the same release key.
-- The launcher `v2.0.2` is published; the SDK line on this branch is `2.0.0`, and official game
-  modules are `2.0.0`, the generic `steam` module is `2.0.0`, and the `library` module is
-  `3.0.0`, all rebuilt with `minHostApi: 2`. The stable update URL serves the signed `2.0.2`
-  manifest. `ModuleContract.Version` is `2`: the contribution model changed (one `IGameStatus` per
-  game through `AddGame`, a neutral `LauncherInstanceView`, typed launch refusals and seeded
-  platform services), so a module built against contract 1 is refused before load and must be
-  rebuilt. Kernel-contract additions remain additive and are covered by the approval lock.
+- Launcher, SDK and module versions are owned by their manifests and `Directory.Build.props`; do
+  not repeat the numbers here. `scripts/release.sh check` is the one release-identity check and
+  runs in the launcher gate. `ModuleContract.Version` is `2`: the contribution model changed (one
+  `IGameStatus` per game through `AddGame`, a neutral `LauncherInstanceView`, typed launch refusals
+  and seeded platform services), so a module built against contract 1 is refused before load and
+  must be rebuilt. Kernel-contract additions remain additive and are covered by the approval lock.
 - The gate writes `SHA256SUMS` and signs it only when `RL_RELEASE_SIGNING_KEY` is set. The release
   workflow requires that key; a local gate run without it is checksum-only. A signature proves the
   sums came from the release key, not that the `install.sh` that checked them is authentic. Obtain
@@ -70,9 +69,11 @@ production composition registers a backed operation and a test exercises it.
   Lutris/Steam/Heroic/GOG/Bottles/RetroArch importers and installer engine live inside that module,
   and the host's `IImport<T>` binding is an internal plugin seam. A new provider ships in its own
   module rather than plugging into a shared provider registry.
-- `Re.Module.Sdk` bundles `Re.Cli.UiKit`, and the Minecraft module references that surface assembly
-  directly. Progress rendering lives in `Re.Cli`; `Re.Product` carries only the progress contract
-  and an injected `IProgress` seam.
+- `Re.Module.Sdk` bundles `Re.Cli.UiKit`, `Re.GameKit` and `Re.Steam`, and the Minecraft module
+  references the UI surface assembly directly. Progress rendering lives in `Re.Cli`; `Re.Product`
+  carries only the progress contract and an injected `IProgress` seam. GameKit and Steam are
+  compile surfaces, not host-shared assemblies: the loader treats them as module-owned, so each
+  package carries the copy it was built against.
 - `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package;
   external scaffolds use conformance unless they add that project reference.
 - A `signatureVersion: 2` signature covers every file in the module directory and the loader refuses
@@ -153,7 +154,7 @@ production composition registers a backed operation and a test exercises it.
 - The signed update source is
   `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
   publishes `update.json` and `.sig` beside the signed checksums. The stable source currently
-  serves the signed `2.0.2` manifest. `rl update apply` replaces the CLI tree and the desktop must
+  serves the signed manifest for the published launcher. `rl update apply` replaces the CLI tree and the desktop must
   restart; the update does not restart a running daemon for you.
 - The desktop shell has no tray icon, single-instance focus handoff or full localization yet; its
   copy is English and the shared prism_ui control strings are the only localization seam.

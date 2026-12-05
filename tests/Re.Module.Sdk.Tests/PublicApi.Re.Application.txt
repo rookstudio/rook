@@ -457,6 +457,9 @@ type Re.Application.Operations.CommandStartException
 type Re.Application.Operations.DaemonAlreadyRunningException
   ctor(System.String, System.Nullable<System.Int32>)
   property System.String SocketPath
+type Re.Application.Operations.DaemonBackground
+  method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> SubmitAsync(Re.Application.Operations.DaemonGateway, System.Boolean, Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken, System.IProgress<Re.Application.OperationProgress>)
+  method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> UnavailableAsync(Re.Application.Operations.DaemonGateway, System.Threading.CancellationToken)
 type Re.Application.Operations.DaemonClient
   method System.Collections.Generic.IAsyncEnumerable<Re.Application.Operations.DaemonFrame> SendAsync(System.String, Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> IsListeningAsync(System.String, System.Threading.CancellationToken)

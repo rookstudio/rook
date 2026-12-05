@@ -8,8 +8,8 @@
     <InternalsVisibleTo Include="Re.Cli.Tests" />
     <InternalsVisibleTo Include="rl" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
-    <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
   </ItemGroup>
 </Project>

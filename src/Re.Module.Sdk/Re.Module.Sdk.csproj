@@ -24,6 +24,8 @@
     <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" PrivateAssets="all" />
     <ProjectReference Include="..\Re.Cli.UiKit\Re.Cli.UiKit.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\Re.Steam\Re.Steam.csproj" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
@@ -57,5 +59,7 @@
     <None Include="$(OutputPath)Re.Platform.Local.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
     <None Include="$(OutputPath)Re.Cli.UiKit.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
     <None Include="$(OutputPath)Re.Product.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.GameKit.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
+    <None Include="$(OutputPath)Re.Steam.dll" Pack="true" PackagePath="lib/net10.0" Visible="false" />
   </ItemGroup>
 </Project>

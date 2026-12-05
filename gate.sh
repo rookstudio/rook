@@ -172,6 +172,12 @@ if [ "${app_only:-false}" != true ]; then
     ../rook-core/gate.sh || fail 'rook-core is red; the app cannot be green over it'
 fi
 
+step 'release identity'
+./scripts/release.sh check || fail 'release identity is inconsistent'
+
+step 'architecture'
+./scripts/check-architecture.sh || fail 'architecture boundary violated'
+
 step 'english-only content'
 # A rule about prose is the easiest rule to forget, so it is mechanical: no Cyrillic in a tracked
 # file. Other non-ASCII is deliberate and stays — this script prints » and some docs quote

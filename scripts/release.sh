@@ -32,6 +32,34 @@ desktop_version() {
     sed -n 's/^version:[[:space:]]*\([^+]*\).*/\1/p' apps/desktop/pubspec.yaml | head -1
 }
 
+daemon_version() {
+    sed -n 's/^version = "\([^"]*\)"/\1/p' daemon/Cargo.toml | head -1
+}
+
+desktop_default_version() {
+    sed -n "s/.*defaultValue: '\([^']*\)'.*/\1/p" apps/desktop/lib/src/version.dart | head -1
+}
+
+windows_version() {
+    sed -n 's/^#define VERSION_AS_STRING "\([^"]*\)"/\1/p' \
+        apps/desktop/windows/runner/Runner.rc | head -1
+}
+
+check_versions() {
+    current="$(version)"
+    [ -n "$current" ] || die 'Directory.Build.props has no Version'
+    [ "$(desktop_version)" = "$current" ] || die \
+        "desktop pubspec version $(desktop_version) does not match launcher $current"
+    [ "$(daemon_version)" = "$current" ] || die \
+        "daemon Cargo.toml version $(daemon_version) does not match launcher $current"
+    [ "$(desktop_default_version)" = "$current" ] || die \
+        "desktop version.dart default $(desktop_default_version) does not match launcher $current"
+    [ "$(windows_version)" = "$current" ] || die \
+        "Windows Runner.rc version $(windows_version) does not match launcher $current"
+    grep -q "^version = \"$current\"$" daemon/Cargo.lock || die \
+        "daemon Cargo.lock does not carry rookd $current; run cargo update --workspace"
+}
+
 require_clean() {
     [ -z "$(git status --porcelain)" ] || die \
         'working tree is not clean; commit or stash the release inputs first'
@@ -43,10 +71,7 @@ case "${1:-}" in
         exit 0
         ;;
     check)
-        current="$(version)"
-        [ -n "$current" ] || die 'Directory.Build.props has no Version'
-        [ "$(desktop_version)" = "$current" ] || die \
-            "desktop pubspec version $(desktop_version) does not match launcher $current"
+        check_versions
         [ -x scripts/build-update-manifest.sh ] || die 'update manifest script is missing'
         [ -x scripts/release-checksums.sh ] || die 'checksum script is missing'
         printf 'release check passed: %s\n' "$current"
@@ -68,6 +93,24 @@ case "${1:-}" in
         sed -i.bak -E "s|^version:[[:space:]]*[^+]+(\\+[0-9]+)?|version: $target+1|" \
             apps/desktop/pubspec.yaml
         rm -f apps/desktop/pubspec.yaml.bak
+        sed -i.bak -E "s|^version = \"[^\"]+\"$|version = \"$target\"|" daemon/Cargo.toml
+        rm -f daemon/Cargo.toml.bak
+        sed -i.bak -E "/^name = \"rookd\"$/,/^version = / s|^version = \"[^\"]+\"$|version = \"$target\"|" \
+            daemon/Cargo.lock
+        rm -f daemon/Cargo.lock.bak
+        sed -i.bak -E "s|defaultValue: '[^']*'|defaultValue: '$target'|" \
+            apps/desktop/lib/src/version.dart
+        rm -f apps/desktop/lib/src/version.dart.bak
+        major="${target%%.*}"
+        rest="${target#*.}"
+        minor="${rest%%.*}"
+        patch="${rest#*.}"
+        sed -i.bak -E \
+            -e "s|^#define VERSION_AS_STRING \"[^\"]*\"|#define VERSION_AS_STRING \"$target\"|" \
+            -e "s|^#define VERSION_AS_NUMBER [0-9,]+|#define VERSION_AS_NUMBER $major,$minor,$patch,0|" \
+            apps/desktop/windows/runner/Runner.rc
+        rm -f apps/desktop/windows/runner/Runner.rc.bak
+        check_versions
         printf 'prepared launcher %s; review the diff, commit, then run:\n' "$target"
         printf '  scripts/release.sh tag --push\n'
         ;;

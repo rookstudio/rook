@@ -1,0 +1,243 @@
+type Re.Steam.ISteamCommandRunner
+  method System.Threading.Tasks.Task<Re.Steam.SteamCommandResult> RunAsync(Re.Steam.SteamCommandSpec, System.Threading.CancellationToken)
+type Re.Steam.SteamApp
+  ctor(System.UInt32, System.String, System.String, System.String, System.String, System.Nullable<System.DateTimeOffset>, System.Boolean, System.Int32)
+  method Re.Steam.SteamApp <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamApp)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamApp, Re.Steam.SteamApp)
+  method System.Boolean op_Inequality(Re.Steam.SteamApp, Re.Steam.SteamApp)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.UInt32, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.Boolean, ref System.Int32)
+  property System.Boolean FullyInstalled
+  property System.Int32 StateFlags
+  property System.Nullable<System.DateTimeOffset> LastUpdated
+  property System.String BuildId
+  property System.String InstallDirectory
+  property System.String InstallState
+  property System.String LibraryRoot
+  property System.String Name
+  property System.UInt32 AppId
+type Re.Steam.SteamArtwork
+  ctor(System.String, System.String)
+  method Re.Steam.SteamArtwork <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamArtwork)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamArtwork, Re.Steam.SteamArtwork)
+  method System.Boolean op_Inequality(Re.Steam.SteamArtwork, Re.Steam.SteamArtwork)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Kind
+  property System.String Path
+type Re.Steam.SteamArtworkKind
+  field System.String Capsule = capsule
+  field System.String Header = header
+  field System.String Hero = hero
+  field System.String Icon = icon
+  field System.String Logo = logo
+type Re.Steam.SteamClient
+  ctor(Re.Steam.SteamEnvironment, Re.Steam.ISteamCommandRunner)
+  method Re.Steam.SteamCommandSpec InstallSpec(System.UInt32)
+  method Re.Steam.SteamCommandSpec LaunchSpec(System.UInt32, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Steam.SteamCommandSpec ValidateSpec(System.UInt32)
+  method Re.Steam.SteamCommandSpec WorkshopDownloadSpec(System.UInt32, System.Collections.Generic.IReadOnlyList<System.UInt64>)
+  method System.Threading.Tasks.Task<Re.Steam.SteamCommandResult> DownloadWorkshopAsync(System.UInt32, System.Collections.Generic.IReadOnlyList<System.UInt64>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Steam.SteamCommandResult> InstallAsync(System.UInt32, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Steam.SteamCommandResult> LaunchAsync(System.UInt32, System.Collections.Generic.IReadOnlyList<System.String>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Steam.SteamCommandResult> ValidateAsync(System.UInt32, System.Threading.CancellationToken)
+  property Re.Steam.SteamEnvironment Environment
+  property System.Boolean Available
+type Re.Steam.SteamClientProbe
+  method Re.Steam.SteamClientState Inspect(System.String, System.Func<System.Int32, System.String>, System.String)
+type Re.Steam.SteamClientState
+  ctor(System.Boolean, System.Nullable<System.Int32>, System.String)
+  method Re.Steam.SteamClientState <Clone>$()
+  method Re.Steam.SteamClientState NotRunning(System.String, System.Nullable<System.Int32>)
+  method System.Boolean Equals(Re.Steam.SteamClientState)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamClientState, Re.Steam.SteamClientState)
+  method System.Boolean op_Inequality(Re.Steam.SteamClientState, Re.Steam.SteamClientState)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String)
+  property System.Boolean Running
+  property System.Nullable<System.Int32> Pid
+  property System.String Detail
+type Re.Steam.SteamCommandLine
+  method System.Collections.Generic.IReadOnlyList<System.String> Split(System.String)
+type Re.Steam.SteamCommandResult
+  ctor(System.Boolean, System.Nullable<System.Int32>, System.String, System.String)
+  method Re.Steam.SteamCommandResult <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamCommandResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamCommandResult, Re.Steam.SteamCommandResult)
+  method System.Boolean op_Inequality(Re.Steam.SteamCommandResult, Re.Steam.SteamCommandResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String)
+  property System.Boolean AwaitingSteam
+  property System.Boolean Started
+  property System.Nullable<System.Int32> ExitCode
+  property System.String Error
+  property System.String Output
+type Re.Steam.SteamCommandSpec
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Steam.SteamCommandSpec <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamCommandSpec)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamCommandSpec, Re.Steam.SteamCommandSpec)
+  method System.Boolean op_Inequality(Re.Steam.SteamCommandSpec, Re.Steam.SteamCommandSpec)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean WaitForExit
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.String Program
+type Re.Steam.SteamDiscoveryOptions
+  ctor(System.String, System.String, System.String, System.String)
+  method Re.Steam.SteamDiscoveryOptions <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamDiscoveryOptions)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamDiscoveryOptions, Re.Steam.SteamDiscoveryOptions)
+  method System.Boolean op_Inequality(Re.Steam.SteamDiscoveryOptions, Re.Steam.SteamDiscoveryOptions)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String Home
+  property System.String ProgramFiles
+  property System.String Root
+  property System.String XdgDataHome
+type Re.Steam.SteamDiscoveryReport
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>, System.String)
+  method Re.Steam.SteamDiscoveryReport <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamDiscoveryReport)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamDiscoveryReport, Re.Steam.SteamDiscoveryReport)
+  method System.Boolean op_Inequality(Re.Steam.SteamDiscoveryReport, Re.Steam.SteamDiscoveryReport)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<System.String> Libraries
+  property System.Collections.Generic.IReadOnlyList<System.String> Searched
+  property System.String Detail
+  property System.String Root
+type Re.Steam.SteamEnvironment
+  method Re.Steam.SteamApp FindApp(System.UInt32)
+  method Re.Steam.SteamArtwork Artwork(System.UInt32)
+  method Re.Steam.SteamDiscoveryReport Describe(Re.Steam.SteamDiscoveryOptions)
+  method Re.Steam.SteamEnvironment Discover(System.Collections.Generic.IReadOnlyCollection<System.UInt32>, Re.Steam.SteamDiscoveryOptions)
+  method Re.Steam.SteamEnvironment DiscoverAll(Re.Steam.SteamDiscoveryOptions)
+  method Re.Steam.SteamLaunchConfiguration LaunchConfiguration(System.UInt32)
+  method System.Collections.Generic.IReadOnlyList<Re.Steam.SteamArtwork> Artworks(System.UInt32)
+  method System.Collections.Generic.IReadOnlyList<System.String> CandidateRoots(Re.Steam.SteamDiscoveryOptions)
+  method System.Collections.Generic.IReadOnlyList<System.String> WorkshopContents(System.UInt32)
+  method System.String FindRoot(Re.Steam.SteamDiscoveryOptions)
+  method System.String WorkshopContent(System.UInt32)
+  method System.String WorkshopItem(System.UInt32, System.UInt64)
+  property Re.Steam.SteamClientState ClientState
+  property Re.Steam.SteamOwnershipState Ownership
+  property Re.Steam.SteamSessionState Session
+  property System.Boolean IsFlatpak
+  property System.Collections.Generic.IReadOnlyCollection<Re.Steam.SteamApp> Apps
+  property System.Collections.Generic.IReadOnlyList<Re.Steam.SteamLibrary> Libraries
+  property System.Collections.Generic.IReadOnlyList<Re.Steam.SteamManifestIssue> ManifestIssues
+  property System.Collections.Generic.IReadOnlyList<System.String> SearchedRoots
+  property System.String DiscoveryDetail
+  property System.String Executable
+  property System.String Home
+  property System.String Root
+type Re.Steam.SteamInstallState
+  field System.String FilesCorrupt = files-corrupt
+  field System.String Installed = installed
+  field System.String Installing = installing
+  field System.String NotInstalled = not-installed
+  field System.String Queued = queued
+  field System.String Unavailable = unavailable
+  field System.String Unknown = unknown
+  field System.String UpdatePending = update-pending
+  method System.Boolean IsLaunchable(System.String)
+  method System.Boolean IsPresent(System.String)
+  method System.String FromStateFlags(System.Int32, System.Boolean)
+type Re.Steam.SteamLaunchConfiguration
+  ctor(System.UInt32, System.String, System.String, System.String, System.String, System.Nullable<System.Int32>, System.Nullable<System.Boolean>, System.String)
+  method Re.Steam.SteamLaunchConfiguration <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamLaunchConfiguration)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamLaunchConfiguration, Re.Steam.SteamLaunchConfiguration)
+  method System.Boolean op_Inequality(Re.Steam.SteamLaunchConfiguration, Re.Steam.SteamLaunchConfiguration)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.UInt32, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>, ref System.Nullable<System.Boolean>, ref System.String)
+  property System.Boolean HasCompatTool
+  property System.Boolean HasLaunchOptions
+  property System.Nullable<System.Boolean> CompatToolInstalled
+  property System.Nullable<System.Int32> CompatPriority
+  property System.String CompatConfig
+  property System.String CompatTool
+  property System.String CompatToolVersion
+  property System.String Detail
+  property System.String LaunchOptions
+  property System.String UserId
+  property System.UInt32 AppId
+type Re.Steam.SteamLaunchConfigurationProbe
+  method Re.Steam.SteamLaunchConfiguration Inspect(System.String, System.UInt32, System.Collections.Generic.IReadOnlyList<Re.Steam.SteamLibrary>)
+type Re.Steam.SteamLibrary
+  ctor(System.String, System.String)
+  method Re.Steam.SteamLibrary <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamLibrary)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamLibrary, Re.Steam.SteamLibrary)
+  method System.Boolean op_Inequality(Re.Steam.SteamLibrary, Re.Steam.SteamLibrary)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Root
+  property System.String SteamApps
+type Re.Steam.SteamManifestIssue
+  ctor(System.UInt32, System.String, System.String)
+  method Re.Steam.SteamManifestIssue <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamManifestIssue)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamManifestIssue, Re.Steam.SteamManifestIssue)
+  method System.Boolean op_Inequality(Re.Steam.SteamManifestIssue, Re.Steam.SteamManifestIssue)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.UInt32, ref System.String, ref System.String)
+  property System.String Detail
+  property System.String Path
+  property System.UInt32 AppId
+type Re.Steam.SteamOwnershipState
+  ctor(System.Boolean, System.Boolean, System.String)
+  method Re.Steam.SteamOwnershipState <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamOwnershipState)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamOwnershipState, Re.Steam.SteamOwnershipState)
+  method System.Boolean op_Inequality(Re.Steam.SteamOwnershipState, Re.Steam.SteamOwnershipState)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.String)
+  property Re.Steam.SteamOwnershipState Unknown
+  property System.Boolean Known
+  property System.Boolean Owned
+  property System.String Detail
+type Re.Steam.SteamSessionProbe
+  method Re.Steam.SteamSessionState Inspect(System.String)
+type Re.Steam.SteamSessionState
+  ctor(System.Boolean, System.String, System.String, System.String, System.Nullable<System.DateTimeOffset>, System.String)
+  method Re.Steam.SteamSessionState <Clone>$()
+  method Re.Steam.SteamSessionState Unknown(System.String)
+  method System.Boolean Equals(Re.Steam.SteamSessionState)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamSessionState, Re.Steam.SteamSessionState)
+  method System.Boolean op_Inequality(Re.Steam.SteamSessionState, Re.Steam.SteamSessionState)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.String)
+  property System.Boolean Known
+  property System.Nullable<System.DateTimeOffset> LastLogin
+  property System.String AccountId
+  property System.String AccountName
+  property System.String Detail
+  property System.String PersonaName

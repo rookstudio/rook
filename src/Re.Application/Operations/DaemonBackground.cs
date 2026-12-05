@@ -1,8 +1,7 @@
-using Re.Application;
-using Re.Application.Operations;
+using Re.Product;
 using Re.Vocab.Core;
 
-namespace Re.Product;
+namespace Re.Application.Operations;
 
 /// <summary>The client half of a <c>--background</c> submit, shared by every command that can defer
 /// its long apply to the daemon. Each command records its pending desired state locally, then hands

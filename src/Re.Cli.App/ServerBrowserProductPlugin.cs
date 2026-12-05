@@ -15,7 +15,7 @@ namespace Re.Cli.App;
         "Reads the server browsers installed game modules contribute. Use --game to narrow the "
         + "list and --search/--favorites to filter it. This reads the module's own cache; it does "
         + "not install, launch or connect.",
-    Examples = new[] { "rl servers", "rl servers --game eco:ss14 --search carp" })]
+    Examples = new[] { "rl servers", "rl servers --game eco:example --search carp" })]
 internal sealed class ServerBrowserCommand(ServerBrowserSource source)
     : ICommand<ServerBrowserInput, ProductCommandResult>
 {

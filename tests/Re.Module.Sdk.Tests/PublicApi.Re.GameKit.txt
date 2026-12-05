@@ -1,0 +1,209 @@
+type Re.GameKit.ArchiveEntryData
+  ctor(System.String, System.Boolean, System.Byte[], System.Int32)
+  method Re.GameKit.ArchiveEntryData <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ArchiveEntryData)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ArchiveEntryData, Re.GameKit.ArchiveEntryData)
+  method System.Boolean op_Inequality(Re.GameKit.ArchiveEntryData, Re.GameKit.ArchiveEntryData)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Boolean, ref System.Byte[], ref System.Int32)
+  property System.Boolean IsDirectory
+  property System.Byte[] Content
+  property System.Int32 UnixMode
+  property System.String Path
+type Re.GameKit.ArchiveEntryInfo
+  ctor(System.String, System.Boolean, System.Int64, System.Int32)
+  method Re.GameKit.ArchiveEntryInfo <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ArchiveEntryInfo)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ArchiveEntryInfo, Re.GameKit.ArchiveEntryInfo)
+  method System.Boolean op_Inequality(Re.GameKit.ArchiveEntryInfo, Re.GameKit.ArchiveEntryInfo)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Boolean, ref System.Int64, ref System.Int32)
+  property System.Boolean IsDirectory
+  property System.Int32 UnixMode
+  property System.Int64 Length
+  property System.String Path
+type Re.GameKit.ArchiveLimitException
+  ctor(System.String)
+type Re.GameKit.ArchiveLimits
+  ctor()
+  method Re.GameKit.ArchiveLimits <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ArchiveLimits)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ArchiveLimits, Re.GameKit.ArchiveLimits)
+  method System.Boolean op_Inequality(Re.GameKit.ArchiveLimits, Re.GameKit.ArchiveLimits)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property System.Boolean RejectLinks
+  property System.Int32 MaxEntries
+  property System.Int64 MaxEntryBytes
+  property System.Int64 MaxTotalBytes
+type Re.GameKit.Archives
+  method System.Collections.Generic.IReadOnlyList<Re.GameKit.ArchiveEntryData> ReadAll(System.Byte[], Re.GameKit.ArchiveLimits)
+  method System.Threading.Tasks.Task ExtractAsync(System.String, System.String, Re.GameKit.ArchiveLimits, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ArchiveEntryData>> ReadAllAsync(System.String, Re.GameKit.ArchiveLimits, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ArchiveEntryInfo>> ListAsync(System.String, Re.GameKit.ArchiveLimits, System.Threading.CancellationToken)
+  method System.Void Extract(System.String, System.String, Re.GameKit.ArchiveLimits, System.String, System.Threading.CancellationToken)
+type Re.GameKit.AtomicFile
+  method System.String Sha256(System.ReadOnlySpan<System.Byte>)
+  method System.String Sha256File(System.String)
+  method System.Threading.Tasks.Task WriteAsync(System.String, System.ReadOnlyMemory<System.Byte>, System.Nullable<System.IO.UnixFileMode>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task WriteJsonAsync<T>(System.String, T, System.Text.Json.JsonSerializerOptions, System.Nullable<System.IO.UnixFileMode>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> Sha256Async(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<T> ReadJsonAsync<T>(System.String, System.Text.Json.JsonSerializerOptions, System.Threading.CancellationToken)
+  method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>)
+  method System.Void WriteJson<T>(System.String, T, System.Text.Json.JsonSerializerOptions, System.Nullable<System.IO.UnixFileMode>)
+  method T ReadJson<T>(System.String, System.Text.Json.JsonSerializerOptions)
+  property System.Text.Json.JsonSerializerOptions JsonOptions
+type Re.GameKit.AtomicFileSet
+  ctor()
+  method System.Threading.Tasks.Task CopyFromAsync(System.String, System.String, System.Nullable<System.IO.UnixFileMode>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task WriteAsync(System.String, System.ReadOnlyMemory<System.Byte>, System.Nullable<System.IO.UnixFileMode>, System.Threading.CancellationToken)
+  method System.Void Commit()
+  method System.Void CopyFrom(System.String, System.String, System.Nullable<System.IO.UnixFileMode>)
+  method System.Void Dispose()
+  method System.Void Remove(System.String)
+  method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>)
+  property System.Int32 Count
+type Re.GameKit.CommandLine
+  method System.Collections.Generic.IReadOnlyList<System.String> Split(System.String)
+type Re.GameKit.ContentException
+  ctor(System.String, System.String)
+  property System.String Code
+type Re.GameKit.ContentFetcher
+  ctor(System.Net.Http.HttpClient)
+  method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> DownloadToAsync(Re.GameKit.ContentRequest, System.String, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> FetchAsync(Re.GameKit.ContentRequest, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> HashAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.GameKit.ContentProgress
+  ctor(System.Int64, System.Nullable<System.Int64>)
+  method Re.GameKit.ContentProgress <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentProgress)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentProgress, Re.GameKit.ContentProgress)
+  method System.Boolean op_Inequality(Re.GameKit.ContentProgress, Re.GameKit.ContentProgress)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.Nullable<System.Int64>)
+  property System.Int64 Bytes
+  property System.Nullable<System.Int64> Total
+type Re.GameKit.ContentRequest
+  ctor(System.Uri, System.String, System.String, System.String, System.Nullable<System.Int64>, System.String, System.Boolean)
+  method Re.GameKit.ContentRequest <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ContentRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ContentRequest, Re.GameKit.ContentRequest)
+  method System.Boolean op_Inequality(Re.GameKit.ContentRequest, Re.GameKit.ContentRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Uri, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int64>, ref System.String, ref System.Boolean)
+  property System.Boolean AllowFileUri
+  property System.Nullable<System.Int64> ExpectedBytes
+  property System.String Algorithm
+  property System.String CacheDirectory
+  property System.String CacheExtension
+  property System.String Checksum
+  property System.Uri Url
+type Re.GameKit.DisplayText
+  method System.String Home(System.String)
+  method System.String Home(System.String, System.String)
+  method System.String Playtime(System.Int64, System.String, System.Boolean)
+  method System.String PlaytimeOrNever(System.Int64)
+type Re.GameKit.JavaHome
+  ctor(System.String, System.Int32)
+  method System.Boolean Equals(Re.GameKit.JavaHome)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.JavaHome, Re.GameKit.JavaHome)
+  method System.Boolean op_Inequality(Re.GameKit.JavaHome, Re.GameKit.JavaHome)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int32)
+  property System.Int32 Major
+  property System.String Home
+type Re.GameKit.JavaHomes
+  method System.Collections.Generic.IEnumerable<System.String> PathCandidates(Re.Platform.IPlatformEnvironment)
+  method System.Nullable<System.Int32> ParseMajor(System.String)
+  method System.Nullable<System.Int32> ReadRelease(System.String)
+  method System.String Executable(System.String)
+  method System.String FindOnPath()
+  method System.String Home(System.String)
+  method System.Threading.Tasks.Task<System.Nullable<Re.GameKit.JavaHome>> FindAsync(Re.Platform.IPlatformEnvironment, Re.Platform.IJavaRuntimeProbe, Re.GameKit.JavaRequirement, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Nullable<Re.GameKit.JavaHome>> InspectAsync(System.String, Re.Platform.IJavaRuntimeProbe, System.Threading.CancellationToken)
+  property System.String ExecutableName
+type Re.GameKit.JavaRequirement
+  ctor(System.Int32, System.Collections.Generic.IReadOnlyList<System.String>)
+  method System.Boolean Equals(Re.GameKit.JavaRequirement)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.JavaRequirement, Re.GameKit.JavaRequirement)
+  method System.Boolean op_Inequality(Re.GameKit.JavaRequirement, Re.GameKit.JavaRequirement)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> ExtraRoots
+  property System.Int32 MinimumMajor
+type Re.GameKit.PathSafety
+  field System.Int32 MaxRelativeLength = 4096
+  method System.Boolean IsWithin(System.String, System.String)
+  method System.Boolean TryFileStem(System.String, System.Int32, ref System.String)
+  method System.Boolean TryRelative(System.String, ref System.String)
+  method System.String CombineWithin(System.String, System.String)
+  method System.String FileStem(System.String, System.Int32)
+  method System.String Relative(System.String)
+type Re.GameKit.PathSafetyException
+  ctor(System.String)
+type Re.GameKit.ProcessProbe
+  method System.Boolean IsRunning(Re.Platform.IProcessQuery, System.Collections.Generic.IEnumerable<System.String>, System.Boolean)
+type Re.GameKit.ToolException
+  ctor(System.String, System.Exception)
+type Re.GameKit.ToolRequest
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Nullable<System.TimeSpan>, System.Int32, System.Boolean)
+  method Re.GameKit.ToolRequest <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ToolRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ToolRequest, Re.GameKit.ToolRequest)
+  method System.Boolean op_Inequality(Re.GameKit.ToolRequest, Re.GameKit.ToolRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, ref System.Nullable<System.TimeSpan>, ref System.Int32, ref System.Boolean)
+  property System.Boolean KillTree
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.Int32 OutputLimit
+  property System.Nullable<System.TimeSpan> Timeout
+  property System.String Program
+  property System.String WorkingDirectory
+type Re.GameKit.ToolResult
+  ctor(System.Nullable<System.Int32>, System.String, System.String, System.Boolean, System.Boolean)
+  method Re.GameKit.ToolResult <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ToolResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ToolResult, Re.GameKit.ToolResult)
+  method System.Boolean op_Inequality(Re.GameKit.ToolResult, Re.GameKit.ToolResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean)
+  property System.Boolean TimedOut
+  property System.Boolean Truncated
+  property System.Nullable<System.Int32> ExitCode
+  property System.String StandardError
+  property System.String StandardOutput
+type Re.GameKit.ToolRunner
+  ctor()
+  method System.Threading.Tasks.Task<Re.GameKit.ToolResult> RunAsync(Re.GameKit.ToolRequest, System.Threading.CancellationToken)
+type Re.GameKit.VerifiedContent
+  ctor(System.String, System.Int64, System.String, System.String)
+  method Re.GameKit.VerifiedContent <Clone>$()
+  method System.Boolean Equals(Re.GameKit.VerifiedContent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.VerifiedContent, Re.GameKit.VerifiedContent)
+  method System.Boolean op_Inequality(Re.GameKit.VerifiedContent, Re.GameKit.VerifiedContent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.String, ref System.String)
+  property System.Int64 Bytes
+  property System.String Algorithm
+  property System.String Checksum
+  property System.String Path

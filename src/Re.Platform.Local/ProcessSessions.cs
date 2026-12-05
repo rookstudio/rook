@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
+using Re.Kernel.Contracts;
 using Re.Platform;
 
 namespace Re.Platform.Local;
@@ -99,7 +100,7 @@ internal sealed class LocalProcessSession : IProcessSession
         if (spec.ScrubSensitiveEnvironment)
         {
             foreach (var name in start.Environment.Keys.ToArray())
-                if (IsSensitive(name) && !spec.Environment.ContainsKey(name))
+                if (SensitiveEnvironment.IsSensitive(name) && !spec.Environment.ContainsKey(name))
                     start.Environment.Remove(name);
         }
         foreach (var (name, value) in spec.Environment)
@@ -265,18 +266,5 @@ internal sealed class LocalProcessSession : IProcessSession
             if (literal.Length > 0)
                 value = value.Replace(literal, replacement, StringComparison.Ordinal);
         return value;
-    }
-
-    private static bool IsSensitive(string name)
-    {
-        string[] markers =
-        [
-            "PASSWORD", "PASSWD", "SECRET", "TOKEN", "CREDENTIAL", "API_KEY",
-            "APIKEY", "PRIVATE_KEY", "ACCESS_KEY", "AUTH_KEY",
-        ];
-        foreach (var marker in markers)
-            if (name.Contains(marker, StringComparison.OrdinalIgnoreCase))
-                return true;
-        return false;
     }
 }

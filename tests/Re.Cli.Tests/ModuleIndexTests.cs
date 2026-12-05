@@ -232,6 +232,54 @@ public sealed class ModuleIndexTests
         error.Should().NotBeNull().And.Contain("signature");
     }
 
+    [Fact]
+    public void SignedIndex_VerifiesAgainstAnyConfiguredKey()
+    {
+        using var fixture = new IndexFixture();
+        fixture.WritePackage("external-sample", "1.0.0");
+        fixture.WriteIndex(
+            new ModuleIndexEntry(
+                "external-sample",
+                "1.0.0",
+                "packages/external-sample-1.0.0",
+                fixture.Digest("external-sample", "1.0.0")));
+        var signingPath = Path.Combine(fixture.Base, "signing.pem");
+        File.WriteAllText(signingPath, fixture.Key.ExportSubjectPublicKeyInfoPem());
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var otherPath = Path.Combine(fixture.Base, "other.pem");
+        File.WriteAllText(otherPath, other.ExportSubjectPublicKeyInfoPem());
+
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+        {
+            Keys =
+            [
+                ModuleTrustKey.FromPath("other", otherPath),
+                ModuleTrustKey.FromPath("signing", signingPath),
+            ],
+        };
+        var index = ModuleIndex.Load(
+            Path.Combine(fixture.Base, "index.json"),
+            policy,
+            DateTimeOffset.UtcNow,
+            out var error);
+
+        index.Should().NotBeNull(error);
+        error.Should().BeNull();
+
+        var onlyOther = new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+        {
+            Keys = [ModuleTrustKey.FromPath("other", otherPath)],
+        };
+        var refused = ModuleIndex.Load(
+            Path.Combine(fixture.Base, "index.json"),
+            onlyOther,
+            DateTimeOffset.UtcNow,
+            out var refusedError);
+
+        refused.Should().BeNull();
+        refusedError.Should().NotBeNull().And.Contain("signature");
+    }
+
     private static ModuleVersion Parse(string text) =>
         ModuleVersion.TryParse(text, out var version, out _) ? version : default;
 

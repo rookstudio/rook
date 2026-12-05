@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# The architectural rules that a build cannot infer: the base artifact is game-free, rook-core
+# never points at the app, and the presentation/tooling layers keep their dependency direction.
+# A rule that is only prose is a rule until the first convenient exception; this script is the
+# mechanical version and runs in the launcher gate.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { printf '\n\033[31mARCHITECTURE FAILED\033[0m — %s\n' "$1" >&2; exit 1; }
+step() { printf '\n» %s\n' "$1"; }
+
+step 'rook-core does not reference the app'
+core_offenders=$(grep -rnE 'RookRoot|(\.\./)+rook/|(\.\.\\)+rook\\' \
+    ../rook-core --include='*.csproj' --include='*.props' --include='*.targets' 2>/dev/null || true)
+[ -z "$core_offenders" ] || fail "rook-core points at the launcher:
+$core_offenders"
+
+step 'base source names no official game'
+# `modules/` here means the bundled modules; game modules live in rook-games and are discovered at
+# runtime. `Re.Steam` is a provider library name, not a game id, and is allowed.
+game_names='minecraft|valheim|terraria|rimworld|hytale|ss14|sunrise|drg|deep rock galactic'
+game_offenders=$(grep -rniE "\b($game_names)\b" \
+    src modules --include='*.cs' --include='*.json' --include='*.csproj' 2>/dev/null \
+    | grep -vE '/(bin|obj)/' || true)
+[ -z "$game_offenders" ] || fail "base source names a game:
+$game_offenders"
+
+step 'dependency direction'
+grep -q 'ProjectReference Include=.*Re\.Application' src/Re.Product/Re.Product.csproj && \
+    fail 'Re.Product must not reference Re.Application'
+grep -q 'ProjectReference Include=.*Re\.Module\.Sdk' src/Re.Modules/Re.Modules.csproj && \
+    fail 'Re.Modules must not reference the SDK bundle'
+grep -q 'ProjectReference Include=.*Re\.Product' src/Re.Sharing/Re.Sharing.csproj && \
+    fail 'Re.Sharing must reference Re.Module.Contracts, not Re.Product'
+grep -q 'ProjectReference Include=.*Re\.Application' src/Re.Platform.Local/Re.Platform.Local.csproj && \
+    fail 'Re.Platform.Local must not reference Re.Application'
+
+printf '\n\033[32mARCHITECTURE GREEN\033[0m — game-free base, no upward references\n'

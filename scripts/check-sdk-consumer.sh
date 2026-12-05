@@ -72,12 +72,14 @@ using Re.Application.Operations;
 using Re.Cli.UiKit;
 using Re.Contracts.Commands;
 using Re.Contracts.Games;
+using Re.GameKit;
 using Re.Host;
 using Re.Kernel.Contracts;
 using Re.Module.Sdk;
 using Re.Platform.Local;
 using Re.Product;
 using Re.Product.Sharing;
+using Re.Steam;
 
 [assembly: LauncherModuleContract(ModuleContract.Version)]
 
@@ -113,8 +115,11 @@ internal static class SurfaceProbe
         Account account,
         Effect effect,
         GameDefinition game,
-        DaemonRequest request) =>
-        _ = (paths, options, progress, theme, host, launch, account, effect, game, request);
+        DaemonRequest request,
+        ArchiveLimits archiveLimits,
+        SteamEnvironment steam) =>
+        _ = (paths, options, progress, theme, host, launch, account, effect, game, request,
+            archiveLimits, steam);
 }
 
 internal sealed class ConsumerProvider : IAccountProvider
@@ -343,6 +348,17 @@ internal sealed class ContractsReadiness : IGameStatus
     public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
         Task.FromResult(new GameStatus(
             "eco:contracts", "Contracts", true, "ready", []));
+}
+
+/// <summary>Proves the thin contracts package can build the mandatory game status page.</summary>
+internal static class ContractsPage
+{
+    internal static FetchView Build() =>
+        ProductPresentation.Fetch(
+            "Contracts",
+            new FetchEmblem("Contracts", "contracts"),
+            [new FetchSection("State", [ProductPresentation.Fact(FetchIcon.Installed, "Installed", "yes")])],
+            next: "rl contracts status");
 }
 
 internal sealed class ContractsProvider : IAccountProvider

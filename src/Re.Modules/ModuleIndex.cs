@@ -117,23 +117,36 @@ public sealed class ModuleIndex
         out string? error)
     {
         error = null;
-        if (!ModuleTrustVerifier.TryLoadPublicKey(
-                policy.PublicKeyPath,
-                out var key,
-                out var keyError))
+        using var keys = ModuleTrustVerifier.LoadPolicyKeys(policy, out var keyError);
+        if (keys.Keys.Count == 0)
         {
             error = keyError ?? "a signed module index requires a trust public key.";
             return null;
         }
 
-        using var keyLifetime = key;
-        return Load(path, key!, policy.OfflineGraceDays, now, out error);
+        return LoadCore(path, keys.Keys, policy.OfflineGraceDays, now, out error);
     }
 
     /// <summary>Loads and verifies an index against a key (used by tests and publishers).</summary>
     public static ModuleIndex? Load(
         string path,
         ECDsa key,
+        int offlineGraceDays,
+        DateTimeOffset now,
+        out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return LoadCore(
+            path,
+            [new ModuleTrustKeyMaterial("default", key, ModuleTrustVerifier.ComputeSignerHash(key))],
+            offlineGraceDays,
+            now,
+            out error);
+    }
+
+    private static ModuleIndex? LoadCore(
+        string path,
+        IReadOnlyList<ModuleTrustKeyMaterial> keys,
         int offlineGraceDays,
         DateTimeOffset now,
         out string? error)
@@ -197,13 +210,23 @@ public sealed class ModuleIndex
             return null;
         }
 
-        var signatureError = ModuleTrustVerifier.VerifySignature(
-            key,
-            document.CanonicalBytes(),
-            document.Signature);
+        string? signatureError = null;
+        foreach (var key in keys)
+        {
+            signatureError = ModuleTrustVerifier.VerifySignature(
+                key.Key,
+                document.CanonicalBytes(),
+                document.Signature);
+            if (signatureError is null)
+                break;
+        }
+
         if (signatureError is not null)
         {
-            error = $"Module index '{path}' signature is invalid: {signatureError}";
+            error = keys.Count == 1
+                ? $"Module index '{path}' signature is invalid: {signatureError}"
+                : $"Module index '{path}' signature does not match any of the "
+                    + $"{keys.Count} configured trust keys: {signatureError}";
             return null;
         }
 

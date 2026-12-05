@@ -5,11 +5,13 @@
 `ModuleContract` and the assembly stamp), the conformance check, the product-command ergonomics a
 module declares, the account and share seams, and the progress/daemon submit contracts. It bundles
 only `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`, `Re.Vocab.Core` and
-`Re.Kernel.Contracts`, and declares no NuGet dependencies.
+`Re.Kernel.Contracts`, and declares only `Microsoft.Extensions.Logging.Abstractions` (the ABI
+exposes `ILogger` on activation and execution contexts).
 
 `Re.Module.Sdk` is the full package for a game module that opens a `KernelWorkspace`, uses local
 path services or renders terminal UI: Contracts plus `Re.Host`, `Re.Application`, `Re.Accounts`,
-`Re.Product`, `Re.Kernel`, `Re.Platform.Local`, `Re.Cli.UiKit` and their public dependencies. Its
+`Re.Product`, `Re.Kernel`, `Re.Platform.Local`, `Re.Cli.UiKit`, `Re.GameKit`, `Re.Steam` and their
+public dependencies. Its
 `Re.Module.Sdk.dll` is a compatibility shim that forwards the old module entry names to Contracts,
 so a module built against the previous layout still resolves.
 
@@ -51,9 +53,14 @@ it was built against the old contract.
 <!-- extension module: commands, game status, account or share contributions -->
 <PackageReference Include="Re.Module.Contracts" Version="…" />
 
-<!-- game module: also opens kernel sessions or renders terminal UI -->
+<!-- game module: also opens kernel sessions, renders terminal UI, uses GameKit/Steam helpers -->
 <PackageReference Include="Re.Module.Sdk" Version="…" />
 ```
+
+`FetchView`, `FetchArt`, `ProductPresentation` and the `Launcher*` payloads live in
+`Re.Module.Contracts`; a game's mandatory status page therefore needs no host or UI assembly.
+`Re.GameKit` and `Re.Steam` are compile surfaces shipped in `Re.Module.Sdk`; at runtime the loader
+treats them as module-owned, so a package carries the copy it was built against.
 
 The release line publishes `Re.Module.Contracts` and `Re.Module.Sdk` at the same version through
 `.github/workflows/sdk-release.yml` (`sdk-v2.0.0` in the current line). The workflow uses NuGet
@@ -75,7 +82,7 @@ the package's `PrivateAssets` boundary, and it names only the contract assemblie
 
 `dotnet pack src/Re.Module.Contracts/Re.Module.Contracts.csproj -c Release` produces the contract
 package: exactly `Re.Module.Contracts`, `Re.Abi`, `Re.Contracts.Commands`, `Re.Contracts.Games`,
-`Re.Vocab.Core` and `Re.Kernel.Contracts`. It declares no NuGet dependencies and contains no host,
+`Re.Vocab.Core` and `Re.Kernel.Contracts`. It declares only the logging abstraction and contains no host,
 kernel implementation, local path, UI kit, Skia, Spectre or SQLite assembly. `dotnet pack
 src/Re.Module.Sdk/Re.Module.Sdk.csproj -c Release` produces the full package: the same contract
 assemblies, the compatibility shim and the host, kernel, local path, UI kit and product

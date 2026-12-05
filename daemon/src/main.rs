@@ -473,6 +473,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let address: SocketAddr = listen.parse()?;
     let backend = Backend::from_environment(rl_binary());
 
+    // Bind before publishing the token or pid. A second rookd therefore fails at the
+    // socket with AddrInUse and can never overwrite the live daemon's credential or
+    // pid file, which would leave the first process authenticated by nothing.
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    let address = listener.local_addr()?;
+
     // The token is the only credential. It is regenerated on every start, stays
     // in a 0600 file and is never printed.
     let token_path = token_path_from_environment();
@@ -501,10 +507,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(request)
     });
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
+    let incoming = tokio_stream::wrappers::TcpListenerStream::new(listener);
     let server = Server::builder()
         .layer(interceptor)
         .add_service(LauncherServiceServer::new(daemon))
-        .serve_with_shutdown(address, async move {
+        .serve_with_incoming_shutdown(incoming, async move {
             while !*shutdown_rx.borrow_and_update() {
                 if shutdown_rx.changed().await.is_err() {
                     return;

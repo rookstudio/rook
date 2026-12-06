@@ -79,12 +79,35 @@ jobs:
             & $rl daemon stop --no-color
           }
 
-      - name: Test Windows product paths
-        run: >-
-          dotnet test tests/Re.Platform.Local.Tests/Re.Platform.Local.Tests.csproj
-          --configuration Release --runtime win-x64 --nologo
-          --filter "FullyQualifiedName~ProductPathsTests"
+      - name: Smoke the rookd edge
+        shell: pwsh
         working-directory: rook
+        run: |
+          $rl = (Resolve-Path 'src/Re.Cli.App/bin/Release/net10.0/win-x64/rl.exe').Path
+          $rookd = (Resolve-Path 'daemon/target/release/rookd.exe').Path
+          $log = Join-Path $env:RUNNER_TEMP 'rookd-edge.log'
+          $env:ROOK_RL = $rl
+          $edge = Start-Process -FilePath $rookd `
+            -ArgumentList @('--listen', '127.0.0.1:47655') `
+            -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
+            -WindowStyle Hidden -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(20)
+            do {
+              $ready = Test-NetConnection -ComputerName 127.0.0.1 -Port 47655 `
+                -InformationLevel Quiet -WarningAction SilentlyContinue
+              if ($ready) { break }
+              if ($edge.HasExited) { throw "rookd exited before listening. See $log.err" }
+              Start-Sleep -Milliseconds 100
+            } while ((Get-Date) -lt $deadline)
+            if (-not $ready) { throw 'rookd did not open 127.0.0.1:47655' }
+            $token = Join-Path $env:LOCALAPPDATA 'rook/daemon.token'
+            if (-not (Test-Path $token)) { throw "rookd did not publish $token" }
+          }
+          finally {
+            if (-not $edge.HasExited) { Stop-Process -Id $edge.Id -Force }
+            & $rl daemon stop --no-color
+          }
 
   desktop:
     name: Build the Windows desktop bundle

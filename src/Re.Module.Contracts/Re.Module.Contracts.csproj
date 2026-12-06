@@ -5,9 +5,9 @@
     <RootNamespace>Re.Module.Contracts</RootNamespace>
     <IsPackable>true</IsPackable>
     <PackageId>Re.Module.Contracts</PackageId>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.0</FileVersion>
+    <FileVersion>2.1.0.0</FileVersion>
     <PackageDescription>The module compile surface: entry contract, conformance, product command ergonomics, account and share seams, progress and daemon submit contracts. No host, kernel implementation, UI toolkit or native dependency.</PackageDescription>
     <NoWarn>$(NoWarn);NU5128</NoWarn>
   </PropertyGroup>

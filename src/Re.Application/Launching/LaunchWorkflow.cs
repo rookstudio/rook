@@ -55,7 +55,12 @@ public sealed class LaunchWorkflow
         if (resolution.Refusal is { } resolutionRefusal)
             return Refused(resolutionRefusal);
         var route = resolution.Route!;
-        var request = new LaunchRequest(input.Identity, input.Executable, input.Offline);
+        var request = new LaunchRequest(
+            input.Identity,
+            input.Executable,
+            input.Offline,
+            input.ServerAddress,
+            input.ServerPort);
         LaunchDescription description;
         try
         {

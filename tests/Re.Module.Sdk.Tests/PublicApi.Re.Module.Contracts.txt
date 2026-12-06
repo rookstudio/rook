@@ -485,6 +485,10 @@ type Re.Module.Sdk.IModuleBuilder
   method System.Void AddPlugin(Re.Abi.PluginId, Re.Abi.IPlugin)
   method System.Void AddShareGame(Re.Product.Sharing.IShareGame)
   property Re.Module.Sdk.ModuleServices Services
+type Re.Module.Sdk.INetplayGame
+  method System.Threading.Tasks.Task<Re.Module.Sdk.NetplayHostEndpoint> DiscoverHostAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Module.Sdk.NetplayJoinResult> LaunchJoinAsync(System.String, System.String, System.Int32, Re.Abi.IExecutionContext, System.Threading.CancellationToken)
+  property System.String GameId
 type Re.Module.Sdk.LauncherModuleContractAttribute
   ctor(System.Int32)
   property System.Int32 Version
@@ -569,6 +573,36 @@ type Re.Module.Sdk.ModuleServices
   method System.Void Provide<T>(T)
   method T Find<T>()
   method T Require<T>()
+type Re.Module.Sdk.NetplayGameRegistry
+  ctor()
+  method Re.Module.Sdk.INetplayGame Find(System.String)
+  method System.Void Register(Re.Module.Sdk.INetplayGame)
+  property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.INetplayGame> Games
+type Re.Module.Sdk.NetplayHostEndpoint
+  ctor(System.Int32, System.String)
+  method Re.Module.Sdk.NetplayHostEndpoint <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.NetplayHostEndpoint)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.NetplayHostEndpoint, Re.Module.Sdk.NetplayHostEndpoint)
+  method System.Boolean op_Inequality(Re.Module.Sdk.NetplayHostEndpoint, Re.Module.Sdk.NetplayHostEndpoint)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.String)
+  property System.Int32 Port
+  property System.String Version
+type Re.Module.Sdk.NetplayJoinResult
+  ctor(System.Boolean, System.String, System.String)
+  method Re.Module.Sdk.NetplayJoinResult <Clone>$()
+  method System.Boolean Equals(Re.Module.Sdk.NetplayJoinResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Module.Sdk.NetplayJoinResult, Re.Module.Sdk.NetplayJoinResult)
+  method System.Boolean op_Inequality(Re.Module.Sdk.NetplayJoinResult, Re.Module.Sdk.NetplayJoinResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.String, ref System.String)
+  property System.Boolean Started
+  property System.String Error
+  property System.String Next
 type Re.Platform.IJavaRuntimeProbe
   method System.Threading.Tasks.Task<Re.Platform.JavaRuntimeInfo> InspectAsync(System.String, System.Int32, System.Threading.CancellationToken)
 type Re.Platform.IPlatformEnvironment

@@ -13,7 +13,9 @@ public sealed record ApplicationLaunchRequest(
     LaunchIdentity? Identity = null,
     string? Executable = null,
     bool AllowLaunch = false,
-    bool Offline = false);
+    bool Offline = false,
+    string? ServerAddress = null,
+    ushort? ServerPort = null);
 
 /// <summary>A stable launch refusal. A surface reads <see cref="Code"/> instead of matching an
 /// exception message; <see cref="Next"/> is the command that resolves the refusal when one exists.</summary>

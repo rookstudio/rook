@@ -175,6 +175,22 @@ Account and share contributions are collected during registration, then applied 
 install validation therefore never mutates the live composition. Duplicate provider or game ids are
 reported by the loader and by conformance.
 
+### Netplay adapters
+
+A game module can contribute an `INetplayGame` to the host-seeded `NetplayGameRegistry` during
+`Register`:
+
+```csharp
+services.Require<NetplayGameRegistry>()
+    .Register(new MyGameNetplayAdapter(/* game services */));
+```
+
+The optional `netplay` provider consumes the registry at command time, so either module may load
+first. `DiscoverHostAsync` returns the local port a running game exposed for co-op; the provider
+uses it when `rl party host` is invoked without a port. `LaunchJoinAsync` receives the local proxy
+host and port and launches the guest through the game's own supervised launch path. A game adapter
+is never a tunnel implementation; the provider owns the sidecar, invite and process lifecycle.
+
 ## Test host
 
 `Re.Module.Testing` is the canonical test host for a module. It builds the real `PluginHost`, the

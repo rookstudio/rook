@@ -207,6 +207,13 @@ public sealed class ModuleServices
     private readonly Dictionary<Type, object> _services = new();
     private bool _sealed;
 
+    /// <summary>Seeds the game-adapter registry every composition gets, even when neither the
+    /// netplay provider nor a game adapter is installed. The optional modules register into it.</summary>
+    public ModuleServices()
+    {
+        _services[typeof(NetplayGameRegistry)] = new NetplayGameRegistry();
+    }
+
     /// <summary>Prevents modules from replacing services the host already seeded. New service
     /// keys remain available so one trusted module can provide a service to a later module. This is
     /// an attenuation of the shared bag, not an isolation boundary: in-process modules can still

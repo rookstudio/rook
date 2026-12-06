@@ -69,13 +69,14 @@ product, not a virtual LAN. None is a generic free game relay.
 ### 3.1 Host and join
 
 1. Host starts the game's own host action (for Minecraft: Esc → **Open to LAN**), then runs
-   `rl party host <port> --game <id> --yes`. The command starts the `rook-net` sidecar and stays
-   in the foreground; Ctrl+C stops it.
-2. Rook prints a `RLPARTY1:` code. For Minecraft, the guest enters the printed local address with
-   Quick Play; automatic LAN-beacon discovery is not implemented yet.
-3. Guest runs `rl party join <code> --yes`; the sidecar connects to the host endpoint, and Rook
-   prints `127.0.0.1:<local-port>` to enter in the game.
-4. Only the declared TCP port is forwarded. There is no admission prompt or password in this
+   `rl party host --game minecraft --yes`. The Minecraft module reads the LAN beacon
+   (`224.0.2.60:4445`), validates the advertised port over loopback TCP, and starts the `rook-net`
+   sidecar. The command stays in the foreground; Ctrl+C stops it.
+2. Rook prints a `RLPARTY1:` code.
+3. Guest runs `rl party join <code> --launch --yes`; the sidecar connects, and the Minecraft module
+   launches the selected instance with `--quickPlayMultiplayer 127.0.0.1:<local-port>`. Without
+   `--launch`, Rook prints the address to enter manually.
+4. Only the discovered TCP port is forwarded. There is no admission prompt or password in this
    version: possession of the code is the session capability until it expires.
 
 ```mermaid
@@ -178,8 +179,8 @@ port and enforces the session TTL.
 ### 5.3 CLI and desktop
 
 ```text
-rl party host PORT --game minecraft --yes
-rl party join CODE --yes [--local-port PORT]
+rl party host --game minecraft --yes
+rl party join CODE --launch --yes [--instance NAME]
 
 The command stays in the foreground while the tunnel is alive; Ctrl+C stops it. `status` and
 `leave` are not implemented yet, so there is no background session to manage.
@@ -282,7 +283,7 @@ end-to-end through the CLI; the Windows run and a relayed path are still open.
 | Phase | Scope | Effort |
 |---|---|---|
 | 0 | ReLib Quick Play + version gate; fix launch tests — **implemented** | ~1 week |
-| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, foreground CLI host/join — **implemented on Linux**; desktop panel, daemon ownership and public relay remain | 2–4 weeks |
+| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery and Quick Play launch, foreground CLI host/join — **implemented on Linux**; desktop panel, daemon ownership and public relay remain | 2–4 weeks |
 | 2 | Self-hosted relay + token broker; Terraria/RimWorld/SS14/Hytale dedicated/Valheim Steam; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
 | 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code candidate rewrite; optional BYO ZeroTier L2; MC dedicated autopilot | 3–6 weeks |
 

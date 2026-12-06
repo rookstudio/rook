@@ -60,6 +60,20 @@ public sealed class ModuleRevocationFeedTests
             result.Error.Should().NotBeNull().And.Contain("signature");
             File.Exists(Path.Combine(root, ModuleRevocationFeed.CacheFileName))
                 .Should().BeFalse("an unverified document is never cached");
+
+            var permissive = await LoadAsync(
+                new ModuleTrustPolicy(ModuleTrustMode.Permissive)
+                {
+                    RevocationsUrl = FeedUrl,
+                },
+                key,
+                root,
+                handler);
+            permissive.List.Should().BeNull();
+            permissive.Error.Should().BeNull(
+                "permissive trust must not block local installs on an invalid optional feed");
+            permissive.Warning.Should().NotBeNull().And.Contain("signature");
+            permissive.State.Should().Be("unusable");
         }
         finally
         {

@@ -558,13 +558,16 @@ public static class ModuleRevocationFeed
             if (verified is null)
             {
                 // A signed document that fails verification is not a transient outage: never fall
-                // back to an older cache for it.
+                // back to an older cache for it. Permissive trust already admits unsigned local
+                // modules, so an unusable optional feed is a warning there rather than a hard
+                // block; pinned trust still refuses.
+                var permissive = policy.Mode == ModuleTrustMode.Permissive;
                 return new ModuleRevocationFeedResult(
                     null,
                     "unusable",
                     false,
-                    null,
-                    verificationError);
+                    permissive ? verificationError : null,
+                    permissive ? null : verificationError);
             }
 
             TryWriteCache(cacheFile, json);

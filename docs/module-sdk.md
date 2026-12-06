@@ -355,7 +355,7 @@ not a malicious module.
   format must add a new schema version rather than silently reusing this one.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
   `ModuleContract.Version` (2) are refused with a named diagnostic. Rebuilt in-tree modules declare
-  2; the scaffold writes `minHostApi: 2` and package version `2.0.0` by default.
+  2; the scaffold writes `minHostApi: 2` and package version `1.0.0` by default.
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
 - Public API baselines cover `Re.Module.Contracts` and every bundled host assembly; this page does
@@ -603,8 +603,8 @@ A publisher can ship a signed local index instead of asking the user to name eve
   "modules": [
     {
       "id": "example.game",
-      "version": "2.1.0",
-      "path": "packages/example.game-2.1.0",
+      "version": "1.0.0",
+      "path": "packages/example.game-1.0.0",
       "sha256": "<sha256 of that package's module.json>",
       "dependencies": [{ "id": "example.core", "range": "^1.4.0" }]
     }

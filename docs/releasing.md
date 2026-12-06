@@ -66,24 +66,23 @@ The stable source serves the signed manifest for the published launcher. Before 
 and `rl update check` reported a non-verified, unavailable result rather than pretending an update
 existed.
 
-## Provisional version line
+## Version line
 
-The current launcher and SDK `2.x` versions exist only to exercise local upgrade paths; there are no
-external users on that line. Before the first public release, reset every version carrier together to
-`1.0.0` with `scripts/release.sh prepare 1.0.0`, commit the reset, and tag `v1.0.0`. Do not preserve a
-`2.x` compatibility line. Registry and module package versions follow their own manifests and should
-be reset in the same pass.
+The launcher, SDK and official modules start their public line at `1.0.0`. Earlier `2.x` numbers
+were temporary development labels and are not preserved as a compatibility line. All version
+carriers are updated together with `scripts/release.sh prepare`; registry and module manifests are
+reset in the same pass.
 
 ## SDK release
 
 The SDK packages have their own version and tag:
 
 ```bash
-scripts/pack-sdk.sh 2.0.0
+scripts/pack-sdk.sh 1.0.0
 scripts/check-sdk-template.sh
 scripts/release.sh sdk-tag --push   # publishes through .github/workflows/sdk-release.yml
 # or publish locally:
-scripts/publish-sdk.sh 2.0.0
+scripts/publish-sdk.sh 1.0.0
 ```
 
 The GitHub SDK workflow uses **NuGet Trusted Publishing**; it does not store a long-lived

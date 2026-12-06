@@ -246,25 +246,31 @@ public sealed class DaemonServer
     }
 
     /// <summary>The Windows listener: loopback TCP plus a per-run bearer token, published as a
-    /// private endpoint record. A named mutex closes the start race that two loopback listeners
+    /// private endpoint record. A held lock file closes the start race that two loopback listeners
     /// would otherwise both win; the Unix socket's bind is its own race-free lock.</summary>
     private async Task RunWindowsAsync(
         string endpointPath, CancellationToken ct, string? pidPath)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping.Token);
         using var handlers = CancellationTokenSource.CreateLinkedTokenSource(ct, _stop.Token);
-        using var mutex = new Mutex(false, WindowsMutexName(endpointPath));
-        var acquired = false;
+        var lockDirectory = Path.GetDirectoryName(Path.GetFullPath(endpointPath));
+        if (!string.IsNullOrWhiteSpace(lockDirectory))
+            Directory.CreateDirectory(lockDirectory);
+        FileStream lease;
         try
         {
-            acquired = mutex.WaitOne(0);
+            // A file handle is not thread-affine, unlike Mutex: the server awaits between acquire
+            // and dispose. FileShare.None is the cross-process lock on Windows.
+            lease = new FileStream(
+                endpointPath + ".lock",
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.None);
         }
-        catch (AbandonedMutexException)
+        catch (IOException)
         {
-            acquired = true;
-        }
-        if (!acquired)
             throw new DaemonAlreadyRunningException(endpointPath);
+        }
 
         try
         {
@@ -321,15 +327,8 @@ public sealed class DaemonServer
         }
         finally
         {
-            if (acquired)
-                mutex.ReleaseMutex();
+            lease.Dispose();
         }
-    }
-
-    private static string WindowsMutexName(string endpointPath)
-    {
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(endpointPath)));
-        return "Local\\rook-daemon-" + Convert.ToHexString(hash.AsSpan(0, 16)).ToLowerInvariant();
     }
 
     private async Task DispatchAsync(Stream stream, DaemonRequest request, CancellationToken ct)

@@ -36,6 +36,12 @@ internal sealed class AccountOperationsAdapter(
                 _ => Failure("account.unavailable", $"Account operation '{operation}' is unavailable."),
             };
         }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return Failure(
+                "account.timeout",
+                "The account operation did not finish in time. Try again.");
+        }
         catch (OperationCanceledException)
         {
             throw;
@@ -79,6 +85,17 @@ internal sealed class AccountOperationsAdapter(
             && !string.Equals(provider.Id, AccountProviders.Offline, StringComparison.Ordinal))
         {
             return Failure("account.invalid-name", "--name is only valid for offline accounts.");
+        }
+
+        if (!string.Equals(provider.Id, AccountProviders.Offline, StringComparison.Ordinal)
+            && !context.CanPrompt)
+        {
+            // A device-code flow waits for a person. Starting it on a redirected or automated
+            // surface would open a browser request and then fail on the missing prompt.
+            return Failure(
+                "account.interactive-required",
+                $"Signing in to {provider.DisplayName} needs an interactive prompt. Run this "
+                + "command in a terminal or from the launcher UI.");
         }
 
         var login = await provider.LoginAsync(

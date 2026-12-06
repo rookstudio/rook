@@ -77,7 +77,9 @@ it alongside `IAccountDirectory` and `IAccountSessionBroker`.
 `AccountProviderRegistry` is seeded by the composition root; modules contribute providers through
 `IModuleBuilder.AddAccountProvider`, and the loader applies accepted contributions after a
 successful load. `Re.Module.Accounts` always contributes the offline provider; Microsoft and Ely.by
-are separate startup modules.
+are separate startup modules. A refresh cannot invent a missing UUID or username, cannot rebind an
+account to a different provider profile, and a failed deletion of the superseded vault handle is
+retried by the next account refresh.
 
 ### Capabilities
 
@@ -162,6 +164,13 @@ Provider availability follows module installation. With only `modules/accounts`,
 `rl account login microsoft` reports `account.provider-unavailable`. Account commands are only
 global; Minecraft keeps `--account` as an instance/launch override checked against a session
 capability.
+
+Online login is a device-code flow, so it is declared long-running and requires a prompt channel.
+A redirected or automated run refuses with `account.interactive-required` before the provider makes
+its first request; offline login still works headless. A provider timeout becomes an
+`account.timeout` failure payload, while cancellation by the caller remains cancellation. A
+refresh must return the same provider profile; a changed UUID/profile id is refused with
+`identity-mismatch`, and provider HTTP failures retain their status and OAuth error description.
 
 ## Offline identity
 

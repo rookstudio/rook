@@ -6,6 +6,7 @@ namespace Re.Module.Accounts;
 
 /// <summary>Starts an account login flow and presents interactive challenges through <c>IPrompt</c>.</summary>
 [Command("re.accounts/account.login", Summary = "Sign in to an account",
+    Execution = CommandExecution.LongRunning,
     Description =
         "Sign in to an account. Installed provider modules supply their own device-code flow; "
         + "'offline' records a local name.",

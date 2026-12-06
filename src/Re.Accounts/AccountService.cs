@@ -1,4 +1,5 @@
 using Re.Abi;
+using System.Collections.Concurrent;
 
 namespace Re.Accounts;
 
@@ -11,6 +12,10 @@ public sealed class AccountService(
     : IAccountSessionBroker, IAccountRegistrar
 {
     private static readonly TimeSpan ExpirySkew = TimeSpan.FromMinutes(2);
+
+    // A vault delete can fail after the new credential is already active. The old handle is opaque
+    // and safe to retain; the next account operation retries it instead of leaking the secret.
+    private readonly ConcurrentQueue<SecretRef> _pendingCleanup = new();
 
     /// <summary>Stores a provider login result and publishes its non-secret account metadata.</summary>
     public async Task<Account> AddAsync(
@@ -113,6 +118,7 @@ public sealed class AccountService(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(account);
+        await DrainPendingCleanupAsync(ct).ConfigureAwait(false);
         var provider = providers.Require(account.Provider);
         if (account.CredentialHandle is not { } handle)
             throw new AccountProviderException(
@@ -127,6 +133,27 @@ public sealed class AccountService(
                 throw new AccountProviderException(
                     "refresh-unavailable",
                     $"{provider.DisplayName} did not return a refreshed credential.");
+            if (string.IsNullOrWhiteSpace(refreshed.Draft.ProviderAccountId)
+                || string.IsNullOrWhiteSpace(refreshed.Draft.DisplayName))
+            {
+                throw new AccountProviderException(
+                    "refresh-incomplete",
+                    $"{provider.DisplayName} returned an incomplete profile. Sign in again.");
+            }
+
+            // A refresh may update a username, but it must not silently rotate the account onto a
+            // different provider profile. Consumers bind saves and sessions to this identity.
+            var incomingProfile = string.IsNullOrWhiteSpace(refreshed.Draft.ProfileId)
+                ? refreshed.Draft.ProviderAccountId
+                : refreshed.Draft.ProfileId;
+            if (account.ProfileId is { Length: > 0 } storedProfile
+                && !SameProfile(storedProfile, incomingProfile))
+            {
+                throw new AccountProviderException(
+                    "identity-mismatch",
+                    $"{provider.DisplayName} returned profile '{incomingProfile}', but account "
+                    + $"'{account.Id}' is bound to '{storedProfile}'. Sign in again.");
+            }
 
             var newReference = await vault().StoreAsync(
                 AccountCredentialCodec.Serialize(credential), ct);
@@ -154,12 +181,9 @@ public sealed class AccountService(
             }
 
             var cleanupPending = false;
-            try
+            if (!await TryDeleteAsync(oldReference, ct).ConfigureAwait(false))
             {
-                await vault().DeleteAsync(oldReference, ct);
-            }
-            catch
-            {
+                _pendingCleanup.Enqueue(oldReference);
                 cleanupPending = true;
             }
 
@@ -271,6 +295,15 @@ public sealed class AccountService(
         return merged;
     }
 
+    private static bool SameProfile(string left, string right)
+    {
+        var a = left.Trim();
+        var b = right.Trim();
+        return Guid.TryParse(a, out var leftId) && Guid.TryParse(b, out var rightId)
+            ? leftId == rightId
+            : string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static InvalidOperationException Occupied(string accountId) =>
         new($"The stored entity for account '{accountId}' is not account metadata.");
 
@@ -287,15 +320,29 @@ public sealed class AccountService(
         return matches.Length == 0 ? null : matches[0];
     }
 
-    private async Task TryDeleteAsync(SecretRef reference)
+    private async Task<bool> TryDeleteAsync(
+        SecretRef reference,
+        CancellationToken ct = default)
     {
         try
         {
-            await vault().DeleteAsync(reference, CancellationToken.None);
+            await vault().DeleteAsync(reference, ct);
+            return true;
         }
         catch
         {
-            // Best-effort cleanup of a credential that never became visible.
+            return false;
+        }
+    }
+
+    private async Task DrainPendingCleanupAsync(CancellationToken ct)
+    {
+        var attempts = _pendingCleanup.Count;
+        for (var index = 0; index < attempts && _pendingCleanup.TryDequeue(out var reference); index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!await TryDeleteAsync(reference).ConfigureAwait(false))
+                _pendingCleanup.Enqueue(reference);
         }
     }
 }

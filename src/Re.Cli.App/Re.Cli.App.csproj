@@ -19,6 +19,7 @@
     <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" />
     <ProjectReference Include="..\Re.Cli\Re.Cli.csproj" />
     <ProjectReference Include="..\Re.Modules\Re.Modules.csproj" />
+    <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
     <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />

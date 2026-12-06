@@ -73,8 +73,9 @@ line, so the signed sums must name the file being installed. What it does not pr
 `install.sh`: the embedded public key is the anchor, and replacing the installer replaces the anchor.
 Verify the installer binary itself through a second channel (or rebuild it from this source) when
 that trust matters. A deployment that publishes its own release replaces the anchor with
-`RL_RELEASE_TRUST_KEY=/path/to/public.pem`; the key the launcher uses for module and registry
-signatures is separate and unaffected.
+`RL_UPDATE_TRUST_KEY=/path/to/public.pem` (legacy `RL_RELEASE_TRUST_KEY` is accepted); the
+registry, module and revocation anchors are replaced independently by `RL_REGISTRY_TRUST_KEY`,
+`RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and `RL_REVOCATION_TRUST_KEY`.
 
 The installer verifies `<archive>.sha256` when it exists and **fails closed** on a mismatch. To pin
 a digest explicitly, or to state that verification is deliberately skipped:
@@ -135,18 +136,41 @@ The installed CLI checks the signed stable manifest at
 ```bash
 rl update check
 rl update apply
+rl update apply --repair   # reinstall the same signed release
 ```
 
-`update apply` downloads the archive named by the signed manifest, verifies the signed
-`SHA256SUMS`, extracts into a staging tree beside the CLI root and swaps the directory atomically.
-The running process keeps its old image; restart the CLI or desktop afterwards. The stable source
-currently serves the signed `2.0.2` manifest. A missing or unreadable manifest is reported as
-unavailable rather than as a successful update. Set `updates.manifest` or `RL_UPDATE_MANIFEST` to a
-local path or another HTTPS source for a staging or community channel.
+`update apply` downloads the archive named by the signed manifest and verifies the archive digest
+in the manifest, the signed `SHA256SUMS` and its detached signature. It extracts into a staging
+tree beside the CLI root, runs the staged `rl --version` once, and swaps the directory atomically.
+The replaced tree is kept as `cli.previous`; `rl update rollback` restores it and keeps the replaced
+tree as `cli.failed-<id>` for diagnosis.
+
+The running process keeps its old image; restart the CLI or desktop afterwards. The same signed
+manifest may name the desktop archive; update that separate root with:
+
+```bash
+rl update desktop check
+rl update desktop apply
+rl update desktop rollback
+rl update desktop apply --stage   # in-app path: run.sh swaps on next launch
+```
+
+Quit the desktop shell first. The command verifies the desktop archive against the signed sums and
+manifest, checks its `VERSION`/`run.sh`, and swaps `rook/app` journaled, retaining `app.previous`.
+It never touches `rook/cli` or user modules. A running daemon
+that is idle is stopped and started from the new tree automatically. A daemon with active
+operations, or the daemon hosting the update command itself, is left running and the result says
+"restart deferred". `rl daemon status` also reports the daemon's version and wire protocol and
+prints a `Skew` field when they no longer match the launcher; direct commands refuse a daemon from
+another protocol generation. A missing manifest is reported as "not configured" and nothing
+changes; a present but invalid signature, digest, archive or staged binary fails closed before the
+swap. Set `updates.manifest` or `RL_UPDATE_MANIFEST` to a local path or another HTTPS source for a
+staging or community channel.
 
 ## Desktop app
 
-The desktop bundle is installed separately and only owns `rook/app`:
+The desktop bundle is installed separately and only owns `rook/app` (the one-time installer is
+still the way to create the desktop entry and icon):
 
 ```bash
 ./scripts/install-desktop.sh artifacts/rook-desktop-linux-x64

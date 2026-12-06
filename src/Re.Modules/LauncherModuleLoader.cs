@@ -235,26 +235,54 @@ public static class LauncherModuleLoader
         }
         else if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
-            revocations = ModuleTrustVerifier.LoadRevocation(
-                policy.RevocationPath,
-                trustKeys.Keys,
-                trustKeyError,
-                TimeSpan.FromDays(policy.OfflineGraceDays),
-                now ?? DateTimeOffset.UtcNow,
-                out var revocationError);
-            if (revocationError is not null)
+            ModuleTrustKeySet? revocationKeys = null;
+            try
             {
-                result.Errors.Add(revocationError);
-                if (policy.Mode == ModuleTrustMode.Pinned)
-                    return result;
+                var hasSeparateAnchor = !string.IsNullOrWhiteSpace(policy.RevocationPublicKeyPath)
+                    || !string.IsNullOrWhiteSpace(policy.RevocationPublicKeyPem);
+                if (hasSeparateAnchor)
+                {
+                    revocationKeys = ModuleTrustVerifier.LoadPolicyKeys(
+                        policy with
+                        {
+                            PublicKeyPath = policy.RevocationPublicKeyPath,
+                            PublicKeyPem = policy.RevocationPublicKeyPem,
+                            Keys = [],
+                        },
+                        out var revocationKeyError);
+                    if (revocationKeyError is not null)
+                    {
+                        result.Errors.Add(revocationKeyError);
+                        if (policy.Mode == ModuleTrustMode.Pinned)
+                            return result;
+                    }
+                }
+
+                revocations = ModuleTrustVerifier.LoadRevocation(
+                    policy.RevocationPath,
+                    revocationKeys?.Keys ?? trustKeys.Keys,
+                    revocationKeys?.Error ?? trustKeyError,
+                    TimeSpan.FromDays(policy.OfflineGraceDays),
+                    now ?? DateTimeOffset.UtcNow,
+                    out var revocationError);
+                if (revocationError is not null)
+                {
+                    result.Errors.Add(revocationError);
+                    if (policy.Mode == ModuleTrustMode.Pinned)
+                        return result;
+                }
+                else if (revocations!.Stale)
+                {
+                    result.Errors.Add(
+                        $"Module revocation list '{policy.RevocationPath}' expired more than "
+                        + $"{policy.OfflineGraceDays} days ago; refusing modules until it is refreshed.");
+                    if (policy.Mode == ModuleTrustMode.Pinned)
+                        return result;
+                }
             }
-            else if (revocations!.Stale)
+            finally
             {
-                result.Errors.Add(
-                    $"Module revocation list '{policy.RevocationPath}' expired more than "
-                    + $"{policy.OfflineGraceDays} days ago; refusing modules until it is refreshed.");
-                if (policy.Mode == ModuleTrustMode.Pinned)
-                    return result;
+                revocationKeys?.Dispose();
             }
         }
 

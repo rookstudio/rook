@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 
 namespace Re.Application.Operations;
 
@@ -29,8 +30,23 @@ public enum DaemonLifecycle
 }
 
 /// <summary>A point-in-time view of the daemon for a status surface. <paramref name="PidAlive"/> is
-/// true only when the recorded pid still matches its start time, so a reused pid reads as stale.</summary>
-public sealed record DaemonStatus(bool Listening, int? Pid, bool PidAlive, string SocketPath);
+/// true only when the recorded pid still matches its start time, so a reused pid reads as stale.
+/// The identity properties are null when an older daemon answers without the handshake.</summary>
+public sealed record DaemonStatus(bool Listening, int? Pid, bool PidAlive, string SocketPath)
+{
+    /// <summary>The daemon process's launcher version, or null when the daemon predates the
+    /// identity handshake.</summary>
+    public string? DaemonVersion { get; init; }
+
+    /// <summary>The daemon's wire-contract version, or null for an older daemon.</summary>
+    public int? ProtocolVersion { get; init; }
+
+    /// <summary>True when the daemon speaks this CLI's wire contract; null when it did not say.</summary>
+    public bool? ProtocolCompatible { get; init; }
+}
+
+/// <summary>The daemon still runs an image from another generation; the caller must restart it.</summary>
+internal sealed class DaemonProtocolMismatchException(string message) : Exception(message);
 
 /// <summary>Client-side lifecycle over a daemon: start, stop, status, and the request round trips
 /// the CLI drives. The transport and process spawn are seams, so this is unit-testable against an
@@ -70,17 +86,97 @@ public sealed class DaemonGateway
     public Task<bool> IsRunningAsync(CancellationToken ct) =>
         DaemonClient.IsListeningAsync(_socketPath, ct);
 
-    /// <summary>Sends one request and yields its reply frames in order.</summary>
-    public IAsyncEnumerable<DaemonFrame> SendAsync(DaemonRequest request, CancellationToken ct) =>
-        _sender(_socketPath, request, ct);
+    /// <summary>Sends one request and yields its reply frames in order. A command-shaped request
+    /// first proves that the daemon speaks this build's wire contract; an old daemon is refused
+    /// with an actionable restart instead of executing a shape it may misread.</summary>
+    public async IAsyncEnumerable<DaemonFrame> SendAsync(
+        DaemonRequest request,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (RequiresCompatibleDaemon(request.Op))
+            await EnsureCompatibleAsync(ct).ConfigureAwait(false);
+        await foreach (var frame in _sender(
+                           _socketPath,
+                           request with { ProtocolVersion = DaemonProtocol.CurrentVersion },
+                           ct)
+                       .WithCancellation(ct)
+                       .ConfigureAwait(false))
+        {
+            yield return frame;
+        }
+    }
+
+    private Task<DaemonStatus>? _statusProbe;
+    private bool _protocolChecked;
+
+    private async Task EnsureCompatibleAsync(CancellationToken ct)
+    {
+        if (_protocolChecked)
+            return;
+        _statusProbe ??= StatusAsync(ct);
+        var status = await _statusProbe.ConfigureAwait(false);
+        if (!status.Listening || status.ProtocolCompatible == true)
+        {
+            _protocolChecked = true;
+            return;
+        }
+        throw new DaemonProtocolMismatchException(
+            status.ProtocolVersion is { } protocol
+                ? $"The daemon speaks protocol {protocol}; this launcher speaks "
+                  + $"{DaemonProtocol.CurrentVersion}. Run `rl daemon stop` and start it again."
+                : "The daemon predates the identity handshake. Run `rl daemon stop` and start it "
+                  + "again.");
+    }
+
+    private static bool RequiresCompatibleDaemon(string operation) => operation is
+        DaemonProtocol.Command or DaemonProtocol.Submit or DaemonProtocol.Attach
+        or DaemonProtocol.Answer or DaemonProtocol.Watch;
+
+    /// <summary>Counts operations the daemon still reports as active. Null means the daemon could
+    /// not be asked, so a caller must not assume it is safe to stop.</summary>
+    public async Task<int?> ActiveOperationsAsync(CancellationToken ct)
+    {
+        if (!await IsRunningAsync(ct).ConfigureAwait(false))
+            return 0;
+        var active = 0;
+        try
+        {
+            await foreach (var frame in SendAsync(
+                    new DaemonRequest(DaemonProtocol.List), ct)
+                .ConfigureAwait(false))
+            {
+                if (frame.Type == DaemonFrame.Error)
+                    return null;
+                foreach (var operation in frame.Ops ?? [])
+                {
+                    if (operation.CompletedAt is null)
+                        active++;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or SocketException)
+        {
+            return null;
+        }
+
+        return active;
+    }
+
+    /// <summary>Stops a daemon and starts the executable that now owns the same path. Used after a
+    /// launcher update, when the running process still carries the replaced image.</summary>
+    public async Task<DaemonLifecycle> RestartAsync(CancellationToken ct)
+    {
+        await StopAsync(ct).ConfigureAwait(false);
+        return await StartAsync(ct).ConfigureAwait(false);
+    }
 
     /// <summary>Asks the daemon to cancel one hosted operation. Cancellation is owned by the
     /// operation's token, not by this connection; detaching the caller never cancels the work.</summary>
     public async Task<bool> CancelAsync(string operationId, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
-        await foreach (var frame in _sender(
-                _socketPath, new DaemonRequest(DaemonProtocol.Cancel, Id: operationId), ct)
+        await foreach (var frame in SendAsync(
+                new DaemonRequest(DaemonProtocol.Cancel, Id: operationId), ct)
             .ConfigureAwait(false))
         {
             if (frame.Type == DaemonFrame.Error)
@@ -99,8 +195,8 @@ public sealed class DaemonGateway
     {
         try
         {
-            await foreach (var frame in _sender(
-                    _socketPath, new DaemonRequest(DaemonProtocol.Reload), ct)
+            await foreach (var frame in SendAsync(
+                    new DaemonRequest(DaemonProtocol.Reload), ct)
                 .ConfigureAwait(false))
             {
                 if (frame.Type == DaemonFrame.Error)
@@ -124,8 +220,8 @@ public sealed class DaemonGateway
     public async Task<DaemonFrame?> AttachFirstAsync(string operationId, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operationId);
-        await foreach (var frame in _sender(
-                _socketPath, new DaemonRequest(DaemonProtocol.Attach, Id: operationId), ct)
+        await foreach (var frame in SendAsync(
+                new DaemonRequest(DaemonProtocol.Attach, Id: operationId), ct)
             .ConfigureAwait(false))
         {
             return frame;
@@ -194,11 +290,43 @@ public sealed class DaemonGateway
     {
         var listening = await IsRunningAsync(ct).ConfigureAwait(false);
         var record = ReadRecord();
+        DaemonFrame? identity = null;
+        if (listening)
+        {
+            try
+            {
+                await foreach (var frame in SendAsync(
+                        new DaemonRequest(DaemonProtocol.Status), ct)
+                    .ConfigureAwait(false))
+                {
+                    if (frame.Type == DaemonFrame.Ack)
+                    {
+                        identity = frame;
+                        break;
+                    }
+                    if (frame.Type == DaemonFrame.Error)
+                        break;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or SocketException)
+            {
+                // The liveness probe already said the socket answers; a status round trip that
+                // raced a shutdown still reports the lifecycle it observed.
+            }
+        }
+
         return new DaemonStatus(
             listening,
             record?.Pid,
             record is { } value && DaemonPidFile.IsLive(value),
-            _socketPath);
+            _socketPath)
+        {
+            DaemonVersion = identity?.DaemonVersion,
+            ProtocolVersion = identity?.DaemonProtocolVersion,
+            ProtocolCompatible = identity?.DaemonProtocolVersion is { } protocol
+                ? protocol == DaemonProtocol.CurrentVersion
+                : null,
+        };
     }
 
     private DaemonPidRecord? ReadRecord()

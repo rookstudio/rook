@@ -2,6 +2,7 @@ using System.Formats.Tar;
 using System.Globalization;
 using System.IO.Compression;
 using Re.Abi;
+using Re.GameKit;
 using Re.Application.Operations;
 using Re.Contracts.Commands;
 using Re.Modules;
@@ -167,54 +168,49 @@ internal sealed partial class ModuleManagementOperations
         }
     }
 
-    private static void MoveAside(string target, string aside)
-    {
-        var attributes = File.GetAttributes(target);
-        if ((attributes & FileAttributes.Directory) != 0)
-            Directory.Move(target, aside);
-        else
-            File.Move(target, aside);
-    }
-
-    private static void Restore(string aside, string target)
-    {
-        if (Directory.Exists(aside))
-            Directory.Move(aside, target);
-        else if (File.Exists(aside))
-            File.Move(aside, target);
-    }
-
-    /// <summary>Moves the current module directory into the hidden rollback area and returns the
-    /// retained path. A timestamp plus a numeric suffix keeps concurrent or same-millisecond
-    /// operations distinct.</summary>
-    private static string MoveToBackup(string root, string id, string target)
+    /// <summary>Chooses a unique rollback path without moving anything. The delivery transaction
+    /// performs the move, so the same path is used by both the live commit and crash recovery.</summary>
+    private static string NextBackupPath(string root, string id)
     {
         var directory = Path.Combine(root, BackupDirectoryName, id);
-        Directory.CreateDirectory(directory);
         var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture);
         var backup = Path.Combine(directory, stamp);
         var suffix = 1;
-        while (PathExists(backup))
+        while (PathExists(backup) || File.Exists(backup + ".receipt.json"))
         {
             backup = Path.Combine(directory, $"{stamp}-{suffix.ToString(CultureInfo.InvariantCulture)}");
             suffix++;
         }
 
-        MoveAside(target, backup);
         return backup;
     }
 
+    /// <summary>Keeps the newest module trees and their receipt snapshots together.</summary>
     private static void PruneBackups(string root, string id)
     {
         var directory = Path.Combine(root, BackupDirectoryName, id);
         if (!Directory.Exists(directory))
             return;
 
-        var backups = Directory.EnumerateFileSystemEntries(directory)
+        var backups = Directory.EnumerateDirectories(directory)
             .OrderBy(path => Path.GetFileName(path), StringComparer.Ordinal)
             .ToArray();
         foreach (var backup in backups.Take(Math.Max(0, backups.Length - MaximumBackups)))
+        {
             TryDeletePath(backup);
+            TryDeletePath(backup + ".receipt.json");
+        }
+
+        var kept = backups
+            .TakeLast(MaximumBackups)
+            .Select(path => Path.GetFileName(path))
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var receipt in Directory.EnumerateFiles(directory, "*.receipt.json"))
+        {
+            var stem = Path.GetFileName(receipt)[..^".receipt.json".Length];
+            if (!kept.Contains(stem))
+                TryDeletePath(receipt);
+        }
     }
 
     private static void TryDeletePath(string path)

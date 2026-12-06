@@ -328,6 +328,12 @@ public sealed class ModuleIndex
 
             if (selected.TryGetValue(moduleId, out var already))
             {
+                if (visiting.Contains(moduleId))
+                {
+                    failure = $"Module index dependency cycle reaches '{moduleId}'.";
+                    return false;
+                }
+
                 if (!range.Contains(already.Version))
                 {
                     failure = $"Module '{moduleId}' resolves to {already.Version}, which does not "

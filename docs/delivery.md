@@ -1,0 +1,233 @@
+# Delivery: launcher, modules and dependencies
+
+This is the end-to-end contract for how software reaches a user's machine. It covers the launcher
+tree, the desktop bundle, user game modules, the signed registry and the daemon. The canonical
+commands are `rl update check|apply|rollback`, `rl update desktop check|apply|rollback` and
+`rl module registry install|update`.
+
+## Install roots
+
+| Artifact | Root | Updated by |
+|---|---|---|
+| CLI (`rl` + bundled platform modules) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` | `scripts/install.sh`, `rl update apply` |
+| Desktop bundle (`rookd`, Flutter shell, its own `rl`) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` | `scripts/install-desktop.sh`, `rl update desktop apply` |
+| User modules (games, providers, shared kits) | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/user-modules` | `rl module *` |
+| Product state, instances, accounts | `${XDG_DATA_HOME:-$HOME/.local/share}/rook` | product commands |
+| Product database | `${XDG_DATA_HOME:-$HOME/.local/share}/rook/product.db` | the launcher |
+| Download and registry cache | `${XDG_CACHE_HOME:-$HOME/.cache}/rook` | fetchers |
+
+The CLI and desktop never write each other's roots. A CLI update leaves the desktop bundle alone;
+a desktop reinstall leaves the CLI, user modules and product state alone. User modules survive both.
+
+## Trust chain
+
+```text
+update anchor (ECDSA P-256)       ├─ update.json signature, SHA256SUMS signature
+registry anchor (ECDSA P-256)     ├─ registry index + child registry signatures
+module anchor (ECDSA P-256)       ├─ module manifest signatures (v1 entry-only, v2 every file)
+revocation anchor (ECDSA P-256)   └─ revocations.json signature
+```
+
+A launcher embeds four public anchors (`OfficialTrust`). `RL_UPDATE_TRUST_KEY`,
+`RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
+`RL_REVOCATION_TRUST_KEY` replace them independently; `RL_RELEASE_TRUST_KEY` remains the legacy
+update-key alias. The official release currently uses one compatibility key for all four anchors
+until a key-rotation release publishes distinct public halves and signs each artifact with its own
+private key. Signatures are admission control, not a sandbox: an admitted module runs as trusted
+code in the launcher process.
+
+## Launcher update
+
+1. `rl update check` reads the manifest named by `updates.manifest` / `RL_UPDATE_MANIFEST`, or the
+   official `.../releases/latest/download/update.json`. It verifies `update.json.sig` before
+   trusting any field and compares version and channel with the running launcher.
+2. `rl update apply` downloads the archive named by the manifest into a disposable directory.
+3. It verifies, in order: the archive digest named by the signed manifest, the detached
+   `SHA256SUMS.sig`, and the archive against the signed sums. One hash covers both checks.
+4. It extracts into a staging tree beside the CLI root (same filesystem, so the final rename cannot
+   fail cross-device). Unsafe paths and non-regular entries are refused.
+5. It requires `rl` and `modules/`, sets the executable bit, and runs `staging/rl --version` with a
+   20-second deadline. The reported version must match the version named by the signed manifest; a
+   binary that cannot start or identifies as another release never replaces a working tree.
+6. `update`/`rollback` first re-executes from a copy under `<data>/.updater` so the running
+   single-file host never pages from a tree it is about to move. The copy takes the launcher root's
+   cross-process lock, recovers any interrupted transaction, and records a journal naming the
+   current tree, staging tree and `cli.previous`. The journaled swap
+   moves the current tree to `cli.previous` and the staging tree into `cli`. A crash at either step
+   is rolled back by the next update/rollback; the tree retains exactly one rollback point.
+7. It repairs `~/.local/bin/rl` before the swap, while `cli/rl` still exists. The link target path
+   does not change, so it stays valid afterwards; a failure to write only the convenience link
+   does not fail the update.
+8. If a daemon is running and idle, the update stops it and starts the new executable after the
+   swap. A busy daemon, or one hosting the update command itself, is left running and reported as
+   "restart deferred". A command-shaped request from a different daemon protocol generation is
+   refused with an actionable restart message.
+9. `rl update rollback` runs the same journaled transaction in reverse: `cli.previous` becomes
+   `cli`, the replaced tree is retained as `cli.failed-<id>`, and the link is recreated.
+10. `rl update apply --repair` reinstalls the signed release when its version already equals the
+    running launcher; the digest, signature, staged smoke and version binding still apply.
+
+The same signed manifest may name a desktop artifact. `rl update desktop check` compares
+`app/VERSION` with the manifest version and `rl update desktop apply` verifies the desktop archive
+against the same signed `SHA256SUMS` and its manifest digest, checks `VERSION`/`run.sh`/`rook_desktop`,
+and swaps `app` through the same journal; `rl update desktop rollback` restores `app.previous`.
+`--stage` places the validated tree at `app.pending` instead; the packaged `run.sh` swaps it before
+starting Flutter on the next launch, which is what the in-app Settings button uses. An immediate
+swap requires the shell stopped unless `--allow-running` is explicit. The desktop tree and CLI tree
+are never replaced by each other's command.
+
+A missing manifest (HTTP 404 before the first release) is a successful "not configured" read.
+A present manifest with a missing or invalid signature is a hard refusal. A publisher error that
+names a different archive, version, channel or build fails closed before the swap.
+
+**Channel rule.** A `stable` launcher accepts a `stable` manifest. A `beta` launcher accepts
+`stable` and `beta`. The single official `update.json` is the latest release; a stable launcher
+therefore never applies a beta build even when the manifest is newer.
+
+**Daemon rule.** `rl update apply` never kills active work. It restarts a running daemon only when
+the daemon reports no active operations and the updater is not itself daemon-hosted. Otherwise it
+reports a deferred restart. `rl daemon status` compares the daemon's launcher version and
+wire-protocol version with the CLI and prints a `Skew` field when they differ. Direct `rl` commands
+that submit work first refuse a daemon from another protocol generation instead of executing a shape
+it may misread.
+
+## Module install and update
+
+The registry is a signed discovery document, not a package index: every offer names its own URL and
+whole-archive SHA-256, so official games can live in independent repositories and static hosts.
+
+```text
+rl module registry install ID
+  ├─ load + verify index/child registry (signature, schema, expiry + offline grace)
+  ├─ resolve ID + required dependencies; optional ids only when named with --with
+  ├─ prefer an installed version that satisfies every range
+  ├─ otherwise select the highest offered version in range
+  ├─ reject a cycle or a range no single installed version can satisfy
+  ├─ for every selection: download over https, verify the archive digest
+  ├─ stage the whole resolution under <modules>/.staging/<id>
+  ├─ validate once through the production module loader and the revocation feed
+  ├─ write a receipt per package below <modules>/.receipts/<id>.json
+  ├─ journal + lock the module root, move packages and receipts into place,
+  |  retaining each replaced tree under .backups/<id>
+  └─ on any commit failure or crash: restore every moved path in reverse order
+```
+
+An install or update request is **atomic per resolved set**. A new root and the dependency versions
+it selected are installed together or not at all. Download and validation failures happen before
+any installed directory moves.
+
+`rl module update` is the same transaction for an explicit local package. `rl module rollback ID`
+restores the newest backup and its receipt after staging and validating them; a version revoked by
+the signed feed is refused even when it is still on disk. `rl module remove ID` refuses while a
+loaded module declares an `after` edge or a receipt records a dependency on it, and always needs
+`--yes`.
+
+**Receipts and lockfile.** A receipt records the installed id/version/digest, the source, the
+whole-archive URL/digest when one exists, and every resolved dependency edge (id, range, concrete
+version). `rl module audit` checks those promises against the modules actually present and fails on
+a missing, mismatched or unsatisfied dependency. Receipts live outside the signed module directory,
+so signature version 2 still covers exactly the publisher's files. After every successful module
+mutation the launcher refreshes `modules.lock.json` from the receipts; `rl module lock` does the same
+explicitly. The lock is a local, unsigned snapshot in dependency-first order. `rl module restore`
+downloads the exact archives it names, verifies their archive digests, validates the set through the
+production loader, and replaces the installed copies in one journaled transaction. A local archive
+keeps its absolute path and digest and can be restored while that file exists; a local directory
+install carries no archive, so restore names and refuses it.
+
+**Dependency rules.**
+
+- One version per module id is installed. A diamond is accepted only when one selected version
+  satisfies every range.
+- An installed version that already satisfies the range is not re-downloaded.
+- An installed dependency outside the range is upgraded to a compatible offer, or the resolution
+  fails when none exists.
+- A resolution that would move an installed id to an older version fails unless `--replace`
+  explicitly permits the downgrade. Updates never silently downgrade a root or a dependency.
+- Bundled modules (`accounts`, `sharing`) cannot be replaced by a registry package. A dependency
+  that requires a newer bundled module refuses the install and asks for a launcher update.
+- `modules.lock.json` pins what is installed, not what a future update should choose. `registry
+  update` still resolves fresh signed ranges and then rewrites the lock. Restore is explicit and
+  refuses local directory archives.
+- `rl module registry update --all` resolves every installed root against one version selection and
+  commits the whole plan in one transaction. A cross-root conflict or any failed package leaves the
+  profile untouched; it is not a sequence of independent per-module updates.
+
+**Local packages.** `rl module install DIR|ARCHIVE` copies into staging, runs the same loader and
+revocation admission, moves into place and records the trust history. It executes package code
+during staging validation; install only packages you trust. `rl module verify` is the trust-only
+check that never loads the assembly.
+
+**Daemon reload.** A successful module mutation asks a running daemon to reload its module
+generation in place. The acknowledgement is observed before the command ends; the next process,
+including a one-shot CLI, sees the new manifests immediately. A reload failure is reported but does
+not turn a completed on-disk install into a failed one.
+
+## Version axes
+
+| Axis | Owner | Rule |
+|---|---|---|
+| Launcher version | `Directory.Build.props` / release tag | `update.json` version; `rl --version` |
+| Module contract | `Re.Module.Contracts` assembly | A module built against another contract is refused before load |
+| Manifest schema | `module.json` `schemaVersion` | Unknown version refused by every surface |
+| Signature version | `module.json` `signatureVersion` | 1 = entry only, 2 = every listed file |
+| Registry schema | signed registry `schemaVersion` | Unknown version refuses the whole document |
+| Daemon protocol | `DaemonProtocol.CurrentVersion` | Reported in the status handshake |
+| Desktop bundle | `VERSION` + `rookd --version` | `run.sh` refuses a mismatched pair |
+
+## Failure matrix
+
+| Failure | Result |
+|---|---|
+| Manifest missing | successful "not configured"; nothing changes |
+| Manifest signature invalid | refusal before any field is trusted |
+| Archive digest differs from manifest | refusal before extraction |
+| `SHA256SUMS` or its signature invalid | refusal before extraction |
+| Archive unsafe or not a tar.gz | refusal before extraction |
+| Staged `rl --version` fails, times out or names another version | refusal; current tree untouched |
+| Swap fails | previous tree restored; error names the root |
+| Registry index stale beyond grace | refusal |
+| Registry document signature invalid | refusal; cached document not used for a failed signature |
+| Package digest mismatch | refusal; installed set untouched |
+| Resolution cycle / conflicting ranges | refusal with the conflicting ids |
+| Module validation fails | staged tree deleted; installed set untouched |
+| Commit fails mid-set | journal rollback restores every moved package and receipt |
+| Lockfile malformed or stale | `module audit` reports a lock finding; `module restore` refuses before download |
+| Lockfile entry is a local directory | restore refuses and names the module; installed copy is untouched |
+| Crash mid-install/update | the next module operation **or launcher/daemon startup** rolls the journal back |
+| Daemon reload fails | install stays; field says reload deferred |
+| Crash mid-launcher-swap | the next update/rollback recovers the journal; `cli.previous` is the anchor |
+| Desktop manifest has no `desktop` object | `update desktop apply` refuses; CLI update still works |
+| Desktop archive `VERSION` differs from manifest | refusal before the tree swap |
+| Desktop not installed | `update desktop apply` refuses and names `scripts/install-desktop.sh` |
+| Crash mid-desktop-swap | the next update/rollback recovers the journal; `app.previous` is the anchor |
+
+## Verification
+
+```bash
+# launcher and desktop identity, update and rollback paths
+dotnet test tests/Re.Cli.Tests --filter FullyQualifiedName~UpdateTests
+scripts/check-release-update.sh artifacts/rl-linux-x64.tar.gz
+
+# module transaction, dependency resolution, receipts and revocation
+dotnet test tests/Re.Cli.Tests --filter "FullyQualifiedName~ModuleRegistryTests|FullyQualifiedName~ModuleManagementTests"
+dotnet test tests/Re.GameKit.Tests --filter FullyQualifiedName~DeliveryTransactionTests
+
+# daemon handshake and generation reload
+dotnet test tests/Re.Application.Tests --filter FullyQualifiedName~DaemonGatewayTests
+scripts/check-daemon-hot-reload.sh artifacts/rl-publish/rl
+
+# whole repository
+./gate.sh
+```
+
+## Deliberate limits
+
+- The code has separate update, registry, module and revocation anchors, but the official release
+  still publishes all four from one compatibility key. Rotating to distinct private keys needs a
+  launcher release with the new public halves and separate signing secrets.
+- Windows and macOS install roots, daemons and live game checks are unverified.
+- The desktop bundle is updated by `rl update desktop apply`; Settings stages the signed bundle and
+  the next `run.sh` launch swaps it. This is not a background updater: the user still quits and
+  reopens the shell.
+- `modules.lock.json` is not a signature and does not pin future resolution; it records exact
+  archives for explicit restore.

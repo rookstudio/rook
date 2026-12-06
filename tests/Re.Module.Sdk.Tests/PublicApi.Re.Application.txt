@@ -534,6 +534,7 @@ type Re.Application.Operations.DaemonErrorCode
   field System.String DeadlineExceeded = deadline-exceeded
   field System.String InvalidArgument = invalid-argument
   field System.String NotFound = not-found
+  field System.String ProtocolMismatch = protocol-mismatch
   field System.String ResourceExhausted = resource-exhausted
   field System.String Unavailable = unavailable
   field System.String Unsupported = unsupported
@@ -562,8 +563,10 @@ type Re.Application.Operations.DaemonFrame
   property System.Collections.Generic.IReadOnlyList<Re.Application.Operations.DaemonOpSummary> Ops
   property System.Int64 Sequence
   property System.Nullable<System.Boolean> Accepted
+  property System.Nullable<System.Int32> DaemonProtocolVersion
   property System.Nullable<System.Int32> ExitCode
   property System.String Code
+  property System.String DaemonVersion
   property System.String ErrorText
   property System.String Level
   property System.String Message
@@ -574,12 +577,14 @@ type Re.Application.Operations.DaemonGateway
   ctor(System.String, System.String, Re.Application.Operations.IDaemonLauncher, Re.Application.Operations.DaemonSender, System.Nullable<System.TimeSpan>)
   method System.Collections.Generic.IAsyncEnumerable<Re.Application.Operations.DaemonFrame> SendAsync(Re.Application.Operations.DaemonRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Operations.DaemonFrame> AttachFirstAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Operations.DaemonLifecycle> RestartAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Operations.DaemonLifecycle> StartAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Operations.DaemonLifecycle> StopAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Operations.DaemonStatus> StatusAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> CancelAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> IsRunningAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Boolean> RequestReloadAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Nullable<System.Int32>> ActiveOperationsAsync(System.Threading.CancellationToken)
   property System.String SocketPath
 type Re.Application.Operations.DaemonLifecycle
   field Re.Application.Operations.DaemonLifecycle AlreadyRunning = 0
@@ -630,6 +635,7 @@ type Re.Application.Operations.DaemonPrompt
   property System.String Label
   property System.String PromptId
 type Re.Application.Operations.DaemonProtocol
+  field System.Int32 CurrentVersion = 1
   field System.String Answer = answer
   field System.String Attach = attach
   field System.String Cancel = cancel
@@ -666,7 +672,10 @@ type Re.Application.Operations.DaemonStatus
   method System.Void Deconstruct(ref System.Boolean, ref System.Nullable<System.Int32>, ref System.Boolean, ref System.String)
   property System.Boolean Listening
   property System.Boolean PidAlive
+  property System.Nullable<System.Boolean> ProtocolCompatible
   property System.Nullable<System.Int32> Pid
+  property System.Nullable<System.Int32> ProtocolVersion
+  property System.String DaemonVersion
   property System.String SocketPath
 type Re.Application.Operations.ICommandHistoryStore
   method System.Threading.Tasks.Task SaveAsync(Re.Application.Operations.CommandHistoryEntry, System.Threading.CancellationToken)

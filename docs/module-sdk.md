@@ -522,6 +522,11 @@ rl module update game-1.0.0.tar.gz
 rl module registry update --all
 rl module rollback external-sample
 rl module remove external-sample --yes
+rl module cache prune --dry-run
+rl module cache prune --days 30 --keep 10 --yes
+rl module lock
+rl module restore
+rl module restore --lock ./modules.lock.json
 ```
 
 `rl module verify` is trust-only: it unpacks a package, reads `module.json`, checks schema and host
@@ -536,9 +541,17 @@ code even if a later deployment policy refuses it at startup.
 whose manifest declares `distribution: registry`; they reuse the registry install path, so the
 archive digest, trust policy and rollback point are the same. A module installed from a local
 directory is skipped, a bundled module is never replaced, and an already-newest module is reported
-without reinstalling. The resolver has no lockfile; a multi-package update is not one transaction,
-and a later failure leaves earlier dependency installs in place with their previous directories
-retained as rollback points.
+without reinstalling. `--all` resolves every installed root against one shared version selection
+and commits the whole plan as one journaled transaction; a cross-root conflict or any failed package
+leaves the profile unchanged. A registry install or update writes a receipt under `.receipts/`
+with the resolved dependency edges; `rl module audit` checks those
+receipts and `rl module remove` refuses to break one. Every successful mutation refreshes
+`modules.lock.json`; `rl module restore` downloads the exact archive URLs and SHA-256 values it
+names, validates the set and commits one journaled transaction. A local archive keeps its absolute
+path and digest and is restorable while it exists; a local directory install is recorded but cannot
+be restored because it has no package archive. Registry downloads are rebuildable cache;
+`rl module cache prune` deletes documents and archives older than `--days` while retaining the
+newest `--keep` packages, and never touches installed modules, receipts or rollback backups.
 
 Modules that store durable records receive `IStore`. The SQLite and in-memory implementations also
 expose the optional `IStoreAtomic` capability for cross-process insert-if-absent and

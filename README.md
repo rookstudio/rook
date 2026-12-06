@@ -89,7 +89,9 @@ and links as `~/.local/bin/rl`; the desktop bundle keeps its separate `rook/app`
 A release tag (`vX.Y.Z`) runs the signed release workflow, which publishes the CLI, desktop bundle,
 checksums and `update.json`; `rl update check` reads the stable source by default. The separate
 `sdk-vX.Y.Z` tag publishes `Re.Module.Contracts` and `Re.Module.Sdk`; the exact commands, required
-secrets and clean-install checks are in [`docs/releasing.md`](docs/releasing.md).
+secrets and clean-install checks are in [`docs/releasing.md`](docs/releasing.md). The end-to-end
+delivery contract for launcher updates, module dependency transactions, revocation and daemon
+version skew is [`docs/delivery.md`](docs/delivery.md).
 
 The user module root is `$XDG_DATA_HOME/rook/user-modules` by default; replacing the launcher
 bundle on upgrade leaves it untouched. Packages from a registry can be installed with:
@@ -106,8 +108,10 @@ The default index is a static file from
 mirror and no GitHub REST API use; pass `--registry <index.json|URL>` or set `RL_REGISTRY` for a
 local or community source. Index, child registries and module manifests are signed with one ECDSA
 P-256 key whose public half is embedded in `rl` (SHA-256
-`f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`); `RL_REGISTRY_TRUST_KEY` and
-`RL_MODULE_TRUST_KEY` replace the anchor. See [`docs/known-gaps.md`](docs/known-gaps.md).
+`f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`); the update, registry,
+module and revocation anchors can be replaced independently with `RL_UPDATE_TRUST_KEY`,
+`RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
+`RL_REVOCATION_TRUST_KEY`. See [`docs/known-gaps.md`](docs/known-gaps.md).
 
 ## Desktop
 
@@ -134,6 +138,16 @@ scripts/package-desktop.sh
 ```
 
 The result is `artifacts/rook-desktop-linux-x64/` and its `.tar.gz`; run its `run.sh` to start.
+After the one-time install, the same signed manifest updates the desktop bundle separately:
+
+```bash
+rl update desktop check
+rl update desktop apply
+rl update desktop rollback
+```
+
+Settings can check and stage the signed desktop bundle; the packaged `run.sh` swaps it on the next
+launch. The commands remain available for scripted and headless updates.
 
 ## Games
 

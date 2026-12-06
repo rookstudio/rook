@@ -101,6 +101,8 @@ jobs:
         shell: bash
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          MODULE_SIGNING_KEY: ${{ secrets.MODULE_SIGNING_KEY }}
         run: |
           set -euo pipefail
           [ -n "${RELEASE_SIGNING_KEY:-}" ] || {
@@ -117,9 +119,16 @@ jobs:
             exit 1
           }
           printf 'RL_RELEASE_SIGNING_KEY=%s\n' "$RUNNER_TEMP/release-key.pem" >>"$GITHUB_ENV"
-          # The same official key signs the bundled base modules; without this an official
-          # archive is refused by pinned trust, including its own accounts and sharing modules.
-          printf 'RL_MODULE_SIGNING_KEY=%s\n' "$RUNNER_TEMP/release-key.pem" >>"$GITHUB_ENV"
+
+          # Optional dedicated keys. Each falls back to the release key so existing releases keep
+          # working while a deployment rotates one anchor at a time. The launcher must be built
+          # with the matching public anchors for a dedicated key to verify.
+          update_key="${UPDATE_SIGNING_KEY:-$RELEASE_SIGNING_KEY}"
+          printf '%s\n' "$update_key" >"$RUNNER_TEMP/update-key.pem"
+          printf 'RL_UPDATE_SIGNING_KEY=%s\n' "$RUNNER_TEMP/update-key.pem" >>"$GITHUB_ENV"
+          module_key="${MODULE_SIGNING_KEY:-$RELEASE_SIGNING_KEY}"
+          printf '%s\n' "$module_key" >"$RUNNER_TEMP/module-key.pem"
+          printf 'RL_MODULE_SIGNING_KEY=%s\n' "$RUNNER_TEMP/module-key.pem" >>"$GITHUB_ENV"
 
       - name: Gate the tagged commit
         working-directory: rook
@@ -134,7 +143,7 @@ jobs:
         run: |
           set -euo pipefail
           ./scripts/release-checksums.sh artifacts
-          ./scripts/sign-release.sh artifacts "$RL_RELEASE_SIGNING_KEY"
+          ./scripts/sign-release.sh artifacts "$RL_UPDATE_SIGNING_KEY"
 
       - name: Build signed update manifest
         id: update

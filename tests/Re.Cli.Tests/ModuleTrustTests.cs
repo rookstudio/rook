@@ -230,6 +230,21 @@ public sealed class ModuleTrustTests
     }
 
     [Fact]
+    public void FromEnvironment_ReadsASeparateRevocationAnchor()
+    {
+        var policy = ModuleTrustPolicy.FromEnvironment(name => name switch
+        {
+            "RL_MODULE_TRUST_KEY" => "/keys/modules.pem",
+            "RL_REVOCATION_TRUST_KEY" => "/keys/revocations.pem",
+            _ => null,
+        });
+
+        policy.PublicKeyPath.Should().Be("/keys/modules.pem");
+        policy.RevocationPublicKeyPath.Should().Be("/keys/revocations.pem");
+        policy.ConfigurationError.Should().BeNull();
+    }
+
+    [Fact]
     public void FromEnvironment_InvalidGraceFallsBackToThirtyDaysWithADiagnostic()
     {
         var policy = ModuleTrustPolicy.FromEnvironment(name => name switch

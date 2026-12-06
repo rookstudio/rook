@@ -8,6 +8,7 @@
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Contracts.Commands\Re.Contracts.Commands.csproj" />
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
+    <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" />
     <ProjectReference Include="..\Re.Accounts\Re.Accounts.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
@@ -15,6 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Cli.Tests" />
+    <InternalsVisibleTo Include="rl" />
     <InternalsVisibleTo Include="Re.Acceptance.Tests" />
     <InternalsVisibleTo Include="Re.Module.Accounts" />
     <InternalsVisibleTo Include="Re.Module.Sdk.Tests" />

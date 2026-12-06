@@ -11,6 +11,10 @@ namespace Re.Application.Operations;
 /// argv and are executed here, so the ledger of long-running work lives in this process alone.</summary>
 public static class DaemonProtocol
 {
+    /// <summary>The wire contract this build speaks. A daemon reports it from
+    /// <see cref="Status"/> so a CLI can detect a process left behind by an older launcher.</summary>
+    public const int CurrentVersion = 1;
+
     /// <summary>List every operation the daemon has hosted.</summary>
     public const string List = "list";
     /// <summary>Replay one operation's history and tail its live remainder.</summary>
@@ -152,6 +156,14 @@ public sealed record DaemonFrame(
     string? Code = null,
     bool? Accepted = null)
 {
+    /// <summary>The daemon process's launcher version, present on a status ack from a build that
+    /// carries the identity handshake.</summary>
+    public string? DaemonVersion { get; init; }
+
+    /// <summary>The daemon's wire-contract version, present on a status ack from a build that
+    /// carries the identity handshake.</summary>
+    public int? DaemonProtocolVersion { get; init; }
+
     /// <summary>Acknowledges a submit or a command, optionally naming the operation.</summary>
     public const string Ack = "ack";
     /// <summary>Carries one live progress snapshot.</summary>
@@ -186,4 +198,6 @@ public static class DaemonErrorCode
     public const string DeadlineExceeded = "deadline-exceeded";
     /// <summary>This daemon build does not host command sessions.</summary>
     public const string Unsupported = "unsupported";
+    /// <summary>The sender speaks a different wire contract; restart the daemon.</summary>
+    public const string ProtocolMismatch = "protocol-mismatch";
 }

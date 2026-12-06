@@ -47,6 +47,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return LauncherShareTargetList.fromJson(json);
     case 'LauncherUpdateApplyView':
       return LauncherUpdateApplyView.fromJson(json);
+    case 'LauncherUpdateRollbackView':
+      return LauncherUpdateRollbackView.fromJson(json);
     case 'LauncherUpdateView':
       return LauncherUpdateView.fromJson(json);
     case 'ModuleAuditView':
@@ -87,6 +89,7 @@ const Map<String, int> payloadSchemaVersions = {
   'LauncherShareSyncView': 2,
   'LauncherShareTargetList': 2,
   'LauncherUpdateApplyView': 2,
+  'LauncherUpdateRollbackView': 2,
   'LauncherUpdateView': 2,
   'ModuleAuditView': 2,
   'ModuleListView': 2,
@@ -1400,6 +1403,34 @@ class LauncherUpdateApplyView {
         'path': path,
         'archive': archive,
         'restartRequired': restartRequired,
+      };
+}
+
+class LauncherUpdateRollbackView {
+  const LauncherUpdateRollbackView({
+    this.version = '',
+    this.path = '',
+    this.restoredFrom = '',
+    this.previous = '',
+  });
+  final String version;
+  final String path;
+  final String restoredFrom;
+  final String previous;
+
+  factory LauncherUpdateRollbackView.fromJson(Map<String, dynamic> json) =>
+      LauncherUpdateRollbackView(
+        version: _string(json['version']),
+        path: _string(json['path']),
+        restoredFrom: _string(json['restoredFrom']),
+        previous: _string(json['previous']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'version': version,
+        'path': path,
+        'restoredFrom': restoredFrom,
+        'previous': previous,
       };
 }
 

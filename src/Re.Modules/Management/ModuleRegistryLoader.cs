@@ -275,12 +275,14 @@ internal sealed class ModuleRegistryLoader(
             TryDelete(cached);
         }
 
+        Directory.CreateDirectory(packageRoot);
+        var temporary = cached + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            Directory.CreateDirectory(packageRoot);
-            var temporary = cached + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            // A launcher package can be 256 MiB; a two-minute wall clock failed ordinary slow
+            // links. The cap is a stalled-transfer backstop, not a bandwidth requirement.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMinutes(2));
+            timeout.CancelAfter(TimeSpan.FromMinutes(30));
             var (response, redirectError) = await SendWithRedirectsAsync(
                 uri.ToString(),
                 timeout.Token).ConfigureAwait(false);
@@ -324,6 +326,7 @@ internal sealed class ModuleRegistryLoader(
                         total += read;
                         if (total > MaximumPackageBytes)
                         {
+                            TryDelete(temporary);
                             return new ModulePackageDownload(
                                 null,
                                 $"Package for '{entry.Id}' exceeds "
@@ -352,6 +355,7 @@ internal sealed class ModuleRegistryLoader(
             or UnauthorizedAccessException
             or InvalidOperationException)
         {
+            TryDelete(temporary);
             return new ModulePackageDownload(
                 null,
                 $"Package for '{entry.Id}' could not be downloaded: {exception.Message}");
@@ -640,7 +644,9 @@ internal sealed class ModuleRegistryLoader(
         return DateTime.UtcNow - File.GetLastWriteTimeUtc(cacheFile) < FreshCache;
     }
 
-    private string CacheRoot()
+    private string CacheRoot() => CacheRootFor(services);
+
+    internal static string CacheRootFor(ModuleServices services)
     {
         var paths = services.Find<ProductPaths>();
         return paths is null
@@ -656,6 +662,12 @@ internal sealed class ModuleRegistryLoader(
         var policy = deployment.TrustPolicy;
         IReadOnlyList<ModuleTrustKey> configured = policy.EffectiveKeys();
         var registryKeyPath = Environment.GetEnvironmentVariable("RL_REGISTRY_TRUST_KEY");
+        if (string.IsNullOrWhiteSpace(registryKeyPath)
+            && policy.Keys.Count == 0
+            && deployment.RegistryTrustKeyPem is { Length: > 0 } registryPem)
+        {
+            configured = [ModuleTrustKey.FromPem("registry", registryPem)];
+        }
         if (!string.IsNullOrWhiteSpace(registryKeyPath))
         {
             var registryKey = ModuleTrustKey.FromPath("registry", registryKeyPath.Trim());

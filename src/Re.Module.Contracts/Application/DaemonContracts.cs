@@ -26,4 +26,10 @@ public sealed record DaemonRequest(
     bool? Confirmed = null,
     string? Text = null,
     bool? HasSelection = null,
-    int? SelectedIndex = null);
+    int? SelectedIndex = null)
+{
+    /// <summary>The wire contract the sender speaks. A daemon that carries the handshake refuses a
+    /// request from another generation instead of executing a shape it may misread. Older senders
+    /// omit it and are still accepted by older daemons.</summary>
+    public int? ProtocolVersion { get; init; }
+}

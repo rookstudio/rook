@@ -76,6 +76,7 @@ type Re.Platform.Local.ProductPaths
   property System.String DaemonPid
   property System.String DaemonSocket
   property System.String Data
+  property System.String DesktopRoot
   property System.String KernelWorkspace
   property System.String RuntimeRoot
   property System.String Store

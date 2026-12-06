@@ -32,7 +32,9 @@ scripts/release.sh tag --push
 `scripts/release.sh tag` refuses a dirty tree or an existing tag. The `RELEASE_SIGNING_KEY` secret
 must contain the ECDSA P-256 private key whose public half is embedded in `OfficialTrust`; the
 workflow checks the public-half SHA-256 before it builds. A release without that secret is
-intentionally refused; the gate can still run unsigned on a development machine.
+intentionally refused; the gate can still run unsigned on a development machine. Optional
+`UPDATE_SIGNING_KEY` and `MODULE_SIGNING_KEY` secrets let a release sign those roles with separate
+keys; the launcher build must carry their public anchor halves for the signatures to verify.
 
 Release notes may be committed at `.github/release-notes/vX.Y.Z.md`. Without that file the workflow
 uses the release title as the manifest note.
@@ -51,9 +53,11 @@ update.json.sig
 BUILD-STAMP
 ```
 
-`SHA256SUMS` is signed before `update.json` is built. `update.json` names the archive but carries no
-archive digest of its own; the update service verifies the signed sums before it verifies the
-archive. The stable update source is:
+`SHA256SUMS` is signed before `update.json` is built. `update.json` names the CLI archive **and its
+SHA-256**, plus an optional `desktop` object naming the desktop archive and digest when
+`artifacts/rook-desktop-linux-x64.tar.gz` exists. The update service verifies the manifest digest,
+the signed sums and the archive before it extracts anything, then runs the staged `rl --version`
+before the atomic swap. The stable update source is:
 
 ```text
 https://github.com/rookstudio/rook/releases/latest/download/update.json
@@ -104,6 +108,7 @@ adds the following checks:
 ```
 
 For a real release, install the published archive into a fresh XDG root, run `rl update check`, then
-verify the next release with `rl update apply` and a daemon restart. The desktop bundle is a separate
-install root and must be checked on a clean VM; Windows and macOS are still unverified until their
+verify the next release with `rl update apply` and a daemon restart. Install the desktop bundle once
+with `scripts/install-desktop.sh`, then verify `rl update desktop check/apply/rollback`; the Flutter
+window and packaged `run.sh` still need a clean VM. Windows and macOS are unverified until their
 native workflow runs.

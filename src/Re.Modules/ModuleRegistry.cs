@@ -160,6 +160,42 @@ public sealed class ModuleRegistry
         Sources = sources ?? [new ModuleRegistrySource(document.Name, source, stale, null)];
     }
 
+    /// <summary>Builds a transport-only registry from a local lockfile. The lock is not a trust
+    /// anchor: every archive is still digest-checked and every module signature is verified by the
+    /// normal staging loader before it is installed.</summary>
+    internal static ModuleRegistry FromLock(string source, ModuleLockDocument document)
+    {
+        var entries = document.Modules
+            .Select(entry => new ModuleRegistryEntry(
+                entry.Id,
+                entry.Version,
+                "extension",
+                entry.Id,
+                "Locked module",
+                new ModuleRegistryPackage(
+                    entry.Archive
+                        ?? throw new InvalidOperationException(
+                            $"Lockfile entry '{entry.Id}' has no portable archive."),
+                    entry.ArchiveSha256
+                        ?? throw new InvalidOperationException(
+                            $"Lockfile entry '{entry.Id}' has no archive digest.")),
+                (entry.Dependencies ?? [])
+                    .Select(dependency => new ModuleRegistryDependency(
+                        dependency.Id,
+                        dependency.Range))
+                    .ToArray())
+            {
+                Origin = source,
+            })
+            .ToArray();
+        var locked = new ModuleRegistryDocument(
+            Name: "Lockfile",
+            IssuedAt: DateTimeOffset.UnixEpoch,
+            ExpiresAt: DateTimeOffset.MaxValue,
+            Modules: entries);
+        return new ModuleRegistry(locked, source, stale: false);
+    }
+
     /// <summary>Merges verified registries into one catalog. The index is the trust boundary:
     /// enabled sources are ordered by the caller, duplicate id/version offers must agree on the
     /// archive digest, and every relative package URL keeps its own registry origin.</summary>
@@ -448,6 +484,8 @@ public sealed class ModuleRegistry
             : $"does not match any of the {keys.Count} configured trust keys: {lastError}";
     }
 
+    private sealed record RootRequest(string Id, ModuleVersionRange Range, string RequiredBy);
+
     /// <summary>Resolves one requested module plus its required dependencies. Optional ids are
     /// selected explicitly by the caller; they are never pulled in implicitly.</summary>
     public ModuleRegistryResolution? Resolve(
@@ -467,22 +505,63 @@ public sealed class ModuleRegistry
         out string? error)
     {
         error = null;
-        string? failure = null;
         if (!ModuleVersionRange.TryParse(versionRange, out var rootRange, out var rangeError))
         {
             error = rangeError;
             return null;
         }
 
-        provided ??= new Dictionary<string, string>(StringComparer.Ordinal);
-
-        var roots = new List<string> { id };
-        roots.AddRange(optionalIds ?? []);
         if (!ModuleVersionRange.TryParse("*", out var anyRange, out var anyRangeError))
         {
             error = anyRangeError;
             return null;
         }
+
+        var roots = new List<RootRequest>
+        {
+            new(id, rootRange!, "the requested install"),
+        };
+        roots.AddRange((optionalIds ?? []).Select(
+            optionalId => new RootRequest(
+                optionalId,
+                anyRange!,
+                "the requested optional module")));
+        return ResolveRoots(roots, provided, out error);
+    }
+
+    /// <summary>Resolves several installed roots against one shared version selection. Used by
+    /// <c>registry update --all</c> so two roots cannot independently select incompatible versions
+    /// of the same dependency.</summary>
+    public ModuleRegistryResolution? ResolveAll(
+        IReadOnlyList<ModuleRegistryDependency> roots,
+        IReadOnlyDictionary<string, string>? provided,
+        out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        error = null;
+        var requests = new List<RootRequest>(roots.Count);
+        foreach (var root in roots)
+        {
+            if (!ModuleVersionRange.TryParse(root.Range, out var range, out var rangeError))
+            {
+                error = $"Root '{root.Id}' has an invalid range: {rangeError}";
+                return null;
+            }
+
+            requests.Add(new RootRequest(root.Id, range!, "the requested update"));
+        }
+
+        return ResolveRoots(requests, provided, out error);
+    }
+
+    private ModuleRegistryResolution? ResolveRoots(
+        IReadOnlyList<RootRequest> roots,
+        IReadOnlyDictionary<string, string>? provided,
+        out string? error)
+    {
+        error = null;
+        string? failure = null;
+        provided ??= new Dictionary<string, string>(StringComparer.Ordinal);
 
         var selected = new Dictionary<string, Selected>(StringComparer.Ordinal);
         var visiting = new HashSet<string>(StringComparer.Ordinal);
@@ -490,6 +569,29 @@ public sealed class ModuleRegistry
 
         bool Visit(string moduleId, ModuleVersionRange range, string requiredBy)
         {
+            // A version already selected by another branch is the one that will be installed, so
+            // it decides every later range. The installed version must not mask a conflict.
+            if (selected.TryGetValue(moduleId, out var already))
+            {
+                if (visiting.Contains(moduleId))
+                {
+                    failure = $"Module registry dependency cycle reaches '{moduleId}'.";
+                    return false;
+                }
+
+                if (!range.Contains(already.Version))
+                {
+                    failure = $"Module '{moduleId}' resolves to {already.Version}, which does not "
+                        + $"satisfy '{range}' required by {requiredBy}.";
+                    return false;
+                }
+
+                return true;
+            }
+
+            // An installed version satisfies the range without a download. When it does not, the
+            // registry may still offer a compatible version: a dependency is allowed to move
+            // during an update instead of pinning the whole graph to stale versions.
             if (provided.TryGetValue(moduleId, out var providedVersion))
             {
                 if (!ModuleVersion.TryParse(providedVersion, out var installed, out var versionError))
@@ -499,14 +601,8 @@ public sealed class ModuleRegistry
                     return false;
                 }
 
-                if (!range.Contains(installed))
-                {
-                    failure = $"{requiredBy} requires module '{moduleId}' matching '{range}', but "
-                        + $"{providedVersion} is already present and does not satisfy it.";
-                    return false;
-                }
-
-                return true;
+                if (range.Contains(installed))
+                    return true;
             }
 
             var candidates = (Document.Modules ?? [])
@@ -523,20 +619,11 @@ public sealed class ModuleRegistry
             if (candidates.Length == 0)
             {
                 failure = $"{requiredBy} requires module '{moduleId}' matching '{range}', "
-                    + "but the signed registry has no such version.";
+                    + "but the signed registry has no such version"
+                    + (provided.TryGetValue(moduleId, out var present)
+                        ? $" (installed {present} does not satisfy it)."
+                        : ".");
                 return false;
-            }
-
-            if (selected.TryGetValue(moduleId, out var already))
-            {
-                if (!range.Contains(already.Version))
-                {
-                    failure = $"Module '{moduleId}' resolves to {already.Version}, which does not "
-                        + $"satisfy '{range}' required by {requiredBy}.";
-                    return false;
-                }
-
-                return true;
             }
 
             if (!visiting.Add(moduleId))
@@ -570,15 +657,9 @@ public sealed class ModuleRegistry
             return true;
         }
 
-        if (!Visit(id, rootRange!, "the requested install"))
+        foreach (var root in roots)
         {
-            error = failure;
-            return null;
-        }
-
-        foreach (var optionalId in roots.Skip(1))
-        {
-            if (!Visit(optionalId, anyRange!, "the requested optional module"))
+            if (!Visit(root.Id, root.Range, root.RequiredBy))
             {
                 error = failure;
                 return null;

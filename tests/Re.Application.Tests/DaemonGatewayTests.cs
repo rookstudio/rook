@@ -20,6 +20,35 @@ public sealed class DaemonGatewayTests
         (await rig.Gateway.StartAsync(CancellationToken.None))
             .Should().Be(DaemonLifecycle.AlreadyRunning);
         (await rig.Gateway.IsRunningAsync(CancellationToken.None)).Should().BeTrue();
+
+        var status = await rig.Gateway.StatusAsync(CancellationToken.None);
+        status.ProtocolVersion.Should().Be(DaemonProtocol.CurrentVersion);
+        status.ProtocolCompatible.Should().BeTrue();
+        status.DaemonVersion.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task A_request_from_another_protocol_generation_is_refused()
+    {
+        await using var rig = new Rig();
+        await rig.Gateway.StartAsync(CancellationToken.None);
+
+        var frames = new List<DaemonFrame>();
+        await foreach (var frame in DaemonClient.SendAsync(
+                           rig.SocketPath,
+                           new DaemonRequest(DaemonProtocol.Status)
+                           {
+                               ProtocolVersion = DaemonProtocol.CurrentVersion + 1,
+                           },
+                           CancellationToken.None)
+                       .ConfigureAwait(false))
+        {
+            frames.Add(frame);
+        }
+
+        frames.Should().ContainSingle();
+        frames[0].Type.Should().Be(DaemonFrame.Error);
+        frames[0].Code.Should().Be(DaemonErrorCode.ProtocolMismatch);
     }
 
     [Fact]
@@ -126,6 +155,8 @@ public sealed class DaemonGatewayTests
         }
 
         public DaemonGateway Gateway { get; }
+
+        public string SocketPath => _socket;
         public OperationSessionHost Host { get; }
         public string PidPath { get; }
 

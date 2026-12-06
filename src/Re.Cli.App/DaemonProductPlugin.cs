@@ -1,3 +1,4 @@
+using System.Reflection;
 using Re.Abi;
 using Re.Application;
 using Re.Application.Operations;
@@ -127,6 +128,32 @@ internal sealed class DaemonOperationsAdapter(DaemonGateway daemon, bool machine
         if (status.Pid is { } pid)
             fields.Add(new ResultField(
                 "Pid", status.PidAlive ? pid.ToString() : $"{pid} (stale)"));
+        if (status.Listening)
+        {
+            fields.Add(new ResultField(
+                "Version", status.DaemonVersion ?? "unknown (pre-handshake daemon)"));
+            fields.Add(new ResultField(
+                "Protocol",
+                status.ProtocolVersion is { } protocol
+                    ? protocol.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : "unknown"));
+            var current = Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3);
+            if (status.DaemonVersion is { } running && current is { } launcher
+                && !string.Equals(running, launcher, StringComparison.Ordinal))
+            {
+                fields.Add(new ResultField(
+                    "Skew",
+                    $"daemon {running} does not match launcher {launcher}; "
+                    + "run `rl daemon stop` and start it again"));
+            }
+            else if (status.ProtocolCompatible == false)
+            {
+                fields.Add(new ResultField(
+                    "Skew",
+                    $"daemon protocol {status.ProtocolVersion} does not match "
+                    + $"{DaemonProtocol.CurrentVersion}; run `rl daemon stop` and start it again"));
+            }
+        }
         // Asking whether the daemon runs is a successful read in both states: exit 0 lets a
         // script branch on the field instead of treating "not running" as an operation failure.
         return new ProductCommandResult(

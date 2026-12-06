@@ -838,6 +838,8 @@ public sealed class CommandSessionHost : IAsyncDisposable
             foreach (var argument in argv)
                 start.ArgumentList.Add(argument);
             start.Environment["NO_COLOR"] = "1";
+            // An update command must not stop the daemon that is hosting it.
+            start.Environment["RL_DAEMON_HOSTED"] = "1";
             if (interactive)
             {
                 // Only a hosted session parses the machine stream; a one-shot keeps the core's plain

@@ -416,6 +416,7 @@ type Re.Application.Operations.DaemonRequest
   property System.Nullable<System.Boolean> MachineReadable
   property System.Nullable<System.Boolean> PromptStream
   property System.Nullable<System.Boolean> Wait
+  property System.Nullable<System.Int32> ProtocolVersion
   property System.Nullable<System.Int32> SelectedIndex
   property System.Nullable<System.Int32> TimeoutSeconds
   property System.Nullable<System.Int64> AfterSequence

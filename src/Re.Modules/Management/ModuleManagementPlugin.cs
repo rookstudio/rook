@@ -44,6 +44,9 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         builder.AddCommand<ModuleRegistryInstallCommand, ModuleRegistryInstallInput, ProductCommandResult>();
         builder.AddCommand<ModuleRegistryUpdateCommand, ModuleRegistryUpdateInput, ProductCommandResult>();
         builder.AddCommand<ModuleRemoveCommand, ModuleRemoveInput, ProductCommandResult>();
+        builder.AddCommand<ModuleCachePruneCommand, ModuleCachePruneInput, ProductCommandResult>();
+        builder.AddCommand<ModuleLockCommand, ModuleLockInput, ProductCommandResult>();
+        builder.AddCommand<ModuleRestoreCommand, ModuleRestoreInput, ProductCommandResult>();
     }
 
     /// <inheritdoc />
@@ -353,7 +356,9 @@ internal sealed record ModuleRegistryInstallInput(
         + "every such module with --all, and run it through the same download, validation, "
         + "backup and rollback path as a registry install. Bundled modules and modules installed "
         + "from a local directory are never replaced; a module already at the newest satisfying "
-        + "version is reported as up-to-date. With --all, one failure does not stop later modules.",
+        + "version is reported as up-to-date. With --all, every installed registry root is "
+        + "resolved together and the whole plan commits as one transaction; a conflict or failure "
+        + "leaves the profile unchanged.",
     Examples = new[]
     {
         "rl module registry update game-id --registry https://example.invalid/registry.json",
@@ -381,6 +386,70 @@ internal sealed record ModuleRegistryUpdateInput(
     string? With = null,
     [property: Flag("--refresh", help: "Ignore the cached registry.")]
     bool Refresh = false);
+
+/// <summary>Writes the current receipt set to the writable root's lockfile.</summary>
+[Command("re.modules/module.lock", Summary = "Write the installed module lockfile",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Write modules.lock.json from the receipts under the writable module root, in "
+        + "dependency-first order. The lock records exact versions, archive URLs and archive "
+        + "SHA-256 values. It is a local, unsigned snapshot; use `rl module restore` to reinstall "
+        + "the same archives. Local directory installs remain in the lock but cannot be restored "
+        + "until reinstalled from their original path.",
+    Examples = new[] { "rl module lock", "rl --json module lock" })]
+internal sealed class ModuleLockCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleLockInput>(service, "module.lock");
+
+/// <summary>Input for <see cref="ModuleLockCommand"/>: it takes none.</summary>
+internal sealed record ModuleLockInput();
+
+/// <summary>Restores the exact module set named by a lockfile.</summary>
+[Command("re.modules/module.restore", Summary = "Restore modules from a lockfile",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Download every archive named by modules.lock.json, verify its whole-archive SHA-256, "
+        + "validate the package set through the production loader, and replace the installed "
+        + "copies in one journaled transaction. Local directory installs are refused because they "
+        + "have no portable archive.",
+    Examples = new[]
+    {
+        "rl module restore",
+        "rl module restore --lock ./modules.lock.json",
+    })]
+internal sealed class ModuleRestoreCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleRestoreInput>(service, "module.restore");
+
+/// <summary>Input for <see cref="ModuleRestoreCommand"/>.</summary>
+internal sealed record ModuleRestoreInput(
+    [property: Option("--lock", help: "Lockfile path; defaults to <module-root>/modules.lock.json.")]
+    string? Lock = null);
+
+/// <summary>Prunes rebuildable registry downloads without touching installed modules.</summary>
+[Command("re.modules/module.cache.prune", Summary = "Prune cached module downloads",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Remove registry documents and package archives older than --days, retaining the newest "
+        + "--keep package archives for offline reinstall. Installed modules, receipts and "
+        + "rollback backups are never touched. A deletion needs --yes; --dry-run previews it.",
+    Examples = new[]
+    {
+        "rl module cache prune --dry-run",
+        "rl module cache prune --days 30 --keep 10 --yes",
+    })]
+internal sealed class ModuleCachePruneCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleCachePruneInput>(service, "module.cache.prune");
+
+/// <summary>Input for <see cref="ModuleCachePruneCommand"/>.</summary>
+internal sealed record ModuleCachePruneInput(
+    [property: Option("--days", help: "Delete cache files older than this many days.")]
+    int Days = 30,
+    [property: Option("--keep", help: "Always retain the newest N package archives.")]
+    int Keep = 20,
+    [property: Flag("--dry-run", help: "Report what would be removed without deleting.")]
+    bool DryRun = false,
+    [property: Flag("--yes", help: "Confirm deleting cached downloads.",
+        Effect = ParamEffect.Delete)]
+    bool Yes = false);
 
 /// <summary>Removes an installed module after explicit confirmation.</summary>
 [Command("re.modules/module.remove", Summary = "Remove an installed module",

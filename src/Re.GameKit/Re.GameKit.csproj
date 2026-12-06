@@ -12,5 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.GameKit.Tests" />
+    <InternalsVisibleTo Include="Re.Modules" />
+    <InternalsVisibleTo Include="rl" />
   </ItemGroup>
 </Project>

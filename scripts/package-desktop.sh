@@ -41,6 +41,18 @@ cat >"$out/run.sh" <<'RUN'
 #!/usr/bin/env bash
 set -euo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# An in-app update is staged beside the live tree. Swap it before any Flutter asset or rookd is
+# loaded; a running shell is never renamed underneath its own file mappings.
+if [ -d "$dir.pending" ] && [ -f "$dir.pending/VERSION" ] && [ -x "$dir.pending/run.sh" ]; then
+  rm -rf "$dir.previous"
+  mv "$dir" "$dir.previous" || exit 1
+  if ! mv "$dir.pending" "$dir"; then
+    mv "$dir.previous" "$dir" || true
+    printf 'could not activate the staged Rook desktop bundle\n' >&2
+    exit 1
+  fi
+  exec "$dir/run.sh" "$@"
+fi
 port="47654"
 log="${XDG_STATE_HOME:-$HOME/.local/state}/rook/desktop.log"
 mkdir -p "$(dirname "$log")"

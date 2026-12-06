@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 
 namespace Re.Application.Operations;
@@ -212,6 +213,19 @@ public sealed class DaemonServer
 
     private async Task DispatchAsync(Stream stream, DaemonRequest request, CancellationToken ct)
     {
+        if (request.ProtocolVersion is { } protocol
+            && protocol != DaemonProtocol.CurrentVersion)
+        {
+            await WriteErrorAsync(
+                    stream,
+                    DaemonErrorCode.ProtocolMismatch,
+                    $"The request speaks daemon protocol {protocol}; this daemon speaks "
+                    + $"{DaemonProtocol.CurrentVersion}. Restart the daemon.",
+                    ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
         switch (request.Op)
         {
             case DaemonProtocol.List:
@@ -278,7 +292,14 @@ public sealed class DaemonServer
 
             case DaemonProtocol.Status:
                 await DaemonProtocol.WriteAsync(
-                    stream, new DaemonFrame(DaemonFrame.Ack, Message: "ok"), ct).ConfigureAwait(false);
+                    stream,
+                    new DaemonFrame(DaemonFrame.Ack, Message: "ok")
+                    {
+                        DaemonVersion = Assembly.GetEntryAssembly()?.GetName().Version?.ToString(3)
+                            ?? "unknown",
+                        DaemonProtocolVersion = DaemonProtocol.CurrentVersion,
+                    },
+                    ct).ConfigureAwait(false);
                 break;
 
             case DaemonProtocol.Stop:

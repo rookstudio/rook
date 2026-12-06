@@ -12,12 +12,13 @@ production composition registers a backed operation and a test exercises it.
   packages are still published manually through
   `rook-registry/scripts/release-registry.sh`. An expired or withdrawn registry release is handled by
   republishing the generated branch, not by deleting immutable release assets.
-- One ECDSA P-256 key signs release checksums, the update manifest, the official index, child
-  registries and module manifests; the launcher embeds the public half
-  (SHA-256 `f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`). The private key
-  stays outside the repository. Rotation needs a new launcher build with the replacement public key;
-  third-party publishers sign with their own key and a deployment-supplied anchor. Release and
-  registry key separation is not implemented yet; compromising the shared key compromises both.
+- The launcher has separate update, registry, module and revocation anchor slots; the official
+  release currently points all four at the compatibility key whose public half is embedded
+  (SHA-256 `f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`). `RL_UPDATE_TRUST_KEY`,
+  `RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
+  `RL_REVOCATION_TRUST_KEY` replace them independently, and the release workflow accepts optional
+  `UPDATE_SIGNING_KEY`/`MODULE_SIGNING_KEY` secrets. Distinct official keys still require a launcher
+  build carrying the new public halves; until then the private compatibility key signs all four roles.
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
@@ -85,12 +86,23 @@ production composition registers a backed operation and a test exercises it.
   revocation and declared dependencies without loading the assembly. `install`, `update`, `rollback`,
   `registry install` and `registry update` do run the package's module code during staging
   validation, so installing executes trusted code even when deployment policy later refuses it.
+  Every mutating path resolves the signed revocation feed first; a revoked version is refused before
+  any installed directory moves. A module root lock and a journal make installs, updates, rollbacks
+  and index installs recoverable after a crash; the next module operation or launcher/daemon
+  startup rolls an interrupted set back before modules are scanned. Receipts below `.receipts/` record resolved dependency edges and feed
+  `module audit` and `remove`. Every successful mutation also rewrites `modules.lock.json` from the
+  receipts; `rl module restore` reinstalls the exact archive URLs/digests in one transaction. The
+  lock is unsigned and does not pin future resolution; local directory installs are recorded but
+  restore refuses them; a local archive keeps its path/digest and is restorable while present.
 - `rl module registry update ID` and `rl module registry update --all` resolve the newest signed
   offer for modules whose manifest declares `distribution: registry` and use the same download,
   staging, trust and rollback path as `registry install`. A module installed from a local directory
-  is skipped; a bundled module is never replaced. The resolver has no lockfile and a multi-package
-  update is not one transaction: a dependency that installed before a later failure remains on disk
-  with its previous version retained as a rollback point.
+  is skipped; a bundled module is never replaced. One resolved request (the root and every selected
+  dependency) is staged, validated and committed as one transaction: a download, validation or
+  mid-commit failure restores every moved package. `--all` resolves every installed registry root
+  against one shared selection and commits the whole plan as one transaction; a cross-root conflict
+  or any failed package leaves the profile untouched. The lock records the committed set; it is not
+  consulted as a version preference by update.
 - `IStore` remains the upsert/read/delete/query surface. `IStoreAtomic` is the optional
   cross-process insert-if-absent and read-modify-write capability; the SQLite and in-memory stores
   implement it, and `ComponentStore` forwards plain entities while refusing migrated component kinds
@@ -106,8 +118,9 @@ production composition registers a backed operation and a test exercises it.
   the old context in the same process. A one-shot CLI process exits instead. The unload is a GC
   boundary, not a guarantee that an object graph with an external root disappears; on Windows a
   DLL mapped by the old generation can still prevent an in-place update until collection completes.
-  Registry installs and updates resolve dependency ranges, but there is no lockfile and this is not
-  a general-purpose package manager.
+  Registry installs and updates resolve dependency ranges, prefer an installed version that
+  satisfies every range and otherwise upgrade an out-of-range installed dependency to a compatible
+  offer. The lockfile is an explicit restore snapshot, not a general-purpose package manager.
 - The account provider modules declare game-session capabilities; Microsoft advertises the Minecraft
   Java session flavor. A different game needs its own capability/provider contract.
 
@@ -153,10 +166,17 @@ production composition registers a backed operation and a test exercises it.
   client checks are not in the gate.
 - The signed update source is
   `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
-  publishes `update.json` and `.sig` beside the signed checksums. The stable source currently
-  serves the signed manifest for the published launcher. `rl update apply` replaces the CLI tree and the desktop must
-  restart; the update does not restart a running daemon for you.
-- The desktop shell has no tray icon, single-instance focus handoff or full localization yet; its
+  publishes `update.json` and `.sig` beside the signed checksums. The manifest names the archive
+  SHA-256 and an optional desktop archive/digest. `rl update apply` verifies the CLI archive, runs
+  the staged `rl --version`, swaps the CLI tree and retains the replaced tree for `rl update
+  rollback`. `rl update desktop check|apply|rollback` does the same for the separate `rook/app`
+  root; Settings can stage the signed bundle (`app.pending`), which the next `run.sh` launch swaps
+  before Flutter starts. A running daemon is restarted only when it is
+  idle and the update is not daemon-hosted; otherwise the result reports a deferred restart and
+  `rl daemon status` prints a `Skew` field when the daemon's launcher version or wire protocol
+  differs from the CLI. Command-shaped requests from another daemon protocol generation are refused.
+- The desktop shell has no tray icon, single-instance focus handoff, background updater or full
+  localization yet; its
   copy is English and the shared prism_ui control strings are the only localization seam.
 - Linux Secret Service is required for online credentials; there is no plaintext fallback.
 

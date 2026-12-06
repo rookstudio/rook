@@ -23,12 +23,16 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   LauncherSettingsList _settings = const LauncherSettingsList();
   LauncherUpdateView? _update;
+  LauncherUpdateView? _desktopUpdate;
   CommandResult? _updateResult;
+  CommandResult? _desktopUpdateResult;
   String? _error;
   var _loading = true;
   var _busy = false;
   var _checkingUpdate = false;
   var _applyingUpdate = false;
+  var _checkingDesktopUpdate = false;
+  var _stagingDesktopUpdate = false;
 
   LauncherController get _controller => widget.controller;
   bool get _locked => _busy || _controller.operationRunning;
@@ -112,6 +116,46 @@ class _SettingsPageState extends State<SettingsPage> {
       if (result.succeeded) await _checkUpdate();
     } finally {
       if (mounted) setState(() => _applyingUpdate = false);
+    }
+  }
+
+  Future<void> _checkDesktopUpdate() async {
+    setState(() {
+      _checkingDesktopUpdate = true;
+      _error = null;
+      _desktopUpdateResult = null;
+    });
+    try {
+      final result = await _controller.runCommand(['update', 'desktop', 'check']);
+      if (!result.succeeded) {
+        _error = result.error;
+      } else {
+        final payload = typedCommandPayload(result);
+        if (payload is LauncherUpdateView) _desktopUpdate = payload;
+      }
+    } catch (exception) {
+      _error = exception.toString();
+    } finally {
+      if (mounted) setState(() => _checkingDesktopUpdate = false);
+    }
+  }
+
+  Future<void> _stageDesktopUpdate() async {
+    setState(() {
+      _stagingDesktopUpdate = true;
+      _error = null;
+      _desktopUpdateResult = null;
+    });
+    try {
+      final result = await _controller.runCommand([
+        'update',
+        'desktop',
+        'apply',
+        '--stage',
+      ]);
+      if (mounted) setState(() => _desktopUpdateResult = result);
+    } finally {
+      if (mounted) setState(() => _stagingDesktopUpdate = false);
     }
   }
 
@@ -286,6 +330,59 @@ class _SettingsPageState extends State<SettingsPage> {
                       child: CommandResultCard(
                         result: _updateResult!,
                         title: 'Update result',
+                        onRunNext: _controller.runCommand,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              _SettingsCard(
+                title: 'Desktop bundle',
+                children: [
+                  _SettingRow(
+                    icon: LauncherGlyphs.download,
+                    title: _desktopUpdate == null
+                        ? 'Desktop shell updates'
+                        : _desktopUpdate!.available
+                        ? 'Desktop ${_desktopUpdate!.latestVersion} available'
+                        : 'Desktop up to date',
+                    subtitle: _desktopUpdate == null
+                        ? 'Stages the signed desktop archive beside the app. The new shell starts on the next launch; the running window is never renamed underneath Flutter.'
+                        : 'Installed ${_desktopUpdate!.currentVersion} · channel ${_desktopUpdate!.channel} · '
+                              '${_desktopUpdate!.verified ? 'manifest verified' : 'not verified'}',
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton(
+                          onPressed: _checkingDesktopUpdate || _busy
+                              ? null
+                              : _checkDesktopUpdate,
+                          child: Text(
+                            _checkingDesktopUpdate ? 'Checking' : 'Check',
+                          ),
+                        ),
+                        if (_desktopUpdate?.available == true) ...[
+                          const SizedBox(width: 6),
+                          FilledButton(
+                            onPressed: _stagingDesktopUpdate || _busy
+                                ? null
+                                : _stageDesktopUpdate,
+                            child: Text(
+                              _stagingDesktopUpdate ? 'Staging' : 'Download',
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (_desktopUpdateResult != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: CommandResultCard(
+                        result: _desktopUpdateResult!,
+                        title: _desktopUpdateResult!.succeeded
+                            ? 'Desktop update staged — quit and reopen Rook'
+                            : 'Desktop update result',
                         onRunNext: _controller.runCommand,
                       ),
                     ),

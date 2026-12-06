@@ -31,34 +31,102 @@ run rl --version >/dev/null
 name="rl-linux-x64.tar.gz"
 tar -xzf "$archive" -C "$tmp/update/tree"
 : >"$tmp/update/tree/modules/release-update-marker"
+# Reinstall the same signed release with --repair. The archive keeps the real single-file launcher,
+# so the smoke version binding is exercised against the actual binary.
+version=$(run rl --version | awk '{print $2}')
 tar -C "$tmp/update/tree" -czf "$tmp/update/$name" rl modules
-(cd "$tmp/update" && sha256sum "$name" >SHA256SUMS)
+digest=$(sha256sum "$tmp/update/$name" | awk '{print $1}')
+
+# A synthetic desktop bundle exercises the same signed manifest, journaled swap and rollback
+# without requiring Flutter on this host. Its shape matches package-desktop.sh: one bundle root.
+desktop_name="rook-desktop-linux-x64.tar.gz"
+mkdir -p "$tmp/desktop/rook-desktop-linux-x64"
+printf '%s\n' "$version" >"$tmp/desktop/rook-desktop-linux-x64/VERSION"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/desktop/rook-desktop-linux-x64/run.sh"
+printf 'desktop\n' >"$tmp/desktop/rook-desktop-linux-x64/rook_desktop"
+: >"$tmp/desktop/rook-desktop-linux-x64/desktop-update-marker"
+tar -C "$tmp/desktop" -czf "$tmp/update/$desktop_name" rook-desktop-linux-x64
+desktop_digest=$(sha256sum "$tmp/update/$desktop_name" | awk '{print $1}')
+(cd "$tmp/update" && sha256sum "$name" "$desktop_name" >SHA256SUMS)
+
+# Seed a desktop bundle with an older version; the desktop update is independent of the CLI tree.
+mkdir -p "$tmp/data/rook/app"
+printf '1.0.0\n' >"$tmp/data/rook/app/VERSION"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/data/rook/app/run.sh"
+printf 'desktop\n' >"$tmp/data/rook/app/rook_desktop"
 openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/update/key.pem"
 openssl pkey -in "$tmp/update/key.pem" -pubout -out "$tmp/update/public.pem"
 openssl dgst -sha256 -sign "$tmp/update/key.pem" -out "$tmp/update/SHA256SUMS.sig" \
     "$tmp/update/SHA256SUMS"
 jq -n \
-    --arg version "9.9.9" \
+    --arg version "$version" \
     --arg channel "stable" \
     --arg archive "$name" \
     --arg notes "release update smoke" \
-    '{version:$version,channel:$channel,archive:$archive,notes:$notes}' \
+    --arg sha256 "$digest" \
+    --arg desktop "$desktop_name" \
+    --arg desktop_sha256 "$desktop_digest" \
+    '{version:$version,channel:$channel,archive:$archive,notes:$notes,sha256:$sha256,
+      desktop:{archive:$desktop,sha256:$desktop_sha256}}' \
     >"$tmp/update/update.json"
 openssl dgst -sha256 -sign "$tmp/update/key.pem" -out "$tmp/update/update.json.sig" \
     "$tmp/update/update.json"
 
 update_env=(
     "RL_UPDATE_MANIFEST=$tmp/update/update.json"
-    "RL_RELEASE_TRUST_KEY=$tmp/update/public.pem"
+    "RL_UPDATE_TRUST_KEY=$tmp/update/public.pem"
 )
 # The service reads the two variables from the environment; pass them explicitly to every run.
+# --repair reinstalls the same signed version, so `available` is false here but verification must
+# still succeed before the archive is trusted.
 run env "${update_env[@]}" rl --json update check |
-    jq -e '.data.payload.available == true and .data.payload.verified == true' >/dev/null
-run env "${update_env[@]}" rl update apply >/dev/null
+    jq -e '.data.payload.verified == true and .data.payload.available == false' >/dev/null
+run env "${update_env[@]}" rl update apply --repair >/dev/null
 [ -f "$tmp/data/rook/cli/modules/release-update-marker" ] || {
     printf 'signed update did not replace the CLI tree\n' >&2
     exit 1
 }
 run rl --version >/dev/null
+
+# Desktop update and rollback use the same manifest and a journaled tree swap.
+run env "${update_env[@]}" rl update desktop check | grep -q 'Available.*yes'
+run env "${update_env[@]}" rl update desktop apply --stage >/dev/null
+[ "$(cat "$tmp/data/rook/app/VERSION")" = "1.0.0" ] || {
+    printf 'staged desktop update replaced the running tree too early\n' >&2
+    exit 1
+}
+[ "$(cat "$tmp/data/rook/app.pending/VERSION")" = "$version" ] || {
+    printf 'staged desktop update did not keep the signed VERSION\n' >&2
+    exit 1
+}
+# The packaged run.sh performs this swap on the next launch; simulate it here without Flutter.
+mv "$tmp/data/rook/app" "$tmp/data/rook/app.previous"
+mv "$tmp/data/rook/app.pending" "$tmp/data/rook/app"
+[ "$(cat "$tmp/data/rook/app/VERSION")" = "$version" ] || {
+    printf 'desktop pending swap did not install the signed VERSION\n' >&2
+    exit 1
+}
+[ -f "$tmp/data/rook/app/desktop-update-marker" ] || {
+    printf 'desktop pending swap did not replace the bundle\n' >&2
+    exit 1
+}
+[ -f "$tmp/data/rook/cli/modules/release-update-marker" ] || {
+    printf 'desktop update disturbed the CLI tree\n' >&2
+    exit 1
+}
+run env "${update_env[@]}" rl update desktop rollback >/dev/null
+[ "$(cat "$tmp/data/rook/app/VERSION")" = "1.0.0" ] || {
+    printf 'desktop rollback did not restore the retained bundle\n' >&2
+    exit 1
+}
+
+# CLI rollback runs through the relocated updater too; the repaired tree must leave the previous
+# artifact and the retained tree must no longer carry the update marker.
+run env "${update_env[@]}" rl update rollback >/dev/null
+[ ! -f "$tmp/data/rook/cli/modules/release-update-marker" ] || {
+    printf 'CLI rollback did not restore the retained tree\n' >&2
+    exit 1
+}
+run rl --version >/dev/null
 run "$root/scripts/install.sh" --uninstall >/dev/null
-printf 'signed install/update smoke OK\n'
+printf 'signed install/update and desktop update smoke OK\n'

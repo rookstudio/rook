@@ -81,9 +81,11 @@ then hash the archive itself. A bad signature or an archive missing from the lis
 proves the digest came from the release key rather than from the download host; it does not prove
 who wrote the installer, since the embedded key is the anchor. Verify or rebuild the installer
 through a separate channel when that matters, and rotate the key only by shipping a new installer
-that embeds the replacement. `RL_RELEASE_TRUST_KEY=<public.pem>` swaps the anchor for a deployment
-that publishes its own release (and for the package check's throwaway key); it is separate from
-`RL_REGISTRY_TRUST_KEY` and `RL_MODULE_TRUST_KEY`.
+that embeds the replacement. `RL_UPDATE_TRUST_KEY=<public.pem>` swaps the update anchor for a
+deployment that publishes its own release (and for the package check's throwaway key);
+`RL_RELEASE_TRUST_KEY` remains a legacy alias. Registry, module and revocation anchors are replaced
+independently by `RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
+`RL_REVOCATION_TRUST_KEY`.
 
 `scripts/check-linux-package.sh` covers the path: it generates a throwaway P-256 key in its temp
 directory, signs a copy's `SHA256SUMS`, installs against that key through `RL_RELEASE_TRUST_KEY`,

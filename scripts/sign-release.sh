@@ -5,14 +5,15 @@
 #   scripts/sign-release.sh <ARTIFACTS_DIR> <ec-private-key.pem>
 #
 # The signature is raw DER written to SHA256SUMS.sig beside SHA256SUMS. Installers verify it
-# against their embedded official public key before trusting any digest in the sums file, so a
-# signature over the same download host's checksum is what makes the archive publisher-authored.
+# against their embedded update anchor before trusting any digest in the sums file, so a signature
+# over the same download host's checksum is what makes the archive publisher-authored.
+# RL_UPDATE_SIGNING_KEY selects a separate update key; it defaults to the explicit key argument.
 # The private key stays on the publisher's machine: never commit it and never copy it into the
 # gate or an artifacts directory.
 set -euo pipefail
 
 dir="${1:-}"
-key="${2:-}"
+key="${RL_UPDATE_SIGNING_KEY:-${2:-}}"
 [ -n "$dir" ] && [ -n "$key" ] || {
   printf 'Usage: %s <artifacts-dir> <ec-private-key.pem>\n' "$0" >&2
   exit 1

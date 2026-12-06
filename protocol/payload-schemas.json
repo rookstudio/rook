@@ -534,6 +534,27 @@
         }
       }
     },
+    "LauncherUpdateRollbackView": {
+      "schemaVersion": 2,
+      "properties": {
+        "version": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "restoredFrom": {
+          "type": "string",
+          "nullable": false
+        },
+        "previous": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
     "LauncherUpdateView": {
       "schemaVersion": 2,
       "properties": {

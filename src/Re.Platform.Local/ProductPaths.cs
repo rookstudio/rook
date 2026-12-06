@@ -41,6 +41,10 @@ public sealed record ProductPaths
     /// directory atomically; product data and user modules live outside it.</summary>
     public string CliRoot => Path.Combine(Data, "cli");
 
+    /// <summary>The installed desktop bundle. It is a separate tree from <see cref="CliRoot"/> so a
+    /// CLI update never replaces the shell and a desktop update never replaces the CLI.</summary>
+    public string DesktopRoot => Path.Combine(Data, "app");
+
     /// <summary>User-installed startup modules. This deliberately lives outside the launcher
     /// bundle so replacing the application tree never deletes a separately shipped game.</summary>
     public string UserModules => Path.Combine(Data, "user-modules");

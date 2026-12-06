@@ -18,6 +18,9 @@ public sealed record ModuleDeployment(
     IReadOnlyList<string>? BundledRoots = null,
     string? RegistrySource = null)
 {
+    /// <summary>An embedded registry anchor distinct from the module anchor. Null keeps the
+    /// legacy behavior of verifying registries with the module trust set.</summary>
+    public string? RegistryTrustKeyPem { get; init; }
     /// <summary>Every root the startup loader scans, bundled first and the writable root last.</summary>
     public IReadOnlyList<string> LoadRoots
     {

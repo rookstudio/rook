@@ -171,13 +171,33 @@ if (Environment.GetEnvironmentVariable("RL_MODULE_TRUST_MODE") is null
     };
 }
 if (moduleTrust.PublicKeyPath is null)
-    moduleTrust = moduleTrust with { PublicKeyPem = OfficialTrust.PublicKeyPem };
+    moduleTrust = moduleTrust with { PublicKeyPem = OfficialTrust.ModulePublicKeyPem };
+if (moduleTrust.RevocationPublicKeyPath is null)
+{
+    moduleTrust = moduleTrust with
+    {
+        RevocationPublicKeyPem = OfficialTrust.RevocationPublicKeyPem,
+    };
+}
 var registrySource = Setting(ProductSettingKeys.RegistryUrl);
 var moduleDeployment = new ModuleDeployment(
     moduleRoot,
     moduleTrust,
     hasConfiguredModuleRoot ? [] : [bundledModuleRoot],
-    string.IsNullOrWhiteSpace(registrySource) ? null : registrySource);
+    string.IsNullOrWhiteSpace(registrySource) ? null : registrySource)
+{
+    RegistryTrustKeyPem = OfficialTrust.RegistryPublicKeyPem,
+};
+
+// A crash during a module mutation leaves a prepared delivery journal. Roll it back before any
+// loader scans the roots, including game launches and daemon startup, so a half-moved set is never
+// presented as installed.
+var moduleRecovery = ModuleDelivery.Recover(moduleRoot, TimeSpan.FromSeconds(10));
+if (moduleRecovery is not null)
+{
+    Console.Error.WriteLine(moduleRecovery);
+    return 1;
+}
 
 // The daemon does not serve the CLI surface. It owns recovery, command children and module
 // daemon handlers, so it enters its own loop before any module or product plugin is retained by
@@ -226,7 +246,14 @@ Add(
 Add(
     UpdateProductPlugin.Id,
     new UpdateProductPlugin(
-        new ProductUpdateService(http, paths, productSettings)),
+        new ProductUpdateService(
+            http,
+            paths,
+            productSettings,
+            daemonStatus: daemonGateway.StatusAsync,
+            activeOperations: daemonGateway.ActiveOperationsAsync,
+            restartDaemon: async token => await daemonGateway.RestartAsync(token)
+                .ConfigureAwait(false))),
     TrustLevel.Trusted);
 
 Add(

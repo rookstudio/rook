@@ -154,6 +154,22 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public async Task Rollback_RestoresTheReceiptOfThePreviousVersion()
+    {
+        using var layout = new Layout();
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", layout.CreatePackage("1.0.0"))).Exit.Should().Be(0);
+        (await rl.RunAsync("module", "update", layout.CreatePackage("2.0.0"))).Exit.Should().Be(0);
+        ModuleReceiptStore.Read(layout.Root, SampleId)!.Version.Should().Be("2.0.0");
+
+        (await rl.RunAsync("module", "rollback", SampleId)).Exit.Should().Be(0);
+
+        var receipt = ModuleReceiptStore.Read(layout.Root, SampleId);
+        receipt.Should().NotBeNull();
+        receipt!.Version.Should().Be("1.0.0");
+    }
+
+    [Fact]
     public async Task Rollback_WithoutABackup_Refuses()
     {
         using var layout = new Layout();
@@ -166,6 +182,61 @@ public sealed class ModuleManagementTests
         rolledBack.Exit.Should().Be(1);
         rolledBack.Written.Should().Contain("no retained rollback");
         (await rl.RunAsync("module", "list")).Written.Should().Contain("1.0.0");
+    }
+
+    [Fact]
+    public async Task Install_RefusesARevokedPackageBeforeLoadingIt()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var keyPath = Path.Combine(layout.Base, "modules.pem");
+        File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+        var revocation = WriteRevocation(
+            layout.Base,
+            "revocations.json",
+            key,
+            new ModuleRevocationEntry(SampleId, Reason: "withdrawn"));
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath)
+        {
+            RevocationPath = revocation,
+        };
+        var rl = await HarnessAsync(layout.Root, policy);
+
+        var installed = await rl.RunAsync("module", "install", package);
+
+        installed.Exit.Should().Be(1);
+        installed.Written.Should().Contain("revoked");
+        Directory.Exists(Path.Combine(layout.Root, SampleId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Rollback_RefusesToRestoreARevokedVersion()
+    {
+        using var layout = new Layout();
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", layout.CreatePackage("1.0.0"))).Exit.Should().Be(0);
+        (await rl.RunAsync("module", "update", layout.CreatePackage("2.0.0"))).Exit.Should().Be(0);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var keyPath = Path.Combine(layout.Base, "modules.pem");
+        File.WriteAllText(keyPath, key.ExportSubjectPublicKeyInfoPem());
+        var revocation = WriteRevocation(
+            layout.Base,
+            "revocations.json",
+            key,
+            new ModuleRevocationEntry(SampleId, "1.0.0", Reason: "bad rollback target"));
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive, keyPath)
+        {
+            RevocationPath = revocation,
+        };
+        var guarded = await HarnessAsync(layout.Root, policy);
+
+        var rolledBack = await guarded.RunAsync("module", "rollback", SampleId);
+
+        rolledBack.Exit.Should().Be(1);
+        rolledBack.Written.Should().Contain("revoked");
+        File.ReadAllText(Path.Combine(layout.Root, SampleId, "module.json"))
+            .Should().Contain("\"version\": \"2.0.0\"");
     }
 
     [Fact]
@@ -296,6 +367,29 @@ public sealed class ModuleManagementTests
         File.Exists(Path.Combine(layout.Root, SampleId, "module.json"))
             .Should().BeTrue("the archive becomes a normal installed module");
         (await rl.RunAsync("module", "list")).Written.Should().Contain(SampleId);
+    }
+
+    [Fact]
+    public async Task LocalArchiveInstallCanBeRestoredFromItsLock()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var archive = Path.Combine(layout.Base, "external-sample-1.0.0.tar.gz");
+        CreateTarGz(package, archive, includeBaseDirectory: true);
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", archive)).Exit.Should().Be(0);
+        var lockPath = Path.Combine(layout.Root, ModuleLockStore.FileName);
+        var document = ModuleLockStore.Read(layout.Root, out var error);
+        error.Should().BeNull();
+        document!.Modules.Should().ContainSingle().Which.Archive.Should().Be(archive);
+        var saved = Path.Combine(layout.Base, "archive.lock.json");
+        File.Copy(lockPath, saved);
+
+        (await rl.RunAsync("module", "remove", SampleId, "--yes")).Exit.Should().Be(0);
+        var restored = await rl.RunAsync("module", "restore", "--lock", saved);
+
+        restored.Exit.Should().Be(0, Because(restored));
+        File.Exists(Path.Combine(layout.Root, SampleId, "module.json")).Should().BeTrue();
     }
 
     [Fact]
@@ -449,6 +543,136 @@ public sealed class ModuleManagementTests
         audited.Written.Should().Contain("present (1 records)");
     }
 
+    [Fact]
+    public async Task Restore_RefusesALocalInstallWithoutAPortableArchive()
+    {
+        using var layout = new Layout();
+        var rl = await HarnessAsync(layout.Root);
+        (await rl.RunAsync("module", "install", layout.CreatePackage("1.0.0"))).Exit.Should().Be(0);
+        File.Exists(Path.Combine(layout.Root, ModuleLockStore.FileName)).Should().BeTrue();
+
+        var restored = await rl.RunAsync("module", "restore");
+
+        restored.Exit.Should().Be(1);
+        restored.Written.Should().Contain("cannot restore local directory installs")
+            .And.Contain(SampleId);
+        File.Exists(Path.Combine(layout.Root, SampleId, "module.json")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ModuleLockCommandReportsRestorableAndLocalEntries()
+    {
+        using var layout = new Layout();
+        Directory.CreateDirectory(layout.Root);
+        var receipt = new ModuleReceipt(
+            ModuleReceipt.CurrentSchemaVersion,
+            SampleId,
+            "1.0.0",
+            new string('a', 64),
+            "local",
+            DateTimeOffset.UtcNow,
+            []);
+        ModuleReceiptStore.Stage(layout.Root, receipt);
+        var lockPath = ModuleLockStore.Write(
+            layout.Root,
+            [receipt],
+            DateTimeOffset.UtcNow);
+
+        var document = ModuleLockStore.ReadFile(lockPath, out var error);
+
+        error.Should().BeNull();
+        document!.Modules.Should().ContainSingle().Which.Archive.Should().BeNull();
+    }
+
+    [Fact]
+    public void StartupRecoveryRollsBackAPreparedModuleJournal()
+    {
+        using var layout = new Layout();
+        var target = Path.Combine(layout.Root, SampleId);
+        var backup = Path.Combine(layout.Root, ".backups", SampleId, "previous");
+        Directory.CreateDirectory(target);
+        Directory.CreateDirectory(backup);
+        File.WriteAllText(Path.Combine(target, "value"), "new");
+        File.WriteAllText(Path.Combine(backup, "value"), "old");
+        var journal = ModuleReceiptStore.TransactionDirectoryFor(layout.Root);
+        Directory.CreateDirectory(journal);
+        File.WriteAllText(
+            Path.Combine(journal, "crashed.json"),
+            """
+            {
+              "schemaVersion": 1,
+              "operation": "module-install",
+              "state": "prepared",
+              "entries": [
+                {
+                  "target": "TARGET",
+                  "staged": "STAGED",
+                  "backup": "BACKUP",
+                  "targetExisted": true
+                }
+              ]
+            }
+            """.Replace("TARGET", target, StringComparison.Ordinal)
+                .Replace("STAGED", Path.Combine(layout.Root, "gone"), StringComparison.Ordinal)
+                .Replace("BACKUP", backup, StringComparison.Ordinal));
+
+        var error = ModuleDelivery.Recover(layout.Root);
+
+        error.Should().BeNull();
+        File.ReadAllText(Path.Combine(target, "value")).Should().Be("old");
+        Directory.Exists(backup).Should().BeFalse();
+    }
+
+    [Fact]
+    public void CachePruneKeepsTheNewestPackagesAndDeletesOnlyStaleFiles()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "rook-module-cache", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "packages"));
+        try
+        {
+            var freshPackage = Path.Combine(root, "packages", "fresh.pkg");
+            var oldPackage = Path.Combine(root, "packages", "old.pkg");
+            File.WriteAllText(freshPackage, "fresh");
+            File.WriteAllText(oldPackage, "old");
+            File.SetLastWriteTimeUtc(freshPackage, DateTime.UtcNow);
+            File.SetLastWriteTimeUtc(oldPackage, DateTime.UtcNow.AddDays(-60));
+            var oldDocument = Path.Combine(root, "old.json");
+            var freshDocument = Path.Combine(root, "fresh.json");
+            File.WriteAllText(oldDocument, "{}");
+            File.WriteAllText(freshDocument, "{}");
+            File.SetLastWriteTimeUtc(oldDocument, DateTime.UtcNow.AddDays(-60));
+            File.SetLastWriteTimeUtc(freshDocument, DateTime.UtcNow);
+            var staleTemporary = Path.Combine(root, "orphan.tmp");
+            File.WriteAllText(staleTemporary, "partial");
+            File.SetLastWriteTimeUtc(staleTemporary, DateTime.UtcNow.AddHours(-2));
+
+            var preview = ModuleCachePruner.Prune(
+                root, TimeSpan.FromDays(30), keepPackages: 1, dryRun: true);
+
+            preview.Errors.Should().BeEmpty();
+            preview.Deleted.Should().Be(3);
+            File.Exists(oldPackage).Should().BeTrue("a dry run never deletes");
+
+            var result = ModuleCachePruner.Prune(
+                root, TimeSpan.FromDays(30), keepPackages: 1, dryRun: false);
+
+            result.Deleted.Should().Be(3);
+            result.Kept.Should().Be(1);
+            result.Bytes.Should().BeGreaterThan(0);
+            result.Errors.Should().BeEmpty();
+            File.Exists(freshPackage).Should().BeTrue("the newest package stays for offline reinstall");
+            File.Exists(oldPackage).Should().BeFalse();
+            File.Exists(freshDocument).Should().BeTrue();
+            File.Exists(oldDocument).Should().BeFalse();
+            File.Exists(staleTemporary).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static void CreateTarGz(
         string source,
         string destination,
@@ -494,6 +718,29 @@ public sealed class ModuleManagementTests
         return await SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),
             (ModuleManagementPlugin.Id, plugin, TrustLevel.Trusted));
+    }
+
+    private static string WriteRevocation(
+        string directory,
+        string name,
+        ECDsa key,
+        params ModuleRevocationEntry[] entries)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var document = new ModuleRevocationDocument(
+            IssuedAt: now,
+            ExpiresAt: now.AddDays(30),
+            Revoked: entries);
+        document = document with
+        {
+            Signature = Convert.ToBase64String(key.SignData(
+                document.CanonicalBytes(),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation)),
+        };
+        var path = Path.Combine(directory, name);
+        File.WriteAllText(path, JsonSerializer.Serialize(document));
+        return path;
     }
 
     private static string Because(SurfaceFixture.Captured captured) =>

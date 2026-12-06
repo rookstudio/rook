@@ -1,8 +1,11 @@
+using System.Diagnostics;
 using System.Formats.Tar;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json;
+using Re.Application.Operations;
+using Re.GameKit;
 using Re.Modules;
 using Re.Platform.Local;
 using Re.Product;
@@ -15,19 +18,64 @@ internal sealed class ProductUpdateException(string code, string message) : Exce
     public string Code { get; } = code;
 }
 
+/// <summary>The optional desktop archive named by the signed update manifest.</summary>
+internal sealed record UpdateDesktopArtifact(string Archive, string? Sha256);
+
 /// <summary>The signed launcher update document. The detached <c>.sig</c> beside the document is
-/// verified before any field is trusted; the archive's digest is authenticated by the signed
-/// <c>SHA256SUMS</c>, not by a field this document could forge.</summary>
+/// verified before any field is trusted. <see cref="Sha256"/> binds the manifest to one exact
+/// archive; the signed <c>SHA256SUMS</c> remains the independent transport check.</summary>
 internal sealed record UpdateManifestDocument(
     string Version,
     string Channel,
     string Archive,
-    string? Notes);
+    string? Notes)
+{
+    /// <summary>The archive digest named by the manifest, when the publisher supplies one.</summary>
+    public string? Sha256 { get; init; }
+
+    /// <summary>The optional desktop bundle published with the same launcher version.</summary>
+    public UpdateDesktopArtifact? Desktop { get; init; }
+}
 
 internal sealed record LoadedUpdateManifest(
     UpdateManifestDocument Document,
     string Source,
     string LatestVersion);
+
+/// <summary>The CLI tree restored by <c>rl update rollback</c>.</summary>
+internal sealed record LauncherUpdateRollbackView(
+    string Version,
+    string Path,
+    string RestoredFrom,
+    string Previous);
+
+/// <summary>A desktop bundle check. The shell shares the launcher version but has its own tree.</summary>
+internal sealed record DesktopUpdateView(
+    string Channel,
+    string CurrentVersion,
+    string LatestVersion,
+    bool Available,
+    bool Verified,
+    string Source,
+    string? Notes,
+    string Path);
+
+internal sealed record DesktopUpdateApplyView(
+    string Version,
+    string Path,
+    string Source,
+    bool RestartRequired)
+{
+    /// <summary>True when the bundle is staged beside the install root and will be swapped by
+    /// <c>run.sh</c> on the next launch instead of replacing a running shell now.</summary>
+    public bool Staged { get; init; }
+}
+
+internal sealed record DesktopUpdateRollbackView(
+    string Version,
+    string Path,
+    string RestoredFrom,
+    string Previous);
 
 /// <summary>Checks and applies a signed launcher update using the same release key and atomic
 /// directory swap the shell installer uses. The service never trusts a manifest field before the
@@ -38,7 +86,10 @@ internal sealed class ProductUpdateService(
     ISettingsService settings,
     string? currentVersion = null,
     string? binDirectory = null,
-    string? releaseKeyPem = null)
+    string? releaseKeyPem = null,
+    Func<CancellationToken, Task<DaemonStatus>>? daemonStatus = null,
+    Func<CancellationToken, Task<int?>>? activeOperations = null,
+    Func<CancellationToken, Task>? restartDaemon = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string _currentVersion = Normalize(
@@ -76,24 +127,206 @@ internal sealed class ProductUpdateService(
             loaded.Document.Notes);
     }
 
-    public async Task<LauncherUpdateApplyView> ApplyAsync(CancellationToken ct)
+    public async Task<DesktopUpdateView> CheckDesktopAsync(CancellationToken ct)
+    {
+        var channel = await ChannelAsync(ct).ConfigureAwait(false);
+        var configured = (await settings.GetAsync(ProductSettingKeys.UpdateManifest, ct)
+            .ConfigureAwait(false)).Value.Trim();
+        var current = ReadDesktopVersion();
+        var loaded = await ReadManifestAsync(ct).ConfigureAwait(false);
+        if (loaded is null)
+        {
+            return new DesktopUpdateView(
+                channel,
+                current,
+                current,
+                Available: false,
+                Verified: false,
+                Source: configured,
+                Notes: configured.Length == 0
+                    ? "No signed update source is configured. Set updates.manifest or RL_UPDATE_MANIFEST."
+                    : "No signed update manifest is published at the configured source yet.",
+                paths.DesktopRoot);
+        }
+
+        var artifact = loaded.Document.Desktop;
+        var available = artifact is not null
+            && current != "unknown"
+            && IsNewer(loaded.LatestVersion, current)
+            && ChannelAllows(channel, loaded.Document.Channel);
+        return new DesktopUpdateView(
+            channel,
+            current,
+            loaded.LatestVersion,
+            available,
+            Verified: true,
+            loaded.Source,
+            artifact is null
+                ? "The signed manifest does not name a desktop bundle."
+                : loaded.Document.Notes,
+            paths.DesktopRoot);
+    }
+
+    public async Task<DesktopUpdateApplyView> ApplyDesktopAsync(
+        CancellationToken ct,
+        bool allowRunning = false,
+        bool stage = false)
+    {
+        if (RelocateUpdaterIfNeeded())
+            throw new InvalidOperationException("The updating process was replaced.");
+        var channel = await ChannelAsync(ct).ConfigureAwait(false);
+        var loaded = await ReadManifestAsync(ct).ConfigureAwait(false)
+            ?? throw new ProductUpdateException(
+                "UPDATE_SOURCE_MISSING",
+                "No signed update source is configured. Set updates.manifest or RL_UPDATE_MANIFEST.");
+        var artifact = loaded.Document.Desktop
+            ?? throw new ProductUpdateException(
+                "UPDATE_DESKTOP_UNAVAILABLE",
+                "The signed manifest does not name a desktop bundle.");
+        if (!ChannelAllows(channel, loaded.Document.Channel))
+            throw new ProductUpdateException(
+                "UPDATE_CHANNEL_MISMATCH",
+                $"The manifest publishes the {loaded.Document.Channel} channel; "
+                + $"this launcher follows {channel}.");
+        if (!Directory.Exists(paths.DesktopRoot)
+            || !File.Exists(Path.Combine(paths.DesktopRoot, "VERSION")))
+        {
+            throw new ProductUpdateException(
+                "UPDATE_DESKTOP_NOT_INSTALLED",
+                $"No desktop bundle is installed at {paths.DesktopRoot}. "
+                + "Install it once with scripts/install-desktop.sh.");
+        }
+
+        if (!stage)
+            EnsureDesktopStopped(allowRunning);
+        var current = ReadDesktopVersion();
+        if (!IsNewer(loaded.LatestVersion, current))
+            throw new ProductUpdateException(
+                "UPDATE_UNAVAILABLE",
+                $"The latest published version is {loaded.LatestVersion}; "
+                + $"the desktop bundle is already {current}.");
+
+        RecoverLauncherTransaction();
+        var archiveSource = ResolveSibling(loaded.Source, artifact.Archive);
+        var directory = Path.Combine(Path.GetTempPath(), $"re-desktop-update-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        var parent = Path.GetDirectoryName(paths.DesktopRoot)
+            ?? throw new ProductUpdateException(
+                "UPDATE_INSTALL_FAILED", "The desktop root has no parent directory.");
+        Directory.CreateDirectory(parent);
+        var staging = Path.Combine(parent, $".desktop-update-{Guid.NewGuid():N}");
+        try
+        {
+            var archive = Path.Combine(directory, Path.GetFileName(archiveSource));
+            await DownloadAsync(archiveSource, archive, ct).ConfigureAwait(false);
+            await VerifyArchiveAsync(archive, archiveSource, artifact.Sha256, ct)
+                .ConfigureAwait(false);
+            Extract(archive, staging);
+            FlattenSingleRoot(staging);
+            ValidateDesktopTree(staging, loaded.LatestVersion);
+            MakeDesktopExecutable(staging);
+            if (stage)
+            {
+                StageDesktop(staging);
+                return new DesktopUpdateApplyView(
+                    loaded.LatestVersion,
+                    paths.DesktopRoot + ".pending",
+                    archiveSource,
+                    RestartRequired: true)
+                {
+                    Staged = true,
+                };
+            }
+
+            InstallDesktop(staging, current);
+            return new DesktopUpdateApplyView(
+                loaded.LatestVersion,
+                paths.DesktopRoot,
+                archiveSource,
+                RestartRequired: true);
+        }
+        finally
+        {
+            TryDeleteDirectory(staging);
+            TryDeleteDirectory(directory);
+        }
+    }
+
+    public DesktopUpdateRollbackView RollbackDesktop(bool allowRunning = false)
+    {
+        if (RelocateUpdaterIfNeeded())
+            throw new InvalidOperationException("The updating process was replaced.");
+        RecoverLauncherTransaction();
+        EnsureDesktopStopped(allowRunning);
+        var previous = DesktopPreviousRoot;
+        if (!File.Exists(Path.Combine(previous, "VERSION"))
+            || !File.Exists(Path.Combine(previous, "run.sh"))
+            || !File.Exists(Path.Combine(previous, "rook_desktop")))
+        {
+            throw new ProductUpdateException(
+                "UPDATE_ROLLBACK_UNAVAILABLE",
+                $"No retained desktop bundle exists at {previous}.");
+        }
+
+        var current = paths.DesktopRoot;
+        var aside = $"{current}.failed-{Guid.NewGuid():N}";
+        try
+        {
+            using var transaction = DeliveryTransaction.Begin(
+                JournalDirectory(Path.GetDirectoryName(current)!),
+                "desktop-rollback");
+            transaction.Plan(current, previous, aside);
+            transaction.Commit();
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException)
+        {
+            throw new ProductUpdateException(
+                "UPDATE_INSTALL_FAILED",
+                $"Could not restore {previous}: {exception.Message}");
+        }
+
+        return new DesktopUpdateRollbackView(
+            ReadDesktopVersionAt(current),
+            current,
+            previous,
+            aside);
+    }
+
+    public async Task<LauncherUpdateApplyView> ApplyAsync(
+        CancellationToken ct,
+        bool allowSameVersion = false)
     {
         var channel = await ChannelAsync(ct).ConfigureAwait(false);
         var loaded = await ReadManifestAsync(ct).ConfigureAwait(false)
             ?? throw new ProductUpdateException(
                 "UPDATE_SOURCE_MISSING",
                 "No signed update source is configured. Set updates.manifest or RL_UPDATE_MANIFEST.");
-        if (!IsNewer(loaded.LatestVersion, _currentVersion))
+        var sameVersion = string.Equals(
+            loaded.LatestVersion,
+            _currentVersion,
+            StringComparison.Ordinal);
+        if (!IsNewer(loaded.LatestVersion, _currentVersion)
+            && !(allowSameVersion && sameVersion))
+        {
             throw new ProductUpdateException(
                 "UPDATE_UNAVAILABLE",
                 $"The latest published version is {loaded.LatestVersion}; "
-                + $"this launcher is already {_currentVersion}.");
+                + $"this launcher is already {_currentVersion}. "
+                + (sameVersion && !allowSameVersion
+                    ? "Pass --repair to reinstall the same signed release."
+                    : "A repair cannot downgrade the launcher."));
+        }
         if (!ChannelAllows(channel, loaded.Document.Channel))
             throw new ProductUpdateException(
                 "UPDATE_CHANNEL_MISMATCH",
                 $"The manifest publishes the {loaded.Document.Channel} channel; "
                 + $"this launcher follows {channel}.");
 
+        if (RelocateUpdaterIfNeeded())
+            throw new InvalidOperationException("The updating process was replaced.");
+        RecoverLauncherTransaction();
         var archiveSource = ResolveSibling(loaded.Source, loaded.Document.Archive);
         var directory = Path.Combine(Path.GetTempPath(), $"re-update-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
@@ -108,7 +341,12 @@ internal sealed class ProductUpdateService(
         {
             var archive = Path.Combine(directory, Path.GetFileName(archiveSource));
             await DownloadAsync(archiveSource, archive, ct).ConfigureAwait(false);
-            await VerifyArchiveAsync(archive, archiveSource, ct).ConfigureAwait(false);
+            await VerifyArchiveAsync(
+                    archive,
+                    archiveSource,
+                    loaded.Document.Sha256,
+                    ct)
+                .ConfigureAwait(false);
 
             Extract(archive, staging);
             if (!File.Exists(Path.Combine(staging, "rl")))
@@ -123,6 +361,11 @@ internal sealed class ProductUpdateService(
                     UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
                     | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
                     | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            await SmokeTestAsync(
+                    Path.Combine(staging, "rl"),
+                    loaded.LatestVersion,
+                    ct)
+                .ConfigureAwait(false);
             Install(staging);
             return new LauncherUpdateApplyView(
                 loaded.LatestVersion,
@@ -193,12 +436,50 @@ internal sealed class ProductUpdateService(
             throw new ProductUpdateException(
                 "UPDATE_MANIFEST_INVALID",
                 "The signed update manifest must name version, channel and archive.");
+        if (!IsBareArchiveName(document.Archive))
+            throw new ProductUpdateException(
+                "UPDATE_MANIFEST_INVALID",
+                "The signed update manifest must name the archive as a bare file name.");
+        if (document.Desktop is { } desktop)
+        {
+            if (!IsBareArchiveName(desktop.Archive))
+                throw new ProductUpdateException(
+                    "UPDATE_MANIFEST_INVALID",
+                    "The signed update manifest must name the desktop archive as a bare file name.");
+            if (desktop.Sha256 is { Length: > 0 } desktopDigest
+                && (desktopDigest.Length != 64
+                    || !desktopDigest.All(char.IsAsciiHexDigit)))
+            {
+                throw new ProductUpdateException(
+                    "UPDATE_MANIFEST_INVALID",
+                    "The signed update manifest's desktop sha256 is not 64 hexadecimal characters.");
+            }
+        }
+
+        if (document.Notes is { Length: > 16 * 1024 })
+            throw new ProductUpdateException(
+                "UPDATE_MANIFEST_INVALID",
+                "The signed update manifest's notes exceed 16 KiB.");
+        if (document.Sha256 is { Length: > 0 } digest
+            && (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit)))
+            throw new ProductUpdateException(
+                "UPDATE_MANIFEST_INVALID",
+                "The signed update manifest's sha256 is not 64 hexadecimal characters.");
         var latest = Normalize(document.Version);
         return new LoadedUpdateManifest(document, source, latest);
     }
 
+    private static bool IsBareArchiveName(string? archive) =>
+        !string.IsNullOrWhiteSpace(archive)
+        && !archive.Contains('/', StringComparison.Ordinal)
+        && !archive.Contains('\\', StringComparison.Ordinal)
+        && archive is not "." and not "..";
+
     private async Task VerifyArchiveAsync(
-        string archive, string archiveSource, CancellationToken ct)
+        string archive,
+        string archiveSource,
+        string? manifestDigest,
+        CancellationToken ct)
     {
         var sumsSource = ResolveSibling(archiveSource, "SHA256SUMS");
         var signatureSource = sumsSource + ".sig";
@@ -226,6 +507,193 @@ internal sealed class ProductUpdateService(
                 "UPDATE_CHECKSUM_MISMATCH",
                 $"The update archive does not match the signed checksum "
                 + $"(expected {expected}, got {actual}).");
+        if (manifestDigest is { Length: > 0 }
+            && !string.Equals(manifestDigest, actual, StringComparison.OrdinalIgnoreCase))
+            throw new ProductUpdateException(
+                "UPDATE_ARCHIVE_DIGEST_MISMATCH",
+                $"The update archive does not match the signed manifest "
+                + $"(manifest {manifestDigest.ToLowerInvariant()}, got {actual}).");
+    }
+
+    /// <summary>Runs the staged executable once before it replaces a working tree. A binary that
+    /// cannot start on this host must not become the installed launcher.</summary>
+    private static async Task SmokeTestAsync(
+        string executable,
+        string expectedVersion,
+        CancellationToken ct)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+
+        using var process = new Process
+        {
+            StartInfo = new ProcessStartInfo(executable)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                ArgumentList = { "--version" },
+            },
+        };
+        try
+        {
+            if (!process.Start())
+                throw new ProductUpdateException(
+                    "UPDATE_SMOKE_FAILED", "The staged launcher could not be started.");
+            // Drain both pipes: a build that prints module warnings must not fill the pipe buffer
+            // and hang before `--version` exits.
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            var output = (await stdout.ConfigureAwait(false)).Trim();
+            await stderr.ConfigureAwait(false);
+            if (process.ExitCode == 0)
+            {
+                var reported = output.StartsWith("rl ", StringComparison.Ordinal)
+                    ? output[3..].Split(' ', 2)[0]
+                    : "unknown";
+                if (!string.Equals(
+                        Normalize(reported),
+                        Normalize(expectedVersion),
+                        StringComparison.Ordinal))
+                {
+                    throw new ProductUpdateException(
+                        "UPDATE_VERSION_MISMATCH",
+                        $"The staged launcher reports {reported}, but the signed manifest names "
+                        + $"{expectedVersion}.");
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            TryKill(process);
+            throw new ProductUpdateException(
+                "UPDATE_SMOKE_FAILED",
+                "The staged launcher did not answer `--version` within 20 seconds.");
+        }
+        catch (Exception exception) when (exception is not ProductUpdateException
+            and not OperationCanceledException)
+        {
+            throw new ProductUpdateException(
+                "UPDATE_SMOKE_FAILED",
+                $"The staged launcher could not run: {exception.Message}");
+        }
+
+        if (process.ExitCode != 0)
+            throw new ProductUpdateException(
+                "UPDATE_SMOKE_FAILED",
+                $"The staged launcher exited {process.ExitCode} for `--version`.");
+    }
+
+    private static void TryKill(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+                process.Kill(entireProcessTree: true);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException
+            or System.ComponentModel.Win32Exception
+            or NotSupportedException)
+        {
+            // The process is already gone or cannot be signalled; the update is refused either way.
+        }
+    }
+
+    /// <summary>Restarts the daemon only when it is idle, so an update never cancels hosted work.
+    /// A daemon that hosted this command defers the restart to the surface that owns it; stopping
+    /// the parent would cancel the child running the update.</summary>
+    internal async Task<string?> RestartDaemonIfIdleAsync(CancellationToken ct)
+    {
+        if (daemonStatus is null)
+            return null;
+        try
+        {
+            var status = await daemonStatus(ct).ConfigureAwait(false);
+            if (!status.Listening)
+                return "not running";
+            var version = status.DaemonVersion ?? "unknown";
+            if (string.Equals(
+                    Environment.GetEnvironmentVariable("RL_DAEMON_HOSTED"),
+                    "1",
+                    StringComparison.Ordinal))
+            {
+                return $"running {version}; restart deferred (hosted update)";
+            }
+
+            var active = activeOperations is null ? null : await activeOperations(ct).ConfigureAwait(false);
+            if (active is null)
+                return $"running {version}; restart deferred (active state unknown)";
+            if (active > 0)
+                return $"running {version}; restart deferred ({active} active operation(s))";
+            if (restartDaemon is null)
+                return $"running {version}; restart required";
+
+            try
+            {
+                await restartDaemon(ct).ConfigureAwait(false);
+                return "restarted";
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return $"running {version}; restart failed: {exception.Message}";
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return $"status unavailable: {exception.Message}";
+        }
+    }
+
+    /// <summary>The one retained tree a rollback can restore. A successful update keeps the
+    /// replaced tree here; the next update rotates it out.</summary>
+    internal string PreviousRoot => paths.CliRoot + ".previous";
+
+    /// <summary>Restores the retained tree and keeps the failed tree beside it for diagnosis.</summary>
+    internal LauncherUpdateRollbackView Rollback()
+    {
+        if (RelocateUpdaterIfNeeded())
+            throw new InvalidOperationException("The updating process was replaced.");
+        RecoverLauncherTransaction();
+        var previous = PreviousRoot;
+        if (!File.Exists(Path.Combine(previous, "rl"))
+            || !Directory.Exists(Path.Combine(previous, "modules")))
+        {
+            throw new ProductUpdateException(
+                "UPDATE_ROLLBACK_UNAVAILABLE",
+                $"No retained launcher tree exists at {previous}.");
+        }
+
+        var current = paths.CliRoot;
+        var aside = $"{current}.failed-{Guid.NewGuid():N}";
+        // Keep the convenience link pointing at the stable `cli/rl` path before the swap. If it is
+        // recreated after the directory move, the runtime may reopen its own old executable path,
+        // now owned by the new tree, and fault while resolving native APIs.
+        LinkExecutable();
+        try
+        {
+            using var transaction = DeliveryTransaction.Begin(
+                JournalDirectory(Path.GetDirectoryName(current)!),
+                "launcher-rollback");
+            transaction.Plan(current, previous, aside);
+            transaction.Commit();
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException)
+        {
+            throw new ProductUpdateException(
+                "UPDATE_INSTALL_FAILED",
+                $"Could not restore {previous}: {exception.Message}");
+        }
+
+        return new LauncherUpdateRollbackView(
+            ReadExecutableVersion(Path.Combine(current, "rl")),
+            current,
+            previous,
+            aside);
     }
 
     private void Install(string staging)
@@ -234,28 +702,344 @@ internal sealed class ProductUpdateService(
             ?? throw new ProductUpdateException(
                 "UPDATE_INSTALL_FAILED", "The CLI root has no parent directory.");
         Directory.CreateDirectory(parent);
-        var old = $"{paths.CliRoot}.old-{Guid.NewGuid():N}";
-        var movedOld = false;
+        var previous = PreviousRoot;
+        RotateRetainedTree(previous);
+
+        var installedVersion = ReadExecutableVersion(Path.Combine(paths.CliRoot, "rl"));
+        if (installedVersion != "unknown"
+            && !string.Equals(installedVersion, _currentVersion, StringComparison.Ordinal))
+        {
+            throw new ProductUpdateException(
+                "UPDATE_TREE_CHANGED",
+                $"The CLI tree now reports {installedVersion}, but this updater started as "
+                + $"{_currentVersion}. Another update won the race; retry the command.");
+        }
+
+        // Create or repair the link while `cli/rl` still exists. The target path does not change
+        // across the swap, so the link remains valid; touching it after the move can make the
+        // running single-file host reopen its replaced executable path.
+        LinkExecutable();
+        using (var transaction = DeliveryTransaction.Begin(
+                   JournalDirectory(parent),
+                   "launcher-update"))
+        {
+            transaction.Plan(paths.CliRoot, staging, previous);
+            transaction.Commit();
+        }
+    }
+
+    /// <summary>A running single-file launcher may reopen its own executable path after the CLI
+    /// tree is moved. Run update/rollback from a copy outside the tree so the swap can never
+    /// replace the executable the process is paging from. Returns false when relocation does not
+    /// apply (tests, an already-relocated child, or an executable outside this CLI root).</summary>
+    private bool RelocateUpdaterIfNeeded()
+    {
+        if (string.Equals(
+                Environment.GetEnvironmentVariable("RL_UPDATE_STABLE_PROCESS"),
+                "1",
+                StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var executable = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(executable))
+            return false;
+        var fullExecutable = Path.GetFullPath(executable);
+        var cliRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths.CliRoot))
+            + Path.DirectorySeparatorChar;
+        var desktopRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths.DesktopRoot))
+            + Path.DirectorySeparatorChar;
+        if (!fullExecutable.StartsWith(cliRoot, StringComparison.Ordinal)
+            && !fullExecutable.StartsWith(desktopRoot, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var updaterRoot = Path.Combine(paths.Data, ".updater");
         try
         {
-            if (Directory.Exists(paths.CliRoot))
+            // A previous updater copy is never the running executable of this process; prune it
+            // before the swap, not after, so the parent performs no file work once `cli` moved.
+            if (Directory.Exists(updaterRoot))
             {
-                Directory.Move(paths.CliRoot, old);
-                movedOld = true;
+                foreach (var stale in Directory.EnumerateDirectories(updaterRoot))
+                    TryDeleteDirectory(stale);
             }
-            Directory.Move(staging, paths.CliRoot);
-            if (movedOld)
-                Directory.Delete(old, recursive: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            if (movedOld && !Directory.Exists(paths.CliRoot) && Directory.Exists(old))
-                Directory.Move(old, paths.CliRoot);
-            throw new ProductUpdateException(
-                "UPDATE_INSTALL_FAILED",
-                $"Could not replace {paths.CliRoot}: {exception.Message}");
+            // A leftover copy is harmless; never fail the update because cleanup was refused.
         }
 
+        var directory = Path.Combine(updaterRoot, Environment.ProcessId.ToString());
+        var copy = Path.Combine(directory, "rl");
+        try
+        {
+            Directory.CreateDirectory(directory);
+            File.Copy(executable, copy, overwrite: true);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(
+                    copy,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                    | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+                    | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+            }
+
+            var start = new ProcessStartInfo(copy)
+            {
+                UseShellExecute = false,
+            };
+            foreach (var argument in Environment.GetCommandLineArgs().Skip(1))
+                start.ArgumentList.Add(argument);
+            start.Environment["RL_UPDATE_STABLE_PROCESS"] = "1";
+            using var child = Process.Start(start)
+                ?? throw new ProductUpdateException(
+                    "UPDATE_INSTALL_FAILED", "Could not start the relocated updater.");
+            child.WaitForExit();
+            // The child exits before the swapped tree is used; the parent must not touch the new
+            // tree or its own old path again. The copy is pruned by the next relocation or uninstall.
+            Environment.Exit(child.ExitCode);
+            return true;
+        }
+        catch (ProductUpdateException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or System.ComponentModel.Win32Exception
+            or InvalidOperationException)
+        {
+            TryDeleteDirectory(directory);
+            throw new ProductUpdateException(
+                "UPDATE_INSTALL_FAILED",
+                $"Could not start the updater outside the CLI tree: {exception.Message}");
+        }
+    }
+
+    internal string DesktopPreviousRoot => paths.DesktopRoot + ".previous";
+
+    /// <summary>Keeps one previous tree at a stable path. An old copy is rotated aside first so a
+    /// failed update never has to overwrite the tree a rollback would restore.</summary>
+    private static void RotateRetainedTree(string previous)
+    {
+        if (!Directory.Exists(previous))
+            return;
+        var stale = $"{previous}-{Guid.NewGuid():N}";
+        try
+        {
+            Directory.Move(previous, stale);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException)
+        {
+            try
+            {
+                Directory.Delete(previous, recursive: true);
+            }
+            catch (Exception deleteFailure) when (deleteFailure is IOException
+                or UnauthorizedAccessException)
+            {
+                throw new ProductUpdateException(
+                    "UPDATE_INSTALL_FAILED",
+                    $"Could not rotate the retained tree '{previous}': "
+                    + deleteFailure.Message);
+            }
+        }
+
+        TryDeleteDirectory(stale);
+    }
+
+    /// <summary>Stages a validated desktop tree beside the install root. The next run.sh launch
+    /// swaps it in, so a running Flutter shell never loses assets to a rename underneath it.</summary>
+    private void StageDesktop(string staging)
+    {
+        var parent = Path.GetDirectoryName(paths.DesktopRoot)
+            ?? throw new ProductUpdateException(
+                "UPDATE_INSTALL_FAILED", "The desktop root has no parent directory.");
+        var pending = paths.DesktopRoot + ".pending";
+        var backup = pending + ".previous-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            using var transaction = DeliveryTransaction.Begin(
+                JournalDirectory(parent),
+                "desktop-stage");
+            transaction.Plan(
+                pending,
+                staging,
+                Directory.Exists(pending) ? backup : null);
+            transaction.Commit();
+            TryDeleteDirectory(backup);
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException)
+        {
+            throw new ProductUpdateException(
+                "UPDATE_INSTALL_FAILED",
+                $"Could not stage the desktop bundle at {pending}: {exception.Message}");
+        }
+    }
+
+    private void InstallDesktop(string staging, string expectedVersion)
+    {
+        var parent = Path.GetDirectoryName(paths.DesktopRoot)
+            ?? throw new ProductUpdateException(
+                "UPDATE_INSTALL_FAILED", "The desktop root has no parent directory.");
+        Directory.CreateDirectory(parent);
+        var previous = DesktopPreviousRoot;
+        RotateRetainedTree(previous);
+
+        using (var transaction = DeliveryTransaction.Begin(
+                   JournalDirectory(parent),
+                   "desktop-update"))
+        {
+            var current = ReadDesktopVersion();
+            if (current != "unknown"
+                && !string.Equals(current, expectedVersion, StringComparison.Ordinal))
+            {
+                throw new ProductUpdateException(
+                    "UPDATE_DESKTOP_TREE_CHANGED",
+                    $"The desktop bundle now reports {current}, but this update started as "
+                    + $"{expectedVersion}. Another update won the race; retry the command.");
+            }
+
+            transaction.Plan(paths.DesktopRoot, staging, previous);
+            transaction.Commit();
+        }
+    }
+
+    private void EnsureDesktopStopped(bool allowRunning = false)
+    {
+        if (allowRunning || !Directory.Exists(paths.DesktopRoot))
+            return;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths.DesktopRoot))
+            + Path.DirectorySeparatorChar;
+        foreach (var process in Process.GetProcessesByName("rook_desktop"))
+        {
+            using (process)
+            {
+                try
+                {
+                    var executable = process.MainModule?.FileName;
+                    if (executable is not null
+                        && Path.GetFullPath(executable).StartsWith(root, StringComparison.Ordinal))
+                    {
+                        throw new ProductUpdateException(
+                            "UPDATE_DESKTOP_RUNNING",
+                            $"Rook desktop is running from {paths.DesktopRoot}; quit it before "
+                            + "updating or rolling back the bundle.");
+                    }
+                }
+                catch (Exception exception) when (exception is InvalidOperationException
+                    or System.ComponentModel.Win32Exception
+                    or NotSupportedException
+                    or UnauthorizedAccessException)
+                {
+                    // A process we cannot inspect cannot be proven to be this bundle; the swap
+                    // still uses rename, so an open old image remains valid until restart.
+                }
+            }
+        }
+    }
+
+    private string ReadDesktopVersion() => ReadDesktopVersionAt(paths.DesktopRoot);
+
+    private static string ReadDesktopVersionAt(string root)
+    {
+        try
+        {
+            var path = Path.Combine(root, "VERSION");
+            return File.Exists(path) ? File.ReadAllText(path).Trim() : "unknown";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return "unknown";
+        }
+    }
+
+    private static void ValidateDesktopTree(string root, string expectedVersion)
+    {
+        if (!File.Exists(Path.Combine(root, "VERSION"))
+            || !File.Exists(Path.Combine(root, "run.sh"))
+            || !File.Exists(Path.Combine(root, "rook_desktop")))
+        {
+            throw new ProductUpdateException(
+                "UPDATE_INVALID_ARCHIVE",
+                "The desktop archive has no VERSION, run.sh and rook_desktop.");
+        }
+
+        var version = ReadDesktopVersionAt(root);
+        if (!string.Equals(version, expectedVersion, StringComparison.Ordinal))
+        {
+            throw new ProductUpdateException(
+                "UPDATE_DESKTOP_VERSION_MISMATCH",
+                $"The desktop archive reports {version}, but the signed manifest names "
+                + $"{expectedVersion}.");
+        }
+    }
+
+    /// <summary>A packaged desktop archive stores the bundle directory at its root; accept either
+    /// shape while keeping every file under the staging directory.</summary>
+    private static void FlattenSingleRoot(string staging)
+    {
+        if (File.Exists(Path.Combine(staging, "VERSION")))
+            return;
+        var directories = Directory.GetDirectories(staging);
+        if (directories.Length != 1)
+            return;
+        var inner = directories[0];
+        if (!File.Exists(Path.Combine(inner, "VERSION")))
+            return;
+        var aside = staging + ".root-" + Guid.NewGuid().ToString("N");
+        Directory.Move(inner, aside);
+        Directory.Delete(staging, recursive: true);
+        Directory.Move(aside, staging);
+    }
+
+    private static void MakeDesktopExecutable(string root)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        foreach (var name in new[] { "run.sh", "rook_desktop", "rookd", "rl", "install-desktop.sh" })
+        {
+            var path = Path.Combine(root, name);
+            if (!File.Exists(path))
+                continue;
+            File.SetUnixFileMode(
+                path,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
+                | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+        }
+    }
+
+    private static string JournalDirectory(string parent) =>
+        Path.Combine(parent, ".transactions");
+
+    private void RecoverLauncherTransaction()
+    {
+        var parent = Path.GetDirectoryName(paths.CliRoot)
+            ?? throw new ProductUpdateException(
+                "UPDATE_INSTALL_FAILED", "The CLI root has no parent directory.");
+        try
+        {
+            DeliveryTransaction.Recover(JournalDirectory(parent));
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException)
+        {
+            throw new ProductUpdateException(
+                "UPDATE_RECOVERY_FAILED",
+                $"An interrupted launcher transaction could not be recovered: {exception.Message}");
+        }
+    }
+
+    private void LinkExecutable()
+    {
         var bin = binDirectory ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin");
         if (OperatingSystem.IsWindows())
@@ -272,6 +1056,59 @@ internal sealed class ProductUpdateService(
         {
             // The tree is installed; a missing convenience link is not worth failing the update.
             _ = exception.Message;
+        }
+    }
+
+    private static string ReadExecutableVersion(string executable)
+    {
+        if (!File.Exists(executable))
+            return "unknown";
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(executable)
+            {
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                ArgumentList = { "--version" },
+            });
+            if (process is null)
+                return "unknown";
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            _ = process.StandardError.ReadToEndAsync();
+            process.WaitForExit(10_000);
+            if (!process.HasExited)
+            {
+                TryKill(process);
+                return "unknown";
+            }
+
+            var text = output.GetAwaiter().GetResult().Trim();
+            return text.StartsWith("rl ", StringComparison.Ordinal)
+                ? text[3..].Split(' ', 2)[0]
+                : "unknown";
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException
+            or System.ComponentModel.Win32Exception
+            or OperationCanceledException)
+        {
+            return "unknown";
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A leftover tree is recoverable; the installed tree is already correct.
         }
     }
 
@@ -391,12 +1228,13 @@ internal sealed class ProductUpdateService(
 
     private ECDsa ReleaseKey()
     {
-        var configured = Environment.GetEnvironmentVariable("RL_RELEASE_TRUST_KEY");
+        var configured = Environment.GetEnvironmentVariable("RL_UPDATE_TRUST_KEY")
+            ?? Environment.GetEnvironmentVariable("RL_RELEASE_TRUST_KEY");
         var pem = _releaseKeyPem.Length > 0
             ? _releaseKeyPem
             : configured is { Length: > 0 } path
                 ? File.ReadAllText(path)
-                : OfficialTrust.PublicKeyPem;
+                : OfficialTrust.UpdatePublicKeyPem;
         if (!ModuleTrustVerifier.TryImportPublicKey(pem, out var key, out var error))
             throw new ProductUpdateException(
                 "UPDATE_TRUST_KEY_INVALID", error ?? "The release key is invalid.");

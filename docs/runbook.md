@@ -57,7 +57,9 @@ not signalled.
 diagnostic operation so attach/detach/cancel can be exercised without a game. `scripts/check-daemon-attach.sh`
 runs that journey against a throwaway home and is part of `gate.sh`.
 
-Module rollback: `rl module rollback <id>` restores the newest `.backups/<id>/<timestamp>` after
+Module lock/restore: `rl module lock` writes `modules.lock.json`; `rl module restore
+[--lock PATH]` downloads the exact archives it names and commits one journaled transaction. Module
+rollback: `rl module rollback <id>` restores the newest `.backups/<id>/<timestamp>` after
 validating it with the current trust policy; the replaced tree becomes another rollback point.
 `rl module registry update <id>` or `rl module registry update --all` resolves newer signed registry
 offers and uses the same install path; a module installed from a local directory is skipped, and a
@@ -104,7 +106,8 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
    `ROOK_MODULES_ROOT=../rook-modules ./scripts/check-library-desktop.sh` to exercise the optional
    local-library payloads and a supervised launch through the real daemon and gRPC edge.
 4. `rl-linux-x64.tar.gz.sha256`, signed `SHA256SUMS`, and `update.json` plus `.sig` are uploaded and
-   verified by a real install.
+   verified by a real install; `check-release-update.sh` also applies and rolls back a synthetic
+   desktop artifact from the same signed manifest.
 5. No tag or push is claimed without a reproduced CI run. The private signing key stays outside the
    repository. A release is still blocked until the release workflow has a recorded green run and a
    fresh-clone install is recorded. Artifacts carry a signed checksum; the installer binary itself
@@ -121,3 +124,20 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
 | Remote/CI | CI workflow exists with pinned core and ReLib revisions | no verified push/tag/fresh-clone run; the registry index is published but its release is not exercised from CI |
 
 These rows are blockers, not flaky checks. They must not be marked green from a Linux checkout.
+
+## Interrupted delivery
+
+Launcher swaps and module mutations are journaled under `rook/.transactions` and
+`rook/user-modules/.transactions`. The next operation under the same lock rolls an interrupted set
+back. If a crash left `rook/cli` missing, run the retained tree directly:
+
+```bash
+~/.local/share/rook/cli.previous/rl update rollback
+```
+
+A committed journal is deleted; the backups stay for `rl update rollback` or
+`rl module rollback <id>`. `rl module audit` reports a receipt whose dependency is missing or whose
+installed version no longer satisfies the recorded range. Registry downloads live under
+`$XDG_CACHE_HOME/rook/registry`; `rl module cache prune --dry-run` previews removal and
+`rl module cache prune --yes` deletes only expired cache, never installed modules or receipts.
+Desktop in-app updates stage `app.pending`; the packaged `run.sh` swaps it before starting Flutter.

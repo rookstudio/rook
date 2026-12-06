@@ -146,6 +146,13 @@ public sealed record ModuleTrustPolicy(
     /// pinned startup refuses modules rather than silently skipping revocation.</summary>
     public string? RevocationPath { get; init; }
 
+    /// <summary>An optional revocation anchor distinct from the module anchor. When null,
+    /// revocations verify with the module trust set for backward compatibility.</summary>
+    public string? RevocationPublicKeyPath { get; init; }
+
+    /// <summary>An embedded revocation anchor, used when no path is configured.</summary>
+    public string? RevocationPublicKeyPem { get; init; }
+
     /// <summary>Optional absolute URL for the signed revocation feed. Absent means the official
     /// primary and mirror are used; a local <see cref="RevocationPath"/> still wins. The feed is
     /// fetched only by audit, verify and registry install, never during module load.</summary>
@@ -190,6 +197,10 @@ public sealed record ModuleTrustPolicy(
         revocationPath = string.IsNullOrWhiteSpace(revocationPath)
             ? null
             : revocationPath.Trim();
+        var revocationKeyPath = read("RL_REVOCATION_TRUST_KEY");
+        revocationKeyPath = string.IsNullOrWhiteSpace(revocationKeyPath)
+            ? null
+            : revocationKeyPath.Trim();
         var revocationsUrl = read(ModuleRevocationFeed.UrlVariable);
         revocationsUrl = string.IsNullOrWhiteSpace(revocationsUrl)
             ? null
@@ -208,6 +219,7 @@ public sealed record ModuleTrustPolicy(
 
         return new ModuleTrustPolicy(mode, keyPath)
         {
+            RevocationPublicKeyPath = revocationKeyPath,
             Keys = keys,
             ConfigurationError = error,
             RevocationPath = revocationPath,

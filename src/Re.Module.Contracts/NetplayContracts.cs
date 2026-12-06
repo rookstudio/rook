@@ -24,7 +24,8 @@ public interface INetplayGame
         CancellationToken ct);
 }
 
-/// <summary>The local port a game adapter found for hosting.</summary>
+/// <summary>The local TCP port a game adapter found for hosting. UDP games pass an explicit
+/// <c>--udp-port</c> until a later contract revision adds an adapter-side UDP declaration.</summary>
 public sealed record NetplayHostEndpoint(int Port, string? Version = null);
 
 /// <summary>What a game adapter did when asked to launch a guest.</summary>

@@ -12,6 +12,7 @@ import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
 import 'package:rook_desktop/src/ui/library_page.dart';
 import 'package:rook_desktop/src/ui/game_workspace_page.dart';
 import 'package:rook_desktop/src/ui/modules_page.dart';
+import 'package:rook_desktop/src/ui/party_page.dart';
 import 'package:rook_desktop/src/ui/prompt_banner.dart';
 import 'package:rook_desktop/src/ui/registry_page.dart';
 import 'package:rook_desktop/src/ui/settings_page.dart';
@@ -23,6 +24,7 @@ enum LauncherSection {
   library,
   discover,
   sharing,
+  party,
   accounts,
   activity,
   modules,
@@ -95,6 +97,9 @@ class _LauncherShellState extends State<LauncherShell> {
                       LauncherSection.sharing => SharingPage(
                         controller: controller,
                       ),
+                      LauncherSection.party => PartyPage(
+                        controller: controller,
+                      ),
                       LauncherSection.accounts => AccountsPage(
                         controller: controller,
                       ),
@@ -135,6 +140,11 @@ class _LauncherShellState extends State<LauncherShell> {
                           id: 'sharing',
                           glyph: LauncherGlyphs.library,
                           label: 'Sharing',
+                        ),
+                        SidebarDestination(
+                          id: 'party',
+                          glyph: LauncherGlyphs.gamepad,
+                          label: 'Play together',
                         ),
                         SidebarDestination(
                           id: 'accounts',
@@ -245,6 +255,11 @@ class _LauncherShellState extends State<LauncherShell> {
                                 label: 'Sharing',
                               ),
                               NavigationDockDestination(
+                                id: 'party',
+                                glyph: LauncherGlyphs.gamepad,
+                                label: 'Together',
+                              ),
+                              NavigationDockDestination(
                                 id: 'accounts',
                                 glyph: LauncherGlyphs.person,
                                 label: 'Accounts',
@@ -313,6 +328,7 @@ class _TopBar extends StatelessWidget {
           LauncherSection.library => 'Library',
           LauncherSection.discover => 'Discover',
           LauncherSection.sharing => 'Sharing',
+          LauncherSection.party => 'Play together',
           LauncherSection.accounts => 'Accounts',
           LauncherSection.activity => 'Activity',
           LauncherSection.modules => 'Modules',

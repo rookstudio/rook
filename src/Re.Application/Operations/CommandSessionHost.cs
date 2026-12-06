@@ -846,6 +846,10 @@ public sealed class CommandSessionHost : IAsyncDisposable
                 // standard error so its refusal text stays what the envelope parser explains.
                 start.Environment["RL_PROGRESS_STREAM"] = "1";
                 start.Environment["RL_PROMPT_STREAM"] = "1";
+                // A hosted long-running command is already the session the daemon owns. One-shot
+                // RunCommand children still carry RL_DAEMON_HOSTED for update safety, but must be
+                // able to submit work to the daemon (the netplay `--background` path relies on it).
+                start.Environment["RL_DAEMON_COMMAND_SESSION"] = "1";
             }
             if (!string.IsNullOrWhiteSpace(workingDirectory))
                 start.WorkingDirectory = workingDirectory;

@@ -1,23 +1,23 @@
 # Netplay
 
-Status: **partially implemented (Linux TCP v1; Windows sidecar cross-built)**. The foreground
-`rl party host|join` path, the Rust `rook-net` iroh sidecar, the `RLPARTY1` envelope, Minecraft LAN
-discovery and the Quick Play version gate are implemented and tested. The module is a registry
-provider at `rook-modules/modules/Re.Module.Netplay`; the base launcher still ships only accounts
-and sharing.
+Status: **implemented (Linux TCP+UDP, foreground and daemon-owned sessions)**. The `rl party
+host|join` path, daemon-hosted `--background` sessions, `party status/leave`, the Rust `rook-net`
+iroh sidecar, the `RLPARTY1` envelope, Minecraft LAN discovery, Quick Play and the desktop Play
+together panel are implemented and tested. The module is a registry provider at
+`rook-modules/modules/Re.Module.Netplay`; the base launcher still ships only accounts and sharing.
 
-Linux host/join is proven end to end. The Windows x64 sidecar is cross-built with `cargo-xwin`,
-packaged beside the Linux binary, and exercised by a native `windows-latest` job that hosts and
-joins a local echo server; a native Windows game-client run remains open. Relay selection, the
-daemon-owned session supervisor, UDP flows and the desktop panel are still proposals; sections that
-describe them are design, not tested behavior.
+Linux TCP and UDP host/join are proven end to end. The Windows x64 sidecar is cross-built with
+`cargo-xwin`, packaged beside the Linux binary, and exercised by a native `windows-latest` job that
+hosts and joins a local echo server; a native Windows game-client run remains open. Relay
+selection, public-relay admission and game adapters beyond Minecraft remain open.
 
 ## 1. Decision
 
 Rook should ship a game-neutral **party/session layer**, not a VPN:
 
 - **Default data plane:** a userspace, flow-oriented tunnel over `iroh` — QUIC bidirectional
-  streams for TCP game flows, QUIC datagrams for UDP flows, with relay fallback.
+  streams for TCP game flows and length-prefixed UDP frames over per-source QUIC streams, with
+  relay fallback. UDP never relies on QUIC datagram MTU.
 - **Room model:** a short-lived `RLPARTY1:` invite code that carries a session id, the host's
   endpoint key, relay hints, the declared game port/protocol, a TTL and a password flag. It is a
   discovery hint, never a bearer credential.
@@ -77,12 +77,14 @@ product, not a virtual LAN. None is a generic free game relay.
    `rl party host --game minecraft --yes`. The Minecraft module first reads the LAN beacon
    (`224.0.2.60:4445`) and validates the advertised port over loopback TCP. If multicast cannot
    loop back on a host with virtual adapters, it falls back to a bounded Minecraft status ping of
-   local TCP listeners. The command stays in the foreground; Ctrl+C stops it.
-2. Rook prints a `RLPARTY1:` code.
+   local TCP listeners. The command stays in the foreground unless `--background` gives the
+   session to the daemon; Ctrl+C or `party leave` stops it.
+2. Rook prints a `RLPARTY1:` code. A UDP game adds `--udp-port`; the invite carries both ports and
+   uses protocol v2.
 3. Guest runs `rl party join <code> --launch --yes`; the sidecar connects, and the Minecraft module
    launches the selected instance with `--quickPlayMultiplayer 127.0.0.1:<local-port>`. Without
    `--launch`, Rook prints the address to enter manually.
-4. Only the discovered TCP port is forwarded. There is no admission prompt or password in this
+4. Only the declared TCP/UDP ports are forwarded. There is no admission prompt or password in this
    version: possession of the code is the session capability until it expires.
 
 ```mermaid
@@ -166,10 +168,12 @@ public interface INetplayGame
 load in either order. A game module registers its adapter during `Register`; the base launcher
 still knows nothing about specific games.
 
-The planner's planned daemon operation (`netplay.session`) is not implemented. Today the
-foreground command owns the process session. Moving the supervisor into the daemon would own the
-journal, attach/replay, cancel, prompts and `RecoveryRequired`; `rookd` must stay a stateless gRPC
-edge.
+`rl party host|join --background` submits an ordinary daemon command session. The daemon owns the
+child process, the sidecar, its output and its cancellation; the CLI or desktop can detach and
+later use `party status` or `party leave`. The module writes a private session record with the
+invite or local address so a later process can show it without keeping module code alive. This is
+daemon-owned process lifetime, not a second netplay RPC; `rookd` remains a stateless gRPC edge.
+Cancel is the daemon command cancel operation, and the record is removed after the child exits.
 
 ### 5.2 Transport implementation
 
@@ -180,23 +184,29 @@ A separate Rust helper (`rook-net`) is the lowest-risk path:
   build stub), while community .NET bindings exist but are unproven for this use.
 - A helper isolates QUIC/NAT/relay code and can be packaged per RID like `rookd`.
 
-The helper speaks a small local protocol (stdio or a Unix socket with a per-session token) to the
-module: create endpoint, host, join, open flow, close, status. It forwards only the declared game
-port and enforces the session TTL.
+The helper speaks newline-delimited JSON events on stdout and receives a per-session token through
+`ROOK_NET_TOKEN`. The control stream carries `ROOKNET1 <token>` for raw TCP or
+`ROOKNET2 <token>` for typed flows; only the declared TCP/UDP ports are forwarded and the sidecar
+enforces the session TTL and parent death. A UDP flow is one QUIC bidirectional stream carrying
+length-prefixed datagrams, keyed by the local or remote UDP source.
 
 ### 5.3 CLI and desktop
 
 ```text
 rl party host --game minecraft --yes
+rl party host 7777 --udp-port 7777 --yes --background
 rl party join CODE --launch --yes [--instance NAME]
-
-The command stays in the foreground while the tunnel is alive; Ctrl+C stops it. `status` and
-`leave` are not implemented yet, so there is no background session to manage.
+rl party join CODE --udp-local-port 0 --yes --background
+rl party status
+rl party leave SESSION
 ```
 
-Desktop gets a "Play together" panel generated from the same command catalog: code, copy, join,
-transport (Direct/Relay), ping, players, stop. The existing typed payload and command-panel
-machinery can render it without a bespoke page contract.
+Without `--background` the command stays in the foreground and Ctrl+C stops it. With
+`--background` the daemon owns the session and returns the invite or address; `party status`
+reports records and daemon status, and `party leave` cancels the operation. The desktop
+Play together panel uses the same four commands and its typed `party status` payload; it has no
+separate RPC. It exposes host, join, copy, UDP ports, launch and stop; transport/ping/player
+telemetry remains future work.
 
 ### 5.4 Prerequisite: Minecraft Quick Play
 
@@ -216,11 +226,12 @@ because a dotted string comparison puts `26.4-snapshot-10` before `26.4-snapshot
 
 ### 5.5 Session durability
 
-Modules are trusted in-process code, not a sandbox. The daemon's reload path drains operations for
-30 seconds (`ReloadIdleGrace`), then unloads the old generation while handlers may still run. A
-long-lived netplay session can therefore be orphaned by a module update. For v1, keep sessions
-inside the module and document the risk; if sessions must survive updates, move the session
-supervisor into a host-owned core service and leave only adapters in the module.
+Modules are trusted in-process code, not a sandbox. A background netplay session is a daemon
+command child; it survives the CLI and desktop detaching, but the daemon's reload path drains
+command sessions for 30 seconds and then stops leftovers. A daemon restart also ends the session.
+The invite and sidecar TTL are the backstops, and `party status` reports a record whose operation
+is gone as `not-running`; `party leave` removes it. Moving the supervisor into a host-owned service
+would add journal/RecoveryRequired semantics and is still future work.
 
 ## 6. Relay and economics
 
@@ -246,8 +257,9 @@ zero-config default only because they are rate-limited and unauthenticated.
 - The `RLPARTY1` code is a capability in v1: it carries a per-session token, checked by the host
   sidecar. Treat it as a secret and let it expire. A future version keeps the code a discovery
   hint and adds endpoint authentication plus host admission.
-- Only the declared TCP game port is forwarded. There is no default route, no LAN peer discovery,
-  no filesystem or daemon RPC exposure. UDP flows are not implemented yet.
+- Only the declared TCP and UDP game ports are forwarded. There is no default route, no LAN peer
+  discovery, no filesystem or daemon RPC exposure. UDP is framed over QUIC streams, so the sidecar
+  does not expose a general IP tunnel or a datagram amplification surface.
 - TTL is enforced by both the invite and the sidecar; code replay within the TTL is accepted by
   design, so rotate the code by restarting the host. Host admission and password proof are planned.
 - QUIC/TLS is end-to-end; a relay sees ciphertext and metadata only.
@@ -271,7 +283,9 @@ Hermetic:
 - Version-gated launch args: Quick Play on 1.20+, legacy `--server/--port` on ≤1.19.4.
 - Per-launch join address/port pairing; an address from netplay never inherits an instance's old port.
 - TCP and UDP proxy: partial reads/writes, half-close, idle timeout, backpressure, max flow size.
-- QUIC datagram MTU: >1200-byte UDP payloads must not silently truncate.
+- UDP framing: datagram boundaries, zero-length datagrams, oversized-frame refusal and stream
+  cancellation without losing a header.
+- Daemon background session: submit, ready record, status, cancel and cleanup across CLI exit.
 - Netns NAT matrix: full-cone, restricted, port-restricted, symmetric, CGNAT (RFC 6598), IPv6;
   assert direct vs relay and measure setup time.
 - Relay fallback: force relay, kill direct path, verify reconnect and ciphertext-only relay.
@@ -287,15 +301,16 @@ Live:
 Acceptance for v1: Minecraft Java host/join by one code on Linux and Windows; direct and relayed
 paths both work; only the game port is reachable; Quick Play works on 1.20+ and the calendar
 scheme; a 2-hour session survives without crashes. Code replay within the TTL is accepted in v1.
-The Linux TCP path is proven end-to-end through the CLI; the Windows sidecar host/join is proven by
-the native Windows CI job, while a native Windows game run and a relayed path are still open.
+The Linux TCP and UDP paths are proven end-to-end through the CLI; the Windows sidecar host/join is
+proven by the native Windows CI job, while a native Windows game run, a relayed path and telemetry
+are still open.
 
 ## 9. Roadmap
 
 | Phase | Scope | Effort |
 |---|---|---|
 | 0 | ReLib Quick Play + version gate; fix launch tests — **implemented** | ~1 week |
-| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, foreground CLI host/join — **implemented on Linux; Windows sidecar packaged and native-CI-smoked**; desktop panel, daemon ownership, native Windows game run and public relay remain | 2–4 weeks |
+| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, TCP+UDP CLI host/join, daemon-owned background sessions, `party status/leave`, desktop Play together panel — **implemented on Linux and native-Windows-CI-sidecar-tested**; native Windows game run, public relay and telemetry remain | 2–4 weeks |
 | 2 | Self-hosted relay + token broker; Terraria/RimWorld/SS14/Hytale dedicated/Valheim Steam; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
 | 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code candidate rewrite; optional BYO ZeroTier L2; MC dedicated autopilot | 3–6 weeks |
 
@@ -312,8 +327,8 @@ generic "all games" badge, and bundling a VPN driver/controller.
 - Bedrock's NetherNet path needs a TCP signaling forward plus a public UDP candidate; test with
   BDS/WaterdogPE and a real client before calling it supported.
 - Hytale share-code candidate rewriting is plausible but unproven; test against the live client.
-- Session durability across module reload/daemon restart; decide module-owned vs core-owned
-  supervisor after measuring the 30-second drain behavior.
+- Session durability across daemon restart; a background session is a daemon command child, so a
+  restart ends it. A host-owned journaled supervisor is still future work.
 - Relay egress for modpack/world transfers; cap or bypass before a public launch.
 
 ## 11. Community relays, sidecar ownership, and adjacent ideas
@@ -341,15 +356,15 @@ runs a relay for the hard NAT cases.
 
 ### 11.2 Sidecar ownership and IPC
 
-The Rust `rook-net` sidecar should be owned by the C# daemon through `IProcessSessions`, not by
-`rookd`:
+The Rust `rook-net` sidecar is owned by the C# daemon through `IProcessSessions`, not by `rookd`:
 
-- `rookd` stays a stateless gRPC edge; the daemon owns the process lifecycle, ledger and recovery.
-- Use JSON-lines over stdio (the `RL_PROGRESS_STREAM` pattern) rather than a new Unix socket; it
-  avoids the Windows socket gap and keeps progress/logs in the existing pipeline.
+- `rookd` stays a stateless gRPC edge; the daemon owns the command child, the sidecar and its
+  cancellation.
+- The child is an ordinary daemon command session; status and leave use the daemon operation list
+  and cancel operation, not a second netplay socket.
 - The daemon keeps the sidecar alive across UI restarts; the desktop is a client, not the owner.
-- One sidecar per session, bounded; a crash is a failed operation with `RecoveryRequired`, not a
-  silent disconnect.
+- One sidecar per session, bounded; a daemon restart ends it and the record is reported as stale
+  until `party leave` removes it.
 
 ### 11.3 DHT and fake LAN announcements
 

@@ -7,14 +7,19 @@ command that still exists in this checkout.
 
 | Integration | Hermetic gate | Opt-in command | Status / known limit |
 |---|---|---|---|
-| Minecraft client journey | stub Java/command harness | `./scripts/check-minecraft-live.sh` | real Temurin fetch, client reaches LWJGL, window closes with exit 0 |
+| Minecraft client journey | stub Java/command harness + module host suite | `./scripts/check-minecraft-live.sh artifacts/rl-publish/rl <minecraft-module.tar.gz>` | installs the packaged module, fetches the game files and a real Temurin JVM, client reaches LWJGL, window closes with exit 0 |
+| Hytale offline client | module host suite + fake client/Java | `rl hytale play --allow-launch` | offline only; the official launcher owns installation |
+| Deep Rock Galactic module | module host suite + fake Steam library | `rl drg status`, `rl drg play --allow-launch` | Steam owns install and launch; the module owns profiles and the external pak |
+| RimWorld module | module host suite + temporary install layout | `rl rimworld play --allow-launch` | direct native or Steam handoff; no game download |
+| Valheim module | module host suite + fake Steam/Thunderstore | `rl valheim play --allow-launch` | Steam owns install; BepInEx and packages are module-owned |
+| Space Station 14 module | module host suite + fake HTTP/processes | `rl ss14 server ADDRESS` | real server checks are opt-in; engine/content signatures are verified |
 | Daemon module hot reload | published `rl` + sample package + temp profile | `./scripts/check-daemon-hot-reload.sh` | same pid across install/remove; next process sees the module |
-| Steam discovery/status | fake Steam roots, Flatpak/Snap/macOS/Windows shapes | `rl terraria status` | native Windows/macOS discovery unverified |
-| Steam install/play handoff | fake Steam runner | `rl terraria install/play --allow-launch` | Steam owns the process and exit |
-| Steam Workshop item download | fake runner + settled `TMOD` fixture | `rl terraria mods install/update --allow-launch` | does not create Steam subscriptions; real tModLoader scan is manual |
-| tModLoader bootstrap | fixture runtime/log state | `rl terraria status`, `rl doctor` | real first launch requires a fresh install |
-| tModLoader mod catalog | fake HTTP catalog | `rl terraria mods search` | third-party `tmlapis.le0n.dev`; version filter uses local assembly evidence |
-| Sunrise client | fake Sunrise client/archive | `rl sunrise play --allow-launch` | ported copies launch; server launch is preview-only |
+| Steam discovery/status | fake Steam roots, Flatpak/Snap/macOS/Windows shapes + module host suite | `rl terraria status` | native Windows/macOS discovery unverified |
+| Steam install/play handoff | fake Steam runner + module host suite | `rl terraria install/play --allow-launch` | Steam owns the process and exit |
+| Steam Workshop item download | fake runner + settled `TMOD` fixture + module host suite | `rl terraria mods install/update --allow-launch` | does not create Steam subscriptions; real tModLoader scan is manual |
+| tModLoader bootstrap | fixture runtime/log state + module host suite | `rl terraria status`, `rl doctor` | real first launch requires a fresh install |
+| tModLoader mod catalog | fake HTTP catalog + module host suite | `rl terraria mods search` | third-party `tmlapis.le0n.dev`; version filter uses local assembly evidence |
+| Sunrise client | fake Sunrise client/archive + module host suite | `rl sunrise play --allow-launch` | ported copies launch; server launch is preview-only |
 | Steam ownership/active account | no local proof | Steam's own UI | launcher reports unknown; launch refusal is authoritative |
 
 Known upstream failure recorded during manual work: LiteLoader 1.12.2 metadata endpoints returned

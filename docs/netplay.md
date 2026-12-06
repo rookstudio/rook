@@ -1,11 +1,15 @@
 # Netplay
 
-Status: **partially implemented (Linux TCP v1)**. The foreground `rl party host|join` path, the
-Rust `rook-net` iroh sidecar, the `RLPARTY1` envelope and the Minecraft Quick Play version gate are
-implemented and tested. The module is a registry provider at
-`rook-modules/modules/Re.Module.Netplay`; the base launcher still ships only accounts and sharing.
-Relay selection, the daemon-owned session supervisor, Minecraft LAN discovery, UDP flows and the
-desktop panel are still proposals; sections that describe them are design, not tested behavior.
+Status: **partially implemented (Linux TCP v1; Windows sidecar cross-built)**. The foreground
+`rl party host|join` path, the Rust `rook-net` iroh sidecar, the `RLPARTY1` envelope, Minecraft LAN
+discovery and the Quick Play version gate are implemented and tested. The module is a registry
+provider at `rook-modules/modules/Re.Module.Netplay`; the base launcher still ships only accounts
+and sharing.
+
+Linux host/join is proven end to end. The Windows sidecar is cross-built with `cargo-xwin`, packaged
+beside the Linux binary, and smoke-tested under Wine; a native Windows game/run remains open. Relay
+selection, the daemon-owned session supervisor, UDP flows and the desktop panel are still
+proposals; sections that describe them are design, not tested behavior.
 
 ## 1. Decision
 
@@ -16,7 +20,7 @@ Rook should ship a game-neutral **party/session layer**, not a VPN:
 - **Room model:** a short-lived `RLPARTY1:` invite code that carries a session id, the host's
   endpoint key, relay hints, the declared game port/protocol, a TTL and a password flag. It is a
   discovery hint, never a bearer credential.
-- **Game adapters:** each game module implements `IPartyGame` to discover the host endpoint and
+- **Game adapters:** each game module implements `INetplayGame` to discover the host endpoint and
   inject the guest's join address. The base launcher stays game-free.
 - **Product relay:** a self-hosted `iroh-relay` on a small VPS is the product-safe default; iroh
   Pro is the zero-ops upgrade; iroh public relays are best-effort hobby infrastructure only.
@@ -69,9 +73,10 @@ product, not a virtual LAN. None is a generic free game relay.
 ### 3.1 Host and join
 
 1. Host starts the game's own host action (for Minecraft: Esc → **Open to LAN**), then runs
-   `rl party host --game minecraft --yes`. The Minecraft module reads the LAN beacon
-   (`224.0.2.60:4445`), validates the advertised port over loopback TCP, and starts the `rook-net`
-   sidecar. The command stays in the foreground; Ctrl+C stops it.
+   `rl party host --game minecraft --yes`. The Minecraft module first reads the LAN beacon
+   (`224.0.2.60:4445`) and validates the advertised port over loopback TCP. If multicast cannot
+   loop back on a host with virtual adapters, it falls back to a bounded Minecraft status ping of
+   local TCP listeners. The command stays in the foreground; Ctrl+C stops it.
 2. Rook prints a `RLPARTY1:` code.
 3. Guest runs `rl party join <code> --launch --yes`; the sidecar connects, and the Minecraft module
    launches the selected instance with `--quickPlayMultiplayer 127.0.0.1:<local-port>`. Without
@@ -143,25 +148,27 @@ plausible; it must be proven against a live client before it is called supported
 Ship one first-party provider module, `Re.Module.Netplay`, that owns transport, relay admission and
 per-game adapters. Core gains exactly one seam, not a netplay service:
 
+The implemented seam is deliberately smaller than a transport abstraction:
+
 ```csharp
-public interface IPartyGame
+public interface INetplayGame
 {
     string GameId { get; }
-    Task<PartyHostEndpoint?> DiscoverHostAsync(PartyHostRequest request, CancellationToken ct);
-    PartyJoinPlan PlanJoin(PartyInvite invite, PartyEndpoint endpoint);
-}
-
-public interface IPartyTransport
-{
-    string Id { get; }
-    Task<PartyHost> HostAsync(PartyHostRequest request, CancellationToken ct);
-    Task<PartyConnection> JoinAsync(PartyInvite invite, CancellationToken ct);
+    Task<NetplayHostEndpoint?> DiscoverHostAsync(CancellationToken ct);
+    Task<NetplayJoinResult> LaunchJoinAsync(
+        string? instance, string host, int port,
+        IExecutionContext context, CancellationToken ct);
 }
 ```
 
-`AddNetplayGame` registers a game adapter during module `Register`; the module contributes a
-daemon operation kind (`netplay.session`). The host daemon owns the operation record — journal,
-attach/replay, cancel, prompts, `RecoveryRequired`. `rookd` stays a stateless gRPC edge.
+`NetplayGameRegistry` is seeded in every `ModuleServices`, so a game module and the provider may
+load in either order. A game module registers its adapter during `Register`; the base launcher
+still knows nothing about specific games.
+
+The planner's planned daemon operation (`netplay.session`) is not implemented. Today the
+foreground command owns the process session. Moving the supervisor into the daemon would own the
+journal, attach/replay, cancel, prompts and `RecoveryRequired`; `rookd` must stay a stateless gRPC
+edge.
 
 ### 5.2 Transport implementation
 
@@ -240,8 +247,8 @@ zero-config default only because they are rate-limited and unauthenticated.
   hint and adds endpoint authentication plus host admission.
 - Only the declared TCP game port is forwarded. There is no default route, no LAN peer discovery,
   no filesystem or daemon RPC exposure. UDP flows are not implemented yet.
-- TTL is enforced by both the invite and the sidecar; code replay is accepted until expiry, so
-  rotate the code by restarting the host. Host admission and password proof are planned.
+- TTL is enforced by both the invite and the sidecar; code replay within the TTL is accepted by
+  design, so rotate the code by restarting the host. Host admission and password proof are planned.
 - QUIC/TLS is end-to-end; a relay sees ciphertext and metadata only.
 - L2/L3 overlays are opt-in and BYO. They expose the host more broadly; use ACLs/firewall and do
   not join a shared L2 with strangers. ZeroTier Free has no flow rules; Tailscale ACLs can
@@ -256,9 +263,12 @@ zero-config default only because they are rate-limited and unauthenticated.
 
 Hermetic:
 
-- Invite envelope round-trip, TTL, password proof, replay refusal, malformed/oversized codes.
+- Invite envelope round-trip, expiry, tampered/malformed/oversized codes and duplicate-adapter refusal.
 - Minecraft `224.0.2.60:4445` parser, local-source filter, loopback TCP probe, port-change retry.
+- Multicast-blocked fallback: Minecraft status ping of local TCP listeners, with a bounded reader
+  and refusal of unrelated services.
 - Version-gated launch args: Quick Play on 1.20+, legacy `--server/--port` on ≤1.19.4.
+- Per-launch join address/port pairing; an address from netplay never inherits an instance's old port.
 - TCP and UDP proxy: partial reads/writes, half-close, idle timeout, backpressure, max flow size.
 - QUIC datagram MTU: >1200-byte UDP payloads must not silently truncate.
 - Netns NAT matrix: full-cone, restricted, port-restricted, symmetric, CGNAT (RFC 6598), IPv6;
@@ -274,16 +284,17 @@ Live:
 - Measure RTT, throughput, packet loss, relay egress per game-hour.
 
 Acceptance for v1: Minecraft Java host/join by one code on Linux and Windows; direct and relayed
-paths both work; only the game port is reachable; code replay is refused; Quick Play works on
-1.20+ and the calendar scheme; a 2-hour session survives no crashes. The Linux TCP path is proven
-end-to-end through the CLI; the Windows run and a relayed path are still open.
+paths both work; only the game port is reachable; Quick Play works on 1.20+ and the calendar
+scheme; a 2-hour session survives without crashes. Code replay within the TTL is accepted in v1.
+The Linux TCP path is proven end-to-end through the CLI; the Windows sidecar host/join is proven
+under Wine, while a native Windows game run and a relayed path are still open.
 
 ## 9. Roadmap
 
 | Phase | Scope | Effort |
 |---|---|---|
 | 0 | ReLib Quick Play + version gate; fix launch tests — **implemented** | ~1 week |
-| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery and Quick Play launch, foreground CLI host/join — **implemented on Linux**; desktop panel, daemon ownership and public relay remain | 2–4 weeks |
+| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, foreground CLI host/join — **implemented on Linux; Windows sidecar packaged and Wine-smoke-tested**; desktop panel, daemon ownership, native Windows run and public relay remain | 2–4 weeks |
 | 2 | Self-hosted relay + token broker; Terraria/RimWorld/SS14/Hytale dedicated/Valheim Steam; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
 | 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code candidate rewrite; optional BYO ZeroTier L2; MC dedicated autopilot | 3–6 weeks |
 
@@ -294,8 +305,8 @@ generic "all games" badge, and bundling a VPN driver/controller.
 
 - No measured benchmark of a userspace QUIC tunnel for game traffic (RTT, throughput, >1200-byte
   UDP datagrams). This is the main unproven assumption of the default.
-- iroh C# FFI is undocumented; the Rust helper is the plan, but packaging/cross-compilation must
-  be proven on Windows and macOS.
+- iroh C# FFI is undocumented; the Rust helper is the plan. The Windows x64 sidecar is
+  cross-built and runs under Wine; native Windows and macOS packaging remain unproven.
 - Bedrock's NetherNet path needs a TCP signaling forward plus a public UDP candidate; test with
   BDS/WaterdogPE and a real client before calling it supported.
 - Hytale share-code candidate rewriting is plausible but unproven; test against the live client.
@@ -352,7 +363,7 @@ The Rust `rook-net` sidecar should be owned by the C# daemon through `IProcessSe
 
 If Rook adds community-authored declarative game recipes, a `net` block should declare ports,
 protocol and join mode (direct address, share code, Steam lobby, non-goal). The netplay layer can
-then synthesize a basic `IPartyGame` from the recipe instead of requiring C# for every game. This
+then synthesize a basic `INetplayGame` adapter from the recipe instead of requiring C# for every game. This
 is adjacent work, not a dependency: netplay v1 should ship with a hand-written Minecraft adapter
 and not wait for the recipe schema.
 

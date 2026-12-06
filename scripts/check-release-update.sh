@@ -51,7 +51,7 @@ desktop_digest=$(sha256sum "$tmp/update/$desktop_name" | awk '{print $1}')
 
 # Seed a desktop bundle with an older version; the desktop update is independent of the CLI tree.
 mkdir -p "$tmp/data/rook/app"
-printf '1.0.0\n' >"$tmp/data/rook/app/VERSION"
+printf '0.9.0\n' >"$tmp/data/rook/app/VERSION"
 printf '#!/bin/sh\nexit 0\n' >"$tmp/data/rook/app/run.sh"
 printf 'desktop\n' >"$tmp/data/rook/app/rook_desktop"
 openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/update/key.pem"
@@ -91,7 +91,7 @@ run rl --version >/dev/null
 # Desktop update and rollback use the same manifest and a journaled tree swap.
 run env "${update_env[@]}" rl update desktop check | grep -q 'Available.*yes'
 run env "${update_env[@]}" rl update desktop apply --stage >/dev/null
-[ "$(cat "$tmp/data/rook/app/VERSION")" = "1.0.0" ] || {
+[ "$(cat "$tmp/data/rook/app/VERSION")" = "0.9.0" ] || {
     printf 'staged desktop update replaced the running tree too early\n' >&2
     exit 1
 }
@@ -115,7 +115,7 @@ mv "$tmp/data/rook/app.pending" "$tmp/data/rook/app"
     exit 1
 }
 run env "${update_env[@]}" rl update desktop rollback >/dev/null
-[ "$(cat "$tmp/data/rook/app/VERSION")" = "1.0.0" ] || {
+[ "$(cat "$tmp/data/rook/app/VERSION")" = "0.9.0" ] || {
     printf 'desktop rollback did not restore the retained bundle\n' >&2
     exit 1
 }

@@ -301,8 +301,8 @@ Live:
 Acceptance for v1: Minecraft Java host/join by one code on Linux and Windows; direct and relayed
 paths both work; only the game port is reachable; Quick Play works on 1.20+ and the calendar
 scheme; a 2-hour session survives without crashes. Code replay within the TTL is accepted in v1.
-The Linux TCP and UDP paths are proven end-to-end through the CLI; the Windows sidecar host/join is
-proven by the native Windows CI job, while a native Windows game run, a relayed path and telemetry
+The Linux TCP and UDP paths are proven end-to-end through the CLI; the Windows sidecar TCP and UDP
+host/join is proven by the native Windows CI job, while a native Windows game run, a relayed path and telemetry
 are still open.
 
 ## 9. Roadmap
@@ -322,7 +322,7 @@ generic "all games" badge, and bundling a VPN driver/controller.
 - No measured benchmark of a userspace QUIC tunnel for game traffic (RTT, throughput, >1200-byte
   UDP datagrams). This is the main unproven assumption of the default.
 - iroh C# FFI is undocumented; the Rust helper is the plan. The Windows x64 sidecar is cross-built,
-  statically links the CRT, and passes a native host/join smoke test; native Windows game launch and
+  statically links the CRT, and passes a native TCP+UDP host/join smoke test; native Windows game launch and
   macOS packaging remain unproven.
 - Bedrock's NetherNet path needs a TCP signaling forward plus a public UDP candidate; test with
   BDS/WaterdogPE and a real client before calling it supported.

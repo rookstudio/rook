@@ -66,6 +66,14 @@ The stable source serves the signed manifest for the published launcher. Before 
 and `rl update check` reported a non-verified, unavailable result rather than pretending an update
 existed.
 
+## Provisional version line
+
+The current launcher and SDK `2.x` versions exist only to exercise local upgrade paths; there are no
+external users on that line. Before the first public release, reset every version carrier together to
+`1.0.0` with `scripts/release.sh prepare 1.0.0`, commit the reset, and tag `v1.0.0`. Do not preserve a
+`2.x` compatibility line. Registry and module package versions follow their own manifests and should
+be reset in the same pass.
+
 ## SDK release
 
 The SDK packages have their own version and tag:

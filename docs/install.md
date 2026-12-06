@@ -73,7 +73,7 @@ line, so the signed sums must name the file being installed. What it does not pr
 `install.sh`: the embedded public key is the anchor, and replacing the installer replaces the anchor.
 Verify the installer binary itself through a second channel (or rebuild it from this source) when
 that trust matters. A deployment that publishes its own release replaces the anchor with
-`RL_UPDATE_TRUST_KEY=/path/to/public.pem` (legacy `RL_RELEASE_TRUST_KEY` is accepted); the
+`RL_UPDATE_TRUST_KEY=/path/to/public.pem`; the
 registry, module and revocation anchors are replaced independently by `RL_REGISTRY_TRUST_KEY`,
 `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and `RL_REVOCATION_TRUST_KEY`.
 

@@ -114,7 +114,7 @@ trap 'rm -rf "$staging"' EXIT
 
 # The official release public key (ECDSA P-256). It verifies SHA256SUMS.sig beside an archive;
 # the private half never exists in this repository. A deployment that publishes its own release
-# replaces the anchor with RL_UPDATE_TRUST_KEY=<public.pem> (RL_RELEASE_TRUST_KEY is the legacy alias).
+# replaces the anchor with RL_UPDATE_TRUST_KEY=<public.pem>.
 official_release_public_key=$(
     cat <<'PEM'
 -----BEGIN PUBLIC KEY-----
@@ -154,7 +154,7 @@ verify_sums_signature() {
     command -v openssl >/dev/null || fail 'openssl is required to verify SHA256SUMS.sig'
     key="$staging/release-public.pem"
     mkdir -p "$staging"
-    trust_key="${RL_UPDATE_TRUST_KEY:-${RL_RELEASE_TRUST_KEY:-}}"
+    trust_key="${RL_UPDATE_TRUST_KEY:-}"
     if [ -n "$trust_key" ]; then
         [ -f "$trust_key" ] || \
           fail "RL_UPDATE_TRUST_KEY is not a file: $trust_key"

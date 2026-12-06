@@ -12,7 +12,7 @@
 - `artifacts/SHA256SUMS` and `artifacts/SHA256SUMS.sig`: the release list covering
   `rl-linux-x64.tar.gz` and, when built, `rook-desktop-linux-x64.tar.gz`, plus its detached
   ECDSA P-256 signature. The gate always writes the list; it signs it only when
-  `RL_UPDATE_SIGNING_KEY` (legacy `RL_RELEASE_SIGNING_KEY`) names the private key.
+  `RL_UPDATE_SIGNING_KEY` names the private key.
 
 The gate needs the .NET 10 SDK, the Rust toolchain (`cargo`), `jq`, `bc`, `strings` (binutils),
 `tar`, `sha256sum` (coreutils) and, on a first run, network access for the SDK package consumer
@@ -75,20 +75,20 @@ and a non-P-256 key. The private key stays on the publisher's machine: the gate 
 Signing is optional, so an ordinary gate run never depends on the key.
 
 The installers verify `SHA256SUMS.sig` against the official public key embedded in
-`scripts/install.sh` and `scripts/install-desktop.sh` (the same bytes as
-`rook-registry/keys/official-registry-public.pem`) before trusting any digest in `SHA256SUMS`, and
+`scripts/install.sh` and `scripts/install-desktop.sh` (the update anchor embedded in
+`OfficialTrust`) before trusting any digest in `SHA256SUMS`, and
 then hash the archive itself. A bad signature or an archive missing from the list is fatal. That
 proves the digest came from the release key rather than from the download host; it does not prove
 who wrote the installer, since the embedded key is the anchor. Verify or rebuild the installer
 through a separate channel when that matters, and rotate the key only by shipping a new installer
 that embeds the replacement. `RL_UPDATE_TRUST_KEY=<public.pem>` swaps the update anchor for a
-deployment that publishes its own release (and for the package check's throwaway key);
-`RL_RELEASE_TRUST_KEY` remains a legacy alias. Registry, module and revocation anchors are replaced
-independently by `RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
+deployment that publishes its own release (and for the package check's throwaway key). Registry,
+module and revocation anchors are replaced independently by `RL_REGISTRY_TRUST_KEY`,
+`RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
 `RL_REVOCATION_TRUST_KEY`.
 
 `scripts/check-linux-package.sh` covers the path: it generates a throwaway P-256 key in its temp
-directory, signs a copy's `SHA256SUMS`, installs against that key through `RL_RELEASE_TRUST_KEY`,
+directory, signs a copy's `SHA256SUMS`, installs against that key through `RL_UPDATE_TRUST_KEY`,
 and requires a modified archive to be rejected before anything is written.
 
 ## Install layout

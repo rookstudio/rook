@@ -72,14 +72,14 @@ openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/release-key.pem"
 openssl pkey -in "$tmp/release-key.pem" -pubout -out "$tmp/release-key-public.pem"
 openssl dgst -sha256 -sign "$tmp/release-key.pem" -out "$signed/SHA256SUMS.sig" \
   "$signed/SHA256SUMS"
-run env RL_RELEASE_TRUST_KEY="$tmp/release-key-public.pem" \
+run env RL_UPDATE_TRUST_KEY="$tmp/release-key-public.pem" \
   "$root/scripts/install.sh" "$signed/$name" >/dev/null
 run rl --version >/dev/null
 run "$root/scripts/install.sh" --uninstall >/dev/null
 
 cp "$signed/$name" "$signed/SHA256SUMS" "$signed/SHA256SUMS.sig" "$tampered/"
 printf '#' >>"$tampered/$name"
-if run env RL_RELEASE_TRUST_KEY="$tmp/release-key-public.pem" \
+if run env RL_UPDATE_TRUST_KEY="$tmp/release-key-public.pem" \
   "$root/scripts/install.sh" "$tampered/$name" >/dev/null 2>&1; then
   printf 'a tampered archive with signed checksums was accepted\n' >&2
   exit 1

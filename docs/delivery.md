@@ -28,13 +28,11 @@ module anchor (ECDSA P-256)       ├─ module manifest signatures (v1 entry-on
 revocation anchor (ECDSA P-256)   └─ revocations.json signature
 ```
 
-A launcher embeds four public anchors (`OfficialTrust`). `RL_UPDATE_TRUST_KEY`,
+A launcher embeds four distinct public anchors (`OfficialTrust`). `RL_UPDATE_TRUST_KEY`,
 `RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
-`RL_REVOCATION_TRUST_KEY` replace them independently; `RL_RELEASE_TRUST_KEY` remains the legacy
-update-key alias. The official release currently uses one compatibility key for all four anchors
-until a key-rotation release publishes distinct public halves and signs each artifact with its own
-private key. Signatures are admission control, not a sandbox: an admitted module runs as trusted
-code in the launcher process.
+`RL_REVOCATION_TRUST_KEY` replace them independently. Official releases sign updates/checksums,
+registry documents, module manifests and revocations with separate role keys. Signatures are
+admission control, not a sandbox: an admitted module runs as trusted code in the launcher process.
 
 ## Launcher update
 
@@ -222,9 +220,9 @@ scripts/check-daemon-hot-reload.sh artifacts/rl-publish/rl
 
 ## Deliberate limits
 
-- The code has separate update, registry, module and revocation anchors, but the official release
-  still publishes all four from one compatibility key. Rotating to distinct private keys needs a
-  launcher release with the new public halves and separate signing secrets.
+- The official release uses distinct update, registry, module and revocation keys. Rotating an
+  anchor is a trusted launcher or installer change followed by re-signing that artifact role; there
+  is no dual-anchor overlap or old-key fallback.
 - Windows and macOS install roots, daemons and live game checks are unverified.
 - The desktop bundle is updated by `rl update desktop apply`; Settings stages the signed bundle and
   the next `run.sh` launch swaps it. This is not a background updater: the user still quits and

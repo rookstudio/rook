@@ -406,7 +406,7 @@ verify_build_stamp
 # run published. Signing is opt-in: a normal gate must never need the private release key.
 step 'release checksums'
 ./scripts/release-checksums.sh artifacts || fail 'release checksums'
-release_key="${RL_UPDATE_SIGNING_KEY:-${RL_RELEASE_SIGNING_KEY:-}}"
+release_key="${RL_UPDATE_SIGNING_KEY:-}"
 if [ -n "$release_key" ]; then
   ./scripts/sign-release.sh artifacts "$release_key" || fail 'sign release checksums'
 else

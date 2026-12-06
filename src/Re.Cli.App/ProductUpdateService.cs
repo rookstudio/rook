@@ -1228,8 +1228,7 @@ internal sealed class ProductUpdateService(
 
     private ECDsa ReleaseKey()
     {
-        var configured = Environment.GetEnvironmentVariable("RL_UPDATE_TRUST_KEY")
-            ?? Environment.GetEnvironmentVariable("RL_RELEASE_TRUST_KEY");
+        var configured = Environment.GetEnvironmentVariable("RL_UPDATE_TRUST_KEY");
         var pem = _releaseKeyPem.Length > 0
             ? _releaseKeyPem
             : configured is { Length: > 0 } path

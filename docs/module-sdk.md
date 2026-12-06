@@ -63,7 +63,7 @@ it was built against the old contract.
 treats them as module-owned, so a package carries the copy it was built against.
 
 The release line publishes `Re.Module.Contracts` and `Re.Module.Sdk` at the same version through
-`.github/workflows/sdk-release.yml` (`sdk-v2.0.0` in the current line). The workflow uses NuGet
+`.github/workflows/sdk-release.yml` (tagged `sdk-vX.Y.Z`). The workflow uses NuGet
 Trusted Publishing: configure the repository policy on nuget.org and set the NuGet profile name in
 the `NUGET_USER` secret; no long-lived API key is stored in GitHub. Inside this checkout, build the
 same feed locally with
@@ -363,8 +363,8 @@ not a malicious module.
 
 ## Release and support
 
-- `Re.Module.Contracts` and `Re.Module.Sdk` are released together at the SDK version. The current
-  line is `2.0.0`; `ModuleContract.Version` is `2`.
+- `Re.Module.Contracts` and `Re.Module.Sdk` are released together at the SDK package version;
+  `ModuleContract.Version` is `2`.
 - `.github/workflows/sdk-release.yml` runs the gate, packs both packages and publishes them from an
   `sdk-vX.Y.Z` tag. It uses NuGet Trusted Publishing with the `NUGET_USER` secret and a policy for
   `rookstudio/rook` + `sdk-release.yml`; `NUGET_SOURCE` can point at a mirror or a staging feed.
@@ -488,7 +488,7 @@ cannot brick an otherwise valid installation.
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` contract version 2; publish package version `2.0.0`
+- Build the module against `Re.Module.Sdk` contract version 2; publish the SDK package version
   and declare `minHostApi: 2` in the manifest (the scaffold does both by default). Manifest
   schema stays 1 if you use `capabilities`.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.

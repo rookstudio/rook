@@ -4,7 +4,7 @@
 # signed SHA256SUMS independently.
 #
 # Usage: scripts/build-update-manifest.sh VERSION [CHANNEL] [NOTES] [ARCHIVE] [DESKTOP_ARCHIVE]
-# Key:   RL_UPDATE_SIGNING_KEY (RL_RELEASE_SIGNING_KEY is a legacy alias)
+# Key:   RL_UPDATE_SIGNING_KEY
 #        (default ~/.config/rook-signing/update-private.pem)
 # The manifest names the exact archive digest, so the release process cannot publish a manifest
 # for one build beside another build's archive. The signed SHA256SUMS remains the transport check.
@@ -16,7 +16,7 @@ channel="${2:-stable}"
 notes="${3:-}"
 archive="${4:-rl-linux-x64.tar.gz}"
 desktop_archive="${5:-rook-desktop-linux-x64.tar.gz}"
-key="${RL_UPDATE_SIGNING_KEY:-${RL_RELEASE_SIGNING_KEY:-$HOME/.config/rook-signing/update-private.pem}}"
+key="${RL_UPDATE_SIGNING_KEY:-$HOME/.config/rook-signing/update-private.pem}"
 out="$root/artifacts/update.json"
 
 case "$channel" in

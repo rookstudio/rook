@@ -20,15 +20,15 @@ production composition registers a backed operation and a test exercises it.
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
-  A key compromise still needs a new launcher anchor, because the feed uses the same release key.
+  A key compromise still needs a new launcher anchor, because the feed embeds its own revocation
+  key.
 - Launcher, SDK and module versions are owned by their manifests and `Directory.Build.props`; do
   not repeat the numbers here. `scripts/release.sh check` is the one release-identity check and
   runs in the launcher gate. `ModuleContract.Version` is `2`: the contribution model changed (one
   `IGameStatus` per game through `AddGame`, a neutral `LauncherInstanceView`, typed launch refusals
   and seeded platform services), so a module built against contract 1 is refused before load and
   must be rebuilt. Kernel-contract additions remain additive and are covered by the approval lock.
-- The gate writes `SHA256SUMS` and signs it only when `RL_UPDATE_SIGNING_KEY` (or legacy
-  `RL_RELEASE_SIGNING_KEY`) is set. The release
+- The gate writes `SHA256SUMS` and signs it only when `RL_UPDATE_SIGNING_KEY` is set. The release
   workflow requires that key; a local gate run without it is checksum-only. A signature proves the
   sums came from the release key, not that the `install.sh` that checked them is authentic. Obtain
   the sums through the release channel.
@@ -51,8 +51,9 @@ production composition registers a backed operation and a test exercises it.
 - `Re.Module.Contracts` and `Re.Module.Sdk` are packages, not isolation. Contracts owns the entry
   contract, conformance, product/account/share seams, progress and daemon submit contracts; Sdk is
   the full package with a compatibility shim for the old entry names. The gate packs both and
-  compiles a consumer against each; `.github/workflows/sdk-release.yml` publishes `2.0.0` through
-  NuGet Trusted Publishing using the configured policy, `NUGET_USER`, and `sdk-v2.0.0` tag.
+  compiles a consumer against each; `.github/workflows/sdk-release.yml` publishes the SDK packages through
+  NuGet Trusted Publishing using the configured policy, `NUGET_USER`, and the matching
+  `sdk-vX.Y.Z` tag.
   Isolated command execution is an execution mode in the
   host, not a second ABI; WASM or fully out-of-process registration would still be a separate module
   ABI.

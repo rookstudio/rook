@@ -1,0 +1,373 @@
+# Netplay
+
+Status: **partially implemented (Linux TCP v1)**. The foreground `rl party host|join` path, the
+Rust `rook-net` iroh sidecar, the `RLPARTY1` envelope and the Minecraft Quick Play version gate are
+implemented and tested. The module is a registry provider at
+`rook-modules/modules/Re.Module.Netplay`; the base launcher still ships only accounts and sharing.
+Relay selection, the daemon-owned session supervisor, Minecraft LAN discovery, UDP flows and the
+desktop panel are still proposals; sections that describe them are design, not tested behavior.
+
+## 1. Decision
+
+Rook should ship a game-neutral **party/session layer**, not a VPN:
+
+- **Default data plane:** a userspace, flow-oriented tunnel over `iroh` — QUIC bidirectional
+  streams for TCP game flows, QUIC datagrams for UDP flows, with relay fallback.
+- **Room model:** a short-lived `RLPARTY1:` invite code that carries a session id, the host's
+  endpoint key, relay hints, the declared game port/protocol, a TTL and a password flag. It is a
+  discovery hint, never a bearer credential.
+- **Game adapters:** each game module implements `IPartyGame` to discover the host endpoint and
+  inject the guest's join address. The base launcher stays game-free.
+- **Product relay:** a self-hosted `iroh-relay` on a small VPS is the product-safe default; iroh
+  Pro is the zero-ops upgrade; iroh public relays are best-effort hobby infrastructure only.
+- **Optional overlays:** BYO ZeroTier for L2/broadcast titles, BYO Tailscale/Headscale/NetBird
+  for L3 power users. Rook detects them; it does not bundle their drivers or controllers.
+
+The layer deliberately gives up protocol transparency, broadcast, and source-IP fidelity. Those
+are supplied, when needed, by optional overlays or per-game adapters — not by the default tunnel.
+
+## 2. Why this shape
+
+### 2.1 Direct paths are not the default case
+
+The largest public measurement of a production NAT-traversal protocol (IMC '26, 4.4M attempts,
+85k+ networks) reports **70% ± 7.1% conditional direct success**; 36% of NAT'd peers never secure
+a relay reservation, so end-to-end success is lower. Symmetric NAT succeeds at ~40%. TCP and QUIC
+are statistically indistinguishable at ~70%.
+
+For planning, assume **65–70% per pair** and **30–50% of pair-legs relayed**. At six players, even
+at 70% per pair, about **83% of sessions contain at least one relayed guest** (`1 - 0.7^5`).
+Relay is a normal path, not an exception. iroh's "roughly 9 out of 10" is a vendor estimate, not
+a measurement; do not size capacity from it.
+
+### 2.2 A userspace tunnel is the only no-driver default
+
+L2/L3 overlays need a kernel tunnel device (TUN/TAP, Wintun, utun) or a system extension. That
+means administrator/root installation, driver or entitlement signing, and a wider exposure
+surface. The userspace plane needs none of that and forwards only the declared game port.
+
+The cost is per-game work: a generic TCP/UDP tunnel does not make a game joinable by itself. The
+host must expose a forwardable endpoint, and the client must accept an injected address. Games
+that only expose a Steam/EOS lobby or a game-owned signaling control plane are not reachable by an
+IP tunnel; they are explicit non-goals.
+
+### 2.3 What each shape is for
+
+| Shape | What it buys | What it costs | Role |
+|---|---|---|---|
+| Userspace `iroh` flow tunnel | No driver/admin; QUIC streams and datagrams; E2E; relay fallback | Per-game adapters; no broadcast; no source-IP fidelity | **Default** |
+| L2 overlay (ZeroTier, n2n) | Real LAN, broadcast/multicast, protocol-transparent | Virtual adapter/admin; host exposure; controller licensing | Optional BYO adapter |
+| L3 overlay (Tailscale, Headscale, NetBird, Nebula) | IP-level transparency, ACLs, mature ops | Adapter/admin; no broadcast; account/control plane | Optional BYO adapter |
+| Hosted relay (e4mc, playit, EOS P2P) | Zero-install or game-specific ingress | Third-party ToS/limits; game-specific; relay latency | Fallback / ingress mode |
+
+Cloudflare Tunnel is TCP/WebSocket only; Spectrum UDP is an Enterprise paid add-on. Steam SDR
+requires a game shipping on Steam plus a game coordinator. EOS P2P is an SDK transport for an EOS
+product, not a virtual LAN. None is a generic free game relay.
+
+## 3. Product model
+
+### 3.1 Host and join
+
+1. Host starts the game's own host action (for Minecraft: Esc → **Open to LAN**), then runs
+   `rl party host <port> --game <id> --yes`. The command starts the `rook-net` sidecar and stays
+   in the foreground; Ctrl+C stops it.
+2. Rook prints a `RLPARTY1:` code. For Minecraft, the guest enters the printed local address with
+   Quick Play; automatic LAN-beacon discovery is not implemented yet.
+3. Guest runs `rl party join <code> --yes`; the sidecar connects to the host endpoint, and Rook
+   prints `127.0.0.1:<local-port>` to enter in the game.
+4. Only the declared TCP port is forwarded. There is no admission prompt or password in this
+   version: possession of the code is the session capability until it expires.
+
+```mermaid
+flowchart LR
+  G[Guest game] -->|127.0.0.1:proxy| GP[guest proxy]
+  GP <-->|QUIC stream or datagram| HP[host proxy]
+  HP -->|127.0.0.1:game port| W[host game]
+  C[RLPARTY1 code] --> GP
+  C --> HP
+```
+
+The honest promise is **one code, one click per player, plus the host's in-game host action**. A
+launcher cannot press "Open to LAN" in vanilla Minecraft; a companion mod (`Auto LAN`-style) or a
+dedicated-server autopilot is a later opt-in, not the v1 default.
+
+### 3.2 Invite code
+
+```text
+RLPARTY1:<base64url(gzip(canonical JSON))>
+```
+
+Fields implemented in v1: session id, iroh endpoint ticket, game id, TCP port, expiry and a
+per-session tunnel token. Relay hints, roster cap, password proof and `shareProfile` are planned,
+not present in the current envelope.
+
+Treat the code as a secret: the token is a bearer capability for the tunnel until its expiry. The
+host checks it before accepting flows, but there is no account identity or admission prompt in this
+version. The long-term design is to keep the code a discovery hint and authorize joins through the
+endpoint handshake plus host admission; that is not what ships today.
+
+### 3.3 Build sync
+
+Reuse `rl share`: the party code carries a short reference to a share profile (or a feed URL), not
+the whole profile. Guests can import/sync the exact instance build through the existing sharing
+machinery. Large modpack/world transfers must bypass the relay (direct path or self-hosted relay);
+one 300 MB pack to six players is ~1.8 GB, more than a day of gameplay egress.
+
+## 4. Game support matrix
+
+| Game | Host mode | Endpoint | Join injection | Phase |
+|---|---|---|---|---|
+| Minecraft Java | In-game LAN world (v1); dedicated autopilot later | TCP; ephemeral LAN port from 4445/log | `--quickPlayMultiplayer host:port` (1.20+); `--server/--port` only ≤1.19.4 | **1** |
+| Terraria | Host & Play or dedicated server | TCP 7777 | Direct-connect address; manual UI | 1.5 |
+| RimWorld | Modded client listen server; no dedicated server | TCP | Direct-connect address; manual UI | 1.5 |
+| Space Station 14 | Launcher-started server | UDP 1212 + TCP 1212 status | `ss14://host:1212` / autojoin | 1.5 |
+| Hytale dedicated | Launcher/host-started server | UDP/QUIC 5520 | Direct connect / server list | 1.5 |
+| Valheim (Steam backend) | Dedicated server or Steam P2P | UDP 2456–2457 for dedicated | `+connect host:port` (Steam backend) | 1.5 |
+| Hytale friend world | In-game share code | UDP/QUIC + candidate list | Rewrite/append a candidate pointing at the tunnel; **test** | 2 (experiment) |
+| Minecraft Bedrock | BDS/Geyser or in-game | TCP signaling + one multiplexed UDP media port | `minecraft://connect?serverUrl=…&serverPort=…`; public candidate advertisement | 2 |
+| Deep Rock Galactic | Steam lobby | — | Steam lobby only | Non-goal |
+| Valheim Crossplay | PlayFab relay | — | PlayFab join; no local/loopback address | Non-goal |
+| Steam/EOS matchmaking-only | — | — | Game-owned control plane | Non-goal |
+
+Minecraft Bedrock is not "impossible": current BDS multiplexes players onto one UDP port and
+serves HTTP signaling on TCP, so a TCP+UDP forward plus a public candidate advertisement can work.
+It is phase 2 because it needs signaling/ICE awareness and a join URI, not a generic UDP tunnel.
+Hytale share codes are Base64/compressed JSON with a `Candidates` array, so a candidate rewrite is
+plausible; it must be proven against a live client before it is called supported.
+
+## 5. Rook integration
+
+### 5.1 Module and contracts
+
+Ship one first-party provider module, `Re.Module.Netplay`, that owns transport, relay admission and
+per-game adapters. Core gains exactly one seam, not a netplay service:
+
+```csharp
+public interface IPartyGame
+{
+    string GameId { get; }
+    Task<PartyHostEndpoint?> DiscoverHostAsync(PartyHostRequest request, CancellationToken ct);
+    PartyJoinPlan PlanJoin(PartyInvite invite, PartyEndpoint endpoint);
+}
+
+public interface IPartyTransport
+{
+    string Id { get; }
+    Task<PartyHost> HostAsync(PartyHostRequest request, CancellationToken ct);
+    Task<PartyConnection> JoinAsync(PartyInvite invite, CancellationToken ct);
+}
+```
+
+`AddNetplayGame` registers a game adapter during module `Register`; the module contributes a
+daemon operation kind (`netplay.session`). The host daemon owns the operation record — journal,
+attach/replay, cancel, prompts, `RecoveryRequired`. `rookd` stays a stateless gRPC edge.
+
+### 5.2 Transport implementation
+
+A separate Rust helper (`rook-net`) is the lowest-risk path:
+
+- Rook already ships a Rust `rookd`; cargo is in the gate.
+- `iroh` is a Rust library; the C# FFI surface is undocumented (`iroh-c-ffi` README is a 50-word
+  build stub), while community .NET bindings exist but are unproven for this use.
+- A helper isolates QUIC/NAT/relay code and can be packaged per RID like `rookd`.
+
+The helper speaks a small local protocol (stdio or a Unix socket with a per-session token) to the
+module: create endpoint, host, join, open flow, close, status. It forwards only the declared game
+port and enforces the session TTL.
+
+### 5.3 CLI and desktop
+
+```text
+rl party host PORT --game minecraft --yes
+rl party join CODE --yes [--local-port PORT]
+
+The command stays in the foreground while the tunnel is alive; Ctrl+C stops it. `status` and
+`leave` are not implemented yet, so there is no background session to manage.
+```
+
+Desktop gets a "Play together" panel generated from the same command catalog: code, copy, join,
+transport (Direct/Relay), ping, players, stop. The existing typed payload and command-panel
+machinery can render it without a bespoke page contract.
+
+### 5.4 Prerequisite: Minecraft Quick Play
+
+Rook emits `--quickPlayMultiplayer <host:port>` for Minecraft 1.20+, which replaced the removed
+`--server`/`--port` pair, and keeps the legacy pair only for ≤1.19.4. The gate in
+`Re.Eco.Minecraft` now recognizes both naming eras:
+
+- legacy releases `1.20`–`1.21.11`, and legacy snapshots from `23w14a`;
+- calendar releases `26.1`, `26.3`, `26.1.1` (`YEAR.DROP[.HOTFIX]`);
+- calendar development builds `26.4-snapshot-10`, `26.4-pre-3`, `26.4-rc-1` and the first
+  `25.4-snapshot-1`.
+
+Minecraft 26.1 requires Java 25 (`java-runtime-epsilon`); ReLib maps that Mojang component and
+major 25 so managed Java resolution does not silently fall through to another vendor. Calendar
+versions also sort by year/drop/hotfix/stage/revision in the catalog and version-range matcher,
+because a dotted string comparison puts `26.4-snapshot-10` before `26.4-snapshot-9`.
+
+### 5.5 Session durability
+
+Modules are trusted in-process code, not a sandbox. The daemon's reload path drains operations for
+30 seconds (`ReloadIdleGrace`), then unloads the old generation while handlers may still run. A
+long-lived netplay session can therefore be orphaned by a module update. For v1, keep sessions
+inside the module and document the risk; if sessions must survive updates, move the session
+supervisor into a host-owned core service and leave only adapters in the module.
+
+## 6. Relay and economics
+
+| Tier | What it is | Cost | Use |
+|---|---|---|---|
+| iroh public | Shared, no auth, rate-limited, no SLA | $0 | Hobby/dev only |
+| iroh Pro | Shared authenticated relays, 10k concurrent, 5 MB/s, 100 GB egress | $19/mo + $0.09/GB | Zero-ops product upgrade |
+| iroh Dedicated | Single-tenant, 60k concurrent, no rate limit, 250 GB | +$199/mo/region | SLA/isolation, not egress |
+| Self-hosted `iroh-relay` | €5–6/mo VPS, ~20 TB traffic, rate limiting off by default | ~€0.03–0.11 per MC game-hour amortized | **Product default** |
+
+A six-player Minecraft game-hour is ~0.5–1.5 GB relayed. 100 GB covers ~65–200 fully-relayed MC
+hours; direct paths stretch that by an order of magnitude. The 5 MB/s limit is 18 GB/h per
+connection and never binds on gameplay. The real egress risk is modpack/world transfer, not play.
+
+The product relay is not just a VPS: it needs a token broker. iroh's API key is a project-wide
+root credential; it cannot be embedded in a distributed launcher. A Rook-operated relay should use
+`DynAccessControl` with short-lived, session-bound tokens minted by a small backend, with live
+revocation. The relay's default `AllowAll` is the freeloading bug; public relays are the
+zero-config default only because they are rate-limited and unauthenticated.
+
+## 7. Security and consent
+
+- The `RLPARTY1` code is a capability in v1: it carries a per-session token, checked by the host
+  sidecar. Treat it as a secret and let it expire. A future version keeps the code a discovery
+  hint and adds endpoint authentication plus host admission.
+- Only the declared TCP game port is forwarded. There is no default route, no LAN peer discovery,
+  no filesystem or daemon RPC exposure. UDP flows are not implemented yet.
+- TTL is enforced by both the invite and the sidecar; code replay is accepted until expiry, so
+  rotate the code by restarting the host. Host admission and password proof are planned.
+- QUIC/TLS is end-to-end; a relay sees ciphertext and metadata only.
+- L2/L3 overlays are opt-in and BYO. They expose the host more broadly; use ACLs/firewall and do
+  not join a shared L2 with strangers. ZeroTier Free has no flow rules; Tailscale ACLs can
+  restrict to the game port.
+- Do not bundle ZeroTier's controller: the agent is MPL-2.0, but the controller/nonfree subtree is
+  source-available non-commercial. Do not embed iroh's project API key. Do not use Steam SDR or
+  EOS P2P for arbitrary apps.
+- Test anti-cheat behavior per game; a userspace proxy is less invasive than a virtual adapter but
+  is not guaranteed invisible.
+
+## 8. Testing and acceptance
+
+Hermetic:
+
+- Invite envelope round-trip, TTL, password proof, replay refusal, malformed/oversized codes.
+- Minecraft `224.0.2.60:4445` parser, local-source filter, loopback TCP probe, port-change retry.
+- Version-gated launch args: Quick Play on 1.20+, legacy `--server/--port` on ≤1.19.4.
+- TCP and UDP proxy: partial reads/writes, half-close, idle timeout, backpressure, max flow size.
+- QUIC datagram MTU: >1200-byte UDP payloads must not silently truncate.
+- Netns NAT matrix: full-cone, restricted, port-restricted, symmetric, CGNAT (RFC 6598), IPv6;
+  assert direct vs relay and measure setup time.
+- Relay fallback: force relay, kill direct path, verify reconnect and ciphertext-only relay.
+
+Live:
+
+- Two machines on the same LAN; two on different NATs; one CGNAT/mobile.
+- Minecraft Java: host opens LAN, guest joins by code; check world load, chunk streaming, ping.
+- Terraria, RimWorld, SS14, Hytale dedicated, Valheim Steam dedicated as adapters land.
+- Soak: 2-hour session, module reload, daemon restart, network change (Wi-Fi → wired).
+- Measure RTT, throughput, packet loss, relay egress per game-hour.
+
+Acceptance for v1: Minecraft Java host/join by one code on Linux and Windows; direct and relayed
+paths both work; only the game port is reachable; code replay is refused; Quick Play works on
+1.20+ and the calendar scheme; a 2-hour session survives no crashes. The Linux TCP path is proven
+end-to-end through the CLI; the Windows run and a relayed path are still open.
+
+## 9. Roadmap
+
+| Phase | Scope | Effort |
+|---|---|---|
+| 0 | ReLib Quick Play + version gate; fix launch tests — **implemented** | ~1 week |
+| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, foreground CLI host/join — **implemented on Linux**; desktop panel, daemon ownership and public relay remain | 2–4 weeks |
+| 2 | Self-hosted relay + token broker; Terraria/RimWorld/SS14/Hytale dedicated/Valheim Steam; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
+| 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code candidate rewrite; optional BYO ZeroTier L2; MC dedicated autopilot | 3–6 weeks |
+
+Non-goals: DRG (Steam lobby), Valheim Crossplay (PlayFab), Steam/EOS matchmaking-only games, a
+generic "all games" badge, and bundling a VPN driver/controller.
+
+## 10. Open questions
+
+- No measured benchmark of a userspace QUIC tunnel for game traffic (RTT, throughput, >1200-byte
+  UDP datagrams). This is the main unproven assumption of the default.
+- iroh C# FFI is undocumented; the Rust helper is the plan, but packaging/cross-compilation must
+  be proven on Windows and macOS.
+- Bedrock's NetherNet path needs a TCP signaling forward plus a public UDP candidate; test with
+  BDS/WaterdogPE and a real client before calling it supported.
+- Hytale share-code candidate rewriting is plausible but unproven; test against the live client.
+- Session durability across module reload/daemon restart; decide module-owned vs core-owned
+  supervisor after measuring the 30-second drain behavior.
+- Relay egress for modpack/world transfers; cap or bypass before a public launch.
+
+## 11. Community relays, sidecar ownership, and adjacent ideas
+
+These are review notes, not v1 requirements; they record what is worth borrowing and what is not.
+
+### 11.1 Signed relay directory
+
+A community relay model fits Rook's registry better than "players are the relays":
+
+- Publish a signed `relays.json` through `rook-registry`, using the same jsDelivr mirror and
+  offline-grace behavior as the module index. A dedicated relay key, separate from the release
+  key, is preferable; it must have its own revocation path.
+- Anyone can run `iroh-relay` (binary or Docker) and submit an entry with region, contact and
+  capacity. The client picks by measured ping and falls back to the next entry.
+- The ticket carries relay hints, so discovery does not depend on DNS or a live directory at join
+  time; the directory is for bootstrapping and rotation.
+- Relays see ciphertext only. They are still a bandwidth and abuse surface: rate-limit, cap
+  sessions, and do not let a relay be used as a general-purpose proxy.
+
+**Peer relay is not a v1 feature.** iroh does not ship player-as-relay out of the box; a
+volunteer peer relay adds churn, NAT reachability, bandwidth and abuse problems. Treat it as a
+later experiment, not the zero-infrastructure answer. "No infrastructure" still means someone
+runs a relay for the hard NAT cases.
+
+### 11.2 Sidecar ownership and IPC
+
+The Rust `rook-net` sidecar should be owned by the C# daemon through `IProcessSessions`, not by
+`rookd`:
+
+- `rookd` stays a stateless gRPC edge; the daemon owns the process lifecycle, ledger and recovery.
+- Use JSON-lines over stdio (the `RL_PROGRESS_STREAM` pattern) rather than a new Unix socket; it
+  avoids the Windows socket gap and keeps progress/logs in the existing pipeline.
+- The daemon keeps the sidecar alive across UI restarts; the desktop is a client, not the owner.
+- One sidecar per session, bounded; a crash is a failed operation with `RecoveryRequired`, not a
+  silent disconnect.
+
+### 11.3 DHT and fake LAN announcements
+
+- A DHT (mainline BitTorrent or iroh's optional lookup) is useful for resolving a short code to a
+  host key, but it is not required for ticket-based invites. v1 should be **ticket-only**: no
+  lookup latency, no third-party discovery dependency, no privacy leak of who is hosting.
+- A synthetic Minecraft LAN announcement (`224.0.2.60:4445`) can make a tunneled world appear in
+  the in-game list, but the client also binds that port for its own scanner. It is
+  version-sensitive and can conflict; use Quick Play as the primary path and keep synthetic LAN
+  as an optional mod/L2 feature, not a transport guarantee.
+
+### 11.4 Declarative game recipes
+
+If Rook adds community-authored declarative game recipes, a `net` block should declare ports,
+protocol and join mode (direct address, share code, Steam lobby, non-goal). The netplay layer can
+then synthesize a basic `IPartyGame` from the recipe instead of requiring C# for every game. This
+is adjacent work, not a dependency: netplay v1 should ship with a hand-written Minecraft adapter
+and not wait for the recipe schema.
+
+## Evidence
+
+Primary sources for the claims above:
+
+- iroh: <https://docs.iroh.computer/concepts/relays>, <https://docs.iroh.computer/relays/rate-limiting>, <https://www.iroh.computer/pricing>.
+- NAT measurement: IMC '26 DCUtR study, "Large-Scale Measurement of NAT Traversal for the
+  Decentralized Web"; Ford et al., USENIX 2005.
+- Minecraft: <https://minecraft.wiki/w/Multiplayer>, <https://minecraft.wiki/w/Quick_Play>,
+  <https://minecraft.wiki/w/Java_Edition_client_command_line_arguments>.
+- Minecraft versioning: <https://www.minecraft.net/en-us/article/minecraft-new-version-numbering-system>,
+  <https://minecraft.wiki/w/Version_formats#Release>, <https://minecraft.wiki/w/Java_Edition_26.1>.
+- Bedrock: <https://minecraft.wiki/w/NetherNet>, playit Bedrock/NetherNet support page.
+- Hytale: <https://hytalewiki.org/w/Share_code>, Hytale server API `IceCandidate`.
+- Overlays: <https://tailscale.com/pricing>, <https://www.zerotier.com/pricing/>,
+  <https://docs.zerotier.com/bridging/>.
+- Rejected relays: Cloudflare Tunnel/Spectrum protocol matrix, Steam SDR, EOS P2P reference.

@@ -1,6 +1,7 @@
 namespace Re.Platform.Local;
 
-/// <summary>XDG-aware locations for durable product data, configuration and cache.</summary>
+/// <summary>XDG-aware locations on Unix and roaming/local application-data roots on Windows for
+/// durable product data, configuration and cache.</summary>
 public sealed record ProductPaths
 {
     private const string ProductDirectory = "rook";
@@ -56,17 +57,20 @@ public sealed record ProductPaths
         ? Path.Combine(Data, "run")
         : Path.GetFullPath(Path.Combine(_runtimeHome, ProductDirectory));
 
-    /// <summary>Unix domain socket the daemon listens on and clients connect to. The explicit
-    /// override exists so the gRPC edge and the operation daemon can be pointed at one test socket;
-    /// both sides read this same variable.</summary>
+    /// <summary>The daemon endpoint clients connect to. Unix writes a Unix-domain socket; Windows
+    /// writes a private endpoint record because its loopback transport needs a port and a per-run
+    /// token. The explicit override points the gRPC edge and the daemon at one test endpoint; both
+    /// sides read this same variable.</summary>
     public string DaemonSocket
     {
         get
         {
             var configured = Environment.GetEnvironmentVariable("ROOK_RL_DAEMON_SOCKET");
-            return string.IsNullOrWhiteSpace(configured)
-                ? Path.Combine(RuntimeRoot, "daemon.sock")
-                : Path.GetFullPath(configured);
+            if (!string.IsNullOrWhiteSpace(configured))
+                return Path.GetFullPath(configured);
+            return Path.Combine(
+                RuntimeRoot,
+                OperatingSystem.IsWindows() ? "daemon.endpoint" : "daemon.sock");
         }
     }
 
@@ -81,6 +85,17 @@ public sealed record ProductPaths
             home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (string.IsNullOrWhiteSpace(home))
             throw new InvalidOperationException("The current user's home directory is unavailable.");
+
+        if (OperatingSystem.IsWindows())
+        {
+            var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(roaming))
+                roaming = Path.Combine(home, "AppData", "Roaming");
+            if (string.IsNullOrWhiteSpace(local))
+                local = Path.Combine(home, "AppData", "Local");
+            return new ProductPaths(roaming, roaming, local);
+        }
 
         return new ProductPaths(
             AbsoluteOrNull("XDG_DATA_HOME") ?? Path.Combine(home, ".local", "share"),

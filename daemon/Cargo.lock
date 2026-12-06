@@ -628,6 +628,7 @@ name = "rookd"
 version = "1.0.0"
 dependencies = [
  "futures-util",
+ "getrandom",
  "prost",
  "serde",
  "serde_json",

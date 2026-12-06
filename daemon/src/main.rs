@@ -13,8 +13,9 @@
 mod backend;
 
 use std::fs::OpenOptions;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::SocketAddr;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -269,6 +270,15 @@ fn token_path_from_environment() -> PathBuf {
     if let Some(value) = non_empty_env("XDG_STATE_HOME") {
         return PathBuf::from(value).join("rook/daemon.token");
     }
+    #[cfg(windows)]
+    {
+        if let Some(value) = non_empty_env("LOCALAPPDATA") {
+            return PathBuf::from(value).join("rook/daemon.token");
+        }
+        if let Some(value) = non_empty_env("USERPROFILE") {
+            return PathBuf::from(value).join("AppData/Local/rook/daemon.token");
+        }
+    }
     let home = non_empty_env("HOME").unwrap_or_else(|| ".".into());
     PathBuf::from(home).join(".local/state/rook/daemon.token")
 }
@@ -286,7 +296,8 @@ const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
 
 fn random_hex_token() -> std::io::Result<String> {
     let mut bytes = [0u8; TOKEN_BYTES];
-    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    getrandom::fill(&mut bytes)
+        .map_err(|error| std::io::Error::other(format!("random bytes: {error}")))?;
     let mut token = String::with_capacity(TOKEN_BYTES * 2);
     for byte in bytes {
         token.push(HEX_DIGITS[(byte >> 4) as usize] as char);
@@ -310,26 +321,43 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 /// Create a directory that no other user can read. The mode also applies to any
 /// intermediate directories this call creates.
 fn create_private_dir(dir: &Path) -> std::io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
-    builder.recursive(true).mode(0o700);
-    builder.create(dir)?;
-    let mut permissions = std::fs::metadata(dir)?.permissions();
-    permissions.set_mode(0o700);
-    std::fs::set_permissions(dir, permissions)
+    #[cfg(unix)]
+    {
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700);
+        builder.create(dir)?;
+        let mut permissions = std::fs::metadata(dir)?.permissions();
+        permissions.set_mode(0o700);
+        return std::fs::set_permissions(dir, permissions);
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
+    }
 }
 
 /// Write a file that no other user can read, including when it already existed.
 fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    #[cfg(unix)]
     let mut file = OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(true)
         .mode(0o600)
         .open(path)?;
+    #[cfg(not(unix))]
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)?;
     // `mode` only applies on creation; narrow an existing file before writing.
-    let mut permissions = file.metadata()?.permissions();
-    permissions.set_mode(0o600);
-    file.set_permissions(permissions)?;
+    #[cfg(unix)]
+    {
+        let mut permissions = file.metadata()?.permissions();
+        permissions.set_mode(0o600);
+        file.set_permissions(permissions)?;
+    }
     file.write_all(bytes)?;
     file.sync_all()
 }
@@ -551,5 +579,5 @@ async fn shutdown_signal() {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;

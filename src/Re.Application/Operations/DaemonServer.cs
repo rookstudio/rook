@@ -1,5 +1,7 @@
+using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace Re.Application.Operations;
@@ -23,11 +25,12 @@ public sealed class DaemonAlreadyRunningException : Exception
     public string SocketPath { get; }
 }
 
-/// <summary>Listens on a Unix domain socket and answers one request per connection from an
-/// <see cref="OperationSessionHost"/> and a <see cref="CommandSessionHost"/>. A submit or attach
-/// streams progress frames until the operation ends; a command selection streams its own
-/// sequence-numbered events. The connection closing does not stop the operation, which is the whole
-/// point — a client can detach and re-attach a live view later.</summary>
+/// <summary>Listens on a Unix domain socket, or on a token-authenticated loopback endpoint on
+/// Windows, and answers one request per connection from an <see cref="OperationSessionHost"/> and a
+/// <see cref="CommandSessionHost"/>. A submit or attach streams progress frames until the operation
+/// ends; a command selection streams its own sequence-numbered events. The connection closing does
+/// not stop the operation, which is the whole point — a client can detach and re-attach a live view
+/// later.</summary>
 public sealed class DaemonServer
 {
     private static readonly TimeSpan ReloadIdleGrace = TimeSpan.FromSeconds(30);
@@ -132,6 +135,12 @@ public sealed class DaemonServer
     /// there once bound and removes it on shutdown.</summary>
     public async Task RunAsync(string socketPath, CancellationToken ct, string? pidPath = null)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            await RunWindowsAsync(socketPath, ct, pidPath).ConfigureAwait(false);
+            return;
+        }
+
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping.Token);
         // A reload stops accepting but must not cancel the command that requested it. A stop does:
         // this token is the lifetime of in-flight connection handlers, separate from the accept loop.
@@ -192,10 +201,25 @@ public sealed class DaemonServer
 
     private async Task HandleAsync(Socket connection, CancellationToken ct)
     {
-        try
+        _ = Task.Run(async () =>
         {
             await using var stream = new NetworkStream(connection, ownsSocket: true);
+            await HandleStreamAsync(stream, token: null, ct).ConfigureAwait(false);
+        }, CancellationToken.None);
+    }
+
+    private async Task HandleStreamAsync(
+        Stream stream, string? token, CancellationToken ct)
+    {
+        try
+        {
             using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
+            if (token is not null)
+            {
+                var supplied = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                if (!TokenMatches(token, supplied))
+                    return;
+            }
             var request = await DaemonProtocol.ReadAsync<DaemonRequest>(reader, ct).ConfigureAwait(false);
             if (request is null)
                 return;
@@ -209,6 +233,103 @@ public sealed class DaemonServer
         {
             // The client hung up mid-stream (a detach). Nothing to do; the operation keeps running.
         }
+    }
+
+    private static bool TokenMatches(string expected, string? supplied)
+    {
+        if (supplied is null)
+            return false;
+        var left = Encoding.UTF8.GetBytes(expected);
+        var right = Encoding.UTF8.GetBytes(supplied);
+        return left.Length == right.Length
+            && CryptographicOperations.FixedTimeEquals(left, right);
+    }
+
+    /// <summary>The Windows listener: loopback TCP plus a per-run bearer token, published as a
+    /// private endpoint record. A named mutex closes the start race that two loopback listeners
+    /// would otherwise both win; the Unix socket's bind is its own race-free lock.</summary>
+    private async Task RunWindowsAsync(
+        string endpointPath, CancellationToken ct, string? pidPath)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping.Token);
+        using var handlers = CancellationTokenSource.CreateLinkedTokenSource(ct, _stop.Token);
+        using var mutex = new Mutex(false, WindowsMutexName(endpointPath));
+        var acquired = false;
+        try
+        {
+            acquired = mutex.WaitOne(0);
+        }
+        catch (AbandonedMutexException)
+        {
+            acquired = true;
+        }
+        if (!acquired)
+            throw new DaemonAlreadyRunningException(endpointPath);
+
+        try
+        {
+            await EnsureStartableAsync(endpointPath, pidPath, ct).ConfigureAwait(false);
+            DaemonEndpoint.Delete(endpointPath);
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start(backlog: 16);
+            var endpoint = new DaemonEndpointRecord(
+                ((IPEndPoint)listener.LocalEndpoint).Port,
+                DaemonEndpoint.NewToken());
+            try
+            {
+                DaemonEndpoint.Write(endpointPath, endpoint);
+                if (pidPath is not null)
+                    DaemonPidFile.WriteCurrent(pidPath);
+                while (!linked.IsCancellationRequested)
+                {
+                    TcpClient connection;
+                    try
+                    {
+                        connection = await listener.AcceptTcpClientAsync(linked.Token)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    connection.NoDelay = true;
+                    _ = Task.Run(async () =>
+                    {
+                        using var client = connection;
+                        await using var stream = client.GetStream();
+                        await HandleStreamAsync(stream, endpoint.Token, handlers.Token)
+                            .ConfigureAwait(false);
+                    }, CancellationToken.None);
+                }
+            }
+            finally
+            {
+                listener.Stop();
+                DaemonEndpoint.DeleteIfOwned(endpointPath, endpoint);
+                if (_commands is not null)
+                {
+                    var drained = ReloadRequested
+                        && await _commands.WaitForIdleAsync(ReloadIdleGrace).ConfigureAwait(false);
+                    if (!drained)
+                        await _commands.ShutdownAsync().ConfigureAwait(false);
+                }
+                if (ReloadRequested)
+                    await _host.WaitForIdleAsync(ReloadIdleGrace).ConfigureAwait(false);
+                if (pidPath is not null)
+                    DaemonPidFile.DeleteIfOwned(pidPath, Environment.ProcessId);
+            }
+        }
+        finally
+        {
+            if (acquired)
+                mutex.ReleaseMutex();
+        }
+    }
+
+    private static string WindowsMutexName(string endpointPath)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(endpointPath)));
+        return "Local\\rook-daemon-" + Convert.ToHexString(hash.AsSpan(0, 16)).ToLowerInvariant();
     }
 
     private async Task DispatchAsync(Stream stream, DaemonRequest request, CancellationToken ct)

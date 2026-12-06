@@ -384,11 +384,13 @@ async Task<int> RunDaemonAsync()
         eventArgs.Cancel = true;
         daemonCts.Cancel();
     };
-    using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
-    {
-        context.Cancel = true;
-        daemonCts.Cancel();
-    });
+    using var sigterm = OperatingSystem.IsWindows()
+        ? null
+        : PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
+        {
+            context.Cancel = true;
+            daemonCts.Cancel();
+        });
 
     try
     {

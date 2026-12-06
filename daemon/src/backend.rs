@@ -1,15 +1,18 @@
-//! The gRPC edge's only connection to real work: a thin client of the C# launcher core daemon
-//! over its Unix domain socket. This module knows the daemon's newline-JSON contract, not how a
-//! command is run. It owns no ledger and spawns no child besides an optional `rl daemon run`
-//! autostart, so there is exactly one place where operations live.
+//! The gRPC edge's only connection to real work: a thin client of the C# launcher core daemon,
+//! over a Unix domain socket or a token-authenticated Windows loopback endpoint. This module knows
+//! the daemon's newline-JSON contract, not how a command is run. It owns no ledger and spawns no
+//! child besides an optional `rl daemon run` autostart, so there is exactly one place where
+//! operations live.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+#[cfg(windows)]
+use tokio::net::TcpStream;
+#[cfg(unix)]
 use tokio::net::UnixStream;
 use tonic::Status;
 
@@ -262,35 +265,82 @@ impl Backend {
 /// One newline-JSON reply connection. The write half is kept alive for the lifetime of the stream so
 /// the daemon never mistakes our request half for a closed client.
 pub(crate) struct Connection {
-    reader: BufReader<OwnedReadHalf>,
-    _writer: OwnedWriteHalf,
+    reader: BufReader<Box<dyn AsyncRead + Unpin + Send>>,
+    _writer: Box<dyn AsyncWrite + Unpin + Send>,
 }
 
 impl Connection {
     async fn open(socket: &Path, request: &Value) -> Result<Self, Status> {
-        let stream = UnixStream::connect(socket).await.map_err(|error| {
-            Status::unavailable(format!(
-                "cannot reach the launcher core daemon at '{}': {error}",
-                socket.display()
-            ))
-        })?;
-        let (read, mut write) = stream.into_split();
         let mut bytes = serde_json::to_vec(request).map_err(|error| {
             Status::internal(format!("cannot encode a daemon request: {error}"))
         })?;
         bytes.push(b'\n');
-        write
-            .write_all(&bytes)
-            .await
-            .map_err(|error| io_status("write", error))?;
-        write
-            .flush()
-            .await
-            .map_err(|error| io_status("flush", error))?;
-        Ok(Self {
-            reader: BufReader::new(read),
-            _writer: write,
-        })
+
+        #[cfg(unix)]
+        {
+            let stream = UnixStream::connect(socket).await.map_err(|error| {
+                Status::unavailable(format!(
+                    "cannot reach the launcher core daemon at '{}': {error}",
+                    socket.display()
+                ))
+            })?;
+            let (read, mut write) = stream.into_split();
+            write
+                .write_all(&bytes)
+                .await
+                .map_err(|error| io_status("write", error))?;
+            write
+                .flush()
+                .await
+                .map_err(|error| io_status("flush", error))?;
+            return Ok(Self {
+                reader: BufReader::new(Box::new(read)),
+                _writer: Box::new(write),
+            });
+        }
+
+        #[cfg(windows)]
+        {
+            let endpoint = read_endpoint(socket).ok_or_else(|| {
+                Status::unavailable(format!(
+                    "cannot read the launcher core daemon endpoint at '{}'",
+                    socket.display()
+                ))
+            })?;
+            let stream = TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, endpoint.port))
+                .await
+                .map_err(|error| {
+                    Status::unavailable(format!(
+                        "cannot reach the launcher core daemon at '{}': {error}",
+                        socket.display()
+                    ))
+                })?;
+            stream
+                .set_nodelay(true)
+                .map_err(|error| io_status("configure", error))?;
+            let (read, mut write) = tokio::io::split(stream);
+            write
+                .write_all(format!("{}\n", endpoint.token).as_bytes())
+                .await
+                .map_err(|error| io_status("authenticate", error))?;
+            write
+                .write_all(&bytes)
+                .await
+                .map_err(|error| io_status("write", error))?;
+            write
+                .flush()
+                .await
+                .map_err(|error| io_status("flush", error))?;
+            return Ok(Self {
+                reader: BufReader::new(Box::new(read)),
+                _writer: Box::new(write),
+            });
+        }
+
+        #[allow(unreachable_code)]
+        Err(Status::unimplemented(
+            "the daemon transport is unavailable on this platform",
+        ))
     }
 
     /// Reads one frame, or None at end of stream.
@@ -322,10 +372,41 @@ fn io_status(verb: &str, error: std::io::Error) -> Status {
 }
 
 async fn is_listening(socket: &Path) -> bool {
-    if !socket.exists() {
-        return false;
+    #[cfg(unix)]
+    {
+        if !socket.exists() {
+            return false;
+        }
+        return UnixStream::connect(socket).await.is_ok();
     }
-    UnixStream::connect(socket).await.is_ok()
+    #[cfg(windows)]
+    {
+        let Some(endpoint) = read_endpoint(socket) else {
+            return false;
+        };
+        return TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, endpoint.port))
+            .await
+            .is_ok();
+    }
+    #[allow(unreachable_code)]
+    false
+}
+
+#[cfg(windows)]
+#[derive(Deserialize)]
+struct EndpointRecord {
+    port: u16,
+    token: String,
+}
+
+#[cfg(windows)]
+fn read_endpoint(path: &Path) -> Option<EndpointRecord> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let endpoint: EndpointRecord = serde_json::from_str(&text).ok()?;
+    (endpoint.port > 0
+        && endpoint.token.len() == 64
+        && endpoint.token.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    .then_some(endpoint)
 }
 
 /// One reply frame. Fields beyond `kind` apply only to the frames that use them, mirroring
@@ -636,7 +717,9 @@ pub(crate) struct OperationSummaryFrame {
     pub(crate) last_sequence: i64,
 }
 
-/// The socket the core daemon listens on, resolved exactly like `ProductPaths.FromEnvironment`.
+/// The endpoint the core daemon listens on, resolved exactly like
+/// `ProductPaths.DaemonSocket`.
+#[cfg(unix)]
 pub(crate) fn socket_path_from_environment() -> PathBuf {
     socket_path(
         std::env::var("ROOK_RL_DAEMON_SOCKET").ok(),
@@ -646,6 +729,26 @@ pub(crate) fn socket_path_from_environment() -> PathBuf {
     )
 }
 
+/// Windows publishes a loopback endpoint record under the roaming application-data root.
+#[cfg(windows)]
+pub(crate) fn socket_path_from_environment() -> PathBuf {
+    if let Some(value) = non_empty(std::env::var("ROOK_RL_DAEMON_SOCKET").ok()) {
+        return PathBuf::from(value);
+    }
+    let data = std::env::var("APPDATA")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            std::env::var("USERPROFILE")
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+                .map(|home| format!("{home}\\AppData\\Roaming"))
+        })
+        .unwrap_or_else(|| ".".into());
+    PathBuf::from(data).join("rook/run/daemon.endpoint")
+}
+
+#[cfg(unix)]
 pub(crate) fn socket_path(
     configured: Option<String>,
     runtime: Option<String>,
@@ -668,6 +771,7 @@ fn non_empty(value: Option<String>) -> Option<String> {
     value.filter(|value| !value.trim().is_empty())
 }
 
+#[cfg(unix)]
 fn absolute(value: Option<String>) -> Option<String> {
     non_empty(value).filter(|value| Path::new(value).is_absolute())
 }

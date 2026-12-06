@@ -15,10 +15,16 @@ large soft cards and a sidebar-first desktop layout. The UI is built on
 ## Run
 
 From the repository root, one command builds/starts both pieces and opens the
-release window:
+release window on Linux:
 
 ```bash
 scripts/desktop.sh
+```
+
+On Windows, use the PowerShell equivalent after building `rl` and `rookd`:
+
+```powershell
+scripts\desktop.ps1
 ```
 
 For development:
@@ -38,9 +44,8 @@ cargo run --manifest-path daemon/Cargo.toml
 
 On every start the daemon writes a per-run token to the first of
 `ROOKD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/rook/daemon.token`,
-`$XDG_STATE_HOME/rook/daemon.token` and
-`$HOME/.local/state/rook/daemon.token` (mode `0600`, directory `0700`), with
-`rookd.pid` beside it. Every client RPC must send it in the `x-rook-token`
+`$XDG_STATE_HOME/rook/daemon.token`, `$HOME/.local/state/rook/daemon.token`, or on Windows
+`%LOCALAPPDATA%\rook\daemon.token`, with `rookd.pid` beside it. Every client RPC must send it in the `x-rook-token`
 metadata header; this client reads the same search order and reports
 `DAEMON_TOKEN_MISSING` when it finds no readable file. Start the daemon before
 the app, or set `ROOKD_TOKEN_FILE` for both when the runtime directory

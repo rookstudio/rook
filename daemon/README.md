@@ -2,7 +2,9 @@
 
 The local gRPC edge for Rook desktop surfaces (protocol v1). It adapts the
 versioned protocol in `../protocol/rook/v1/launcher.proto` to the CLI's own
-daemon (`rl daemon run`) over a Unix domain socket. Command execution, the
+daemon (`rl daemon run`). On Unix the edge connects over a Unix domain socket; on Windows the
+core publishes a private loopback TCP endpoint record because the Rust edge and the .NET daemon
+share no native Unix-socket client. Command execution, the
 operation ledger, replay and cancellation all live in that one daemon; this
 process keeps no operation store and no command child. Durable state, downloads,
 the kernel journal and the game process stay in the core. The edge does not
@@ -28,6 +30,9 @@ It listens on `127.0.0.1:47654` by default. Override with `--listen` or
 cargo run --manifest-path daemon/Cargo.toml -- --listen 127.0.0.1:50051
 ```
 
+Windows x64 builds inherit `.cargo/config.toml` and statically link the MSVC CRT, so a clean host
+does not need `VCRUNTIME140.dll` or the UCRT redistributable.
+
 The edge finds the core executable in this order:
 
 1. `ROOK_RL=/absolute/path/to/rl`;
@@ -41,9 +46,12 @@ It then talks to the core daemon on the first of:
 2. `$XDG_RUNTIME_DIR/rook/daemon.sock`;
 3. `$XDG_DATA_HOME/rook/run/daemon.sock` (`$HOME/.local/share` when unset).
 
-The same resolution is used by `rl` itself (`ProductPaths.DaemonSocket`). When the
-socket is absent, the edge runs `rl daemon run` once and waits up to ten seconds
-for it to bind. A daemon that is already listening is never disturbed.
+On Windows the same override names the endpoint record, and the default is
+`%APPDATA%\rook\run\daemon.endpoint`. The record contains a loopback port and a per-run bearer
+token; every core connection must present that token before its request. The same resolution is used
+by `rl` itself (`ProductPaths.DaemonSocket`). When the endpoint is absent, the edge runs
+`rl daemon run` once and waits up to ten seconds for it to bind. A daemon that is already listening
+is never disturbed.
 
 The Flutter app tries this address first and falls back to its in-process fake
 backend only when nothing is listening. Force the fake with:
@@ -58,13 +66,13 @@ Every RPC must carry the per-run token in gRPC metadata `x-rook-token`.
 A missing or wrong token is rejected with `UNAUTHENTICATED`; the comparison is
 constant-time. The daemon does not use TLS, so the token is the only credential.
 
-On every start the daemon writes 32 random bytes as 64 lowercase hex characters
-(`0600`, parent directory `0700`) to the first of:
+On every start the daemon writes 32 random bytes as 64 lowercase hex characters to the first of:
 
 1. `ROOKD_TOKEN_FILE`;
 2. `$XDG_RUNTIME_DIR/rook/daemon.token` (when `XDG_RUNTIME_DIR` is set);
 3. `$XDG_STATE_HOME/rook/daemon.token`;
 4. `$HOME/.local/state/rook/daemon.token`.
+5. Windows: `%LOCALAPPDATA%\rook\daemon.token` (or the `USERPROFILE` equivalent).
 
 Startup prints `token: <path>`; the token value itself is never printed or
 logged. It is regenerated on every start, so a restarted daemon invalidates

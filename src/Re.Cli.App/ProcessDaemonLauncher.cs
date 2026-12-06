@@ -32,9 +32,19 @@ internal sealed class ProcessDaemonLauncher(string executablePath, string? logPa
     {
         if (OperatingSystem.IsWindows())
         {
-            // Windows has no setsid equivalent here and is not a supported daemon target; keep the
-            // previous plain spawn so the build still runs a daemon for development.
-            var windows = new ProcessStartInfo(executablePath)
+            // No console window and no inherited stdio: cmd opens the log and the daemon survives
+            // the CLI. Returning the cmd pid is deliberate; the daemon writes its own verified pid
+            // once it owns the endpoint.
+            var windowsLog = string.IsNullOrWhiteSpace(logPath)
+                ? "NUL"
+                : Path.GetFullPath(logPath);
+            var windowsLogDirectory = string.Equals(
+                windowsLog, "NUL", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : Path.GetDirectoryName(windowsLog);
+            if (windowsLogDirectory is not null)
+                Directory.CreateDirectory(windowsLogDirectory);
+            var windows = new ProcessStartInfo(Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe")
             {
                 UseShellExecute = false,
                 RedirectStandardOutput = false,
@@ -42,8 +52,10 @@ internal sealed class ProcessDaemonLauncher(string executablePath, string? logPa
                 RedirectStandardInput = false,
                 CreateNoWindow = true,
             };
-            windows.ArgumentList.Add("daemon");
-            windows.ArgumentList.Add("run");
+            // Keep this as one raw command line: ArgumentList would escape the inner quotes that
+            // cmd's /s /c needs for the executable and redirection targets.
+            windows.Arguments =
+                $"/d /s /c \"\"{executablePath}\" daemon run >>\"{windowsLog}\" 2>&1\"";
             return windows;
         }
 

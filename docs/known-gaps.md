@@ -147,8 +147,9 @@ production composition registers a backed operation and a test exercises it.
   and replays that history.
 - One operation ledger: the C# daemon (`rl daemon run`) owns command execution, sequence-numbered
   event history and the merged operation list. The Rust `rookd` edge serves the desktop over
-  loopback TCP and forwards every RPC to that daemon over a Unix socket, keeping no store of its
-  own; `rl ops list` and the desktop see the same operations.
+  loopback TCP and forwards every RPC to that daemon over a Unix socket or, on Windows, a private
+  loopback endpoint record, keeping no store of its own; `rl ops list` and the desktop see the same
+  operations.
 
 ## Desktop and platforms
 
@@ -156,14 +157,16 @@ production composition registers a backed operation and a test exercises it.
   and checked only when Flutter is installed; the gate skips that step, with a message, otherwise.
   The local-library collection renders at most 60 cards per page and asks for another page rather
   than mounting an unbounded grid; the command still materializes the full filtered list in memory.
-  Windows and macOS bundles are not built or started on native runners here.
+  The Windows desktop bundle is built by `.github/workflows/windows.yml`; the macOS bundle is not
+  built or started on a native runner here.
 - The desktop client requires the daemon token file (first of `ROOKD_TOKEN_FILE`,
   `$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token` or
   `$HOME/.local/state/rook/daemon.token`) and reports `DAEMON_TOKEN_MISSING` when none is
   readable; it cannot drive another user's daemon or a different runtime directory.
-- Windows and macOS daemon sockets, credential storage, process supervision and packaging remain
-  unverified; the manual desktop workflow is not a native acceptance run, and native Steam/game
-  client checks are not in the gate.
+- Windows now has a loopback daemon endpoint with a per-run token, a native `rl daemon start`
+  path and a Windows build/test workflow; the Windows desktop bundle is built there, not claimed as
+  a native acceptance run. macOS daemon sockets, credential storage and packaging remain
+  unverified; native Steam/game client checks are not in the gate.
 - The signed update source is
   `https://github.com/rookstudio/rook/releases/latest/download/update.json`; the release workflow
   publishes `update.json` and `.sig` beside the signed checksums. The manifest names the archive

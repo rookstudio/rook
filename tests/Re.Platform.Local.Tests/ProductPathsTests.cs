@@ -26,6 +26,8 @@ public sealed class ProductPathsTests
     [Fact]
     public void EnvironmentPathsRespectAnIsolatedHome()
     {
+        if (OperatingSystem.IsWindows())
+            return;
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         using var environment = new EnvironmentScope(
             ("HOME", root),
@@ -43,6 +45,8 @@ public sealed class ProductPathsTests
     [Fact]
     public void EmptyOrRelativeXdgVariablesFallBackToHome()
     {
+        if (OperatingSystem.IsWindows())
+            return;
         var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         using var environment = new EnvironmentScope(
             ("HOME", root),
@@ -70,6 +74,23 @@ public sealed class ProductPathsTests
         var paths = ProductPaths.FromEnvironment();
 
         paths.DaemonSocket.Should().Be(Path.Combine(root, "core.sock"));
+    }
+
+    [Fact]
+    public void WindowsDefaultsUseApplicationDataAndTheEndpointRecord()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var paths = ProductPaths.FromEnvironment();
+
+        var roaming = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (!string.IsNullOrWhiteSpace(roaming))
+            paths.Data.Should().Be(Path.Combine(roaming, "rook"));
+        if (!string.IsNullOrWhiteSpace(local))
+            paths.Cache.Should().Be(Path.Combine(local, "rook"));
+        paths.DaemonSocket.Should().EndWith("daemon.endpoint");
     }
 
     private sealed class EnvironmentScope : IDisposable

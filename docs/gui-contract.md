@@ -239,20 +239,23 @@ the prompt bridge. The home-screen snapshot is not a typed RPC: the shell reads 
 rather than kept as a second path, and no new game-shaped message replaces them.
 
 Every RPC must carry the daemon's per-run token in the `x-rook-token` metadata header. The
-daemon writes 32 random bytes as 64 lowercase hex characters (`0600`, parent directory `0700`) to
-the first of `ROOKD_TOKEN_FILE`, `$XDG_RUNTIME_DIR/rook/daemon.token`,
-`$XDG_STATE_HOME/rook/daemon.token` or `$HOME/.local/state/rook/daemon.token`, with
-`rookd.pid` beside it. A missing or wrong token is `UNAUTHENTICATED`; the daemon is loopback-only
+daemon writes 32 random bytes as 64 lowercase hex characters to the first of `ROOKD_TOKEN_FILE`,
+`$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token`,
+`$HOME/.local/state/rook/daemon.token`, or on Windows `%LOCALAPPDATA%\rook\daemon.token`, with
+`rookd.pid` beside it. Unix files use `0600` and a `0700` parent; Windows relies on the user
+profile ACL. A missing or wrong token is `UNAUTHENTICATED`; the daemon is loopback-only
 and has no TLS, so the token file is the credential. A client that does not match the daemon's
 protocol version refuses to drive it, and the server likewise rejects a mismatched `Hello` with
 `FAILED_PRECONDITION`, naming both versions.
 
 `rookd` is the gRPC edge in front of the CLI's own daemon (`rl daemon run`), so a surface never
 has to reimplement a product rule, parse terminal text or run a child. The edge keeps the token and
-the gRPC limits; command execution and the operation ledger belong to the core daemon, which it
-reaches over a Unix socket (`ROOK_RL_DAEMON_SOCKET`, then
-`$XDG_RUNTIME_DIR/rook/daemon.sock`, then `$XDG_DATA_HOME/rook/run/daemon.sock`). When
-the socket is absent it starts `rl daemon run` once.
+the gRPC limits; command execution and the operation ledger belong to the core daemon. On Unix the
+edge reaches it over a Unix socket (`ROOK_RL_DAEMON_SOCKET`, then
+`$XDG_RUNTIME_DIR/rook/daemon.sock`, then `$XDG_DATA_HOME/rook/run/daemon.sock`). On Windows the
+same variable names the endpoint record, defaulting to `%APPDATA%\rook\run\daemon.endpoint`; the
+record carries a loopback port and a per-run token. When the endpoint is absent it starts
+`rl daemon run` once.
 
 - `RunCommand(argv)` runs one bounded command and returns `succeeded`, the flat
   `fields`, `payload_json` (empty when the command has no typed payload) and

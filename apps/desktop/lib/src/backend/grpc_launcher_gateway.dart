@@ -27,6 +27,12 @@ String readDaemonToken({Map<String, String>? environment}) {
 
   final candidates = <String>[
     ?nonEmpty('ROOKD_TOKEN_FILE'),
+    if (Platform.isWindows) ...[
+      if (nonEmpty('LOCALAPPDATA') case final dir?)
+        '$dir/rook/daemon.token',
+      if (nonEmpty('APPDATA') case final dir?)
+        '$dir/rook/daemon.token',
+    ],
     if (nonEmpty('XDG_RUNTIME_DIR') case final dir?)
       '$dir/rook/daemon.token',
     if (nonEmpty('XDG_STATE_HOME') case final dir?)

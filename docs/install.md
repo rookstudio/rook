@@ -4,10 +4,24 @@ The supported product is a self-contained Linux x86-64 tarball containing `rl` a
 `modules/` directory. Games are separate module packages and are not in the launcher archive. No
 system .NET runtime is required.
 
-Platform policy: Linux x86-64 is the supported and gated target. The daemon paths, `0600`/`0700`
-modes, Unix socket, process liveness checks and installers assume a Unix host. Windows and macOS
-builds, daemons and live game checks are explicitly unverified; do not treat a source build on
-those platforms as supported.
+Platform policy: Linux x86-64 is the supported and gated distribution target. Windows now has a
+native loopback daemon endpoint, detached `rl daemon start`, native `rl`/`rookd` builds and a
+Windows desktop build workflow; there is no signed Windows installer yet, so a Windows source build
+is a development path, not a distribution claim. macOS builds, daemons and live game checks are
+explicitly unverified. The Unix-only installer, tar layout and `0600`/`0700` rules below do not
+describe a Windows install.
+
+A Windows development build uses the same project graph without the Unix installer:
+
+```powershell
+dotnet build src/Re.Cli.App/Re.Cli.App.csproj -c Release -r win-x64 --self-contained false
+cargo build --release --manifest-path daemon/Cargo.toml
+scripts\desktop.ps1
+```
+
+The Windows daemon publishes `%APPDATA%\rook\run\daemon.endpoint` (loopback port plus a per-run
+token) instead of a Unix socket; `rookd` consumes that record. `ROOK_RL_DAEMON_SOCKET` overrides the
+record path.
 
 The CLI and the desktop app use separate install roots under the same XDG data directory:
 

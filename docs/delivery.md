@@ -223,7 +223,9 @@ scripts/check-daemon-hot-reload.sh artifacts/rl-publish/rl
 - The official release uses distinct update, registry, module and revocation keys. Rotating an
   anchor is a trusted launcher or installer change followed by re-signing that artifact role; there
   is no dual-anchor overlap or old-key fallback.
-- Windows and macOS install roots, daemons and live game checks are unverified.
+- Windows daemon transport, token paths and desktop build are implemented and covered by the native
+  Windows workflow; Windows install roots and live game checks remain unverified. macOS daemons and
+  install roots are unverified.
 - The desktop bundle is updated by `rl update desktop apply`; Settings stages the signed bundle and
   the next `run.sh` launch swaps it. This is not a background updater: the user still quits and
   reopens the shell.

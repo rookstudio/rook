@@ -118,8 +118,8 @@ trap 'rm -rf "$staging"' EXIT
 official_release_public_key=$(
     cat <<'PEM'
 -----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESZm9nLichkPZ76x5ig4Xv6tJKxiV
-6oCcZaulZn5nNyNQrMSq+cveVORg7/KEoXohGmpgmj7MGysUYPyf7ln79w==
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6lc46VdDWTTxWXrN0+oCDt6xIBnD
+q5OYSzGv/57QvMGfS9xWRewHsKT786/3M+P3f5t548DSnWIAhCG71VoPMQ==
 -----END PUBLIC KEY-----
 PEM
 )

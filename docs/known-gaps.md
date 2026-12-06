@@ -6,19 +6,17 @@ production composition registers a backed operation and a test exercises it.
 ## Distribution
 
 - Launcher publication is tag-triggered through `.github/workflows/release.yml`, and SDK publication
-  through `.github/workflows/sdk-release.yml`. The launcher needs the `RELEASE_SIGNING_KEY` secret;
-  the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name secret and a nuget.org
+  through `.github/workflows/sdk-release.yml`. Launcher releases need `UPDATE_SIGNING_KEY` and
+  `MODULE_SIGNING_KEY`; the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name
+  secret and a nuget.org
   policy. A machine without these can run the gate and build artifacts but cannot publish. Registry
   packages are still published manually through
   `rook-registry/scripts/release-registry.sh`. An expired or withdrawn registry release is handled by
   republishing the generated branch, not by deleting immutable release assets.
-- The launcher has separate update, registry, module and revocation anchor slots; the official
-  release currently points all four at the compatibility key whose public half is embedded
-  (SHA-256 `f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`). `RL_UPDATE_TRUST_KEY`,
-  `RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
-  `RL_REVOCATION_TRUST_KEY` replace them independently, and the release workflow accepts optional
-  `UPDATE_SIGNING_KEY`/`MODULE_SIGNING_KEY` secrets. Distinct official keys still require a launcher
-  build carrying the new public halves; until then the private compatibility key signs all four roles.
+- Four distinct official ECDSA P-256 keys now sign updates/checksums, registry documents, module
+  manifests and revocations. The launcher and installers embed only public halves. Rotation is a
+  trusted launcher/installer change plus re-signing each artifact role; module/registry consumers
+  must be re-signed or reinstalled after an anchor change.
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
@@ -29,7 +27,8 @@ production composition registers a backed operation and a test exercises it.
   `IGameStatus` per game through `AddGame`, a neutral `LauncherInstanceView`, typed launch refusals
   and seeded platform services), so a module built against contract 1 is refused before load and
   must be rebuilt. Kernel-contract additions remain additive and are covered by the approval lock.
-- The gate writes `SHA256SUMS` and signs it only when `RL_RELEASE_SIGNING_KEY` is set. The release
+- The gate writes `SHA256SUMS` and signs it only when `RL_UPDATE_SIGNING_KEY` (or legacy
+  `RL_RELEASE_SIGNING_KEY`) is set. The release
   workflow requires that key; a local gate run without it is checksum-only. A signature proves the
   sums came from the release key, not that the `install.sh` that checked them is authentic. Obtain
   the sums through the release channel.

@@ -406,10 +406,11 @@ verify_build_stamp
 # run published. Signing is opt-in: a normal gate must never need the private release key.
 step 'release checksums'
 ./scripts/release-checksums.sh artifacts || fail 'release checksums'
-if [ -n "${RL_RELEASE_SIGNING_KEY:-}" ]; then
-  ./scripts/sign-release.sh artifacts "$RL_RELEASE_SIGNING_KEY" || fail 'sign release checksums'
+release_key="${RL_UPDATE_SIGNING_KEY:-${RL_RELEASE_SIGNING_KEY:-}}"
+if [ -n "$release_key" ]; then
+  ./scripts/sign-release.sh artifacts "$release_key" || fail 'sign release checksums'
 else
-  printf 'release checksums left unsigned: RL_RELEASE_SIGNING_KEY is not set\n'
+  printf 'release checksums left unsigned: RL_UPDATE_SIGNING_KEY is not set\n'
 fi
 
 printf '\n\033[32mGATE GREEN\033[0m — launcher: %s passed, %s skipped; rl published and smoked\n' \

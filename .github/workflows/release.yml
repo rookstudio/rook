@@ -100,34 +100,34 @@ jobs:
       - name: Write release key
         shell: bash
         env:
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           MODULE_SIGNING_KEY: ${{ secrets.MODULE_SIGNING_KEY }}
         run: |
           set -euo pipefail
-          [ -n "${RELEASE_SIGNING_KEY:-}" ] || {
-            printf 'release: RELEASE_SIGNING_KEY is not configured\n' >&2
+          [ -n "${UPDATE_SIGNING_KEY:-}" ] || {
+            printf 'release: UPDATE_SIGNING_KEY is not configured\n' >&2
+            exit 1
+          }
+          [ -n "${MODULE_SIGNING_KEY:-}" ] || {
+            printf 'release: MODULE_SIGNING_KEY is not configured\n' >&2
             exit 1
           }
           umask 077
-          printf '%s\n' "$RELEASE_SIGNING_KEY" >"$RUNNER_TEMP/release-key.pem"
-          actual=$(openssl pkey -in "$RUNNER_TEMP/release-key.pem" -pubout 2>/dev/null | sha256sum | awk '{print $1}')
-          expected=f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e
-          [ "$actual" = "$expected" ] || {
-            printf 'release: RELEASE_SIGNING_KEY public half is %s, expected %s\n' \
-              "$actual" "$expected" >&2
+          printf '%s\n' "$UPDATE_SIGNING_KEY" >"$RUNNER_TEMP/update-key.pem"
+          printf '%s\n' "$MODULE_SIGNING_KEY" >"$RUNNER_TEMP/module-key.pem"
+          update_sha=$(openssl pkey -in "$RUNNER_TEMP/update-key.pem" -pubout 2>/dev/null | sha256sum | awk '{print $1}')
+          module_sha=$(openssl pkey -in "$RUNNER_TEMP/module-key.pem" -pubout 2>/dev/null | sha256sum | awk '{print $1}')
+          [ "$update_sha" = "15ead9c7e70e0d669199c78d3ef378b49cb7deb44971bfb780d889924e0443a5" ] || {
+            printf 'release: UPDATE_SIGNING_KEY public half is %s, expected update anchor\n' \
+              "$update_sha" >&2
             exit 1
           }
-          printf 'RL_RELEASE_SIGNING_KEY=%s\n' "$RUNNER_TEMP/release-key.pem" >>"$GITHUB_ENV"
-
-          # Optional dedicated keys. Each falls back to the release key so existing releases keep
-          # working while a deployment rotates one anchor at a time. The launcher must be built
-          # with the matching public anchors for a dedicated key to verify.
-          update_key="${UPDATE_SIGNING_KEY:-$RELEASE_SIGNING_KEY}"
-          printf '%s\n' "$update_key" >"$RUNNER_TEMP/update-key.pem"
+          [ "$module_sha" = "6d5a2a4fbd0c2f906949a73f08bf959bc15a1f64de37a50506132a61b389fe38" ] || {
+            printf 'release: MODULE_SIGNING_KEY public half is %s, expected module anchor\n' \
+              "$module_sha" >&2
+            exit 1
+          }
           printf 'RL_UPDATE_SIGNING_KEY=%s\n' "$RUNNER_TEMP/update-key.pem" >>"$GITHUB_ENV"
-          module_key="${MODULE_SIGNING_KEY:-$RELEASE_SIGNING_KEY}"
-          printf '%s\n' "$module_key" >"$RUNNER_TEMP/module-key.pem"
           printf 'RL_MODULE_SIGNING_KEY=%s\n' "$RUNNER_TEMP/module-key.pem" >>"$GITHUB_ENV"
 
       - name: Gate the tagged commit

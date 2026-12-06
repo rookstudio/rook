@@ -29,12 +29,11 @@ git commit -m "chore(release): prepare v1.1.0"
 scripts/release.sh tag --push
 ```
 
-`scripts/release.sh tag` refuses a dirty tree or an existing tag. The `RELEASE_SIGNING_KEY` secret
-must contain the ECDSA P-256 private key whose public half is embedded in `OfficialTrust`; the
-workflow checks the public-half SHA-256 before it builds. A release without that secret is
-intentionally refused; the gate can still run unsigned on a development machine. Optional
-`UPDATE_SIGNING_KEY` and `MODULE_SIGNING_KEY` secrets let a release sign those roles with separate
-keys; the launcher build must carry their public anchor halves for the signatures to verify.
+`scripts/release.sh tag` refuses a dirty tree or an existing tag. The `UPDATE_SIGNING_KEY` and
+`MODULE_SIGNING_KEY` secrets must contain the ECDSA P-256 private keys whose public halves are
+embedded in `OfficialTrust`; the workflow checks both public-half SHA-256 values before it builds.
+A release without them is intentionally refused; the gate can still run unsigned on a development
+machine. The registry and revocation keys are used by the manual `rook-registry` release path.
 
 Release notes may be committed at `.github/release-notes/vX.Y.Z.md`. Without that file the workflow
 uses the release title as the manifest note.
@@ -102,7 +101,7 @@ adds the following checks:
 ```bash
 ./gate.sh
 ./scripts/release-checksums.sh artifacts
-./scripts/sign-release.sh artifacts "$RL_RELEASE_SIGNING_KEY"
+./scripts/sign-release.sh artifacts "$RL_UPDATE_SIGNING_KEY"
 ./scripts/build-update-manifest.sh "$VERSION" stable "Rook $VERSION" rl-linux-x64.tar.gz
 ./scripts/check-linux-package.sh artifacts/rl-linux-x64.tar.gz
 ```

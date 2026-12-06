@@ -88,6 +88,8 @@ internal sealed partial class ModuleManagementOperations(
                 "module.lock" => Lock(),
                 "module.restore" when input is ModuleRestoreInput restore =>
                     await RestoreAsync(restore, ct).ConfigureAwait(false),
+                "module.trust.accept" when input is ModuleTrustAcceptInput accept =>
+                    await AcceptTrustRotationAsync(accept, ct).ConfigureAwait(false),
                 _ => ProductCommandResult.Failure(
                     $"Module operation '{operation}' is not available in this build."),
             };
@@ -98,6 +100,60 @@ internal sealed partial class ModuleManagementOperations(
         {
             return ProductCommandResult.Failure(exception.Message);
         }
+    }
+
+    private async Task<ProductCommandResult> AcceptTrustRotationAsync(
+        ModuleTrustAcceptInput input,
+        CancellationToken ct)
+    {
+        if (!input.Yes)
+        {
+            return ProductCommandResult.Failure(
+                "Pass --yes to record the current signer for installed module digests.");
+        }
+
+        var feed = await RevocationFeedAsync(deployment.TrustPolicy, ct).ConfigureAwait(false);
+        if (feed.Error is not null)
+            return ProductCommandResult.Failure(feed.Error);
+        var root = RootPath();
+        var signer = ModuleTrustStore.ComputeSigner(deployment.TrustPolicy);
+        if (signer is null)
+        {
+            return ProductCommandResult.Failure(
+                "No module trust key is configured, so there is no signer to accept.");
+        }
+
+        var audit = Primary(InspectRoots(feed.List));
+        var records = 0;
+        var warnings = new List<string>();
+        foreach (var module in audit.Modules)
+        {
+            if (string.IsNullOrWhiteSpace(module.Sha256))
+                continue;
+            var warning = ModuleTrustStore.Record(
+                root,
+                module.Id,
+                module.Version,
+                module.Sha256,
+                module.Verification,
+                signer,
+                "key-rotation",
+                DateTimeOffset.UtcNow);
+            if (warning is null)
+                records++;
+            else
+                warnings.Add(warning);
+        }
+
+        var fields = new List<ResultField>
+        {
+            new("Signer", signer),
+            new("Records", records.ToString(CultureInfo.InvariantCulture)),
+            new("TrustStore", ModuleTrustStore.PathFor(root)),
+        };
+        foreach (var warning in warnings)
+            fields.Add(new ResultField("Warning", warning));
+        return new ProductCommandResult(warnings.Count == 0, fields);
     }
 
     private ProductCommandResult RefreshLock(string operation, ProductCommandResult result)

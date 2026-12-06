@@ -47,6 +47,7 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
         builder.AddCommand<ModuleCachePruneCommand, ModuleCachePruneInput, ProductCommandResult>();
         builder.AddCommand<ModuleLockCommand, ModuleLockInput, ProductCommandResult>();
         builder.AddCommand<ModuleRestoreCommand, ModuleRestoreInput, ProductCommandResult>();
+        builder.AddCommand<ModuleTrustAcceptCommand, ModuleTrustAcceptInput, ProductCommandResult>();
     }
 
     /// <inheritdoc />
@@ -423,6 +424,24 @@ internal sealed class ModuleRestoreCommand(IModuleManagement service)
 internal sealed record ModuleRestoreInput(
     [property: Option("--lock", help: "Lockfile path; defaults to <module-root>/modules.lock.json.")]
     string? Lock = null);
+
+/// <summary>Explicitly accepts the current signer for installed module digests after a key
+/// rotation. This changes trust history only; it cannot make an invalid signature load.</summary>
+[Command("re.modules/module.trust.accept", Summary = "Accept the current signer after a key rotation",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Record the current configured module signer against each installed module's actual "
+        + "assembly digest in the local trust history. Required after an intentional key rotation; "
+        + "an invalid signature or digest is still refused by the loader and audit. Needs --yes.",
+    Examples = new[] { "rl module trust accept --yes" })]
+internal sealed class ModuleTrustAcceptCommand(IModuleManagement service)
+    : ProductCommand<IModuleManagement, ModuleTrustAcceptInput>(service, "module.trust.accept");
+
+/// <summary>Input for <see cref="ModuleTrustAcceptCommand"/>.</summary>
+internal sealed record ModuleTrustAcceptInput(
+    [property: Flag("--yes", help: "Confirm the signer change for installed module digests.",
+        Effect = ParamEffect.Write)]
+    bool Yes = false);
 
 /// <summary>Prunes rebuildable registry downloads without touching installed modules.</summary>
 [Command("re.modules/module.cache.prune", Summary = "Prune cached module downloads",

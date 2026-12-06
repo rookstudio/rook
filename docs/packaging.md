@@ -12,7 +12,7 @@
 - `artifacts/SHA256SUMS` and `artifacts/SHA256SUMS.sig`: the release list covering
   `rl-linux-x64.tar.gz` and, when built, `rook-desktop-linux-x64.tar.gz`, plus its detached
   ECDSA P-256 signature. The gate always writes the list; it signs it only when
-  `RL_RELEASE_SIGNING_KEY` names the private key.
+  `RL_UPDATE_SIGNING_KEY` (legacy `RL_RELEASE_SIGNING_KEY`) names the private key.
 
 The gate needs the .NET 10 SDK, the Rust toolchain (`cargo`), `jq`, `bc`, `strings` (binutils),
 `tar`, `sha256sum` (coreutils) and, on a first run, network access for the SDK package consumer
@@ -71,7 +71,7 @@ the last artifact-producing step, so the list always describes what that run pub
 `scripts/sign-release.sh artifacts <ec-private-key.pem>` signs `SHA256SUMS` with
 `openssl dgst -sha256 -sign` and writes raw DER to `SHA256SUMS.sig`. It refuses a missing sums file
 and a non-P-256 key. The private key stays on the publisher's machine: the gate reads it from
-`RL_RELEASE_SIGNING_KEY` only when that variable is set, and never copies it into `artifacts/`.
+`RL_UPDATE_SIGNING_KEY` only when that variable is set, and never copies it into `artifacts/`.
 Signing is optional, so an ordinary gate run never depends on the key.
 
 The installers verify `SHA256SUMS.sig` against the official public key embedded in

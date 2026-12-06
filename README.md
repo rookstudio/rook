@@ -108,9 +108,9 @@ The default index is a static file from
 mirror and no GitHub REST API use; pass `--registry <index.json|URL>` or set `RL_REGISTRY` for a
 local or community source. Index, child registries and module manifests are signed with one ECDSA
 P-256 key whose public half is embedded in `rl` (SHA-256
-`f2c4b8bea365d725fddfa185b2466dc55281ebb6a34c23ceefbcb6b819f30f4e`); the update, registry,
-module and revocation anchors can be replaced independently with `RL_UPDATE_TRUST_KEY`,
-`RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
+`15ead9c7e70e0d669199c78d3ef378b49cb7deb44971bfb780d889924e0443a5`); update, registry,
+module and revocation anchors are separate keys and can be replaced independently with
+`RL_UPDATE_TRUST_KEY`, `RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
 `RL_REVOCATION_TRUST_KEY`. See [`docs/known-gaps.md`](docs/known-gaps.md).
 
 ## Desktop

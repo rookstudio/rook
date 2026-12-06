@@ -47,6 +47,22 @@ public sealed class PlayStatsServiceTests
         (await stats.GetGameAsync("eco:example"))!.TotalSeconds.Should().Be(90);
     }
 
+
+    [Fact]
+    public async Task BeginPreservesTheNativeRichPresenceFlag()
+    {
+        var stats = new PlayStatsService(new InMemoryStore());
+
+        var session = await stats.BeginAsync(new PlaySessionStart(
+            "eco:example",
+            "Example",
+            SessionId: "native",
+            NativeRichPresence: true));
+
+        session.NativeRichPresence.Should().BeTrue();
+        (await stats.GetSessionAsync("native"))!.NativeRichPresence.Should().BeTrue();
+    }
+
     [Fact]
     public async Task BeginIsIdempotentForOneOperationId()
     {

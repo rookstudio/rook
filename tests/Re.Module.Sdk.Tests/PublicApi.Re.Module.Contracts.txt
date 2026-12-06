@@ -1558,7 +1558,7 @@ type Re.Product.PlayInstanceStats
   property System.String InstanceId
   property System.String InstanceName
 type Re.Product.PlaySession
-  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.DateTimeOffset, System.Nullable<System.DateTimeOffset>, System.Int64, System.Nullable<System.Int32>, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>, System.Nullable<System.Int32>, System.String)
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.DateTimeOffset, System.Nullable<System.DateTimeOffset>, System.Int64, System.Nullable<System.Int32>, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>, System.Nullable<System.Int32>, System.String, System.Boolean)
   method Re.Product.PlaySession <Clone>$()
   method System.Boolean Equals(Re.Product.PlaySession)
   method System.Boolean Equals(System.Object)
@@ -1566,7 +1566,8 @@ type Re.Product.PlaySession
   method System.Boolean op_Inequality(Re.Product.PlaySession, Re.Product.PlaySession)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.DateTimeOffset, ref System.Nullable<System.DateTimeOffset>, ref System.Int64, ref System.Nullable<System.Int32>, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.Int32>, ref System.String)
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.DateTimeOffset, ref System.Nullable<System.DateTimeOffset>, ref System.Int64, ref System.Nullable<System.Int32>, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.Int32>, ref System.String, ref System.Boolean)
+  property System.Boolean NativeRichPresence
   property System.Boolean Running
   property System.DateTimeOffset StartedAt
   property System.Int64 DurationSeconds
@@ -1635,7 +1636,7 @@ type Re.Product.PlaySessionSources
   field System.String Kernel = kernel
   field System.String Library = library
 type Re.Product.PlaySessionStart
-  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Nullable<System.Int32>, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>)
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Nullable<System.Int32>, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>, System.Boolean)
   method Re.Product.PlaySessionStart <Clone>$()
   method System.Boolean Equals(Re.Product.PlaySessionStart)
   method System.Boolean Equals(System.Object)
@@ -1643,7 +1644,8 @@ type Re.Product.PlaySessionStart
   method System.Boolean op_Inequality(Re.Product.PlaySessionStart, Re.Product.PlaySessionStart)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.DateTimeOffset>)
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.DateTimeOffset>, ref System.Boolean)
+  property System.Boolean NativeRichPresence
   property System.Nullable<System.DateTimeOffset> ProcessStartedAt
   property System.Nullable<System.DateTimeOffset> StartedAt
   property System.Nullable<System.Int32> ProcessId

@@ -267,7 +267,8 @@ public sealed class LaunchWorkflow
             Tracking: tracking == PlayTracking.Supervised
                 ? PlayTrackingModes.Supervised
                 : PlayTrackingModes.Detached,
-            StartedAt: DateTimeOffset.UtcNow);
+            StartedAt: DateTimeOffset.UtcNow,
+            NativeRichPresence: descriptor?.NativeRichPresence ?? false);
         try
         {
             var session = await _playTracker.BeginAsync(start, ct);

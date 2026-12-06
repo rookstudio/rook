@@ -69,7 +69,8 @@ public sealed record PlaySessionStart(
     string Tracking = PlayTrackingModes.Supervised,
     int? ProcessId = null,
     DateTimeOffset? ProcessStartedAt = null,
-    DateTimeOffset? StartedAt = null);
+    DateTimeOffset? StartedAt = null,
+    bool NativeRichPresence = false);
 
 /// <summary>One terminal update. <see cref="Duration"/> is authoritative when a supervisor
 /// measured the process; otherwise the tracker derives it from the timestamps.</summary>
@@ -103,7 +104,8 @@ public sealed record PlaySession(
     DateTimeOffset? ProcessStartedAt,
     DateTimeOffset? LastHeartbeatAt,
     int? ExitCode,
-    string? Error)
+    string? Error,
+    bool NativeRichPresence = false)
 {
     /// <summary>True while the session is starting or running.</summary>
     public bool Running => State is PlaySessionStates.Starting or PlaySessionStates.Running;

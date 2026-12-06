@@ -29,7 +29,8 @@ internal sealed record PlaySessionRecord(
     DateTimeOffset? OwnerProcessStartedAt,
     DateTimeOffset? LastHeartbeatAt,
     int? ExitCode,
-    string? Error)
+    string? Error,
+    bool NativeRichPresence = false)
 {
     internal const string SessionKind = "play.session";
 }
@@ -138,7 +139,8 @@ public sealed class PlayStatsService : IPlayStats, IPlayTracker
             CurrentProcessStart(),
             now,
             null,
-            null);
+            null,
+            start.NativeRichPresence);
 
         if (_atomic is not null)
         {
@@ -798,7 +800,8 @@ public sealed class PlayStatsService : IPlayStats, IPlayTracker
         record.ProcessStartedAt,
         record.LastHeartbeatAt,
         record.ExitCode,
-        record.Error);
+        record.Error,
+        record.NativeRichPresence);
 
     private static PlayInstanceStats Map(PlayInstanceRecord record) => new(
         record.InstanceId,

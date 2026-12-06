@@ -2138,6 +2138,7 @@ class PlaySession {
     this.lastHeartbeatAt = null,
     this.exitCode = null,
     this.error = null,
+    this.nativeRichPresence = false,
     this.running = false,
   });
   final String sessionId;
@@ -2159,6 +2160,7 @@ class PlaySession {
   final String? lastHeartbeatAt;
   final int? exitCode;
   final String? error;
+  final bool nativeRichPresence;
   final bool running;
 
   factory PlaySession.fromJson(Map<String, dynamic> json) =>
@@ -2182,6 +2184,7 @@ class PlaySession {
         lastHeartbeatAt: _stringOrNull(json['lastHeartbeatAt']),
         exitCode: _intOrNull(json['exitCode']),
         error: _stringOrNull(json['error']),
+        nativeRichPresence: _bool(json['nativeRichPresence']),
         running: _bool(json['running']),
       );
 
@@ -2205,6 +2208,7 @@ class PlaySession {
         'lastHeartbeatAt': lastHeartbeatAt,
         'exitCode': exitCode,
         'error': error,
+        'nativeRichPresence': nativeRichPresence,
         'running': running,
       };
 }

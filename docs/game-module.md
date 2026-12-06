@@ -190,6 +190,12 @@ counter. `PlayTracking.Supervised` waits for exit and records its exact duration
 descriptor still gets a fallback row from its subject kind and id, but the card and history will be
 less specific.
 
+Set `PlayDescriptor.NativeRichPresence: true` only when the game has its own Discord Rich Presence.
+The optional Discord provider then leaves that game's own RPC in control in `auto` mode instead of
+publishing a competing Rook activity. Users can override the decision per game with
+`rl discord game <game-id> auto|rook|native`; game modules must not name Discord in shared platform
+code.
+
 `LaunchRequest.Identity` is a typed `LaunchIdentity(LaunchIdentityMode, Id?)`, not a raw string:
 `Default` means the ecosystem selection, `Named(id)` is an explicit ecosystem identity and
 `Anonymous` means no identity even when one is selected. `Offline` remains a separate flag for an

@@ -56,6 +56,28 @@ public sealed class LaunchWorkflowTests
             .Which.State.Should().Be(PlaySessionStates.Exited);
     }
 
+
+    [Fact]
+    public async Task ApprovedLaunchCarriesNativePresenceIntoTheSession()
+    {
+        var store = new Re.Testing.InMemoryStore();
+        var stats = new PlayStatsService(store);
+        var runner = new RecordingLaunch
+        {
+            Play = new PlayDescriptor(
+                "eco:test", "Test game", NativeRichPresence: true),
+        };
+        var (workflow, _) = await CreateAsync(runner, stats);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        result.Succeeded.Should().BeTrue();
+        var session = (await stats.SessionsAsync(new PlaySessionQuery("eco:test")))
+            .Sessions.Should().ContainSingle().Subject;
+        session.NativeRichPresence.Should().BeTrue();
+    }
+
     [Fact]
     public async Task MissingApprovalLeavesProcessAndJournalUntouched()
     {

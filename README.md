@@ -106,12 +106,14 @@ rl status
 The default index is a static file from
 `https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`, with a jsDelivr
 mirror and no GitHub REST API use; pass `--registry <index.json|URL>` or set `RL_REGISTRY` for a
-local or community source. Index, child registries and module manifests are signed with one ECDSA
-P-256 key whose public half is embedded in `rl` (SHA-256
-`15ead9c7e70e0d669199c78d3ef378b49cb7deb44971bfb780d889924e0443a5`); update, registry,
-module and revocation anchors are separate keys and can be replaced independently with
-`RL_UPDATE_TRUST_KEY`, `RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
-`RL_REVOCATION_TRUST_KEY`. See [`docs/known-gaps.md`](docs/known-gaps.md).
+local or community source. Four separate ECDSA P-256 keys are embedded: updates and release sums
+(SHA-256 `15ead9c7e70e0d669199c78d3ef378b49cb7deb44971bfb780d889924e0443a5`), registry indexes and
+child registries (`f65aea61b6f1f772811a6b1766f0f3ec73e01d98f9007e5d9cd6e03dfb5a074f`), module
+manifests (`6d5a2a4fbd0c2f906949a73f08bf959bc15a1f64de37a50506132a61b389fe38`) and revocations
+(`510f1198f126f43580e2077a1b09242e563329baaf84c099c941a1961df83407`). Replace any anchor
+independently with `RL_UPDATE_TRUST_KEY`, `RL_REGISTRY_TRUST_KEY`,
+`RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and `RL_REVOCATION_TRUST_KEY`. See
+[`docs/known-gaps.md`](docs/known-gaps.md).
 
 ## Desktop
 

@@ -441,7 +441,8 @@ trusted code once admitted; signatures are admission control, not a sandbox.
 
 A pinned deployment can point at a signed revocation list with `RL_MODULE_REVOCATIONS`. The
 document has kind `re.module-revocations`, schema 1, `issuedAt`/`expiresAt`, and entries
-`{id, version?, sha256?, reason}` signed by the same ECDSA key over its canonical text. The loader
+`{id, version?, sha256?, reason}` signed by the deployment's module anchor over its canonical text;
+the official default feed instead verifies against the separate revocation anchor described below. The loader
 matches the id/version/assembly digest before `LoadFromAssemblyPath`; an id-only entry revokes every
 version. A missing, unreadable, badly signed or expired-beyond-grace list refuses pinned startup
 instead of silently skipping revocation. `RL_MODULE_REVOCATION_GRACE_DAYS` defaults to 30 and bounds

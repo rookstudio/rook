@@ -185,10 +185,13 @@ internal static class ModuleLockStore
             {
                 if (!byId.TryGetValue(dependency.Id, out var locked))
                 {
-                    findings.Add(new ModuleDependencyFinding(
-                        "lock-dependency-missing",
-                        $"modules.lock.json has no entry for '{entry.Id}' dependency '{dependency.Id}'.",
-                        true));
+                    var satisfiedByInstalled = installed.TryGetValue(dependency.Id, out var available)
+                        && string.Equals(dependency.Version, available, StringComparison.Ordinal);
+                    if (!satisfiedByInstalled)
+                        findings.Add(new ModuleDependencyFinding(
+                            "lock-dependency-missing",
+                            $"modules.lock.json has no entry for '{entry.Id}' dependency '{dependency.Id}'.",
+                            true));
                 }
                 else if (!string.Equals(dependency.Version, locked.Version, StringComparison.Ordinal))
                 {

@@ -185,6 +185,10 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
               ],
               const SizedBox(height: 18),
               _readiness(context, game),
+              if (game.playStats case final stats?) ...[
+                const SizedBox(height: 18),
+                _playStats(context, stats),
+              ],
               if (caps.contributesInstances) ...[
                 const SizedBox(height: 18),
                 SectionHeader(
@@ -320,6 +324,106 @@ class _GameWorkspacePageState extends State<GameWorkspacePage> {
           ),
         );
       },
+    );
+  }
+
+  Widget _playStats(BuildContext context, GamePlayStats stats) {
+    final scheme = context.colorScheme;
+    return Card(
+      fill: scheme.surfaceContainer,
+      radius: 24,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              GlyphIcon(
+                LauncherGlyphs.activity,
+                size: 16,
+                color: scheme.primary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  stats.running
+                      ? 'Playing now · ${formatElapsedSeconds(stats.currentSeconds)}'
+                      : 'Play time',
+                  style: AppTextStyle.headline.of(context, emphasized: true),
+                ),
+              ),
+              StatusPill(
+                label: formatPlaySeconds(stats.totalSeconds),
+                color: scheme.primary,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 18,
+            runSpacing: 8,
+            children: [
+              _playFact(context, 'Sessions', stats.sessionCount.toString()),
+              _playFact(
+                context,
+                'Last played',
+                formatPlayWhen(stats.lastPlayedAt),
+              ),
+              _playFact(
+                context,
+                'Last session',
+                formatPlaySeconds(stats.lastSessionSeconds),
+              ),
+              _playFact(
+                context,
+                'Longest',
+                formatPlaySeconds(stats.longestSessionSeconds),
+              ),
+            ],
+          ),
+          if (stats.instances.length > 1) ...[
+            const SizedBox(height: 14),
+            for (final instance in stats.instances.take(4))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        instance.instanceName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.footnote.of(context),
+                      ),
+                    ),
+                    Text(
+                      formatPlaySeconds(instance.totalSeconds),
+                      style: AppTextStyle.footnote
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _playFact(BuildContext context, String label, String value) {
+    final scheme = context.colorScheme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          '$label: ',
+          style: AppTextStyle.footnote
+              .of(context)
+              .copyWith(color: scheme.onSurfaceVariant),
+        ),
+        Text(value, style: AppTextStyle.footnote.of(context)),
+      ],
     );
   }
 

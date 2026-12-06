@@ -27,7 +27,8 @@ internal sealed class OverviewCommand(OverviewSource source)
         var accountList = await AccountsAsync(source.Accounts, ct).ConfigureAwait(false);
         // Every game is inspected exactly once, through the same projection `rl status` uses, so
         // the two surfaces cannot disagree about a next command or an instance.
-        var games = await GameStatusProjection.InspectAsync(source.Games, ct).ConfigureAwait(false);
+        var games = await GameStatusProjection.InspectAsync(
+            source.Games, source.Stats, ct).ConfigureAwait(false);
         var payload = new LauncherOverview(accountList.Views, accountList.SelectedId, games);
 
         var fields = new List<ResultField>();
@@ -44,6 +45,12 @@ internal sealed class OverviewCommand(OverviewSource source)
             fields.Add(new ResultField("Game", $"{game.DisplayName} ({game.Id})"));
             fields.Add(new ResultField("Ready", game.Ready ? "ready" : "not ready"));
             fields.Add(new ResultField("Summary", game.Summary));
+            if (game.Stats is { } stats)
+            {
+                fields.Add(new ResultField("Playtime", GameStatusProjection.Playtime(stats.TotalSeconds)));
+                if (stats.LastPlayedAt is { } last)
+                    fields.Add(new ResultField("Last played", GameStatusProjection.When(last)));
+            }
             fields.Add(new ResultField("Next", game.Next ?? GameStatusProjection.Ready));
         }
         foreach (var account in accountList.Views)
@@ -80,6 +87,13 @@ internal sealed class OverviewCommand(OverviewSource source)
                 }
                 if (game.Capabilities.UsesAccounts && game.SelectedAccountId is { } id)
                     details.Add(PresentedField.Of("Account", accountList.Views.FirstOrDefault(a => a.Id == id)?.Username ?? id));
+                if (game.Stats is { } stats)
+                {
+                    details.Add(PresentedField.Of(
+                        "Playtime", GameStatusProjection.Playtime(stats.TotalSeconds), Emphasis.Muted));
+                    if (stats.LastPlayedAt is { } last)
+                        details.Add(PresentedField.Of("Last played", GameStatusProjection.When(last)));
+                }
                 if (!string.IsNullOrWhiteSpace(game.Next) && game.Next != GameStatusProjection.Ready)
                     details.Add(PresentedField.Of("Next", game.Next, Emphasis.Accent));
                 return new PresentedCard(game.DisplayName, game.Image, details);
@@ -161,13 +175,14 @@ internal sealed record OverviewInput();
 /// the loaded modules produced.</summary>
 internal sealed class OverviewProductPlugin(
     IReadOnlyList<IGameStatus> games,
-    IAccountDirectory? accounts) : IPlugin
+    IAccountDirectory? accounts,
+    IPlayStats? stats = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.overview");
 
     public void Configure(IPluginBuilder builder)
     {
-        builder.Export(_ => new OverviewSource(games, accounts));
+        builder.Export(_ => new OverviewSource(games, accounts, stats));
         builder.AddCommand<OverviewCommand, OverviewInput, ProductCommandResult>();
     }
 
@@ -180,4 +195,5 @@ internal sealed class OverviewProductPlugin(
 /// <summary>The game and account sources one overview read aggregates.</summary>
 internal sealed record OverviewSource(
     IReadOnlyList<IGameStatus> Games,
-    IAccountDirectory? Accounts);
+    IAccountDirectory? Accounts,
+    IPlayStats? Stats = null);

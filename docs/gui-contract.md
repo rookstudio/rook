@@ -149,7 +149,7 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | Command | `data.payload` type | Use |
 |---|---|---|
 | `rl overview` | `LauncherOverview` | Home screen in one read: accounts plus every game's status (setup, install evidence, capabilities, instances) |
-| `rl status` | `LauncherGameList` | Every game's status as a `LauncherGameView` row: setup steps, install state and instances, not a setup-only list |
+| `rl status` | `LauncherGameList` | Every game's status as a `LauncherGameView` row: setup steps, install state, instances and the platform play-time block, not a setup-only list |
 | `rl account login` / `show` / `refresh` | `LauncherAccountView` | Account picker/detail |
 | `rl account list` | `LauncherAccountList` | Account picker |
 | `rl account use` | `LauncherAccountSelection` | Confirmation of a consumer binding |
@@ -180,6 +180,12 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl sunrise accounts` | `SunriseAccountView` | Whether Play can use an online session |
 | `rl sunrise mods` | `SunriseModList` | Installed Sunrise mod files |
 | `rl sunrise install` / `prepare` / `setup` | `SunriseResultView` | Setup outcome and next command |
+| `rl stats summary` | `PlayStatsSummary` | Local totals, today/week/month, every game aggregate and live sessions |
+| `rl stats game` | `GameStats` | One game's aggregate and per-instance breakdown |
+| `rl stats sessions` | `PlaySessionList` | Retained session history, newest first |
+| `rl stats current` | `PlaySessionList` | Sessions still running |
+| `rl stats export` | `PlayStatsExportView` | JSON export path and counts |
+| `rl stats clear` | `PlayStatsClearView` | Cleared ledger counts |
 | `rl ops list` | `LauncherOperationListView` | Operations the daemon hosts |
 | `rl settings list` | `LauncherSettingsList` | Durable product settings with effective value and source |
 | `rl settings get` / `set` | `LauncherSettingView` | One setting; env > store > default precedence |
@@ -206,8 +212,9 @@ prints only the bare transfer code on stdout when stdout is redirected and `--ou
 when `--out -` is passed on a terminal; its human panel moves to stderr in both cases. A caller
 that always wants the panel must not redirect stdout and must omit `--out -`.
 
-The payload records live in `src/Re.Module.Contracts/Product/LauncherContract.cs` and
-`src/Re.Module.Contracts/Product/GameStatus.cs` (re-exported by `src/Re.Product/TypeForwards.cs`);
+The payload records live in `src/Re.Module.Contracts/Product/LauncherContract.cs`,
+`src/Re.Module.Contracts/Product/GameStatus.cs` and `src/Re.Module.Contracts/Product/PlayStats.cs`
+(re-exported by `src/Re.Product/TypeForwards.cs`);
 `src/Re.Product/LauncherSurfacePayloads.cs` carries the game-specific payloads and the command
 catalog lives in `src/Re.Product/LauncherCommandCatalog.cs`. `LauncherInstanceView` is deliberately
 game-neutral: game-specific display data goes in its `Facts` dictionary, not in new columns every
@@ -337,7 +344,8 @@ The same host services a CLI uses are the GUI's services:
   `AddGame` and the core never names it. `rl overview` is the same aggregation a GUI host can call
   directly, and the wire projection is `LauncherGameView`. `selectedSubject` and `facts` carry a
   server/branch/account selection that is not an instance; a surface renders them without parsing
-  game-specific strings.
+  game-specific strings. `stats` is the platform play-time block for the same game; it comes from
+  the launch boundary, not from the game's own counter.
 - `IServerBrowser` contributions feed `rl servers`; its `LauncherServerBrowserList` payload has a
   generated desktop renderer, so a new server-oriented game needs no Dart code.
 - `ISecretVault` for credentials; never pass credential values through a payload.

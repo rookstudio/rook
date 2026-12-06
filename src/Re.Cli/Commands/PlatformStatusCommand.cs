@@ -1,3 +1,4 @@
+using System.Globalization;
 using Re.Abi;
 using Re.Product;
 using Re.Vocab.Core;
@@ -16,7 +17,7 @@ namespace Re.Cli.Commands;
         + "newcomer can start without knowing which game is installed. Use --json for "
         + "machine-readable results.",
     Examples = new[] { "rl status" })]
-public sealed class PlatformStatusCommand(IReadOnlyList<IGameStatus> games)
+public sealed class PlatformStatusCommand(PlatformStatusSource source)
     : ICommand<PlatformStatusInput, ProductCommandResult>
 {
     /// <summary>Root-help one-line summary: a newcomer-facing description that names no game.</summary>
@@ -35,7 +36,8 @@ public sealed class PlatformStatusCommand(IReadOnlyList<IGameStatus> games)
     {
         // One broken module must not hide every other game's next step: the shared projection
         // isolates a failed inspection as a typed "unknown" row and reads each game exactly once.
-        var views = await GameStatusProjection.InspectAsync(games, ct).ConfigureAwait(false);
+        var views = await GameStatusProjection.InspectAsync(
+            source.Games, source.Stats, ct).ConfigureAwait(false);
         if (views.Length == 0)
         {
             return new RichProductResult(
@@ -74,6 +76,14 @@ public sealed class PlatformStatusCommand(IReadOnlyList<IGameStatus> games)
             };
             if (view.Steps.Count > 0)
                 facts.Add(PresentedField.Of("Steps", $"{view.Steps.Count(step => step.Done)} of {view.Steps.Count} complete"));
+            if (view.Stats is { } stats)
+            {
+                fields.Add(new ResultField("Playtime", GameStatusProjection.Playtime(stats.TotalSeconds)));
+                if (stats.LastPlayedAt is { } last)
+                    fields.Add(new ResultField("Last played", GameStatusProjection.When(last)));
+                facts.Add(PresentedField.Of(
+                    "Playtime", GameStatusProjection.Playtime(stats.TotalSeconds), Emphasis.Muted));
+            }
             if (next != GameStatusProjection.Ready)
                 facts.Add(PresentedField.Of("Next", next, Emphasis.Accent));
             (view.Ready ? ready : needsSetup).Add(
@@ -101,6 +111,11 @@ public sealed class PlatformStatusCommand(IReadOnlyList<IGameStatus> games)
 /// <summary>Input for <see cref="PlatformStatusCommand"/>: it takes none.</summary>
 public sealed record PlatformStatusInput();
 
+/// <summary>The game and play-time sources one platform status read aggregates.</summary>
+public sealed record PlatformStatusSource(
+    IReadOnlyList<IGameStatus> Games,
+    IPlayStats? Stats = null);
+
 /// <summary>The single inspection and wire projection shared by <c>rl status</c> and
 /// <c>rl overview</c>, so one game is read once and both surfaces agree on the next command.</summary>
 internal static class GameStatusProjection
@@ -111,27 +126,82 @@ internal static class GameStatusProjection
     /// <summary>Inspects every game once, isolates a failed inspection to its own row, and keeps
     /// one card when an external store and a dedicated module describe the same display name.</summary>
     internal static async Task<LauncherGameView[]> InspectAsync(
-        IReadOnlyList<IGameStatus> games, CancellationToken ct)
+        IReadOnlyList<IGameStatus> games,
+        IPlayStats? stats,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(games);
-        var views = await Task.WhenAll(games.Select(game => InspectAsync(game, ct)))
+        var views = await Task.WhenAll(games.Select(game => InspectAsync(game, stats, ct)))
             .ConfigureAwait(false);
         return Deduplicate(views);
     }
 
     /// <summary>Reads one game and projects it, turning a failure into a typed unavailable row
     /// instead of a failed platform read.</summary>
-    internal static async Task<LauncherGameView> InspectAsync(IGameStatus game, CancellationToken ct)
+    internal static async Task<LauncherGameView> InspectAsync(
+        IGameStatus game,
+        IPlayStats? stats,
+        CancellationToken ct)
     {
         try
         {
-            return Project(await game.InspectAsync(ct).ConfigureAwait(false));
+            var view = Project(await game.InspectAsync(ct).ConfigureAwait(false));
+            return view with { Stats = await StatsAsync(stats, view.Id, ct).ConfigureAwait(false) };
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             return Failed(game.Id, game.DisplayName, exception.Message);
         }
     }
+
+    /// <summary>The play-time block for one game, isolated from its own status read: a broken
+    /// stats store must not turn a working game into an unavailable row.</summary>
+    internal static async Task<LauncherPlayGameStatsView?> StatsAsync(
+        IPlayStats? stats,
+        string gameId,
+        CancellationToken ct)
+    {
+        if (stats is null)
+            return null;
+        try
+        {
+            var game = await stats.GetGameAsync(gameId, ct).ConfigureAwait(false);
+            if (game is null)
+                return null;
+            var currentSeconds = game.CurrentSession is { } current
+                ? Math.Max(0, (long)(DateTimeOffset.UtcNow - current.StartedAt).TotalSeconds)
+                : 0;
+            return new LauncherPlayGameStatsView(
+                game.GameId,
+                game.TotalSeconds,
+                game.SessionCount,
+                game.FirstPlayedAt,
+                game.LastPlayedAt,
+                game.LastSessionSeconds,
+                game.LongestSessionSeconds,
+                game.Instances,
+                game.CurrentSession is not null,
+                currentSeconds);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A compact human duration. The typed payload keeps raw seconds.</summary>
+    internal static string Playtime(long seconds)
+    {
+        if (seconds <= 0)
+            return "never";
+        var hours = seconds / 3600;
+        var minutes = seconds % 3600 / 60;
+        return hours > 0 ? $"{hours}h {minutes}m" : $"{minutes}m";
+    }
+
+    /// <summary>A stable local timestamp for cards and fields.</summary>
+    internal static string When(DateTimeOffset value) =>
+        value.ToLocalTime().ToString("u", CultureInfo.InvariantCulture);
 
     /// <summary>Projects the one status a game returns into the wire row a GUI reads.</summary>
     internal static LauncherGameView Project(GameStatus status) => new(

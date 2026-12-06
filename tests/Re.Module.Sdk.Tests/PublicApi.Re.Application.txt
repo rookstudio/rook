@@ -338,7 +338,7 @@ type Re.Application.Launching.LaunchTarget
   property System.String Kind
   property System.String Subject
 type Re.Application.Launching.LaunchWorkflow
-  ctor(Re.Host.PluginHost, Re.Kernel.KernelWorkspace, Re.Application.Reconciliation.ReconciliationWorkflow, Re.Host.LaunchSecretBroker, System.Func<System.String>)
+  ctor(Re.Host.PluginHost, Re.Kernel.KernelWorkspace, Re.Application.Reconciliation.ReconciliationWorkflow, Re.Host.LaunchSecretBroker, System.Func<System.String>, Re.Product.IPlayTracker)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.LaunchSecretMaterial, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Threading.CancellationToken)
 type Re.Application.OperationPlan
@@ -748,6 +748,23 @@ type Re.Application.Operations.OperationTicket
   property System.Boolean AlreadyRunning
   property System.String OperationId
   property System.Threading.Tasks.Task<Re.Application.Operations.OperationTerminal> Completion
+type Re.Application.Play.PlayStatsComponents
+  method System.Void Register(Re.Abi.IPluginBuilder)
+type Re.Application.Play.PlayStatsService
+  ctor(Re.Abi.IStore, System.TimeProvider)
+  method System.Threading.Tasks.Task ClearAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task HeartbeatAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.GameStats> GetGameAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> AttachProcessAsync(System.String, System.Int32, System.Nullable<System.DateTimeOffset>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> BeginAsync(Re.Product.PlaySessionStart, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> CurrentAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> FinishAsync(System.String, Re.Product.PlaySessionFinish, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> GetSessionAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySessionList> SessionsAsync(Re.Product.PlaySessionQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlayStatsSummary> SummaryAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.GameStats>> ListGamesAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.PlaySession>> RunningAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Int32> ReconcileAsync(System.Threading.CancellationToken)
 type Re.Application.Reconciliation.ReconciliationApplyRequest
   ctor(Re.Application.Reconciliation.ReconciliationTarget, Re.Application.Reconciliation.ReconciliationSourceConsent, System.Collections.Generic.IReadOnlyList<System.Int32>)
   method Re.Application.Reconciliation.ReconciliationApplyRequest <Clone>$()

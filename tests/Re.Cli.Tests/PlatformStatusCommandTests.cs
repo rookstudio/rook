@@ -1,9 +1,11 @@
 using System.Text.Json;
 using FluentAssertions;
 using Re.Abi;
+using Re.Application.Play;
 using Re.Cli.Commands;
 using Re.Host;
 using Re.Product;
+using Re.Testing;
 using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
@@ -108,6 +110,34 @@ public sealed class PlatformStatusCommandTests
             ("Ready", "not ready"),
             ("Summary", "account still missing"),
             ("Next", "rl account login"));
+    }
+
+    [Fact]
+    public async Task Status_AddsPlayTimeFromTheSharedLedger()
+    {
+        var stats = new PlayStatsService(new InMemoryStore());
+        await stats.BeginAsync(new PlaySessionStart(
+            "eco:forest", "Forest", SessionId: "forest-1"));
+        await stats.FinishAsync("forest-1", new PlaySessionFinish(
+            PlaySessionStates.Exited,
+            Duration: TimeSpan.FromMinutes(90),
+            Started: true,
+            Successful: true));
+        var harness = await BuildAsync(
+            [Game("eco:forest", "Forest", true, "all set")],
+            stats);
+
+        var run = await harness.RunAsync(["--json", "status"]);
+
+        run.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var game = document.RootElement.GetProperty("data").GetProperty("payload")
+            .GetProperty("games")[0];
+        game.GetProperty("stats").GetProperty("totalSeconds").GetInt64().Should().Be(5400);
+        game.GetProperty("stats").GetProperty("lastPlayedAt").GetString().Should().NotBeNull();
+
+        var text = await harness.RunAsync(["status"]);
+        text.Written.Should().Contain("Playtime").And.Contain("1h 30m");
     }
 
     [Fact]
@@ -299,21 +329,24 @@ public sealed class PlatformStatusCommandTests
         params ReadinessStep[] steps) =>
         new(id, displayName, ready, summary, steps);
 
-    private static Task<SurfaceFixture.CliHarness> BuildAsync(IReadOnlyList<IGameStatus> games)
+    private static Task<SurfaceFixture.CliHarness> BuildAsync(
+        IReadOnlyList<IGameStatus> games,
+        IPlayStats? stats = null)
     {
-        var plugin = new StatusPlugin(games);
+        var plugin = new StatusPlugin(games, stats);
         return SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),
             (StatusPlugin.Id, plugin, TrustLevel.Trusted));
     }
 
-    private sealed class StatusPlugin(IReadOnlyList<IGameStatus> games) : IPlugin
+    private sealed class StatusPlugin(IReadOnlyList<IGameStatus> games, IPlayStats? stats) : IPlugin
     {
         public static readonly PluginId Id = new("test.platform.status");
 
         public void Configure(IPluginBuilder builder)
         {
             builder.Export<IReadOnlyList<IGameStatus>>(_ => games);
+            builder.Export(_ => new PlatformStatusSource(games, stats));
             builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, ProductCommandResult>();
         }
 

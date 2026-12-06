@@ -222,8 +222,9 @@ empty queue takes the declared default and never blocks.
 
 The host seeds the platform services a game reads instead of calling `System.Environment`,
 `Process` or `DateTime` directly: `IPlatformEnvironment`, `IProcessQuery`, `IJavaRuntimeProbe`
-and `TimeProvider` (plus `ProductPaths`, `KernelWorkspace`, `ReconciliationWorkflow` and
-`LaunchWorkflow`). It also registers the host-owned `PlatformVocabularyPlugin` at
+and `TimeProvider` (plus `ProductPaths`, `KernelWorkspace`, `ReconciliationWorkflow`,
+`LaunchWorkflow` and the play-time reader/writer `IPlayStats`/`IPlayTracker`). It also registers
+the host-owned `PlatformVocabularyPlugin` at
 `TrustLevel.Trusted`, so a module admitted at `TrustLevel.Unsigned` can still contribute subject
 kinds and exercise a launch, which is the permissive-trust packaging case.
 

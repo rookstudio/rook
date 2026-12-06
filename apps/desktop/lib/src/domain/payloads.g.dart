@@ -5,6 +5,8 @@
 /// Decodes one declared payload by its contract name.
 Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
   switch (type) {
+    case 'GameStats':
+      return GameStats.fromJson(json);
     case 'LauncherAccountBindingsView':
       return LauncherAccountBindingsView.fromJson(json);
     case 'LauncherAccountList':
@@ -61,6 +63,14 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return ModuleRegistryUpdateView.fromJson(json);
     case 'ModuleRegistryView':
       return ModuleRegistryView.fromJson(json);
+    case 'PlaySessionList':
+      return PlaySessionList.fromJson(json);
+    case 'PlayStatsClearView':
+      return PlayStatsClearView.fromJson(json);
+    case 'PlayStatsExportView':
+      return PlayStatsExportView.fromJson(json);
+    case 'PlayStatsSummary':
+      return PlayStatsSummary.fromJson(json);
     default:
       return null;
   }
@@ -68,6 +78,7 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
 
 /// The schema version each payload root declares.
 const Map<String, int> payloadSchemaVersions = {
+  'GameStats': 2,
   'LauncherAccountBindingsView': 2,
   'LauncherAccountList': 2,
   'LauncherCommandCatalog': 2,
@@ -96,6 +107,10 @@ const Map<String, int> payloadSchemaVersions = {
   'ModuleRegistryInstallView': 2,
   'ModuleRegistryUpdateView': 2,
   'ModuleRegistryView': 2,
+  'PlaySessionList': 2,
+  'PlayStatsClearView': 2,
+  'PlayStatsExportView': 2,
+  'PlayStatsSummary': 2,
 };
 
 class GameCapabilities {
@@ -131,6 +146,58 @@ class GameCapabilities {
         'managesInstall': managesInstall,
         'managesLaunch': managesLaunch,
         'externalStore': externalStore,
+      };
+}
+
+class GameStats {
+  const GameStats({
+    this.gameId = '',
+    this.gameName = '',
+    this.totalSeconds = 0,
+    this.sessionCount = 0,
+    this.firstPlayedAt = null,
+    this.lastPlayedAt = null,
+    this.lastSessionSeconds = 0,
+    this.longestSessionSeconds = 0,
+    this.instances = const [],
+    this.currentSession = null,
+  });
+  final String gameId;
+  final String gameName;
+  final int totalSeconds;
+  final int sessionCount;
+  final String? firstPlayedAt;
+  final String? lastPlayedAt;
+  final int lastSessionSeconds;
+  final int longestSessionSeconds;
+  final List<PlayInstanceStats> instances;
+  final PlaySession? currentSession;
+
+  factory GameStats.fromJson(Map<String, dynamic> json) =>
+      GameStats(
+        gameId: _string(json['gameId']),
+        gameName: _string(json['gameName']),
+        totalSeconds: _int(json['totalSeconds']),
+        sessionCount: _int(json['sessionCount']),
+        firstPlayedAt: _stringOrNull(json['firstPlayedAt']),
+        lastPlayedAt: _stringOrNull(json['lastPlayedAt']),
+        lastSessionSeconds: _int(json['lastSessionSeconds']),
+        longestSessionSeconds: _int(json['longestSessionSeconds']),
+        instances: _list(json['instances'], (item) => PlayInstanceStats.fromJson(_object(item))),
+        currentSession: json['currentSession'] == null ? null : PlaySession.fromJson(_object(json['currentSession'])),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'gameName': gameName,
+        'totalSeconds': totalSeconds,
+        'sessionCount': sessionCount,
+        'firstPlayedAt': firstPlayedAt,
+        'lastPlayedAt': lastPlayedAt,
+        'lastSessionSeconds': lastSessionSeconds,
+        'longestSessionSeconds': longestSessionSeconds,
+        'instances': [for (final item in instances) item.toJson()],
+        'currentSession': currentSession?.toJson(),
       };
 }
 
@@ -604,6 +671,7 @@ class LauncherGameView {
     this.image = null,
     this.selectedSubject = null,
     this.facts = const {},
+    this.stats = null,
   });
   final String id;
   final String displayName;
@@ -621,6 +689,7 @@ class LauncherGameView {
   final ImageRef? image;
   final GameSubjectRef? selectedSubject;
   final Map<String, String> facts;
+  final LauncherPlayGameStatsView? stats;
 
   factory LauncherGameView.fromJson(Map<String, dynamic> json) =>
       LauncherGameView(
@@ -640,6 +709,7 @@ class LauncherGameView {
         image: json['image'] == null ? null : ImageRef.fromJson(_object(json['image'])),
         selectedSubject: json['selectedSubject'] == null ? null : GameSubjectRef.fromJson(_object(json['selectedSubject'])),
         facts: _map(json['facts'], (item) => _string(item)),
+        stats: json['stats'] == null ? null : LauncherPlayGameStatsView.fromJson(_object(json['stats'])),
       );
 
   Map<String, dynamic> toJson() => {
@@ -659,6 +729,7 @@ class LauncherGameView {
         'image': image?.toJson(),
         'selectedSubject': selectedSubject?.toJson(),
         'facts': facts,
+        'stats': stats?.toJson(),
       };
 }
 
@@ -791,6 +862,58 @@ class LauncherOverview {
         'accounts': [for (final item in accounts) item.toJson()],
         'selectedAccountId': selectedAccountId,
         'games': [for (final item in games) item.toJson()],
+      };
+}
+
+class LauncherPlayGameStatsView {
+  const LauncherPlayGameStatsView({
+    this.gameId = '',
+    this.totalSeconds = 0,
+    this.sessionCount = 0,
+    this.firstPlayedAt = null,
+    this.lastPlayedAt = null,
+    this.lastSessionSeconds = 0,
+    this.longestSessionSeconds = 0,
+    this.instances = const [],
+    this.running = false,
+    this.currentSeconds = 0,
+  });
+  final String gameId;
+  final int totalSeconds;
+  final int sessionCount;
+  final String? firstPlayedAt;
+  final String? lastPlayedAt;
+  final int lastSessionSeconds;
+  final int longestSessionSeconds;
+  final List<PlayInstanceStats> instances;
+  final bool running;
+  final int currentSeconds;
+
+  factory LauncherPlayGameStatsView.fromJson(Map<String, dynamic> json) =>
+      LauncherPlayGameStatsView(
+        gameId: _string(json['gameId']),
+        totalSeconds: _int(json['totalSeconds']),
+        sessionCount: _int(json['sessionCount']),
+        firstPlayedAt: _stringOrNull(json['firstPlayedAt']),
+        lastPlayedAt: _stringOrNull(json['lastPlayedAt']),
+        lastSessionSeconds: _int(json['lastSessionSeconds']),
+        longestSessionSeconds: _int(json['longestSessionSeconds']),
+        instances: _list(json['instances'], (item) => PlayInstanceStats.fromJson(_object(item))),
+        running: _bool(json['running']),
+        currentSeconds: _int(json['currentSeconds']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'totalSeconds': totalSeconds,
+        'sessionCount': sessionCount,
+        'firstPlayedAt': firstPlayedAt,
+        'lastPlayedAt': lastPlayedAt,
+        'lastSessionSeconds': lastSessionSeconds,
+        'longestSessionSeconds': longestSessionSeconds,
+        'instances': [for (final item in instances) item.toJson()],
+        'running': running,
+        'currentSeconds': currentSeconds,
       };
 }
 
@@ -1959,6 +2082,234 @@ class ModuleRegistryView {
         'warning': warning,
         'modules': [for (final item in modules) item.toJson()],
         'sources': [for (final item in sources) item.toJson()],
+      };
+}
+
+class PlayInstanceStats {
+  const PlayInstanceStats({
+    this.instanceId = '',
+    this.instanceName = '',
+    this.totalSeconds = 0,
+    this.sessionCount = 0,
+    this.lastPlayedAt = null,
+  });
+  final String instanceId;
+  final String instanceName;
+  final int totalSeconds;
+  final int sessionCount;
+  final String? lastPlayedAt;
+
+  factory PlayInstanceStats.fromJson(Map<String, dynamic> json) =>
+      PlayInstanceStats(
+        instanceId: _string(json['instanceId']),
+        instanceName: _string(json['instanceName']),
+        totalSeconds: _int(json['totalSeconds']),
+        sessionCount: _int(json['sessionCount']),
+        lastPlayedAt: _stringOrNull(json['lastPlayedAt']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'instanceId': instanceId,
+        'instanceName': instanceName,
+        'totalSeconds': totalSeconds,
+        'sessionCount': sessionCount,
+        'lastPlayedAt': lastPlayedAt,
+      };
+}
+
+class PlaySession {
+  const PlaySession({
+    this.sessionId = '',
+    this.gameId = '',
+    this.gameName = '',
+    this.instanceId = null,
+    this.instanceName = null,
+    this.accountId = null,
+    this.version = null,
+    this.loader = null,
+    this.source = '',
+    this.tracking = '',
+    this.state = '',
+    this.startedAt = '',
+    this.endedAt = null,
+    this.durationSeconds = 0,
+    this.processId = null,
+    this.processStartedAt = null,
+    this.lastHeartbeatAt = null,
+    this.exitCode = null,
+    this.error = null,
+    this.running = false,
+  });
+  final String sessionId;
+  final String gameId;
+  final String gameName;
+  final String? instanceId;
+  final String? instanceName;
+  final String? accountId;
+  final String? version;
+  final String? loader;
+  final String source;
+  final String tracking;
+  final String state;
+  final String startedAt;
+  final String? endedAt;
+  final int durationSeconds;
+  final int? processId;
+  final String? processStartedAt;
+  final String? lastHeartbeatAt;
+  final int? exitCode;
+  final String? error;
+  final bool running;
+
+  factory PlaySession.fromJson(Map<String, dynamic> json) =>
+      PlaySession(
+        sessionId: _string(json['sessionId']),
+        gameId: _string(json['gameId']),
+        gameName: _string(json['gameName']),
+        instanceId: _stringOrNull(json['instanceId']),
+        instanceName: _stringOrNull(json['instanceName']),
+        accountId: _stringOrNull(json['accountId']),
+        version: _stringOrNull(json['version']),
+        loader: _stringOrNull(json['loader']),
+        source: _string(json['source']),
+        tracking: _string(json['tracking']),
+        state: _string(json['state']),
+        startedAt: _string(json['startedAt']),
+        endedAt: _stringOrNull(json['endedAt']),
+        durationSeconds: _int(json['durationSeconds']),
+        processId: _intOrNull(json['processId']),
+        processStartedAt: _stringOrNull(json['processStartedAt']),
+        lastHeartbeatAt: _stringOrNull(json['lastHeartbeatAt']),
+        exitCode: _intOrNull(json['exitCode']),
+        error: _stringOrNull(json['error']),
+        running: _bool(json['running']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'sessionId': sessionId,
+        'gameId': gameId,
+        'gameName': gameName,
+        'instanceId': instanceId,
+        'instanceName': instanceName,
+        'accountId': accountId,
+        'version': version,
+        'loader': loader,
+        'source': source,
+        'tracking': tracking,
+        'state': state,
+        'startedAt': startedAt,
+        'endedAt': endedAt,
+        'durationSeconds': durationSeconds,
+        'processId': processId,
+        'processStartedAt': processStartedAt,
+        'lastHeartbeatAt': lastHeartbeatAt,
+        'exitCode': exitCode,
+        'error': error,
+        'running': running,
+      };
+}
+
+class PlaySessionList {
+  const PlaySessionList({
+    this.sessions = const [],
+  });
+  final List<PlaySession> sessions;
+
+  factory PlaySessionList.fromJson(Map<String, dynamic> json) =>
+      PlaySessionList(
+        sessions: _list(json['sessions'], (item) => PlaySession.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'sessions': [for (final item in sessions) item.toJson()],
+      };
+}
+
+class PlayStatsClearView {
+  const PlayStatsClearView({
+    this.sessions = 0,
+    this.games = 0,
+  });
+  final int sessions;
+  final int games;
+
+  factory PlayStatsClearView.fromJson(Map<String, dynamic> json) =>
+      PlayStatsClearView(
+        sessions: _int(json['sessions']),
+        games: _int(json['games']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'sessions': sessions,
+        'games': games,
+      };
+}
+
+class PlayStatsExportView {
+  const PlayStatsExportView({
+    this.path = '',
+    this.sessions = 0,
+    this.games = 0,
+  });
+  final String path;
+  final int sessions;
+  final int games;
+
+  factory PlayStatsExportView.fromJson(Map<String, dynamic> json) =>
+      PlayStatsExportView(
+        path: _string(json['path']),
+        sessions: _int(json['sessions']),
+        games: _int(json['games']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'path': path,
+        'sessions': sessions,
+        'games': games,
+      };
+}
+
+class PlayStatsSummary {
+  const PlayStatsSummary({
+    this.totalSeconds = 0,
+    this.todaySeconds = 0,
+    this.weekSeconds = 0,
+    this.monthSeconds = 0,
+    this.gameCount = 0,
+    this.sessionCount = 0,
+    this.games = const [],
+    this.running = const [],
+  });
+  final int totalSeconds;
+  final int todaySeconds;
+  final int weekSeconds;
+  final int monthSeconds;
+  final int gameCount;
+  final int sessionCount;
+  final List<GameStats> games;
+  final List<PlaySession> running;
+
+  factory PlayStatsSummary.fromJson(Map<String, dynamic> json) =>
+      PlayStatsSummary(
+        totalSeconds: _int(json['totalSeconds']),
+        todaySeconds: _int(json['todaySeconds']),
+        weekSeconds: _int(json['weekSeconds']),
+        monthSeconds: _int(json['monthSeconds']),
+        gameCount: _int(json['gameCount']),
+        sessionCount: _int(json['sessionCount']),
+        games: _list(json['games'], (item) => GameStats.fromJson(_object(item))),
+        running: _list(json['running'], (item) => PlaySession.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'totalSeconds': totalSeconds,
+        'todaySeconds': todaySeconds,
+        'weekSeconds': weekSeconds,
+        'monthSeconds': monthSeconds,
+        'gameCount': gameCount,
+        'sessionCount': sessionCount,
+        'games': [for (final item in games) item.toJson()],
+        'running': [for (final item in running) item.toJson()],
       };
 }
 

@@ -17,6 +17,7 @@ import 'package:rook_desktop/src/ui/prompt_banner.dart';
 import 'package:rook_desktop/src/ui/registry_page.dart';
 import 'package:rook_desktop/src/ui/settings_page.dart';
 import 'package:rook_desktop/src/ui/sharing_page.dart';
+import 'package:rook_desktop/src/ui/stats_page.dart';
 import 'package:rook_desktop/src/ui/tools_page.dart';
 
 enum LauncherSection {
@@ -26,6 +27,7 @@ enum LauncherSection {
   sharing,
   party,
   accounts,
+  stats,
   activity,
   modules,
   tools,
@@ -103,6 +105,9 @@ class _LauncherShellState extends State<LauncherShell> {
                       LauncherSection.accounts => AccountsPage(
                         controller: controller,
                       ),
+                      LauncherSection.stats => StatsPage(
+                        controller: controller,
+                      ),
                       LauncherSection.activity => ActivityPage(
                         controller: controller,
                       ),
@@ -150,6 +155,12 @@ class _LauncherShellState extends State<LauncherShell> {
                           id: 'accounts',
                           glyph: LauncherGlyphs.person,
                           label: 'Accounts',
+                        ),
+                        SidebarDestination(
+                          id: 'stats',
+                          glyph: LauncherGlyphs.activity,
+                          label: 'Stats',
+                          group: 2,
                         ),
                         SidebarDestination(
                           id: 'activity',
@@ -265,6 +276,11 @@ class _LauncherShellState extends State<LauncherShell> {
                                 label: 'Accounts',
                               ),
                               NavigationDockDestination(
+                                id: 'stats',
+                                glyph: LauncherGlyphs.activity,
+                                label: 'Stats',
+                              ),
+                              NavigationDockDestination(
                                 id: 'activity',
                                 glyph: LauncherGlyphs.activity,
                                 label: 'Activity',
@@ -330,6 +346,7 @@ class _TopBar extends StatelessWidget {
           LauncherSection.sharing => 'Sharing',
           LauncherSection.party => 'Play together',
           LauncherSection.accounts => 'Accounts',
+          LauncherSection.stats => 'Stats',
           LauncherSection.activity => 'Activity',
           LauncherSection.modules => 'Modules',
           LauncherSection.tools => 'Tools',

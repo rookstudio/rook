@@ -4,6 +4,7 @@ using Re.Application.SubjectRouting;
 using Re.Host;
 using Re.Kernel;
 using Re.Kernel.Contracts;
+using Re.Product;
 using Re.Vocab.Core;
 
 namespace Re.Application.Launching;
@@ -17,6 +18,7 @@ public sealed class LaunchWorkflow
     private readonly LaunchSecretBroker _secrets;
     private readonly Func<string> _operationNonce;
     private readonly SubjectRouter _router;
+    private readonly IPlayTracker? _playTracker;
 
     /// <summary>Creates a launch workflow over the host and kernel surroundings.</summary>
     public LaunchWorkflow(
@@ -24,7 +26,8 @@ public sealed class LaunchWorkflow
         KernelWorkspace? workspace = null,
         ReconciliationWorkflow? reconciliation = null,
         LaunchSecretBroker? secrets = null,
-        Func<string>? operationNonce = null)
+        Func<string>? operationNonce = null,
+        IPlayTracker? playTracker = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _workspace = workspace ?? KernelWorkspace.Default();
@@ -32,6 +35,7 @@ public sealed class LaunchWorkflow
         _secrets = secrets ?? new LaunchSecretBroker();
         _operationNonce = operationNonce ?? (() => Guid.NewGuid().ToString("N"));
         _router = new SubjectRouter(_host);
+        _playTracker = playTracker;
     }
 
     /// <summary>Describes and, after explicit approval, starts one subject.</summary>
@@ -162,12 +166,37 @@ public sealed class LaunchWorkflow
                     route, consent, description, preview, recoveryDiagnostics, hook, hookOutcome);
         }
 
-        var outcome = await route.Runner.StartAsync(
-            route.Subject,
-            request,
-            description,
-            session.Supervisor.Bind(operation, plan.Main),
-            ct);
+        PlayHandle? play = null;
+        using var heartbeatCts = new CancellationTokenSource();
+        Task? heartbeat = null;
+        ProcessOutcome outcome;
+        try
+        {
+            play = await BeginPlayAsync(route, description, operation, ct);
+            if (play is not null && play.Tracking == PlayTracking.Supervised)
+                heartbeat = HeartbeatLoopAsync(play.Session.SessionId, heartbeatCts.Token);
+            outcome = await route.Runner.StartAsync(
+                route.Subject,
+                request,
+                description,
+                session.Supervisor.Bind(operation, plan.Main),
+                ct);
+        }
+        catch (Exception exception)
+        {
+            if (play is not null)
+                await FailPlayAsync(play.Session.SessionId, exception.Message);
+            throw;
+        }
+        finally
+        {
+            heartbeatCts.Cancel();
+            if (heartbeat is not null)
+                await heartbeat;
+        }
+
+        if (play is not null)
+            await CompletePlayAsync(play, outcome);
 
         // Post-exit hooks run only once the main process actually started; a launch that never
         // started has no exit to react to. A failing post-exit hook does not unstart the game, but
@@ -208,6 +237,190 @@ public sealed class LaunchWorkflow
             Preview = preview,
         };
     }
+
+    private async Task<PlayHandle?> BeginPlayAsync(
+        RoutedLaunch route,
+        LaunchDescription description,
+        OperationId operation,
+        CancellationToken ct)
+    {
+        if (_playTracker is null)
+            return null;
+        var descriptor = description.Play;
+        var tracking = descriptor?.Tracking
+            ?? (description.Ownership == ProcessOwnership.Platform
+                ? PlayTracking.Supervised
+                : PlayTracking.Detached);
+        if (tracking == PlayTracking.External)
+            return null;
+
+        var start = new PlaySessionStart(
+            descriptor?.GameId ?? route.Subject.Kind,
+            descriptor?.GameName ?? route.Subject.Kind,
+            SessionId: operation.Value,
+            InstanceId: descriptor?.InstanceId ?? route.Subject.Id,
+            InstanceName: descriptor?.InstanceName ?? route.Subject.Id,
+            AccountId: descriptor?.AccountId,
+            Version: descriptor?.Version,
+            Loader: descriptor?.Loader,
+            Source: PlaySessionSources.Kernel,
+            Tracking: tracking == PlayTracking.Supervised
+                ? PlayTrackingModes.Supervised
+                : PlayTrackingModes.Detached,
+            StartedAt: DateTimeOffset.UtcNow);
+        try
+        {
+            var session = await _playTracker.BeginAsync(start, ct);
+            return new PlayHandle(session, tracking);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // A play-time write is observability, never a launch gate. A broken stats store must
+            // not stop the game the person already approved.
+            return null;
+        }
+    }
+
+    private async Task CompletePlayAsync(PlayHandle handle, ProcessOutcome outcome)
+    {
+        if (_playTracker is null)
+            return;
+        try
+        {
+            if (!outcome.Started)
+            {
+                await FinishPlayAsync(
+                    handle.Session.SessionId,
+                    PlaySessionStates.Failed,
+                    endedAt: DateTimeOffset.UtcNow,
+                    duration: TimeSpan.Zero,
+                    exitCode: outcome.ExitCode,
+                    error: outcome.Error ?? "The game process did not start.",
+                    started: false,
+                    successful: false);
+                return;
+            }
+
+            if (outcome.ProcessId is { } processId)
+            {
+                await _playTracker.AttachProcessAsync(
+                    handle.Session.SessionId,
+                    processId,
+                    outcome.ProcessStartedAt,
+                    CancellationToken.None);
+            }
+
+            // A detached launch returns as soon as the OS accepted the process. The daemon's
+            // reconciler owns its terminal event; writing a zero-second session here would be a lie.
+            if (handle.Tracking == PlayTracking.Detached)
+            {
+                if (outcome.ProcessId is null)
+                {
+                    await FinishPlayAsync(
+                        handle.Session.SessionId,
+                        PlaySessionStates.Failed,
+                        endedAt: DateTimeOffset.UtcNow,
+                        duration: TimeSpan.Zero,
+                        exitCode: outcome.ExitCode,
+                        error: outcome.Error ?? "The detached process has no observable pid.",
+                        started: false,
+                        successful: false);
+                }
+
+                return;
+            }
+
+            var state = outcome.Successful
+                ? PlaySessionStates.Exited
+                : IsCancellation(outcome.Error)
+                    ? PlaySessionStates.Stopped
+                    : PlaySessionStates.Failed;
+            await FinishPlayAsync(
+                handle.Session.SessionId,
+                state,
+                endedAt: DateTimeOffset.UtcNow,
+                duration: outcome.Duration,
+                exitCode: outcome.ExitCode,
+                error: outcome.Error,
+                started: true,
+                successful: outcome.Successful);
+        }
+        catch (Exception)
+        {
+            // See BeginPlayAsync: observability must not rewrite a completed launch.
+        }
+    }
+
+    private async Task FailPlayAsync(string sessionId, string error)
+    {
+        if (_playTracker is null)
+            return;
+        try
+        {
+            await FinishPlayAsync(
+                sessionId,
+                PlaySessionStates.Failed,
+                endedAt: DateTimeOffset.UtcNow,
+                duration: null,
+                exitCode: null,
+                error: error,
+                started: false,
+                successful: false);
+        }
+        catch (Exception)
+        {
+            // The launch exception is the authoritative failure.
+        }
+    }
+
+    private async Task FinishPlayAsync(
+        string sessionId,
+        string state,
+        DateTimeOffset endedAt,
+        TimeSpan? duration,
+        int? exitCode,
+        string? error,
+        bool started,
+        bool successful)
+    {
+        if (_playTracker is null)
+            return;
+        await _playTracker.FinishAsync(
+            sessionId,
+            new PlaySessionFinish(
+                state,
+                EndedAt: endedAt,
+                Duration: duration,
+                ExitCode: exitCode,
+                Error: error,
+                Started: started,
+                Successful: successful),
+            CancellationToken.None);
+    }
+
+    private async Task HeartbeatLoopAsync(string sessionId, CancellationToken ct)
+    {
+        if (_playTracker is null)
+            return;
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+            while (await timer.WaitForNextTickAsync(ct))
+                await _playTracker.HeartbeatAsync(sessionId, ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // A heartbeat is best-effort; the supervised duration is still authoritative.
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static bool IsCancellation(string? error) =>
+        error?.Contains("cancel", StringComparison.OrdinalIgnoreCase) == true;
+
+    private sealed record PlayHandle(PlaySession Session, PlayTracking Tracking);
 
     /// <summary>An aborted launch whose pre-launch hook exited non-zero: nothing owned by the game
     /// started, so it reads as an approved launch that did not start, with the hook's own tail as

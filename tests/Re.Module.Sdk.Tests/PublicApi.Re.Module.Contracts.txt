@@ -836,6 +836,26 @@ type Re.Product.GameCapabilities
   property System.Boolean ManagesLaunch
   property System.Boolean UsesAccounts
   property System.String ExternalStore
+type Re.Product.GameStats
+  ctor(System.String, System.String, System.Int64, System.Int32, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>, System.Int64, System.Int64, System.Collections.Generic.IReadOnlyList<Re.Product.PlayInstanceStats>)
+  method Re.Product.GameStats <Clone>$()
+  method System.Boolean Equals(Re.Product.GameStats)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.GameStats, Re.Product.GameStats)
+  method System.Boolean op_Inequality(Re.Product.GameStats, Re.Product.GameStats)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Int64, ref System.Int32, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.DateTimeOffset>, ref System.Int64, ref System.Int64, ref System.Collections.Generic.IReadOnlyList<Re.Product.PlayInstanceStats>)
+  property Re.Product.PlaySession CurrentSession
+  property System.Collections.Generic.IReadOnlyList<Re.Product.PlayInstanceStats> Instances
+  property System.Int32 SessionCount
+  property System.Int64 LastSessionSeconds
+  property System.Int64 LongestSessionSeconds
+  property System.Int64 TotalSeconds
+  property System.Nullable<System.DateTimeOffset> FirstPlayedAt
+  property System.Nullable<System.DateTimeOffset> LastPlayedAt
+  property System.String GameId
+  property System.String GameName
 type Re.Product.GameStatus
   ctor(System.String, System.String, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ReadinessStep>, System.String)
   method Re.Product.GameStatus <Clone>$()
@@ -886,6 +906,21 @@ type Re.Product.IInstanceOperations
 type Re.Product.IJavaOperations
 type Re.Product.IModOperations
 type Re.Product.IPackOperations
+type Re.Product.IPlayStats
+  method System.Threading.Tasks.Task ClearAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.GameStats> GetGameAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> CurrentAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> GetSessionAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySessionList> SessionsAsync(Re.Product.PlaySessionQuery, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlayStatsSummary> SummaryAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.GameStats>> ListGamesAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.PlaySession>> RunningAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Int32> ReconcileAsync(System.Threading.CancellationToken)
+type Re.Product.IPlayTracker
+  method System.Threading.Tasks.Task HeartbeatAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> AttachProcessAsync(System.String, System.Int32, System.Nullable<System.DateTimeOffset>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> BeginAsync(Re.Product.PlaySessionStart, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.PlaySession> FinishAsync(System.String, Re.Product.PlaySessionFinish, System.Threading.CancellationToken)
 type Re.Product.IProductOperations
   method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> ExecuteAsync(System.String, System.Object, Re.Abi.IExecutionContext, System.Threading.CancellationToken)
 type Re.Product.IServerBrowser
@@ -1064,6 +1099,7 @@ type Re.Product.LauncherGameView
   property Re.Product.GameCapabilities Capabilities
   property Re.Product.GameSubjectRef SelectedSubject
   property Re.Product.LauncherGameInstallEvidence InstallEvidence
+  property Re.Product.LauncherPlayGameStatsView Stats
   property Re.Vocab.Core.ImageRef Image
   property System.Boolean Ready
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Facts
@@ -1340,6 +1376,26 @@ type Re.Product.LauncherPlanStageView
   property System.Int32 Steps
   property System.Int64 PayloadBytes
   property System.String Consent
+type Re.Product.LauncherPlayGameStatsView
+  ctor(System.String, System.Int64, System.Int32, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>, System.Int64, System.Int64, System.Collections.Generic.IReadOnlyList<Re.Product.PlayInstanceStats>, System.Boolean, System.Int64)
+  method Re.Product.LauncherPlayGameStatsView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherPlayGameStatsView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherPlayGameStatsView, Re.Product.LauncherPlayGameStatsView)
+  method System.Boolean op_Inequality(Re.Product.LauncherPlayGameStatsView, Re.Product.LauncherPlayGameStatsView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.Int32, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.DateTimeOffset>, ref System.Int64, ref System.Int64, ref System.Collections.Generic.IReadOnlyList<Re.Product.PlayInstanceStats>, ref System.Boolean, ref System.Int64)
+  property System.Boolean Running
+  property System.Collections.Generic.IReadOnlyList<Re.Product.PlayInstanceStats> Instances
+  property System.Int32 SessionCount
+  property System.Int64 CurrentSeconds
+  property System.Int64 LastSessionSeconds
+  property System.Int64 LongestSessionSeconds
+  property System.Int64 TotalSeconds
+  property System.Nullable<System.DateTimeOffset> FirstPlayedAt
+  property System.Nullable<System.DateTimeOffset> LastPlayedAt
+  property System.String GameId
 type Re.Product.LauncherPlayView
   ctor(System.String, System.String, System.String, System.String, System.String, Re.Product.LauncherLoaderView)
   method Re.Product.LauncherPlayView <Clone>$()
@@ -1486,6 +1542,175 @@ type Re.Product.LauncherWindowView
   property System.Boolean Fullscreen
   property System.Int32 Height
   property System.Int32 Width
+type Re.Product.PlayInstanceStats
+  ctor(System.String, System.String, System.Int64, System.Int32, System.Nullable<System.DateTimeOffset>)
+  method Re.Product.PlayInstanceStats <Clone>$()
+  method System.Boolean Equals(Re.Product.PlayInstanceStats)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.PlayInstanceStats, Re.Product.PlayInstanceStats)
+  method System.Boolean op_Inequality(Re.Product.PlayInstanceStats, Re.Product.PlayInstanceStats)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Int64, ref System.Int32, ref System.Nullable<System.DateTimeOffset>)
+  property System.Int32 SessionCount
+  property System.Int64 TotalSeconds
+  property System.Nullable<System.DateTimeOffset> LastPlayedAt
+  property System.String InstanceId
+  property System.String InstanceName
+type Re.Product.PlaySession
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.DateTimeOffset, System.Nullable<System.DateTimeOffset>, System.Int64, System.Nullable<System.Int32>, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>, System.Nullable<System.Int32>, System.String)
+  method Re.Product.PlaySession <Clone>$()
+  method System.Boolean Equals(Re.Product.PlaySession)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.PlaySession, Re.Product.PlaySession)
+  method System.Boolean op_Inequality(Re.Product.PlaySession, Re.Product.PlaySession)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.DateTimeOffset, ref System.Nullable<System.DateTimeOffset>, ref System.Int64, ref System.Nullable<System.Int32>, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.Int32>, ref System.String)
+  property System.Boolean Running
+  property System.DateTimeOffset StartedAt
+  property System.Int64 DurationSeconds
+  property System.Nullable<System.DateTimeOffset> EndedAt
+  property System.Nullable<System.DateTimeOffset> LastHeartbeatAt
+  property System.Nullable<System.DateTimeOffset> ProcessStartedAt
+  property System.Nullable<System.Int32> ExitCode
+  property System.Nullable<System.Int32> ProcessId
+  property System.String AccountId
+  property System.String Error
+  property System.String GameId
+  property System.String GameName
+  property System.String InstanceId
+  property System.String InstanceName
+  property System.String Loader
+  property System.String SessionId
+  property System.String Source
+  property System.String State
+  property System.String Tracking
+  property System.String Version
+type Re.Product.PlaySessionFinish
+  ctor(System.String, System.Nullable<System.DateTimeOffset>, System.Nullable<System.TimeSpan>, System.Nullable<System.Int32>, System.String, System.Boolean, System.Boolean)
+  method Re.Product.PlaySessionFinish <Clone>$()
+  method System.Boolean Equals(Re.Product.PlaySessionFinish)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.PlaySessionFinish, Re.Product.PlaySessionFinish)
+  method System.Boolean op_Inequality(Re.Product.PlaySessionFinish, Re.Product.PlaySessionFinish)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.TimeSpan>, ref System.Nullable<System.Int32>, ref System.String, ref System.Boolean, ref System.Boolean)
+  property System.Boolean Started
+  property System.Boolean Successful
+  property System.Nullable<System.DateTimeOffset> EndedAt
+  property System.Nullable<System.Int32> ExitCode
+  property System.Nullable<System.TimeSpan> Duration
+  property System.String Error
+  property System.String State
+type Re.Product.PlaySessionList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.PlaySession>)
+  method Re.Product.PlaySessionList <Clone>$()
+  method System.Boolean Equals(Re.Product.PlaySessionList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.PlaySessionList, Re.Product.PlaySessionList)
+  method System.Boolean op_Inequality(Re.Product.PlaySessionList, Re.Product.PlaySessionList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.PlaySession>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.PlaySession> Sessions
+type Re.Product.PlaySessionQuery
+  ctor(System.String, System.Nullable<System.DateTimeOffset>, System.Int32, System.Boolean)
+  method Re.Product.PlaySessionQuery <Clone>$()
+  method System.Boolean Equals(Re.Product.PlaySessionQuery)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.PlaySessionQuery, Re.Product.PlaySessionQuery)
+  method System.Boolean op_Inequality(Re.Product.PlaySessionQuery, Re.Product.PlaySessionQuery)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Nullable<System.DateTimeOffset>, ref System.Int32, ref System.Boolean)
+  property System.Boolean IncludeRunning
+  property System.Int32 Limit
+  property System.Nullable<System.DateTimeOffset> Since
+  property System.String GameId
+type Re.Product.PlaySessionSources
+  field System.String External = external
+  field System.String Imported = imported
+  field System.String Kernel = kernel
+  field System.String Library = library
+type Re.Product.PlaySessionStart
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Nullable<System.Int32>, System.Nullable<System.DateTimeOffset>, System.Nullable<System.DateTimeOffset>)
+  method Re.Product.PlaySessionStart <Clone>$()
+  method System.Boolean Equals(Re.Product.PlaySessionStart)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.PlaySessionStart, Re.Product.PlaySessionStart)
+  method System.Boolean op_Inequality(Re.Product.PlaySessionStart, Re.Product.PlaySessionStart)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int32>, ref System.Nullable<System.DateTimeOffset>, ref System.Nullable<System.DateTimeOffset>)
+  property System.Nullable<System.DateTimeOffset> ProcessStartedAt
+  property System.Nullable<System.DateTimeOffset> StartedAt
+  property System.Nullable<System.Int32> ProcessId
+  property System.String AccountId
+  property System.String GameId
+  property System.String GameName
+  property System.String InstanceId
+  property System.String InstanceName
+  property System.String Loader
+  property System.String SessionId
+  property System.String Source
+  property System.String Tracking
+  property System.String Version
+type Re.Product.PlaySessionStates
+  field System.String Abandoned = abandoned
+  field System.String Exited = exited
+  field System.String Failed = failed
+  field System.String Running = running
+  field System.String Starting = starting
+  field System.String Stopped = stopped
+type Re.Product.PlayStatsClearView
+  ctor(System.Int32, System.Int32)
+  method Re.Product.PlayStatsClearView <Clone>$()
+  method System.Boolean Equals(Re.Product.PlayStatsClearView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.PlayStatsClearView, Re.Product.PlayStatsClearView)
+  method System.Boolean op_Inequality(Re.Product.PlayStatsClearView, Re.Product.PlayStatsClearView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.Int32)
+  property System.Int32 Games
+  property System.Int32 Sessions
+type Re.Product.PlayStatsExportView
+  ctor(System.String, System.Int32, System.Int32)
+  method Re.Product.PlayStatsExportView <Clone>$()
+  method System.Boolean Equals(Re.Product.PlayStatsExportView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.PlayStatsExportView, Re.Product.PlayStatsExportView)
+  method System.Boolean op_Inequality(Re.Product.PlayStatsExportView, Re.Product.PlayStatsExportView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int32, ref System.Int32)
+  property System.Int32 Games
+  property System.Int32 Sessions
+  property System.String Path
+type Re.Product.PlayStatsSummary
+  ctor(System.Int64, System.Int64, System.Int64, System.Int64, System.Int32, System.Int32, System.Collections.Generic.IReadOnlyList<Re.Product.GameStats>, System.Collections.Generic.IReadOnlyList<Re.Product.PlaySession>)
+  method Re.Product.PlayStatsSummary <Clone>$()
+  method System.Boolean Equals(Re.Product.PlayStatsSummary)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.PlayStatsSummary, Re.Product.PlayStatsSummary)
+  method System.Boolean op_Inequality(Re.Product.PlayStatsSummary, Re.Product.PlayStatsSummary)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.Int64, ref System.Int64, ref System.Int64, ref System.Int32, ref System.Int32, ref System.Collections.Generic.IReadOnlyList<Re.Product.GameStats>, ref System.Collections.Generic.IReadOnlyList<Re.Product.PlaySession>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.GameStats> Games
+  property System.Collections.Generic.IReadOnlyList<Re.Product.PlaySession> Running
+  property System.Int32 GameCount
+  property System.Int32 SessionCount
+  property System.Int64 MonthSeconds
+  property System.Int64 TodaySeconds
+  property System.Int64 TotalSeconds
+  property System.Int64 WeekSeconds
+type Re.Product.PlayTrackingModes
+  field System.String Detached = detached
+  field System.String External = external
+  field System.String Supervised = supervised
 type Re.Product.ProductCommand<TService, TInput>
   method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> HandleAsync(TInput, Re.Abi.IExecutionContext, System.Threading.CancellationToken)
 type Re.Product.ProductCommandResult

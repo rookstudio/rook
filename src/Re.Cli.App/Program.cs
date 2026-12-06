@@ -5,6 +5,7 @@ using Re.Application.Doctor;
 using Re.Application.Execution;
 using Re.Application.Launching;
 using Re.Application.Operations;
+using Re.Application.Play;
 using Re.Application.Reconciliation;
 using Re.Cli;
 using Re.Cli.App;
@@ -68,7 +69,9 @@ var host = new PluginHost(
         : TerminalPrompt.OnStandardError(args.TakeWhile(arg => arg != "--").Contains("--no-color")));
 using var fetcher = new HttpFetcher();
 var reconciliation = new ReconciliationWorkflow(host, workspace, fetcher);
-var launch = new LaunchWorkflow(host, workspace, reconciliation);
+var playStats = new PlayStatsService(store);
+var launch = new LaunchWorkflow(
+    host, workspace, reconciliation, playTracker: playStats);
 using var http = new HttpClient();
 
 var machineReadable = HasFlag(args, "--json");
@@ -117,6 +120,8 @@ ModuleServices CreateModuleServices(
     services.Provide(store);
     services.Provide(moduleReconciliation ?? reconciliation);
     services.Provide(moduleLaunch ?? launch);
+    services.Provide<IPlayStats>(playStats);
+    services.Provide<IPlayTracker>(playStats);
     services.Provide(daemonGateway);
     services.Provide(http);
     // Platform seams a game reads instead of calling System.Environment/Process directly. The
@@ -258,15 +263,20 @@ Add(
 
 Add(
     PlatformStatusPlugin.Id,
-    new PlatformStatusPlugin(modules.Games),
+    new PlatformStatusPlugin(modules.Games, playStats),
     TrustLevel.Signed);
 
 Add(
     OverviewProductPlugin.Id,
     new OverviewProductPlugin(
         modules.Games,
-        moduleServices.Find<IAccountDirectory>()),
+        moduleServices.Find<IAccountDirectory>(),
+        playStats),
     TrustLevel.Signed);
+Add(
+    PlayStatsProductPlugin.Id,
+    new PlayStatsProductPlugin(playStats, playStats),
+    TrustLevel.Trusted);
 Add(
     ServerBrowserProductPlugin.Id,
     new ServerBrowserProductPlugin(
@@ -364,6 +374,7 @@ static IEnumerable<ReCliGroup> PlatformGroups() =>
     new("ops", "List the operations running in the daemon", 210),
     new("attach", "Follow a running background operation", 220),
     new("module", "List, install, verify, and remove launcher modules", 230),
+    new("stats", "See play time, sessions and current activity", 240),
     new("plan", "Inspect and apply a raw plan", 300),
     new("plugin", "Inspect loaded plugins", 310),
     new("journal", "Read the effect journal", 320),
@@ -482,7 +493,8 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
 {
     var moduleHost = new PluginHost(store, new AppEvents(), jobs, secrets);
     var moduleReconciliation = new ReconciliationWorkflow(moduleHost, workspace, fetcher);
-    var moduleLaunch = new LaunchWorkflow(moduleHost, workspace, moduleReconciliation);
+    var moduleLaunch = new LaunchWorkflow(
+        moduleHost, workspace, moduleReconciliation, playTracker: playStats);
     var services = CreateModuleServices(
         daemonMode: true,
         moduleHost,
@@ -516,6 +528,10 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
 
         foreach (var (id, plugin) in loaded.Plugins)
             moduleHost.AddPlugin(id, plugin, loaded.TrustLevelOf(id));
+        moduleHost.AddPlugin(
+            PlayStatsProductPlugin.Id,
+            new PlayStatsProductPlugin(playStats, playStats, daemon: true),
+            TrustLevel.Trusted);
         await moduleHost.BuildAsync();
 
         return new DaemonModuleHost.Generation(loaded, moduleHost);

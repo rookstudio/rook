@@ -88,6 +88,9 @@ class FakeLauncherGateway implements LauncherGateway {
     if (argv.length >= 2 && argv[0] == 'library') {
       return _fakeLibraryCommand(argv);
     }
+    if (argv.length >= 2 && argv[0] == 'stats') {
+      return _fakeStatsCommand(argv);
+    }
     if (argv.length >= 2 && argv[0] == 'settings') {
       const defaults = <String, (String, String, List<String>, String)>{
         'modules.trust-mode': (
@@ -734,6 +737,84 @@ class FakeLauncherGateway implements LauncherGateway {
   String? _flagValue(List<String> argv, String flag) {
     final index = argv.indexOf(flag);
     return index >= 0 && index + 1 < argv.length ? argv[index + 1] : null;
+  }
+
+  CommandResult _fakeStatsCommand(List<String> argv) {
+    final action = argv.length > 1 ? argv[1] : 'summary';
+    final games = _overview.games
+        .where((game) => game.playStats != null)
+        .toList();
+    final payloadGames = [
+      for (final game in games)
+        {
+          'gameId': game.id,
+          'gameName': game.name,
+          'totalSeconds': game.playStats!.totalSeconds,
+          'sessionCount': game.playStats!.sessionCount,
+          'firstPlayedAt': game.playStats!.firstPlayedAt,
+          'lastPlayedAt': game.playStats!.lastPlayedAt,
+          'lastSessionSeconds': game.playStats!.lastSessionSeconds,
+          'longestSessionSeconds': game.playStats!.longestSessionSeconds,
+          'instances': const <Object>[],
+          'currentSession': null,
+        },
+    ];
+    if (action == 'game') {
+      final id = argv.length > 2 ? argv[2] : '';
+      final game = games.where((item) => item.id == id).firstOrNull;
+      if (game == null) {
+        return CommandResult(succeeded: false, error: 'No play time for $id.');
+      }
+      return _commandSuccess(
+        fields: [CommandField(label: 'Game', value: game.name)],
+        payload: payloadGames.firstWhere((item) => item['gameId'] == id),
+        payloadType: 'GameStats',
+      );
+    }
+    if (action == 'sessions' || action == 'current') {
+      return _commandSuccess(
+        fields: [CommandField(label: 'Sessions', value: '0')],
+        payload: {'sessions': const <Object>[]},
+        payloadType: 'PlaySessionList',
+      );
+    }
+    if (action == 'clear') {
+      return _commandSuccess(
+        fields: [CommandField(label: 'Cleared', value: 'play-time history')],
+        payload: {'sessions': 0, 'games': 0},
+        payloadType: 'PlayStatsClearView',
+      );
+    }
+    return _commandSuccess(
+      fields: [
+        CommandField(
+          label: 'Total',
+          value: formatPlaySeconds(
+            payloadGames.fold<int>(
+              0,
+              (sum, item) => sum + (item['totalSeconds']! as int),
+            ),
+          ),
+        ),
+      ],
+      payload: {
+        'totalSeconds': payloadGames.fold<int>(
+          0,
+          (sum, item) => sum + (item['totalSeconds']! as int),
+        ),
+        'todaySeconds': 0,
+        'weekSeconds': 3600,
+        'monthSeconds': 7320,
+        'gameCount': payloadGames.length,
+        'sessionCount': payloadGames.fold<int>(
+          0,
+          (sum, item) => sum + (item['sessionCount']! as int),
+        ),
+        'games': payloadGames,
+        'running': const <Object>[],
+      },
+      payloadType: 'PlayStatsSummary',
+    );
   }
 
   CommandResult _fakeLibraryCommand(List<String> argv) {
@@ -1558,10 +1639,7 @@ class FakeLauncherGateway implements LauncherGateway {
       selected: true,
       installed: true,
       accountId: 'offline:steve',
-      facts: {
-        'java': 'Automatic · Java 21',
-        'memory': '4096 MiB',
-      },
+      facts: {'java': 'Automatic · Java 21', 'memory': '4096 MiB'},
     );
     final fabricLab = Instance(
       id: 'fabric-lab',
@@ -1571,10 +1649,7 @@ class FakeLauncherGateway implements LauncherGateway {
       selected: false,
       installed: false,
       accountId: 'offline:steve',
-      facts: {
-        'loader': 'Fabric 0.16.10',
-        'memory': '2048 MiB',
-      },
+      facts: {'loader': 'Fabric 0.16.10', 'memory': '2048 MiB'},
     );
     return Overview(
       schemaVersion: 2,
@@ -1610,6 +1685,24 @@ class FakeLauncherGateway implements LauncherGateway {
             Step(label: 'Installed', done: true),
             Step(label: 'Ready to play', done: true),
           ],
+          playStats: GamePlayStats(
+            gameId: 'eco:minecraft',
+            totalSeconds: 7320,
+            sessionCount: 3,
+            firstPlayedAt: '2026-11-20T18:00:00+00:00',
+            lastPlayedAt: '2026-11-30T19:20:00+00:00',
+            lastSessionSeconds: 3600,
+            longestSessionSeconds: 3600,
+            instances: [
+              GameInstancePlayStats(
+                instanceId: 'survival',
+                instanceName: 'Survival',
+                totalSeconds: 7320,
+                sessionCount: 3,
+                lastPlayedAt: '2026-11-30T19:20:00+00:00',
+              ),
+            ],
+          ),
           instances: [survival, fabricLab],
         ),
         Game(
@@ -1648,6 +1741,15 @@ class FakeLauncherGateway implements LauncherGateway {
           summary: 'Installed via Steam',
           next: 'terraria world list',
           installState: 'installed',
+          playStats: GamePlayStats(
+            gameId: 'eco:terraria',
+            totalSeconds: 12000,
+            sessionCount: 5,
+            firstPlayedAt: '2026-10-01T12:00:00+00:00',
+            lastPlayedAt: '2026-11-29T21:00:00+00:00',
+            lastSessionSeconds: 2400,
+            longestSessionSeconds: 4800,
+          ),
           installEvidence: GameInstallEvidence(
             source: 'steam-appmanifest',
             buildId: '26902183',

@@ -179,6 +179,17 @@ ecosystem's `StartAsync`, so the preview and the started process cannot diverge.
 and environment verbatim instead of re-planning. Re-planning in the start path makes a network read
 part of consent and lets the started process diverge from what the person saw.
 
+### Play-time metadata
+
+A launchable should set `LaunchDescription.Play` to a `PlayDescriptor` naming the stable game id
+(`eco:<root>`), display name, instance/profile, account and version facts it already resolved. The
+platform records the session at the launch boundary; a module must not keep a second playtime
+counter. `PlayTracking.Supervised` waits for exit and records its exact duration;
+`PlayTracking.Detached` starts the process and leaves a pid watcher in the daemon;
+`PlayTracking.External` belongs to a store that Rook does not supervise. A module without a
+descriptor still gets a fallback row from its subject kind and id, but the card and history will be
+less specific.
+
 `LaunchRequest.Identity` is a typed `LaunchIdentity(LaunchIdentityMode, Id?)`, not a raw string:
 `Default` means the ecosystem selection, `Named(id)` is an explicit ecosystem identity and
 `Anonymous` means no identity even when one is selected. `Offline` remains a separate flag for an

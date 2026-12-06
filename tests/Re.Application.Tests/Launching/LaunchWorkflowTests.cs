@@ -1,8 +1,10 @@
 using FluentAssertions;
 using Re.Abi;
 using Re.Application.Launching;
+using Re.Application.Play;
 using Re.Host;
 using Re.Kernel;
+using Re.Product;
 using Re.Kernel.Contracts;
 using Re.Testing;
 using Re.Vocab.Core;
@@ -28,6 +30,30 @@ public sealed class LaunchWorkflowTests
         await using var session = new KernelSession(workspace, []);
         var journal = await session.ReadJournalAsync(CancellationToken.None);
         journal.Select(item => item.Kind).Should().Equal(JournalKind.Intent, JournalKind.Outcome);
+    }
+
+    [Fact]
+    public async Task ApprovedLaunchRecordsThePlaySessionAtTheBoundary()
+    {
+        var store = new Re.Testing.InMemoryStore();
+        var stats = new PlayStatsService(store);
+        var runner = new RecordingLaunch
+        {
+            Play = new PlayDescriptor("eco:test", "Test game", InstanceId: "main", InstanceName: "Main"),
+        };
+        var (workflow, _) = await CreateAsync(runner, stats);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        result.Succeeded.Should().BeTrue();
+        var game = await stats.GetGameAsync("eco:test");
+        game.Should().NotBeNull();
+        game!.SessionCount.Should().Be(1);
+        game.CurrentSession.Should().BeNull();
+        (await stats.SessionsAsync(new PlaySessionQuery("eco:test"))).Sessions
+            .Should().ContainSingle()
+            .Which.State.Should().Be(PlaySessionStates.Exited);
     }
 
     [Fact]
@@ -401,7 +427,8 @@ public sealed class LaunchWorkflowTests
     private static readonly SecretRef SourceReference = new("provider/access-token");
 
     private static async Task<(LaunchWorkflow Workflow, KernelWorkspace Workspace)> CreateAsync(
-        RecordingLaunch runner)
+        RecordingLaunch runner,
+        IPlayTracker? playTracker = null)
     {
         var host = new PluginHost(
             new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
@@ -411,7 +438,7 @@ public sealed class LaunchWorkflowTests
         var workspace = new KernelWorkspace(Path.Combine(
             Path.GetTempPath(), $"re-application-launch-{Guid.NewGuid():N}"));
         Directory.CreateDirectory(Path.Combine(workspace.World, "subject"));
-        return (new LaunchWorkflow(host, workspace), workspace);
+        return (new LaunchWorkflow(host, workspace, playTracker: playTracker), workspace);
     }
 
     private static async Task<StepEnvelope> WriteInterruptedIntentAsync(
@@ -524,6 +551,7 @@ public sealed class LaunchWorkflowTests
         public IReadOnlyList<LaunchHook>? PreLaunch { get; init; }
         public IReadOnlyList<LaunchHook>? PostExit { get; init; }
         public Func<CancellationToken, Task>? BeforeStartAsync { get; init; }
+        public PlayDescriptor? Play { get; init; }
 
         public Task<LaunchDescription> DescribeAsync(
             EntityRef subject,
@@ -539,7 +567,8 @@ public sealed class LaunchWorkflowTests
                 ProcessOwnership.Platform,
                 Caveat,
                 PreLaunch,
-                PostExit)
+                PostExit,
+                Play)
             {
                 Environment = new Dictionary<string, string>(StringComparer.Ordinal)
                 {

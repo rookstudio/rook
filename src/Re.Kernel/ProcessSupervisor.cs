@@ -289,11 +289,15 @@ internal sealed class LocalProcess
             if (!process.Start())
                 return Failed("the operating system declined to start the process", startedAt);
 
+            var processId = process.Id;
+            var processStartedAt = TryStartTime(process);
             if (!spec.WaitForExit)
                 return new ProcessOutcome(
                     Started: true, Successful: true, ExitCode: null,
                     StandardOutput: null, StandardError: null, Error: null,
-                    Duration: Stopwatch.GetElapsedTime(startedAt));
+                    Duration: Stopwatch.GetElapsedTime(startedAt),
+                    ProcessId: processId,
+                    ProcessStartedAt: processStartedAt);
 
             var stdout = ReadTailAsync(process.StandardOutput);
             var stderr = ReadTailAsync(process.StandardError);
@@ -320,7 +324,9 @@ internal sealed class LocalProcess
                 Error: cancelled
                     ? "process was cancelled and its process tree was terminated"
                     : process.ExitCode == 0 ? null : $"process exited with code {process.ExitCode}",
-                Duration: Stopwatch.GetElapsedTime(startedAt));
+                Duration: Stopwatch.GetElapsedTime(startedAt),
+                ProcessId: processId,
+                ProcessStartedAt: processStartedAt);
         }
         catch (OperationCanceledException)
         {
@@ -386,6 +392,19 @@ internal sealed class LocalProcess
             if (literal.Length > 0)
                 value = value.Replace(literal, "[secret]", StringComparison.Ordinal);
         return value;
+    }
+
+    private static DateTimeOffset? TryStartTime(Process process)
+    {
+        try
+        {
+            return new DateTimeOffset(process.StartTime.ToUniversalTime());
+        }
+        catch (Exception exception) when (exception is
+            InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
     }
 
     private static ProcessOutcome Failed(string error, long startedAt) => new(

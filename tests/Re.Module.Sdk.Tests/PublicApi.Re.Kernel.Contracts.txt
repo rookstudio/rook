@@ -58,7 +58,7 @@ type Re.Kernel.Contracts.Payload
   property System.ReadOnlyMemory<System.Byte> Bytes
   property System.String SchemaId
 type Re.Kernel.Contracts.ProcessOutcome
-  ctor(System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.TimeSpan)
+  ctor(System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.TimeSpan, System.Nullable<System.Int32>, System.Nullable<System.DateTimeOffset>)
   method Re.Kernel.Contracts.ProcessOutcome <Clone>$()
   method System.Boolean Equals(Re.Kernel.Contracts.ProcessOutcome)
   method System.Boolean Equals(System.Object)
@@ -66,10 +66,12 @@ type Re.Kernel.Contracts.ProcessOutcome
   method System.Boolean op_Inequality(Re.Kernel.Contracts.ProcessOutcome, Re.Kernel.Contracts.ProcessOutcome)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.TimeSpan)
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.TimeSpan, ref System.Nullable<System.Int32>, ref System.Nullable<System.DateTimeOffset>)
   property System.Boolean Started
   property System.Boolean Successful
+  property System.Nullable<System.DateTimeOffset> ProcessStartedAt
   property System.Nullable<System.Int32> ExitCode
+  property System.Nullable<System.Int32> ProcessId
   property System.String Error
   property System.String StandardError
   property System.String StandardOutput

@@ -90,6 +90,9 @@ public sealed record LauncherGameView(
     /// <summary>Game-owned display facts that are not instances.</summary>
     public IReadOnlyDictionary<string, string> Facts { get; init; } =
         new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>The platform's play-time block for this game, or null when it has no history.</summary>
+    public LauncherPlayGameStatsView? Stats { get; init; }
 }
 
 /// <summary>Every installed game's readiness, the home screen's first read.</summary>

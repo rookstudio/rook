@@ -59,7 +59,9 @@ On a fresh profile Home points at Accounts for an offline player or a provider
 sign-in. Each installed game then has its own workspace: the CLI's declarations
 supply create/install/play/configure or any other module command as forms, and a
 long command streams progress and logs into the operation dock. The shell does
-not know a game's name or command root in advance.
+not know a game's name or command root in advance. The Stats page reads
+`rl stats summary` and renders the local play-time ledger the launch boundary
+records for every module; game cards also show total time and last played.
 
 The optional local-library module adds a richer collection to Library. The page
 runs its declared `library list` and `library status` commands, then renders a
@@ -134,6 +136,7 @@ a registry offer installs through the same module command path as a local packag
 - `lib/src/ui/library_page.dart` — local-library collection plus module-owned game cards.
 - `lib/src/ui/local_library_view.dart` — local grid/list, search/filter, detail, playtime and recipe actions.
 - `lib/src/domain/library.dart` — tolerant local-library list/status payload models.
+- `lib/src/ui/stats_page.dart` — local play-time ledger, totals and per-game sessions.
 - `lib/src/ui/activity_page.dart` — live operation progress and retained logs.
 - `lib/src/ui/settings_page.dart` — profile, protocol, durable product settings and signed updates.
 - `lib/src/domain/payloads.g.dart` — generated typed models for every declared payload contract.

@@ -100,6 +100,7 @@ class Game {
     this.installDetail = '',
     this.installEvidence,
     this.imagePath = '',
+    this.playStats,
     Map<String, String>? facts,
   }) : steps = steps ?? <Step>[],
        instances = instances ?? <Instance>[],
@@ -138,6 +139,9 @@ class Game {
   /// A local image path the module attached to this card, or an empty string.
   final String imagePath;
 
+  /// The platform's play-time block, when this game has any recorded time.
+  final GamePlayStats? playStats;
+
   bool hasInstallEvidence() => installEvidence != null;
 
   factory Game.fromJson(Object? json) {
@@ -160,6 +164,9 @@ class Game {
           Instance.fromJson(instance),
       ],
       capabilities: GameCapabilities.fromJson(value['capabilities']),
+      playStats: value['stats'] == null
+          ? null
+          : GamePlayStats.fromJson(value['stats']),
       installState: _string(value['installState']),
       installDetail: _string(value['installDetail']),
       installEvidence: value['installEvidence'] == null
@@ -185,7 +192,104 @@ class Game {
     installDetail: installDetail,
     installEvidence: installEvidence?.copy(),
     imagePath: imagePath,
+    playStats: playStats?.copy(),
     facts: Map<String, String>.of(facts),
+  );
+}
+
+/// One game's durable play-time block as the overview projects it. Seconds stay
+/// raw on the wire; the surfaces format them for people.
+class GamePlayStats {
+  GamePlayStats({
+    this.gameId = '',
+    this.totalSeconds = 0,
+    this.sessionCount = 0,
+    this.firstPlayedAt,
+    this.lastPlayedAt,
+    this.lastSessionSeconds = 0,
+    this.longestSessionSeconds = 0,
+    List<GameInstancePlayStats>? instances,
+    this.running = false,
+    this.currentSeconds = 0,
+  }) : instances = instances ?? <GameInstancePlayStats>[];
+
+  final String gameId;
+  final int totalSeconds;
+  final int sessionCount;
+  final String? firstPlayedAt;
+  final String? lastPlayedAt;
+  final int lastSessionSeconds;
+  final int longestSessionSeconds;
+  final List<GameInstancePlayStats> instances;
+  final bool running;
+  final int currentSeconds;
+
+  factory GamePlayStats.fromJson(Object? json) {
+    final value = _map(json);
+    return GamePlayStats(
+      gameId: _string(value['gameId']),
+      totalSeconds: _int(value['totalSeconds']),
+      sessionCount: _int(value['sessionCount']),
+      firstPlayedAt: _stringOrNull(value['firstPlayedAt']),
+      lastPlayedAt: _stringOrNull(value['lastPlayedAt']),
+      lastSessionSeconds: _int(value['lastSessionSeconds']),
+      longestSessionSeconds: _int(value['longestSessionSeconds']),
+      instances: [
+        for (final item in _list(value['instances']))
+          GameInstancePlayStats.fromJson(item),
+      ],
+      running: _bool(value['running']),
+      currentSeconds: _int(value['currentSeconds']),
+    );
+  }
+
+  GamePlayStats copy() => GamePlayStats(
+    gameId: gameId,
+    totalSeconds: totalSeconds,
+    sessionCount: sessionCount,
+    firstPlayedAt: firstPlayedAt,
+    lastPlayedAt: lastPlayedAt,
+    lastSessionSeconds: lastSessionSeconds,
+    longestSessionSeconds: longestSessionSeconds,
+    instances: [for (final item in instances) item.copy()],
+    running: running,
+    currentSeconds: currentSeconds,
+  );
+}
+
+/// One instance's durable play-time aggregate.
+class GameInstancePlayStats {
+  GameInstancePlayStats({
+    this.instanceId = '',
+    this.instanceName = '',
+    this.totalSeconds = 0,
+    this.sessionCount = 0,
+    this.lastPlayedAt,
+  });
+
+  final String instanceId;
+  final String instanceName;
+  final int totalSeconds;
+  final int sessionCount;
+  final String? lastPlayedAt;
+
+  factory GameInstancePlayStats.fromJson(Object? json) {
+    final value = _map(json);
+    return GameInstancePlayStats(
+      instanceId: _string(value['instanceId']),
+      instanceName: _string(value['instanceName']),
+      totalSeconds: _int(value['totalSeconds']),
+      sessionCount: _int(value['sessionCount']),
+      lastPlayedAt: _stringOrNull(value['lastPlayedAt']),
+    );
+  }
+
+  GameInstancePlayStats copy() => GameInstancePlayStats(
+    instanceId: instanceId,
+    instanceName: instanceName,
+    totalSeconds: totalSeconds,
+    sessionCount: sessionCount,
+    lastPlayedAt: lastPlayedAt,
   );
 }
 
@@ -376,6 +480,34 @@ class GameInstallEvidence {
   );
 }
 
+/// A compact play duration for cards and tables. Zero is "never" because a
+/// game with no completed session should not read as "0m played".
+String formatPlaySeconds(int seconds) {
+  if (seconds <= 0) return 'Never played';
+  return formatElapsedSeconds(seconds);
+}
+
+/// A running timer reads as `0m`, not "Never played".
+String formatElapsedSeconds(int seconds) {
+  final safe = seconds < 0 ? 0 : seconds;
+  final hours = safe ~/ 3600;
+  final minutes = (safe % 3600) ~/ 60;
+  if (hours >= 1000) return '${hours}h';
+  return hours > 0 ? '${hours}h ${minutes}m' : '${minutes}m';
+}
+
+/// A local timestamp for a play-time row; empty or unparseable values read as
+/// "never" rather than a broken date.
+String formatPlayWhen(String? value) {
+  if (value == null || value.isEmpty) return 'never';
+  final parsed = DateTime.tryParse(value);
+  if (parsed == null) return 'never';
+  final local = parsed.toLocal();
+  String two(int number) => number.toString().padLeft(2, '0');
+  return '${local.year}-${two(local.month)}-${two(local.day)} '
+      '${two(local.hour)}:${two(local.minute)}';
+}
+
 Map<String, Object?> _map(Object? value) => value is Map
     ? value.map((key, item) => MapEntry(key.toString(), item))
     : const <String, Object?>{};
@@ -383,6 +515,8 @@ Map<String, Object?> _map(Object? value) => value is Map
 List<Object?> _list(Object? value) => value is List ? value : const <Object?>[];
 
 String _string(Object? value) => value is String ? value : '';
+
+String? _stringOrNull(Object? value) => value is String ? value : null;
 
 int _int(Object? value, [int fallback = 0]) =>
     value is num ? value.toInt() : fallback;

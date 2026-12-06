@@ -88,9 +88,7 @@ class InstanceFactsTable extends StatelessWidget {
     if (facts.isEmpty) return const SizedBox.shrink();
     final scheme = context.colorScheme;
     final keys = facts.keys
-        .where(
-          (key) => !exclude.contains(key) && facts[key]!.trim().isNotEmpty,
-        )
+        .where((key) => !exclude.contains(key) && facts[key]!.trim().isNotEmpty)
         .toList();
     if (keys.isEmpty) return const SizedBox.shrink();
     int rank(String key) {
@@ -153,6 +151,21 @@ Game? gameById(Overview? overview, String id) {
 
 Game? primaryGame(Overview? overview) {
   final games = overview?.games ?? const <Game>[];
+  final running = games
+      .where((game) => game.playStats?.running == true)
+      .firstOrNull;
+  if (running != null) return running;
+  Game? recent;
+  DateTime? recentAt;
+  for (final game in games) {
+    final parsed = DateTime.tryParse(game.playStats?.lastPlayedAt ?? '');
+    if (parsed == null) continue;
+    if (recentAt == null || parsed.isAfter(recentAt)) {
+      recent = game;
+      recentAt = parsed;
+    }
+  }
+  if (recent != null) return recent;
   for (final game in games) {
     if (game.selectedInstanceId.isNotEmpty) return game;
   }
@@ -548,11 +561,23 @@ class GameSummaryCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '$instances instance${instances == 1 ? '' : 's'}',
+                      '$instances instance${instances == 1 ? '' : 's'}'
+                      '${game.playStats == null
+                          ? ''
+                          : game.playStats!.running
+                          ? ' · playing ${formatElapsedSeconds(game.playStats!.currentSeconds)}'
+                          : ' · ${formatPlaySeconds(game.playStats!.totalSeconds)}'}',
                       style: AppTextStyle.footnote
                           .of(context)
                           .copyWith(color: scheme.onSurfaceVariant),
                     ),
+                    if (game.playStats?.lastPlayedAt != null)
+                      Text(
+                        'Last played ${formatPlayWhen(game.playStats!.lastPlayedAt)}',
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(color: scheme.onSurfaceVariant),
+                      ),
                   ],
                 ),
               ),

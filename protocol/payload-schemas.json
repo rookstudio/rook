@@ -2,6 +2,57 @@
   "generatedBy": "tools/Re.PayloadGen",
   "schemaVersion": 2,
   "payloads": {
+    "GameStats": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameName": {
+          "type": "string",
+          "nullable": false
+        },
+        "totalSeconds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "sessionCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "firstPlayedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "lastPlayedAt": {
+          "type": "string",
+          "nullable": true,
+          "format": null
+        },
+        "lastSessionSeconds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "longestSessionSeconds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "ref": "PlayInstanceStats",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "currentSession": {
+          "ref": "PlaySession",
+          "nullable": true
+        }
+      }
+    },
     "LauncherAccountBindingsView": {
       "schemaVersion": 2,
       "properties": {
@@ -777,6 +828,94 @@
           "type": "array",
           "items": {
             "ref": "ModuleRegistrySourceView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "PlaySessionList": {
+      "schemaVersion": 2,
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "ref": "PlaySession",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "PlayStatsClearView": {
+      "schemaVersion": 2,
+      "properties": {
+        "sessions": {
+          "type": "integer",
+          "nullable": false
+        },
+        "games": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "PlayStatsExportView": {
+      "schemaVersion": 2,
+      "properties": {
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "sessions": {
+          "type": "integer",
+          "nullable": false
+        },
+        "games": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "PlayStatsSummary": {
+      "schemaVersion": 2,
+      "properties": {
+        "totalSeconds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "todaySeconds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "weekSeconds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "monthSeconds": {
+          "type": "integer",
+          "nullable": false
+        },
+        "gameCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "sessionCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "games": {
+          "type": "array",
+          "items": {
+            "ref": "GameStats",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "running": {
+          "type": "array",
+          "items": {
+            "ref": "PlaySession",
             "nullable": false
           },
           "nullable": false

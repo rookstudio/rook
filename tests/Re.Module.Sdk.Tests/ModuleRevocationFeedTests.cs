@@ -33,6 +33,16 @@ public sealed class ModuleRevocationFeedTests
             result.FromCache.Should().BeFalse();
             handler.Requests.Should().Be(1);
             File.Exists(Path.Combine(root, ModuleRevocationFeed.CacheFileName)).Should().BeTrue();
+
+            var fileModuleAnchor = new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+            {
+                PublicKeyPath = "/module-anchor.pem",
+                RevocationPublicKeyPem = "embedded-revocation-anchor",
+            };
+            var withFileModuleAnchor = await LoadAsync(fileModuleAnchor, key, root, handler);
+            withFileModuleAnchor.List.Should().NotBeNull(
+                "a module key file must not disable the embedded revocation anchor");
+            withFileModuleAnchor.State.Should().Be("fresh");
         }
         finally
         {

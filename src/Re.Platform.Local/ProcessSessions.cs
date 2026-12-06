@@ -92,6 +92,7 @@ internal sealed class LocalProcessSession : IProcessSession
             FileName = spec.Executable,
             WorkingDirectory = spec.WorkingDirectory,
             UseShellExecute = false,
+            CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };

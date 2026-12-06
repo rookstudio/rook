@@ -507,19 +507,26 @@ public static class ModuleRevocationFeed
         var explicitUrl = policy.RevocationsUrl?.Trim();
         var required = policy.Mode == ModuleTrustMode.Pinned
             && !string.IsNullOrWhiteSpace(explicitUrl);
+        var hasSeparateRevocationAnchor =
+            !string.IsNullOrWhiteSpace(policy.RevocationPublicKeyPath)
+            || !string.IsNullOrWhiteSpace(policy.RevocationPublicKeyPem);
+        var moduleAnchorIsFile =
+            !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
+            && string.IsNullOrWhiteSpace(policy.PublicKeyPem);
         if (string.IsNullOrWhiteSpace(explicitUrl)
-            && !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
-            && string.IsNullOrWhiteSpace(policy.PublicKeyPem))
+            && !hasSeparateRevocationAnchor
+            && moduleAnchorIsFile)
         {
-            // The default feed is signed by the official anchor. A deployment that replaced the
-            // anchor with its own file cannot verify it; make that deployment opt in with an
-            // explicit RL_MODULE_REVOCATIONS_URL instead of fetching an unusable document.
+            // Without a revocation-specific anchor, verification falls back to the module keys.
+            // A deployment that replaced the module anchor with a file must opt in with an
+            // explicit RL_MODULE_REVOCATIONS_URL; the official feed is signed by another key.
+            // An embedded official revocation anchor is independent and may still be used.
             return new ModuleRevocationFeedResult(
                 null,
                 "not-configured",
                 false,
-                "The official revocation feed is skipped because a file trust anchor is "
-                + "configured; set RL_MODULE_REVOCATIONS_URL for a deployment feed.",
+                "The official revocation feed is skipped because the module anchor is a file; "
+                + "set RL_MODULE_REVOCATIONS_URL for a deployment feed.",
                 null);
         }
 

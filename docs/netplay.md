@@ -6,10 +6,11 @@ discovery and the Quick Play version gate are implemented and tested. The module
 provider at `rook-modules/modules/Re.Module.Netplay`; the base launcher still ships only accounts
 and sharing.
 
-Linux host/join is proven end to end. The Windows sidecar is cross-built with `cargo-xwin`, packaged
-beside the Linux binary, and smoke-tested under Wine; a native Windows game/run remains open. Relay
-selection, the daemon-owned session supervisor, UDP flows and the desktop panel are still
-proposals; sections that describe them are design, not tested behavior.
+Linux host/join is proven end to end. The Windows x64 sidecar is cross-built with `cargo-xwin`,
+packaged beside the Linux binary, and exercised by a native `windows-latest` job that hosts and
+joins a local echo server; a native Windows game-client run remains open. Relay selection, the
+daemon-owned session supervisor, UDP flows and the desktop panel are still proposals; sections that
+describe them are design, not tested behavior.
 
 ## 1. Decision
 
@@ -286,15 +287,15 @@ Live:
 Acceptance for v1: Minecraft Java host/join by one code on Linux and Windows; direct and relayed
 paths both work; only the game port is reachable; Quick Play works on 1.20+ and the calendar
 scheme; a 2-hour session survives without crashes. Code replay within the TTL is accepted in v1.
-The Linux TCP path is proven end-to-end through the CLI; the Windows sidecar host/join is proven
-under Wine, while a native Windows game run and a relayed path are still open.
+The Linux TCP path is proven end-to-end through the CLI; the Windows sidecar host/join is proven by
+the native Windows CI job, while a native Windows game run and a relayed path are still open.
 
 ## 9. Roadmap
 
 | Phase | Scope | Effort |
 |---|---|---|
 | 0 | ReLib Quick Play + version gate; fix launch tests — **implemented** | ~1 week |
-| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, foreground CLI host/join — **implemented on Linux; Windows sidecar packaged and Wine-smoke-tested**; desktop panel, daemon ownership, native Windows run and public relay remain | 2–4 weeks |
+| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, foreground CLI host/join — **implemented on Linux; Windows sidecar packaged and native-CI-smoked**; desktop panel, daemon ownership, native Windows game run and public relay remain | 2–4 weeks |
 | 2 | Self-hosted relay + token broker; Terraria/RimWorld/SS14/Hytale dedicated/Valheim Steam; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
 | 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code candidate rewrite; optional BYO ZeroTier L2; MC dedicated autopilot | 3–6 weeks |
 
@@ -305,8 +306,9 @@ generic "all games" badge, and bundling a VPN driver/controller.
 
 - No measured benchmark of a userspace QUIC tunnel for game traffic (RTT, throughput, >1200-byte
   UDP datagrams). This is the main unproven assumption of the default.
-- iroh C# FFI is undocumented; the Rust helper is the plan. The Windows x64 sidecar is
-  cross-built and runs under Wine; native Windows and macOS packaging remain unproven.
+- iroh C# FFI is undocumented; the Rust helper is the plan. The Windows x64 sidecar is cross-built,
+  statically links the CRT, and passes a native host/join smoke test; native Windows game launch and
+  macOS packaging remain unproven.
 - Bedrock's NetherNet path needs a TCP signaling forward plus a public UDP candidate; test with
   BDS/WaterdogPE and a real client before calling it supported.
 - Hytale share-code candidate rewriting is plausible but unproven; test against the live client.

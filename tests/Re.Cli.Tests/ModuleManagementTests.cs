@@ -357,6 +357,14 @@ public sealed class ModuleManagementTests
     {
         using var layout = new Layout();
         var package = layout.CreatePackage("1.0.0");
+        var tool = Path.Combine(package, "tool");
+        File.WriteAllText(tool, "#!/bin/sh\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                tool,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
         var archive = Path.Combine(layout.Base, "external-sample-1.0.0.tar.gz");
         CreateTarGz(package, archive, includeBaseDirectory: true);
         var rl = await HarnessAsync(layout.Root);
@@ -366,6 +374,12 @@ public sealed class ModuleManagementTests
         installed.Exit.Should().Be(0, Because(installed));
         File.Exists(Path.Combine(layout.Root, SampleId, "module.json"))
             .Should().BeTrue("the archive becomes a normal installed module");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(Path.Combine(layout.Root, SampleId, "tool"))
+                .Should().HaveFlag(UnixFileMode.UserExecute,
+                    "an installed sidecar or helper must stay executable");
+        }
         (await rl.RunAsync("module", "list")).Written.Should().Contain(SampleId);
     }
 
@@ -397,6 +411,14 @@ public sealed class ModuleManagementTests
     {
         using var layout = new Layout();
         var package = layout.CreatePackage("1.0.0");
+        var tool = Path.Combine(package, "tool");
+        File.WriteAllText(tool, "#!/bin/sh\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                tool,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
         var archive = Path.Combine(layout.Base, "external-sample-1.0.0.tar.gz");
         CreateTarGz(package, archive, includeBaseDirectory: true);
         var cached = Path.Combine(layout.Base, "digest.pkg");
@@ -407,6 +429,12 @@ public sealed class ModuleManagementTests
 
         Directory.GetFiles(destination, "module.json", SearchOption.AllDirectories)
             .Should().ContainSingle("the digest-named registry cache still holds a gzip tar");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(Directory.GetFiles(destination, "tool", SearchOption.AllDirectories).Single())
+                .Should().HaveFlag(UnixFileMode.UserExecute,
+                    "tar extraction must preserve the executable bit");
+        }
     }
 
     [Fact]

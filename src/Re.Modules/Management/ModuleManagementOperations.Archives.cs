@@ -46,6 +46,7 @@ internal sealed partial class ModuleManagementOperations
 
             using var input = entry.Open();
             CopyArchiveEntry(input, target, ref total);
+            ApplyUnixMode(target, (UnixFileMode)((entry.ExternalAttributes >> 16) & 0xFFF));
         }
     }
 
@@ -90,6 +91,7 @@ internal sealed partial class ModuleManagementOperations
             }
 
             CopyArchiveEntry(entry.DataStream, target, ref total);
+            ApplyUnixMode(target, entry.Mode);
         }
     }
 
@@ -162,10 +164,31 @@ internal sealed partial class ModuleManagementOperations
 
             var target = Path.Combine(destination, Path.GetFileName(entry));
             if ((attributes & FileAttributes.Directory) != 0)
+            {
                 CopyPackage(entry, target);
+            }
             else
+            {
                 File.Copy(entry, target, overwrite: true);
+                if (!OperatingSystem.IsWindows())
+                    ApplyUnixMode(target, File.GetUnixFileMode(entry));
+            }
         }
+    }
+
+    /// <summary>Copies only ordinary rwx permission bits. Tar and zip can carry setuid, setgid
+    /// and sticky bits; a module package must never be able to install those.</summary>
+    private static void ApplyUnixMode(string path, UnixFileMode mode)
+    {
+        if (OperatingSystem.IsWindows())
+            return;
+        const UnixFileMode permissions =
+            UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+            | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+        var safe = mode & permissions;
+        if (safe != 0)
+            File.SetUnixFileMode(path, safe);
     }
 
     /// <summary>Chooses a unique rollback path without moving anything. The delivery transaction

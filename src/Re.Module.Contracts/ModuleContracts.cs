@@ -98,15 +98,9 @@ public sealed record ModuleOptions(
     /// <summary>Reports one game-neutral progress snapshot when a sink is attached.</summary>
     public void Report(Application.GameProgress progress) => GameProgress?.Report(progress);
 
-    /// <summary>True when <see cref="WithSettings"/> scoped this instance. Scoping is explicit
-    /// even when the manifest declares no settings: a scoped module that reads any key must fail,
-    /// while an options value built directly by a host keeps the legacy read behavior.</summary>
-    public bool SettingsScoped { get; init; }
-
     /// <summary>The setting names the module's manifest declared. A declared name that is absent
     /// at runtime reads as null; an undeclared name is a module bug and <see cref="Setting"/>
-    /// reports it instead of returning a silent null. Empty when the instance was never scoped;
-    /// see <see cref="SettingsScoped"/>.</summary>
+    /// reports it instead of returning a silent null. Empty until <see cref="WithSettings"/> runs.</summary>
     public IReadOnlySet<string> DeclaredSettings { get; init; } = FrozenSet<string>.Empty;
 
     /// <summary>Returns a view that exposes only the named settings and records them as the
@@ -122,7 +116,6 @@ public sealed record ModuleOptions(
         {
             Configuration = filtered,
             DeclaredSettings = allowed,
-            SettingsScoped = true,
         };
     }
 
@@ -132,7 +125,7 @@ public sealed record ModuleOptions(
     /// configuration key its manifest never declared.</summary>
     public string? Setting(string name)
     {
-        if (SettingsScoped && !DeclaredSettings.Contains(name))
+        if (!DeclaredSettings.Contains(name))
         {
             throw new InvalidOperationException(
                 $"Setting '{name}' is not declared by this module's manifest; declared settings: "

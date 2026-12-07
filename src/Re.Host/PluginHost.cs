@@ -48,7 +48,7 @@ public sealed class PluginHost
     public IEvents SharedEvents => _events;
 
     /// <summary>Creates a broker over externally-provided platform services, wrapping the store
-    /// in the migration-aware <see cref="ComponentStore"/>. A null <c>conflictDemand</c> degrades
+    /// in the version-checking <see cref="ComponentStore"/>. A null <c>conflictDemand</c> degrades
     /// <see cref="OnConflict.AskUser"/> to <see cref="OnConflict.Fail"/> so a headless run never
     /// blocks on a question. A null <c>prompt</c> installs the rejecting headless fallback.</summary>
     public PluginHost(

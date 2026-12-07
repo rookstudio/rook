@@ -20,9 +20,6 @@ public static class ShareCodec
     /// <summary>The document schema this build writes.</summary>
     public const int SchemaVersion = 2;
 
-    /// <summary>The oldest schema this build still reads. Schema 1 predates the content manifest.</summary>
-    public const int MinimumSchemaVersion = 1;
-
     /// <summary>The largest content manifest accepted, which bounds a crafted profile's memory.</summary>
     public const int MaximumManifestEntries = 10_000;
 
@@ -166,18 +163,12 @@ public static class ShareCodec
     public static void Validate(ShareProfileDocument document, bool requireAttachmentData)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (document.SchemaVersion is < MinimumSchemaVersion or > SchemaVersion)
+        if (document.SchemaVersion != SchemaVersion)
         {
             throw new ShareException(
                 ShareCodes.InvalidProfile,
                 $"Share profile schema {document.SchemaVersion} is not supported; this build "
-                + $"understands {MinimumSchemaVersion} through {SchemaVersion}.");
-        }
-        if (document.SchemaVersion < 2 && document.Manifest is not null)
-        {
-            throw new ShareException(
-                ShareCodes.InvalidProfile,
-                "A schema 1 profile cannot carry a content manifest.");
+                + $"writes and reads schema {SchemaVersion}.");
         }
         Require(document.ProfileId, "profile id", 128);
         Require(document.Name, "name", 160);

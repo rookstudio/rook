@@ -46,14 +46,13 @@ public sealed class ModuleOptionsTests
     }
 
     [Fact]
-    public void UnscopedOptionsKeepTheLegacyReadBehavior()
+    public void UnscopedOptionsExposeNothing()
     {
         var options = Options();
 
-        options.SettingsScoped.Should().BeFalse();
         options.DeclaredSettings.Should().BeEmpty();
-        options.Setting("RELIB_OTHER").Should().Be("foreign");
-        options.Setting("RELIB_ABSENT").Should().BeNull();
+        Assert.Throws<InvalidOperationException>(() => options.Setting("RELIB_OTHER"));
+        Assert.Throws<InvalidOperationException>(() => options.Setting("RELIB_ABSENT"));
     }
 
     [Fact]
@@ -62,7 +61,6 @@ public sealed class ModuleOptionsTests
         var options = Options();
 
         var scoped = options.WithSettings(null);
-        scoped.SettingsScoped.Should().BeTrue();
         scoped.DeclaredSettings.Should().BeEmpty();
         scoped.Configuration.Should().BeEmpty();
         Assert.Throws<InvalidOperationException>(() => scoped.Setting("RELIB_OTHER"));

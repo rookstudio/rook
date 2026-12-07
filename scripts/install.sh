@@ -76,19 +76,9 @@ fi
 data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
 rook_root="$data_root/rook"
 cli="$rook_root/cli"
-desktop_app="$rook_root/app"
 bin_dir="$HOME/.local/bin"
 
 fail() { printf 'install: %s\n' "$1" >&2; exit 1; }
-
-# Older releases installed the CLI into the desktop bundle's path. Move that tree aside before
-# touching anything so an uninstall or upgrade never confuses the two roots. A desktop bundle
-# has run.sh and is left alone.
-if [ -d "$desktop_app" ] && [ ! -e "$desktop_app/run.sh" ] && [ -e "$desktop_app/rl" ]; then
-    [ ! -e "$cli" ] || fail \
-      "both $desktop_app and $cli look like CLI trees; remove one before installing"
-    mv "$desktop_app" "$cli" || fail "could not migrate the previous CLI tree to $cli"
-fi
 
 if [ "$uninstall" = true ]; then
     rm -f "$bin_dir/rl"

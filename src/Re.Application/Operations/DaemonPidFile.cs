@@ -9,8 +9,7 @@ namespace Re.Application.Operations;
 /// <summary>The identity recorded next to a daemon pid: the pid itself plus the process start time
 /// (and, when the platform exposes it, the real uid). A pid alone is not an identity — the kernel
 /// reuses pids — so anything that signals a recorded pid must first prove it still names the process
-/// the launcher started. A record without a start time is the plain-integer shape older launchers
-/// wrote: it may be reported, but it can never be verified and so is never signalled.</summary>
+/// the launcher started.</summary>
 internal sealed record DaemonPidRecord(int Pid, long? StartedAtUnixMs, int? Uid);
 
 /// <summary>The daemon's pid file: writes the current process's identity, reads it back, and gates
@@ -44,8 +43,6 @@ internal static class DaemonPidFile
             if (!File.Exists(path))
                 return null;
             var text = File.ReadAllText(path).Trim();
-            if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var legacyPid))
-                return new DaemonPidRecord(legacyPid, null, null);
             return JsonSerializer.Deserialize<DaemonPidRecord>(text, Json);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -54,14 +51,12 @@ internal static class DaemonPidFile
         }
     }
 
-    /// <summary>Whether the recorded process is alive. A verified record must still match; a legacy
-    /// record with no start time falls back to bare liveness for reporting only.</summary>
-    public static bool IsLive(DaemonPidRecord record) =>
-        record.StartedAtUnixMs is null ? IsAlive(record.Pid) : Matches(record);
+    /// <summary>Whether the recorded process is alive and still matches its recorded identity.</summary>
+    public static bool IsLive(DaemonPidRecord record) => Matches(record);
 
     /// <summary>Whether the recorded pid still names the process the launcher started. Comparing the
     /// kernel's process start time is what makes a reused pid fail: a different process cannot share
-    /// the recorded start instant. A legacy record never matches.</summary>
+    /// the recorded start instant.</summary>
     public static bool Matches(DaemonPidRecord record)
     {
         if (record.StartedAtUnixMs is not { } recorded || !IsAlive(record.Pid))

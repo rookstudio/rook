@@ -10,12 +10,9 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
 {
     private const int BusyTimeoutMilliseconds = 5_000;
 
-    // Ordered upgrade steps: entry i moves a database from schema i to schema i + 1 inside one
-    // transaction. Adding a step raises SchemaVersion automatically, so the two cannot drift apart.
-    private static readonly Action<SqliteConnection, SqliteTransaction>[] Migrations =
-    [
-        CreateComponentSchema, // 0 -> 1
-    ];
+    // The one product-database schema this build writes. Existing files must already use it;
+    // there is no migration path.
+    private const int SchemaVersion = 1;
 
     private static readonly UnixFileMode PrivateDirectoryMode =
         UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
@@ -26,10 +23,6 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
     private readonly string _connectionString;
     private readonly JsonSerializerOptions _json;
 
-    // Newest product-database schema this build understands, derived from the migration table so a
-    // new migration cannot be added without also advancing the supported version.
-    private static int SchemaVersion => Migrations.Length;
-
     /// <summary>Opens or creates a product-state database at <paramref name="path"/>.</summary>
     public SqliteAppStore(string path, JsonSerializerOptions? json = null)
     {
@@ -37,8 +30,6 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         var fullPath = Path.GetFullPath(path);
         CreatePrivateDirectory(Path.GetDirectoryName(fullPath)!);
 
-        // Decide before opening: a ReadWriteCreate open materializes the file, and a backup is only
-        // meaningful when there was durable state to lose. A fresh database has nothing to protect.
         var existed = File.Exists(fullPath);
         _connectionString = new SqliteConnectionStringBuilder
         {
@@ -319,105 +310,47 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         connection.Open();
         Execute(connection, $"PRAGMA busy_timeout={BusyTimeoutMilliseconds}");
 
-        // Read the version before any pragma that writes the file, so a future schema is refused
-        // with the file byte-for-byte untouched.
+        // Read the version before any pragma that writes the file, so an unsupported schema is
+        // refused with the file byte-for-byte untouched.
         var version = ScalarInt(connection, "PRAGMA user_version");
         if (version > SchemaVersion)
             throw NewerSchemaRefusal(fullPath, version);
 
-        if (version < SchemaVersion)
+        if (version == 0)
         {
-            // The backup is the rollback plan for the migration: it is written before WAL conversion
-            // or any DDL, and failing to write it aborts the open rather than migrating unprotected.
             if (existed)
-                Backup(fullPath, version, connection);
+                throw new InvalidOperationException(
+                    $"Product database '{fullPath}' has no schema version. This build does not "
+                    + "migrate old databases; move it aside to let rl create a current one.");
 
             Configure(connection);
-            Migrate(fullPath, connection);
+            using var transaction = connection.BeginTransaction();
+            CreateComponentSchema(connection, transaction);
+            Execute(transaction, $"PRAGMA user_version={SchemaVersion}");
+            transaction.Commit();
         }
 
         ValidateSchema(connection);
     }
 
-    private static void Migrate(string fullPath, SqliteConnection connection)
-    {
-        // BEGIN IMMEDIATE takes the write lock up front, so two concurrent opens cannot both apply
-        // the same step; the version is re-read under the lock and the transaction is all-or-nothing.
-        using var transaction = connection.BeginTransaction(deferred: false);
-        var version = ScalarInt(connection, "PRAGMA user_version");
-        if (version > SchemaVersion)
-        {
-            transaction.Rollback();
-            throw NewerSchemaRefusal(fullPath, version);
-        }
-
-        for (var next = version; next < SchemaVersion; next++)
-        {
-            Migrations[next](connection, transaction);
-            Execute(transaction, $"PRAGMA user_version={next + 1}");
-        }
-
-        transaction.Commit();
-    }
-
-    // Schema 0 -> 1. IF NOT EXISTS upgrades a pre-versioning file that already carries the
-    // components table and only lacks the version marker and index; ValidateSchema afterwards
-    // rejects a legacy table of an incompatible shape.
-    private static void CreateComponentSchema(SqliteConnection connection, SqliteTransaction transaction)
+    private static void CreateComponentSchema(
+        SqliteConnection connection,
+        SqliteTransaction transaction)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
             """
-            CREATE TABLE IF NOT EXISTS components(
+            CREATE TABLE components(
                 kind     TEXT NOT NULL,
                 id       TEXT NOT NULL,
                 type     TEXT NOT NULL,
                 json     TEXT NOT NULL,
                 revision INTEGER NOT NULL CHECK(revision > 0),
                 PRIMARY KEY(kind, id)) WITHOUT ROWID;
-            CREATE INDEX IF NOT EXISTS components_type ON components(type, kind, id);
+            CREATE INDEX components_type ON components(type, kind, id);
             """;
         command.ExecuteNonQuery();
-    }
-
-    private static void Backup(string fullPath, int fromVersion, SqliteConnection source)
-    {
-        var backupPath = $"{fullPath}.bak-v{fromVersion}";
-        try
-        {
-            if (Directory.Exists(backupPath))
-                throw new IOException($"'{backupPath}' is a directory.");
-
-            File.Delete(backupPath);
-            using (var destination = new SqliteConnection(new SqliteConnectionStringBuilder
-                   {
-                       DataSource = backupPath,
-                       Mode = SqliteOpenMode.ReadWriteCreate,
-                       Pooling = false,
-                   }.ToString()))
-            {
-                destination.Open();
-                // The backup API copies committed pages, including anything still in the WAL, so the
-                // copy is a consistent snapshot even when the main file has not been checkpointed.
-                source.BackupDatabase(destination);
-            }
-
-            // A valid backup of a zero-page database is itself empty, so presence is the only
-            // invariant that holds for every source size.
-            if (!File.Exists(backupPath))
-                throw new IOException("the backup file was not written");
-
-            RestrictFile(backupPath);
-        }
-        catch (Exception ex) when (ex is not InvalidOperationException)
-        {
-            throw new InvalidOperationException(
-                $"Refusing to migrate product database '{fullPath}' from schema {fromVersion} to "
-                + $"schema {SchemaVersion}: a backup could not be written to '{backupPath}'. The "
-                + "database was not modified. Check free space and directory permissions, then retry.",
-                ex);
-        }
     }
 
     private static void ValidateSchema(SqliteConnection connection)
@@ -479,8 +412,8 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         if (integrity == ProductStoreIntegrity.Failed)
         {
             return $"Product database '{fullPath}' is damaged ({detail}). The schema version is "
-                + $"{version} of {SchemaVersion}. Restore the newest '{fullPath}.bak-v*' backup, or "
-                + $"move the file aside and let rl recreate it: mv '{fullPath}' '{fullPath}.corrupt'";
+                + $"{version} of {SchemaVersion}. Move the file aside and let rl recreate it: "
+                + $"mv '{fullPath}' '{fullPath}.corrupt'";
         }
 
         if (integrity == ProductStoreIntegrity.Unreadable)
@@ -488,14 +421,8 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
 
         if (version == 0)
         {
-            return $"Product database '{fullPath}' exists with schema 0 and has not been initialized; "
-                + $"it is migrated to schema {SchemaVersion} on the next start.";
-        }
-
-        if (version < SchemaVersion)
-        {
-            return $"Product database '{fullPath}' uses schema {version} of {SchemaVersion} and passed "
-                + "an integrity check; it is migrated to the newest schema on the next start.";
+            return $"Product database '{fullPath}' exists without a schema version. This build does "
+                + "not migrate old databases; move the file aside and let rl recreate it.";
         }
 
         return $"Product database '{fullPath}' uses schema {version} of {SchemaVersion} and passed an "
@@ -512,8 +439,8 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
 
     private static string UnreadableMessage(string fullPath, string detail) =>
         $"Product database '{fullPath}' could not be read ({detail}). The file may be corrupt or "
-        + "its permissions may deny access. Restore the newest '<path>.bak-v*' backup, or move it "
-        + $"aside and let rl recreate it: mv '{fullPath}' '{fullPath}.corrupt'";
+        + $"its permissions may deny access. Move it aside and let rl recreate it: "
+        + $"mv '{fullPath}' '{fullPath}.corrupt'";
 
     private static InvalidOperationException NewerSchemaRefusal(string fullPath, int found) =>
         new(NewerSchemaMessage(fullPath, found));

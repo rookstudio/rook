@@ -103,8 +103,8 @@ that revision atomically; a follower's next `sync` applies it.
 Schema 2 adds an optional content manifest to the same `RLSHARE1` document. The manifest lists the
 exact files or content entries the adapter captured, with a stable id, hash, size and whether the
 entry is required. The platform does not parse a game archive: the game adapter supplies the
-manifest and remains the only component that understands it. Schema 1 documents still decode; a
-schema 1 document with a manifest is refused.
+manifest and remains the only component that understands it. This build writes and accepts schema 2
+only; a schema 1 document is refused.
 
 `rl share preview` prints the manifest rows as `add`, `update`, `remove` or `keep`. A one-shot
 import can select entries explicitly:

@@ -261,8 +261,9 @@ public static class ModuleConformance
         public void AddCommand<TCommand, TIn, TOut>() where TCommand : ICommand<TIn, TOut> =>
             Commands.Add(typeof(TCommand));
 
-        public IComponentBuilder<TComponent> Component<TComponent>() where TComponent : class =>
-            new ComponentBuilder<TComponent>();
+        public void Component<TComponent>() where TComponent : class
+        {
+        }
     }
 
     private sealed class MissingImport<TService> : IImport<TService> where TService : class
@@ -275,13 +276,5 @@ public static class ModuleConformance
             service = null;
             return false;
         }
-    }
-
-    private sealed class ComponentBuilder<TComponent> : IComponentBuilder<TComponent>
-        where TComponent : class
-    {
-        public IComponentBuilder<TComponent> Migrate(
-            int from, int to, Func<System.Text.Json.Nodes.JsonObject, System.Text.Json.Nodes.JsonObject> migration) =>
-            this;
     }
 }

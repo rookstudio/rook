@@ -21,14 +21,10 @@ run() {
     RL_MODULES= \
     PATH="$tmp/home/.local/bin:$PATH" "$@"
 }
-# A pre-split install kept the CLI at `app/`; the installer must migrate it to `cli/` by rename.
-mkdir -p "$tmp/data/rook/app"
-: >"$tmp/data/rook/app/rl"
-chmod +x "$tmp/data/rook/app/rl"
 run "$root/scripts/install.sh" "$archive" >/dev/null
 run rl --version >/dev/null
 [ -x "$tmp/data/rook/cli/rl" ] || { printf 'first install has no rl\n' >&2; exit 1; }
-[ ! -e "$tmp/data/rook/app" ] || { printf 'migration left the old app tree\n' >&2; exit 1; }
+[ ! -e "$tmp/data/rook/app" ] || { printf 'cli install created the desktop app tree\n' >&2; exit 1; }
 mkdir -p "$tmp/data/rook/user-modules/persisted-module"
 if [ -n "$game_package" ]; then
   run rl module install "$game_package" >/dev/null

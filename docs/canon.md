@@ -42,12 +42,11 @@ a plugin from calling `Console.WriteLine` or reading `Environment` directly; tha
   journalled boundaries. Product operations and the daemon own their lifecycle. A game module can
   still perform its own writes or start its own processes outside the kernel; those effects are not
   recovered by the kernel (see the 2026-11-29 amendment).
-- **Product store migrations.** The SQLite product store is versioned by `PRAGMA user_version` and
-  an ordered migration ladder whose steps run in one `BEGIN IMMEDIATE` transaction. An existing
-  database is copied to `<path>.bak-v<N>` before any WAL conversion or DDL; the directory is `0700`
-  and the file `0600`. A file newer than the build is refused at startup, naming the path and
-  version and stating that the data was not modified. `SqliteAppStore.Inspect` reports the same
-  facts read-only.
+- **Product store schema.** The SQLite product store uses `PRAGMA user_version = 1` and one current
+  `components` table. A missing database is created at that version; an existing version-1 file is
+  opened and preserved as-is. There is no migration ladder: schema 0 and any newer schema are
+  refused at startup without modifying the file, naming the path and version. The directory is
+  `0700` and the file `0600`. `SqliteAppStore.Inspect` reports the same facts read-only.
 - **No secret in a plan.** Launch secrets are references until the kernel resolves them at the
   process boundary.
 

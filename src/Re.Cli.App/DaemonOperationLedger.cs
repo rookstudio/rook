@@ -18,7 +18,7 @@ internal sealed record DaemonOperationRecord
 }
 
 /// <summary>An <see cref="IOperationLedger"/> over the component store, so the in-flight set survives
-/// a daemon crash. It reads and writes through <see cref="IStore"/> — the migration-aware
+/// a daemon crash. It reads and writes through <see cref="IStore"/> — the version-checking
 /// ComponentStore, never the raw app store — under the daemon's own component, which
 /// <see cref="DaemonProductPlugin"/> registers so the store will load it back.</summary>
 internal sealed class StoreOperationLedger(IStore store) : IOperationLedger

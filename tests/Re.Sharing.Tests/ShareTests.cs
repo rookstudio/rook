@@ -34,20 +34,7 @@ public sealed class ShareCodecTests
     }
 
     [Fact]
-    public void SchemaOneWithoutManifestStillDecodes()
-    {
-        var document = Sample() with { SchemaVersion = 1, Manifest = null };
-        document = ShareCodec.Sort(document);
-        document = document with { RevisionId = ShareCodec.ComputeRevisionId(document) };
-
-        var decoded = ShareCodec.Decode(ShareCodec.Encode(document));
-
-        decoded.SchemaVersion.Should().Be(1);
-        decoded.Manifest.Should().BeNull();
-    }
-
-    [Fact]
-    public void SchemaOneWithAManifestIsRefused()
+    public void OldSchemaIsRefused()
     {
         var document = Sample() with { SchemaVersion = 1 };
         document = ShareCodec.Sort(document);

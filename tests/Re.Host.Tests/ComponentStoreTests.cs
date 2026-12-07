@@ -5,15 +5,13 @@ using Re.Testing;
 
 namespace Re.Host.Tests;
 
-/// <summary>Component migration guarantees (design doc 4.7), enforced by
-/// <see cref="Re.Host.ComponentStore"/>.</summary>
-public class ComponentMigrationTests
+/// <summary>Component version enforcement, enforced by <see cref="Re.Host.ComponentStore"/>.
+/// A row must already carry the version the plugin declares; there is no migration chain.</summary>
+public class ComponentStoreTests
 {
     private sealed class Profile
     {
         public string? Name { get; set; }
-
-        public string? Stage { get; set; }
     }
 
     private sealed class RequiredProfile
@@ -28,9 +26,6 @@ public class ComponentMigrationTests
         public Type ComponentType { get; init; } = typeof(Profile);
 
         public required int CurrentVersion { get; init; }
-
-        public IReadOnlyList<ComponentMigration> Migrations { get; init; } =
-            Array.Empty<ComponentMigration>();
     }
 
     private static readonly EntityRef Entity = new("profile", "mine");
@@ -40,61 +35,30 @@ public class ComponentMigrationTests
         ["Name"] = name,
     };
 
-    private static ComponentMigration Step(int from, int to, Action<JsonObject> mutate) =>
-        new(from, to, node =>
-        {
-            mutate(node);
-            return node;
-        });
-
-    private static TestComponent Definition(
-        int version,
-        params ComponentMigration[] migrations) =>
-        new()
-        {
-            Id = "profile",
-            CurrentVersion = version,
-            Migrations = migrations,
-        };
+    private static TestComponent Definition(int version) => new()
+    {
+        Id = "profile",
+        CurrentVersion = version,
+    };
 
     [Fact]
-    public async Task FullChain_WritesCurrentVersion_AndDoesNotRunAgainAfterRestart()
+    public async Task CurrentVersionLoadsWithoutRewritingTheRow()
     {
         var inner = new InMemoryStore();
-        var calls = 0;
-        var definition = Definition(
-            3,
-            Step(1, 2, n =>
-            {
-                calls++;
-                n["Stage"] = "step2";
-            }),
-            Step(2, 3, n =>
-            {
-                calls++;
-                n["Stage"] = "step3";
-            }));
-        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
+        var raw = new StoredComponent(1, Json("alice"));
+        await inner.SetAsync(Entity, raw);
+        var store = new ComponentStore(inner);
+        store.Register(Definition(1));
 
-        var first = new ComponentStore(inner);
-        first.Register(definition);
-        (await first.GetAsync<Profile>(Entity))!.Stage.Should().Be("step3");
-
-        var persisted = await inner.GetAsync<StoredComponent>(Entity);
-        persisted!.Version.Should().Be(3);
-        persisted.Data["Stage"]!.GetValue<string>().Should().Be("step3");
-
-        var restarted = new ComponentStore(inner);
-        restarted.Register(definition);
-        (await restarted.GetAsync<Profile>(Entity))!.Stage.Should().Be("step3");
-        calls.Should().Be(2);
+        (await store.GetAsync<Profile>(Entity))!.Name.Should().Be("alice");
+        (await inner.GetAsync<StoredComponent>(Entity)).Should().BeSameAs(raw);
     }
 
     [Fact]
     public async Task AtomicMutatorsFallBackWhenTheInnerStoreHasNoCapability()
     {
-        var inner = new PlainStore(new InMemoryStore());
-        var store = new ComponentStore(inner);
+        var inner = new InMemoryStore();
+        var store = new ComponentStore(new PlainStore(inner));
         var entity = new EntityRef("plain.profile", "one");
 
         var first = await store.TryAddAsync(entity, new Profile { Name = "first" });
@@ -118,76 +82,34 @@ public class ComponentMigrationTests
         missing.Status.Should().Be(StoreWriteStatus.Missing);
     }
 
-    [Fact]
-    public async Task Query_WritesMigratedComponentBack()
-    {
-        var inner = new InMemoryStore();
-        var store = new ComponentStore(inner);
-        store.Register(Definition(2, Step(1, 2, n => n["Stage"] = "current")));
-        await inner.SetAsync(Entity, new StoredComponent(1, Json("alice")));
-
-        var found = new List<(EntityRef Entity, Profile Value)>();
-        await foreach (var row in store.QueryAsync<Profile>())
-            found.Add(row);
-
-        found.Should().ContainSingle();
-        found[0].Value.Stage.Should().Be("current");
-        (await inner.GetAsync<StoredComponent>(Entity))!.Version.Should().Be(2);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InvalidVersion_QuarantinesDurably_AndPreservesRawData(bool future)
+    public async Task MismatchedVersionQuarantinesDurably_AndPreservesRawData(bool future)
     {
         var inner = new InMemoryStore();
         var raw = future
             ? new StoredComponent(3, Json("future"))
             : new StoredComponent(1, Json("alice"));
-        var definition = future
-            ? Definition(2, Step(1, 2, n => n["Stage"] = "step2"))
-            : Definition(3, Step(1, 2, n => n["Stage"] = "step2"));
         await inner.SetAsync(Entity, raw);
 
-        var first = new ComponentStore(inner);
-        first.Register(definition);
+        var store = new ComponentStore(inner);
+        store.Register(Definition(2));
         var failure = await Assert.ThrowsAsync<ComponentStoreException>(
-            () => first.GetAsync<Profile>(Entity));
+            () => store.GetAsync<Profile>(Entity));
         failure.Quarantine.Reason.Should().Be(
             future
                 ? ComponentQuarantineReason.FutureVersion
-                : ComponentQuarantineReason.MigrationGap);
+                : ComponentQuarantineReason.VersionMismatch);
 
         var restarted = new ComponentStore(inner);
-        restarted.Register(definition);
+        restarted.Register(Definition(2));
         await Assert.ThrowsAsync<ComponentStoreException>(
             () => restarted.GetAsync<Profile>(Entity));
         restarted.Quarantined.Should().Contain(Entity);
         restarted.QuarantineRecords.Should().ContainSingle(x => x.Entity == Entity);
 
-        var preserved = await inner.GetAsync<StoredComponent>(Entity);
-        preserved.Should().BeSameAs(raw);
-    }
-
-    [Fact]
-    public async Task MigrationException_PreservesOriginalSnapshot()
-    {
-        var inner = new InMemoryStore();
-        var store = new ComponentStore(inner);
-        store.Register(Definition(
-            3,
-            Step(1, 2, n => n["Stage"] = "step2"),
-            new ComponentMigration(2, 3, _ => throw new InvalidOperationException("boom"))));
-        var raw = new StoredComponent(1, Json("alice"));
-        await inner.SetAsync(Entity, raw);
-
-        var failure = await Assert.ThrowsAsync<ComponentStoreException>(
-            () => store.GetAsync<Profile>(Entity));
-
-        failure.Quarantine.Reason.Should().Be(ComponentQuarantineReason.MigrationFailed);
-        var preserved = await inner.GetAsync<StoredComponent>(Entity);
-        preserved.Should().BeSameAs(raw);
-        preserved!.Data.ContainsKey("Stage").Should().BeFalse();
+        (await inner.GetAsync<StoredComponent>(Entity)).Should().BeSameAs(raw);
     }
 
     [Fact]
@@ -241,7 +163,7 @@ public class ComponentMigrationTests
     }
 
     [Fact]
-    public async Task AtomicWritesForwardForPlainEntitiesAndRefuseMigratedKinds()
+    public async Task AtomicWritesForwardForPlainEntitiesAndRefuseComponentKinds()
     {
         var store = new ComponentStore(new InMemoryStore());
         var plain = new EntityRef("library.game", "demo");
@@ -260,7 +182,7 @@ public class ComponentMigrationTests
 
         store.Register(Definition(1));
         await Assert.ThrowsAsync<NotSupportedException>(
-            () => store.TryAddAsync(Entity, new Profile { Name = "migrated" }));
+            () => store.TryAddAsync(Entity, new Profile { Name = "component" }));
         await Assert.ThrowsAsync<NotSupportedException>(
             () => store.UpdateAsync<Profile>(Entity, current => current));
     }

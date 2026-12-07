@@ -115,9 +115,7 @@ scripts/install.sh path/to/rl-linux-x64.tar.gz
 ```
 
 It installs the CLI under `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`, replaces the
-previous tree by staging and rename, and links `~/.local/bin/rl` to `cli/rl`. A previous install
-that still lives at `rook/app` (it contains `rl` and no `run.sh`) is migrated to `cli` by
-rename first, so upgrading from an older layout needs no manual step.
+previous tree by staging and rename, and links `~/.local/bin/rl` to `cli/rl`.
 
 Optional shell completion:
 

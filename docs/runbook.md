@@ -22,7 +22,7 @@ checksum together.
 Install roots are separate:
 
 - `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli` — the CLI binary and bundled modules,
-  exposed as `~/.local/bin/rl`; a pre-split install at `rook/app` is migrated here by rename.
+  exposed as `~/.local/bin/rl`.
 - `${XDG_DATA_HOME:-$HOME/.local/share}/rook/app` — the desktop bundle.
 
 `scripts/install.sh --uninstall` removes only the CLI tree and its symlink.

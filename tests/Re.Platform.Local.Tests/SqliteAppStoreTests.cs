@@ -119,78 +119,42 @@ public sealed class SqliteAppStoreTests : IDisposable
 
         ReadVersion(path).Should().Be(1);
         HasIndex(path, "components_type").Should().BeTrue();
-        File.Exists($"{path}.bak-v0").Should().BeFalse(
-            "a database that did not exist has no state to back up");
+        File.Exists($"{path}.bak-v0").Should().BeFalse();
+        File.Exists($"{path}.bak-v1").Should().BeFalse();
 
         _ = new SqliteAppStore(path);
-        File.Exists($"{path}.bak-v1").Should().BeFalse(
-            "reopening a current schema must not trigger a migration");
+        (await Store().GetAsync<Profile>(new EntityRef("test.profile", "first")))
+            .Should().Be(new Profile("alpha", 1));
     }
 
     [Fact]
-    public async Task SyntheticOlderSchemaIsMigratedInPlace()
+    public void ExistingSchemaZeroIsRefusedWithoutModification()
     {
         var path = Path.Combine(_root, "product.db");
         CreateLegacyDatabase(path);
+        var before = File.ReadAllBytes(path);
 
-        var store = new SqliteAppStore(path);
+        var act = () => new SqliteAppStore(path);
 
-        ReadVersion(path).Should().Be(1);
-        HasIndex(path, "components_type").Should().BeTrue();
-        (await store.GetAsync<Profile>(new EntityRef("legacy.profile", "old")))
-            .Should().Be(new Profile("legacy", 7));
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*does not migrate old databases*");
+        ReadVersion(path).Should().Be(0);
+        RowCount(path).Should().Be(1);
+        File.ReadAllBytes(path).Should().Equal(before);
     }
 
     [Fact]
-    public async Task MigrationSnapshotIsWrittenBeforeSchemaChanges()
-    {
-        var path = Path.Combine(_root, "product.db");
-        CreateLegacyDatabase(path);
-
-        var store = new SqliteAppStore(path);
-
-        var backup = $"{path}.bak-v0";
-        File.Exists(backup).Should().BeTrue();
-        ReadVersion(backup).Should().Be(0, "the backup must predate the migration");
-        RowCount(backup).Should().Be(1);
-        (await store.GetAsync<Profile>(new EntityRef("legacy.profile", "old")))
-            .Should().Be(new Profile("legacy", 7));
-
-        if (OperatingSystem.IsLinux())
-        {
-            File.GetUnixFileMode(backup).Should().Be(
-                UnixFileMode.UserRead | UnixFileMode.UserWrite,
-                "a backup holds the same private data as the database");
-        }
-    }
-
-    [Fact]
-    public void ExistingEmptyFileIsMigratedAndBackedUp()
+    public void ExistingEmptyFileIsRefusedWithoutModification()
     {
         Directory.CreateDirectory(_root);
         var path = Path.Combine(_root, "product.db");
         File.WriteAllBytes(path, []);
 
-        _ = new SqliteAppStore(path);
-
-        ReadVersion(path).Should().Be(1);
-        File.Exists($"{path}.bak-v0").Should().BeTrue(
-            "an empty file that predates first use is still state this process did not create");
-    }
-
-    [Fact]
-    public void MigrationIsRefusedWhenBackupCannotBeWritten()
-    {
-        var path = Path.Combine(_root, "product.db");
-        CreateLegacyDatabase(path);
-        Directory.CreateDirectory($"{path}.bak-v0");
-
         var act = () => new SqliteAppStore(path);
 
         act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*backup could not be written*not modified*");
-        ReadVersion(path).Should().Be(0, "the failed open must not migrate without a backup");
-        RowCount(path).Should().Be(1);
+            .WithMessage("*does not migrate old databases*");
+        new FileInfo(path).Length.Should().Be(0);
         File.Exists($"{path}.bak-v0").Should().BeFalse();
     }
 
@@ -328,7 +292,7 @@ public sealed class SqliteAppStoreTests : IDisposable
     }
 
     [Fact]
-    public void Inspect_UninitializedStore_ReportsPendingMigration()
+    public void Inspect_UninitializedStore_ReportsNoMigrationPath()
     {
         Directory.CreateDirectory(_root);
         var path = Path.Combine(_root, "product.db");
@@ -342,7 +306,8 @@ public sealed class SqliteAppStoreTests : IDisposable
         inspection.Exists.Should().BeTrue();
         inspection.UserVersion.Should().Be(0);
         inspection.Integrity.Should().Be(ProductStoreIntegrity.Ok);
-        inspection.Message.Should().Contain("schema 0").And.Contain("migrated");
+        inspection.Message.Should().Contain("without a schema version")
+            .And.Contain("does not migrate");
     }
 
     [Fact]

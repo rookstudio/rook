@@ -47,7 +47,4 @@ internal static class OfficialTrust
         +/go868lWnZomxxdzDTm0Quv84p4tE45zqbTilF0bdRknyUNvNlwZ6KdvA==
         -----END PUBLIC KEY-----
         """ + "\n";
-
-    /// <summary>Compatibility alias for the update anchor.</summary>
-    public const string PublicKeyPem = UpdatePublicKeyPem;
 }

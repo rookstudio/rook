@@ -4,9 +4,9 @@ using Re.Abi;
 
 namespace Re.Host;
 
-/// <summary>The store's interface to a component (design doc §4.7): a scheme id, current
-/// version, and an ordered migration chain; values are stored as JSON so migrations can
-/// transform them in place.</summary>
+/// <summary>The store's interface to a component: a scheme id and the one current version. Values
+/// are stored as JSON beside their version so a mismatched row is quarantined rather than guessed.
+/// There is no migration chain: a row must already be at the version the plugin declares.</summary>
 internal interface IComponentRegistration
 {
     string Id { get; }
@@ -16,25 +16,15 @@ internal interface IComponentRegistration
     Type ComponentType { get; }
 
     int CurrentVersion { get; }
-
-    IReadOnlyList<ComponentMigration> Migrations { get; }
 }
-
-/// <summary>A single step raising a component's data from <c>From</c> to <c>To</c> by transforming
-/// its JSON.</summary>
-internal readonly record struct ComponentMigration(
-    int From,
-    int To,
-    Func<JsonObject, JsonObject> Apply);
 
 /// <summary>A component value at rest: the schema version it was written as, plus its JSON body.</summary>
 internal sealed record StoredComponent(int Version, JsonObject Data);
 
 internal enum ComponentQuarantineReason
 {
-    MigrationGap,
+    VersionMismatch,
     FutureVersion,
-    MigrationFailed,
     DeserializationFailed,
 }
 
@@ -49,9 +39,9 @@ internal sealed record ComponentQuarantine(
     public EntityRef Entity => new(Kind, Id);
 }
 
-/// <summary><see cref="IStore"/> wrapper that honours registered component migrations. A load
-/// that cannot migrate quarantines the entity without changing its component payload;
-/// non-component entities fall through untouched.</summary>
+/// <summary><see cref="IStore"/> wrapper that enforces component versions. A mismatched or
+/// undeserializable row is quarantined without changing its payload; non-component entities fall
+/// through untouched.</summary>
 internal sealed class ComponentStore : IStore, IStoreAtomic
 {
     private const string QuarantineKind = "re.host.component-quarantine";
@@ -90,8 +80,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         if (raw is null)
             return null;
 
-        var loaded = await LoadAsync<T>(entity, raw, definition, ct);
-        return loaded;
+        return await LoadAsync<T>(entity, raw, definition, ct);
     }
 
     public async Task SetAsync<T>(EntityRef entity, T value, CancellationToken ct = default) where T : class
@@ -123,7 +112,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         CancellationToken ct = default) where T : class
     {
         RejectReserved(entity);
-        RejectMigratedComponent(entity);
+        RejectComponentEntity(entity);
         if (_inner is IStoreAtomic atomic)
             return await atomic.TryAddAsync(entity, value, ct);
 
@@ -148,7 +137,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         CancellationToken ct = default) where T : class
     {
         RejectReserved(entity);
-        RejectMigratedComponent(entity);
+        RejectComponentEntity(entity);
         if (_inner is IStoreAtomic atomic)
             return await atomic.UpdateAsync(entity, update, ct);
 
@@ -168,12 +157,12 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         }
     }
 
-    private void RejectMigratedComponent(EntityRef entity)
+    private void RejectComponentEntity(EntityRef entity)
     {
         if (_definitions.ContainsKey(entity.Kind))
             throw new NotSupportedException(
-                $"Entity kind '{entity.Kind}' is a migrated component; use GetAsync/SetAsync so "
-                + "the component migration boundary is honoured.");
+                $"Entity kind '{entity.Kind}' is a versioned component; use GetAsync/SetAsync so "
+                + "its stored version is preserved.");
     }
 
     public async IAsyncEnumerable<(EntityRef Entity, T Value)> QueryAsync<T>(
@@ -187,9 +176,6 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
 
         foreach (var (entity, raw) in componentRows)
         {
-            // Only load rows that are actually this component type. Without the type check a query
-            // for one component would try to deserialize every other registered kind as T, fail its
-            // required properties, and quarantine a perfectly good row of a different kind.
             if (!_definitions.TryGetValue(entity.Kind, out var definition)
                 || definition.ComponentType != typeof(T)
                 || _quarantined.ContainsKey(entity))
@@ -221,16 +207,18 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         CancellationToken ct)
         where T : class
     {
-        var result = TryMigrate(raw, definition);
-        if (!result.Success)
+        if (raw.Version != definition.CurrentVersion)
         {
             var quarantine = new ComponentQuarantine(
                 entity.Kind,
                 entity.Id,
-                result.Reason,
+                raw.Version > definition.CurrentVersion
+                    ? ComponentQuarantineReason.FutureVersion
+                    : ComponentQuarantineReason.VersionMismatch,
                 raw.Version,
                 definition.CurrentVersion,
-                result.Details);
+                $"Stored version {raw.Version} does not match current version "
+                + $"{definition.CurrentVersion}; no migration path is configured.");
             await QuarantineAsync(quarantine, ct);
             throw Failure(quarantine);
         }
@@ -238,7 +226,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
         T? typed;
         try
         {
-            typed = JsonSerializer.Deserialize<T>(result.Data!);
+            typed = JsonSerializer.Deserialize<T>(raw.Data);
             if (typed is null)
                 throw new JsonException("The component payload deserialized to null.");
         }
@@ -255,60 +243,7 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
             throw Failure(quarantine, ex);
         }
 
-        if (result.Migrated)
-            await _inner.SetAsync(
-                entity,
-                new StoredComponent(definition.CurrentVersion, result.Data!),
-                ct);
-
         return typed;
-    }
-
-    /// <summary>Applies the migration chain over a deep clone so at-rest data is never mutated.</summary>
-    private static MigrationResult TryMigrate(
-        StoredComponent raw,
-        IComponentRegistration definition)
-    {
-        if (raw.Version > definition.CurrentVersion)
-        {
-            return MigrationResult.Refused(
-                ComponentQuarantineReason.FutureVersion,
-                $"Stored version {raw.Version} is newer than current version " +
-                $"{definition.CurrentVersion}.");
-        }
-
-        var version = raw.Version;
-        var node = (JsonObject)raw.Data.DeepClone();
-        while (version < definition.CurrentVersion)
-        {
-            var step = definition.Migrations.FirstOrDefault(m => m.From == version);
-            if (step.Apply is null || step.To <= version || step.To > definition.CurrentVersion)
-            {
-                return MigrationResult.Refused(
-                    ComponentQuarantineReason.MigrationGap,
-                    $"No valid migration step starts at version {version}.");
-            }
-
-            try
-            {
-                node = step.Apply(node)
-                    ?? throw new InvalidOperationException("The migration returned null.");
-            }
-            catch (Exception ex)
-            {
-                return MigrationResult.Refused(
-                    ComponentQuarantineReason.MigrationFailed,
-                    $"Migration {step.From} -> {step.To} failed: {ex.Message}");
-            }
-
-            version = step.To;
-        }
-
-        return version == definition.CurrentVersion
-            ? MigrationResult.Loaded(node, raw.Version != version)
-            : MigrationResult.Refused(
-                ComponentQuarantineReason.MigrationGap,
-                $"Migration stopped at version {version}.");
     }
 
     private async Task LoadQuarantineAsync(CancellationToken ct)
@@ -358,20 +293,6 @@ internal sealed class ComponentStore : IStore, IStoreAtomic
             $"Refusing to load component '{quarantine.Kind}' at '{quarantine.Entity}': " +
             $"{quarantine.Reason}: {quarantine.Details}",
             inner);
-
-    private readonly record struct MigrationResult(
-        bool Success,
-        bool Migrated,
-        JsonObject? Data,
-        ComponentQuarantineReason Reason,
-        string Details)
-    {
-        public static MigrationResult Loaded(JsonObject data, bool migrated) =>
-            new(true, migrated, data, default, string.Empty);
-
-        public static MigrationResult Refused(ComponentQuarantineReason reason, string details) =>
-            new(false, false, null, reason, details);
-    }
 }
 
 /// <summary>Thrown when a component load is refused. The component's at-rest payload is preserved.</summary>

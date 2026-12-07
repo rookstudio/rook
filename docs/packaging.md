@@ -114,11 +114,10 @@ daemon's `daemon.pid` and Unix socket.
 The Rust `rookd` adapter listens on loopback TCP rather than a Unix socket, and every RPC to it
 presents the token in `x-rook-token`; the token is regenerated on each daemon start.
 
-`scripts/install.sh` replaces `cli` by staging and rename and links `~/.local/bin/rl`; a previous
-CLI tree at `app` (contains `rl`, no `run.sh`) is migrated to `cli` first. `install-desktop.sh`
-does the same staging+rename for `app`, verifies signed `SHA256SUMS` or an archive's sibling
-`.sha256` when one is given, and refuses while the installed desktop process is running. Neither
-uninstall touches the other root or `user-modules`.
+`scripts/install.sh` replaces `cli` by staging and rename and links `~/.local/bin/rl`.
+`install-desktop.sh` does the same staging+rename for `app`, verifies signed `SHA256SUMS` or an
+archive's sibling `.sha256` when one is given, and refuses while the installed desktop process is
+running. Neither uninstall touches the other root or `user-modules`.
 
 ## Desktop packaging
 

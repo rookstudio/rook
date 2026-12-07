@@ -642,9 +642,9 @@ newest `--keep` packages, and never touches installed modules, receipts or rollb
 
 Modules that store durable records receive `IStore`. The SQLite and in-memory implementations also
 expose the optional `IStoreAtomic` capability for cross-process insert-if-absent and
-read-modify-write; `ComponentStore` forwards it for plain entities but refuses migrated component
-kinds so the migration boundary is preserved. A repository should use it when more than one
-process may write the same record; otherwise its own process-local gate cannot prevent two CLI
+read-modify-write; `ComponentStore` forwards it for plain entities but refuses component kinds on
+the atomic path so their stored version is never bypassed. A repository should use it when more than
+one process may write the same record; otherwise its own process-local gate cannot prevent two CLI
 processes from racing.
 
 `module list` reports the writable root, the bundled roots, trust mode, revocation freshness,

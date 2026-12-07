@@ -154,10 +154,10 @@ public sealed class ModuleTrustTests
     [Fact]
     public void OfficialTrustKey_MatchesItsPublishedFingerprint()
     {
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(OfficialTrust.PublicKeyPem)))
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(OfficialTrust.UpdatePublicKeyPem)))
             .Should().Be(OfficialTrust.PublicKeySha256);
         ModuleTrustVerifier.TryImportPublicKey(
-            OfficialTrust.PublicKeyPem,
+            OfficialTrust.UpdatePublicKeyPem,
             out var key,
             out var error).Should().BeTrue(error ?? "official key should import");
         using var imported = key;

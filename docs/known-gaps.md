@@ -123,11 +123,10 @@ production composition registers a backed operation and a test exercises it.
   consulted as a version preference by update.
 - `IStore` remains the upsert/read/delete/query surface. `IStoreAtomic` is the optional
   cross-process insert-if-absent and read-modify-write capability; the SQLite and in-memory stores
-  implement it, and `ComponentStore` forwards plain entities while refusing migrated component kinds
-  so the component migration boundary is never bypassed. The local-library repository uses it, so
+  implement it, and `ComponentStore` forwards plain entities while refusing component kinds on the
+  atomic path so their stored version is never bypassed. The local-library repository uses it, so
   two CLI processes cannot both create the same id or lose a launch-count update. A store that does
-  not expose `IStoreAtomic` still falls back to the repository's process-local gate; third-party
-  stores should implement the capability when they are shared by more than one process.
+  not expose `IStoreAtomic` still falls back to the repository's process-local gate.
 - Isolated modules run command handlers in a worker process, but registration and product
   contributions still run in the host: this is not a sandbox. One module generation uses one
   collectible `AssemblyLoadContext`, so modules can share private dependencies; unloading is

@@ -25,7 +25,7 @@ internal sealed class ActivationContext : IActivationContext
 
     public ILogger Log => _logger;
 
-    // The migration-aware store, so component entities are upgraded before the plugin reads them.
+    // The version-checking store, so a plugin never reads a component from another version.
     public IStore Store => _host.Store;
 
     // Per-plugin event bus: subscriptions die with the plugin.

@@ -183,7 +183,7 @@ public class CrossEcosystemPayoffTests
         {
         }
 
-        public IComponentBuilder<TComponent> Component<TComponent>() where TComponent : class =>
+        public void Component<TComponent>() where TComponent : class =>
             throw new NotSupportedException();
     }
 

@@ -259,10 +259,15 @@ rl minecraft instance launch main --allow-launch
 
 `RL_KERNEL_STORE_ROOTS` optionally adds content-store roots after the primary, as an OS path list
 (`:` on Unix, `;` on Windows). Lookup and materialization use the first root holding a blob;
-admission chooses the configured root with the most free space, and `rl storage usage|verify`
-audits all of them. `rl storage relocate <target> [--from <root>] --yes` verifies and drains one
-root into another; automatic rebalancing is not implemented, and the list is read when the process
-starts.
+admission prefers a root below its configured target and otherwise chooses the root with the most
+free space. `rl storage usage|verify` audits all roots and shows each root's addressed bytes.
+
+`RL_KERNEL_STORE_CAPACITY` sets soft byte targets for configured roots, as the same OS path list
+with `ROOT=SIZE` entries (`1KiB`, `10GiB`, exact bytes). A target is a placement preference, not a
+write quota: admission fills roots below their targets first and falls back to free space when
+they are full. `rl storage rebalance` plans which blobs to move out of every over-target root into
+roots with room; `--yes` performs the verified moves. It is not a background process, and a root
+without a target is never drained. Both variables are read when the process starts.
 
 Online credentials are never stored in the database; they live in Secret Service behind opaque
 references. An unavailable or locked vault is a named failure, not a plaintext fallback.

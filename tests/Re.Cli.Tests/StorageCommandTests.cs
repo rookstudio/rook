@@ -280,6 +280,118 @@ public sealed class StorageCommandTests : IDisposable
         File.Exists(store.PathOf(id)).Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Rebalance_preview_reports_the_plan_and_changes_nothing()
+    {
+        var primary = Path.Combine(_root, "store");
+        var target = Path.Combine(_root, "store-two");
+        var store = new ContentStore(primary);
+        var id = await AdmitAsync(store, "content over its target");
+        var harness = await HarnessWithCapacityAsync(
+            [new ContentStoreRootCapacity(primary, 0)], primary, target);
+
+        var run = await harness.RunAsync(["storage", "rebalance"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Planned moves").And.Contain("Planned bytes")
+            .And.Contain("Root").And.Contain("Consent");
+        File.Exists(store.PathOf(id)).Should().BeTrue("a preview moves nothing");
+        Directory.Exists(target).Should().BeFalse("a preview creates no destination");
+    }
+
+    [Fact]
+    public async Task Rebalance_with_yes_moves_the_planned_blobs()
+    {
+        var primary = Path.Combine(_root, "store");
+        var target = Path.Combine(_root, "store-two");
+        var content = "content that the target must carry";
+        var store = new ContentStore(primary);
+        var id = await AdmitAsync(store, content);
+        var harness = await HarnessWithCapacityAsync(
+            [new ContentStoreRootCapacity(primary, 0)], primary, target);
+
+        var run = await harness.RunAsync(["--json", "storage", "rebalance", "--yes"]);
+
+        run.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var payload = document.RootElement.GetProperty("data").GetProperty("payload");
+        payload.GetProperty("moved").GetInt64().Should().Be(1);
+        payload.GetProperty("skipped").GetInt64().Should().Be(0);
+        payload.GetProperty("movedBytes").GetInt64().Should().Be(
+            Encoding.UTF8.GetByteCount(content));
+        payload.GetProperty("withinTargets").GetBoolean().Should().BeTrue();
+        payload.GetProperty("roots").EnumerateArray().Should().Contain(root =>
+            root.GetProperty("root").GetString() == Path.GetFullPath(primary)
+            && root.GetProperty("bytes").GetInt64() == 0);
+
+        File.Exists(Path.Combine(target, id.Algorithm, id.Hex[..2], id.Hex)).Should().BeTrue();
+        File.Exists(store.PathOf(id)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Rebalance_reports_excess_that_cannot_fit()
+    {
+        var primary = Path.Combine(_root, "store");
+        var target = Path.Combine(_root, "store-two");
+        var store = new ContentStore(primary);
+        var id = await AdmitAsync(store, "excess with no destination");
+        var harness = await HarnessWithCapacityAsync(
+            [
+                new ContentStoreRootCapacity(primary, 0),
+                new ContentStoreRootCapacity(target, 0),
+            ],
+            primary,
+            target);
+
+        var run = await harness.RunAsync(["--json", "storage", "rebalance", "--yes"]);
+
+        run.Exit.Should().Be(1);
+        run.Written.Should().Contain("storage.balance.incomplete");
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        document.RootElement.GetProperty("status").GetString().Should().Be("Failure");
+        document.RootElement.GetProperty("data").GetProperty("payload")
+            .GetProperty("withinTargets").GetBoolean().Should().BeFalse();
+        File.Exists(store.PathOf(id)).Should().BeTrue("excess stays where it is");
+    }
+
+    [Fact]
+    public async Task Rebalance_without_targets_names_the_configuration()
+    {
+        var primary = Path.Combine(_root, "store");
+        var store = new ContentStore(primary);
+        await AdmitAsync(store, "no target configured");
+        var harness = await HarnessAsync(primary);
+
+        var run = await harness.RunAsync(["storage", "rebalance"]);
+
+        run.Exit.Should().Be(1);
+        run.Written.Should().Contain("No per-root capacity target")
+            .And.Contain("RL_KERNEL_STORE_CAPACITY");
+    }
+
+    [Fact]
+    public async Task Usage_lists_each_root_with_its_target()
+    {
+        var primary = Path.Combine(_root, "store");
+        var store = new ContentStore(primary);
+        await AdmitAsync(store, "targeted content");
+        var harness = await HarnessWithCapacityAsync(
+            [new ContentStoreRootCapacity(primary, 1024)], primary);
+
+        var run = await harness.RunAsync(["storage", "usage"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Root").And.Contain("target 1.0 KiB");
+    }
+
+    private static async Task<SurfaceFixture.CliHarness> HarnessWithCapacityAsync(
+        IReadOnlyList<ContentStoreRootCapacity> capacities, params string[] storeRoots) =>
+        await SurfaceFixture.BuildCliAsync(
+            SurfaceFixture.ConfigDir(),
+            (StorageProductPlugin.Id,
+                new StorageProductPlugin(storeRoots[0], [.. storeRoots[1..]], capacities),
+                TrustLevel.Trusted));
+
     private static async Task<SurfaceFixture.CliHarness> HarnessAsync(params string[] storeRoots) =>
         await SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),

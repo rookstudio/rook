@@ -135,7 +135,8 @@ public sealed class SaveSnapshotWorkflow
                 SaveErrorCodes.NoSnapshot,
                 $"Instance '{set.InstanceId}' has no snapshot '{snapshotId}'.");
 
-        var content = new ContentStore(_workspace.StoreRoots);
+        var content = new ContentStore(
+            _workspace.StoreRoots, _workspace.StoreCapacities ?? [], maxBlobBytes: null);
         var missing = snapshot.Entries
             .Where(entry => !BlobId.TryParse(entry.Blob, out var id) || !content.Has(id))
             .ToArray();
@@ -292,7 +293,8 @@ public sealed class SaveSnapshotWorkflow
         bool prune,
         CancellationToken ct)
     {
-        var content = new ContentStore(_workspace.StoreRoots);
+        var content = new ContentStore(
+            _workspace.StoreRoots, _workspace.StoreCapacities ?? [], maxBlobBytes: null);
         var entries = new List<SaveSnapshotEntry>();
         foreach (var root in set.Roots)
         {

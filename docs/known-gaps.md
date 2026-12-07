@@ -153,12 +153,19 @@ production composition registers a backed operation and a test exercises it.
   reports `storage-capacity-cross-volume` as a warning and points at relocating the store as an
   optimization, not a requirement. An operator can instead configure more than one store root with
   `RL_KERNEL_STORE_ROOTS` (an OS path list): lookup and materialization use the first root that
-  holds a blob, admission chooses the root with the most free space (primary on a tie), and
-  collection removes every copy. `rl storage usage|verify` audits all roots and counts a duplicated
-  blob once. `rl storage relocate <target> [--from <root>] --yes` drains one configured root into
-  another after re-hashing, copies to a pending file, verifies, renames and only then removes the
-  source; it is resumable and leaves a corrupt source in place. Automatic rebalancing and per-root
-  capacity targets remain future work; the environment list is read at process start.
+  holds a blob, and admission prefers a root below its target when `RL_KERNEL_STORE_CAPACITY`
+  names soft byte targets (`ROOT=SIZE` entries on the same path list). With no target, or once
+  every target is full, admission chooses the root with the most free space (primary on a tie).
+  A target is not a write quota.
+  `rl storage usage|verify` audits all roots, counts a duplicated blob once in the aggregate and
+  reports each root's addressed bytes. `rl storage relocate <target> [--from <root>] --yes` drains
+  one configured root into another after re-hashing, copies to a pending file, verifies, renames
+  and only then removes the source; it is resumable and leaves a corrupt source in place.
+  `rl storage rebalance [--yes]` derives a plan from those targets and moves overflow out of every
+  over-target root into roots with room, using the same verified copy; roots without a target are
+  never drained. It is an explicit operator command, not a background daemon, and it fails with
+  `storage.balance.incomplete` when the excess cannot fit anywhere. Environment lists are read at
+  process start.
 - The content store can be audited without mutation. `rl storage usage` reads the on-disk layout
   and reports blob count, total bytes and the per-algorithm split; an absent store reads as zero
   and is not created. `rl storage verify [--strays]` re-hashes every blob against the digest that

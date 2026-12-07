@@ -34,6 +34,8 @@ var workspace = new KernelWorkspace(paths.KernelWorkspace)
 {
     AdditionalStoreRoots = KernelWorkspace.ParseStoreRoots(
         Environment.GetEnvironmentVariable("RL_KERNEL_STORE_ROOTS")),
+    StoreCapacities = KernelWorkspace.ParseStoreCapacities(
+        Environment.GetEnvironmentVariable("RL_KERNEL_STORE_CAPACITY")),
 };
 SqliteAppStore store;
 try
@@ -333,7 +335,8 @@ Add(
     TrustLevel.Signed);
 Add(
     StorageProductPlugin.Id,
-    new StorageProductPlugin(workspace.Store, workspace.AdditionalStoreRoots),
+    new StorageProductPlugin(
+        workspace.Store, workspace.AdditionalStoreRoots, workspace.StoreCapacities),
     TrustLevel.Trusted);
 Add(
     DaemonProductPlugin.Id,

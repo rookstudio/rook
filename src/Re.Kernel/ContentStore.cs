@@ -124,18 +124,34 @@ public readonly record struct MaterializationPolicy(bool Reflink, bool Hardlink)
 /// keeps no provenance — it holds bytes under an address and nothing about who wanted them.
 /// <see cref="Usage"/> and <see cref="VerifyAsync"/> are the read-only audit over the same layout:
 /// what it costs and whether every blob still names its content, without repairing either.
-/// <see cref="RelocateAsync"/> is the one move it performs: bytes are copied between configured
-/// roots under the same verification, and a source is deleted only after its target proves itself.</summary>
+/// <see cref="RelocateAsync"/> drains one root into another, and <see cref="RebalanceAsync"/>
+/// derives that plan from per-root capacity targets; both copy under the same verification, and a
+/// source is deleted only after its target proves itself.</summary>
 public sealed class ContentStore
 {
     private readonly string[] _roots;
     private readonly long? _maxBlobBytes;
+    private readonly Dictionary<string, long> _capacities;
+    private readonly object _usageGate = new();
+    private long[]? _rootBytes;
 
     /// <summary>Opens (creating if needed) a store rooted at <paramref name="root"/>.</summary>
     /// <param name="root">Directory that holds immutable blobs.</param>
     /// <param name="maxBlobBytes">Optional admission ceiling for one blob.</param>
     public ContentStore(string root, long? maxBlobBytes = null)
-        : this([root], maxBlobBytes, create: true)
+        : this([root], maxBlobBytes, capacities: null, create: true)
+    {
+    }
+
+    /// <summary>Opens a single-root store with a content target.</summary>
+    /// <param name="root">Directory that holds immutable blobs.</param>
+    /// <param name="capacities">At most one entry, naming <paramref name="root"/>.</param>
+    /// <param name="maxBlobBytes">Optional admission ceiling for one blob.</param>
+    public ContentStore(
+        string root,
+        IReadOnlyList<ContentStoreRootCapacity> capacities,
+        long? maxBlobBytes = null)
+        : this([root], maxBlobBytes, capacities, create: true)
     {
     }
 
@@ -146,11 +162,29 @@ public sealed class ContentStore
     /// duplicates are ignored.</param>
     /// <param name="maxBlobBytes">Optional admission ceiling for one blob.</param>
     public ContentStore(IReadOnlyList<string> roots, long? maxBlobBytes = null)
-        : this(roots, maxBlobBytes, create: true)
+        : this(roots, maxBlobBytes, capacities: null, create: true)
     {
     }
 
-    private ContentStore(IReadOnlyList<string> roots, long? maxBlobBytes, bool create)
+    /// <summary>Opens a multi-root store with content targets for some or all roots.</summary>
+    /// <param name="roots">Directories that hold immutable blobs, primary first. Blanks and exact
+    /// duplicates are ignored.</param>
+    /// <param name="capacities">Optional byte targets, each naming a configured root. A target is a
+    /// soft ceiling: admission prefers a root below it, and rebalancing moves overflow out.</param>
+    /// <param name="maxBlobBytes">Optional admission ceiling for one blob.</param>
+    public ContentStore(
+        IReadOnlyList<string> roots,
+        IReadOnlyList<ContentStoreRootCapacity> capacities,
+        long? maxBlobBytes = null)
+        : this(roots, maxBlobBytes, capacities, create: true)
+    {
+    }
+
+    private ContentStore(
+        IReadOnlyList<string> roots,
+        long? maxBlobBytes,
+        IReadOnlyList<ContentStoreRootCapacity>? capacities,
+        bool create)
     {
         ArgumentNullException.ThrowIfNull(roots);
         if (maxBlobBytes < 0)
@@ -159,6 +193,10 @@ public sealed class ContentStore
         if (_roots.Length == 0)
             throw new ArgumentException("a store needs at least one root", nameof(roots));
         _maxBlobBytes = maxBlobBytes;
+        _capacities = NormalizeCapacities(capacities);
+        Capacities = [.. _roots
+            .Where(_capacities.ContainsKey)
+            .Select(root => new ContentStoreRootCapacity(root, _capacities[root]))];
         if (create)
             Directory.CreateDirectory(_roots[0]);
     }
@@ -170,7 +208,18 @@ public sealed class ContentStore
     /// <param name="maxBlobBytes">Optional admission ceiling retained for a caller that later
     /// admits; inspection itself ignores it.</param>
     public static ContentStore OpenExisting(string root, long? maxBlobBytes = null) =>
-        new([root], maxBlobBytes, create: false);
+        new([root], maxBlobBytes, capacities: null, create: false);
+
+    /// <summary>Opens an existing single-root store with a content target, without creating it.</summary>
+    /// <param name="root">Directory that holds immutable blobs; it is not created.</param>
+    /// <param name="capacities">At most one entry, naming <paramref name="root"/>.</param>
+    /// <param name="maxBlobBytes">Optional admission ceiling retained for a caller that later
+    /// admits; inspection itself ignores it.</param>
+    public static ContentStore OpenExisting(
+        string root,
+        IReadOnlyList<ContentStoreRootCapacity> capacities,
+        long? maxBlobBytes = null) =>
+        new([root], maxBlobBytes, capacities, create: false);
 
     /// <summary>Opens a multi-root store for read-only inspection without creating any root.</summary>
     /// <param name="roots">Directories that hold immutable blobs, primary first. Blanks and exact
@@ -179,11 +228,26 @@ public sealed class ContentStore
     /// admits; inspection itself ignores it.</param>
     public static ContentStore OpenExisting(
         IReadOnlyList<string> roots, long? maxBlobBytes = null) =>
-        new(roots, maxBlobBytes, create: false);
+        new(roots, maxBlobBytes, capacities: null, create: false);
+
+    /// <summary>Opens an existing multi-root store with content targets, without creating it.</summary>
+    /// <param name="roots">Directories that hold immutable blobs, primary first. Blanks and exact
+    /// duplicates are ignored.</param>
+    /// <param name="capacities">Byte targets, each naming a configured root.</param>
+    /// <param name="maxBlobBytes">Optional admission ceiling retained for a caller that later
+    /// admits; inspection itself ignores it.</param>
+    public static ContentStore OpenExisting(
+        IReadOnlyList<string> roots,
+        IReadOnlyList<ContentStoreRootCapacity> capacities,
+        long? maxBlobBytes = null) =>
+        new(roots, maxBlobBytes, capacities, create: false);
 
     /// <summary>Where the blobs live, primary first. The same volume as the world it serves keeps a
     /// materialization a clone or a link rather than a copy across a device boundary.</summary>
     public IReadOnlyList<string> Roots => _roots;
+
+    /// <summary>The configured soft byte target for each root that has one, primary first.</summary>
+    public IReadOnlyList<ContentStoreRootCapacity> Capacities { get; }
 
     /// <summary>The primary root: where a blob goes when no additional root has more room, and
     /// where <see cref="PathOf"/> points when no root holds the blob.</summary>
@@ -229,6 +293,27 @@ public sealed class ContentStore
                 normalized.Add(full);
         }
         return [.. normalized];
+    }
+
+    /// <summary>Resolves each target to the configured root it names, refusing a negative target,
+    /// an unknown root or two targets for one root before any content is touched.</summary>
+    private Dictionary<string, long> NormalizeCapacities(
+        IReadOnlyList<ContentStoreRootCapacity>? capacities)
+    {
+        var normalized = new Dictionary<string, long>(PathComparison);
+        foreach (var capacity in capacities ?? [])
+        {
+            ArgumentNullException.ThrowIfNull(capacity);
+            if (capacity.CapacityBytes < 0)
+                throw new ArgumentOutOfRangeException(
+                    nameof(capacities), "a content-store capacity target cannot be negative");
+            var root = ResolveConfiguredRoot(capacity.Root, nameof(capacities));
+            if (!normalized.TryAdd(root, capacity.CapacityBytes))
+                throw new ArgumentException(
+                    $"content-store root '{root}' has more than one capacity target",
+                    nameof(capacities));
+        }
+        return normalized;
     }
 
     /// <summary>Hashes a file without reading it into memory; a game jar is not a byte array.</summary>
@@ -289,7 +374,8 @@ public sealed class ContentStore
     /// either way, so a caller cannot keep using the path it passed.</summary>
     public async Task<BlobId> AdmitAsync(string path, string algorithm, CancellationToken ct)
     {
-        if (_maxBlobBytes is { } limit && new FileInfo(path).Length > limit)
+        var size = new FileInfo(path).Length;
+        if (_maxBlobBytes is { } limit && size > limit)
             throw new IOException($"blob exceeds the store admission limit of {limit} bytes");
 
         // One read pass names the bytes in every currency the store knows, so an admission can
@@ -303,7 +389,8 @@ public sealed class ContentStore
             return id;
         }
 
-        var root = SelectAdmissionRoot();
+        var rootIndex = SelectAdmissionRoot(size);
+        var root = _roots[rootIndex];
 
         // The same bytes may already sit under a different digest currency - one source promised
         // sha1, another sha256. Publish this address as a share of those bytes rather than a second
@@ -316,6 +403,7 @@ public sealed class ContentStore
             if (FindPath(siblingId) is { } sibling
                 && await TryShareAsync(sibling, siblingId, root, id, ct))
             {
+                RecordPlacement(rootIndex, size);
                 File.Delete(path);
                 return id;
             }
@@ -361,33 +449,157 @@ public sealed class ContentStore
         }
 
         Seal(blob);
+        RecordPlacement(rootIndex, size);
         return id;
     }
 
-    /// <summary>Chooses where an admitted blob lands: the configured root with the most available
-    /// bytes, primary first on a tie and whenever the free-space probe cannot answer. The choice is
-    /// a placement decision only; lookup still reads whichever root already holds the blob.</summary>
-    private string SelectAdmissionRoot()
+    /// <summary>Chooses where an admitted blob lands. With no targets this is the root with the
+    /// most available bytes, primary on a tie and when the probe cannot answer. With targets,
+    /// a root below its target that can hold the whole blob wins, then an untargeted root with
+    /// room, then a targeted root with any remaining room; a full set falls back to free space
+    /// because a target is a placement preference, not a write quota. The choice is a placement
+    /// decision only; lookup still reads whichever root already holds the blob.</summary>
+    private int SelectAdmissionRoot(long blobBytes)
     {
         if (_roots.Length == 1)
-            return _roots[0];
+            return 0;
+        if (_capacities.Count == 0)
+            return SelectMostFreeRoot();
 
-        var selected = _roots[0];
-        long? mostFree = AvailableFreeBytes(selected);
+        lock (_usageGate)
+        {
+            var bytes = _rootBytes ??= MeasureRoots();
+
+            var selected = -1;
+            var bestRemaining = -1L;
+            for (var index = 0; index < _roots.Length; index++)
+            {
+                if (!_capacities.TryGetValue(_roots[index], out var capacity))
+                    continue;
+                var remaining = capacity - bytes[index];
+                var free = AvailableFreeBytes(_roots[index]);
+                if (free is not null && free < blobBytes)
+                    continue;
+                if (remaining >= blobBytes && remaining > bestRemaining)
+                {
+                    selected = index;
+                    bestRemaining = remaining;
+                }
+            }
+            if (selected >= 0)
+                return selected;
+
+            selected = -1;
+            long? bestFree = null;
+            for (var index = 0; index < _roots.Length; index++)
+            {
+                if (_capacities.ContainsKey(_roots[index]))
+                    continue;
+                var free = AvailableFreeBytes(_roots[index]);
+                if (free is null || free < blobBytes)
+                    continue;
+                if (bestFree is null || free > bestFree)
+                {
+                    selected = index;
+                    bestFree = free;
+                }
+            }
+            if (selected >= 0)
+                return selected;
+
+            selected = -1;
+            bestRemaining = 0;
+            for (var index = 0; index < _roots.Length; index++)
+            {
+                if (!_capacities.TryGetValue(_roots[index], out var capacity))
+                    continue;
+                var remaining = capacity - bytes[index];
+                if (remaining <= 0)
+                    continue;
+                var free = AvailableFreeBytes(_roots[index]);
+                if (free is not null && free < blobBytes)
+                    continue;
+                if (remaining > bestRemaining)
+                {
+                    selected = index;
+                    bestRemaining = remaining;
+                }
+            }
+            if (selected >= 0)
+                return selected;
+        }
+
+        return SelectMostFreeRoot();
+    }
+
+    /// <summary>The original placement rule: most available bytes, primary first on a tie, and the
+    /// primary whenever its free-space probe cannot answer.</summary>
+    private int SelectMostFreeRoot()
+    {
+        var selected = 0;
+        long? mostFree = AvailableFreeBytes(_roots[0]);
         if (mostFree is null)
             return selected;
-        foreach (var root in _roots.AsSpan(1))
+        for (var index = 1; index < _roots.Length; index++)
         {
-            var free = AvailableFreeBytes(root);
+            var free = AvailableFreeBytes(_roots[index]);
             if (free is null)
                 continue;
             if (free > mostFree)
             {
-                selected = root;
+                selected = index;
                 mostFree = free;
             }
         }
         return selected;
+    }
+
+    /// <summary>Physical bytes per root, not deduplicated: a target is about what a volume holds,
+    /// so two copies of one address count against both roots that carry them. An unreadable blob
+    /// is skipped rather than failing placement.</summary>
+    private long[] MeasureRoots()
+    {
+        var bytes = new long[_roots.Length];
+        for (var index = 0; index < _roots.Length; index++)
+            bytes[index] = RootBytes(_roots[index]);
+        return bytes;
+    }
+
+    private static long RootBytes(string root)
+    {
+        long bytes = 0;
+        foreach (var id in EnumerateRoot(root))
+        {
+            try
+            {
+                bytes += new FileInfo(BlobPath(root, id)).Length;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // A blob collected while the walk runs is not part of this measurement.
+            }
+        }
+        return bytes;
+    }
+
+    /// <summary>Keeps the admission cache honest for a placement this instance just made; a new
+    /// process measures the disk again, and another process's writes are corrected by the next
+    /// measurement.</summary>
+    private void RecordPlacement(int index, long bytes)
+    {
+        lock (_usageGate)
+        {
+            if (_rootBytes is { } totals && index >= 0 && index < totals.Length)
+                totals[index] += bytes;
+        }
+    }
+
+    /// <summary>Drops the cached per-root totals after a move or removal, so a later admission
+    /// measures what is actually on disk.</summary>
+    private void InvalidateRootBytes()
+    {
+        lock (_usageGate)
+            _rootBytes = null;
     }
 
     private static long? AvailableFreeBytes(string root)
@@ -532,8 +744,200 @@ public sealed class ContentStore
             File.Delete(blob);
             removed = true;
         }
+        if (removed)
+            InvalidateRootBytes();
         return removed;
     }
+
+    /// <summary>Computes what <see cref="RebalanceAsync"/> would move to bring every targeted root
+    /// back under its soft byte target. The plan is read-only: it hashes nothing and changes
+    /// nothing. A root's <see cref="ContentStoreRootBalance.Bytes"/> in the plan is the projected
+    /// size after those moves, not the current size.</summary>
+    public ContentStoreRebalancePlan PlanRebalance()
+    {
+        var states = SnapshotBalance();
+        var moves = PlanMoves(states, CancellationToken.None);
+        return new ContentStoreRebalancePlan(
+            [.. states.Select(state =>
+                new ContentStoreRootBalance(state.Root, state.Bytes, state.Capacity))],
+            moves.Count,
+            moves.Sum(move => move.CopyBytes));
+    }
+
+    /// <summary>Moves blobs out of every root that exceeds its soft byte target into roots with
+    /// room, verifying every source and target copy exactly as a relocation does. The plan is
+    /// derived from the layout and the configured targets, never from a caller-supplied pair;
+    /// roots without a target receive overflow but are never drained. A root with no destination
+    /// room keeps its excess and is reported in the result. The operation is resumable and leaves
+    /// a corrupt source in place.</summary>
+    /// <param name="ct">Cancels between blobs and inside a copy.</param>
+    public async Task<ContentStoreRebalance> RebalanceAsync(CancellationToken ct)
+    {
+        var states = SnapshotBalance(ct);
+        var moves = PlanMoves(states, ct);
+        long moved = 0;
+        long skipped = 0;
+        long movedBytes = 0;
+        var corrupt = new List<ContentStoreCorruption>();
+        foreach (var move in moves)
+        {
+            ct.ThrowIfCancellationRequested();
+            var source = states[move.Source].Root;
+            var target = states[move.Target].Root;
+            if (!File.Exists(BlobPath(source, move.Id)))
+                continue; // another process already moved or collected this address
+            var outcome = await RelocateOneAsync(source, target, move.Id, corrupt, ct)
+                .ConfigureAwait(false);
+            switch (outcome.Kind)
+            {
+                case RelocationKind.Moved:
+                    moved++;
+                    movedBytes += outcome.Bytes;
+                    break;
+                case RelocationKind.Skipped:
+                    skipped++;
+                    break;
+            }
+        }
+
+        InvalidateRootBytes();
+        var after = SnapshotBalance(ct);
+        corrupt.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
+        return new ContentStoreRebalance(
+            [.. after.Select(state =>
+                new ContentStoreRootBalance(state.Root, state.Bytes, state.Capacity))],
+            moved,
+            skipped,
+            movedBytes,
+            corrupt);
+    }
+
+    private List<RootState> SnapshotBalance(CancellationToken ct = default)
+    {
+        var states = new List<RootState>(_roots.Length);
+        for (var index = 0; index < _roots.Length; index++)
+        {
+            ct.ThrowIfCancellationRequested();
+            states.Add(new RootState(
+                index,
+                _roots[index],
+                RootBytes(_roots[index]),
+                _capacities.TryGetValue(_roots[index], out var capacity) ? capacity : null,
+                AvailableFreeBytes(_roots[index])));
+        }
+        return states;
+    }
+
+    /// <summary>Chooses the largest blobs first so a target is reached with the fewest copies. A
+    /// destination that already holds the address is preferred because it costs no bytes, and a
+    /// targeted destination is never filled past its target. A blob no destination can hold is
+    /// skipped and a smaller blob is considered instead.</summary>
+    private List<RebalanceMove> PlanMoves(
+        List<RootState> states, CancellationToken ct)
+    {
+        var moves = new List<RebalanceMove>();
+        if (_capacities.Count == 0)
+            return moves;
+
+        for (var sourceIndex = 0; sourceIndex < states.Count; sourceIndex++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var source = states[sourceIndex];
+            if (source.Capacity is not { } target || source.Bytes <= target)
+                continue;
+
+            var blobs = new List<(BlobId Id, long Size)>();
+            foreach (var id in EnumerateRoot(source.Root))
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    blobs.Add((id, new FileInfo(BlobPath(source.Root, id)).Length));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // A blob collected while the plan is built is no longer excess to move.
+                }
+            }
+            blobs.Sort((left, right) =>
+            {
+                var bySize = right.Size.CompareTo(left.Size);
+                return bySize != 0 ? bySize : string.CompareOrdinal(
+                    left.Id.ToString(), right.Id.ToString());
+            });
+
+            foreach (var (id, size) in blobs)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (source.Bytes <= target)
+                    break;
+                var destination = FindDestination(states, sourceIndex, id, size);
+                if (destination is null)
+                    continue;
+                var holds = File.Exists(BlobPath(destination.Root, id));
+                moves.Add(new RebalanceMove(
+                    sourceIndex, destination.Index, id, holds ? 0 : size));
+                source.Bytes -= size;
+                if (!holds)
+                    destination.Place(size);
+            }
+        }
+
+        return moves;
+    }
+
+    private static RootState? FindDestination(
+        List<RootState> states, int sourceIndex, BlobId id, long size)
+    {
+        RootState? best = null;
+        var bestHeadroom = -1L;
+        for (var index = 0; index < states.Count; index++)
+        {
+            if (index == sourceIndex)
+                continue;
+            var state = states[index];
+            if (File.Exists(BlobPath(state.Root, id)))
+                return state;
+            var headroom = state.Headroom;
+            if (headroom < size || headroom <= bestHeadroom)
+                continue;
+            best = state;
+            bestHeadroom = headroom;
+        }
+        return best;
+    }
+
+    private sealed class RootState(
+        int index,
+        string root,
+        long bytes,
+        long? capacity,
+        long? freeBytes)
+    {
+        public int Index { get; } = index;
+
+        public string Root { get; } = root;
+
+        public long Bytes { get; set; } = bytes;
+
+        public long? Capacity { get; } = capacity;
+
+        public long? FreeBytes { get; set; } = freeBytes;
+
+        public long Headroom => Capacity is { } target
+            ? Math.Max(0, Math.Min(target - Bytes, FreeBytes ?? long.MaxValue))
+            : Math.Max(0, FreeBytes ?? 0);
+
+        public void Place(long size)
+        {
+            Bytes += size;
+            if (FreeBytes is { } free)
+                FreeBytes = Math.Max(0, free - size);
+        }
+    }
+
+    private readonly record struct RebalanceMove(
+        int Source, int Target, BlobId Id, long CopyBytes);
 
     /// <summary>Moves every blob held by one configured root into another without ever putting the
     /// source at risk: each source blob is re-hashed first, the target copy is written to a unique
@@ -569,112 +973,154 @@ public sealed class ContentStore
         foreach (var id in EnumerateRoot(source))
         {
             ct.ThrowIfCancellationRequested();
-            var from = BlobPath(source, id);
-            long size;
-            try
+            var outcome = await RelocateOneAsync(source, target, id, corrupt, ct)
+                .ConfigureAwait(false);
+            switch (outcome.Kind)
             {
-                var actual = await DigestAsync(from, id.Algorithm, ct).ConfigureAwait(false);
-                if (actual != id)
-                {
-                    corrupt.Add(new ContentStoreCorruption(
-                        StoreRelative(from), id.ToString(), actual.ToString(), null));
-                    continue;
-                }
-                size = new FileInfo(from).Length;
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                corrupt.Add(new ContentStoreCorruption(
-                    StoreRelative(from), id.ToString(), null, e.Message));
-                continue;
-            }
-
-            var to = BlobPath(target, id);
-            if (File.Exists(to))
-            {
-                if (await TargetHoldsAsync(to, id, corrupt, ct).ConfigureAwait(false))
-                {
-                    if (RemoveSource(from, id, corrupt))
-                        skipped++;
-                }
-                continue;
-            }
-
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                corrupt.Add(new ContentStoreCorruption(
-                    StoreRelative(to), id.ToString(), null, e.Message));
-                continue;
-            }
-
-            var pending = $"{to}.re-pending-{Guid.NewGuid():N}";
-            var published = false;
-            try
-            {
-                await CopyDurableAsync(from, pending, ct).ConfigureAwait(false);
-                var actual = await DigestAsync(pending, id.Algorithm, ct).ConfigureAwait(false);
-                if (actual != id)
-                {
-                    corrupt.Add(new ContentStoreCorruption(
-                        StoreRelative(from), id.ToString(), actual.ToString(), null));
-                    continue;
-                }
-
-                File.Move(pending, to, overwrite: false);
-                published = true;
-                Seal(to);
-                if (RemoveSource(from, id, corrupt))
-                {
+                case RelocationKind.Moved:
                     moved++;
-                    movedBytes += size;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (IOException) when (File.Exists(to))
-            {
-                // Another writer published the same address while this copy was staged. The
-                // source is only removed once that copy verifies, so a race never loses bytes.
-                if (await TargetHoldsAsync(to, id, corrupt, ct).ConfigureAwait(false))
-                {
-                    if (RemoveSource(from, id, corrupt))
-                        skipped++;
-                }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                corrupt.Add(new ContentStoreCorruption(
-                    StoreRelative(from), id.ToString(), null, e.Message));
-            }
-            finally
-            {
-                if (!published && File.Exists(pending))
-                {
-                    try
-                    {
-                        File.Delete(pending);
-                    }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                    {
-                        // A pending file left behind is a stray, not a moved or lost blob; the
-                        // address it was staging is still absent from the target.
-                    }
-                }
+                    movedBytes += outcome.Bytes;
+                    break;
+                case RelocationKind.Skipped:
+                    skipped++;
+                    break;
             }
         }
 
+        InvalidateRootBytes();
         corrupt.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
         return new ContentStoreRelocation(source, target, moved, skipped, movedBytes, corrupt);
+    }
+
+    /// <summary>Moves one verified blob between configured roots. The caller receives the bytes
+    /// that crossed; a target copy that already verified removes only the source and reports
+    /// <see cref="RelocationKind.Skipped"/>, while a corrupt source is reported and left alone.
+    /// </summary>
+    private async Task<RelocationOutcome> RelocateOneAsync(
+        string source,
+        string target,
+        BlobId id,
+        List<ContentStoreCorruption> corrupt,
+        CancellationToken ct)
+    {
+        var from = BlobPath(source, id);
+        long size;
+        try
+        {
+            var actual = await DigestAsync(from, id.Algorithm, ct).ConfigureAwait(false);
+            if (actual != id)
+            {
+                corrupt.Add(new ContentStoreCorruption(
+                    StoreRelative(from), id.ToString(), actual.ToString(), null));
+                return RelocationOutcome.Failed;
+            }
+            size = new FileInfo(from).Length;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            corrupt.Add(new ContentStoreCorruption(
+                StoreRelative(from), id.ToString(), null, e.Message));
+            return RelocationOutcome.Failed;
+        }
+
+        var to = BlobPath(target, id);
+        if (File.Exists(to))
+        {
+            if (await TargetHoldsAsync(to, id, corrupt, ct).ConfigureAwait(false))
+            {
+                if (RemoveSource(from, id, corrupt))
+                    return RelocationOutcome.Skipped;
+            }
+            return RelocationOutcome.Failed;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            corrupt.Add(new ContentStoreCorruption(
+                StoreRelative(to), id.ToString(), null, e.Message));
+            return RelocationOutcome.Failed;
+        }
+
+        var pending = $"{to}.re-pending-{Guid.NewGuid():N}";
+        var published = false;
+        try
+        {
+            await CopyDurableAsync(from, pending, ct).ConfigureAwait(false);
+            var actual = await DigestAsync(pending, id.Algorithm, ct).ConfigureAwait(false);
+            if (actual != id)
+            {
+                corrupt.Add(new ContentStoreCorruption(
+                    StoreRelative(from), id.ToString(), actual.ToString(), null));
+                return RelocationOutcome.Failed;
+            }
+
+            File.Move(pending, to, overwrite: false);
+            published = true;
+            Seal(to);
+            if (RemoveSource(from, id, corrupt))
+                return RelocationOutcome.Moved(size);
+            return RelocationOutcome.Failed;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (IOException) when (File.Exists(to))
+        {
+            // Another writer published the same address while this copy was staged. The
+            // source is only removed once that copy verifies, so a race never loses bytes.
+            if (await TargetHoldsAsync(to, id, corrupt, ct).ConfigureAwait(false))
+            {
+                if (RemoveSource(from, id, corrupt))
+                    return RelocationOutcome.Skipped;
+            }
+            return RelocationOutcome.Failed;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            corrupt.Add(new ContentStoreCorruption(
+                StoreRelative(from), id.ToString(), null, e.Message));
+            return RelocationOutcome.Failed;
+        }
+        finally
+        {
+            if (!published && File.Exists(pending))
+            {
+                try
+                {
+                    File.Delete(pending);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // A pending file left behind is a stray, not a moved or lost blob; the
+                    // address it was staging is still absent from the target.
+                }
+            }
+        }
+    }
+
+    private enum RelocationKind
+    {
+        Moved,
+        Skipped,
+        Failed,
+    }
+
+    private readonly record struct RelocationOutcome(RelocationKind Kind, long Bytes)
+    {
+        public static RelocationOutcome Failed => new(RelocationKind.Failed, 0);
+
+        public static RelocationOutcome Skipped => new(RelocationKind.Skipped, 0);
+
+        public static RelocationOutcome Moved(long bytes) => new(RelocationKind.Moved, bytes);
     }
 
     /// <summary>Verifies a target-resident blob before its source is allowed to go. A target copy
@@ -820,7 +1266,43 @@ public sealed class ContentStore
             blobs,
             total,
             [.. algorithms.Select(pair => new ContentStoreAlgorithmUsage(
-                pair.Key, pair.Value.Count, pair.Value.Bytes))]);
+                pair.Key, pair.Value.Count, pair.Value.Bytes))])
+        {
+            Roots = RootUsage(),
+        };
+    }
+
+    /// <summary>Usage of each configured root, counted independently: a blob named by two roots
+    /// counts against both, so these bytes can exceed the deduplicated
+    /// <see cref="ContentStoreUsage.TotalBytes"/>. An absent root reads as zero and is not
+    /// created.</summary>
+    public IReadOnlyList<ContentStoreRootUsage> RootUsage()
+    {
+        var roots = new List<ContentStoreRootUsage>(_roots.Length);
+        foreach (var root in _roots)
+        {
+            long blobs = 0;
+            long bytes = 0;
+            foreach (var id in EnumerateRoot(root))
+            {
+                try
+                {
+                    bytes += new FileInfo(BlobPath(root, id)).Length;
+                    blobs++;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // Collected while the audit walks; not part of this measurement.
+                }
+            }
+            roots.Add(new ContentStoreRootUsage(
+                root,
+                blobs,
+                bytes,
+                _capacities.TryGetValue(root, out var capacity) ? capacity : null,
+                AvailableFreeBytes(root)));
+        }
+        return roots;
     }
 
     /// <summary>Re-hashes every blob the store holds and reports each one whose bytes no longer
@@ -1059,6 +1541,27 @@ internal static class FileLinks
 /// <param name="TotalBytes">Sum of those blobs' bytes.</param>
 public sealed record ContentStoreAlgorithmUsage(string Algorithm, long BlobCount, long TotalBytes);
 
+/// <summary>A soft byte target for one configured content-store root. A target is a placement
+/// preference, not a write quota: admission prefers a root below it, and <c>rl storage
+/// rebalance</c> moves overflow to roots with room.</summary>
+/// <param name="Root">A configured root, matched by full path.</param>
+/// <param name="CapacityBytes">Target content bytes for that root; must not be negative.</param>
+public sealed record ContentStoreRootCapacity(string Root, long CapacityBytes);
+
+/// <summary>Usage of one root as named by its layout. Unlike the deduplicated store total, a blob
+/// held by two roots is counted in both; a hard link also counts under each name.</summary>
+/// <param name="Root">The configured root.</param>
+/// <param name="BlobCount">Blobs named under this root.</param>
+/// <param name="Bytes">Bytes of the blobs named under this root.</param>
+/// <param name="CapacityBytes">The configured soft target, when there is one.</param>
+/// <param name="FreeBytes">Available bytes on the volume, when the probe answered.</param>
+public sealed record ContentStoreRootUsage(
+    string Root,
+    long BlobCount,
+    long Bytes,
+    long? CapacityBytes,
+    long? FreeBytes);
+
 /// <summary>What a store holds: blob count, total bytes and the same numbers per algorithm.</summary>
 /// <param name="BlobCount">Blobs the layout names.</param>
 /// <param name="TotalBytes">Total bytes of those blobs.</param>
@@ -1066,7 +1569,12 @@ public sealed record ContentStoreAlgorithmUsage(string Algorithm, long BlobCount
 public sealed record ContentStoreUsage(
     long BlobCount,
     long TotalBytes,
-    IReadOnlyList<ContentStoreAlgorithmUsage> Algorithms);
+    IReadOnlyList<ContentStoreAlgorithmUsage> Algorithms)
+{
+    /// <summary>Usage per configured root, in root order. Empty when a caller constructs
+    /// the record itself rather than reading <see cref="ContentStore.Usage"/>.</summary>
+    public IReadOnlyList<ContentStoreRootUsage> Roots { get; init; } = [];
+}
 
 /// <summary>A blob whose bytes no longer hash to its address. <paramref name="Path"/> is relative
 /// to the store root, and exactly one of <paramref name="Actual"/> and <paramref name="Error"/> is
@@ -1115,4 +1623,53 @@ public sealed record ContentStoreRelocation(
 {
     /// <summary>True when every source blob either moved or was already safely present.</summary>
     public bool Healthy => Corrupt.Count == 0;
+}
+
+/// <summary>One root's size before or after a rebalance, with the soft target that decided it.
+/// <see cref="Bytes"/> is the projected size in a plan and the observed size in a completed
+/// rebalance.</summary>
+/// <param name="Root">The configured root.</param>
+/// <param name="Bytes">Physical content bytes on that root.</param>
+/// <param name="CapacityBytes">The configured target, when there is one.</param>
+public sealed record ContentStoreRootBalance(string Root, long Bytes, long? CapacityBytes);
+
+/// <summary>What a rebalance would do: the projected size of every root, how many blobs would
+/// cross, and how many bytes those copies add to the destinations. A blob already present in its
+/// destination counts as a move but contributes no copied bytes.</summary>
+/// <param name="Roots">Projected per-root sizes, in configured order.</param>
+/// <param name="MoveCount">Blobs the plan would relocate or remove as duplicates.</param>
+/// <param name="MoveBytes">Bytes the plan would copy between roots.</param>
+public sealed record ContentStoreRebalancePlan(
+    IReadOnlyList<ContentStoreRootBalance> Roots,
+    long MoveCount,
+    long MoveBytes)
+{
+    /// <summary>True when every targeted root is at or below its target after the plan.</summary>
+    public bool WithinTargets => Roots.All(root =>
+        root.CapacityBytes is not { } capacity || root.Bytes <= capacity);
+}
+
+/// <summary>What a rebalance moved and where every root ended. <paramref name="Moved"/> counts
+/// copied blobs, <paramref name="Skipped"/> counts blobs whose destination already held verified
+/// bytes and whose source copy was removed, and <paramref name="MovedBytes"/> is the bytes that
+/// actually crossed. A root still over target means no destination had room; its excess is left
+/// in place rather than forced into a full or over-target root.</summary>
+/// <param name="Roots">Observed per-root sizes after the walk.</param>
+/// <param name="Moved">Blobs copied to another root and removed from their source.</param>
+/// <param name="Skipped">Blobs already verified in the destination; only the source was removed.</param>
+/// <param name="MovedBytes">Bytes of the blobs counted in <paramref name="Moved"/>.</param>
+/// <param name="Corrupt">Blobs left where they were because moving them would move bad bytes.</param>
+public sealed record ContentStoreRebalance(
+    IReadOnlyList<ContentStoreRootBalance> Roots,
+    long Moved,
+    long Skipped,
+    long MovedBytes,
+    IReadOnlyList<ContentStoreCorruption> Corrupt)
+{
+    /// <summary>True when no blob failed verification.</summary>
+    public bool Healthy => Corrupt.Count == 0;
+
+    /// <summary>True when every targeted root ended at or below its target.</summary>
+    public bool WithinTargets => Roots.All(root =>
+        root.CapacityBytes is not { } capacity || root.Bytes <= capacity);
 }

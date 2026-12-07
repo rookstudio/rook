@@ -7,23 +7,26 @@ using Re.Vocab.Core;
 
 namespace Re.Cli.App;
 
-/// <summary>Exposes the content store's audit and its verified relocation: how much content it
-/// holds, whether every blob still hashes to the address that names it, and how to move a root's
-/// blobs into another configured root without ever losing the source before the target verifies.
+/// <summary>Exposes the content store's audit, verified relocation and target-driven rebalance:
+/// how much content it holds, whether every blob still hashes to the address that names it, how to
+/// move one root's blobs into another, and how to drain every root that exceeds its soft target.
 /// Collection and re-fetching stay outside the plugin, because deciding what content should exist
 /// belongs to a collector over reachability, not to an inspector or a mover.</summary>
 internal sealed class StorageProductPlugin(
     string storeRoot,
-    IReadOnlyList<string>? additionalRoots = null) : IPlugin
+    IReadOnlyList<string>? additionalRoots = null,
+    IReadOnlyList<ContentStoreRootCapacity>? capacities = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.storage");
 
     public void Configure(IPluginBuilder builder)
     {
-        builder.Export(_ => new StorageCommandSource(Combine(storeRoot, additionalRoots)));
+        builder.Export(_ => new StorageCommandSource(
+            Combine(storeRoot, additionalRoots), capacities ?? []));
         builder.AddCommand<StorageUsageCommand, StorageUsageInput, ProductCommandResult>();
         builder.AddCommand<StorageVerifyCommand, StorageVerifyInput, ProductCommandResult>();
         builder.AddCommand<StorageRelocateCommand, StorageRelocateInput, ProductCommandResult>();
+        builder.AddCommand<StorageRebalanceCommand, StorageRebalanceInput, ProductCommandResult>();
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
@@ -51,9 +54,11 @@ internal sealed class StorageProductPlugin(
     }
 }
 
-/// <summary>The content-store roots this plugin's commands inspect; the primary the kernel composes
-/// comes first, exactly as admission and lookup order them.</summary>
-internal sealed record StorageCommandSource(IReadOnlyList<string> Roots);
+/// <summary>The content-store roots and soft targets this plugin's commands inspect; the primary
+/// the kernel composes comes first, exactly as admission and lookup order them.</summary>
+internal sealed record StorageCommandSource(
+    IReadOnlyList<string> Roots,
+    IReadOnlyList<ContentStoreRootCapacity> Capacities);
 
 /// <summary>Blob count, total bytes and the per-algorithm split, without creating an absent store.</summary>
 [Command("re.product/storage.usage", Summary = "Show content-store usage",
@@ -69,7 +74,7 @@ internal sealed class StorageUsageCommand(StorageCommandSource source)
     public Task<ProductCommandResult> HandleAsync(
         StorageUsageInput input, IExecutionContext context, CancellationToken ct)
     {
-        var store = ContentStore.OpenExisting(source.Roots);
+        var store = ContentStore.OpenExisting(source.Roots, source.Capacities);
         var usage = store.Usage();
         var fields = new List<ResultField>
         {
@@ -86,6 +91,12 @@ internal sealed class StorageUsageCommand(StorageCommandSource source)
         }
 
         fields.Add(new ResultField("Roots", string.Join(", ", store.Roots)));
+        foreach (var root in usage.Roots)
+        {
+            fields.Add(new ResultField(
+                "Root",
+                StorageText.Root(root.Root, root.Bytes, root.CapacityBytes, root.FreeBytes)));
+        }
         if (store.Roots.All(root => !Directory.Exists(root)))
             fields.Add(new ResultField("Store", "absent"));
 
@@ -110,7 +121,7 @@ internal sealed class StorageVerifyCommand(StorageCommandSource source)
     public async Task<ProductCommandResult> HandleAsync(
         StorageVerifyInput input, IExecutionContext context, CancellationToken ct)
     {
-        var store = ContentStore.OpenExisting(source.Roots);
+        var store = ContentStore.OpenExisting(source.Roots, source.Capacities);
         var verification = await store
             .VerifyAsync(input.Strays, ct)
             .ConfigureAwait(false);
@@ -213,7 +224,7 @@ internal sealed class StorageRelocateCommand(StorageCommandSource source)
                 ]);
         }
 
-        var store = ContentStore.OpenExisting(source.Roots);
+        var store = ContentStore.OpenExisting(source.Roots, source.Capacities);
         var relocation = await store
             .RelocateAsync(sourceRoot, targetRoot, ct)
             .ConfigureAwait(false);
@@ -281,12 +292,122 @@ internal sealed class StorageRelocateCommand(StorageCommandSource source)
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 }
 
+/// <summary>Drains every root above its soft target into roots with room, without naming a pair.</summary>
+[Command("re.product/storage.rebalance", Summary = "Move content back under root targets",
+    PayloadType = "ContentStoreRebalance", Execution = CommandExecution.Standard,
+    Description =
+        "Plans a rebalance from the configured per-root capacity targets and moves blobs out of "
+        + "every root that exceeds its target into roots with room. Each candidate is re-hashed, "
+        + "copied to a pending file in the destination, verified and only then removed from the "
+        + "source. A root without a target may receive overflow but is never drained, and a root "
+        + "whose excess cannot fit anywhere keeps it. Without --yes the command prints the plan and "
+        + "changes nothing; the plan is explicit rather than a background move.",
+    Examples = new[]
+    {
+        "rl storage rebalance",
+        "rl storage rebalance --yes",
+        "rl --json storage rebalance --yes",
+    })]
+internal sealed class StorageRebalanceCommand(StorageCommandSource source)
+    : ICommand<StorageRebalanceInput, ProductCommandResult>
+{
+    private const int ShownEntries = 50;
+
+    public async Task<ProductCommandResult> HandleAsync(
+        StorageRebalanceInput input, IExecutionContext context, CancellationToken ct)
+    {
+        var store = ContentStore.OpenExisting(source.Roots, source.Capacities);
+        if (store.Capacities.Count == 0)
+        {
+            return ProductCommandResult.Refusal(
+                "storage.capacity.none",
+                "No per-root capacity target is configured. Set RL_KERNEL_STORE_CAPACITY to "
+                + "ROOT=SIZE entries for configured roots, then re-run the rebalance.");
+        }
+
+        if (!input.Yes)
+        {
+            var plan = store.PlanRebalance();
+            var fields = new List<ResultField>
+            {
+                new("Planned moves", plan.MoveCount.ToString(CultureInfo.InvariantCulture)),
+                new("Planned bytes", plan.MoveBytes.ToString(CultureInfo.InvariantCulture)),
+                new("Planned size", StorageText.Bytes(plan.MoveBytes)),
+            };
+            AddRoots(fields, plan.Roots);
+            fields.Add(new ResultField(
+                "Within targets",
+                plan.WithinTargets ? "yes" : "no; available destinations cannot hold the excess"));
+            fields.Add(new ResultField("Consent", "Re-run with --yes to move the planned blobs."));
+            return new ProductCommandResult(true, fields);
+        }
+
+        var result = await store.RebalanceAsync(ct).ConfigureAwait(false);
+        var applied = new List<ResultField>
+        {
+            new("Moved", result.Moved.ToString(CultureInfo.InvariantCulture)),
+            new("Skipped", result.Skipped.ToString(CultureInfo.InvariantCulture)),
+            new("Bytes", result.MovedBytes.ToString(CultureInfo.InvariantCulture)),
+            new("Size", StorageText.Bytes(result.MovedBytes)),
+        };
+        AddRoots(applied, result.Roots);
+        applied.Add(new ResultField("Within targets", result.WithinTargets ? "yes" : "no"));
+        foreach (var corrupt in result.Corrupt.Take(ShownEntries))
+        {
+            var detail = corrupt.Actual is { } actual
+                ? $"expected {corrupt.Expected}, found {actual}"
+                : $"expected {corrupt.Expected}: {corrupt.Error}";
+            applied.Add(new ResultField("Not moved", $"{corrupt.Path} ({detail})"));
+        }
+
+        if (!result.Healthy)
+        {
+            return new ProductCommandResult(false, applied, result)
+            {
+                Error = new ProductError(
+                    "storage.corrupt",
+                    $"{result.Corrupt.Count.ToString(CultureInfo.InvariantCulture)} "
+                    + "blob(s) were left in place because they could not be verified. Fix or "
+                    + "re-fetch the reported blobs, then re-run the rebalance."),
+            };
+        }
+
+        if (!result.WithinTargets)
+        {
+            return new ProductCommandResult(false, applied, result)
+            {
+                Error = new ProductError(
+                    "storage.balance.incomplete",
+                    "One or more roots remain above their capacity target because no destination "
+                    + "had room. Add a root, raise a target, or re-run after freeing space."),
+            };
+        }
+
+        return new ProductCommandResult(true, applied, result);
+    }
+
+    private static void AddRoots(
+        List<ResultField> fields, IReadOnlyList<ContentStoreRootBalance> roots)
+    {
+        foreach (var root in roots)
+        {
+            fields.Add(new ResultField(
+                "Root",
+                StorageText.Root(root.Root, root.Bytes, root.CapacityBytes, freeBytes: null)));
+        }
+    }
+}
+
 internal sealed record StorageRelocateInput(
     [property: Argument("target", help: "Configured content-store root to move blobs into.")]
     string Target,
     [property: Option("--from", help: "Configured source root; defaults to the primary root.")]
     string? From = null,
     [property: Flag("--yes", help: "Move the blobs; without it, only a preview is printed.")]
+    bool Yes = false);
+
+internal sealed record StorageRebalanceInput(
+    [property: Flag("--yes", help: "Move the planned blobs; without it, only a preview is printed.")]
     bool Yes = false);
 
 /// <summary>Compact byte sizes for the storage surface, independent of terminal width.</summary>
@@ -309,5 +430,15 @@ internal static class StorageText
         }
         while (size >= 1024 && unit < units.Length - 1);
         return string.Create(CultureInfo.InvariantCulture, $"{size:0.0} {units[unit]}");
+    }
+
+    public static string Root(
+        string root, long bytes, long? capacityBytes, long? freeBytes)
+    {
+        var target = capacityBytes is { } capacity
+            ? $"target {Bytes(capacity)}"
+            : "no target";
+        var text = $"{root}: {Bytes(bytes)}, {target}";
+        return freeBytes is { } free ? $"{text}, {Bytes(free)} free" : text;
     }
 }

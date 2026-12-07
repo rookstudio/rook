@@ -103,20 +103,28 @@ type Re.Kernel.CapabilityRefusedException
   ctor(Re.Kernel.Contracts.Diagnostic)
   property Re.Kernel.Contracts.Diagnostic Diagnostic
 type Re.Kernel.ContentStore
+  ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootCapacity>, System.Nullable<System.Int64>)
   ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.Nullable<System.Int64>)
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootCapacity>, System.Nullable<System.Int64>)
   ctor(System.String, System.Nullable<System.Int64>)
+  method Re.Kernel.ContentStore OpenExisting(System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootCapacity>, System.Nullable<System.Int64>)
   method Re.Kernel.ContentStore OpenExisting(System.Collections.Generic.IReadOnlyList<System.String>, System.Nullable<System.Int64>)
+  method Re.Kernel.ContentStore OpenExisting(System.String, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootCapacity>, System.Nullable<System.Int64>)
   method Re.Kernel.ContentStore OpenExisting(System.String, System.Nullable<System.Int64>)
+  method Re.Kernel.ContentStoreRebalancePlan PlanRebalance()
   method Re.Kernel.ContentStoreUsage Usage()
   method Re.Kernel.Materialization Materialize(Re.Kernel.BlobId, System.String, Re.Kernel.MaterializationPolicy)
   method System.Boolean Collect(Re.Kernel.BlobId)
   method System.Boolean Has(Re.Kernel.BlobId)
   method System.Collections.Generic.IEnumerable<Re.Kernel.BlobId> Enumerate()
+  method System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootUsage> RootUsage()
   method System.String PathOf(Re.Kernel.BlobId)
   method System.Threading.Tasks.Task<Re.Kernel.BlobId> AdmitAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Kernel.BlobId> DigestAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Kernel.ContentStoreRebalance> RebalanceAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Kernel.ContentStoreRelocation> RelocateAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Kernel.ContentStoreVerification> VerifyAsync(System.Boolean, System.Threading.CancellationToken)
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootCapacity> Capacities
   property System.Collections.Generic.IReadOnlyList<System.String> Roots
   property System.String Root
 type Re.Kernel.ContentStoreAlgorithmUsage
@@ -146,6 +154,37 @@ type Re.Kernel.ContentStoreCorruption
   property System.String Error
   property System.String Expected
   property System.String Path
+type Re.Kernel.ContentStoreRebalance
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootBalance>, System.Int64, System.Int64, System.Int64, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreCorruption>)
+  method Re.Kernel.ContentStoreRebalance <Clone>$()
+  method System.Boolean Equals(Re.Kernel.ContentStoreRebalance)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.ContentStoreRebalance, Re.Kernel.ContentStoreRebalance)
+  method System.Boolean op_Inequality(Re.Kernel.ContentStoreRebalance, Re.Kernel.ContentStoreRebalance)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootBalance>, ref System.Int64, ref System.Int64, ref System.Int64, ref System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreCorruption>)
+  property System.Boolean Healthy
+  property System.Boolean WithinTargets
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreCorruption> Corrupt
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootBalance> Roots
+  property System.Int64 Moved
+  property System.Int64 MovedBytes
+  property System.Int64 Skipped
+type Re.Kernel.ContentStoreRebalancePlan
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootBalance>, System.Int64, System.Int64)
+  method Re.Kernel.ContentStoreRebalancePlan <Clone>$()
+  method System.Boolean Equals(Re.Kernel.ContentStoreRebalancePlan)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.ContentStoreRebalancePlan, Re.Kernel.ContentStoreRebalancePlan)
+  method System.Boolean op_Inequality(Re.Kernel.ContentStoreRebalancePlan, Re.Kernel.ContentStoreRebalancePlan)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootBalance>, ref System.Int64, ref System.Int64)
+  property System.Boolean WithinTargets
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootBalance> Roots
+  property System.Int64 MoveBytes
+  property System.Int64 MoveCount
 type Re.Kernel.ContentStoreRelocation
   ctor(System.String, System.String, System.Int64, System.Int64, System.Int64, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreCorruption>)
   method Re.Kernel.ContentStoreRelocation <Clone>$()
@@ -163,6 +202,46 @@ type Re.Kernel.ContentStoreRelocation
   property System.Int64 Skipped
   property System.String Source
   property System.String Target
+type Re.Kernel.ContentStoreRootBalance
+  ctor(System.String, System.Int64, System.Nullable<System.Int64>)
+  method Re.Kernel.ContentStoreRootBalance <Clone>$()
+  method System.Boolean Equals(Re.Kernel.ContentStoreRootBalance)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.ContentStoreRootBalance, Re.Kernel.ContentStoreRootBalance)
+  method System.Boolean op_Inequality(Re.Kernel.ContentStoreRootBalance, Re.Kernel.ContentStoreRootBalance)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.Nullable<System.Int64>)
+  property System.Int64 Bytes
+  property System.Nullable<System.Int64> CapacityBytes
+  property System.String Root
+type Re.Kernel.ContentStoreRootCapacity
+  ctor(System.String, System.Int64)
+  method Re.Kernel.ContentStoreRootCapacity <Clone>$()
+  method System.Boolean Equals(Re.Kernel.ContentStoreRootCapacity)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.ContentStoreRootCapacity, Re.Kernel.ContentStoreRootCapacity)
+  method System.Boolean op_Inequality(Re.Kernel.ContentStoreRootCapacity, Re.Kernel.ContentStoreRootCapacity)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64)
+  property System.Int64 CapacityBytes
+  property System.String Root
+type Re.Kernel.ContentStoreRootUsage
+  ctor(System.String, System.Int64, System.Int64, System.Nullable<System.Int64>, System.Nullable<System.Int64>)
+  method Re.Kernel.ContentStoreRootUsage <Clone>$()
+  method System.Boolean Equals(Re.Kernel.ContentStoreRootUsage)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.ContentStoreRootUsage, Re.Kernel.ContentStoreRootUsage)
+  method System.Boolean op_Inequality(Re.Kernel.ContentStoreRootUsage, Re.Kernel.ContentStoreRootUsage)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.Int64, ref System.Nullable<System.Int64>, ref System.Nullable<System.Int64>)
+  property System.Int64 BlobCount
+  property System.Int64 Bytes
+  property System.Nullable<System.Int64> CapacityBytes
+  property System.Nullable<System.Int64> FreeBytes
+  property System.String Root
 type Re.Kernel.ContentStoreUsage
   ctor(System.Int64, System.Int64, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreAlgorithmUsage>)
   method Re.Kernel.ContentStoreUsage <Clone>$()
@@ -174,6 +253,7 @@ type Re.Kernel.ContentStoreUsage
   method System.String ToString()
   method System.Void Deconstruct(ref System.Int64, ref System.Int64, ref System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreAlgorithmUsage>)
   property System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreAlgorithmUsage> Algorithms
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootUsage> Roots
   property System.Int64 BlobCount
   property System.Int64 TotalBytes
 type Re.Kernel.ContentStoreVerification
@@ -301,10 +381,12 @@ type Re.Kernel.KernelWorkspace
   method System.Boolean Equals(System.Object)
   method System.Boolean op_Equality(Re.Kernel.KernelWorkspace, Re.Kernel.KernelWorkspace)
   method System.Boolean op_Inequality(Re.Kernel.KernelWorkspace, Re.Kernel.KernelWorkspace)
+  method System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootCapacity> ParseStoreCapacities(System.String)
   method System.Collections.Generic.IReadOnlyList<System.String> ParseStoreRoots(System.String)
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String)
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootCapacity> StoreCapacities
   property System.Collections.Generic.IReadOnlyList<System.String> AdditionalStoreRoots
   property System.Collections.Generic.IReadOnlyList<System.String> StoreRoots
   property System.String ApplyLock
@@ -328,6 +410,7 @@ type Re.Kernel.LocalArchiveFetcher
   method System.Threading.Tasks.Task FetchAsync(Re.Kernel.Contracts.ICapability, Re.Kernel.Contracts.Effect, System.IO.Stream, System.Threading.CancellationToken)
   property System.String Kind
 type Re.Kernel.LocalRealm
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootCapacity>, System.String, System.Nullable<Re.Kernel.MaterializationPolicy>, System.String, System.Nullable<System.Int64>, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
   ctor(System.String, System.String, System.String, System.String, System.Nullable<Re.Kernel.MaterializationPolicy>, System.String, System.Nullable<System.Int64>, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
   field System.String StoreSourceKind = store
   method System.Boolean Exists(System.String)

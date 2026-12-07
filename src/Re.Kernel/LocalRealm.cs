@@ -42,6 +42,36 @@ public sealed class LocalRealm : IRealm
         long? maxBlobBytes = null,
         string? projections = null,
         IReadOnlyList<string>? storeRoots = null)
+        : this(
+            root, stage, store, [], kind, materialization, algorithm, maxBlobBytes,
+            projections, storeRoots)
+    {
+    }
+
+    /// <summary>Opens a realm with soft byte targets for its content-store roots.</summary>
+    /// <param name="root">Directory the realm owns. Nothing outside it is reachable.</param>
+    /// <param name="stage">Directory for staged, uncommitted writes.</param>
+    /// <param name="store">Directory for admitted content.</param>
+    /// <param name="storeCapacities">Soft byte targets for some or all store roots; each target
+    /// must name a configured root. An empty list keeps every root untargeted.</param>
+    /// <param name="kind">Effect family this realm answers for, e.g. <c>fs</c>.</param>
+    /// <param name="materialization">Which shares are allowed here; the default clones but never
+    /// shares an inode, since only a realm whose targets are read-only content may do that.</param>
+    /// <param name="algorithm">How this realm names content when nothing asks for another.</param>
+    /// <param name="maxBlobBytes">Optional admission ceiling for one staged blob.</param>
+    /// <param name="projections">Optional directory for the projection digest ledger.</param>
+    /// <param name="storeRoots">Every content-store root in lookup order, primary first.</param>
+    public LocalRealm(
+        string root,
+        string stage,
+        string store,
+        IReadOnlyList<ContentStoreRootCapacity> storeCapacities,
+        string kind = "fs",
+        MaterializationPolicy? materialization = null,
+        string algorithm = "sha256",
+        long? maxBlobBytes = null,
+        string? projections = null,
+        IReadOnlyList<string>? storeRoots = null)
     {
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(stage);
@@ -55,8 +85,8 @@ public sealed class LocalRealm : IRealm
         Directory.CreateDirectory(_root);
         Directory.CreateDirectory(_stage);
         Store = storeRoots is { Count: > 0 }
-            ? new ContentStore(storeRoots, maxBlobBytes)
-            : new ContentStore(store, maxBlobBytes);
+            ? new ContentStore(storeRoots, storeCapacities ?? [], maxBlobBytes)
+            : new ContentStore(store, storeCapacities ?? [], maxBlobBytes);
         _projections = new ProjectionLedger(projections);
 
         // The probe lives in the staging area so it measures the volume the commits rename within,

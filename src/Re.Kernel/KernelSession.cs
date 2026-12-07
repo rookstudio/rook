@@ -1,5 +1,6 @@
 using Re.Abi;
 using Re.Kernel.Contracts;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -52,6 +53,11 @@ public sealed record KernelWorkspace(string Root)
     /// store single-root.</summary>
     public IReadOnlyList<string>? AdditionalStoreRoots { get; init; }
 
+    /// <summary>Soft byte targets for some or all roots. Admission prefers a root below its
+    /// target, and rebalancing moves overflow to roots with room. A target must name a configured
+    /// root; null keeps every root untargeted.</summary>
+    public IReadOnlyList<ContentStoreRootCapacity>? StoreCapacities { get; init; }
+
     /// <summary>Every content-store root in lookup order: <see cref="Store"/> first, then
     /// <see cref="AdditionalStoreRoots"/> with blanks and exact duplicates removed, so admission and
     /// lookup agree on which root wins a tie.</summary>
@@ -93,6 +99,75 @@ public sealed record KernelWorkspace(string Root)
                 roots.Add(full);
         }
         return roots;
+    }
+
+    /// <summary>Reads per-root soft byte targets, as <c>RL_KERNEL_STORE_CAPACITY</c> carries them:
+    /// entries split on <see cref="Path.PathSeparator"/>, each <c>ROOT=SIZE</c>. A size is exact
+    /// bytes or a binary suffix (<c>KiB</c>, <c>MiB</c>, <c>GiB</c>, <c>TiB</c>, case-insensitive).
+    /// Blanks are ignored; a malformed entry, a negative size or two targets for one root is a
+    /// configuration error rather than a silently dropped target.
+    /// </summary>
+    public static IReadOnlyList<ContentStoreRootCapacity> ParseStoreCapacities(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return [];
+
+        var seen = new HashSet<string>(PathComparison);
+        var targets = new List<ContentStoreRootCapacity>();
+        foreach (var part in value.Split(Path.PathSeparator))
+        {
+            var entry = part.Trim();
+            if (entry.Length == 0)
+                continue;
+            var separator = entry.LastIndexOf('=');
+            if (separator <= 0 || separator == entry.Length - 1)
+                throw new ArgumentException(
+                    $"'{entry}' must be ROOT=SIZE for a content-store capacity", nameof(value));
+            var path = entry[..separator].Trim();
+            var size = entry[(separator + 1)..].Trim();
+            if (path.Length == 0 || size.Length == 0)
+                throw new ArgumentException(
+                    $"'{entry}' must be ROOT=SIZE for a content-store capacity", nameof(value));
+            var full = Path.GetFullPath(path);
+            if (!seen.Add(full))
+                throw new ArgumentException(
+                    $"content-store root '{full}' has more than one capacity target", nameof(value));
+            targets.Add(new ContentStoreRootCapacity(full, ParseCapacityBytes(size, entry)));
+        }
+        return targets;
+    }
+
+    private static long ParseCapacityBytes(string text, string entry)
+    {
+        if (long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var bytes)
+            && bytes >= 0)
+        {
+            return bytes;
+        }
+
+        (string Suffix, long Factor)[] units =
+        [
+            ("KiB", 1L << 10),
+            ("MiB", 1L << 20),
+            ("GiB", 1L << 30),
+            ("TiB", 1L << 40),
+            ("B", 1),
+        ];
+        foreach (var (suffix, factor) in units)
+        {
+            if (!text.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var number = text[..^suffix.Length].Trim();
+            if (long.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+                && value >= 0
+                && value <= long.MaxValue / factor)
+            {
+                return value * factor;
+            }
+        }
+
+        throw new ArgumentException(
+            $"'{entry}' does not carry a byte size (use bytes or KiB/MiB/GiB/TiB)", nameof(text));
     }
 
     private static StringComparer PathComparison =>
@@ -367,7 +442,9 @@ public sealed class KernelSession : IAsyncDisposable
             : Path.Combine(workspace.Projections, "roots", RootKey(root.Id));
         return new LocalRealm(
             root.Path, workspace.Stage, workspace.Store,
-            storeRoots: workspace.StoreRoots, projections: projections);
+            storeCapacities: workspace.StoreCapacities ?? [],
+            storeRoots: workspace.StoreRoots,
+            projections: projections);
     }
 
     private static string RootKey(string id) =>

@@ -257,6 +257,12 @@ rl minecraft instance launch main --allow-launch
 | Daemon socket and pid | `$XDG_RUNTIME_DIR/rook` |
 | Daemon token | `$XDG_RUNTIME_DIR/rook/daemon.token` (then `$XDG_STATE_HOME`/`$HOME/.local/state` when unset) |
 
+`RL_KERNEL_STORE_ROOTS` optionally adds content-store roots after the primary, as an OS path list
+(`:` on Unix, `;` on Windows). Lookup and materialization use the first root holding a blob;
+admission chooses the configured root with the most free space, and `rl storage usage|verify`
+audits all of them. Moving or rebalancing an existing root is manual, and the list is read when the
+process starts.
+
 Online credentials are never stored in the database; they live in Secret Service behind opaque
 references. An unavailable or locked vault is a named failure, not a plaintext fallback.
 

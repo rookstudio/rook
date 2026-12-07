@@ -10,8 +10,9 @@ production composition registers a backed operation and a test exercises it.
   `MODULE_SIGNING_KEY`; the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name
   secret and a nuget.org
   policy. A machine without these can run the gate and build artifacts but cannot publish. Registry
-  packages are still published manually through
-  `rook-registry/scripts/release-registry.sh`. An expired or withdrawn registry release is handled by
+  packages and `relays.json` are published by the `registry-v*` tag workflow, which runs
+  `rook-registry/scripts/release-registry.sh`; the tagged tree must contain the staged archives, and
+  the manual script remains the fallback. An expired or withdrawn registry release is handled by
   republishing the generated branch, not by deleting immutable release assets.
 - Four distinct official ECDSA P-256 keys now sign updates/checksums, registry documents, module
   manifests and revocations. The launcher and installers embed only public halves. Rotation is a
@@ -150,7 +151,12 @@ production composition registers a backed operation and a test exercises it.
 - Writing reconciliation copies when the store and world sit on different volumes. The install
   succeeds but loses the clone/link saving, so it costs the space of a second full tree; doctor
   reports `storage-capacity-cross-volume` as a warning and points at relocating the store as an
-  optimization, not a requirement.
+  optimization, not a requirement. An operator can instead configure more than one store root with
+  `RL_KERNEL_STORE_ROOTS` (an OS path list): lookup and materialization use the first root that
+  holds a blob, admission chooses the root with the most free space (primary on a tie), and
+  collection removes every copy. `rl storage usage|verify` audits all roots and counts a duplicated
+  blob once. Moving an existing store root, automatic rebalancing and per-root capacity targets are
+  still manual; the environment list is read at process start.
 - The content store can be audited without mutation. `rl storage usage` reads the on-disk layout
   and reports blob count, total bytes and the per-algorithm split; an absent store reads as zero
   and is not created. `rl storage verify [--strays]` re-hashes every blob against the digest that

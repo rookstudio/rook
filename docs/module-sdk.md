@@ -475,12 +475,13 @@ The registry publishes the document from `rook-registry`:
 ```bash
 cd rook-registry
 ./scripts/build-revocations.sh --key /secure/registry-private.pem
-./scripts/release-registry.sh registry-2026-11-29.1 --key /secure/registry-private.pem
+./scripts/release-registry.sh registry-v2026-12-07.1 --key /secure/registry-private.pem
 ```
 
 `build-revocations.sh` writes an empty, signed `revocations.json` with `issuedAt`, `expiresAt` and
 `revoked: []`; adding a withdrawal is a deliberate edit to the builder followed by re-signing.
-`release-registry.sh` publishes the file to the registry branch when it exists. The private key
+`release-registry.sh` publishes the file to the registry branch when it exists; the `registry-v*`
+tag workflow runs the same script with the repository signing secret. The private key
 never enters this repository, and the publish gate performs no network fetch of its own.
 
 `module install`, `update` and `rollback` append accepted manifests to

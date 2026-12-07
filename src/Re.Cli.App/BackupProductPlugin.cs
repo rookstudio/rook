@@ -198,7 +198,7 @@ internal sealed class ProductBackupService(ProductPaths paths)
             var suffix = 2;
             while (!used.Add(prefix))
                 prefix = "external/" + name + "-" + suffix++;
-            AddTree(tar, extra, prefix, recipe, ref files, ref bytes, ct);
+            AddTree(tar, extra, prefix, recipe: false, ref files, ref bytes, ct);
         }
     }
 
@@ -363,7 +363,7 @@ internal sealed class ProductBackupService(ProductPaths paths)
         long bytes = 0;
         CountTree(paths.Data, string.Empty, recipe, ref files, ref bytes);
         foreach (var extra in extras)
-            CountTree(extra, string.Empty, recipe, ref files, ref bytes);
+            CountTree(extra, string.Empty, recipe: false, ref files, ref bytes);
         return (files, bytes);
     }
 

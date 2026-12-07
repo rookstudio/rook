@@ -58,11 +58,19 @@ rl backup create --out ~/rook-backups --path ~/drg-mods --yes
 
 `--mode recipe` keeps the small, re-downloadable part instead: JSON profiles, module manifests and
 receipts, the `active-profile` pointer, and the SQLite product snapshot. It excludes `.pak`, `.dll`,
-`.so`, `.zip` and other content files, so a mod.io-backed setup remains a recipe rather than a copy
-of every downloaded mod:
+`.so`, `.zip` and other content files from the data root, so a mod.io-backed setup remains a recipe
+rather than a copy of every downloaded mod:
 
 ```bash
 rl backup create --mode recipe --out ~/rook-backups --yes
+```
+
+An explicit `--path` is a content choice even in recipe mode: the named file or directory is
+archived in full under `external/`. Use it for local mod sources or a specific modified pak that
+cannot be re-fetched byte-for-byte:
+
+```bash
+rl backup create --mode recipe --path ~/game-mod-sources --yes
 ```
 
 After restoring a recipe, re-fetch URL/mod.io-backed entries with the owning game command, for

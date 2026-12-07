@@ -106,10 +106,13 @@ public sealed class BackupTests
             File.WriteAllText(Path.Combine(library, "mod.pak"), "large");
             File.WriteAllText(Path.Combine(modules, "Re.Module.GameData.dll"), "binary");
             File.WriteAllText(Path.Combine(modules, "module.json"), "{}");
+            var extra = Path.Combine(root, "mod-sources");
+            Directory.CreateDirectory(extra);
+            File.WriteAllText(Path.Combine(extra, "local.zip"), "zip");
             var service = new ProductBackupService(paths);
 
             var result = service.Create(
-                Path.Combine(root, "backups"), null, "recipe", CancellationToken.None);
+                Path.Combine(root, "backups"), extra, "recipe", CancellationToken.None);
 
             result.Mode.Should().Be("recipe");
             result.Archive.Should().Contain("rook-recipe-");
@@ -118,6 +121,7 @@ public sealed class BackupTests
             names.Should().Contain("rook/user-modules/game-data/module.json");
             names.Should().NotContain("rook/game-data/library/mod.pak");
             names.Should().NotContain("rook/user-modules/game-data/Re.Module.GameData.dll");
+            names.Should().Contain("external/mod-sources/local.zip");
             names.Should().NotContain("rook/cli/");
             names.Should().NotContain("rook/app/");
         }

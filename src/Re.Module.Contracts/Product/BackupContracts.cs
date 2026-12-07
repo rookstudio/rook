@@ -50,6 +50,15 @@ public sealed record BackupSet(
     public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
+/// <summary>A game card whose files are owned by an external store rather than by the launcher.
+/// It has no backup rules by design; the backup manifest records the omission but does not treat
+/// the launcher's own archive as incomplete.</summary>
+public interface IExternalStoreGame
+{
+    /// <summary>The external store that owns install, updates and game files.</summary>
+    string ExternalStore { get; }
+}
+
 /// <summary>An optional game capability, like <see cref="IContentGame"/> and <see cref="ISaveGame"/>.
 /// A game's <see cref="IGameStatus"/> contribution implements this interface; the platform
 /// discovers it by type, so a game keeps one identity and one registration. The game classifies

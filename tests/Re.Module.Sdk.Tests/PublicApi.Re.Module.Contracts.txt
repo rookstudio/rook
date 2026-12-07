@@ -1515,6 +1515,8 @@ type Re.Product.IDiagnostics
   method System.Threading.Tasks.Task<Re.Product.DiagnosticReport> DiagnoseAsync(Re.Product.DiagnosticRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.DiagnosticSource>> ListSourcesAsync(System.String, System.Threading.CancellationToken)
   property System.String GameId
+type Re.Product.IExternalStoreGame
+  property System.String ExternalStore
 type Re.Product.IFetchPresentable
   method Re.Product.FetchView Fetch()
 type Re.Product.IGameStatus

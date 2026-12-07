@@ -73,7 +73,7 @@ internal sealed class DoctorProductPlugin : IPlugin
         IDoctorProbe[] platform =
         [
             new EffectJournalDoctorProbe(kernel),
-            new StorageCapacityDoctorProbe(kernel, kernel),
+            new StorageCapacityDoctorProbe(kernel, kernel, kernel),
             new ProductStateDoctorProbe(new ProductStateInspection(storePath)),
             new SecretVaultDoctorProbe(new SecretVaultInspection()),
             new ModuleLoadDoctorProbe(moduleErrors ?? [], moduleCount),
@@ -88,7 +88,11 @@ internal sealed class DoctorProductPlugin : IPlugin
     {
         ArgumentNullException.ThrowIfNull(workspace);
         var inspection = new KernelWorkspaceInspection(workspace);
-        return CreateDoctor(inspection, inspection);
+        return new ProductDoctor(
+        [
+            new EffectJournalDoctorProbe(inspection),
+            new StorageCapacityDoctorProbe(inspection, inspection, inspection),
+        ]);
     }
 
     private static ProductDoctor CreateDoctor(

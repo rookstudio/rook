@@ -39,6 +39,19 @@ public interface ISaveOperations : IProductOperations;
 /// <summary>Game-neutral content profile, catalog and plan use cases exposed to product surfaces.</summary>
 public interface IContentOperations : IProductOperations;
 
+/// <summary>A read-only source of content addresses that a store collector must not reclaim. The
+/// platform publishes its durable save snapshots here; a game's own collector unions these
+/// references with the addresses its instances can reach, so an otherwise-unreachable restore
+/// point is not mistaken for garbage. The addresses are blob tokens (<c>algorithm:hex</c>), not
+/// filesystem paths, and the source never changes the store.</summary>
+public interface IContentReferences
+{
+    /// <summary>Every referenced blob token, deduplicated. An implementation that cannot read its
+    /// durable state must throw rather than return a partial set, because collection is
+    /// fail-closed.</summary>
+    Task<IReadOnlyList<string>> ListReferencedAsync(CancellationToken ct = default);
+}
+
 /// <summary>Game-neutral diagnostic use cases exposed to product surfaces.</summary>
 public interface IDiagnosticOperations : IProductOperations;
 

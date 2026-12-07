@@ -35,7 +35,11 @@ registry documents, module manifests and revocations with separate role keys. `R
 is the current update anchor. `RL_UPDATE_PREVIOUS_TRUST_KEY` optionally names one previous update
 anchor for a rotation window: the launcher then accepts a manifest or `SHA256SUMS` signature from
 either key. Both are deployment configuration; no previous key is shipped by default, and removing
-`RL_UPDATE_PREVIOUS_TRUST_KEY` ends the window. Signatures are admission control, not a sandbox: an
+`RL_UPDATE_PREVIOUS_TRUST_KEY` ends the window. `rl trust rotate CURRENT NEXT --role update|revocation
+--out DIR --yes` validates two public P-256 anchors, writes normalized copies and a `rotation.env`
+that names the new current and old previous keys; it never touches a private key or an embedded
+anchor. The module role stages the ordered `RL_MODULE_TRUST_KEYS` set; the registry anchor has no
+key set and remains a release-only anchor. Signatures are admission control, not a sandbox: an
 admitted module runs as trusted code in the launcher process.
 
 ## Launcher update

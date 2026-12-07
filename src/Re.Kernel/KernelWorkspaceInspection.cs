@@ -28,15 +28,28 @@ public interface IStorageVolumeInspection
     Task<bool?> ReadStoreSharesWorldVolumeAsync(CancellationToken ct);
 }
 
+/// <summary>Read-only physical usage of every configured content-store root, including the soft
+/// target that decides whether a root is over budget. A root is never created by this read.</summary>
+public interface IStorageTargetInspection
+{
+    /// <summary>Usage for every configured root, primary first.</summary>
+    Task<IReadOnlyList<ContentStoreRootUsage>> ReadRootUsageAsync(CancellationToken ct);
+}
+
 /// <summary>Inspects an existing workspace without opening an effect session or creating the
 /// workspace when it is absent.</summary>
 public sealed class KernelWorkspaceInspection
-    : IEffectJournalInspection, IStorageCapacityInspection, IStorageVolumeInspection
+    : IEffectJournalInspection,
+      IStorageCapacityInspection,
+      IStorageVolumeInspection,
+      IStorageTargetInspection
 {
     private readonly string _root;
     private readonly string _journal;
     private readonly string[] _worlds;
     private readonly string _store;
+    private readonly string[] _storeRoots;
+    private readonly IReadOnlyList<ContentStoreRootCapacity> _storeCapacities;
 
     /// <summary>Creates an inspector for the exact workspace selected by composition.</summary>
     public KernelWorkspaceInspection(KernelWorkspace workspace)
@@ -59,6 +72,8 @@ public sealed class KernelWorkspaceInspection
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         _store = Path.GetFullPath(workspace.Store);
+        _storeRoots = [.. workspace.StoreRoots.Select(Path.GetFullPath)];
+        _storeCapacities = workspace.StoreCapacities ?? [];
     }
 
     /// <inheritdoc />
@@ -137,6 +152,14 @@ public sealed class KernelWorkspaceInspection
         {
             return Task.FromResult<long?>(null);
         }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<ContentStoreRootUsage>> ReadRootUsageAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult(
+            ContentStore.OpenExisting(_storeRoots, _storeCapacities).RootUsage());
     }
 
     /// <inheritdoc />

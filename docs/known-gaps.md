@@ -24,7 +24,9 @@ production composition registers a backed operation and a test exercises it.
   `revocations.json` respectively. Both are deployment configuration; no previous key is shipped by
   default, and removing the previous variable ends the window. Module manifests already verify
   against an ordered key set, and the registry uses its configured key set, so those roles rotate by
-  adding the new key alongside the old one. The release workflow does not yet drive a rotation.
+  adding the new key alongside the old one. `rl trust rotate` stages the update/revocation window
+  bundle, but the release workflow does not yet invoke a rotation; deploying the bundle and
+  re-signing the release remain operator steps.
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
@@ -164,8 +166,9 @@ production composition registers a backed operation and a test exercises it.
   `rl storage rebalance [--yes]` derives a plan from those targets and moves overflow out of every
   over-target root into roots with room, using the same verified copy; roots without a target are
   never drained. It is an explicit operator command, not a background daemon, and it fails with
-  `storage.balance.incomplete` when the excess cannot fit anywhere. Environment lists are read at
-  process start.
+  `storage.balance.incomplete` when the excess cannot fit anywhere. `rl doctor` reports
+  `storage-target-exceeded` with the root, bytes and target and points at the rebalance command.
+  Environment lists are read at process start.
 - The content store can be audited without mutation. `rl storage usage` reads the on-disk layout
   and reports blob count, total bytes and the per-algorithm split; an absent store reads as zero
   and is not created. `rl storage verify [--strays]` re-hashes every blob against the digest that
@@ -195,7 +198,9 @@ production composition registers a backed operation and a test exercises it.
 - Game-neutral content is read/plan only (`rl content list|search|plan`); the game's own install
   command remains the mutation path, and there is no platform-wide resolver or deployment engine.
 - Save snapshots are local manifests only (`rl saves`), for a game that implements `ISaveGame`
-  (Minecraft and RimWorld today); no hosted or cross-device save sync is implemented.
+  (Minecraft and RimWorld today); no hosted or cross-device save sync is implemented. Their blobs
+  are exposed through `IContentReferences`, and a game collector unions that set with its own
+  instance reachability, so a snapshot's bytes are not reclaimed while its manifest exists.
 - `rl diagnose` is local and read-only. It reports only the causes a game adapter encodes; it does
   not upload logs or infer a rule from a file name.
 - `RLSHARE1` schema 2 can carry a content manifest and per-file review. A game without a manifest

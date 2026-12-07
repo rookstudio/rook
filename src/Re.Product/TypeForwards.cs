@@ -47,6 +47,7 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo(typeof(global::Re.Product.GameCapabilities))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.IContentGame))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.IContentOperations))]
+[assembly: TypeForwardedTo(typeof(global::Re.Product.IContentReferences))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.ContentKinds))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.ContentVersionPolicies))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.ContentPolicy))]

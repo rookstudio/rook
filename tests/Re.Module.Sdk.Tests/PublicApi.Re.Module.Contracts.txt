@@ -231,6 +231,7 @@ type Re.Application.Doctor.DoctorCodes
   field System.String StorageCapacityExhausted = storage-capacity-exhausted
   field System.String StorageCapacityOk = storage-capacity-ok
   field System.String StorageCapacityUnknown = storage-capacity-unknown
+  field System.String StorageTargetExceeded = storage-target-exceeded
 type Re.Application.Doctor.DoctorDiagnostic
   ctor(Re.Application.Doctor.DoctorArea, System.String, System.String, Re.Application.Doctor.DoctorSeverity, System.String, Re.Application.Doctor.DoctorRepairDisposition)
   method Re.Application.Doctor.DoctorDiagnostic <Clone>$()
@@ -271,6 +272,7 @@ type Re.Application.Doctor.DoctorRemediations
   field System.String InstallManagedJavaRuntime = install-managed-java-runtime
   field System.String InstallOrUnlockVault = install-or-unlock-vault
   field System.String MigrateInstanceLayout = migrate-instance-layout
+  field System.String RebalanceStorageTargets = rebalance-storage-targets
   field System.String RebuildMetadataCache = rebuild-metadata-cache
   field System.String RelocateStoreToWorldVolume = relocate-store-to-world-volume
   field System.String RepairInstall = repair-install
@@ -1289,6 +1291,8 @@ type Re.Product.IContentGame
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentProfile>> ListProfilesAsync(System.Threading.CancellationToken)
   property System.String GameId
 type Re.Product.IContentOperations
+type Re.Product.IContentReferences
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.String>> ListReferencedAsync(System.Threading.CancellationToken)
 type Re.Product.IDiagnosticOperations
 type Re.Product.IDiagnostics
   method System.Threading.Tasks.Task<Re.Product.DiagnosticReport> DiagnoseAsync(Re.Product.DiagnosticRequest, System.Threading.CancellationToken)

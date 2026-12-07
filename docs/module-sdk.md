@@ -196,6 +196,11 @@ Both interfaces are additive: a game with no content model or no save model simp
 implement them. An implementation is trusted startup code, exactly like every other module
 extension.
 
+The host publishes `IContentReferences` as a module service. It lists every blob token a durable
+save snapshot still names; a game's content-store collector must union that set with its own
+reachable addresses before deleting, or it can reclaim a restore point no instance currently
+materializes.
+
 ### Diagnostics capability
 
 A game's `IGameStatus` contribution may also implement `IDiagnostics`. It declares the exact log,

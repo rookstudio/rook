@@ -314,6 +314,8 @@ type Re.Kernel.IStepExecutor
   method System.Threading.Tasks.Task ExecuteAsync(Re.Kernel.Contracts.StepEnvelope, Re.Kernel.Contracts.ICapability, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>, System.Threading.CancellationToken)
 type Re.Kernel.IStorageCapacityInspection
   method System.Threading.Tasks.Task<System.Nullable<System.Int64>> ReadCapacityAsync(System.Threading.CancellationToken)
+type Re.Kernel.IStorageTargetInspection
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootUsage>> ReadRootUsageAsync(System.Threading.CancellationToken)
 type Re.Kernel.IStorageVolumeInspection
   method System.Threading.Tasks.Task<System.Nullable<System.Boolean>> ReadStoreSharesWorldVolumeAsync(System.Threading.CancellationToken)
 type Re.Kernel.ISupervisor
@@ -400,6 +402,7 @@ type Re.Kernel.KernelWorkspace
 type Re.Kernel.KernelWorkspaceInspection
   ctor(Re.Kernel.KernelWorkspace)
   ctor(Re.Kernel.KernelWorkspace, System.Collections.Generic.IReadOnlyList<Re.Kernel.KernelRealmRoot>)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreRootUsage>> ReadRootUsageAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Kernel.JournalEntry>> ReadUnclosedAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Nullable<System.Boolean>> ReadStoreSharesWorldVolumeAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Nullable<System.Int64>> ReadCapacityAsync(System.Threading.CancellationToken)

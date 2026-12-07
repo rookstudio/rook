@@ -233,6 +233,11 @@ restore confinement. The platform commands are `rl content list|search|plan` and
 `rl saves list|create|restore|delete`; a game may keep its own command surface over the same
 records.
 
+The host also publishes `IContentReferences`, the blob tokens every durable save snapshot still
+names. A game that collects unreachable content must union that set with its own instance
+reachability before deleting anything; this is what keeps a restore point's bytes from being
+mistaken for garbage when no running instance materializes them.
+
 A game may also implement `IDiagnostics` on the same status object:
 
 ```csharp

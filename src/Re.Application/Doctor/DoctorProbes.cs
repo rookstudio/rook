@@ -42,14 +42,35 @@ public sealed class EffectJournalDoctorProbe(IEffectJournalInspection inspection
     }
 }
 
-/// <summary>Inspects capacity and the same-volume materialization assumption without accessing
-/// product storage contents. The volume inspection is optional: a source that cannot tell the store
-/// and world apart (a bare realm) supplies none, and the probe then reports capacity alone.</summary>
-public sealed class StorageCapacityDoctorProbe(
-    IStorageCapacityInspection inspection,
-    IStorageVolumeInspection? volume = null)
-    : IStorageCapacityDoctorProbe
+/// <summary>Inspects capacity, per-root targets and the same-volume materialization assumption
+/// without accessing product storage contents. The volume and target inspections are optional: a
+/// source that cannot tell the store and world apart (a bare realm) supplies neither, and the probe
+/// then reports capacity alone.</summary>
+public sealed class StorageCapacityDoctorProbe : IStorageCapacityDoctorProbe
 {
+    private readonly IStorageCapacityInspection _inspection;
+    private readonly IStorageVolumeInspection? _volume;
+    private readonly IStorageTargetInspection? _targets;
+
+    /// <summary>Creates a probe over capacity and, optionally, the same-volume answer.</summary>
+    public StorageCapacityDoctorProbe(
+        IStorageCapacityInspection inspection,
+        IStorageVolumeInspection? volume = null)
+        : this(inspection, volume, targets: null)
+    {
+    }
+
+    /// <summary>Creates a probe that also reports roots above their soft capacity targets.</summary>
+    public StorageCapacityDoctorProbe(
+        IStorageCapacityInspection inspection,
+        IStorageVolumeInspection? volume,
+        IStorageTargetInspection? targets)
+    {
+        _inspection = inspection ?? throw new ArgumentNullException(nameof(inspection));
+        _volume = volume;
+        _targets = targets;
+    }
+
     /// <summary>Adapts a caller-owned realm for tests and already-open application composition.</summary>
     public StorageCapacityDoctorProbe(IRealm realm)
         : this(new RealmInspection(realm))
@@ -65,8 +86,7 @@ public sealed class StorageCapacityDoctorProbe(
     /// <inheritdoc />
     public async Task<IReadOnlyList<DoctorFinding>> InspectAsync(CancellationToken ct = default)
     {
-        ArgumentNullException.ThrowIfNull(inspection);
-        var capacity = await inspection.ReadCapacityAsync(ct).ConfigureAwait(false);
+        var capacity = await _inspection.ReadCapacityAsync(ct).ConfigureAwait(false);
         var findings = new List<DoctorFinding>
         {
             capacity switch
@@ -84,8 +104,8 @@ public sealed class StorageCapacityDoctorProbe(
         // A cross-volume store silently degrades every link to a copy; an undeterminable answer
         // (null) is left unreported rather than guessed at, so the finding only appears when a
         // volume boundary is actually observed.
-        if (volume is not null
-            && await volume.ReadStoreSharesWorldVolumeAsync(ct).ConfigureAwait(false) is false)
+        if (_volume is not null
+            && await _volume.ReadStoreSharesWorldVolumeAsync(ct).ConfigureAwait(false) is false)
         {
             findings.Add(new DoctorFinding(
                 DoctorCodes.StorageCapacityCrossVolume,
@@ -96,6 +116,35 @@ public sealed class StorageCapacityDoctorProbe(
                     + "instead of sharing bytes, so they still succeed but cost more space; put "
                     + "both on one volume to deduplicate.",
             });
+        }
+
+        // A target is a placement preference, so exceeding one is a warning with an explicit
+        // remediation rather than a failed doctor. The finding names the root and the numbers so
+        // a surface can offer `rl storage rebalance` without parsing prose.
+        if (_targets is not null)
+        {
+            var roots = await _targets.ReadRootUsageAsync(ct).ConfigureAwait(false);
+            foreach (var root in roots)
+            {
+                if (root.CapacityBytes is not { } target || root.Bytes <= target)
+                    continue;
+                findings.Add(new DoctorFinding(
+                    DoctorCodes.StorageTargetExceeded,
+                    DoctorSeverity.Warning,
+                    DoctorRemediations.RebalanceStorageTargets)
+                {
+                    Message = $"Content root '{root.Root}' holds {root.Bytes} bytes, above its "
+                        + $"{target}-byte target; run 'rl storage rebalance' after reviewing the plan.",
+                    Details = new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["root"] = root.Root,
+                        ["bytes"] = root.Bytes.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture),
+                        ["targetBytes"] = target.ToString(
+                            System.Globalization.CultureInfo.InvariantCulture),
+                    },
+                });
+            }
         }
 
         return findings;

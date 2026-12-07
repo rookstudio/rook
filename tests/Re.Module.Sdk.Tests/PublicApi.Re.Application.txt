@@ -138,6 +138,7 @@ type Re.Application.Doctor.SecretVaultDoctorProbe
 type Re.Application.Doctor.StorageCapacityDoctorProbe
   ctor(Re.Kernel.IRealm)
   ctor(Re.Kernel.IStorageCapacityInspection, Re.Kernel.IStorageVolumeInspection)
+  ctor(Re.Kernel.IStorageCapacityInspection, Re.Kernel.IStorageVolumeInspection, Re.Kernel.IStorageTargetInspection)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorFinding>> InspectAsync(System.Threading.CancellationToken)
   property Re.Application.Doctor.DoctorArea Area
   property System.String Id
@@ -935,6 +936,10 @@ type Re.Application.Reconciliation.ReconciliationWorkflow
   method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationApplyResult> StageOverridesAsync(Re.Application.Reconciliation.ReconciliationTarget, System.String, System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.PlannedStep>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationInspection> InspectAsync(Re.Application.Reconciliation.ReconciliationTarget, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationPlan> PlanAsync(Re.Application.Reconciliation.ReconciliationTarget, System.Threading.CancellationToken)
+type Re.Application.Saving.SaveContentReferences
+  ctor(Re.Abi.IStore)
+  ctor(System.Func<Re.Abi.IStore>)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.String>> ListReferencedAsync(System.Threading.CancellationToken)
 type Re.Application.Saving.SaveSnapshotStore
   ctor(Re.Abi.IStore)
   method System.String Key(System.String, System.String, System.String)
@@ -981,6 +986,25 @@ type Re.Application.Snapshotting.SnapshotWorkflow
 type Re.Application.ThroughputEstimator
   ctor(System.Nullable<System.TimeSpan>)
   method Re.Application.OperationThroughput Observe(System.DateTimeOffset, System.Int64, System.Int64)
+type Re.Application.Trust.TrustRotationPlan
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String)
+  method Re.Application.Trust.TrustRotationPlan <Clone>$()
+  method System.Boolean Equals(Re.Application.Trust.TrustRotationPlan)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Application.Trust.TrustRotationPlan, Re.Application.Trust.TrustRotationPlan)
+  method System.Boolean op_Inequality(Re.Application.Trust.TrustRotationPlan, Re.Application.Trust.TrustRotationPlan)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String CurrentFingerprint
+  property System.String CurrentKeyPem
+  property System.String CurrentVariable
+  property System.String NextFingerprint
+  property System.String NextKeyPem
+  property System.String PreviousVariable
+  property System.String Role
+type Re.Application.Trust.TrustRotationPlanner
+  method Re.Application.Trust.TrustRotationPlan Plan(System.String, System.String, System.String)
 type Re.Product.GameStatusRegistry
   ctor()
   event System.EventHandler Changed

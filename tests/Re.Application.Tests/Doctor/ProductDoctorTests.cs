@@ -260,6 +260,40 @@ public sealed class ProductDoctorTests
     }
 
     [Fact]
+    public async Task StorageCapacityProbe_OverTarget_AddsAWarningWithEvidence()
+    {
+        var probe = new StorageCapacityDoctorProbe(
+            new Capacity(1),
+            new Volume(true),
+            new Targets(new ContentStoreRootUsage("/store", 2, 100, 50, 1000)));
+
+        var findings = await probe.InspectAsync();
+
+        findings.Select(item => item.Code).Should().Equal(
+            DoctorCodes.StorageCapacityOk, DoctorCodes.StorageTargetExceeded);
+        var exceeded = findings.Last();
+        exceeded.Severity.Should().Be(DoctorSeverity.Warning);
+        exceeded.Remediation.Should().Be(DoctorRemediations.RebalanceStorageTargets);
+        var details = exceeded.Details!;
+        details["root"].Should().Be("/store");
+        details["bytes"].Should().Be("100");
+        details["targetBytes"].Should().Be("50");
+    }
+
+    [Fact]
+    public async Task StorageCapacityProbe_WithinTarget_ReportsCapacityAlone()
+    {
+        var probe = new StorageCapacityDoctorProbe(
+            new Capacity(1),
+            new Volume(true),
+            new Targets(new ContentStoreRootUsage("/store", 2, 50, 50, 1000)));
+
+        var findings = await probe.InspectAsync();
+
+        findings.Should().ContainSingle().Which.Code.Should().Be(DoctorCodes.StorageCapacityOk);
+    }
+
+    [Fact]
     public async Task BuiltInProbes_PropagateCancellation()
     {
         using var cancellation = new CancellationTokenSource();
@@ -415,6 +449,15 @@ public sealed class ProductDoctorTests
         {
             ct.ThrowIfCancellationRequested();
             return Task.FromResult(shares);
+        }
+    }
+
+    private sealed class Targets(params ContentStoreRootUsage[] roots) : IStorageTargetInspection
+    {
+        public Task<IReadOnlyList<ContentStoreRootUsage>> ReadRootUsageAsync(CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult<IReadOnlyList<ContentStoreRootUsage>>(roots);
         }
     }
 

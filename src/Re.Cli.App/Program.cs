@@ -7,6 +7,7 @@ using Re.Application.Launching;
 using Re.Application.Operations;
 using Re.Application.Play;
 using Re.Application.Reconciliation;
+using Re.Application.Saving;
 using Re.Cli;
 using Re.Cli.App;
 using Re.Cli.Commands;
@@ -195,6 +196,8 @@ ModuleServices CreateModuleServices(
     services.Provide(paths);
     services.Provide(workspace);
     services.Provide<IStore>((moduleHost ?? host).Store);
+    services.Provide<IContentReferences>(
+        new SaveContentReferences(() => (moduleHost ?? host).Store));
     services.Provide<IJobs>(jobs);
     services.Provide(store);
     services.Provide(moduleReconciliation ?? reconciliation);
@@ -403,6 +406,10 @@ Add(
     StorageProductPlugin.Id,
     new StorageProductPlugin(
         workspace.Store, workspace.AdditionalStoreRoots, workspace.StoreCapacities),
+    TrustLevel.Trusted);
+Add(
+    TrustProductPlugin.Id,
+    new TrustProductPlugin(),
     TrustLevel.Trusted);
 Add(
     DaemonProductPlugin.Id,

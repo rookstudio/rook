@@ -49,9 +49,11 @@ production composition registers a backed operation and a test exercises it.
   the source client, do not keep watching it, and do not overwrite an existing Rook id. Steam
   shortcuts and installed Steam apps are deliberately separate sources (`steam` and
   `steam-apps`); the Steam module remains the canonical `steam:<id>` surface.
-- Online library metadata is opt-in and currently only supports Steam store records for entries
-  imported from `steam-apps`. Heroic, GOG, Bottles and RetroArch scans use local files only; remote
-  artwork URLs from those launchers are not fetched by the importer.
+- Online library metadata is opt-in and provider-ordered: `rl library metadata fetch --provider
+  auto|steam|igdb|steamgriddb` fills each empty field from the first provider that supplies it, and
+  manual `rl library set` values always win. IGDB needs `RL_IGDB_CLIENT_ID`/`RL_IGDB_CLIENT_SECRET`;
+  SteamGridDB needs `RL_STEAMGRIDDB_API_KEY`. Heroic, GOG, Bottles and RetroArch scans still use
+  local files only; their importer does not fetch remote artwork URLs by itself.
 - Modules are trusted startup code in the launcher process. Signatures are admission control, not a
   sandbox: a module can read the launcher's filesystem, environment and network.
 - A malformed command declaration is a registration diagnostic naming the plugin; that declaration

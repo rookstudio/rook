@@ -13,8 +13,9 @@ hosts and joins a local echo server; a native Windows game-client run remains op
 admission and guest reconnect are implemented, and `scripts/test-net-live.py` proves admission,
 drop/reconnect, echo and kick/denial against real iroh sockets on Linux. Terraria and Valheim
 netplay adapters are implemented with hermetic launch tests; their live client runs are unverified.
-A signed community relay directory with measured relay selection, a live relayed-path proof,
-QUIC Datagram, and the remaining game adapters (RimWorld, Hytale dedicated) remain open.
+A local signed relay directory with measured TCP selection is implemented; distributing that
+directory through `rook-registry`, a live relayed-path proof, QUIC Datagram, and the remaining
+game adapters (RimWorld, Hytale dedicated) remain open.
 
 ## 1. Decision
 
@@ -88,14 +89,14 @@ product, not a virtual LAN. None is a generic free game relay.
    session to the daemon; Ctrl+C or `party leave` stops it.
 2. Rook prints a `RLPARTY1:` code. A UDP game adds `--udp-port`; the invite carries both ports and
    uses protocol v2. Pass `--relay <url>` (a comma-separated list is accepted in the one flag) or
-   set `ROOK_NET_RELAY` to seed the relay map; a private relay also needs
-   `ROOK_NET_RELAY_TOKEN`. The invite carries the host's relay hints so a guest can reach the same
-   relay without local configuration.
+   set `ROOK_NET_RELAY` to seed the relay map, or point `ROOK_NET_RELAY_DIRECTORY` at a signed
+   local directory; a private relay also needs `ROOK_NET_RELAY_TOKEN`. The invite carries the
+   host's relay hints so a guest can reach the same relay without local configuration.
 3. Guest runs `rl party join <code> --launch --yes`; the sidecar connects, and the Minecraft module
    launches the selected instance with `--quickPlayMultiplayer 127.0.0.1:<local-port>`. Without
    `--launch`, Rook prints the address to enter manually. Relay precedence is explicit `--relay`,
-   then `ROOK_NET_RELAY`, then the invite's relay hints; with none of those the join uses iroh's
-   public relays. A guest reconnects after a dropped connection by default: it retries the same
+   then `ROOK_NET_RELAY`, then a configured signed directory (measured), then the invite's relay
+   hints; with none of those the join uses iroh's public relays. A guest reconnects after a dropped connection by default: it retries the same
    endpoint with exponential backoff (1, 2, 4, 8, 16, then 30 seconds per attempt) until ten
    minutes or the session TTL passes. `--no-reconnect` restores the single-attempt behavior.
 4. Only the declared TCP/UDP ports are forwarded. By default possession of the code is the session
@@ -217,7 +218,12 @@ length-prefixed datagrams, keyed by the local or remote UDP source.
 
 Relays come from `--relay`/`ROOK_NET_RELAY`: the launcher splits a comma/space/semicolon
 separated list and passes each URL as a repeated `--relay`, with `ROOK_NET_RELAY_TOKEN` forwarded
-only when a private relay is configured; invite hints are supplied by the join code. For a
+only when a private relay is configured. When neither is set, `ROOK_NET_RELAY_DIRECTORY` may name
+a local signed `relays.json`; the launcher verifies its ES256/P-256 signature with
+`ROOK_NET_RELAY_DIRECTORY_KEY`, rejects an expired or malformed file, and orders the entries by a
+bounded TCP probe before passing them to the sidecar. Invite hints are supplied by the join code
+and come last. An unsigned directory is refused unless `ROOK_NET_ALLOW_UNSIGNED_RELAY_DIRECTORY=1`
+is set for local development; that opt-in is not a production mode. For a
 `--background` session the command child belongs to the daemon, so it inherits the daemon's
 environment: export `ROOK_NET_RELAY_TOKEN` before starting the daemon (the CLI never puts the
 secret into the submit argv). A foreground session takes the token from the CLI environment. The sidecar
@@ -357,9 +363,10 @@ connection and never binds on gameplay. The real egress risk is modpack/world tr
 
 Custom relays are already selectable per session: `--relay` (comma-separated in one flag) or
 `ROOK_NET_RELAY` points the sidecar at an operator's `iroh-relay`, and `ROOK_NET_RELAY_TOKEN`
-authenticates a private one. That is client-side configuration, not the product default: a signed
-community relay directory with measured selection and a relay-operated token broker remain
-future work.
+authenticates a private one. A local signed directory adds measured selection without a registry
+dependency. That is still client-side configuration, not the product default: distributing the
+directory through `rook-registry` with a relay-specific revocation path and a relay-operated token
+broker remain future work.
 
 The product relay is not just a VPS: it needs a token broker. iroh's API key is a project-wide
 root credential; it cannot be embedded in a distributed launcher. A Rook-operated relay should use
@@ -413,8 +420,11 @@ Hermetic:
 - Netns NAT matrix: full-cone, restricted, port-restricted, symmetric, CGNAT (RFC 6598), IPv6;
   assert direct vs relay and measure setup time.
 - Relay fallback: force relay, kill direct path, verify reconnect and ciphertext-only relay.
-- Relay resolution: explicit `--relay` beats `ROOK_NET_RELAY`, which beats invite hints; a
-  comma-separated list and `ROOK_NET_RELAY_TOKEN` reach the sidecar; default stays public relays.
+- Relay resolution: explicit `--relay` beats `ROOK_NET_RELAY`, which beats a signed measured
+  directory, which beats invite hints; a comma-separated list and `ROOK_NET_RELAY_TOKEN` reach the
+  sidecar; default stays public relays.
+- Relay directory: valid ES256 signature, expired/wrong-key/unsigned/tampered files refused,
+  measured reachable-before-unreachable ordering, and fail-closed behavior before the sidecar starts.
 - Stats: `stats` event parse, absent-field omission, host five-second aggregation, and telemetry
   recovery from the durable log tail after the command process exits.
 - Admission state machine: pending → approved/denied/kicked, approve clearing a denial, unique
@@ -449,16 +459,16 @@ reconnects. Code replay within the TTL is accepted in v1. The Linux TCP and UDP 
 end-to-end through the CLI, and the live smoke proves admission, drop/reconnect and kick/denial
 over real iroh sockets. The Windows sidecar TCP/UDP host/join is proven by the native CI job; its
 smoke now also drives admission, drop/reconnect and kick. A native Windows game run, a live
-relayed-path proof, a live Terraria/Valheim client join, and the signed relay directory remain
-open.
+relayed-path proof, a live Terraria/Valheim client join, and registry distribution of the relay
+directory remain open.
 
 ## 9. Roadmap
 
 | Phase | Scope | Effort |
 |---|---|---|
 | 0 | ReLib Quick Play + version gate; fix launch tests — **implemented** | ~1 week |
-| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, TCP+UDP CLI host/join, daemon-owned background sessions, `party status/leave`, custom relays (`--relay`/`ROOK_NET_RELAY`/token), live stats and desktop telemetry, desktop Play together panel, per-guest admission prompt/revocation and guest reconnect — **implemented on Linux and native-Windows-CI-sidecar-tested**; native Windows game run, signed relay directory/measured selection and a live relayed-path proof remain | 2–4 weeks |
-| 2 | Self-hosted relay + token broker; signed community relay directory with measured selection; Terraria/Valheim live client proof and RimWorld/SS14/Hytale dedicated adapters; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
+| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, TCP+UDP CLI host/join, daemon-owned background sessions, `party status/leave`, custom relays (`--relay`/`ROOK_NET_RELAY`/token), live stats and desktop telemetry, desktop Play together panel, per-guest admission prompt/revocation and guest reconnect — **implemented on Linux and native-Windows-CI-sidecar-tested**; native Windows game run, registry-distributed relay directory and a live relayed-path proof remain | 2–4 weeks |
+| 2 | Self-hosted relay + token broker; publish the signed relay directory through `rook-registry`; Terraria/Valheim live client proof and RimWorld/SS14/Hytale dedicated adapters; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
 | 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code candidate rewrite; optional BYO ZeroTier L2; MC dedicated autopilot | 3–6 weeks |
 
 Non-goals: DRG (Steam lobby), Valheim Crossplay (PlayFab), Steam/EOS matchmaking-only games, a
@@ -479,9 +489,9 @@ generic "all games" badge, and bundling a VPN driver/controller.
   is only cleared, never stopped by pid.
 - Explicit custom relays, live stats, per-guest admission/revocation and guest reconnect are
   implemented; `scripts/test-net-live.py` proves the admission/reconnect/kick path on Linux.
-  A signed community relay directory with measured relay selection, a live relayed-path proof,
-  QUIC Datagram, and live Terraria/Valheim/SS14 joins remain open; RimWorld and Hytale dedicated
-  still use manual-UI joins.
+  A local signed relay directory with measured TCP selection is implemented; distributing it
+  through `rook-registry`, a live relayed-path proof, QUIC Datagram, and live Terraria/Valheim/SS14
+  joins remain open; RimWorld and Hytale dedicated still use manual-UI joins.
 - Relay egress for modpack/world transfers; cap or bypass before a public launch.
 
 ## 11. Community relays, sidecar ownership, and adjacent ideas
@@ -492,8 +502,10 @@ These are review notes, not v1 requirements; they record what is worth borrowing
 
 A community relay model fits Rook's registry better than "players are the relays":
 
-**Not implemented yet.** v1 ships explicit per-session relays (`--relay`/`ROOK_NET_RELAY` plus
-`ROOK_NET_RELAY_TOKEN`); a signed directory and measured selection are future work.
+**Partially implemented.** v1 ships explicit per-session relays (`--relay`/`ROOK_NET_RELAY` plus
+`ROOK_NET_RELAY_TOKEN`) and a local signed directory (`ROOK_NET_RELAY_DIRECTORY` plus
+`ROOK_NET_RELAY_DIRECTORY_KEY`) with bounded TCP measurement. Registry distribution, a
+relay-specific revocation path and relay-operated token brokering remain future work.
 
 - Publish a signed `relays.json` through `rook-registry`, using the same jsDelivr mirror and
   offline-grace behavior as the module index. A dedicated relay key, separate from the release

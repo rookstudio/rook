@@ -140,8 +140,10 @@ internal sealed class TrustRotateCommand : ICommand<TrustRotateInput, ProductCom
                 new ResultField("Next anchor", nextPath),
                 new ResultField("Environment", environmentPath),
                 new ResultField(
-                    "Next", "Install this environment, then publish the next release signed with "
-                    + "the new private key and embed the new current anchor."),
+                    "Next", "Commit the next anchor to OfficialTrust, install.sh and "
+                    + "install-desktop.sh, then publish a transition release with the new key as "
+                    + "UPDATE_SIGNING_KEY and the old key as UPDATE_PREVIOUS_SIGNING_KEY; remove "
+                    + "the previous key after the rollout."),
             ]);
     }
 

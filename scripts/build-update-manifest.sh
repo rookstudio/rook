@@ -6,6 +6,9 @@
 # Usage: scripts/build-update-manifest.sh VERSION [CHANNEL] [NOTES] [ARCHIVE] [DESKTOP_ARCHIVE]
 # Key:   RL_UPDATE_SIGNING_KEY
 #        (default ~/.config/rook-signing/update-private.pem)
+#        RL_UPDATE_PREVIOUS_SIGNING_KEY optionally names the old key for a rotation release:
+#        update.json.sig is then old-signed for existing clients, update.json.sig.next is
+#        current-signed for launchers that already embed the replacement anchor.
 # The manifest names the exact archive digest, so the release process cannot publish a manifest
 # for one build beside another build's archive. The signed SHA256SUMS remains the transport check.
 set -euo pipefail
@@ -17,6 +20,7 @@ notes="${3:-}"
 archive="${4:-rl-linux-x64.tar.gz}"
 desktop_archive="${5:-rook-desktop-linux-x64.tar.gz}"
 key="${RL_UPDATE_SIGNING_KEY:-$HOME/.config/rook-signing/update-private.pem}"
+previous="${RL_UPDATE_PREVIOUS_SIGNING_KEY:-}"
 out="$root/artifacts/update.json"
 
 case "$channel" in
@@ -31,8 +35,26 @@ esac
     printf 'update manifest: signing key not found: %s\n' "$key" >&2
     exit 1
 }
+if [ -n "$previous" ] && [ ! -f "$previous" ]; then
+    printf 'update manifest: previous signing key not found: %s\n' "$previous" >&2
+    exit 1
+fi
 command -v jq >/dev/null || { printf 'update manifest: jq is required\n' >&2; exit 1; }
 command -v openssl >/dev/null || { printf 'update manifest: openssl is required\n' >&2; exit 1; }
+
+check_key() {
+    label=$1
+    path=$2
+    curve=$(openssl pkey -in "$path" -pubout -text -noout 2>/dev/null |
+        sed -n 's/.*ASN1 OID: //p' | head -1) || curve=""
+    [ "$curve" = prime256v1 ] || {
+        printf 'update manifest: %s key %s is not an EC P-256 private key (curve: %s)\n' \
+            "$label" "$path" "${curve:-unreadable}" >&2
+        exit 1
+    }
+}
+check_key current "$key"
+[ -z "$previous" ] || check_key previous "$previous"
 
 mkdir -p "$root/artifacts"
 digest=$(sha256sum "$root/artifacts/$archive" | awk '{print $1}')
@@ -59,5 +81,13 @@ jq -n \
     '{version: $version, channel: $channel, archive: $archive, notes: $notes, sha256: $sha256}
      + (if $desktop == "" then {} else {desktop: ($desktop | fromjson)} end)' \
     >"$out"
-openssl dgst -sha256 -sign "$key" -out "$out.sig" "$out"
-printf 'signed update manifest: %s (channel %s, version %s)\n' "$out" "$channel" "$version"
+if [ -n "$previous" ]; then
+    openssl dgst -sha256 -sign "$previous" -out "$out.sig" "$out"
+    openssl dgst -sha256 -sign "$key" -out "$out.sig.next" "$out"
+    printf 'signed update manifest: %s (channel %s, version %s; previous + current)\n' \
+        "$out" "$channel" "$version"
+else
+    rm -f "$out.sig.next"
+    openssl dgst -sha256 -sign "$key" -out "$out.sig" "$out"
+    printf 'signed update manifest: %s (channel %s, version %s)\n' "$out" "$channel" "$version"
+fi

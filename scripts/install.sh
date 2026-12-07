@@ -6,8 +6,9 @@
 #   scripts/install.sh --uninstall
 #
 # ARCHIVE defaults to artifacts/rl-linux-x64.tar.gz next to this repository and must contain
-# ./rl and ./modules/. When SHA256SUMS and its SHA256SUMS.sig sit beside the archive, the
-# signature is verified against the official release key before the digest is checked; a
+# ./rl and ./modules/. When SHA256SUMS and its SHA256SUMS.sig (or rotation-release
+# SHA256SUMS.sig.next) sit beside the archive, a signature is verified against the official
+# release key or RL_UPDATE_TRUST_KEY/RL_UPDATE_PREVIOUS_TRUST_KEY before the digest is checked; a
 # lone <ARCHIVE>.sha256 is verified as before. --sha256 HEX pins the digest explicitly, and
 # --no-verify skips verification only when asked. The CLI tree is
 # installed under ${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli, apart from the desktop
@@ -147,24 +148,50 @@ digest_from_sums() {
     ' "$1"
 }
 
-# A SHA256SUMS.sig proves the sums file came from the holder of the release key; it says nothing
-# about the archive until the digest it names matches the bytes on disk.
+# A SHA256SUMS.sig (or a rotation release's SHA256SUMS.sig.next) proves the sums file came from the
+# holder of a configured release key; it says nothing about the archive until the digest it names
+# matches the bytes on disk. During a rotation window the primary signature is old-signed and the
+# next signature is signed by the anchor this installer embeds; both are accepted, never required.
 verify_sums_signature() {
     sums=$1
     command -v openssl >/dev/null || fail 'openssl is required to verify SHA256SUMS.sig'
     key="$staging/release-public.pem"
+    previous_key="$staging/release-previous-public.pem"
     mkdir -p "$staging"
+    keys=()
     trust_key="${RL_UPDATE_TRUST_KEY:-}"
     if [ -n "$trust_key" ]; then
         [ -f "$trust_key" ] || \
           fail "RL_UPDATE_TRUST_KEY is not a file: $trust_key"
         cp "$trust_key" "$key"
+        keys+=("$key")
     else
         printf '%s\n' "$official_release_public_key" >"$key"
+        keys+=("$key")
     fi
-    openssl dgst -sha256 -verify "$key" -signature "$sums.sig" "$sums" >/dev/null 2>&1 || \
-      fail "signature verification failed for $sums.sig; the checksums are not from the official release key"
-    printf 'verified release signature: %s\n' "$sums.sig"
+    previous_trust_key="${RL_UPDATE_PREVIOUS_TRUST_KEY:-}"
+    if [ -n "$previous_trust_key" ]; then
+        [ -f "$previous_trust_key" ] || \
+          fail "RL_UPDATE_PREVIOUS_TRUST_KEY is not a file: $previous_trust_key"
+        cp "$previous_trust_key" "$previous_key"
+        keys+=("$previous_key")
+    fi
+    signed=false
+    for signature in "$sums.sig" "$sums.sig.next"; do
+        [ -f "$signature" ] || continue
+        signed=true
+        for candidate in "${keys[@]}"; do
+            if openssl dgst -sha256 -verify "$candidate" -signature "$signature" "$sums" \
+                >/dev/null 2>&1; then
+                printf 'verified release signature: %s\n' "$signature"
+                return 0
+            fi
+        done
+    done
+    if [ "$signed" = false ]; then
+        fail "no SHA256SUMS signature beside $sums"
+    fi
+    fail "signature verification failed for $sums; the checksums are not from a configured release key"
 }
 
 sums="$(dirname "$archive")/SHA256SUMS"
@@ -173,7 +200,7 @@ if [ "$no_verify" = true ]; then
 elif [ -n "$expected_sha256" ]; then
     verify_archive "$expected_sha256"
 elif [ -f "$sums" ]; then
-    if [ -f "$sums.sig" ]; then
+    if [ -f "$sums.sig" ] || [ -f "$sums.sig.next" ]; then
         verify_sums_signature "$sums"
     else
         printf 'install: %s is not signed; its digests are not authenticated by the release key\n' \

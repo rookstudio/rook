@@ -25,8 +25,13 @@ production composition registers a backed operation and a test exercises it.
   default, and removing the previous variable ends the window. Module manifests already verify
   against an ordered key set, and the registry uses its configured key set, so those roles rotate by
   adding the new key alongside the old one. `rl trust rotate` stages the update/revocation window
-  bundle, but the release workflow does not yet invoke a rotation; deploying the bundle and
-  re-signing the release remain operator steps.
+  bundle. The launcher release workflow now supports a transition release: setting
+  `UPDATE_PREVIOUS_SIGNING_KEY` and the repository variable `UPDATE_PREVIOUS_ANCHOR_SHA256` makes it
+  publish an old-signed `.sig` plus a new-signed `.sig.next`, which old and new clients respectively
+  verify. Committing the new embedded anchor, setting those release credentials, and removing them
+  after the rollout remain operator steps; the registry anchor is still release-only. The transition
+  path is covered by unit and hermetic signing/installer checks, not by a live GitHub release
+  rotation.
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.

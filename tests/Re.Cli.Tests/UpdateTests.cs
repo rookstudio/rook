@@ -744,6 +744,47 @@ public sealed class UpdateTests
     }
 
     [Fact]
+    public async Task A_rotation_release_is_accepted_by_the_next_anchor()
+    {
+        using var previous = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var current = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var release = await WriteSignedReleaseAsync(previous, previous);
+        try
+        {
+            // The primary signatures stay old-signed so clients with the old embedded anchor can
+            // install this release; `.sig.next` is the same bytes signed by the new anchor.
+            var manifest = File.ReadAllBytes(release.Manifest);
+            File.WriteAllBytes(
+                release.Manifest + ".sig.next",
+                current.SignData(manifest, HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+            var sumsPath = Path.Combine(release.Root, "SHA256SUMS");
+            var sums = File.ReadAllBytes(sumsPath);
+            File.WriteAllBytes(
+                sumsPath + ".sig.next",
+                current.SignData(sums, HashAlgorithmName.SHA256,
+                    DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+
+            var updates = new ProductUpdateService(
+                new HttpClient(),
+                release.Paths,
+                release.Settings,
+                currentVersion: "1.0.0",
+                releaseKeyPem: current.ExportSubjectPublicKeyInfoPem());
+
+            var check = await updates.CheckAsync(default);
+            check.Verified.Should().BeTrue();
+            check.Available.Should().BeTrue();
+            var applied = await updates.ApplyAsync(default);
+            applied.Version.Should().Be("1.1.0");
+        }
+        finally
+        {
+            Directory.Delete(release.Root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task A_bad_signature_is_refused_when_both_release_keys_are_configured()
     {
         using var current = ECDsa.Create(ECCurve.NamedCurves.nistP256);

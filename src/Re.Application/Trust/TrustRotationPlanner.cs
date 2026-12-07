@@ -4,8 +4,9 @@ namespace Re.Application.Trust;
 
 /// <summary>A validated rotation-window bundle for one trust role. The two keys are public and
 /// normalized; the caller writes them to files and points the current/previous deployment
-/// variables at those paths. The embedded anchor is not changed by this plan: a release signed by
-/// the new key must still ship the new anchor before old clients can verify it.</summary>
+/// variables at those paths. The embedded anchor is not changed by this plan: a transition release
+/// must sign the primary artifacts with the old key and <c>.sig.next</c> with the new key, then ship
+/// the new embedded anchor so both old and replacement-anchor clients can verify it.</summary>
 /// <param name="Role">The normalized role, <c>update</c>, <c>revocation</c> or <c>module</c>.</param>
 /// <param name="CurrentKeyPem">The current anchor as a normalized public-key PEM.</param>
 /// <param name="NextKeyPem">The replacement anchor as a normalized public-key PEM.</param>

@@ -39,7 +39,8 @@ if [ -f "$sums" ] && cmp -s "$tmp" "$sums"; then
 fi
 
 mv "$tmp" "$sums"
-# A signature covers the file bytes, so a changed sums file invalidates any signature beside it.
-rm -f "$sums.sig"
+# A signature covers the file bytes, so a changed sums file invalidates both a normal and a
+# rotation signature beside it.
+rm -f "$sums.sig" "$sums.sig.next"
 printf 'wrote %s:\n' "$sums"
 cat "$sums"

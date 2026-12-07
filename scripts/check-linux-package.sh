@@ -77,6 +77,18 @@ run env RL_UPDATE_TRUST_KEY="$tmp/release-key-public.pem" \
 run rl --version >/dev/null
 run "$root/scripts/install.sh" --uninstall >/dev/null
 
+# A rotation release keeps an old-signed SHA256SUMS.sig for existing clients and publishes the
+# replacement-anchor signature as SHA256SUMS.sig.next. An installer that already embeds the new
+# anchor must accept the alternate signature even though the primary does not verify.
+openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/next-release-key.pem"
+openssl pkey -in "$tmp/next-release-key.pem" -pubout -out "$tmp/next-release-key-public.pem"
+openssl dgst -sha256 -sign "$tmp/next-release-key.pem" \
+  -out "$signed/SHA256SUMS.sig.next" "$signed/SHA256SUMS"
+run env RL_UPDATE_TRUST_KEY="$tmp/next-release-key-public.pem" \
+  "$root/scripts/install.sh" "$signed/$name" >/dev/null
+run rl --version >/dev/null
+run "$root/scripts/install.sh" --uninstall >/dev/null
+
 cp "$signed/$name" "$signed/SHA256SUMS" "$signed/SHA256SUMS.sig" "$tampered/"
 printf '#' >>"$tampered/$name"
 if run env RL_UPDATE_TRUST_KEY="$tmp/release-key-public.pem" \

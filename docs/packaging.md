@@ -65,26 +65,34 @@ ignored by Git.
 
 `scripts/release-checksums.sh artifacts` writes `SHA256SUMS` in `sha256sum` format, sorted by
 filename, for whichever of the two release archives exist. It is idempotent, and rewriting the file
-drops a stale `SHA256SUMS.sig` because the signature covers the file bytes. `./gate.sh` runs it after
-the last artifact-producing step, so the list always describes what that run published.
+drops a stale `SHA256SUMS.sig` and `SHA256SUMS.sig.next` because both signatures cover the file
+bytes. `./gate.sh` runs it after the last artifact-producing step, so the list always describes what
+that run published.
 
 `scripts/sign-release.sh artifacts <ec-private-key.pem>` signs `SHA256SUMS` with
 `openssl dgst -sha256 -sign` and writes raw DER to `SHA256SUMS.sig`. It refuses a missing sums file
 and a non-P-256 key. The private key stays on the publisher's machine: the gate reads it from
 `RL_UPDATE_SIGNING_KEY` only when that variable is set, and never copies it into `artifacts/`.
-Signing is optional, so an ordinary gate run never depends on the key.
+Signing is optional, so an ordinary gate run never depends on the key. For a rotation release, set
+`RL_UPDATE_PREVIOUS_SIGNING_KEY` to the old key: the primary `.sig` is old-signed and `.sig.next` is
+signed by `RL_UPDATE_SIGNING_KEY`. `scripts/build-update-manifest.sh` follows the same convention for
+`update.json.sig` and `update.json.sig.next`.
 
 The installers verify `SHA256SUMS.sig` against the official public key embedded in
 `scripts/install.sh` and `scripts/install-desktop.sh` (the update anchor embedded in
 `OfficialTrust`) before trusting any digest in `SHA256SUMS`, and
-then hash the archive itself. A bad signature or an archive missing from the list is fatal. That
-proves the digest came from the release key rather than from the download host; it does not prove
-who wrote the installer, since the embedded key is the anchor. Verify or rebuild the installer
-through a separate channel when that matters, and rotate the key only by shipping a new installer
-that embeds the replacement. `RL_UPDATE_TRUST_KEY=<public.pem>` swaps the update anchor for a
-deployment that publishes its own release (and for the package check's throwaway key). Registry,
-module and revocation anchors are replaced independently by `RL_REGISTRY_TRUST_KEY`,
-`RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
+then hash the archive itself. A bad signature or an archive missing from the list is fatal. A
+rotation release keeps the primary `.sig` old-signed and adds `.sig.next` signed by the replacement
+anchor; installers and launchers try the primary first and then the alternate over the same bytes.
+That lets old clients install the transition release while a launcher that already embeds the new
+anchor verifies the same release. A normal release publishes only `.sig`. That proves the digest
+came from a configured release key rather than from the download host; it does not prove who wrote
+the installer, since the embedded key is the anchor. Verify or rebuild the installer through a
+separate channel when that matters. `RL_UPDATE_TRUST_KEY=<public.pem>` swaps the update anchor for a
+deployment that publishes its own release (and for the package check's throwaway key);
+`RL_UPDATE_PREVIOUS_TRUST_KEY=<public.pem>` additionally accepts the old anchor during a rotation
+window. Registry, module and revocation anchors are replaced independently by
+`RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
 `RL_REVOCATION_TRUST_KEY`.
 
 `scripts/check-linux-package.sh` covers the path: it generates a throwaway P-256 key in its temp

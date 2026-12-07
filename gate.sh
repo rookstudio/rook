@@ -175,6 +175,9 @@ fi
 step 'release identity'
 ./scripts/release.sh check || fail 'release identity is inconsistent'
 
+step 'trust anchors'
+./scripts/check-trust-anchors.sh || fail 'embedded update anchors disagree'
+
 step 'architecture'
 ./scripts/check-architecture.sh || fail 'architecture boundary violated'
 
@@ -384,6 +387,9 @@ step 'package-only SDK template'
 
 step 'linux package lifecycle'
 ./scripts/check-linux-package.sh "$archive" || fail 'linux package lifecycle'
+
+step 'release signing rotation'
+./scripts/check-release-signing.sh || fail 'release signing rotation'
 
 step 'signed release update'
 ./scripts/check-release-update.sh "$archive" || fail 'signed release update'

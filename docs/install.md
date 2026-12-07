@@ -87,9 +87,12 @@ line, so the signed sums must name the file being installed. What it does not pr
 `install.sh`: the embedded public key is the anchor, and replacing the installer replaces the anchor.
 Verify the installer binary itself through a second channel (or rebuild it from this source) when
 that trust matters. A deployment that publishes its own release replaces the anchor with
-`RL_UPDATE_TRUST_KEY=/path/to/public.pem`; the
-registry, module and revocation anchors are replaced independently by `RL_REGISTRY_TRUST_KEY`,
-`RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and `RL_REVOCATION_TRUST_KEY`.
+`RL_UPDATE_TRUST_KEY=/path/to/public.pem` and can accept the old key during a rotation window with
+`RL_UPDATE_PREVIOUS_TRUST_KEY=/path/to/old-public.pem`. A rotation release also publishes
+`SHA256SUMS.sig.next` signed by the replacement key; the installer tries the primary `.sig` and
+then `.sig.next` with every configured anchor. The registry, module and revocation anchors are
+replaced independently by `RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
+`RL_REVOCATION_TRUST_KEY`.
 
 The installer verifies `<archive>.sha256` when it exists and **fails closed** on a mismatch. To pin
 a digest explicitly, or to state that verification is deliberately skipped:

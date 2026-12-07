@@ -42,6 +42,33 @@ anchor. The module role stages the ordered `RL_MODULE_TRUST_KEYS` set; the regis
 key set and remains a release-only anchor. Signatures are admission control, not a sandbox: an
 admitted module runs as trusted code in the launcher process.
 
+**Transition signatures.** A normal release writes `update.json.sig` and `SHA256SUMS.sig` with the
+current update key. A rotation release additionally writes `update.json.sig.next` and
+`SHA256SUMS.sig.next` with the replacement key, while leaving the primary `.sig` signed by the old
+key. Old clients verify the primary; launchers and installers that already embed the replacement
+anchor fall back to `.sig.next` over the same bytes. A normal release removes a stale `.sig.next`.
+The release workflow sets this mode when `UPDATE_PREVIOUS_SIGNING_KEY` is present; it requires the
+repository variable `UPDATE_PREVIOUS_ANCHOR_SHA256` to match the old key's public fingerprint.
+`UPDATE_SIGNING_KEY` must always match the update anchor compiled in the tagged source. The update
+anchor exists in `OfficialTrust`, `scripts/install.sh` and `scripts/install-desktop.sh`;
+`scripts/check-trust-anchors.sh` refuses a release tree where they disagree.
+
+A complete update-anchor rotation is therefore:
+
+1. Run `rl trust rotate OLD.pem NEW.pem --role update --out rotation --yes` and keep the printed
+   fingerprints.
+2. Commit the normalized new public anchor to `OfficialTrust`, `scripts/install.sh` and
+   `scripts/install-desktop.sh`; bump the launcher version.
+3. Set `UPDATE_SIGNING_KEY` to the new private key, `UPDATE_PREVIOUS_SIGNING_KEY` to the old private
+   key, and the repository variable `UPDATE_PREVIOUS_ANCHOR_SHA256` to the old public fingerprint.
+4. Tag the release. The workflow publishes old-signed `.sig` plus new-signed `.sig.next`; old clients
+   install it through the primary signature, and clients already running the new anchor verify the
+   same release through `.sig.next`.
+5. After the rollout window, remove `UPDATE_PREVIOUS_SIGNING_KEY` and
+   `UPDATE_PREVIOUS_ANCHOR_SHA256`; the next release signs `.sig` with the new key only.
+6. Keep `RL_UPDATE_PREVIOUS_TRUST_KEY` only while an operator needs to accept the old anchor on a
+   deployment; remove it to end the window.
+
 ## Launcher update
 
 1. `rl update check` reads the manifest named by `updates.manifest` / `RL_UPDATE_MANIFEST`, or the

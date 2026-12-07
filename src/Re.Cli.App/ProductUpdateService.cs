@@ -428,9 +428,13 @@ internal sealed class ProductUpdateService(
             // present manifest with a missing or invalid signature remains a hard refusal.
             return null;
         }
-        var signature = await ReadResourceAsync(source + ".sig", ct).ConfigureAwait(false);
-        VerifyReleaseSignature(
-            keys, bytes, signature, "UPDATE_SIGNATURE_INVALID", "The update manifest signature");
+        await VerifyReleaseSignatureAsync(
+            keys,
+            bytes,
+            source,
+            "UPDATE_SIGNATURE_INVALID",
+            "The update manifest signature",
+            ct).ConfigureAwait(false);
 
         UpdateManifestDocument document;
         try
@@ -496,18 +500,17 @@ internal sealed class ProductUpdateService(
         CancellationToken ct)
     {
         var sumsSource = ResolveSibling(archiveSource, "SHA256SUMS");
-        var signatureSource = sumsSource + ".sig";
         var sums = await ReadResourceAsync(sumsSource, ct).ConfigureAwait(false);
-        var signature = await ReadResourceAsync(signatureSource, ct).ConfigureAwait(false);
         var keys = ReleaseKeys();
         try
         {
-            VerifyReleaseSignature(
+            await VerifyReleaseSignatureAsync(
                 keys,
                 sums,
-                signature,
+                sumsSource,
                 "UPDATE_CHECKSUM_SIGNATURE_INVALID",
-                "SHA256SUMS");
+                "SHA256SUMS",
+                ct).ConfigureAwait(false);
         }
         finally
         {
@@ -1305,12 +1308,7 @@ internal sealed class ProductUpdateService(
 
     /// <summary>Accepts a signature from either configured anchor. The payload is unchanged;
     /// only the set of trusted public keys widens during a rotation window.</summary>
-    private static void VerifyReleaseSignature(
-        ECDsa[] keys,
-        byte[] data,
-        byte[] signature,
-        string code,
-        string subject)
+    private static string? VerifyWithKeys(ECDsa[] keys, byte[] data, byte[] signature)
     {
         var encoded = Convert.ToBase64String(signature);
         string? error = null;
@@ -1318,11 +1316,50 @@ internal sealed class ProductUpdateService(
         {
             error = ModuleTrustVerifier.VerifySignature(key, data, encoded);
             if (error is null)
-                return;
+                return null;
         }
+        return error ?? "signature does not match any configured key.";
+    }
+
+    /// <summary>Verifies the primary <c>.sig</c>. A transition release also publishes
+    /// <c>.sig.next</c>, signed by the replacement anchor, so a launcher that already embeds the
+    /// next anchor can verify a release old clients still accept through the primary signature.</summary>
+    private async Task VerifyReleaseSignatureAsync(
+        ECDsa[] keys,
+        byte[] data,
+        string source,
+        string code,
+        string subject,
+        CancellationToken ct)
+    {
+        var primary = await ReadResourceAsync(source + ".sig", ct).ConfigureAwait(false);
+        var error = VerifyWithKeys(keys, data, primary);
+        if (error is null)
+            return;
+
+        var alternate = await TryReadOptionalAsync(source + ".sig.next", ct).ConfigureAwait(false);
+        if (alternate is not null && VerifyWithKeys(keys, data, alternate) is null)
+            return;
 
         throw new ProductUpdateException(
             code, $"{subject} is not from a configured release key: {error}");
+    }
+
+    private async Task<byte[]?> TryReadOptionalAsync(string source, CancellationToken ct)
+    {
+        try
+        {
+            return await ReadResourceAsync(source, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException exception)
+            when (exception.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
     }
 
     private static void DisposeReleaseKeys(IEnumerable<ECDsa> keys)

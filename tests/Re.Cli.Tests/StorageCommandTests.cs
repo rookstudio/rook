@@ -117,10 +117,80 @@ public sealed class StorageCommandTests : IDisposable
         Directory.Exists(absent).Should().BeFalse();
     }
 
-    private static async Task<SurfaceFixture.CliHarness> HarnessAsync(string storeRoot) =>
+    [Fact]
+    public async Task Usage_and_verify_audit_every_configured_root()
+    {
+        var primary = Path.Combine(_root, "store");
+        var secondary = Path.Combine(_root, "store-two");
+        var first = new ContentStore(primary);
+        var second = new ContentStore(secondary);
+        await AdmitAsync(first, "primary content");
+        await AdmitAsync(second, "secondary content");
+        var harness = await HarnessAsync(primary, secondary);
+
+        var usage = await harness.RunAsync(["storage", "usage"]);
+
+        usage.Exit.Should().Be(0);
+        usage.Written.Should().Contain("Blobs").And.Contain("2")
+            .And.Contain("Roots");
+        Compact(usage.Written).Should().Contain(Compact(secondary));
+
+        var verify = await harness.RunAsync(["storage", "verify"]);
+
+        verify.Exit.Should().Be(0);
+        verify.Written.Should().Contain("Checked").And.Contain("2")
+            .And.Contain("Roots");
+        Compact(verify.Written).Should().Contain(Compact(secondary));
+    }
+
+    [Fact]
+    public async Task A_blob_duplicated_across_roots_is_audited_once()
+    {
+        var primary = Path.Combine(_root, "store");
+        var secondary = Path.Combine(_root, "store-two");
+        var first = new ContentStore(primary);
+        var second = new ContentStore(secondary);
+        await AdmitAsync(first, "same content in both roots");
+        await AdmitAsync(second, "same content in both roots");
+        var harness = await HarnessAsync(primary, secondary);
+
+        var usage = await harness.RunAsync(["--json", "storage", "usage"]);
+        using var usageDocument = JsonDocument.Parse(usage.Written.Trim());
+        usageDocument.RootElement.GetProperty("data").GetProperty("payload")
+            .GetProperty("blobCount").GetInt64().Should().Be(1);
+
+        var verify = await harness.RunAsync(["--json", "storage", "verify"]);
+        using var verifyDocument = JsonDocument.Parse(verify.Written.Trim());
+        verifyDocument.RootElement.GetProperty("data").GetProperty("payload")
+            .GetProperty("checked").GetInt64().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Every_absent_root_reads_as_zero_without_being_created()
+    {
+        var absentPrimary = Path.Combine(_root, "never-created");
+        var absentSecondary = Path.Combine(_root, "never-created-either");
+        var harness = await HarnessAsync(absentPrimary, absentSecondary);
+
+        var usage = await harness.RunAsync(["storage", "usage"]);
+        usage.Exit.Should().Be(0);
+        usage.Written.Should().Contain("absent").And.Contain("0");
+        Compact(usage.Written).Should().Contain(Compact(absentSecondary));
+
+        var verify = await harness.RunAsync(["storage", "verify"]);
+        verify.Exit.Should().Be(0);
+        verify.Written.Should().Contain("Checked").And.Contain("0");
+
+        Directory.Exists(absentPrimary).Should().BeFalse();
+        Directory.Exists(absentSecondary).Should().BeFalse();
+    }
+
+    private static async Task<SurfaceFixture.CliHarness> HarnessAsync(params string[] storeRoots) =>
         await SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),
-            (StorageProductPlugin.Id, new StorageProductPlugin(storeRoot), TrustLevel.Trusted));
+            (StorageProductPlugin.Id,
+                new StorageProductPlugin(storeRoots[0], [.. storeRoots[1..]]),
+                TrustLevel.Trusted));
 
     private async Task<BlobId> AdmitAsync(ContentStore store, string content)
     {
@@ -128,6 +198,9 @@ public sealed class StorageCommandTests : IDisposable
         await File.WriteAllBytesAsync(file, Encoding.UTF8.GetBytes(content));
         return await store.AdmitAsync(file, "sha256", CancellationToken.None);
     }
+
+    private static string Compact(string text) =>
+        string.Concat(text.Where(character => !char.IsWhiteSpace(character)));
 
     private static void Unseal(string path)
     {

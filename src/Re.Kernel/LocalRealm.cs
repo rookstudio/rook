@@ -29,6 +29,9 @@ public sealed class LocalRealm : IRealm
     /// <param name="maxBlobBytes">Optional admission ceiling for one staged blob.</param>
     /// <param name="projections">Optional directory for the projection digest ledger; null keeps
     /// the realm verifying every derived tree in full rather than by a recorded digest.</param>
+    /// <param name="storeRoots">Every content-store root in lookup order, primary first; null keeps
+    /// the single <paramref name="store"/> root. Additional roots are searched for content and are
+    /// created only when admission places a blob in them.</param>
     public LocalRealm(
         string root,
         string stage,
@@ -37,7 +40,8 @@ public sealed class LocalRealm : IRealm
         MaterializationPolicy? materialization = null,
         string algorithm = "sha256",
         long? maxBlobBytes = null,
-        string? projections = null)
+        string? projections = null,
+        IReadOnlyList<string>? storeRoots = null)
     {
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(stage);
@@ -50,7 +54,9 @@ public sealed class LocalRealm : IRealm
                 $"unknown hash algorithm '{algorithm}'", nameof(algorithm));
         Directory.CreateDirectory(_root);
         Directory.CreateDirectory(_stage);
-        Store = new ContentStore(store, maxBlobBytes);
+        Store = storeRoots is { Count: > 0 }
+            ? new ContentStore(storeRoots, maxBlobBytes)
+            : new ContentStore(store, maxBlobBytes);
         _projections = new ProjectionLedger(projections);
 
         // The probe lives in the staging area so it measures the volume the commits rename within,

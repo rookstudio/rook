@@ -126,47 +126,108 @@ public readonly record struct MaterializationPolicy(bool Reflink, bool Hardlink)
 /// what it costs and whether every blob still names its content, without repairing either.</summary>
 public sealed class ContentStore
 {
-    private readonly string _root;
+    private readonly string[] _roots;
     private readonly long? _maxBlobBytes;
 
     /// <summary>Opens (creating if needed) a store rooted at <paramref name="root"/>.</summary>
     /// <param name="root">Directory that holds immutable blobs.</param>
     /// <param name="maxBlobBytes">Optional admission ceiling for one blob.</param>
     public ContentStore(string root, long? maxBlobBytes = null)
-        : this(root, maxBlobBytes, create: true)
+        : this([root], maxBlobBytes, create: true)
     {
     }
 
-    private ContentStore(string root, long? maxBlobBytes, bool create)
+    /// <summary>Opens (creating if needed) a store whose primary root is the first entry and whose
+    /// additional roots are searched in order. Only the primary is created here; an additional
+    /// root appears when admission places content in it.</summary>
+    /// <param name="roots">Directories that hold immutable blobs, primary first. Blanks and exact
+    /// duplicates are ignored.</param>
+    /// <param name="maxBlobBytes">Optional admission ceiling for one blob.</param>
+    public ContentStore(IReadOnlyList<string> roots, long? maxBlobBytes = null)
+        : this(roots, maxBlobBytes, create: true)
     {
+    }
+
+    private ContentStore(IReadOnlyList<string> roots, long? maxBlobBytes, bool create)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
         if (maxBlobBytes < 0)
             throw new ArgumentOutOfRangeException(nameof(maxBlobBytes));
-        _root = Path.GetFullPath(root);
+        _roots = Normalize(roots);
+        if (_roots.Length == 0)
+            throw new ArgumentException("a store needs at least one root", nameof(roots));
         _maxBlobBytes = maxBlobBytes;
         if (create)
-            Directory.CreateDirectory(_root);
+            Directory.CreateDirectory(_roots[0]);
     }
 
-    /// <summary>Opens a store for read-only inspection without creating its root. An absent root is
+    /// <summary>Opens a store for read-only inspection without creating its roots. An absent root is
     /// an ordinary state: usage is zero and verification checked nothing, rather than a probe
     /// quietly bringing a store into existence.</summary>
     /// <param name="root">Directory that holds immutable blobs; it is not created.</param>
     /// <param name="maxBlobBytes">Optional admission ceiling retained for a caller that later
     /// admits; inspection itself ignores it.</param>
     public static ContentStore OpenExisting(string root, long? maxBlobBytes = null) =>
-        new(root, maxBlobBytes, create: false);
+        new([root], maxBlobBytes, create: false);
 
-    /// <summary>Where the blobs live; the same volume as the world it serves, or every
-    /// materialization degrades to a copy across a device boundary.</summary>
-    public string Root => _root;
+    /// <summary>Opens a multi-root store for read-only inspection without creating any root.</summary>
+    /// <param name="roots">Directories that hold immutable blobs, primary first. Blanks and exact
+    /// duplicates are ignored.</param>
+    /// <param name="maxBlobBytes">Optional admission ceiling retained for a caller that later
+    /// admits; inspection itself ignores it.</param>
+    public static ContentStore OpenExisting(
+        IReadOnlyList<string> roots, long? maxBlobBytes = null) =>
+        new(roots, maxBlobBytes, create: false);
 
-    /// <summary>Where a blob is or would be. Two levels of fan-out keep directories small enough
-    /// for filesystems that still care.</summary>
-    public string PathOf(BlobId id) =>
-        Path.Combine(_root, id.Algorithm, id.Hex[..2], id.Hex);
+    /// <summary>Where the blobs live, primary first. The same volume as the world it serves keeps a
+    /// materialization a clone or a link rather than a copy across a device boundary.</summary>
+    public IReadOnlyList<string> Roots => _roots;
 
-    /// <summary>Whether the content is already held.</summary>
-    public bool Has(BlobId id) => File.Exists(PathOf(id));
+    /// <summary>The primary root: where a blob goes when no additional root has more room, and
+    /// where <see cref="PathOf"/> points when no root holds the blob.</summary>
+    public string Root => _roots[0];
+
+    /// <summary>Where a blob is or would be: the first root that holds it, otherwise the primary
+    /// root. Two levels of fan-out keep directories small enough for filesystems that still care.</summary>
+    public string PathOf(BlobId id) => FindPath(id) ?? BlobPath(Root, id);
+
+    /// <summary>Whether the content is already held in any root.</summary>
+    public bool Has(BlobId id) => FindPath(id) is not null;
+
+    private string? FindPath(BlobId id)
+    {
+        foreach (var root in _roots)
+        {
+            var path = BlobPath(root, id);
+            if (File.Exists(path))
+                return path;
+        }
+        return null;
+    }
+
+    private static string BlobPath(string root, BlobId id) =>
+        Path.Combine(root, id.Algorithm, id.Hex[..2], id.Hex);
+
+    private static StringComparer PathComparison =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    private static StringComparison PathStringComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private static string[] Normalize(IReadOnlyList<string> roots)
+    {
+        var seen = new HashSet<string>(PathComparison);
+        var normalized = new List<string>(roots.Count);
+        foreach (var root in roots)
+        {
+            if (string.IsNullOrWhiteSpace(root))
+                continue;
+            var full = Path.GetFullPath(root);
+            if (seen.Add(full))
+                normalized.Add(full);
+        }
+        return [.. normalized];
+    }
 
     /// <summary>Hashes a file without reading it into memory; a game jar is not a byte array.</summary>
     public static async Task<BlobId> DigestAsync(
@@ -221,9 +282,9 @@ public sealed class ContentStore
         }
     }
     /// <summary>Takes ownership of a written file: it becomes the blob its digest names, or is
-    /// deleted because that blob - or the same bytes under another algorithm's address - is already
-    /// held, which is where deduplication actually happens. The file is consumed either way, so a
-    /// caller cannot keep using the path it passed.</summary>
+    /// deleted because that blob - in any root, or the same bytes under another algorithm's address
+    /// - is already held, which is where deduplication actually happens. The file is consumed
+    /// either way, so a caller cannot keep using the path it passed.</summary>
     public async Task<BlobId> AdmitAsync(string path, string algorithm, CancellationToken ct)
     {
         if (_maxBlobBytes is { } limit && new FileInfo(path).Length > limit)
@@ -233,13 +294,14 @@ public sealed class ContentStore
         // recognise content it already holds under a different algorithm than the one asked for.
         var digests = await DigestAllAsync(path, algorithm, ct);
         var id = digests[algorithm];
-        var blob = PathOf(id);
-        if (File.Exists(blob))
+        if (FindPath(id) is { } existing)
         {
-            await VerifyExistingAsync(blob, id, ct);
+            await VerifyExistingAsync(existing, id, ct);
             File.Delete(path);
             return id;
         }
+
+        var root = SelectAdmissionRoot();
 
         // The same bytes may already sit under a different digest currency - one source promised
         // sha1, another sha256. Publish this address as a share of those bytes rather than a second
@@ -249,27 +311,97 @@ public sealed class ContentStore
         {
             if (string.Equals(siblingAlgorithm, algorithm, StringComparison.Ordinal))
                 continue;
-            if (File.Exists(PathOf(siblingId)) && await TryShareAsync(siblingId, id, ct))
+            if (FindPath(siblingId) is { } sibling
+                && await TryShareAsync(sibling, siblingId, root, id, ct))
             {
                 File.Delete(path);
                 return id;
             }
         }
 
+        var blob = BlobPath(root, id);
         Directory.CreateDirectory(Path.GetDirectoryName(blob)!);
+        // A unique pending name keeps two admissions of one address from deleting each other's
+        // staged file; the blob itself still appears only by the rename below.
+        var pending = $"{blob}.re-pending-{Guid.NewGuid():N}";
+        var published = false;
+        var consumed = false;
         try
         {
-            File.Move(path, blob, overwrite: false);
+            File.Move(path, pending);
+            File.Move(pending, blob, overwrite: false);
+            published = true;
         }
         catch (IOException) when (File.Exists(blob))
         {
             await VerifyExistingAsync(blob, id, ct);
             File.Delete(path);
+            if (File.Exists(pending))
+                File.Delete(pending);
+            consumed = true;
             return id;
+        }
+        finally
+        {
+            // A failed placement gives the caller its file back rather than consuming it; a
+            // successful one leaves nothing pending beside the blob.
+            if (!published && !consumed && File.Exists(pending))
+            {
+                try
+                {
+                    File.Move(pending, path);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    File.Delete(pending);
+                }
+            }
         }
 
         Seal(blob);
         return id;
+    }
+
+    /// <summary>Chooses where an admitted blob lands: the configured root with the most available
+    /// bytes, primary first on a tie and whenever the free-space probe cannot answer. The choice is
+    /// a placement decision only; lookup still reads whichever root already holds the blob.</summary>
+    private string SelectAdmissionRoot()
+    {
+        if (_roots.Length == 1)
+            return _roots[0];
+
+        var selected = _roots[0];
+        long? mostFree = AvailableFreeBytes(selected);
+        if (mostFree is null)
+            return selected;
+        foreach (var root in _roots.AsSpan(1))
+        {
+            var free = AvailableFreeBytes(root);
+            if (free is null)
+                continue;
+            if (free > mostFree)
+            {
+                selected = root;
+                mostFree = free;
+            }
+        }
+        return selected;
+    }
+
+    private static long? AvailableFreeBytes(string root)
+    {
+        try
+        {
+            var volume = Path.GetPathRoot(Path.GetFullPath(root));
+            if (string.IsNullOrEmpty(volume))
+                return null;
+            return new DriveInfo(volume).AvailableFreeSpace;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+                                      or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Publishes <paramref name="alias"/> as a link or clone of an equivalent blob already
@@ -278,9 +410,9 @@ public sealed class ContentStore
     /// bytes - is the right share and a clone is the fallback. Returns false when the source no
     /// longer verifies or the filesystem can neither link nor clone; the caller then stores the
     /// bytes it holds. The alias appears by rename, so a reader never sees a partial share.</summary>
-    private async Task<bool> TryShareAsync(BlobId source, BlobId alias, CancellationToken ct)
+    private async Task<bool> TryShareAsync(
+        string from, BlobId source, string root, BlobId alias, CancellationToken ct)
     {
-        var from = PathOf(source);
         try
         {
             await VerifyExistingAsync(from, source, ct);
@@ -290,10 +422,9 @@ public sealed class ContentStore
             return false; // an equivalent blob that no longer holds its content is no basis to share
         }
 
-        var to = PathOf(alias);
+        var to = BlobPath(root, alias);
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-        var pending = to + ".re-pending";
-        File.Delete(pending);
+        var pending = $"{to}.re-pending-{Guid.NewGuid():N}";
         try
         {
             if (!FileLinks.TryHardLink(pending, from) && !FileLinks.TryClone(from, pending))
@@ -341,15 +472,18 @@ public sealed class ContentStore
         }
     }
 
-    /// <summary>Every blob the store currently holds, read from the layout on disk. A file whose
-    /// path does not spell a valid <see cref="BlobId"/> — a stray, a half-written <c>.re-pending</c>,
-    /// anything a fetch or a hand left behind — is skipped rather than reported, because it is not a
-    /// blob and a collector must never treat a name it cannot parse as content to reason about.</summary>
+    /// <summary>Every blob the store currently holds across all roots, read from the layout on disk
+    /// and reported once even when several roots hold the same address. A file whose path does not
+    /// spell a valid <see cref="BlobId"/> — a stray, a half-written <c>.re-pending</c>, anything a
+    /// fetch or a hand left behind — is skipped rather than reported, because it is not a blob and a
+    /// collector must never treat a name it cannot parse as content to reason about.</summary>
     public IEnumerable<BlobId> Enumerate()
     {
+        var seen = new HashSet<BlobId>();
+        foreach (var root in _roots)
         foreach (var algorithm in BlobId.Algorithms)
         {
-            var algorithmRoot = Path.Combine(_root, algorithm);
+            var algorithmRoot = Path.Combine(root, algorithm);
             if (!Directory.Exists(algorithmRoot))
                 continue;
             foreach (var fanout in Directory.EnumerateDirectories(algorithmRoot))
@@ -361,40 +495,48 @@ public sealed class ContentStore
                 // reported as a collectable blob.
                 if (Path.GetFileName(fanout) != hex[..Math.Min(2, hex.Length)])
                     continue;
-                if (BlobId.TryParse($"{algorithm}:{hex}", out var id) && File.Exists(PathOf(id)))
+                if (BlobId.TryParse($"{algorithm}:{hex}", out var id)
+                    && File.Exists(BlobPath(root, id))
+                    && seen.Add(id))
                     yield return id;
             }
         }
     }
 
-    /// <summary>Deletes one held blob, returning true when it existed. A blob is read-only, so the
-    /// seal is lifted before the unlink; a blob already gone is a no-op, so a re-run after a partial
-    /// collection is safe. This is the only place the store removes content, and it removes exactly
-    /// the address it is given — never a range, never a guess.</summary>
+    /// <summary>Deletes every copy of one held blob, returning true when any existed. A blob is
+    /// read-only, so the seal is lifted before the unlink; a blob already gone is a no-op, so a
+    /// re-run after a partial collection is safe. This is the only place the store removes content,
+    /// and it removes exactly the address it is given — never a range, never a guess.</summary>
     public bool Collect(BlobId id)
     {
-        var blob = PathOf(id);
-        if (!File.Exists(blob))
-            return false;
-        try
+        var removed = false;
+        foreach (var root in _roots)
         {
-            // The blob was sealed read-only at admission; on Windows a read-only file cannot be
-            // deleted, and a Unix directory write is what actually authorizes the unlink, so clear
-            // the attribute first and let the delete speak for permission.
-            if (OperatingSystem.IsWindows())
-                File.SetAttributes(blob, FileAttributes.Normal);
+            var blob = BlobPath(root, id);
+            if (!File.Exists(blob))
+                continue;
+            try
+            {
+                // The blob was sealed read-only at admission; on Windows a read-only file cannot be
+                // deleted, and a Unix directory write is what actually authorizes the unlink, so
+                // clear the attribute first and let the delete speak for permission.
+                if (OperatingSystem.IsWindows())
+                    File.SetAttributes(blob, FileAttributes.Normal);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // If the attribute cannot be cleared the delete below will report the real failure.
+            }
+            File.Delete(blob);
+            removed = true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            // If the attribute cannot be cleared the delete below will report the real failure.
-        }
-        File.Delete(blob);
-        return true;
+        return removed;
     }
 
     /// <summary>What the store spends on content, read from the same layout <see cref="Enumerate"/>
-    /// walks. The root is never created and no file is touched beyond opening it for its length, so
-    /// a monitoring surface can call this without changing what it measures.</summary>
+    /// walks. A blob held in more than one root is one entry, not two. No root is created and no
+    /// file is touched beyond opening it for its length, so a monitoring surface can call this
+    /// without changing what it measures.</summary>
     public ContentStoreUsage Usage()
     {
         var algorithms = new SortedDictionary<string, (long Count, long Bytes)>(StringComparer.Ordinal);
@@ -427,7 +569,8 @@ public sealed class ContentStore
     }
 
     /// <summary>Re-hashes every blob the store holds and reports each one whose bytes no longer
-    /// name it. With <paramref name="includeStrays"/> the walk also names files outside the
+    /// name it. A blob held in more than one root is checked once. With
+    /// <paramref name="includeStrays"/> the walk also names files outside the
     /// <c>&lt;algorithm&gt;/&lt;2-hex&gt;/&lt;hex&gt;</c> layout, which are never blobs however
     /// plausible their name. Verification only reads: a corrupt blob or a stray is reported, not
     /// deleted, moved or repaired, because deciding what content should exist is the caller's
@@ -442,7 +585,7 @@ public sealed class ContentStore
         foreach (var id in Enumerate())
         {
             ct.ThrowIfCancellationRequested();
-            var blob = PathOf(id);
+            var blob = FindPath(id) ?? PathOf(id);
             checkedBlobs++;
             try
             {
@@ -463,40 +606,67 @@ public sealed class ContentStore
         }
 
         IReadOnlyList<string> strays = [];
-        if (includeStrays && Directory.Exists(_root))
+        if (includeStrays)
         {
-            var found = new List<string>();
-            try
+            var found = new SortedSet<string>(StringComparer.Ordinal);
+            foreach (var root in _roots)
             {
-                foreach (var file in Directory.EnumerateFiles(
-                             _root, "*", SearchOption.AllDirectories))
+                if (!Directory.Exists(root))
+                    continue;
+                try
                 {
-                    ct.ThrowIfCancellationRequested();
-                    if (!IsBlobPath(file))
-                        found.Add(StoreRelative(file));
+                    foreach (var file in Directory.EnumerateFiles(
+                                 root, "*", SearchOption.AllDirectories))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (!IsBlobPath(root, file))
+                            found.Add(Path.GetRelativePath(root, file));
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // A directory that disappears mid-walk ends the stray list at what was reachable.
                 }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                // A directory that disappears mid-walk ends the stray list at what was reachable.
-            }
 
-            found.Sort(StringComparer.Ordinal);
-            strays = found;
+            strays = [.. found];
         }
 
         corrupt.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
         return new ContentStoreVerification(checkedBlobs, corrupt, strays);
     }
 
-    private string StoreRelative(string path) => Path.GetRelativePath(_root, path);
+    /// <summary>Reports a blob path relative to the deepest configured root that contains it,
+    /// falling back to the primary root when no configured root does.</summary>
+    private string StoreRelative(string path)
+    {
+        var full = Path.GetFullPath(path);
+        string? containing = null;
+        foreach (var root in _roots)
+        {
+            var fullRoot = Path.GetFullPath(root);
+            var prefix = Path.EndsInDirectorySeparator(fullRoot)
+                ? fullRoot
+                : fullRoot + Path.DirectorySeparatorChar;
+            if (full.Equals(fullRoot, PathStringComparison)
+                || full.StartsWith(prefix, PathStringComparison)
+                || full.StartsWith(
+                    prefix.Replace(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    PathStringComparison))
+            {
+                if (containing is null || fullRoot.Length > containing.Length)
+                    containing = fullRoot;
+            }
+        }
+        return Path.GetRelativePath(containing ?? Root, full);
+    }
 
     /// <summary>The layout check strays are found by: three relative components, a known
     /// algorithm, the fan-out directory equal to the digest's first two digits, and a digest the
     /// parser accepts. A file that fails any part is not addressable and therefore not a blob.</summary>
-    private bool IsBlobPath(string path)
+    private static bool IsBlobPath(string root, string path)
     {
-        var parts = Path.GetRelativePath(_root, path)
+        var parts = Path.GetRelativePath(root, path)
             .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         return parts.Length == 3
             && BlobId.TryParse($"{parts[0]}:{parts[2]}", out var id)

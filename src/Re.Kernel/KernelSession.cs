@@ -47,6 +47,57 @@ public sealed record KernelWorkspace(string Root)
     /// <summary>An explicit store location. Null keeps the store beside the world.</summary>
     public string? StoreRoot { get; init; }
 
+    /// <summary>Additional content-store roots after <see cref="Store"/>, in lookup order. The
+    /// primary is always <see cref="Store"/>; blanks and duplicates are ignored. Null keeps the
+    /// store single-root.</summary>
+    public IReadOnlyList<string>? AdditionalStoreRoots { get; init; }
+
+    /// <summary>Every content-store root in lookup order: <see cref="Store"/> first, then
+    /// <see cref="AdditionalStoreRoots"/> with blanks and exact duplicates removed, so admission and
+    /// lookup agree on which root wins a tie.</summary>
+    public IReadOnlyList<string> StoreRoots
+    {
+        get
+        {
+            var roots = new List<string> { Store };
+            var seen = new HashSet<string>(PathComparison) { Path.GetFullPath(Store) };
+            foreach (var root in AdditionalStoreRoots ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(root))
+                    continue;
+                if (seen.Add(Path.GetFullPath(root)))
+                    roots.Add(root);
+            }
+            return roots;
+        }
+    }
+
+    /// <summary>Reads an OS path list, as <c>RL_KERNEL_STORE_ROOTS</c> carries it: entries split on
+    /// <see cref="Path.PathSeparator"/>, blanks ignored, exact duplicates removed in first-seen
+    /// order. Each surviving entry is made absolute; an empty variable yields no additional roots.
+    /// </summary>
+    public static IReadOnlyList<string> ParseStoreRoots(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return [];
+
+        var seen = new HashSet<string>(PathComparison);
+        var roots = new List<string>();
+        foreach (var part in value.Split(Path.PathSeparator))
+        {
+            var entry = part.Trim();
+            if (entry.Length == 0)
+                continue;
+            var full = Path.GetFullPath(entry);
+            if (seen.Add(full))
+                roots.Add(full);
+        }
+        return roots;
+    }
+
+    private static StringComparer PathComparison =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
     /// <summary>The journal database.</summary>
     public string Journal => Path.Combine(Root, "journal.db");
 
@@ -315,7 +366,8 @@ public sealed class KernelSession : IAsyncDisposable
             ? workspace.Projections
             : Path.Combine(workspace.Projections, "roots", RootKey(root.Id));
         return new LocalRealm(
-            root.Path, workspace.Stage, workspace.Store, projections: projections);
+            root.Path, workspace.Stage, workspace.Store,
+            storeRoots: workspace.StoreRoots, projections: projections);
     }
 
     private static string RootKey(string id) =>

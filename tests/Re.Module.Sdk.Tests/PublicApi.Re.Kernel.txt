@@ -103,7 +103,9 @@ type Re.Kernel.CapabilityRefusedException
   ctor(Re.Kernel.Contracts.Diagnostic)
   property Re.Kernel.Contracts.Diagnostic Diagnostic
 type Re.Kernel.ContentStore
+  ctor(System.Collections.Generic.IReadOnlyList<System.String>, System.Nullable<System.Int64>)
   ctor(System.String, System.Nullable<System.Int64>)
+  method Re.Kernel.ContentStore OpenExisting(System.Collections.Generic.IReadOnlyList<System.String>, System.Nullable<System.Int64>)
   method Re.Kernel.ContentStore OpenExisting(System.String, System.Nullable<System.Int64>)
   method Re.Kernel.ContentStoreUsage Usage()
   method Re.Kernel.Materialization Materialize(Re.Kernel.BlobId, System.String, Re.Kernel.MaterializationPolicy)
@@ -114,6 +116,7 @@ type Re.Kernel.ContentStore
   method System.Threading.Tasks.Task<Re.Kernel.BlobId> AdmitAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Kernel.BlobId> DigestAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Kernel.ContentStoreVerification> VerifyAsync(System.Boolean, System.Threading.CancellationToken)
+  property System.Collections.Generic.IReadOnlyList<System.String> Roots
   property System.String Root
 type Re.Kernel.ContentStoreAlgorithmUsage
   ctor(System.String, System.Int64, System.Int64)
@@ -280,9 +283,12 @@ type Re.Kernel.KernelWorkspace
   method System.Boolean Equals(System.Object)
   method System.Boolean op_Equality(Re.Kernel.KernelWorkspace, Re.Kernel.KernelWorkspace)
   method System.Boolean op_Inequality(Re.Kernel.KernelWorkspace, Re.Kernel.KernelWorkspace)
+  method System.Collections.Generic.IReadOnlyList<System.String> ParseStoreRoots(System.String)
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String)
+  property System.Collections.Generic.IReadOnlyList<System.String> AdditionalStoreRoots
+  property System.Collections.Generic.IReadOnlyList<System.String> StoreRoots
   property System.String ApplyLock
   property System.String Journal
   property System.String Projections
@@ -304,7 +310,7 @@ type Re.Kernel.LocalArchiveFetcher
   method System.Threading.Tasks.Task FetchAsync(Re.Kernel.Contracts.ICapability, Re.Kernel.Contracts.Effect, System.IO.Stream, System.Threading.CancellationToken)
   property System.String Kind
 type Re.Kernel.LocalRealm
-  ctor(System.String, System.String, System.String, System.String, System.Nullable<Re.Kernel.MaterializationPolicy>, System.String, System.Nullable<System.Int64>, System.String)
+  ctor(System.String, System.String, System.String, System.String, System.Nullable<Re.Kernel.MaterializationPolicy>, System.String, System.Nullable<System.Int64>, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
   field System.String StoreSourceKind = store
   method System.Boolean Exists(System.String)
   method System.Byte[] Read(Re.Kernel.Contracts.ICapability, System.String)

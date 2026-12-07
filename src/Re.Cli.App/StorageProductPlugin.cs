@@ -11,13 +11,15 @@ namespace Re.Cli.App;
 /// every blob still hashes to the address that names it. The plugin owns no repair path, because
 /// deciding what content should exist belongs to a collector over reachability, not to an
 /// inspector that would rewrite bytes it was asked only to read.</summary>
-internal sealed class StorageProductPlugin(string storeRoot) : IPlugin
+internal sealed class StorageProductPlugin(
+    string storeRoot,
+    IReadOnlyList<string>? additionalRoots = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.storage");
 
     public void Configure(IPluginBuilder builder)
     {
-        builder.Export(_ => new StorageCommandSource(storeRoot));
+        builder.Export(_ => new StorageCommandSource(Combine(storeRoot, additionalRoots)));
         builder.AddCommand<StorageUsageCommand, StorageUsageInput, ProductCommandResult>();
         builder.AddCommand<StorageVerifyCommand, StorageVerifyInput, ProductCommandResult>();
     }
@@ -26,10 +28,30 @@ internal sealed class StorageProductPlugin(string storeRoot) : IPlugin
         Task.CompletedTask;
 
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+
+    private static IReadOnlyList<string> Combine(
+        string primary, IReadOnlyList<string>? additionalRoots)
+    {
+        var roots = new List<string> { primary };
+        var seen = new HashSet<string>(
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
+        {
+            Path.GetFullPath(primary),
+        };
+        foreach (var root in additionalRoots ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(root))
+                continue;
+            if (seen.Add(Path.GetFullPath(root)))
+                roots.Add(root);
+        }
+        return roots;
+    }
 }
 
-/// <summary>The store root this plugin's commands inspect; the same path the kernel composes.</summary>
-internal sealed record StorageCommandSource(string Root);
+/// <summary>The content-store roots this plugin's commands inspect; the primary the kernel composes
+/// comes first, exactly as admission and lookup order them.</summary>
+internal sealed record StorageCommandSource(IReadOnlyList<string> Roots);
 
 /// <summary>Blob count, total bytes and the per-algorithm split, without creating an absent store.</summary>
 [Command("re.product/storage.usage", Summary = "Show content-store usage",
@@ -45,7 +67,8 @@ internal sealed class StorageUsageCommand(StorageCommandSource source)
     public Task<ProductCommandResult> HandleAsync(
         StorageUsageInput input, IExecutionContext context, CancellationToken ct)
     {
-        var usage = ContentStore.OpenExisting(source.Root).Usage();
+        var store = ContentStore.OpenExisting(source.Roots);
+        var usage = store.Usage();
         var fields = new List<ResultField>
         {
             new("Blobs", usage.BlobCount.ToString(CultureInfo.InvariantCulture)),
@@ -60,7 +83,8 @@ internal sealed class StorageUsageCommand(StorageCommandSource source)
                 + $"{StorageText.Bytes(algorithm.TotalBytes)}"));
         }
 
-        if (!Directory.Exists(source.Root))
+        fields.Add(new ResultField("Roots", string.Join(", ", store.Roots)));
+        if (store.Roots.All(root => !Directory.Exists(root)))
             fields.Add(new ResultField("Store", "absent"));
 
         return Task.FromResult<ProductCommandResult>(
@@ -84,8 +108,8 @@ internal sealed class StorageVerifyCommand(StorageCommandSource source)
     public async Task<ProductCommandResult> HandleAsync(
         StorageVerifyInput input, IExecutionContext context, CancellationToken ct)
     {
-        var verification = await ContentStore
-            .OpenExisting(source.Root)
+        var store = ContentStore.OpenExisting(source.Roots);
+        var verification = await store
             .VerifyAsync(input.Strays, ct)
             .ConfigureAwait(false);
         var fields = new List<ResultField>
@@ -105,7 +129,8 @@ internal sealed class StorageVerifyCommand(StorageCommandSource source)
         foreach (var stray in verification.Strays.Take(ShownEntries))
             fields.Add(new ResultField("Stray", stray));
 
-        if (!Directory.Exists(source.Root))
+        fields.Add(new ResultField("Roots", string.Join(", ", store.Roots)));
+        if (store.Roots.All(root => !Directory.Exists(root)))
             fields.Add(new ResultField("Store", "absent"));
 
         if (verification.Corrupt.Count == 0)

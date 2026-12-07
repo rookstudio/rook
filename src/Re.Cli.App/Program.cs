@@ -30,7 +30,11 @@ using System.Runtime.InteropServices;
 var paths = ProductPaths.FromEnvironment();
 var moduleWorker = string.Equals(
     Environment.GetEnvironmentVariable("RL_MODULE_WORKER"), "1", StringComparison.Ordinal);
-var workspace = new KernelWorkspace(paths.KernelWorkspace);
+var workspace = new KernelWorkspace(paths.KernelWorkspace)
+{
+    AdditionalStoreRoots = KernelWorkspace.ParseStoreRoots(
+        Environment.GetEnvironmentVariable("RL_KERNEL_STORE_ROOTS")),
+};
 SqliteAppStore store;
 try
 {
@@ -313,7 +317,7 @@ Add(
     TrustLevel.Signed);
 Add(
     StorageProductPlugin.Id,
-    new StorageProductPlugin(workspace.Store),
+    new StorageProductPlugin(workspace.Store, workspace.AdditionalStoreRoots),
     TrustLevel.Trusted);
 Add(
     DaemonProductPlugin.Id,

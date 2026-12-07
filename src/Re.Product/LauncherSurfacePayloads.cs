@@ -84,6 +84,31 @@ public sealed record LauncherSnapshotDeleteView(
     string SnapshotId,
     bool Deleted);
 
+/// <summary>Every content profile the installed games expose.</summary>
+public sealed record LauncherContentProfileList(IReadOnlyList<ContentProfile> Profiles);
+
+/// <summary>One bounded content catalog result.</summary>
+public sealed record LauncherContentPackageList(IReadOnlyList<ContentPackage> Packages);
+
+/// <summary>One game instance's save surface as the platform save list reads it.</summary>
+public sealed record LauncherSaveSetView(
+    string GameId,
+    string InstanceId,
+    string DisplayName,
+    string? GameVersion,
+    int Roots,
+    int Snapshots,
+    string? LastSnapshotAt);
+
+/// <summary>Every save set the installed games expose.</summary>
+public sealed record LauncherSaveSetList(IReadOnlyList<LauncherSaveSetView> Sets);
+
+/// <summary>One instance's snapshots with the game id the platform key uses.</summary>
+public sealed record LauncherSaveSnapshotList(
+    string GameId,
+    string InstanceId,
+    IReadOnlyList<SaveSnapshot> Snapshots);
+
 /// <summary>One store collection result. It is the same shape for a dry run, a confirmed sweep and
 /// a clean store, so a surface reads the numbers instead of the phrasing;
 /// <paramref name="NothingToCollect"/> marks the no-op case and <paramref name="Confirmed"/>

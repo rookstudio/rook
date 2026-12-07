@@ -307,6 +307,17 @@ Add(
         moduleServices.Require<ServerBrowserRegistry>()),
     TrustLevel.Signed);
 Add(
+    SaveProductPlugin.Id,
+    new SaveProductPlugin(
+        moduleServices.Require<IGameStatusRegistry>(),
+        moduleServices.Require<IStore>(),
+        moduleServices.Require<KernelWorkspace>()),
+    TrustLevel.Trusted);
+Add(
+    ContentProductPlugin.Id,
+    new ContentProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
+    TrustLevel.Signed);
+Add(
     DoctorProductPlugin.Id,
     DoctorProductPlugin.CreateProduction(
         workspace,

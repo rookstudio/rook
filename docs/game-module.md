@@ -200,6 +200,39 @@ declares post-exit hooks cannot detach: an explicit `--detach` is refused with
 `launch.detach-hooks`, and the daemon's default detach keeps that launch supervised so the hooks
 run in order. A plain `rl launch` without `--detach` is still supervised.
 
+### Content and save capabilities
+
+The same `IGameStatus` contribution may implement `IContentGame` and/or `ISaveGame`. This is how a
+game exposes a neutral content profile and its user-owned save roots without a second registration:
+
+```csharp
+internal sealed class AcmeGameStatus(...) : IGameStatus, IContentGame, ISaveGame
+{
+    public string Id => "eco:acme";
+    public string GameId => Id;
+
+    public Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(CancellationToken ct) =>
+        // installed mods/packs, versions already resolved by the game's own state
+        ...;
+
+    public Task<ContentResolution> ResolveAsync(ContentPlanRequest request, CancellationToken ct) =>
+        // pure plan; the existing install command remains the mutation path
+        ...;
+
+    public Task<IReadOnlyList<SaveSet>> ListAsync(CancellationToken ct) =>
+        // absolute roots + stable ids, e.g. new SaveRoot("saves", "/home/me/.../Saves")
+        ...;
+
+    public Task<SaveSet?> GetAsync(string instanceId, CancellationToken ct) => ...;
+}
+```
+
+`IContentGame` is read/plan only. `ISaveGame` declares roots; `SaveSnapshotWorkflow` owns capture,
+the shared `platform/save-snapshot` manifest, confirmation, the safety snapshot, retention and
+restore confinement. The platform commands are `rl content list|search|plan` and
+`rl saves list|create|restore|delete`; a game may keep its own command surface over the same
+records.
+
 Set `PlayDescriptor.NativeRichPresence: true` only when the game has its own Discord Rich Presence.
 The optional Discord provider then leaves that game's own RPC in control in `auto` mode instead of
 publishing a competing Rook activity. Users can override the decision per game with

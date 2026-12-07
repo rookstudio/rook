@@ -432,6 +432,11 @@ public sealed class ModuleTestHost : IAsyncDisposable
     /// <summary>The store backing the host.</summary>
     public IStore Store { get; }
 
+    /// <summary>The migration-aware store the loaded modules actually see. It differs from
+    /// <see cref="Store"/> because registered components pass through their versioning wrapper;
+    /// a test that seeds a module's durable state must write here, exactly as the module would.</summary>
+    public IStore ModuleStore => _host.Store;
+
     /// <summary>The event bus backing the host.</summary>
     public IEvents Events { get; }
 

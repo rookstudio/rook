@@ -185,6 +185,11 @@ production composition registers a backed operation and a test exercises it.
   loopback endpoint record, keeping no store of its own; `rl ops list` and the desktop see the same
   operations.
 
+- Game-neutral content is read/plan only (`rl content list|search|plan`); the game's own install
+  command remains the mutation path, and there is no platform-wide resolver or deployment engine.
+- Save snapshots are local manifests only (`rl saves`), and only for a game that implements
+  `ISaveGame`; no hosted or cross-device save sync is implemented.
+
 ## Desktop and platforms
 
 - The desktop shell is an early shipping surface. The Linux bundle and package lifecycle are built

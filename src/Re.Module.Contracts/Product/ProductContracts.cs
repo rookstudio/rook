@@ -33,6 +33,12 @@ public interface IPackOperations : IProductOperations;
 /// <summary>Instance snapshot and restore use cases exposed to product surfaces.</summary>
 public interface ISnapshotOperations : IProductOperations;
 
+/// <summary>Game-neutral save snapshot use cases exposed to product surfaces.</summary>
+public interface ISaveOperations : IProductOperations;
+
+/// <summary>Game-neutral content profile, catalog and plan use cases exposed to product surfaces.</summary>
+public interface IContentOperations : IProductOperations;
+
 /// <summary>Content-store maintenance use cases exposed to product surfaces.</summary>
 public interface IStoreOperations : IProductOperations;
 

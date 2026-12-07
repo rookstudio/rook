@@ -180,6 +180,13 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl sunrise accounts` | `SunriseAccountView` | Whether Play can use an online session |
 | `rl sunrise mods` | `SunriseModList` | Installed Sunrise mod files |
 | `rl sunrise install` / `prepare` / `setup` | `SunriseResultView` | Setup outcome and next command |
+| `rl content list` | `LauncherContentProfileList` | Every game's installed content profile |
+| `rl content search` | `LauncherContentPackageList` | One instance's catalog results |
+| `rl content plan` | `ContentResolution` | Exact packages and conflicts before any install |
+| `rl saves list` | `LauncherSaveSetList` | Save sets and snapshot counts |
+| `rl saves create` | `SaveSnapshot` | New platform save restore point |
+| `rl saves restore` | `SaveRestore` | Restore outcome with its safety snapshot |
+| `rl saves delete` | `SaveSnapshot` | Deleted restore point |
 | `rl stats summary` | `PlayStatsSummary` | Local totals, today/week/month, every game aggregate and live sessions |
 | `rl stats game` | `GameStats` | One game's aggregate and per-instance breakdown |
 | `rl stats sessions` | `PlaySessionList` | Retained session history, newest first |

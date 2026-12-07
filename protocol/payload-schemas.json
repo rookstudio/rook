@@ -2,6 +2,80 @@
   "generatedBy": "tools/Re.PayloadGen",
   "schemaVersion": 2,
   "payloads": {
+    "ContentResolution": {
+      "schemaVersion": 2,
+      "properties": {
+        "canApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "ref": "ContentPackage",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentStoreRelocation": {
+      "schemaVersion": 2,
+      "properties": {
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "target": {
+          "type": "string",
+          "nullable": false
+        },
+        "moved": {
+          "type": "integer",
+          "nullable": false
+        },
+        "skipped": {
+          "type": "integer",
+          "nullable": false
+        },
+        "movedBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "corrupt": {
+          "type": "array",
+          "items": {
+            "ref": "ContentStoreCorruption",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "healthy": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
     "ContentStoreUsage": {
       "schemaVersion": 2,
       "properties": {
@@ -146,6 +220,32 @@
         }
       }
     },
+    "LauncherContentPackageList": {
+      "schemaVersion": 2,
+      "properties": {
+        "packages": {
+          "type": "array",
+          "items": {
+            "ref": "ContentPackage",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherContentProfileList": {
+      "schemaVersion": 2,
+      "properties": {
+        "profiles": {
+          "type": "array",
+          "items": {
+            "ref": "ContentProfile",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
     "LauncherDaemonStatusView": {
       "schemaVersion": 2,
       "properties": {
@@ -237,6 +337,19 @@
           "type": "array",
           "items": {
             "ref": "LauncherGameView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherSaveSetList": {
+      "schemaVersion": 2,
+      "properties": {
+        "sets": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherSaveSetView",
             "nullable": false
           },
           "nullable": false
@@ -968,6 +1081,76 @@
             "ref": "PlaySession",
             "nullable": false
           },
+          "nullable": false
+        }
+      }
+    },
+    "SaveRestore": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "snapshotId": {
+          "type": "string",
+          "nullable": false
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "safetySnapshot": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "SaveSnapshot": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "snapshotId": {
+          "type": "string",
+          "nullable": false
+        },
+        "label": {
+          "type": "string",
+          "nullable": true
+        },
+        "createdUtc": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "ref": "SaveSnapshotEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "automatic": {
+          "type": "boolean",
           "nullable": false
         }
       }

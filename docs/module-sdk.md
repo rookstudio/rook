@@ -175,6 +175,27 @@ Account and share contributions are collected during registration, then applied 
 install validation therefore never mutates the live composition. Duplicate provider or game ids are
 reported by the loader and by conformance.
 
+### Content and save capabilities
+
+A game's one `IGameStatus` contribution may also implement `IContentGame` and/or `ISaveGame`.
+They are optional capabilities on the same object, not a second registration: the platform
+discovers them by type from `IGameStatusRegistry.ListAsync`, so a game keeps one identity and one
+lifecycle.
+
+- `IContentGame` returns `ContentProfile` records (installed entries, version policy and declared
+  source prefixes), searches a catalog, and resolves a `ContentPlanRequest` into exact
+  `ContentPackage` records. Resolution is a preview; the game's existing install command remains
+  the only mutation path. `rl content list|search|plan` is the neutral read surface.
+- `ISaveGame` returns `SaveSet` records: absolute roots, stable root ids, exclusions and a
+  retention count. `SaveSnapshotWorkflow` owns capture, the content-addressed `SaveSnapshot`
+  manifest, confirmation, the automatic safety snapshot, retention and restore confinement.
+  `rl saves list|create|restore|delete` is the neutral surface. A game never stores its own
+  snapshot manifest component; `platform/save-snapshot` is registered once by the platform.
+
+Both interfaces are additive: a game with no content model or no save model simply does not
+implement them. An implementation is trusted startup code, exactly like every other module
+extension.
+
 ### Netplay adapters
 
 A game module can contribute an `INetplayGame` to the host-seeded `NetplayGameRegistry` during

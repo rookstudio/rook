@@ -1,0 +1,214 @@
+namespace Re.Product;
+
+/// <summary>The stable content kinds a profile or catalog result can carry. A game may add its own
+/// token; a surface renders a known kind specially and falls back to the token for the rest.</summary>
+public static class ContentKinds
+{
+    /// <summary>A game modification: a jar, pak, bepinex plugin or the game's equivalent.</summary>
+    public const string Mod = "mod";
+
+    /// <summary>A distributable pack that owns an instance's whole content set.</summary>
+    public const string Modpack = "modpack";
+
+    /// <summary>Client-side resource or texture content.</summary>
+    public const string ResourcePack = "resourcepack";
+
+    /// <summary>Client-side shader content.</summary>
+    public const string ShaderPack = "shaderpack";
+
+    /// <summary>Data-driven content layered on a world or a game.</summary>
+    public const string DataPack = "datapack";
+
+    /// <summary>A user-owned world or save, when the game exposes it as content.</summary>
+    public const string World = "world";
+
+    /// <summary>A kind the platform does not know; the game owns the meaning.</summary>
+    public const string Other = "other";
+}
+
+/// <summary>The version policies a content profile can declare. They are stable strings because a
+/// profile is persisted and read by a surface that never sees the game's own enum.</summary>
+public static class ContentVersionPolicies
+{
+    /// <summary>Install the exact version the profile or request names.</summary>
+    public const string Exact = "exact";
+
+    /// <summary>Install the newest compatible version, ignoring any existing pin.</summary>
+    public const string Latest = "latest";
+
+    /// <summary>Install the newest version compatible with the instance's game version and loader.</summary>
+    public const string LatestCompatible = "latest-compatible";
+}
+
+/// <summary>How a game resolves content. The policy is data, not a sequence of game-specific
+/// branches in a surface: a pack pins exact versions, a loose mod resolves the newest compatible
+/// dependency closure, and a game that cannot resolve dependencies says so.</summary>
+public sealed record ContentPolicy(
+    string Install = ContentVersionPolicies.LatestCompatible,
+    string Pack = ContentVersionPolicies.Exact,
+    bool ResolveDependencies = true,
+    bool CheckUpdates = true);
+
+/// <summary>One outside source a content profile may reach while resolving or applying content.
+/// The platform shows these before consent; it never infers a host from a package id.</summary>
+public sealed record ContentSource(string Kind, string Prefix, string Purpose);
+
+/// <summary>The stable codes a content refusal carries. A surface renders the code, not the prose.</summary>
+public static class ContentErrorCodes
+{
+    /// <summary>No installed game exposes a content capability.</summary>
+    public const string NoGame = "content.no-game";
+
+    /// <summary>The game has no instance with the requested id.</summary>
+    public const string NoInstance = "content.no-instance";
+
+    /// <summary>Several games expose the same instance id; the caller must name one.</summary>
+    public const string Ambiguous = "content.ambiguous";
+
+    /// <summary>A package selector is empty or lacks a provider prefix.</summary>
+    public const string InvalidPackage = "content.invalid-package";
+
+    /// <summary>The game cannot resolve content for this request.</summary>
+    public const string Unresolvable = "content.unresolvable";
+}
+
+/// <summary>A refusal or failure from a content capability. The code is stable and safe to branch
+/// on; the message is for a person and may change.</summary>
+public sealed class ContentCapabilityException(string code, string message) : Exception(message)
+{
+    /// <summary>The stable machine code, one of <see cref="ContentErrorCodes"/>.</summary>
+    public string Code { get; } = code;
+}
+
+/// <summary>One installed content entry in a profile. The entry carries what a surface needs to
+/// render and what a resolver needs to keep a pinned root; the game owns the file format and the
+/// actual deployment.</summary>
+public sealed record ContentEntry(
+    string Id,
+    string Name,
+    string Kind,
+    string? Version = null,
+    string? Source = null,
+    bool Enabled = true,
+    bool Pinned = false)
+{
+    /// <summary>Stable dependency ids this entry needs, empty when the game does not publish them.</summary>
+    public IReadOnlyList<string> Dependencies { get; init; } = [];
+
+    /// <summary>Game-owned display facts keyed by a stable token. A surface ignores unknown keys.</summary>
+    public IReadOnlyDictionary<string, string> Facts { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+}
+
+/// <summary>One instance's content in a game-neutral shape. A game that has no content model
+/// simply does not implement <see cref="IContentGame"/>; a game with mods, resource packs or a
+/// pack-owned profile returns them here without the platform learning the game's file format.</summary>
+public sealed record ContentProfile(
+    string GameId,
+    string InstanceId,
+    string DisplayName,
+    string? GameVersion,
+    IReadOnlyList<ContentEntry> Entries,
+    ContentPolicy Policy)
+{
+    /// <summary>Every source the profile declares, empty when the game has none to report.</summary>
+    public IReadOnlyList<ContentSource> Sources { get; init; } = [];
+
+    /// <summary>True when the profile carries a pack that owns the content set.</summary>
+    public bool HasPack => Entries.Any(entry =>
+        string.Equals(entry.Kind, ContentKinds.Modpack, StringComparison.OrdinalIgnoreCase));
+}
+
+/// <summary>A bounded content search. An empty query matches everything the provider offers; a
+/// null instance means the caller has no instance context, so a game that needs a game version or
+/// loader returns no results rather than guessing one.</summary>
+public sealed record ContentQuery(
+    string? InstanceId = null,
+    string Query = "",
+    string? Kind = null,
+    int Limit = 50);
+
+/// <summary>One catalog result. Search results may omit a version and exact download facts; a
+/// resolution result carries the exact version and the immutable facts a plan can apply.</summary>
+public sealed record ContentPackage(
+    string Id,
+    string Name,
+    string Kind,
+    string? Version = null,
+    string? Source = null,
+    string? Summary = null)
+{
+    /// <summary>Dependencies this package publishes, empty when the provider exposes none.</summary>
+    public IReadOnlyList<ContentPackageDependency> Dependencies { get; init; } = [];
+
+    /// <summary>Immutable package facts such as a file id, digest or size. A surface displays
+    /// known keys and never parses them to decide whether an install is safe.</summary>
+    public IReadOnlyDictionary<string, string> Facts { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+}
+
+/// <summary>One dependency edge a package publishes. A required edge is part of the closure; an
+/// optional edge is a suggestion the game may resolve, and a conflicting edge is refused.</summary>
+public sealed record ContentPackageDependency(
+    string Id,
+    string? Version = null,
+    bool Required = true);
+
+/// <summary>One requested content change. The package id is the game's stable selector, for
+/// example <c>modrinth:sodium</c>; the version is the exact pinned file or version when known.</summary>
+public sealed record ContentSelection(
+    string PackageId,
+    string? Version = null,
+    bool Enabled = true);
+
+/// <summary>A content resolution request. It is deliberately read-only: it answers what the
+/// game would install, not what it has already written. A game's existing install command remains
+/// the only path that mutates an instance.</summary>
+public sealed record ContentPlanRequest(
+    string InstanceId,
+    IReadOnlyList<ContentSelection> Selections,
+    string Policy = ContentVersionPolicies.LatestCompatible);
+
+/// <summary>One conflict or refusal found while resolving content. <see cref="Kind"/> is a stable
+/// token such as <c>missing</c>, <c>incompatible</c> or <c>cycle</c>.</summary>
+public sealed record ContentConflict(string PackageId, string Kind, string Message);
+
+/// <summary>What a game would install for one request. <see cref="CanApply"/> is false when a
+/// conflict or a missing dependency makes the plan unsafe; the game's apply path may add stricter
+/// checks, but it must not silently ignore this answer.</summary>
+public sealed record ContentResolution(
+    bool CanApply,
+    IReadOnlyList<ContentPackage> Packages,
+    string? Next = null)
+{
+    /// <summary>Conflicts that prevent an apply, empty when the plan is clean.</summary>
+    public IReadOnlyList<ContentConflict> Conflicts { get; init; } = [];
+
+    /// <summary>Non-blocking observations a surface should show next to the plan.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+}
+
+/// <summary>One game's content surface: list what an instance has, search a catalog, and resolve a
+/// desired set into exact packages. A game's <see cref="IGameStatus"/> contribution may also
+/// implement this interface; the platform discovers the capability from the same object, so a game
+/// has one identity and one registration. Implementations are trusted startup code, exactly like
+/// every other module extension.</summary>
+public interface IContentGame
+{
+    /// <summary>Stable ecosystem id, shared with <see cref="IGameStatus.Id"/>.</summary>
+    string GameId { get; }
+
+    /// <summary>Reads every instance's local content. It never fetches metadata or bytes.</summary>
+    Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(CancellationToken ct = default);
+
+    /// <summary>Searches a catalog. A network-backed implementation returns an empty list rather
+    /// than inventing a result; a provider failure is the game's to report through its own
+    /// diagnostics.</summary>
+    Task<IReadOnlyList<ContentPackage>> SearchAsync(
+        ContentQuery query, CancellationToken ct = default);
+
+    /// <summary>Resolves desired content into exact packages without writing an instance. A
+    /// resolution is a preview: the game's existing install command remains the mutation path.</summary>
+    Task<ContentResolution> ResolveAsync(
+        ContentPlanRequest request, CancellationToken ct = default);
+}

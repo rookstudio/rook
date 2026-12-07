@@ -1,0 +1,144 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Re.Abi;
+using Re.Cli.App;
+using Re.Product;
+using Re.Testing;
+
+namespace Re.Cli.Tests;
+
+/// <summary>The platform content surface reads a game's IContentGame capability from the same
+/// IGameStatus contribution; listing and planning never mutate an instance.</summary>
+public sealed class ContentCommandTests
+{
+    [Fact]
+    public async Task ListSearchAndPlanUseTheGameCapability()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame());
+        var adapter = new ContentOperationsAdapter(registry);
+        var context = new NoContext();
+
+        var listed = await adapter.ExecuteAsync(
+            "content.list", new ContentListInput(), context, CancellationToken.None);
+        listed.Succeeded.Should().BeTrue();
+        var profiles = listed.Payload.Should().BeOfType<LauncherContentProfileList>().Subject;
+        profiles.Profiles.Should().ContainSingle(profile =>
+            profile.InstanceId == "main"
+            && profile.Entries.Single().Id == "modrinth:sodium");
+
+        var searched = await adapter.ExecuteAsync(
+            "content.search",
+            new ContentSearchInput("sodium", Instance: "main"),
+            context, CancellationToken.None);
+        searched.Succeeded.Should().BeTrue();
+        searched.Payload.Should().BeOfType<LauncherContentPackageList>()
+            .Which.Packages.Should().ContainSingle(package => package.Id == "modrinth:sodium");
+
+        var planned = await adapter.ExecuteAsync(
+            "content.plan",
+            new ContentPlanInput("modrinth:sodium@1.0,modrinth:iris", Instance: "main"),
+            context, CancellationToken.None);
+        planned.Succeeded.Should().BeTrue();
+        var resolution = planned.Payload.Should().BeOfType<ContentResolution>().Subject;
+        resolution.CanApply.Should().BeTrue();
+        resolution.Packages.Should().HaveCount(2);
+        resolution.Packages.Should().Contain(package =>
+            package.Id == "modrinth:sodium" && package.Version == "1.0");
+    }
+
+    [Fact]
+    public async Task MissingInstanceAndAmbiguousGameAreTypedRefusals()
+    {
+        var empty = new GameStatusRegistry();
+        var noGame = await new ContentOperationsAdapter(empty).ExecuteAsync(
+            "content.list", new ContentListInput(), new NoContext(), CancellationToken.None);
+        noGame.Succeeded.Should().BeFalse();
+        noGame.Error!.Code.Should().Be(ContentErrorCodes.NoGame);
+
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame());
+        registry.Add(new FakeGame("eco:other"));
+        var adapter = new ContentOperationsAdapter(registry);
+        var noInstance = await adapter.ExecuteAsync(
+            "content.search",
+            new ContentSearchInput("sodium"),
+            new NoContext(), CancellationToken.None);
+        noInstance.Succeeded.Should().BeFalse();
+        noInstance.Error!.Code.Should().Be(ContentErrorCodes.NoInstance);
+
+        var ambiguous = await adapter.ExecuteAsync(
+            "content.plan",
+            new ContentPlanInput("modrinth:sodium", Instance: "main"),
+            new NoContext(), CancellationToken.None);
+        ambiguous.Succeeded.Should().BeFalse();
+        ambiguous.Error!.Code.Should().Be(ContentErrorCodes.Ambiguous);
+    }
+
+    private sealed class FakeGame(string gameId = "eco:test") : IGameStatus, IContentGame
+    {
+        public string Id => gameId;
+
+        public string DisplayName => "Test game";
+
+        public string GameId => gameId;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+
+        public Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentProfile>>(
+            [
+                new ContentProfile(
+                    GameId,
+                    "main",
+                    "Test instance",
+                    "1.0",
+                    [
+                        new ContentEntry(
+                            "modrinth:sodium", "Sodium", ContentKinds.Mod, "0.5.0",
+                            "modrinth", Enabled: true),
+                    ],
+                    new ContentPolicy())
+                {
+                    Sources = [new ContentSource("net", "https://api.modrinth.com/", "catalog")],
+                },
+            ]);
+
+        public Task<IReadOnlyList<ContentPackage>> SearchAsync(
+            ContentQuery query, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentPackage>>(
+            [
+                new ContentPackage(
+                    "modrinth:sodium", "Sodium", ContentKinds.Mod,
+                    Source: "modrinth", Summary: "Rendering"),
+            ]);
+
+        public Task<ContentResolution> ResolveAsync(
+            ContentPlanRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentResolution(
+                true,
+                request.Selections.Select(selection => new ContentPackage(
+                    selection.PackageId,
+                    selection.PackageId,
+                    ContentKinds.Mod,
+                    selection.Version ?? "0.5.0",
+                    "modrinth")).ToArray()));
+    }
+
+    private sealed class NoContext : IExecutionContext
+    {
+        public PluginId Caller => new("re.cli.tests");
+        public ILogger Log => NullLogger.Instance;
+        public IJobs Jobs { get; } = new InMemoryJobs();
+        public IPrompt Prompt => throw new NotSupportedException();
+        public IServiceProvider Services { get; } = new NoServices();
+
+        private sealed class NoServices : IServiceProvider
+        {
+            public object? GetService(Type serviceType) => null;
+        }
+    }
+}

@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Host.Tests" />
+    <InternalsVisibleTo Include="Re.Module.Testing" />
     <InternalsVisibleTo Include="Re.Cli.Tests" />
     <!-- The composition root resolves instances for the daemon through the host's migration-aware
          store, so it must see the same enveloped rows the plugins read and write. -->

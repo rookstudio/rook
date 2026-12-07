@@ -923,6 +923,21 @@ type Re.Application.Reconciliation.ReconciliationWorkflow
   method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationApplyResult> StageOverridesAsync(Re.Application.Reconciliation.ReconciliationTarget, System.String, System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.PlannedStep>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationInspection> InspectAsync(Re.Application.Reconciliation.ReconciliationTarget, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Reconciliation.ReconciliationPlan> PlanAsync(Re.Application.Reconciliation.ReconciliationTarget, System.Threading.CancellationToken)
+type Re.Application.Saving.SaveSnapshotStore
+  ctor(Re.Abi.IStore)
+  method System.String Key(System.String, System.String, System.String)
+  method System.Threading.Tasks.Task SaveAsync(Re.Product.SaveSnapshot, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.SaveSnapshot> GetAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Boolean> DeleteAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.SaveSnapshot>> ListAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.Application.Saving.SaveSnapshotWorkflow
+  ctor(Re.Abi.IStore, Re.Kernel.KernelWorkspace)
+  ctor(System.Func<Re.Abi.IStore>, Re.Kernel.KernelWorkspace)
+  method System.Threading.Tasks.Task<Re.Product.SaveCapture> CaptureAsync(Re.Product.ISaveGame, System.String, System.String, System.Boolean, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.SaveRestore> RestoreAsync(Re.Product.ISaveGame, System.String, System.String, System.Boolean, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.SaveSnapshot> DeleteAsync(Re.Product.ISaveGame, System.String, System.String, System.Boolean, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.SaveSnapshot> GetAsync(Re.Product.ISaveGame, System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.SaveSnapshot>> ListAsync(Re.Product.ISaveGame, System.String, System.Threading.CancellationToken)
 type Re.Application.Snapshotting.SnapshotDescription
   ctor(Re.Abi.EntityRef, Re.Abi.PluginId, Re.Vocab.Core.SnapshotPlan)
   method Re.Application.Snapshotting.SnapshotDescription <Clone>$()

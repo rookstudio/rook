@@ -5,6 +5,10 @@
 /// Decodes one declared payload by its contract name.
 Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
   switch (type) {
+    case 'ContentResolution':
+      return ContentResolution.fromJson(json);
+    case 'ContentStoreRelocation':
+      return ContentStoreRelocation.fromJson(json);
     case 'ContentStoreUsage':
       return ContentStoreUsage.fromJson(json);
     case 'ContentStoreVerification':
@@ -17,6 +21,10 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return LauncherAccountList.fromJson(json);
     case 'LauncherCommandCatalog':
       return LauncherCommandCatalog.fromJson(json);
+    case 'LauncherContentPackageList':
+      return LauncherContentPackageList.fromJson(json);
+    case 'LauncherContentProfileList':
+      return LauncherContentProfileList.fromJson(json);
     case 'LauncherDaemonStatusView':
       return LauncherDaemonStatusView.fromJson(json);
     case 'LauncherDoctorView':
@@ -27,6 +35,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return LauncherOperationListView.fromJson(json);
     case 'LauncherOverview':
       return LauncherOverview.fromJson(json);
+    case 'LauncherSaveSetList':
+      return LauncherSaveSetList.fromJson(json);
     case 'LauncherServerBrowserList':
       return LauncherServerBrowserList.fromJson(json);
     case 'LauncherSettingView':
@@ -75,6 +85,10 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return PlayStatsExportView.fromJson(json);
     case 'PlayStatsSummary':
       return PlayStatsSummary.fromJson(json);
+    case 'SaveRestore':
+      return SaveRestore.fromJson(json);
+    case 'SaveSnapshot':
+      return SaveSnapshot.fromJson(json);
     default:
       return null;
   }
@@ -82,17 +96,22 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
 
 /// The schema version each payload root declares.
 const Map<String, int> payloadSchemaVersions = {
+  'ContentResolution': 2,
+  'ContentStoreRelocation': 2,
   'ContentStoreUsage': 2,
   'ContentStoreVerification': 2,
   'GameStats': 2,
   'LauncherAccountBindingsView': 2,
   'LauncherAccountList': 2,
   'LauncherCommandCatalog': 2,
+  'LauncherContentPackageList': 2,
+  'LauncherContentProfileList': 2,
   'LauncherDaemonStatusView': 2,
   'LauncherDoctorView': 2,
   'LauncherGameList': 2,
   'LauncherOperationListView': 2,
   'LauncherOverview': 2,
+  'LauncherSaveSetList': 2,
   'LauncherServerBrowserList': 2,
   'LauncherSettingView': 2,
   'LauncherSettingsList': 2,
@@ -117,7 +136,277 @@ const Map<String, int> payloadSchemaVersions = {
   'PlayStatsClearView': 2,
   'PlayStatsExportView': 2,
   'PlayStatsSummary': 2,
+  'SaveRestore': 2,
+  'SaveSnapshot': 2,
 };
+
+class ContentConflict {
+  const ContentConflict({
+    this.packageId = '',
+    this.kind = '',
+    this.message = '',
+  });
+  final String packageId;
+  final String kind;
+  final String message;
+
+  factory ContentConflict.fromJson(Map<String, dynamic> json) =>
+      ContentConflict(
+        packageId: _string(json['packageId']),
+        kind: _string(json['kind']),
+        message: _string(json['message']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'packageId': packageId,
+        'kind': kind,
+        'message': message,
+      };
+}
+
+class ContentEntry {
+  const ContentEntry({
+    this.id = '',
+    this.name = '',
+    this.kind = '',
+    this.version = null,
+    this.source = null,
+    this.enabled = false,
+    this.pinned = false,
+    this.dependencies = const [],
+    this.facts = const {},
+  });
+  final String id;
+  final String name;
+  final String kind;
+  final String? version;
+  final String? source;
+  final bool enabled;
+  final bool pinned;
+  final List<String> dependencies;
+  final Map<String, String> facts;
+
+  factory ContentEntry.fromJson(Map<String, dynamic> json) =>
+      ContentEntry(
+        id: _string(json['id']),
+        name: _string(json['name']),
+        kind: _string(json['kind']),
+        version: _stringOrNull(json['version']),
+        source: _stringOrNull(json['source']),
+        enabled: _bool(json['enabled']),
+        pinned: _bool(json['pinned']),
+        dependencies: _list(json['dependencies'], (item) => _string(item)),
+        facts: _map(json['facts'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'kind': kind,
+        'version': version,
+        'source': source,
+        'enabled': enabled,
+        'pinned': pinned,
+        'dependencies': dependencies,
+        'facts': facts,
+      };
+}
+
+class ContentPackage {
+  const ContentPackage({
+    this.id = '',
+    this.name = '',
+    this.kind = '',
+    this.version = null,
+    this.source = null,
+    this.summary = null,
+    this.dependencies = const [],
+    this.facts = const {},
+  });
+  final String id;
+  final String name;
+  final String kind;
+  final String? version;
+  final String? source;
+  final String? summary;
+  final List<ContentPackageDependency> dependencies;
+  final Map<String, String> facts;
+
+  factory ContentPackage.fromJson(Map<String, dynamic> json) =>
+      ContentPackage(
+        id: _string(json['id']),
+        name: _string(json['name']),
+        kind: _string(json['kind']),
+        version: _stringOrNull(json['version']),
+        source: _stringOrNull(json['source']),
+        summary: _stringOrNull(json['summary']),
+        dependencies: _list(json['dependencies'], (item) => ContentPackageDependency.fromJson(_object(item))),
+        facts: _map(json['facts'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'kind': kind,
+        'version': version,
+        'source': source,
+        'summary': summary,
+        'dependencies': [for (final item in dependencies) item.toJson()],
+        'facts': facts,
+      };
+}
+
+class ContentPackageDependency {
+  const ContentPackageDependency({
+    this.id = '',
+    this.version = null,
+    this.required = false,
+  });
+  final String id;
+  final String? version;
+  final bool required;
+
+  factory ContentPackageDependency.fromJson(Map<String, dynamic> json) =>
+      ContentPackageDependency(
+        id: _string(json['id']),
+        version: _stringOrNull(json['version']),
+        required: _bool(json['required']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'version': version,
+        'required': required,
+      };
+}
+
+class ContentPolicy {
+  const ContentPolicy({
+    this.install = '',
+    this.pack = '',
+    this.resolveDependencies = false,
+    this.checkUpdates = false,
+  });
+  final String install;
+  final String pack;
+  final bool resolveDependencies;
+  final bool checkUpdates;
+
+  factory ContentPolicy.fromJson(Map<String, dynamic> json) =>
+      ContentPolicy(
+        install: _string(json['install']),
+        pack: _string(json['pack']),
+        resolveDependencies: _bool(json['resolveDependencies']),
+        checkUpdates: _bool(json['checkUpdates']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'install': install,
+        'pack': pack,
+        'resolveDependencies': resolveDependencies,
+        'checkUpdates': checkUpdates,
+      };
+}
+
+class ContentProfile {
+  const ContentProfile({
+    this.gameId = '',
+    this.instanceId = '',
+    this.displayName = '',
+    this.gameVersion = null,
+    this.entries = const [],
+    required this.policy,
+    this.sources = const [],
+    this.hasPack = false,
+  });
+  final String gameId;
+  final String instanceId;
+  final String displayName;
+  final String? gameVersion;
+  final List<ContentEntry> entries;
+  final ContentPolicy policy;
+  final List<ContentSource> sources;
+  final bool hasPack;
+
+  factory ContentProfile.fromJson(Map<String, dynamic> json) =>
+      ContentProfile(
+        gameId: _string(json['gameId']),
+        instanceId: _string(json['instanceId']),
+        displayName: _string(json['displayName']),
+        gameVersion: _stringOrNull(json['gameVersion']),
+        entries: _list(json['entries'], (item) => ContentEntry.fromJson(_object(item))),
+        policy: ContentPolicy.fromJson(_object(json['policy'])),
+        sources: _list(json['sources'], (item) => ContentSource.fromJson(_object(item))),
+        hasPack: _bool(json['hasPack']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'displayName': displayName,
+        'gameVersion': gameVersion,
+        'entries': [for (final item in entries) item.toJson()],
+        'policy': policy.toJson(),
+        'sources': [for (final item in sources) item.toJson()],
+        'hasPack': hasPack,
+      };
+}
+
+class ContentResolution {
+  const ContentResolution({
+    this.canApply = false,
+    this.packages = const [],
+    this.next = null,
+    this.conflicts = const [],
+    this.warnings = const [],
+  });
+  final bool canApply;
+  final List<ContentPackage> packages;
+  final String? next;
+  final List<ContentConflict> conflicts;
+  final List<String> warnings;
+
+  factory ContentResolution.fromJson(Map<String, dynamic> json) =>
+      ContentResolution(
+        canApply: _bool(json['canApply']),
+        packages: _list(json['packages'], (item) => ContentPackage.fromJson(_object(item))),
+        next: _stringOrNull(json['next']),
+        conflicts: _list(json['conflicts'], (item) => ContentConflict.fromJson(_object(item))),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'canApply': canApply,
+        'packages': [for (final item in packages) item.toJson()],
+        'next': next,
+        'conflicts': [for (final item in conflicts) item.toJson()],
+        'warnings': warnings,
+      };
+}
+
+class ContentSource {
+  const ContentSource({
+    this.kind = '',
+    this.prefix = '',
+    this.purpose = '',
+  });
+  final String kind;
+  final String prefix;
+  final String purpose;
+
+  factory ContentSource.fromJson(Map<String, dynamic> json) =>
+      ContentSource(
+        kind: _string(json['kind']),
+        prefix: _string(json['prefix']),
+        purpose: _string(json['purpose']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'kind': kind,
+        'prefix': prefix,
+        'purpose': purpose,
+      };
+}
 
 class ContentStoreAlgorithmUsage {
   const ContentStoreAlgorithmUsage({
@@ -168,6 +457,46 @@ class ContentStoreCorruption {
         'expected': expected,
         'actual': actual,
         'error': error,
+      };
+}
+
+class ContentStoreRelocation {
+  const ContentStoreRelocation({
+    this.source = '',
+    this.target = '',
+    this.moved = 0,
+    this.skipped = 0,
+    this.movedBytes = 0,
+    this.corrupt = const [],
+    this.healthy = false,
+  });
+  final String source;
+  final String target;
+  final int moved;
+  final int skipped;
+  final int movedBytes;
+  final List<ContentStoreCorruption> corrupt;
+  final bool healthy;
+
+  factory ContentStoreRelocation.fromJson(Map<String, dynamic> json) =>
+      ContentStoreRelocation(
+        source: _string(json['source']),
+        target: _string(json['target']),
+        moved: _int(json['moved']),
+        skipped: _int(json['skipped']),
+        movedBytes: _int(json['movedBytes']),
+        corrupt: _list(json['corrupt'], (item) => ContentStoreCorruption.fromJson(_object(item))),
+        healthy: _bool(json['healthy']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'source': source,
+        'target': target,
+        'moved': moved,
+        'skipped': skipped,
+        'movedBytes': movedBytes,
+        'corrupt': [for (final item in corrupt) item.toJson()],
+        'healthy': healthy,
       };
 }
 
@@ -623,6 +952,38 @@ class LauncherCommandView {
       };
 }
 
+class LauncherContentPackageList {
+  const LauncherContentPackageList({
+    this.packages = const [],
+  });
+  final List<ContentPackage> packages;
+
+  factory LauncherContentPackageList.fromJson(Map<String, dynamic> json) =>
+      LauncherContentPackageList(
+        packages: _list(json['packages'], (item) => ContentPackage.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'packages': [for (final item in packages) item.toJson()],
+      };
+}
+
+class LauncherContentProfileList {
+  const LauncherContentProfileList({
+    this.profiles = const [],
+  });
+  final List<ContentProfile> profiles;
+
+  factory LauncherContentProfileList.fromJson(Map<String, dynamic> json) =>
+      LauncherContentProfileList(
+        profiles: _list(json['profiles'], (item) => ContentProfile.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'profiles': [for (final item in profiles) item.toJson()],
+      };
+}
+
 class LauncherDaemonStatusView {
   const LauncherDaemonStatusView({
     this.listening = false,
@@ -1024,6 +1385,62 @@ class LauncherPlayGameStatsView {
         'instances': [for (final item in instances) item.toJson()],
         'running': running,
         'currentSeconds': currentSeconds,
+      };
+}
+
+class LauncherSaveSetList {
+  const LauncherSaveSetList({
+    this.sets = const [],
+  });
+  final List<LauncherSaveSetView> sets;
+
+  factory LauncherSaveSetList.fromJson(Map<String, dynamic> json) =>
+      LauncherSaveSetList(
+        sets: _list(json['sets'], (item) => LauncherSaveSetView.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'sets': [for (final item in sets) item.toJson()],
+      };
+}
+
+class LauncherSaveSetView {
+  const LauncherSaveSetView({
+    this.gameId = '',
+    this.instanceId = '',
+    this.displayName = '',
+    this.gameVersion = null,
+    this.roots = 0,
+    this.snapshots = 0,
+    this.lastSnapshotAt = null,
+  });
+  final String gameId;
+  final String instanceId;
+  final String displayName;
+  final String? gameVersion;
+  final int roots;
+  final int snapshots;
+  final String? lastSnapshotAt;
+
+  factory LauncherSaveSetView.fromJson(Map<String, dynamic> json) =>
+      LauncherSaveSetView(
+        gameId: _string(json['gameId']),
+        instanceId: _string(json['instanceId']),
+        displayName: _string(json['displayName']),
+        gameVersion: _stringOrNull(json['gameVersion']),
+        roots: _int(json['roots']),
+        snapshots: _int(json['snapshots']),
+        lastSnapshotAt: _stringOrNull(json['lastSnapshotAt']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'displayName': displayName,
+        'gameVersion': gameVersion,
+        'roots': roots,
+        'snapshots': snapshots,
+        'lastSnapshotAt': lastSnapshotAt,
       };
 }
 
@@ -2424,6 +2841,110 @@ class PlayStatsSummary {
         'sessionCount': sessionCount,
         'games': [for (final item in games) item.toJson()],
         'running': [for (final item in running) item.toJson()],
+      };
+}
+
+class SaveRestore {
+  const SaveRestore({
+    this.gameId = '',
+    this.instanceId = '',
+    this.snapshotId = '',
+    this.files = 0,
+    this.safetySnapshot = '',
+  });
+  final String gameId;
+  final String instanceId;
+  final String snapshotId;
+  final int files;
+  final String safetySnapshot;
+
+  factory SaveRestore.fromJson(Map<String, dynamic> json) =>
+      SaveRestore(
+        gameId: _string(json['gameId']),
+        instanceId: _string(json['instanceId']),
+        snapshotId: _string(json['snapshotId']),
+        files: _int(json['files']),
+        safetySnapshot: _string(json['safetySnapshot']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'snapshotId': snapshotId,
+        'files': files,
+        'safetySnapshot': safetySnapshot,
+      };
+}
+
+class SaveSnapshot {
+  const SaveSnapshot({
+    this.id = '',
+    this.gameId = '',
+    this.instanceId = '',
+    this.snapshotId = '',
+    this.label = null,
+    this.createdUtc = '',
+    this.gameVersion = null,
+    this.entries = const [],
+    this.automatic = false,
+  });
+  final String id;
+  final String gameId;
+  final String instanceId;
+  final String snapshotId;
+  final String? label;
+  final String createdUtc;
+  final String? gameVersion;
+  final List<SaveSnapshotEntry> entries;
+  final bool automatic;
+
+  factory SaveSnapshot.fromJson(Map<String, dynamic> json) =>
+      SaveSnapshot(
+        id: _string(json['id']),
+        gameId: _string(json['gameId']),
+        instanceId: _string(json['instanceId']),
+        snapshotId: _string(json['snapshotId']),
+        label: _stringOrNull(json['label']),
+        createdUtc: _string(json['createdUtc']),
+        gameVersion: _stringOrNull(json['gameVersion']),
+        entries: _list(json['entries'], (item) => SaveSnapshotEntry.fromJson(_object(item))),
+        automatic: _bool(json['automatic']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'snapshotId': snapshotId,
+        'label': label,
+        'createdUtc': createdUtc,
+        'gameVersion': gameVersion,
+        'entries': [for (final item in entries) item.toJson()],
+        'automatic': automatic,
+      };
+}
+
+class SaveSnapshotEntry {
+  const SaveSnapshotEntry({
+    this.target = '',
+    this.blob = '',
+    this.size = 0,
+  });
+  final String target;
+  final String blob;
+  final int size;
+
+  factory SaveSnapshotEntry.fromJson(Map<String, dynamic> json) =>
+      SaveSnapshotEntry(
+        target: _string(json['target']),
+        blob: _string(json['blob']),
+        size: _int(json['size']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'target': target,
+        'blob': blob,
+        'size': size,
       };
 }
 

@@ -5,7 +5,11 @@ namespace Re.Product;
 /// <summary>The one status contribution a game module makes. It replaces the split readiness and
 /// launcher-game surfaces: a game returns its setup steps, install evidence and instance list from
 /// a single read, so the terminal status and the GUI overview cannot disagree or inspect it twice.
-/// An extension module that has no game page simply does not contribute one.</summary>
+/// An extension module that has no game page simply does not contribute one.
+/// <para>A game contribution may also implement <see cref="IContentGame"/> and/or
+/// <see cref="ISaveGame"/>. Those are optional capabilities on the same object, not separate
+/// registrations: the platform discovers them by type, so a game keeps one identity and one
+/// lifecycle, and a game with no content or save model simply does not implement them.</para></summary>
 public interface IGameStatus
 {
     /// <summary>Stable ecosystem identity, for example <c>eco:example</c>. It is the same id in

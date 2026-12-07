@@ -40,6 +40,17 @@ public sealed class ContentFetcher(HttpClient http)
 {
     private const int BufferSize = 128 * 1024;
     private const int PartVersion = 1;
+    private const int MaxDownloadAttempts = 4;
+
+    private static readonly TimeSpan[] RetryDelays =
+    {
+        TimeSpan.FromMilliseconds(200),
+        TimeSpan.FromMilliseconds(500),
+        TimeSpan.FromSeconds(1),
+    };
+
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan MaxRetryAfter = TimeSpan.FromSeconds(10);
 
     private readonly HttpClient _http = http ?? throw new ArgumentNullException(nameof(http));
 
@@ -218,6 +229,47 @@ public sealed class ContentFetcher(HttpClient http)
         }
 
         var metadataPath = part + ".json";
+        try
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return await DownloadAttemptAsync(
+                        request,
+                        part,
+                        metadataPath,
+                        algorithm,
+                        checksum,
+                        progress,
+                        ct).ConfigureAwait(false);
+                }
+                catch (Exception exception) when (
+                    attempt < MaxDownloadAttempts
+                    && TryRetryDelay(exception, ct, attempt, out var delay))
+                {
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (HttpStatusException failure)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw new ContentException("content.http-failed", failure.Message);
+        }
+    }
+
+    /// <summary>One logical attempt: resume the verified part when the metadata still matches,
+    /// then fall back to a clean request when the server restarts the document.</summary>
+    private async Task<(long Bytes, string Hash)> DownloadAttemptAsync(
+        ContentRequest request,
+        string part,
+        string metadataPath,
+        string algorithm,
+        string checksum,
+        IProgress<ContentProgress>? progress,
+        CancellationToken ct)
+    {
         ResumeState? resume = request.Resume
             ? LoadResume(part, metadataPath, request, algorithm, checksum)
             : null;
@@ -258,6 +310,48 @@ public sealed class ContentFetcher(HttpClient http)
                 "content.resume-failed",
                 "The content server refused an unconditional request.");
     }
+
+    private static bool TryRetryDelay(
+        Exception exception,
+        CancellationToken ct,
+        int attempt,
+        out TimeSpan delay)
+    {
+        delay = default;
+        if (ct.IsCancellationRequested)
+            return false;
+
+        TimeSpan? serverDelay = null;
+        switch (exception)
+        {
+            case HttpStatusException failure when IsRetryableStatus(failure.StatusCode):
+                serverDelay = failure.RetryAfter;
+                break;
+            case HttpRequestException:
+            case IOException:
+            case TaskCanceledException:
+                break;
+            default:
+                return false;
+        }
+
+        if (serverDelay is { } retryAfter)
+        {
+            delay = retryAfter > MaxRetryAfter ? MaxRetryAfter : retryAfter;
+            return true;
+        }
+
+        delay = RetryDelays[attempt - 1];
+        return delay <= MaxRetryDelay;
+    }
+
+    private static bool IsRetryableStatus(HttpStatusCode status) =>
+        status is HttpStatusCode.RequestTimeout
+            or HttpStatusCode.TooManyRequests
+            or HttpStatusCode.InternalServerError
+            or HttpStatusCode.BadGateway
+            or HttpStatusCode.ServiceUnavailable
+            or HttpStatusCode.GatewayTimeout;
 
     private async Task<(long Bytes, string Hash)?> TryHttpAsync(
         ContentRequest request,
@@ -365,7 +459,7 @@ public sealed class ContentFetcher(HttpClient http)
                 }
                 else if (!response.IsSuccessStatusCode)
                 {
-                    throw HttpFailure(response);
+                    throw new HttpStatusException(response);
                 }
                 else
                 {
@@ -375,7 +469,7 @@ public sealed class ContentFetcher(HttpClient http)
             else
             {
                 if (!response.IsSuccessStatusCode)
-                    throw HttpFailure(response);
+                    throw new HttpStatusException(response);
                 total = response.Content.Headers.ContentLength ?? request.ExpectedBytes;
                 announced = response.Content.Headers.ContentLength;
             }
@@ -613,10 +707,14 @@ public sealed class ContentFetcher(HttpClient http)
         return true;
     }
 
-    private static ContentException HttpFailure(HttpResponseMessage response) =>
-        new(
-            "content.http-failed",
-            $"Content request returned {(int)response.StatusCode} {response.ReasonPhrase}.");
+    private sealed class HttpStatusException(HttpResponseMessage response)
+        : Exception(
+            $"Content request returned {(int)response.StatusCode} {response.ReasonPhrase}.")
+    {
+        public HttpStatusCode StatusCode { get; } = response.StatusCode;
+
+        public TimeSpan? RetryAfter { get; } = response.Headers.RetryAfter?.Delta;
+    }
 
     private static void DiscardFailedPart(string part, Exception exception)
     {

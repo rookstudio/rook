@@ -5,14 +5,14 @@ using FluentAssertions;
 
 namespace Re.GameKit.Tests;
 
-/// <summary>A dropped HTTP transfer leaves a metadata-backed part that the next attempt resumes
-/// with a range request; a changed validator restarts clean, and a failed digest discards it.</summary>
+/// <summary>Bounded retries absorb a transient drop or server error by resuming a metadata-backed
+/// part; a changed validator restarts clean, and a failed digest discards it.</summary>
 public sealed class ContentFetcherResumeTests
 {
     private static readonly byte[] Payload = BuildPayload(1000);
 
     [Fact]
-    public async Task ResumesFromTheVerifiedPartAfterADroppedConnection()
+    public async Task ResumesFromTheVerifiedPartAfterATransientDrop()
     {
         using var tree = new TempTree();
         var ranges = new List<string?>();
@@ -35,13 +35,6 @@ public sealed class ContentFetcherResumeTests
             checksum,
             ExpectedBytes: Payload.Length);
         var part = destination + ".part";
-
-        var first = () => fetcher.DownloadToAsync(request, destination);
-
-        await first.Should().ThrowAsync<IOException>();
-        ranges.Should().HaveCount(1);
-        new FileInfo(part).Length.Should().Be(400);
-        File.Exists(part + ".json").Should().BeTrue();
 
         var resumed = await fetcher.DownloadToAsync(request, destination);
 
@@ -67,7 +60,6 @@ public sealed class ContentFetcherResumeTests
             {
                 1 => Dropped(Payload, 300, "\"v1\""),
                 // The server no longer accepts the range validator and sends the whole document.
-                2 => Whole(Payload, "\"v2\""),
                 _ => Whole(Payload, "\"v2\""),
             };
         });
@@ -80,9 +72,6 @@ public sealed class ContentFetcherResumeTests
             checksum,
             ExpectedBytes: Payload.Length);
 
-        var first = () => fetcher.DownloadToAsync(request, destination);
-
-        await first.Should().ThrowAsync<IOException>();
         var downloaded = await fetcher.DownloadToAsync(request, destination);
 
         downloaded.Checksum.Should().Be(checksum);
@@ -112,14 +101,9 @@ public sealed class ContentFetcherResumeTests
             CacheExtension: "bin",
             ExpectedBytes: Payload.Length);
 
-        var first = () => fetcher.FetchAsync(request);
+        var act = () => fetcher.FetchAsync(request);
 
-        await first.Should().ThrowAsync<IOException>();
-        Directory.GetFiles(cache, "*.part*").Should().NotBeEmpty();
-
-        var second = () => fetcher.FetchAsync(request);
-
-        await second.Should().ThrowAsync<ContentException>()
+        await act.Should().ThrowAsync<ContentException>()
             .Where(exception => exception.Code == "content.checksum-mismatch");
         Directory.GetFiles(cache).Should().BeEmpty();
     }
@@ -146,9 +130,6 @@ public sealed class ContentFetcherResumeTests
             checksum,
             ExpectedBytes: Payload.Length);
 
-        var first = () => fetcher.DownloadToAsync(request, destination);
-
-        await first.Should().ThrowAsync<IOException>();
         var downloaded = await fetcher.DownloadToAsync(
             request with { Resume = false },
             destination);
@@ -156,6 +137,200 @@ public sealed class ContentFetcherResumeTests
         downloaded.Checksum.Should().Be(checksum);
         (await File.ReadAllBytesAsync(destination)).Should().Equal(Payload);
         ranges.Should().Equal(null, null);
+    }
+
+    [Fact]
+    public async Task TransientServiceUnavailableThenResumeCompletesInOneCall()
+    {
+        using var tree = new TempTree();
+        var ranges = new List<string?>();
+        var checksum = Sha256(Payload);
+        var handler = new ScriptedHandler(request =>
+        {
+            ranges.Add(request.Headers.Range?.ToString());
+            return ranges.Count switch
+            {
+                1 => Dropped(Payload, 400, "\"v1\""),
+                2 => Status(HttpStatusCode.ServiceUnavailable, TimeSpan.Zero),
+                _ => Partial(Payload[400..], 400, Payload.Length, "\"v1\""),
+            };
+        });
+        using var http = new HttpClient(handler);
+        var fetcher = new ContentFetcher(http);
+        var destination = tree.PathOf("target.bin");
+        var request = new ContentRequest(
+            new Uri("https://example.test/content.bin"),
+            tree.PathOf("cache"),
+            checksum,
+            ExpectedBytes: Payload.Length);
+
+        var downloaded = await fetcher.DownloadToAsync(request, destination);
+
+        downloaded.Bytes.Should().Be(Payload.Length);
+        (await File.ReadAllBytesAsync(destination)).Should().Equal(Payload);
+        ranges.Should().Equal(null, "bytes=400-", "bytes=400-");
+    }
+
+    [Fact]
+    public async Task ExhaustedRetriesLeaveThePartForTheNextAttempt()
+    {
+        using var tree = new TempTree();
+        var ranges = new List<string?>();
+        var checksum = Sha256(Payload);
+        var handler = new ScriptedHandler(request =>
+        {
+            ranges.Add(request.Headers.Range?.ToString());
+            return ranges.Count switch
+            {
+                1 => Dropped(Payload, 400, "\"v1\""),
+                2 or 3 or 4 => Status(HttpStatusCode.ServiceUnavailable, TimeSpan.Zero),
+                _ => Partial(Payload[400..], 400, Payload.Length, "\"v1\""),
+            };
+        });
+        using var http = new HttpClient(handler);
+        var fetcher = new ContentFetcher(http);
+        var destination = tree.PathOf("target.bin");
+        var part = destination + ".part";
+        var request = new ContentRequest(
+            new Uri("https://example.test/content.bin"),
+            tree.PathOf("cache"),
+            checksum,
+            ExpectedBytes: Payload.Length);
+
+        var first = () => fetcher.DownloadToAsync(request, destination);
+
+        await first.Should().ThrowAsync<ContentException>()
+            .Where(exception => exception.Code == "content.http-failed");
+        ranges.Should().HaveCount(4);
+        new FileInfo(part).Length.Should().Be(400);
+        File.Exists(part + ".json").Should().BeTrue();
+
+        var downloaded = await fetcher.DownloadToAsync(request, destination);
+
+        downloaded.Bytes.Should().Be(Payload.Length);
+        (await File.ReadAllBytesAsync(destination)).Should().Equal(Payload);
+        File.Exists(part).Should().BeFalse();
+        ranges.Should().Equal(
+            null, "bytes=400-", "bytes=400-", "bytes=400-", "bytes=400-");
+    }
+
+    [Fact]
+    public async Task TooManyRequestsHonorsRetryAfter()
+    {
+        using var tree = new TempTree();
+        var requests = 0;
+        var checksum = Sha256(Payload);
+        var handler = new ScriptedHandler(request =>
+        {
+            requests++;
+            return requests == 1
+                ? Status(HttpStatusCode.TooManyRequests, TimeSpan.FromSeconds(1))
+                : Whole(Payload, "\"v1\"");
+        });
+        using var http = new HttpClient(handler);
+        var fetcher = new ContentFetcher(http);
+        var destination = tree.PathOf("target.bin");
+        var request = new ContentRequest(
+            new Uri("https://example.test/content.bin"),
+            tree.PathOf("cache"),
+            checksum,
+            ExpectedBytes: Payload.Length);
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+
+        var downloaded = await fetcher.DownloadToAsync(request, destination);
+        stopwatch.Stop();
+
+        downloaded.Checksum.Should().Be(checksum);
+        (await File.ReadAllBytesAsync(destination)).Should().Equal(Payload);
+        requests.Should().Be(2);
+        // The default backoff is 200 ms; a full second proves the server delay was honored.
+        stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(900));
+        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public async Task NotFoundIsNotRetried()
+    {
+        using var tree = new TempTree();
+        var requests = 0;
+        var handler = new ScriptedHandler(_ =>
+        {
+            requests++;
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        using var http = new HttpClient(handler);
+        var fetcher = new ContentFetcher(http);
+        var request = new ContentRequest(
+            new Uri("https://example.test/missing.bin"),
+            tree.PathOf("cache"),
+            new string('0', 64));
+
+        var act = () => fetcher.FetchAsync(request);
+
+        await act.Should().ThrowAsync<ContentException>()
+            .Where(exception => exception.Code == "content.http-failed");
+        requests.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ChecksumMismatchIsNotRetriedAndDeletesThePart()
+    {
+        using var tree = new TempTree();
+        var requests = 0;
+        var handler = new ScriptedHandler(_ =>
+        {
+            requests++;
+            return Whole(Payload, "\"v1\"");
+        });
+        using var http = new HttpClient(handler);
+        var fetcher = new ContentFetcher(http);
+        var cache = tree.PathOf("cache");
+        var request = new ContentRequest(
+            new Uri("https://example.test/content.bin"),
+            cache,
+            new string('0', 64),
+            CacheExtension: "bin",
+            ExpectedBytes: Payload.Length);
+
+        var act = () => fetcher.FetchAsync(request);
+
+        await act.Should().ThrowAsync<ContentException>()
+            .Where(exception => exception.Code == "content.checksum-mismatch");
+        requests.Should().Be(1);
+        Directory.GetFiles(cache).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task CallerCancellationStopsRetrying()
+    {
+        using var tree = new TempTree();
+        using var cancellation = new CancellationTokenSource();
+        var requests = 0;
+        var handler = new ScriptedHandler(_ =>
+        {
+            requests++;
+            cancellation.Cancel();
+            return Status(HttpStatusCode.ServiceUnavailable, TimeSpan.Zero);
+        });
+        using var http = new HttpClient(handler);
+        var fetcher = new ContentFetcher(http);
+        var request = new ContentRequest(
+            new Uri("https://example.test/content.bin"),
+            tree.PathOf("cache"),
+            new string('0', 64),
+            ExpectedBytes: Payload.Length);
+
+        var act = () => fetcher.FetchAsync(request, ct: cancellation.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        requests.Should().Be(1);
+    }
+
+    private static HttpResponseMessage Status(HttpStatusCode status, TimeSpan retryAfter)
+    {
+        var response = new HttpResponseMessage(status);
+        response.Headers.RetryAfter = new RetryConditionHeaderValue(retryAfter);
+        return response;
     }
 
     private static HttpResponseMessage Dropped(byte[] payload, int limit, string etag)

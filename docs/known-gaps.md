@@ -16,7 +16,11 @@ production composition registers a backed operation and a test exercises it.
 - Four distinct official ECDSA P-256 keys now sign updates/checksums, registry documents, module
   manifests and revocations. The launcher and installers embed only public halves. Rotation is a
   trusted launcher/installer change plus re-signing each artifact role; module/registry consumers
-  must be re-signed or reinstalled after an anchor change.
+  must be re-signed or reinstalled after an anchor change. The launcher update anchor supports a
+  rotation window: `RL_UPDATE_TRUST_KEY` is the current anchor and `RL_UPDATE_PREVIOUS_TRUST_KEY`
+  optionally keeps one previous anchor accepted for both the manifest and `SHA256SUMS` signatures.
+  Both are deployment configuration; no previous key is shipped by default, and removing
+  `RL_UPDATE_PREVIOUS_TRUST_KEY` ends the window. The release workflow does not yet drive a rotation.
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
@@ -137,7 +141,9 @@ production composition registers a backed operation and a test exercises it.
 - An interrupted operation is recovered and surfaced, not resumed from its middle: recovery
   reconciles effects, it does not replay the remaining plan. Content downloads are the exception:
   `ContentFetcher` keeps a verified `<file>.part` with metadata beside the destination and resumes
-  it with a ranged request, re-hashing the bytes already present before appending.
+  it with a ranged request, re-hashing the bytes already present before appending. Transient
+  network/IO failures and 408/429/5xx responses are retried up to four attempts with a short
+  backoff and `Retry-After`; the `.part` survives retries and a final failure.
 - Writing reconciliation copies when the store and world sit on different volumes. The install
   succeeds but loses the clone/link saving, so it costs the space of a second full tree; doctor
   reports `storage-capacity-cross-volume` as a warning and points at relocating the store as an

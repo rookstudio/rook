@@ -31,8 +31,12 @@ revocation anchor (ECDSA P-256)   └─ revocations.json signature
 A launcher embeds four distinct public anchors (`OfficialTrust`). `RL_UPDATE_TRUST_KEY`,
 `RL_REGISTRY_TRUST_KEY`, `RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and
 `RL_REVOCATION_TRUST_KEY` replace them independently. Official releases sign updates/checksums,
-registry documents, module manifests and revocations with separate role keys. Signatures are
-admission control, not a sandbox: an admitted module runs as trusted code in the launcher process.
+registry documents, module manifests and revocations with separate role keys. `RL_UPDATE_TRUST_KEY`
+is the current update anchor. `RL_UPDATE_PREVIOUS_TRUST_KEY` optionally names one previous update
+anchor for a rotation window: the launcher then accepts a manifest or `SHA256SUMS` signature from
+either key. Both are deployment configuration; no previous key is shipped by default, and removing
+`RL_UPDATE_PREVIOUS_TRUST_KEY` ends the window. Signatures are admission control, not a sandbox: an
+admitted module runs as trusted code in the launcher process.
 
 ## Launcher update
 
@@ -40,6 +44,10 @@ admission control, not a sandbox: an admitted module runs as trusted code in the
    official `.../releases/latest/download/update.json`. It verifies `update.json.sig` before
    trusting any field and compares version and channel with the running launcher.
 2. `rl update apply` downloads the archive named by the manifest into a disposable directory.
+   Transient network/IO failures and 408/429/500/502/503/504 responses are retried up to four
+   attempts with a short backoff, honoring `Retry-After`; a verified `.part` and its metadata are
+   kept between attempts and across invocations. Other 4xx responses and checksum mismatches are
+   not retried.
 3. It verifies, in order: the archive digest named by the signed manifest, the detached
    `SHA256SUMS.sig`, and the archive against the signed sums. One hash covers both checks.
 4. It extracts into a staging tree beside the CLI root (same filesystem, so the final rename cannot
@@ -179,6 +187,7 @@ not turn a completed on-disk install into a failed one.
 |---|---|
 | Manifest missing | successful "not configured"; nothing changes |
 | Manifest signature invalid | refusal before any field is trusted |
+| Transient download failure (network, 408/429/5xx) | bounded retry with backoff; verified `.part` kept |
 | Archive digest differs from manifest | refusal before extraction |
 | `SHA256SUMS` or its signature invalid | refusal before extraction |
 | Archive unsafe or not a tar.gz | refusal before extraction |
@@ -221,9 +230,11 @@ scripts/check-daemon-hot-reload.sh artifacts/rl-publish/rl
 
 ## Deliberate limits
 
-- The official release uses distinct update, registry, module and revocation keys. Rotating an
-  anchor is a trusted launcher or installer change followed by re-signing that artifact role; there
-  is no dual-anchor overlap or old-key fallback.
+- The official release uses distinct update, registry, module and revocation keys. The update anchor
+  has a current + optional previous key window (`RL_UPDATE_TRUST_KEY` and
+  `RL_UPDATE_PREVIOUS_TRUST_KEY`); no previous key is shipped by default. The registry and
+  revocation anchors are still single-key, so rotating either remains a trusted launcher/installer
+  change followed by re-signing that role. Module manifests already accept a configured key set.
 - Windows daemon transport, token paths and desktop build are implemented and covered by the native
   Windows workflow; Windows install roots and live game checks remain unverified. macOS daemons and
   install roots are unverified.

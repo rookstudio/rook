@@ -90,12 +90,14 @@ internal sealed class ProductUpdateService(
     Func<CancellationToken, Task<DaemonStatus>>? daemonStatus = null,
     Func<CancellationToken, Task<int?>>? activeOperations = null,
     Func<CancellationToken, Task>? restartDaemon = null,
-    Func<CancellationToken, Task<int>>? runningGameSessions = null)
+    Func<CancellationToken, Task<int>>? runningGameSessions = null,
+    string? previousReleaseKeyPem = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string _currentVersion = Normalize(
         currentVersion ?? Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? "2.0.2");
     private readonly string _releaseKeyPem = releaseKeyPem ?? string.Empty;
+    private readonly string _previousReleaseKeyPem = previousReleaseKeyPem ?? string.Empty;
 
     public async Task<LauncherUpdateView> CheckAsync(CancellationToken ct)
     {
@@ -396,6 +398,24 @@ internal sealed class ProductUpdateService(
         if (source.Length == 0)
             return null;
 
+        // Resolve both anchors before touching the manifest so a malformed configured key fails
+        // closed instead of being masked by a missing document.
+        var keys = ReleaseKeys();
+        try
+        {
+            return await ReadManifestWithKeysAsync(source, keys, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            DisposeReleaseKeys(keys);
+        }
+    }
+
+    private async Task<LoadedUpdateManifest?> ReadManifestWithKeysAsync(
+        string source,
+        ECDsa[] keys,
+        CancellationToken ct)
+    {
         byte[] bytes;
         try
         {
@@ -409,15 +429,8 @@ internal sealed class ProductUpdateService(
             return null;
         }
         var signature = await ReadResourceAsync(source + ".sig", ct).ConfigureAwait(false);
-        using (var key = ReleaseKey())
-        {
-            var error = ModuleTrustVerifier.VerifySignature(
-                key, bytes, Convert.ToBase64String(signature));
-            if (error is not null)
-                throw new ProductUpdateException(
-                    "UPDATE_SIGNATURE_INVALID",
-                    $"The update manifest signature is not from the release key: {error}");
-        }
+        VerifyReleaseSignature(
+            keys, bytes, signature, "UPDATE_SIGNATURE_INVALID", "The update manifest signature");
 
         UpdateManifestDocument document;
         try
@@ -486,14 +499,19 @@ internal sealed class ProductUpdateService(
         var signatureSource = sumsSource + ".sig";
         var sums = await ReadResourceAsync(sumsSource, ct).ConfigureAwait(false);
         var signature = await ReadResourceAsync(signatureSource, ct).ConfigureAwait(false);
-        using (var key = ReleaseKey())
+        var keys = ReleaseKeys();
+        try
         {
-            var error = ModuleTrustVerifier.VerifySignature(
-                key, sums, Convert.ToBase64String(signature));
-            if (error is not null)
-                throw new ProductUpdateException(
-                    "UPDATE_CHECKSUM_SIGNATURE_INVALID",
-                    $"SHA256SUMS is not from the release key: {error}");
+            VerifyReleaseSignature(
+                keys,
+                sums,
+                signature,
+                "UPDATE_CHECKSUM_SIGNATURE_INVALID",
+                "SHA256SUMS");
+        }
+        finally
+        {
+            DisposeReleaseKeys(keys);
         }
 
         var name = Path.GetFileName(archiveSource);
@@ -1233,17 +1251,83 @@ internal sealed class ProductUpdateService(
             : $"{parsed.Major}.{parsed.Minor}.{parsed.Build}";
     }
 
-    private ECDsa ReleaseKey()
+    /// <summary>The current and, during a rotation window, previous update anchors. Both are
+    /// imported up front so an explicitly configured key that does not parse fails closed.</summary>
+    private ECDsa[] ReleaseKeys()
     {
-        var configured = Environment.GetEnvironmentVariable("RL_UPDATE_TRUST_KEY");
-        var pem = _releaseKeyPem.Length > 0
-            ? _releaseKeyPem
-            : configured is { Length: > 0 } path
-                ? File.ReadAllText(path)
-                : OfficialTrust.UpdatePublicKeyPem;
+        var keys = new List<ECDsa>(2);
+        try
+        {
+            var currentPem = ResolveReleaseKeyPem(_releaseKeyPem, "RL_UPDATE_TRUST_KEY")
+                ?? OfficialTrust.UpdatePublicKeyPem;
+            keys.Add(ImportReleaseKey(currentPem, "current"));
+            var previousPem = ResolveReleaseKeyPem(
+                _previousReleaseKeyPem, "RL_UPDATE_PREVIOUS_TRUST_KEY");
+            if (previousPem is not null)
+                keys.Add(ImportReleaseKey(previousPem, "previous"));
+            return keys.ToArray();
+        }
+        catch
+        {
+            DisposeReleaseKeys(keys);
+            throw;
+        }
+    }
+
+    private static string? ResolveReleaseKeyPem(string explicitPem, string environmentVariable)
+    {
+        if (explicitPem.Length > 0)
+            return explicitPem;
+        var path = Environment.GetEnvironmentVariable(environmentVariable);
+        if (string.IsNullOrWhiteSpace(path))
+            return null;
+        try
+        {
+            return File.ReadAllText(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ProductUpdateException(
+                "UPDATE_TRUST_KEY_INVALID",
+                $"The {environmentVariable} release key '{path}' could not be read: "
+                + exception.Message);
+        }
+    }
+
+    private static ECDsa ImportReleaseKey(string pem, string role)
+    {
         if (!ModuleTrustVerifier.TryImportPublicKey(pem, out var key, out var error))
             throw new ProductUpdateException(
-                "UPDATE_TRUST_KEY_INVALID", error ?? "The release key is invalid.");
+                "UPDATE_TRUST_KEY_INVALID",
+                $"The {role} release key is invalid: {error ?? "the public key could not be loaded."}");
         return key!;
+    }
+
+    /// <summary>Accepts a signature from either configured anchor. The payload is unchanged;
+    /// only the set of trusted public keys widens during a rotation window.</summary>
+    private static void VerifyReleaseSignature(
+        ECDsa[] keys,
+        byte[] data,
+        byte[] signature,
+        string code,
+        string subject)
+    {
+        var encoded = Convert.ToBase64String(signature);
+        string? error = null;
+        foreach (var key in keys)
+        {
+            error = ModuleTrustVerifier.VerifySignature(key, data, encoded);
+            if (error is null)
+                return;
+        }
+
+        throw new ProductUpdateException(
+            code, $"{subject} is not from a configured release key: {error}");
+    }
+
+    private static void DisposeReleaseKeys(IEnumerable<ECDsa> keys)
+    {
+        foreach (var key in keys)
+            key.Dispose();
     }
 }

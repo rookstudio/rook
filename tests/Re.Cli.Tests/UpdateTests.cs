@@ -596,6 +596,231 @@ public sealed class UpdateTests
         }
     }
 
+    [Fact]
+    public async Task A_current_release_key_verifies_when_a_previous_key_is_configured()
+    {
+        using var current = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var previous = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var release = await WriteSignedReleaseAsync(current, current);
+        try
+        {
+            var updates = new ProductUpdateService(
+                new HttpClient(),
+                release.Paths,
+                release.Settings,
+                currentVersion: "1.0.0",
+                releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
+                previousReleaseKeyPem: previous.ExportSubjectPublicKeyInfoPem());
+
+            var check = await updates.CheckAsync(default);
+
+            check.Verified.Should().BeTrue();
+            check.Available.Should().BeTrue();
+            check.LatestVersion.Should().Be("1.1.0");
+        }
+        finally
+        {
+            Directory.Delete(release.Root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_previous_release_key_verifies_during_a_rotation_window()
+    {
+        using var current = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var previous = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var release = await WriteSignedReleaseAsync(previous, previous);
+        try
+        {
+            var updates = new ProductUpdateService(
+                new HttpClient(),
+                release.Paths,
+                release.Settings,
+                currentVersion: "1.0.0",
+                releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
+                previousReleaseKeyPem: previous.ExportSubjectPublicKeyInfoPem());
+
+            var applied = await updates.ApplyAsync(default);
+
+            applied.Version.Should().Be("1.1.0");
+            File.Exists(Path.Combine(release.Paths.CliRoot, "rl")).Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(release.Root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_previous_release_key_verifies_the_signed_checksums()
+    {
+        using var current = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var previous = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        // The manifest is from the new anchor; the transport checksum still comes from the old one.
+        var release = await WriteSignedReleaseAsync(current, previous);
+        try
+        {
+            var updates = new ProductUpdateService(
+                new HttpClient(),
+                release.Paths,
+                release.Settings,
+                currentVersion: "1.0.0",
+                releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
+                previousReleaseKeyPem: previous.ExportSubjectPublicKeyInfoPem());
+
+            var applied = await updates.ApplyAsync(default);
+
+            applied.Version.Should().Be("1.1.0");
+            File.Exists(Path.Combine(release.Paths.CliRoot, "modules", "new")).Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(release.Root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task An_unconfigured_release_key_is_refused_when_two_anchors_are_configured()
+    {
+        using var current = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var previous = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var third = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var release = await WriteSignedReleaseAsync(third, third);
+        try
+        {
+            var updates = new ProductUpdateService(
+                new HttpClient(),
+                release.Paths,
+                release.Settings,
+                currentVersion: "1.0.0",
+                releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
+                previousReleaseKeyPem: previous.ExportSubjectPublicKeyInfoPem());
+
+            var refused = await Assert.ThrowsAsync<ProductUpdateException>(
+                () => updates.CheckAsync(default));
+
+            refused.Code.Should().Be("UPDATE_SIGNATURE_INVALID");
+        }
+        finally
+        {
+            Directory.Delete(release.Root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_malformed_previous_release_key_is_refused_before_the_manifest_is_read()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-update-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var current = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var paths = new ProductPaths(
+                Path.Combine(root, "data"),
+                Path.Combine(root, "config"),
+                Path.Combine(root, "cache"));
+            var settings = new ProductSettingsService(new SqliteAppStore(paths.Store));
+            await settings.SetAsync(
+                ProductSettingKeys.UpdateManifest,
+                Path.Combine(root, "missing-update.json"),
+                default);
+            var updates = new ProductUpdateService(
+                new HttpClient(),
+                paths,
+                settings,
+                currentVersion: "1.0.0",
+                releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
+                previousReleaseKeyPem: "not a public key");
+
+            var refused = await Assert.ThrowsAsync<ProductUpdateException>(
+                () => updates.CheckAsync(default));
+
+            refused.Code.Should().Be("UPDATE_TRUST_KEY_INVALID");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_bad_signature_is_refused_when_both_release_keys_are_configured()
+    {
+        using var current = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var previous = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var release = await WriteSignedReleaseAsync(current, current);
+        try
+        {
+            File.WriteAllBytes(
+                release.Manifest + ".sig",
+                Encoding.UTF8.GetBytes("not a signature"));
+            var updates = new ProductUpdateService(
+                new HttpClient(),
+                release.Paths,
+                release.Settings,
+                currentVersion: "1.0.0",
+                releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
+                previousReleaseKeyPem: previous.ExportSubjectPublicKeyInfoPem());
+
+            var refused = await Assert.ThrowsAsync<ProductUpdateException>(
+                () => updates.CheckAsync(default));
+
+            refused.Code.Should().Be("UPDATE_SIGNATURE_INVALID");
+        }
+        finally
+        {
+            Directory.Delete(release.Root, recursive: true);
+        }
+    }
+
+    private static async Task<SignedRelease> WriteSignedReleaseAsync(
+        ECDsa manifestSigner,
+        ECDsa checksumSigner)
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-update-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var paths = new ProductPaths(
+            Path.Combine(root, "data"),
+            Path.Combine(root, "config"),
+            Path.Combine(root, "cache"));
+        var settings = new ProductSettingsService(new SqliteAppStore(paths.Store));
+        var archiveName = "rl-linux-x64.tar.gz";
+        var archive = Path.Combine(root, archiveName);
+        WriteArchive(archive);
+        SeedTree(paths.CliRoot, "old");
+        var digest = Convert.ToHexString(
+            SHA256.HashData(File.ReadAllBytes(archive))).ToLowerInvariant();
+        var sums = Encoding.UTF8.GetBytes($"{digest}  {archiveName}\n");
+        File.WriteAllBytes(Path.Combine(root, "SHA256SUMS"), sums);
+        File.WriteAllBytes(
+            Path.Combine(root, "SHA256SUMS.sig"),
+            checksumSigner.SignData(sums, HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+        var manifest = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            version = "1.1.0",
+            channel = "stable",
+            archive = archiveName,
+            notes = "Test release.",
+            sha256 = digest,
+        });
+        var manifestPath = Path.Combine(root, "update.json");
+        File.WriteAllBytes(manifestPath, manifest);
+        File.WriteAllBytes(
+            manifestPath + ".sig",
+            manifestSigner.SignData(manifest, HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+        await settings.SetAsync(ProductSettingKeys.UpdateManifest, manifestPath, default);
+        await settings.SetAsync(ProductSettingKeys.UpdateChannel, "stable", default);
+        return new SignedRelease(root, paths, settings, manifestPath);
+    }
+
+    private sealed record SignedRelease(
+        string Root,
+        ProductPaths Paths,
+        ProductSettingsService Settings,
+        string Manifest);
+
     private sealed class NotFoundHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(

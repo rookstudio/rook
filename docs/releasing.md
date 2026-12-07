@@ -33,8 +33,9 @@ scripts/release.sh tag --push
 `MODULE_SIGNING_KEY` secrets must contain the ECDSA P-256 private keys whose public halves are
 embedded in `OfficialTrust`; the workflow checks both public-half SHA-256 values before it builds.
 A release without them is intentionally refused; the gate can still run unsigned on a development
-machine. The registry, revocation and relay-directory keys are used by the tag-triggered
-`rook-registry` release path; the manual script remains available for an offline release.
+machine. The registry, revocation, relay-directory and relay-revocation keys are used by the
+tag-triggered `rook-registry` release path; the manual script remains available for an offline
+release.
 
 Release notes may be committed at `.github/release-notes/vX.Y.Z.md`. Without that file the workflow
 uses the release title as the manifest note.

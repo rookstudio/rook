@@ -155,8 +155,10 @@ production composition registers a backed operation and a test exercises it.
   `RL_KERNEL_STORE_ROOTS` (an OS path list): lookup and materialization use the first root that
   holds a blob, admission chooses the root with the most free space (primary on a tie), and
   collection removes every copy. `rl storage usage|verify` audits all roots and counts a duplicated
-  blob once. Moving an existing store root, automatic rebalancing and per-root capacity targets are
-  still manual; the environment list is read at process start.
+  blob once. `rl storage relocate <target> [--from <root>] --yes` drains one configured root into
+  another after re-hashing, copies to a pending file, verifies, renames and only then removes the
+  source; it is resumable and leaves a corrupt source in place. Automatic rebalancing and per-root
+  capacity targets remain future work; the environment list is read at process start.
 - The content store can be audited without mutation. `rl storage usage` reads the on-disk layout
   and reports blob count, total bytes and the per-algorithm split; an absent store reads as zero
   and is not created. `rl storage verify [--strays]` re-hashes every blob against the digest that

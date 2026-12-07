@@ -481,8 +481,10 @@ cd rook-registry
 `build-revocations.sh` writes an empty, signed `revocations.json` with `issuedAt`, `expiresAt` and
 `revoked: []`; adding a withdrawal is a deliberate edit to the builder followed by re-signing.
 `release-registry.sh` publishes the file to the registry branch when it exists; the `registry-v*`
-tag workflow runs the same script with the repository signing secret. The private key
-never enters this repository, and the publish gate performs no network fetch of its own.
+tag workflow runs the same script with the repository signing secret. The same release also builds
+signed `relays.json` and `relay-revocations.json` from `relays/source.json` and
+`relays/revoked.json`. The private key never enters this repository, and the publish gate performs
+no network fetch of its own.
 
 `module install`, `update` and `rollback` append accepted manifests to
 `<module-root>/.trust/modules.json` under a file lock. This history is audit evidence, not a grant:

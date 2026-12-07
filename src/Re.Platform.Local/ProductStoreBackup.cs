@@ -65,6 +65,27 @@ internal static class ProductStoreBackup
         }
     }
 
+    /// <summary>Writes a consistent SQLite snapshot to <paramref name="destination"/>. The caller
+    /// owns the destination path and is responsible for its directory and mode.</summary>
+    internal static void CreateSnapshot(string databasePath, string destination)
+    {
+        using var source = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Mode = SqliteOpenMode.ReadOnly,
+            Pooling = false,
+        }.ToString());
+        source.Open();
+        using var target = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = destination,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false,
+        }.ToString());
+        target.Open();
+        source.BackupDatabase(target);
+    }
+
     private static void Prune(string directory)
     {
         var files = Directory.EnumerateFiles(directory, "product-*.db")

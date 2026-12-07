@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Re.Platform.Local.Tests" />
+    <InternalsVisibleTo Include="rl" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />

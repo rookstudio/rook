@@ -419,6 +419,10 @@ Add(
         workspace.Store, workspace.AdditionalStoreRoots, workspace.StoreCapacities),
     TrustLevel.Trusted);
 Add(
+    BackupProductPlugin.Id,
+    new BackupProductPlugin(paths),
+    TrustLevel.Trusted);
+Add(
     TrustProductPlugin.Id,
     new TrustProductPlugin(),
     TrustLevel.Trusted);

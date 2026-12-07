@@ -37,6 +37,29 @@ and daemon, copy the chosen snapshot over `product.db`, and remove the stale `pr
 snapshots and module records); game files, the content store and ledger files have their own roots
 and are not part of it.
 
+### Full backup
+
+A full archive contains the current `cli`/`app` trees and the durable data root, so the launcher,
+user modules, game data below `rook/`, and the SQLite snapshot are one restore point. Previous
+launcher trees, runtime sockets and the live `product.db`/WAL are not copied:
+
+```bash
+rl backup create --yes
+rl backup list
+```
+
+The default directory is `$XDG_DATA_HOME/rook-backups` (`~/.local/share/rook-backups`), or
+`<portable-root>/backups` for a portable install. Each archive gets a `.sha256` sidecar. Extra
+paths, such as a game mod source directory, are archived under `external/`:
+
+```bash
+rl backup create --out ~/rook-backups --path ~/drg-mods --yes
+```
+
+To restore, stop the launcher and daemon, extract into a staging directory, then replace the
+matching roots (or copy only `rook/drg`, `rook/user-modules/drg` and `external/drg-mods` for a DRG
+setup). Do not restore over a running daemon or an open `product.db`.
+
 The desktop package carries `rookd`, `rl`, the modules and a `VERSION` file. `run.sh` requires
 the bundled edge (`RL_REQUIRE_DAEMON=true` at build time), refuses a version mismatch between `VERSION` and
 `rookd`, starts the C# operation daemon and then `rookd` on loopback `47654`, and stops

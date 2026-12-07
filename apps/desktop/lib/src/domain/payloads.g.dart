@@ -5,6 +5,10 @@
 /// Decodes one declared payload by its contract name.
 Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
   switch (type) {
+    case 'ContentStoreUsage':
+      return ContentStoreUsage.fromJson(json);
+    case 'ContentStoreVerification':
+      return ContentStoreVerification.fromJson(json);
     case 'GameStats':
       return GameStats.fromJson(json);
     case 'LauncherAccountBindingsView':
@@ -78,6 +82,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
 
 /// The schema version each payload root declares.
 const Map<String, int> payloadSchemaVersions = {
+  'ContentStoreUsage': 2,
+  'ContentStoreVerification': 2,
   'GameStats': 2,
   'LauncherAccountBindingsView': 2,
   'LauncherAccountList': 2,
@@ -112,6 +118,110 @@ const Map<String, int> payloadSchemaVersions = {
   'PlayStatsExportView': 2,
   'PlayStatsSummary': 2,
 };
+
+class ContentStoreAlgorithmUsage {
+  const ContentStoreAlgorithmUsage({
+    this.algorithm = '',
+    this.blobCount = 0,
+    this.totalBytes = 0,
+  });
+  final String algorithm;
+  final int blobCount;
+  final int totalBytes;
+
+  factory ContentStoreAlgorithmUsage.fromJson(Map<String, dynamic> json) =>
+      ContentStoreAlgorithmUsage(
+        algorithm: _string(json['algorithm']),
+        blobCount: _int(json['blobCount']),
+        totalBytes: _int(json['totalBytes']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'algorithm': algorithm,
+        'blobCount': blobCount,
+        'totalBytes': totalBytes,
+      };
+}
+
+class ContentStoreCorruption {
+  const ContentStoreCorruption({
+    this.path = '',
+    this.expected = '',
+    this.actual = null,
+    this.error = null,
+  });
+  final String path;
+  final String expected;
+  final String? actual;
+  final String? error;
+
+  factory ContentStoreCorruption.fromJson(Map<String, dynamic> json) =>
+      ContentStoreCorruption(
+        path: _string(json['path']),
+        expected: _string(json['expected']),
+        actual: _stringOrNull(json['actual']),
+        error: _stringOrNull(json['error']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'path': path,
+        'expected': expected,
+        'actual': actual,
+        'error': error,
+      };
+}
+
+class ContentStoreUsage {
+  const ContentStoreUsage({
+    this.blobCount = 0,
+    this.totalBytes = 0,
+    this.algorithms = const [],
+  });
+  final int blobCount;
+  final int totalBytes;
+  final List<ContentStoreAlgorithmUsage> algorithms;
+
+  factory ContentStoreUsage.fromJson(Map<String, dynamic> json) =>
+      ContentStoreUsage(
+        blobCount: _int(json['blobCount']),
+        totalBytes: _int(json['totalBytes']),
+        algorithms: _list(json['algorithms'], (item) => ContentStoreAlgorithmUsage.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'blobCount': blobCount,
+        'totalBytes': totalBytes,
+        'algorithms': [for (final item in algorithms) item.toJson()],
+      };
+}
+
+class ContentStoreVerification {
+  const ContentStoreVerification({
+    this.checked = 0,
+    this.corrupt = const [],
+    this.strays = const [],
+    this.healthy = false,
+  });
+  final int checked;
+  final List<ContentStoreCorruption> corrupt;
+  final List<String> strays;
+  final bool healthy;
+
+  factory ContentStoreVerification.fromJson(Map<String, dynamic> json) =>
+      ContentStoreVerification(
+        checked: _int(json['checked']),
+        corrupt: _list(json['corrupt'], (item) => ContentStoreCorruption.fromJson(_object(item))),
+        strays: _list(json['strays'], (item) => _string(item)),
+        healthy: _bool(json['healthy']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'checked': checked,
+        'corrupt': [for (final item in corrupt) item.toJson()],
+        'strays': strays,
+        'healthy': healthy,
+      };
+}
 
 class GameCapabilities {
   const GameCapabilities({

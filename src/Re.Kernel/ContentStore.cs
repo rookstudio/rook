@@ -121,7 +121,9 @@ public readonly record struct MaterializationPolicy(bool Reflink, bool Hardlink)
 /// that lost its target finds the content already there. Blobs are never rewritten, so nothing here
 /// needs a lock. <see cref="Enumerate"/> and <see cref="Collect"/> are the primitives a reachability
 /// sweep is built from; deciding which blobs are reachable is not the store's business, because it
-/// keeps no provenance — it holds bytes under an address and nothing about who wanted them.</summary>
+/// keeps no provenance — it holds bytes under an address and nothing about who wanted them.
+/// <see cref="Usage"/> and <see cref="VerifyAsync"/> are the read-only audit over the same layout:
+/// what it costs and whether every blob still names its content, without repairing either.</summary>
 public sealed class ContentStore
 {
     private readonly string _root;
@@ -131,13 +133,28 @@ public sealed class ContentStore
     /// <param name="root">Directory that holds immutable blobs.</param>
     /// <param name="maxBlobBytes">Optional admission ceiling for one blob.</param>
     public ContentStore(string root, long? maxBlobBytes = null)
+        : this(root, maxBlobBytes, create: true)
+    {
+    }
+
+    private ContentStore(string root, long? maxBlobBytes, bool create)
     {
         if (maxBlobBytes < 0)
             throw new ArgumentOutOfRangeException(nameof(maxBlobBytes));
         _root = Path.GetFullPath(root);
         _maxBlobBytes = maxBlobBytes;
-        Directory.CreateDirectory(_root);
+        if (create)
+            Directory.CreateDirectory(_root);
     }
+
+    /// <summary>Opens a store for read-only inspection without creating its root. An absent root is
+    /// an ordinary state: usage is zero and verification checked nothing, rather than a probe
+    /// quietly bringing a store into existence.</summary>
+    /// <param name="root">Directory that holds immutable blobs; it is not created.</param>
+    /// <param name="maxBlobBytes">Optional admission ceiling retained for a caller that later
+    /// admits; inspection itself ignores it.</param>
+    public static ContentStore OpenExisting(string root, long? maxBlobBytes = null) =>
+        new(root, maxBlobBytes, create: false);
 
     /// <summary>Where the blobs live; the same volume as the world it serves, or every
     /// materialization degrades to a copy across a device boundary.</summary>
@@ -375,6 +392,117 @@ public sealed class ContentStore
         return true;
     }
 
+    /// <summary>What the store spends on content, read from the same layout <see cref="Enumerate"/>
+    /// walks. The root is never created and no file is touched beyond opening it for its length, so
+    /// a monitoring surface can call this without changing what it measures.</summary>
+    public ContentStoreUsage Usage()
+    {
+        var algorithms = new SortedDictionary<string, (long Count, long Bytes)>(StringComparer.Ordinal);
+        long blobs = 0;
+        long total = 0;
+        foreach (var id in Enumerate())
+        {
+            long size;
+            try
+            {
+                size = new FileInfo(PathOf(id)).Length;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // A blob collected while the audit walks is simply not part of this measurement.
+                continue;
+            }
+
+            var previous = algorithms.GetValueOrDefault(id.Algorithm);
+            algorithms[id.Algorithm] = (previous.Count + 1, previous.Bytes + size);
+            blobs++;
+            total += size;
+        }
+
+        return new ContentStoreUsage(
+            blobs,
+            total,
+            [.. algorithms.Select(pair => new ContentStoreAlgorithmUsage(
+                pair.Key, pair.Value.Count, pair.Value.Bytes))]);
+    }
+
+    /// <summary>Re-hashes every blob the store holds and reports each one whose bytes no longer
+    /// name it. With <paramref name="includeStrays"/> the walk also names files outside the
+    /// <c>&lt;algorithm&gt;/&lt;2-hex&gt;/&lt;hex&gt;</c> layout, which are never blobs however
+    /// plausible their name. Verification only reads: a corrupt blob or a stray is reported, not
+    /// deleted, moved or repaired, because deciding what content should exist is the caller's
+    /// business.</summary>
+    /// <param name="includeStrays">Whether files that are not addressable blobs are reported.</param>
+    /// <param name="ct">Cancels the walk between blobs and files.</param>
+    public async Task<ContentStoreVerification> VerifyAsync(
+        bool includeStrays, CancellationToken ct)
+    {
+        var corrupt = new List<ContentStoreCorruption>();
+        long checkedBlobs = 0;
+        foreach (var id in Enumerate())
+        {
+            ct.ThrowIfCancellationRequested();
+            var blob = PathOf(id);
+            checkedBlobs++;
+            try
+            {
+                var actual = await DigestAsync(blob, id.Algorithm, ct).ConfigureAwait(false);
+                if (actual != id)
+                    corrupt.Add(new ContentStoreCorruption(
+                        StoreRelative(blob), id.ToString(), actual.ToString(), null));
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                corrupt.Add(new ContentStoreCorruption(
+                    StoreRelative(blob), id.ToString(), null, e.Message));
+            }
+        }
+
+        IReadOnlyList<string> strays = [];
+        if (includeStrays && Directory.Exists(_root))
+        {
+            var found = new List<string>();
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(
+                             _root, "*", SearchOption.AllDirectories))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (!IsBlobPath(file))
+                        found.Add(StoreRelative(file));
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // A directory that disappears mid-walk ends the stray list at what was reachable.
+            }
+
+            found.Sort(StringComparer.Ordinal);
+            strays = found;
+        }
+
+        corrupt.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
+        return new ContentStoreVerification(checkedBlobs, corrupt, strays);
+    }
+
+    private string StoreRelative(string path) => Path.GetRelativePath(_root, path);
+
+    /// <summary>The layout check strays are found by: three relative components, a known
+    /// algorithm, the fan-out directory equal to the digest's first two digits, and a digest the
+    /// parser accepts. A file that fails any part is not addressable and therefore not a blob.</summary>
+    private bool IsBlobPath(string path)
+    {
+        var parts = Path.GetRelativePath(_root, path)
+            .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return parts.Length == 3
+            && BlobId.TryParse($"{parts[0]}:{parts[2]}", out var id)
+            && string.Equals(parts[1], id.Hex[..2], StringComparison.Ordinal);
+    }
+
     private static async Task VerifyExistingAsync(
         string blob, BlobId expected, CancellationToken ct)
     {
@@ -497,4 +625,47 @@ internal static class FileLinks
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateHardLink")]
     private static extern bool CreateHardLinkWindows(string link, string target, IntPtr securityAttributes);
+}
+
+/// <summary>One algorithm's share of a store, counted from the layout rather than remembered in a
+/// side table, so the answer survives restarts and manual removal.</summary>
+/// <param name="Algorithm">Lower-case hash name.</param>
+/// <param name="BlobCount">Blobs held under this algorithm.</param>
+/// <param name="TotalBytes">Sum of those blobs' bytes.</param>
+public sealed record ContentStoreAlgorithmUsage(string Algorithm, long BlobCount, long TotalBytes);
+
+/// <summary>What a store holds: blob count, total bytes and the same numbers per algorithm.</summary>
+/// <param name="BlobCount">Blobs the layout names.</param>
+/// <param name="TotalBytes">Total bytes of those blobs.</param>
+/// <param name="Algorithms">The split by algorithm, ordered by name.</param>
+public sealed record ContentStoreUsage(
+    long BlobCount,
+    long TotalBytes,
+    IReadOnlyList<ContentStoreAlgorithmUsage> Algorithms);
+
+/// <summary>A blob whose bytes no longer hash to its address. <paramref name="Path"/> is relative
+/// to the store root, and exactly one of <paramref name="Actual"/> and <paramref name="Error"/> is
+/// present: the digest that was found, or why the blob could not be read.</summary>
+/// <param name="Path">Store-relative path of the blob.</param>
+/// <param name="Expected">The address the blob was stored under.</param>
+/// <param name="Actual">The digest the bytes produced, when they could be read.</param>
+/// <param name="Error">Why the blob could not be read, when it could not.</param>
+public sealed record ContentStoreCorruption(
+    string Path,
+    string Expected,
+    string? Actual,
+    string? Error);
+
+/// <summary>The outcome of a read-only integrity walk: how many blobs were hashed, which failed,
+/// and, when asked for, the files that are not blobs at all.</summary>
+/// <param name="Checked">Blobs whose bytes were hashed.</param>
+/// <param name="Corrupt">Blobs that no longer match their address.</param>
+/// <param name="Strays">Files outside the blob layout, empty unless asked for.</param>
+public sealed record ContentStoreVerification(
+    long Checked,
+    IReadOnlyList<ContentStoreCorruption> Corrupt,
+    IReadOnlyList<string> Strays)
+{
+    /// <summary>True when every blob still names its content; strays do not affect it.</summary>
+    public bool Healthy => Corrupt.Count == 0;
 }

@@ -104,6 +104,8 @@ type Re.Kernel.CapabilityRefusedException
   property Re.Kernel.Contracts.Diagnostic Diagnostic
 type Re.Kernel.ContentStore
   ctor(System.String, System.Nullable<System.Int64>)
+  method Re.Kernel.ContentStore OpenExisting(System.String, System.Nullable<System.Int64>)
+  method Re.Kernel.ContentStoreUsage Usage()
   method Re.Kernel.Materialization Materialize(Re.Kernel.BlobId, System.String, Re.Kernel.MaterializationPolicy)
   method System.Boolean Collect(Re.Kernel.BlobId)
   method System.Boolean Has(Re.Kernel.BlobId)
@@ -111,7 +113,62 @@ type Re.Kernel.ContentStore
   method System.String PathOf(Re.Kernel.BlobId)
   method System.Threading.Tasks.Task<Re.Kernel.BlobId> AdmitAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Kernel.BlobId> DigestAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Kernel.ContentStoreVerification> VerifyAsync(System.Boolean, System.Threading.CancellationToken)
   property System.String Root
+type Re.Kernel.ContentStoreAlgorithmUsage
+  ctor(System.String, System.Int64, System.Int64)
+  method Re.Kernel.ContentStoreAlgorithmUsage <Clone>$()
+  method System.Boolean Equals(Re.Kernel.ContentStoreAlgorithmUsage)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.ContentStoreAlgorithmUsage, Re.Kernel.ContentStoreAlgorithmUsage)
+  method System.Boolean op_Inequality(Re.Kernel.ContentStoreAlgorithmUsage, Re.Kernel.ContentStoreAlgorithmUsage)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.Int64)
+  property System.Int64 BlobCount
+  property System.Int64 TotalBytes
+  property System.String Algorithm
+type Re.Kernel.ContentStoreCorruption
+  ctor(System.String, System.String, System.String, System.String)
+  method Re.Kernel.ContentStoreCorruption <Clone>$()
+  method System.Boolean Equals(Re.Kernel.ContentStoreCorruption)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.ContentStoreCorruption, Re.Kernel.ContentStoreCorruption)
+  method System.Boolean op_Inequality(Re.Kernel.ContentStoreCorruption, Re.Kernel.ContentStoreCorruption)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String Actual
+  property System.String Error
+  property System.String Expected
+  property System.String Path
+type Re.Kernel.ContentStoreUsage
+  ctor(System.Int64, System.Int64, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreAlgorithmUsage>)
+  method Re.Kernel.ContentStoreUsage <Clone>$()
+  method System.Boolean Equals(Re.Kernel.ContentStoreUsage)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.ContentStoreUsage, Re.Kernel.ContentStoreUsage)
+  method System.Boolean op_Inequality(Re.Kernel.ContentStoreUsage, Re.Kernel.ContentStoreUsage)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.Int64, ref System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreAlgorithmUsage>)
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreAlgorithmUsage> Algorithms
+  property System.Int64 BlobCount
+  property System.Int64 TotalBytes
+type Re.Kernel.ContentStoreVerification
+  ctor(System.Int64, System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreCorruption>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Kernel.ContentStoreVerification <Clone>$()
+  method System.Boolean Equals(Re.Kernel.ContentStoreVerification)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.ContentStoreVerification, Re.Kernel.ContentStoreVerification)
+  method System.Boolean op_Inequality(Re.Kernel.ContentStoreVerification, Re.Kernel.ContentStoreVerification)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int64, ref System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreCorruption>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean Healthy
+  property System.Collections.Generic.IReadOnlyList<Re.Kernel.ContentStoreCorruption> Corrupt
+  property System.Collections.Generic.IReadOnlyList<System.String> Strays
+  property System.Int64 Checked
 type Re.Kernel.Fingerprint
   ctor(System.String)
   method System.Boolean Equals(Re.Kernel.Fingerprint)

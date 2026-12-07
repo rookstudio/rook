@@ -2,6 +2,56 @@
   "generatedBy": "tools/Re.PayloadGen",
   "schemaVersion": 2,
   "payloads": {
+    "ContentStoreUsage": {
+      "schemaVersion": 2,
+      "properties": {
+        "blobCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "totalBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "algorithms": {
+          "type": "array",
+          "items": {
+            "ref": "ContentStoreAlgorithmUsage",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "ContentStoreVerification": {
+      "schemaVersion": 2,
+      "properties": {
+        "checked": {
+          "type": "integer",
+          "nullable": false
+        },
+        "corrupt": {
+          "type": "array",
+          "items": {
+            "ref": "ContentStoreCorruption",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "strays": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "healthy": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
     "GameStats": {
       "schemaVersion": 2,
       "properties": {

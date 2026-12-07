@@ -312,6 +312,10 @@ Add(
         modules.Modules.Count),
     TrustLevel.Signed);
 Add(
+    StorageProductPlugin.Id,
+    new StorageProductPlugin(workspace.Store),
+    TrustLevel.Trusted);
+Add(
     DaemonProductPlugin.Id,
     new DaemonProductPlugin(daemonGateway, machineReadable),
     TrustLevel.Signed);
@@ -395,6 +399,7 @@ static IEnumerable<ReCliGroup> PlatformGroups() =>
     new("attach", "Follow a running background operation", 220),
     new("module", "List, install, verify, and remove launcher modules", 230),
     new("stats", "See play time, sessions and current activity", 240),
+    new("storage", "Inspect and verify the kernel content store", 250),
     new("plan", "Inspect and apply a raw plan", 300),
     new("plugin", "Inspect loaded plugins", 310),
     new("journal", "Read the effect journal", 320),

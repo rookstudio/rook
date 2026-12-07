@@ -609,6 +609,7 @@ public sealed class UpdateTests
                 release.Paths,
                 release.Settings,
                 currentVersion: "1.0.0",
+                binDirectory: Path.Combine(release.Root, "bin"),
                 releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
                 previousReleaseKeyPem: previous.ExportSubjectPublicKeyInfoPem());
 
@@ -637,6 +638,7 @@ public sealed class UpdateTests
                 release.Paths,
                 release.Settings,
                 currentVersion: "1.0.0",
+                binDirectory: Path.Combine(release.Root, "bin"),
                 releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
                 previousReleaseKeyPem: previous.ExportSubjectPublicKeyInfoPem());
 
@@ -665,6 +667,7 @@ public sealed class UpdateTests
                 release.Paths,
                 release.Settings,
                 currentVersion: "1.0.0",
+                binDirectory: Path.Combine(release.Root, "bin"),
                 releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
                 previousReleaseKeyPem: previous.ExportSubjectPublicKeyInfoPem());
 
@@ -693,6 +696,7 @@ public sealed class UpdateTests
                 release.Paths,
                 release.Settings,
                 currentVersion: "1.0.0",
+                binDirectory: Path.Combine(release.Root, "bin"),
                 releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
                 previousReleaseKeyPem: previous.ExportSubjectPublicKeyInfoPem());
 
@@ -770,6 +774,7 @@ public sealed class UpdateTests
                 release.Paths,
                 release.Settings,
                 currentVersion: "1.0.0",
+                binDirectory: Path.Combine(release.Root, "bin"),
                 releaseKeyPem: current.ExportSubjectPublicKeyInfoPem());
 
             var check = await updates.CheckAsync(default);
@@ -800,6 +805,7 @@ public sealed class UpdateTests
                 release.Paths,
                 release.Settings,
                 currentVersion: "1.0.0",
+                binDirectory: Path.Combine(release.Root, "bin"),
                 releaseKeyPem: current.ExportSubjectPublicKeyInfoPem(),
                 previousReleaseKeyPem: previous.ExportSubjectPublicKeyInfoPem());
 

@@ -21,7 +21,7 @@ class _PartyGateway extends FakeLauncherGateway {
           payloadType: 'NetplaySessionsView',
           schemaVersion: 2,
           payloadJson:
-              '{"sessions":[{"sessionId":"0123456789abcdef","role":"host","gameId":"minecraft","operationId":"party:0123456789abcdef","code":"RLPARTY1:test","address":"","port":25565,"udpPort":25566,"expiresAt":"2026-12-07T00:00:00Z","status":"running"}]}',
+              '{"sessions":[{"sessionId":"0123456789abcdef","role":"host","gameId":"minecraft","operationId":"party:0123456789abcdef","code":"RLPARTY1:test","address":"","port":25565,"udpPort":25566,"expiresAt":"2026-12-07T00:00:00Z","status":"running","path":"direct","rttMs":24,"connections":1,"sentBytes":123456,"receivedBytes":654321,"relay":"https://relay.example"}]}',
         );
       }
       if (argv.length >= 2 && argv[1] == 'host') {
@@ -63,6 +63,7 @@ void main() {
     expect(find.text('Host a game'), findsOneWidget);
     expect(find.text('Join a session'), findsOneWidget);
     expect(find.textContaining('0123456789abcdef'), findsWidgets);
+    expect(find.textContaining('direct · 24 ms'), findsOneWidget);
 
     await tester.tap(find.text('Host in daemon'));
     await tester.pump(const Duration(milliseconds: 500));

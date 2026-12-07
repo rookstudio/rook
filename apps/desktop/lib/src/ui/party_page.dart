@@ -21,6 +21,14 @@ class _NetplaySession {
     required this.expiresAt,
     required this.status,
     required this.error,
+    required this.rttMs,
+    required this.path,
+    required this.relay,
+    required this.sentBytes,
+    required this.receivedBytes,
+    required this.lostPackets,
+    required this.connections,
+    required this.telemetryAt,
   });
 
   factory _NetplaySession.fromJson(Map<String, dynamic> json) => _NetplaySession(
@@ -35,7 +43,18 @@ class _NetplaySession {
     expiresAt: text(json['expiresAt']),
     status: text(json['status']),
     error: text(json['error']),
+    rttMs: _number(json['rttMs']),
+    path: text(json['path']),
+    relay: text(json['relay']),
+    sentBytes: _number(json['sentBytes']),
+    receivedBytes: _number(json['receivedBytes']),
+    lostPackets: _number(json['lostPackets']),
+    connections: _number(json['connections']),
+    telemetryAt: text(json['telemetryAt']),
   );
+
+  static int? _number(Object? value) =>
+      value is num ? value.toInt() : int.tryParse(value is String ? value : '');
 
   final String sessionId;
   final String role;
@@ -48,9 +67,57 @@ class _NetplaySession {
   final String expiresAt;
   final String status;
   final String error;
+  final int? rttMs;
+  final String path;
+  final String relay;
+  final int? sentBytes;
+  final int? receivedBytes;
+  final int? lostPackets;
+  final int? connections;
+  final String telemetryAt;
 
   bool get running => status == 'running';
   String get endpoint => code.isNotEmpty ? code : address;
+
+  /// A single compact line for the session row; missing fields are omitted so an older
+  /// daemon payload still renders the plain session row.
+  String get telemetry {
+    final parts = <String>[
+      if (path.isNotEmpty) path,
+      if (rttMs != null) '$rttMs ms',
+      if (connections != null)
+        connections == 1 ? '1 peer' : '$connections peers',
+    ];
+    final sent = sentBytes == null ? null : _bytes(sentBytes!);
+    final received = receivedBytes == null ? null : _bytes(receivedBytes!);
+    if (sent != null && received != null) {
+      parts.add('$sent ↑ / $received ↓');
+    } else if (sent != null) {
+      parts.add('$sent ↑');
+    } else if (received != null) {
+      parts.add('$received ↓');
+    }
+    if (lostPackets != null) parts.add('$lostPackets lost');
+    return parts.join(' · ');
+  }
+
+  /// Relay and sample time are detail, not headline: they stay out of the compact line.
+  String get telemetryDetail => [
+    if (relay.isNotEmpty) relay,
+    if (telemetryAt.isNotEmpty) 'sampled $telemetryAt',
+  ].join(' · ');
+
+  static String _bytes(int value) {
+    if (value < 1024) return '$value B';
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    var size = value / 1024;
+    var unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+      size /= 1024;
+      unit++;
+    }
+    return '${size.toStringAsFixed(size >= 100 ? 0 : 1)} ${units[unit]}';
+  }
 }
 
 /// The desktop Play together surface. It is deliberately command-catalog-only: host, join,
@@ -612,6 +679,23 @@ class _SessionRow extends StatelessWidget {
               color: scheme.onSurfaceVariant,
             ),
           ),
+          if (session.telemetry.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Tooltip(
+              message: session.telemetryDetail.isEmpty
+                  ? session.telemetry
+                  : session.telemetryDetail,
+              child: Text(
+                session.telemetry,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyle.caption1.of(context).copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontFamily: 'monospace',
+                ),
+              ),
+            ),
+          ],
           if (endpoint.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(

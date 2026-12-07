@@ -1,15 +1,17 @@
 # Netplay
 
 Status: **implemented (Linux TCP+UDP, foreground and daemon-owned sessions)**. The `rl party
-host|join` path, daemon-hosted `--background` sessions, `party status/leave`, the Rust `rook-net`
-iroh sidecar, the `RLPARTY1` envelope, Minecraft LAN discovery, Quick Play and the desktop Play
-together panel are implemented and tested. The module is a registry provider at
+host|join` path, custom relays through `--relay`/`ROOK_NET_RELAY`, daemon-hosted `--background`
+sessions, `party status/leave`, the Rust `rook-net` iroh sidecar, the `RLPARTY1` envelope,
+Minecraft LAN discovery, Quick Play, live connection stats and the desktop Play together panel are
+implemented and tested. The module is a registry provider at
 `rook-modules/modules/Re.Module.Netplay`; the base launcher still ships only accounts and sharing.
 
 Linux TCP and UDP host/join are proven end to end. The Windows x64 sidecar is cross-built with
 `cargo-xwin`, packaged beside the Linux binary, and exercised by a native `windows-latest` job that
-hosts and joins a local echo server; a native Windows game-client run remains open. Relay
-selection, public-relay admission and game adapters beyond Minecraft remain open.
+hosts and joins a local echo server; a native Windows game-client run remains open. A signed
+community relay directory with measured relay selection, per-guest admission/revocation,
+reconnect, QUIC Datagram, and game adapters beyond Minecraft remain open.
 
 ## 1. Decision
 
@@ -24,7 +26,9 @@ Rook should ship a game-neutral **party/session layer**, not a VPN:
 - **Game adapters:** each game module implements `INetplayGame` to discover the host endpoint and
   inject the guest's join address. The base launcher stays game-free.
 - **Product relay:** a self-hosted `iroh-relay` on a small VPS is the product-safe default; iroh
-  Pro is the zero-ops upgrade; iroh public relays are best-effort hobby infrastructure only.
+  Pro is the zero-ops upgrade; iroh public relays are best-effort hobby infrastructure only. A
+  host or guest can point at a custom relay with `--relay` or `ROOK_NET_RELAY`; iroh public relays
+  stay the default when neither is set.
 - **Optional overlays:** BYO ZeroTier for L2/broadcast titles, BYO Tailscale/Headscale/NetBird
   for L3 power users. Rook detects them; it does not bundle their drivers or controllers.
 
@@ -80,10 +84,15 @@ product, not a virtual LAN. None is a generic free game relay.
    local TCP listeners. The command stays in the foreground unless `--background` gives the
    session to the daemon; Ctrl+C or `party leave` stops it.
 2. Rook prints a `RLPARTY1:` code. A UDP game adds `--udp-port`; the invite carries both ports and
-   uses protocol v2.
+   uses protocol v2. Pass `--relay <url>` (a comma-separated list is accepted in the one flag) or
+   set `ROOK_NET_RELAY` to seed the relay map; a private relay also needs
+   `ROOK_NET_RELAY_TOKEN`. The invite carries the host's relay hints so a guest can reach the same
+   relay without local configuration.
 3. Guest runs `rl party join <code> --launch --yes`; the sidecar connects, and the Minecraft module
    launches the selected instance with `--quickPlayMultiplayer 127.0.0.1:<local-port>`. Without
-   `--launch`, Rook prints the address to enter manually.
+   `--launch`, Rook prints the address to enter manually. Relay precedence is explicit `--relay`,
+   then `ROOK_NET_RELAY`, then the invite's relay hints; with none of those the join uses iroh's
+   public relays.
 4. Only the declared TCP/UDP ports are forwarded. There is no admission prompt or password in this
    version: possession of the code is the session capability until it expires.
 
@@ -106,8 +115,8 @@ dedicated-server autopilot is a later opt-in, not the v1 default.
 RLPARTY1:<base64url(gzip(canonical JSON))>
 ```
 
-Fields implemented in v1: session id, iroh endpoint ticket, game id, TCP port, expiry and a
-per-session tunnel token. Relay hints, roster cap, password proof and `shareProfile` are planned,
+Fields implemented in v1: session id, iroh endpoint ticket, game id, TCP/UDP ports, expiry, relay
+hints and a per-session tunnel token. Roster cap, password proof and `shareProfile` are planned,
 not present in the current envelope.
 
 Treat the code as a secret: the token is a bearer capability for the tunnel until its expiry. The
@@ -191,13 +200,31 @@ The helper speaks newline-delimited JSON events on stdout and receives a per-ses
 enforces the session TTL and parent death. A UDP flow is one QUIC bidirectional stream carrying
 length-prefixed datagrams, keyed by the local or remote UDP source.
 
+Relays come from `--relay`/`ROOK_NET_RELAY`: the launcher splits a comma/space/semicolon
+separated list and passes each URL as a repeated `--relay`, with `ROOK_NET_RELAY_TOKEN` forwarded
+only when a private relay is configured; invite hints are supplied by the join code. For a
+`--background` session the command child belongs to the daemon, so it inherits the daemon's
+environment: export `ROOK_NET_RELAY_TOKEN` before starting the daemon (the CLI never puts the
+secret into the submit argv). A foreground session takes the token from the CLI environment. The sidecar
+binds its endpoint to that relay map; with no relay configured it uses iroh's public relays. It
+emits a `stats` JSON event alongside `hosting`/`joined`/`stopped` carrying `path`, `rttMs`,
+`sentBytes`, `receivedBytes`, `lostPackets`, `connections`, `relay` and an `updatedAt` sample
+timestamp; the `party status` view exposes that timestamp as `telemetryAt`. Both roles sample
+live connections every five seconds; the host aggregates every guest connection into one row.
+`party status` reads telemetry from the session record's durable log tail, so a remembered
+session still reports its last sample after the command process is gone. Missing samples stay
+absent rather than being reported as zero.
+
 ### 5.3 CLI and desktop
 
 ```text
 rl party host --game minecraft --yes
 rl party host 7777 --udp-port 7777 --yes --background
+rl party host --game minecraft --relay https://relay.example --yes
+ROOK_NET_RELAY=https://relay.example ROOK_NET_RELAY_TOKEN=<token> rl party host --game minecraft --yes
 rl party join CODE --launch --yes [--instance NAME]
 rl party join CODE --udp-local-port 0 --yes --background
+rl party join CODE --relay https://relay.example --yes
 rl party status
 rl party leave SESSION
 ```
@@ -205,10 +232,13 @@ rl party leave SESSION
 Without `--background` the command stays in the foreground and Ctrl+C stops it. With
 `--background` the daemon starts the session and returns the invite or address. `party status`
 resolves the record's process session and reports a live sidecar as running even when the daemon
-operation is gone; `party leave` stops that sidecar by session id and then removes the record. The
-desktop Play together panel uses the same four commands and its typed `party status` payload; it
-has no separate RPC. It exposes host, join, copy, UDP ports, launch and stop; transport/ping/player
-telemetry remains future work.
+operation is gone; `party leave` stops that sidecar by session id and then removes the record.
+Each status row carries `path`, `rttMs`, `sentBytes`, `receivedBytes`, `lostPackets`,
+`connections`, `relay` and `telemetryAt` when the sidecar has sampled them. The desktop Play
+together panel uses the same four commands and its typed `party status` payload; it has no separate
+RPC. It exposes host, join, copy, UDP ports, launch, stop and one compact telemetry line per
+session (`direct · 24 ms · 1 peer · 1.2 MB ↑ / 4.5 MB ↓`), with the relay URL and sample time kept in
+the detail tooltip. Fields the daemon did not report are omitted.
 
 ### 5.4 Prerequisite: Minecraft Quick Play
 
@@ -250,6 +280,12 @@ A six-player Minecraft game-hour is ~0.5–1.5 GB relayed. 100 GB covers ~65–2
 hours; direct paths stretch that by an order of magnitude. The 5 MB/s limit is 18 GB/h per
 connection and never binds on gameplay. The real egress risk is modpack/world transfer, not play.
 
+Custom relays are already selectable per session: `--relay` (comma-separated in one flag) or
+`ROOK_NET_RELAY` points the sidecar at an operator's `iroh-relay`, and `ROOK_NET_RELAY_TOKEN`
+authenticates a private one. That is client-side configuration, not the product default: a signed
+community relay directory with measured selection and a relay-operated token broker remain
+future work.
+
 The product relay is not just a VPS: it needs a token broker. iroh's API key is a project-wide
 root credential; it cannot be embedded in a distributed launcher. A Rook-operated relay should use
 `DynAccessControl` with short-lived, session-bound tokens minted by a small backend, with live
@@ -266,7 +302,9 @@ zero-config default only because they are rate-limited and unauthenticated.
   does not expose a general IP tunnel or a datagram amplification surface.
 - TTL is enforced by both the invite and the sidecar; code replay within the TTL is accepted by
   design, so rotate the code by restarting the host. Host admission and password proof are planned.
-- QUIC/TLS is end-to-end; a relay sees ciphertext and metadata only.
+- QUIC/TLS is end-to-end; a relay sees ciphertext and metadata only. `ROOK_NET_RELAY_TOKEN`
+  authenticates a private relay and stays deployment configuration; invites carry relay hints, not
+  the token. Stats expose path, relay and traffic counters to the local operator only.
 - L2/L3 overlays are opt-in and BYO. They expose the host more broadly; use ACLs/firewall and do
   not join a shared L2 with strangers. ZeroTier Free has no flow rules; Tailscale ACLs can
   restrict to the game port.
@@ -293,6 +331,10 @@ Hermetic:
 - Netns NAT matrix: full-cone, restricted, port-restricted, symmetric, CGNAT (RFC 6598), IPv6;
   assert direct vs relay and measure setup time.
 - Relay fallback: force relay, kill direct path, verify reconnect and ciphertext-only relay.
+- Relay resolution: explicit `--relay` beats `ROOK_NET_RELAY`, which beats invite hints; a
+  comma-separated list and `ROOK_NET_RELAY_TOKEN` reach the sidecar; default stays public relays.
+- Stats: `stats` event parse, absent-field omission, host five-second aggregation, and telemetry
+  recovery from the durable log tail after the command process exits.
 
 Live:
 
@@ -300,22 +342,23 @@ Live:
 - Minecraft Java: host opens LAN, guest joins by code; check world load, chunk streaming, ping.
 - Terraria, RimWorld, SS14, Hytale dedicated, Valheim Steam dedicated as adapters land.
 - Soak: 2-hour session, module reload, daemon restart, network change (Wi-Fi → wired).
-- Measure RTT, throughput, packet loss, relay egress per game-hour.
+- Read `party status` stats to compare RTT, throughput, packet loss and relay egress per game-hour
+  on direct and relayed paths.
 
 Acceptance for v1: Minecraft Java host/join by one code on Linux and Windows; direct and relayed
 paths both work; only the game port is reachable; Quick Play works on 1.20+ and the calendar
-scheme; a 2-hour session survives without crashes. Code replay within the TTL is accepted in v1.
-The Linux TCP and UDP paths are proven end-to-end through the CLI; the Windows sidecar TCP and UDP
-host/join is proven by the native Windows CI job, while a native Windows game run, a relayed path and telemetry
-are still open.
+scheme; a 2-hour session survives without crashes; `party status` reports the live path, RTT and
+traffic counters. Code replay within the TTL is accepted in v1. The Linux TCP and UDP paths are
+proven end-to-end through the CLI; the Windows sidecar TCP and UDP host/join is proven by the
+native Windows CI job, while a native Windows game run and a relayed path remain open.
 
 ## 9. Roadmap
 
 | Phase | Scope | Effort |
 |---|---|---|
 | 0 | ReLib Quick Play + version gate; fix launch tests — **implemented** | ~1 week |
-| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, TCP+UDP CLI host/join, daemon-owned background sessions, `party status/leave`, desktop Play together panel — **implemented on Linux and native-Windows-CI-sidecar-tested**; native Windows game run, public relay and telemetry remain | 2–4 weeks |
-| 2 | Self-hosted relay + token broker; Terraria/RimWorld/SS14/Hytale dedicated/Valheim Steam; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
+| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, TCP+UDP CLI host/join, daemon-owned background sessions, `party status/leave`, custom relays (`--relay`/`ROOK_NET_RELAY`/token), live stats and desktop telemetry, desktop Play together panel — **implemented on Linux and native-Windows-CI-sidecar-tested**; native Windows game run, signed relay directory/measured selection, admission and reconnect remain | 2–4 weeks |
+| 2 | Self-hosted relay + token broker; signed community relay directory with measured selection; per-guest admission/revocation; Terraria/RimWorld/SS14/Hytale dedicated/Valheim Steam; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
 | 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code candidate rewrite; optional BYO ZeroTier L2; MC dedicated autopilot | 3–6 weeks |
 
 Non-goals: DRG (Steam lobby), Valheim Crossplay (PlayFab), Steam/EOS matchmaking-only games, a
@@ -332,8 +375,11 @@ generic "all games" badge, and bundling a VPN driver/controller.
   BDS/WaterdogPE and a real client before calling it supported.
 - Hytale share-code candidate rewriting is plausible but unproven; test against the live client.
 - A background sidecar now outlives the daemon command child through the durable process ledger,
-  but its TTL is the only bound besides `party leave`; there is no relay selection, admission or
-  stats layer. A supervised record from before the ledger is only cleared, never stopped by pid.
+  but its TTL is the only bound besides `party leave`. A supervised record from before the ledger
+  is only cleared, never stopped by pid.
+- Explicit custom relays and live stats are implemented; a signed community relay directory with
+  measured relay selection, per-guest admission prompt/revocation, reconnect, QUIC Datagram and
+  game adapters beyond Minecraft remain open.
 - Relay egress for modpack/world transfers; cap or bypass before a public launch.
 
 ## 11. Community relays, sidecar ownership, and adjacent ideas
@@ -343,6 +389,9 @@ These are review notes, not v1 requirements; they record what is worth borrowing
 ### 11.1 Signed relay directory
 
 A community relay model fits Rook's registry better than "players are the relays":
+
+**Not implemented yet.** v1 ships explicit per-session relays (`--relay`/`ROOK_NET_RELAY` plus
+`ROOK_NET_RELAY_TOKEN`); a signed directory and measured selection are future work.
 
 - Publish a signed `relays.json` through `rook-registry`, using the same jsDelivr mirror and
   offline-grace behavior as the module index. A dedicated relay key, separate from the release

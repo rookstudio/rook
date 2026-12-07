@@ -123,7 +123,9 @@ public readonly record struct MaterializationPolicy(bool Reflink, bool Hardlink)
 /// sweep is built from; deciding which blobs are reachable is not the store's business, because it
 /// keeps no provenance — it holds bytes under an address and nothing about who wanted them.
 /// <see cref="Usage"/> and <see cref="VerifyAsync"/> are the read-only audit over the same layout:
-/// what it costs and whether every blob still names its content, without repairing either.</summary>
+/// what it costs and whether every blob still names its content, without repairing either.
+/// <see cref="RelocateAsync"/> is the one move it performs: bytes are copied between configured
+/// roots under the same verification, and a source is deleted only after its target proves itself.</summary>
 public sealed class ContentStore
 {
     private readonly string[] _roots;
@@ -533,6 +535,259 @@ public sealed class ContentStore
         return removed;
     }
 
+    /// <summary>Moves every blob held by one configured root into another without ever putting the
+    /// source at risk: each source blob is re-hashed first, the target copy is written to a unique
+    /// pending name, re-hashed, sealed and published by rename, and only then is the source copy
+    /// removed. A target that already holds a valid copy is skipped rather than copied again, and
+    /// its source copy is still removed, so a completed relocation drains exactly the source root.
+    /// A blob whose source bytes no longer name it is reported and left in place; it is never
+    /// moved. The operation is resumable: a run that stopped after publishing but before deleting
+    /// finds the verified target copy and finishes the removal, and a run cancelled mid-copy
+    /// leaves the source untouched and deletes its pending file.</summary>
+    /// <param name="sourceRoot">A configured root to drain; compared by full path.</param>
+    /// <param name="targetRoot">A different configured root to fill; an absent root is created
+    /// when the first blob is placed in it.</param>
+    /// <param name="ct">Cancels the walk between blobs and the bytes of a copy.</param>
+    /// <exception cref="ArgumentException">Either root is not configured, or they are the same
+    /// root after normalization.</exception>
+    public async Task<ContentStoreRelocation> RelocateAsync(
+        string sourceRoot, string targetRoot, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(sourceRoot);
+        ArgumentNullException.ThrowIfNull(targetRoot);
+        var source = ResolveConfiguredRoot(sourceRoot, nameof(sourceRoot));
+        var target = ResolveConfiguredRoot(targetRoot, nameof(targetRoot));
+        if (PathComparison.Equals(ComparableRoot(source), ComparableRoot(target)))
+            throw new ArgumentException(
+                "source and target must be different content-store roots", nameof(targetRoot));
+        ct.ThrowIfCancellationRequested();
+
+        long moved = 0;
+        long skipped = 0;
+        long movedBytes = 0;
+        var corrupt = new List<ContentStoreCorruption>();
+        foreach (var id in EnumerateRoot(source))
+        {
+            ct.ThrowIfCancellationRequested();
+            var from = BlobPath(source, id);
+            long size;
+            try
+            {
+                var actual = await DigestAsync(from, id.Algorithm, ct).ConfigureAwait(false);
+                if (actual != id)
+                {
+                    corrupt.Add(new ContentStoreCorruption(
+                        StoreRelative(from), id.ToString(), actual.ToString(), null));
+                    continue;
+                }
+                size = new FileInfo(from).Length;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                corrupt.Add(new ContentStoreCorruption(
+                    StoreRelative(from), id.ToString(), null, e.Message));
+                continue;
+            }
+
+            var to = BlobPath(target, id);
+            if (File.Exists(to))
+            {
+                if (await TargetHoldsAsync(to, id, corrupt, ct).ConfigureAwait(false))
+                {
+                    if (RemoveSource(from, id, corrupt))
+                        skipped++;
+                }
+                continue;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                corrupt.Add(new ContentStoreCorruption(
+                    StoreRelative(to), id.ToString(), null, e.Message));
+                continue;
+            }
+
+            var pending = $"{to}.re-pending-{Guid.NewGuid():N}";
+            var published = false;
+            try
+            {
+                await CopyDurableAsync(from, pending, ct).ConfigureAwait(false);
+                var actual = await DigestAsync(pending, id.Algorithm, ct).ConfigureAwait(false);
+                if (actual != id)
+                {
+                    corrupt.Add(new ContentStoreCorruption(
+                        StoreRelative(from), id.ToString(), actual.ToString(), null));
+                    continue;
+                }
+
+                File.Move(pending, to, overwrite: false);
+                published = true;
+                Seal(to);
+                if (RemoveSource(from, id, corrupt))
+                {
+                    moved++;
+                    movedBytes += size;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (IOException) when (File.Exists(to))
+            {
+                // Another writer published the same address while this copy was staged. The
+                // source is only removed once that copy verifies, so a race never loses bytes.
+                if (await TargetHoldsAsync(to, id, corrupt, ct).ConfigureAwait(false))
+                {
+                    if (RemoveSource(from, id, corrupt))
+                        skipped++;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                corrupt.Add(new ContentStoreCorruption(
+                    StoreRelative(from), id.ToString(), null, e.Message));
+            }
+            finally
+            {
+                if (!published && File.Exists(pending))
+                {
+                    try
+                    {
+                        File.Delete(pending);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        // A pending file left behind is a stray, not a moved or lost blob; the
+                        // address it was staging is still absent from the target.
+                    }
+                }
+            }
+        }
+
+        corrupt.Sort((left, right) => string.CompareOrdinal(left.Path, right.Path));
+        return new ContentStoreRelocation(source, target, moved, skipped, movedBytes, corrupt);
+    }
+
+    /// <summary>Verifies a target-resident blob before its source is allowed to go. A target copy
+    /// that does not name the address is reported, not overwritten, because silently replacing
+    /// bytes the store already advertised would be a repair this operation must not perform.</summary>
+    private async Task<bool> TargetHoldsAsync(
+        string target, BlobId id, List<ContentStoreCorruption> corrupt, CancellationToken ct)
+    {
+        try
+        {
+            var actual = await DigestAsync(target, id.Algorithm, ct).ConfigureAwait(false);
+            if (actual == id)
+                return true;
+            corrupt.Add(new ContentStoreCorruption(
+                StoreRelative(target), id.ToString(), actual.ToString(), null));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            corrupt.Add(new ContentStoreCorruption(
+                StoreRelative(target), id.ToString(), null, e.Message));
+        }
+        return false;
+    }
+
+    /// <summary>Removes one verified source copy, lifting the read-only seal only where the
+    /// platform needs it. Returns false and reports the failure rather than throwing, because a
+    /// refused removal leaves a valid duplicate and must not abort the rest of the walk.</summary>
+    private bool RemoveSource(string from, BlobId id, List<ContentStoreCorruption> corrupt)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                try
+                {
+                    File.SetAttributes(from, FileAttributes.Normal);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    // The delete below reports the real failure if the seal cannot be cleared.
+                }
+            }
+            File.Delete(from);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            corrupt.Add(new ContentStoreCorruption(
+                StoreRelative(from), id.ToString(), null, e.Message));
+            return false;
+        }
+    }
+
+    /// <summary>Copies bytes into a pending file and forces them to the device before the caller
+    /// verifies and publishes it, so a rename never exposes content that a crash could truncate.</summary>
+    private static async Task CopyDurableAsync(
+        string source, string destination, CancellationToken ct)
+    {
+        await using var input = new FileStream(
+            source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
+        await using var output = new FileStream(
+            destination, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            1 << 16, useAsync: true);
+        await input.CopyToAsync(output, ct).ConfigureAwait(false);
+        await output.FlushAsync(ct).ConfigureAwait(false);
+        output.Flush(flushToDisk: true);
+    }
+
+    /// <summary>The configured root a caller named, matched by full path so a relative argument,
+    /// a trailing separator or case on Windows still identifies the root it means.</summary>
+    private string ResolveConfiguredRoot(string root, string paramName)
+    {
+        var full = ComparableRoot(root);
+        foreach (var configured in _roots)
+        {
+            if (PathComparison.Equals(ComparableRoot(configured), full))
+                return configured;
+        }
+        throw new ArgumentException(
+            $"'{root}' is not a configured content-store root", paramName);
+    }
+
+    /// <summary>A root path reduced to the form two spellings of one directory agree on: fully
+    /// qualified and without a trailing separator (except a filesystem root).</summary>
+    private static string ComparableRoot(string path) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    /// <summary>The blobs one root holds, read from the same layout <see cref="Enumerate"/> walks
+    /// but restricted to that root. Non-blob files, including <c>.re-pending</c> strays, are not
+    /// addressable and are skipped.</summary>
+    private static IEnumerable<BlobId> EnumerateRoot(string root)
+    {
+        foreach (var algorithm in BlobId.Algorithms)
+        {
+            var algorithmRoot = Path.Combine(root, algorithm);
+            if (!Directory.Exists(algorithmRoot))
+                continue;
+            foreach (var fanout in Directory.EnumerateDirectories(algorithmRoot))
+            foreach (var file in Directory.EnumerateFiles(fanout))
+            {
+                if (!IsBlobPath(root, file))
+                    continue;
+                var hex = Path.GetFileName(file);
+                if (BlobId.TryParse($"{algorithm}:{hex}", out var id))
+                    yield return id;
+            }
+        }
+    }
+
     /// <summary>What the store spends on content, read from the same layout <see cref="Enumerate"/>
     /// walks. A blob held in more than one root is one entry, not two. No root is created and no
     /// file is touched beyond opening it for its length, so a monitoring surface can call this
@@ -837,5 +1092,27 @@ public sealed record ContentStoreVerification(
     IReadOnlyList<string> Strays)
 {
     /// <summary>True when every blob still names its content; strays do not affect it.</summary>
+    public bool Healthy => Corrupt.Count == 0;
+}
+
+/// <summary>What one root-to-root relocation did: how many blobs were copied and removed, how many
+/// were already present in the target and only removed from the source, and how many bytes actually
+/// crossed. <paramref name="Corrupt"/> names every blob that could not be moved because either its
+/// source no longer named it or the target copy did not; those sources are left in place.</summary>
+/// <param name="Source">The configured root that was drained.</param>
+/// <param name="Target">The configured root that received the blobs.</param>
+/// <param name="Moved">Blobs copied to the target and then removed from the source.</param>
+/// <param name="Skipped">Blobs whose target copy already verified; only the source was removed.</param>
+/// <param name="MovedBytes">Bytes of the blobs counted in <paramref name="Moved"/>.</param>
+/// <param name="Corrupt">Blobs left where they were because moving them would move bad bytes.</param>
+public sealed record ContentStoreRelocation(
+    string Source,
+    string Target,
+    long Moved,
+    long Skipped,
+    long MovedBytes,
+    IReadOnlyList<ContentStoreCorruption> Corrupt)
+{
+    /// <summary>True when every source blob either moved or was already safely present.</summary>
     public bool Healthy => Corrupt.Count == 0;
 }

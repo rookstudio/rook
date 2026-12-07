@@ -7,10 +7,11 @@ using Re.Vocab.Core;
 
 namespace Re.Cli.App;
 
-/// <summary>Exposes the content store's read-only audit: how much content it holds and whether
-/// every blob still hashes to the address that names it. The plugin owns no repair path, because
-/// deciding what content should exist belongs to a collector over reachability, not to an
-/// inspector that would rewrite bytes it was asked only to read.</summary>
+/// <summary>Exposes the content store's audit and its verified relocation: how much content it
+/// holds, whether every blob still hashes to the address that names it, and how to move a root's
+/// blobs into another configured root without ever losing the source before the target verifies.
+/// Collection and re-fetching stay outside the plugin, because deciding what content should exist
+/// belongs to a collector over reachability, not to an inspector or a mover.</summary>
 internal sealed class StorageProductPlugin(
     string storeRoot,
     IReadOnlyList<string>? additionalRoots = null) : IPlugin
@@ -22,6 +23,7 @@ internal sealed class StorageProductPlugin(
         builder.Export(_ => new StorageCommandSource(Combine(storeRoot, additionalRoots)));
         builder.AddCommand<StorageUsageCommand, StorageUsageInput, ProductCommandResult>();
         builder.AddCommand<StorageVerifyCommand, StorageVerifyInput, ProductCommandResult>();
+        builder.AddCommand<StorageRelocateCommand, StorageRelocateInput, ProductCommandResult>();
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
@@ -150,6 +152,142 @@ internal sealed record StorageUsageInput();
 
 internal sealed record StorageVerifyInput(
     [property: Flag("--strays", help: "Also report files that are not blobs.")] bool Strays = false);
+
+/// <summary>Moves one configured root's blobs into another after a preview.</summary>
+[Command("re.product/storage.relocate", Summary = "Move blobs between content-store roots",
+    PayloadType = "ContentStoreRelocation", Execution = CommandExecution.Standard,
+    Description =
+        "Moves every blob from one configured content-store root into another. The source defaults "
+        + "to the primary root. Each blob is re-hashed, copied to a pending file in the target, "
+        + "verified, sealed and published before the source copy is removed; a blob already present "
+        + "in the target is skipped and a corrupt source is reported rather than moved. Without "
+        + "--yes the command prints the source, target and size estimate and changes nothing.",
+    Examples = new[]
+    {
+        "rl storage relocate /mnt/data/rook-store",
+        "rl storage relocate /mnt/data/rook-store --yes",
+        "rl storage relocate /mnt/data/rook-store --from /var/lib/rook-store --yes",
+    })]
+internal sealed class StorageRelocateCommand(StorageCommandSource source)
+    : ICommand<StorageRelocateInput, ProductCommandResult>
+{
+    private const int ShownEntries = 50;
+
+    public async Task<ProductCommandResult> HandleAsync(
+        StorageRelocateInput input, IExecutionContext context, CancellationToken ct)
+    {
+        var requestedSource = input.From ?? source.Roots[0];
+        if (!TryResolveRoot(source.Roots, requestedSource, out var sourceRoot))
+        {
+            return ProductCommandResult.Refusal(
+                "storage.root.unknown",
+                $"'{requestedSource}' is not a configured content-store root.");
+        }
+
+        if (!TryResolveRoot(source.Roots, input.Target, out var targetRoot))
+        {
+            return ProductCommandResult.Refusal(
+                "storage.root.unknown",
+                $"'{input.Target}' is not a configured content-store root.");
+        }
+
+        if (SamePath(sourceRoot, targetRoot))
+        {
+            return ProductCommandResult.Refusal(
+                "storage.root.same",
+                "The source and target are the same content-store root.");
+        }
+
+        if (!input.Yes)
+        {
+            var estimate = ContentStore.OpenExisting(sourceRoot).Usage();
+            return new ProductCommandResult(
+                true,
+                [
+                    new ResultField("Source", sourceRoot),
+                    new ResultField("Target", targetRoot),
+                    new ResultField("Blobs", estimate.BlobCount.ToString(CultureInfo.InvariantCulture)),
+                    new ResultField("Bytes", estimate.TotalBytes.ToString(CultureInfo.InvariantCulture)),
+                    new ResultField("Size", StorageText.Bytes(estimate.TotalBytes)),
+                    new ResultField("Consent", "Re-run with --yes to move the blobs."),
+                ]);
+        }
+
+        var store = ContentStore.OpenExisting(source.Roots);
+        var relocation = await store
+            .RelocateAsync(sourceRoot, targetRoot, ct)
+            .ConfigureAwait(false);
+        var fields = new List<ResultField>
+        {
+            new("Source", relocation.Source),
+            new("Target", relocation.Target),
+            new("Moved", relocation.Moved.ToString(CultureInfo.InvariantCulture)),
+            new("Skipped", relocation.Skipped.ToString(CultureInfo.InvariantCulture)),
+            new("Bytes", relocation.MovedBytes.ToString(CultureInfo.InvariantCulture)),
+            new("Size", StorageText.Bytes(relocation.MovedBytes)),
+        };
+        foreach (var corrupt in relocation.Corrupt.Take(ShownEntries))
+        {
+            var detail = corrupt.Actual is { } actual
+                ? $"expected {corrupt.Expected}, found {actual}"
+                : $"expected {corrupt.Expected}: {corrupt.Error}";
+            fields.Add(new ResultField("Not moved", $"{corrupt.Path} ({detail})"));
+        }
+
+        if (relocation.Healthy)
+            return new ProductCommandResult(true, fields, relocation);
+
+        return new ProductCommandResult(false, fields, relocation)
+        {
+            Error = new ProductError(
+                "storage.corrupt",
+                $"{relocation.Corrupt.Count.ToString(CultureInfo.InvariantCulture)} "
+                + "blob(s) were left in place because they could not be verified. Fix or re-fetch "
+                + "the reported blobs, then re-run the relocation."),
+        };
+    }
+
+    private static bool TryResolveRoot(
+        IReadOnlyList<string> roots, string candidate, out string resolved)
+    {
+        resolved = string.Empty;
+        try
+        {
+            var full = ComparableRoot(candidate);
+            foreach (var root in roots)
+            {
+                if (PathComparison.Equals(ComparableRoot(root), full))
+                {
+                    resolved = root;
+                    return true;
+                }
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException
+                                      or PathTooLongException)
+        {
+            return false;
+        }
+        return false;
+    }
+
+    private static bool SamePath(string left, string right) =>
+        PathComparison.Equals(ComparableRoot(left), ComparableRoot(right));
+
+    private static string ComparableRoot(string path) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    private static StringComparer PathComparison =>
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+}
+
+internal sealed record StorageRelocateInput(
+    [property: Argument("target", help: "Configured content-store root to move blobs into.")]
+    string Target,
+    [property: Option("--from", help: "Configured source root; defaults to the primary root.")]
+    string? From = null,
+    [property: Flag("--yes", help: "Move the blobs; without it, only a preview is printed.")]
+    bool Yes = false);
 
 /// <summary>Compact byte sizes for the storage surface, independent of terminal width.</summary>
 internal static class StorageText

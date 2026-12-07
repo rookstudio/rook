@@ -7,9 +7,9 @@ using Re.Kernel;
 
 namespace Re.Cli.Tests;
 
-/// <summary>The storage surface is the content store's audit without a second source of truth:
-/// usage counts the layout, verify re-hashes it, and neither command creates, repairs or deletes
-/// what it inspects.</summary>
+/// <summary>The storage surface is the content store itself without a second source of truth:
+/// usage counts the layout, verify re-hashes it, and relocate moves blobs between configured roots
+/// with the target verified before any source copy is removed.</summary>
 public sealed class StorageCommandTests : IDisposable
 {
     private readonly string _root =
@@ -183,6 +183,101 @@ public sealed class StorageCommandTests : IDisposable
 
         Directory.Exists(absentPrimary).Should().BeFalse();
         Directory.Exists(absentSecondary).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Relocate_preview_reports_the_move_and_changes_nothing()
+    {
+        var primary = Path.Combine(_root, "store");
+        var target = Path.Combine(_root, "store-two");
+        var store = new ContentStore(primary);
+        var id = await AdmitAsync(store, "content previewed, not moved");
+        var harness = await HarnessAsync(primary, target);
+
+        var run = await harness.RunAsync(["storage", "relocate", target]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Source").And.Contain("Target")
+            .And.Contain("Blobs").And.Contain("Bytes").And.Contain("Consent");
+        Compact(run.Written).Should().Contain(Compact(target));
+        File.Exists(store.PathOf(id)).Should().BeTrue("a preview moves nothing");
+        Directory.Exists(target).Should().BeFalse("a preview does not create the target");
+    }
+
+    [Fact]
+    public async Task Relocate_with_yes_moves_blobs_and_reports_counts()
+    {
+        var primary = Path.Combine(_root, "store");
+        var target = Path.Combine(_root, "store-two");
+        var store = new ContentStore(primary);
+        var id = await AdmitAsync(store, "content that moves once");
+        var harness = await HarnessAsync(primary, target);
+
+        var run = await harness.RunAsync(["--json", "storage", "relocate", target, "--yes"]);
+
+        run.Exit.Should().Be(0);
+        using var document = JsonDocument.Parse(run.Written.Trim());
+        var payload = document.RootElement.GetProperty("data").GetProperty("payload");
+        payload.GetProperty("moved").GetInt64().Should().Be(1);
+        payload.GetProperty("skipped").GetInt64().Should().Be(0);
+        payload.GetProperty("movedBytes").GetInt64().Should().Be(
+            Encoding.UTF8.GetByteCount("content that moves once"));
+        payload.GetProperty("target").GetString().Should().Be(Path.GetFullPath(target));
+
+        var moved = Path.Combine(target, id.Algorithm, id.Hex[..2], id.Hex);
+        File.Exists(moved).Should().BeTrue();
+        File.Exists(store.PathOf(id)).Should().BeFalse("the source copy is removed after verification");
+    }
+
+    [Fact]
+    public async Task Relocate_honours_from_and_creates_an_absent_target()
+    {
+        var primary = Path.Combine(_root, "store");
+        var secondary = Path.Combine(_root, "store-source");
+        var target = Path.Combine(_root, "store-new");
+        var id = await AdmitAsync(new ContentStore(secondary), "content in a secondary source");
+        var harness = await HarnessAsync(primary, secondary, target);
+
+        var run = await harness.RunAsync(
+            ["storage", "relocate", target, "--from", secondary, "--yes"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Moved").And.Contain("1");
+        File.Exists(Path.Combine(target, id.Algorithm, id.Hex[..2], id.Hex)).Should().BeTrue();
+        File.Exists(Path.Combine(secondary, id.Algorithm, id.Hex[..2], id.Hex)).Should().BeFalse();
+        Directory.Exists(primary).Should().BeFalse("no configured root other than the target is created");
+    }
+
+    [Fact]
+    public async Task Relocate_refuses_an_unknown_root()
+    {
+        var primary = Path.Combine(_root, "store");
+        var unknown = Path.Combine(_root, "not-configured");
+        var store = new ContentStore(primary);
+        var id = await AdmitAsync(store, "stays put for an unknown target");
+        var harness = await HarnessAsync(primary);
+
+        var run = await harness.RunAsync(["storage", "relocate", unknown, "--yes"]);
+
+        run.Exit.Should().Be(1);
+        run.Written.Should().Contain("not a configured content-store root");
+        File.Exists(store.PathOf(id)).Should().BeTrue();
+        Directory.Exists(unknown).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Relocate_refuses_the_same_root()
+    {
+        var primary = Path.Combine(_root, "store");
+        var store = new ContentStore(primary);
+        var id = await AdmitAsync(store, "stays put when source is target");
+        var harness = await HarnessAsync(primary);
+
+        var run = await harness.RunAsync(["storage", "relocate", primary, "--yes"]);
+
+        run.Exit.Should().Be(1);
+        run.Written.Should().Contain("same content-store root");
+        File.Exists(store.PathOf(id)).Should().BeTrue();
     }
 
     private static async Task<SurfaceFixture.CliHarness> HarnessAsync(params string[] storeRoots) =>

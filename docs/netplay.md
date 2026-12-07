@@ -14,7 +14,7 @@ admission and guest reconnect are implemented, and `scripts/test-net-live.py` pr
 drop/reconnect, echo and kick/denial against real iroh sockets on Linux. Terraria and Valheim
 netplay adapters are implemented with hermetic launch tests; their live client runs are unverified.
 A signed community relay directory with measured relay selection, a live relayed-path proof,
-QUIC Datagram, and the remaining game adapters (RimWorld, SS14, Hytale dedicated) remain open.
+QUIC Datagram, and the remaining game adapters (RimWorld, Hytale dedicated) remain open.
 
 ## 1. Decision
 
@@ -147,7 +147,7 @@ one 300 MB pack to six players is ~1.8 GB, more than a day of gameplay egress.
 | Minecraft Java | In-game LAN world (v1); dedicated autopilot later | TCP; ephemeral LAN port from 4445/log | `--quickPlayMultiplayer host:port` (1.20+); `--server/--port` only ≤1.19.4 | **1** |
 | Terraria | Host & Play or dedicated server | TCP 7777 | `-join host -port port` (Steam client args) | **1.5 adapter; live client unverified** |
 | RimWorld | Modded client listen server; no dedicated server | TCP | Direct-connect address; manual UI | 1.5 |
-| Space Station 14 | Launcher-started server | UDP 1212 + TCP 1212 status | `ss14://host:1212` / autojoin | 1.5 |
+| Space Station 14 | Launcher-started server | UDP 1212 + TCP 1212 status | `ss14://host:1212` via the redial/play path | **1.5 adapter; live client unverified** |
 | Hytale dedicated | Launcher/host-started server | UDP/QUIC 5520 | Direct connect / server list | 1.5 |
 | Valheim (Steam backend) | Dedicated server or Steam P2P | UDP 2456–2457 for dedicated | `+connect host:port` (Steam backend) | **1.5 adapter; live client unverified** |
 | Hytale friend world | In-game share code | UDP/QUIC + candidate list | Rewrite/append a candidate pointing at the tunnel; **test** | 2 (experiment) |
@@ -157,9 +157,10 @@ one 300 MB pack to six players is ~1.8 GB, more than a day of gameplay egress.
 | Steam/EOS matchmaking-only | — | — | Game-owned control plane | Non-goal |
 
 Terraria and Valheim register `INetplayGame` adapters that launch the client with the documented
-argument pair; the adapter paths and refusals are tested with fake launches, but neither has been
-proven against a live game client yet. RimWorld has no CLI join, and SS14/Hytale dedicated still
-need their launcher-specific connect flows, so those remain manual-UI joins.
+argument pair; SS14 registers an adapter that hands `ss14://127.0.0.1:<proxy>` to the existing
+redial/play path. The adapter paths and refusals are tested with fake launches, but none has been
+proven against a live game client yet. RimWorld has no CLI join, and Hytale dedicated still needs
+its launcher-specific connect flow, so those remain manual-UI joins.
 
 Minecraft Bedrock is not "impossible": current BDS multiplexes players onto one UDP port and
 serves HTTP signaling on TCP, so a TCP+UDP forward plus a public candidate advertisement can work.
@@ -479,7 +480,7 @@ generic "all games" badge, and bundling a VPN driver/controller.
 - Explicit custom relays, live stats, per-guest admission/revocation and guest reconnect are
   implemented; `scripts/test-net-live.py` proves the admission/reconnect/kick path on Linux.
   A signed community relay directory with measured relay selection, a live relayed-path proof,
-  QUIC Datagram, and live Terraria/Valheim joins remain open; RimWorld/SS14/Hytale dedicated
+  QUIC Datagram, and live Terraria/Valheim/SS14 joins remain open; RimWorld and Hytale dedicated
   still use manual-UI joins.
 - Relay egress for modpack/world transfers; cap or bypass before a public launch.
 

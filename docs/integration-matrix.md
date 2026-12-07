@@ -15,6 +15,7 @@ command that still exists in this checkout.
 | Netplay admission/reconnect | sidecar state/control tests + loopback control suite | `python3 rook-modules/scripts/test-net-live.py` | live Linux host/guest through public relays: approve, echo, drop/reconnect, kick/denial; Windows CI smoke runs the same flow |
 | Terraria netplay join | adapter tests with a fake launch | `rl party join CODE --launch` | adapter passes `-join host -port port` to Steam; live client unverified |
 | Valheim netplay join | adapter tests with a fake handoff | `rl party join CODE --launch` | adapter passes `+connect host:port`; live client unverified |
+| SS14 netplay join | adapter tests with a fake redial spawn | `rl party join CODE --launch` | adapter hands `ss14://127.0.0.1:<proxy>` to the redial/play path; live client unverified |
 | Space Station 14 module | module host suite + fake HTTP/processes | `rl ss14 server ADDRESS` | real server checks are opt-in; engine/content signatures are verified |
 | Daemon module hot reload | published `rl` + sample package + temp profile | `./scripts/check-daemon-hot-reload.sh` | same pid across install/remove; next process sees the module |
 | Steam discovery/status | fake Steam roots, Flatpak/Snap/macOS/Windows shapes + module host suite | `rl terraria status` | native Windows/macOS discovery unverified |

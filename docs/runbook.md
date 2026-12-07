@@ -56,6 +56,19 @@ paths, such as a game mod source directory, are archived under `external/`:
 rl backup create --out ~/rook-backups --path ~/drg-mods --yes
 ```
 
+`--mode recipe` keeps the small, re-downloadable part instead: JSON profiles, module manifests and
+receipts, the `active-profile` pointer, and the SQLite product snapshot. It excludes `.pak`, `.dll`,
+`.so`, `.zip` and other content files, so a mod.io-backed setup remains a recipe rather than a copy
+of every downloaded mod:
+
+```bash
+rl backup create --mode recipe --out ~/rook-backups --yes
+```
+
+After restoring a recipe, re-fetch URL/mod.io-backed entries with the owning game command, for
+example `rl drg mods update all --allow-network --allow-write`. Local-only mods have no remote
+source; use `--mode files` when those must travel in the archive.
+
 To restore, stop the launcher and daemon, extract into a staging directory, then replace the
 matching roots (or copy only `rook/drg`, `rook/user-modules/drg` and `external/drg-mods` for a DRG
 setup). Do not restore over a running daemon or an open `product.db`.

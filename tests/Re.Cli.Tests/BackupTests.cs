@@ -38,7 +38,7 @@ public sealed class BackupTests
 
             var service = new ProductBackupService(paths);
             var result = service.Create(
-                Path.Combine(root, "backups"), extra, CancellationToken.None);
+                Path.Combine(root, "backups"), extra, "files", CancellationToken.None);
 
             File.Exists(result.Archive).Should().BeTrue();
             File.Exists(result.Archive + ".sha256").Should().BeTrue();
@@ -72,10 +72,54 @@ public sealed class BackupTests
             var output = Path.Combine(root, "backups");
             var service = new ProductBackupService(paths);
 
-            var preview = service.Preview(output, null);
+            var preview = service.Preview(output, null, "files");
 
             preview.Files.Should().Be(1);
             Directory.Exists(output).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RecipeModeKeepsProfileMetadataAndDropsContent()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-backup-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var paths = new ProductPaths(
+                Path.Combine(root, "data"),
+                Path.Combine(root, "config"),
+                Path.Combine(root, "cache"));
+            var profile = Path.Combine(paths.Data, "game-data", "profiles", "default");
+            var library = Path.Combine(paths.Data, "game-data", "library");
+            var modules = Path.Combine(paths.Data, "user-modules", "game-data");
+            Directory.CreateDirectory(profile);
+            Directory.CreateDirectory(library);
+            Directory.CreateDirectory(modules);
+            File.WriteAllText(
+                Path.Combine(profile, "profile.json"),
+                """{"mods":[{"name":"Mod","modIoModId":1}]}""");
+            File.WriteAllText(Path.Combine(library, "mod.pak"), "large");
+            File.WriteAllText(Path.Combine(modules, "Re.Module.GameData.dll"), "binary");
+            File.WriteAllText(Path.Combine(modules, "module.json"), "{}");
+            var service = new ProductBackupService(paths);
+
+            var result = service.Create(
+                Path.Combine(root, "backups"), null, "recipe", CancellationToken.None);
+
+            result.Mode.Should().Be("recipe");
+            result.Archive.Should().Contain("rook-recipe-");
+            var names = await EntriesAsync(result.Archive);
+            names.Should().Contain("rook/game-data/profiles/default/profile.json");
+            names.Should().Contain("rook/user-modules/game-data/module.json");
+            names.Should().NotContain("rook/game-data/library/mod.pak");
+            names.Should().NotContain("rook/user-modules/game-data/Re.Module.GameData.dll");
+            names.Should().NotContain("rook/cli/");
+            names.Should().NotContain("rook/app/");
         }
         finally
         {
@@ -98,7 +142,7 @@ public sealed class BackupTests
             var service = new ProductBackupService(paths);
 
             var action = () => service.Create(
-                Path.Combine(paths.Data, "backups"), null, CancellationToken.None);
+                Path.Combine(paths.Data, "backups"), null, "files", CancellationToken.None);
 
             action.Should().Throw<ProductUpdateException>()
                 .WithMessage("*must not be inside*");

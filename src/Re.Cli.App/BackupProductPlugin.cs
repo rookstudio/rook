@@ -37,7 +37,8 @@ internal sealed record BackupCreateView(
     string Archive,
     long Bytes,
     int Files,
-    IReadOnlyList<string> Roots);
+    IReadOnlyList<string> Roots,
+    string Mode);
 
 internal sealed record BackupListEntry(
     string Archive,
@@ -60,23 +61,29 @@ internal sealed class ProductBackupService(ProductPaths paths)
             ? DefaultDirectory
             : ExpandPath(output));
 
-    internal BackupCreateView Preview(string? output, string? extraPaths)
+    internal BackupCreateView Preview(string? output, string? extraPaths, string mode)
     {
+        var recipe = Recipe(mode);
         var directory = ResolveDirectory(output);
         var extras = ParseExtras(extraPaths);
-        var (files, bytes) = CountData(directory, extras);
+        var (files, bytes) = CountData(directory, extras, recipe);
         return new BackupCreateView(
-            Path.Combine(directory, "rook-backup-<timestamp>.tar.gz"),
+            Path.Combine(
+                directory,
+                (recipe ? "rook-recipe-" : "rook-backup-") + "<timestamp>.tar.gz"),
             bytes,
             files,
-            Roots(extras));
+            Roots(extras),
+            recipe ? "recipe" : "files");
     }
 
     internal BackupCreateView Create(
         string? output,
         string? extraPaths,
+        string mode,
         CancellationToken ct)
     {
+        var recipe = Recipe(mode);
         var directory = ResolveDirectory(output);
         if (IsWithin(directory, paths.Data))
             throw new ProductUpdateException(
@@ -86,7 +93,7 @@ internal sealed class ProductBackupService(ProductPaths paths)
         var extras = ParseExtras(extraPaths);
         Directory.CreateDirectory(directory);
         var stamp = DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        var archive = UniqueArchive(directory, stamp);
+        var archive = UniqueArchive(directory, stamp, recipe);
         var temporary = archive + ".tmp";
         var files = 0;
         long bytes = 0;
@@ -96,8 +103,8 @@ internal sealed class ProductBackupService(ProductPaths paths)
             using (var gzip = new GZipStream(file, CompressionLevel.Fastest))
             using (var tar = new TarWriter(gzip, TarEntryFormat.Pax))
             {
-                AddManifest(tar, extras);
-                AddData(tar, extras, ref files, ref bytes, ct);
+                AddManifest(tar, extras, recipe);
+                AddData(tar, extras, recipe, ref files, ref bytes, ct);
             }
 
             var digest = Hash(temporary, ct);
@@ -109,7 +116,8 @@ internal sealed class ProductBackupService(ProductPaths paths)
                 archive,
                 new FileInfo(archive).Length,
                 files,
-                Roots(extras));
+                Roots(extras),
+                recipe ? "recipe" : "files");
         }
         catch
         {
@@ -126,7 +134,7 @@ internal sealed class ProductBackupService(ProductPaths paths)
         if (!Directory.Exists(directory))
             return [];
 
-        return Directory.EnumerateFiles(directory, "rook-backup-*.tar.gz")
+        return Directory.EnumerateFiles(directory, "rook-*.tar.gz")
             .Select(path => new BackupListEntry(
                 path,
                 new FileInfo(path).Length,
@@ -136,14 +144,18 @@ internal sealed class ProductBackupService(ProductPaths paths)
             .ToArray();
     }
 
-    private void AddManifest(TarWriter tar, IReadOnlyList<string> extras)
+    private void AddManifest(
+        TarWriter tar,
+        IReadOnlyList<string> extras,
+        bool recipe)
     {
         var document = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            format = "rook-backup-1",
+            format = recipe ? "rook-recipe-1" : "rook-backup-1",
             createdUtc = DateTimeOffset.UtcNow,
             data = paths.Data,
             extras,
+            files = recipe ? "metadata-only" : "all",
         }, Json);
         WriteBytes(tar, "backup-manifest.json", document);
     }
@@ -151,11 +163,12 @@ internal sealed class ProductBackupService(ProductPaths paths)
     private void AddData(
         TarWriter tar,
         IReadOnlyList<string> extras,
+        bool recipe,
         ref int files,
         ref long bytes,
         CancellationToken ct)
     {
-        AddTree(tar, paths.Data, "rook", ref files, ref bytes, ct);
+        AddTree(tar, paths.Data, "rook", recipe, ref files, ref bytes, ct);
         if (File.Exists(paths.Store))
         {
             var snapshot = Path.Combine(
@@ -185,7 +198,7 @@ internal sealed class ProductBackupService(ProductPaths paths)
             var suffix = 2;
             while (!used.Add(prefix))
                 prefix = "external/" + name + "-" + suffix++;
-            AddTree(tar, extra, prefix, ref files, ref bytes, ct);
+            AddTree(tar, extra, prefix, recipe, ref files, ref bytes, ct);
         }
     }
 
@@ -193,6 +206,7 @@ internal sealed class ProductBackupService(ProductPaths paths)
         TarWriter tar,
         string root,
         string prefix,
+        bool recipe,
         ref int files,
         ref long bytes,
         CancellationToken ct)
@@ -205,7 +219,8 @@ internal sealed class ProductBackupService(ProductPaths paths)
 
         if (File.Exists(fullRoot))
         {
-            AddFile(tar, fullRoot, prefix, ref files, ref bytes, ct);
+            if (!recipe || MetadataFile(fullRoot))
+                AddFile(tar, fullRoot, prefix, ref files, ref bytes, ct);
             return;
         }
 
@@ -218,6 +233,8 @@ internal sealed class ProductBackupService(ProductPaths paths)
             var archiveDirectory = string.IsNullOrEmpty(relative)
                 ? prefix
                 : prefix + "/" + relative;
+            if (recipe && IsLauncherTree(relative))
+                continue;
             WriteDirectory(tar, archiveDirectory);
             foreach (var entry in Directory.EnumerateFileSystemEntries(directory)
                          .OrderBy(path => path, StringComparer.Ordinal))
@@ -240,7 +257,8 @@ internal sealed class ProductBackupService(ProductPaths paths)
                 }
                 else if (File.Exists(entry))
                 {
-                    AddFile(tar, entry, prefix + "/" + childRelative, ref files, ref bytes, ct);
+                    if (!recipe || MetadataFile(entry))
+                        AddFile(tar, entry, prefix + "/" + childRelative, ref files, ref bytes, ct);
                 }
             }
         }
@@ -338,43 +356,77 @@ internal sealed class ProductBackupService(ProductPaths paths)
 
     private (int Files, long Bytes) CountData(
         string outputDirectory,
-        IReadOnlyList<string> extras)
+        IReadOnlyList<string> extras,
+        bool recipe)
     {
         var files = 0;
         long bytes = 0;
-        CountTree(paths.Data, ref files, ref bytes);
+        CountTree(paths.Data, string.Empty, recipe, ref files, ref bytes);
         foreach (var extra in extras)
-            CountTree(extra, ref files, ref bytes);
+            CountTree(extra, string.Empty, recipe, ref files, ref bytes);
         return (files, bytes);
     }
 
-    private static void CountTree(string root, ref int files, ref long bytes)
+    private static void CountTree(
+        string root,
+        string relative,
+        bool recipe,
+        ref int files,
+        ref long bytes)
     {
         var full = Path.GetFullPath(root);
         if (File.Exists(full))
         {
-            files++;
-            bytes += new FileInfo(full).Length;
+            if (!recipe || MetadataFile(full))
+            {
+                files++;
+                bytes += new FileInfo(full).Length;
+            }
             return;
         }
-        if (!Directory.Exists(full))
+        if (!Directory.Exists(full) || (recipe && IsLauncherTree(relative)))
             return;
         foreach (var entry in Directory.EnumerateFileSystemEntries(full))
         {
             var name = Path.GetFileName(entry);
-            if (Excluded(name))
+            var child = string.IsNullOrEmpty(relative) ? name : relative + "/" + name;
+            if (Excluded(child))
                 continue;
             var info = new FileInfo(entry);
             if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
                 continue;
             if (Directory.Exists(entry))
-                CountTree(entry, ref files, ref bytes);
-            else if (File.Exists(entry))
+                CountTree(entry, child, recipe, ref files, ref bytes);
+            else if (File.Exists(entry) && (!recipe || MetadataFile(entry)))
             {
                 files++;
                 bytes += info.Length;
             }
         }
+    }
+
+    private static bool Recipe(string mode) => mode.Trim().ToLowerInvariant() switch
+    {
+        "files" or "full" => false,
+        "recipe" or "metadata" => true,
+        _ => throw new ProductUpdateException(
+            "backup.mode", "Backup mode must be 'files' or 'recipe'."),
+    };
+
+    private static bool MetadataFile(string path)
+    {
+        var name = Path.GetFileName(path);
+        if (name is "active-profile" or "module.json" or "VERSION")
+            return true;
+        var extension = Path.GetExtension(name).ToLowerInvariant();
+        return extension is ".json" or ".jsonc" or ".yaml" or ".yml" or ".toml"
+            or ".ini" or ".conf" or ".txt" or ".md";
+    }
+
+    private static bool IsLauncherTree(string relative)
+    {
+        var first = relative.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+        return first is "cli" or "app";
     }
 
     private static string ExpandPath(string value) =>
@@ -403,11 +455,12 @@ internal sealed class ProductBackupService(ProductPaths paths)
         return result;
     }
 
-    private static string UniqueArchive(string directory, string stamp)
+    private static string UniqueArchive(string directory, string stamp, bool recipe)
     {
-        var path = Path.Combine(directory, $"rook-backup-{stamp}.tar.gz");
+        var stem = recipe ? "rook-recipe" : "rook-backup";
+        var path = Path.Combine(directory, $"{stem}-{stamp}.tar.gz");
         for (var suffix = 2; File.Exists(path) || File.Exists(path + ".sha256"); suffix++)
-            path = Path.Combine(directory, $"rook-backup-{stamp}-{suffix}.tar.gz");
+            path = Path.Combine(directory, $"{stem}-{stamp}-{suffix}.tar.gz");
         return path;
     }
 
@@ -448,15 +501,17 @@ internal sealed class ProductBackupService(ProductPaths paths)
     Execution = CommandExecution.Standard,
     Description =
         "Archives the current cli/app trees, product data, user modules, game data below the "
-        + "launcher data root, and any semicolon-separated extra paths under external/. Previous "
-        + "cli/app copies, disposable runtime trees and the live database are not copied; product.db "
-        + "is captured with SQLite's backup API and a .sha256 sidecar is written. The output must be "
-        + "outside the live data root.",
+        + "launcher data root, and any semicolon-separated extra paths under external/. "
+        + "--mode recipe keeps only JSON/profile metadata (plus product.db) for mod.io-backed "
+        + "content that can be re-downloaded. Previous cli/app copies, disposable runtime trees and "
+        + "the live database are not copied; product.db is captured with SQLite's backup API and a "
+        + ".sha256 sidecar is written. The output must be outside the live data root.",
     Examples = new[]
     {
         "rl backup create",
         "rl backup create --out ~/rook-backups --yes",
         "rl backup create --out ~/rook-backups --path /path/to/mods --yes",
+        "rl backup create --mode recipe --yes",
     })]
 internal sealed class BackupCreateCommand(ProductBackupService service)
     : ICommand<BackupCreateInput, ProductCommandResult>
@@ -466,13 +521,15 @@ internal sealed class BackupCreateCommand(ProductBackupService service)
     {
         try
         {
+            var mode = input.Mode;
             if (!input.Yes)
             {
-                var preview = service.Preview(input.Out, input.Path);
+                var preview = service.Preview(input.Out, input.Path, mode);
                 return Task.FromResult(new ProductCommandResult(
                     true,
                     [
                         new ResultField("Archive", preview.Archive),
+                        new ResultField("Mode", preview.Mode),
                         new ResultField("Files", preview.Files.ToString(CultureInfo.InvariantCulture)),
                         new ResultField("Bytes", preview.Bytes.ToString(CultureInfo.InvariantCulture)),
                         new ResultField("Roots", string.Join(", ", preview.Roots)),
@@ -480,11 +537,12 @@ internal sealed class BackupCreateCommand(ProductBackupService service)
                     ]));
             }
 
-            var result = service.Create(input.Out, input.Path, ct);
+            var result = service.Create(input.Out, input.Path, mode, ct);
             return Task.FromResult(new ProductCommandResult(
                 true,
                 [
                     new ResultField("Archive", result.Archive),
+                    new ResultField("Mode", result.Mode),
                     new ResultField("Bytes", result.Bytes.ToString(CultureInfo.InvariantCulture)),
                     new ResultField("Files", result.Files.ToString(CultureInfo.InvariantCulture)),
                     new ResultField("Checksum", result.Archive + ".sha256"),
@@ -537,6 +595,9 @@ internal sealed record BackupCreateInput(
     [property: Option("--path", help:
         "Extra file or directory; separate several paths with ';'.")]
     string? Path = null,
+    [property: Option("--mode", help:
+        "files (default) includes content; recipe keeps JSON/profile metadata only.")]
+    string Mode = "files",
     [property: Flag("--yes", help: "Write the archive; without it only the plan is shown.",
         Effect = ParamEffect.Write)]
     bool Yes = false);

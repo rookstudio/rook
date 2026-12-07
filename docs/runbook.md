@@ -37,49 +37,57 @@ and daemon, copy the chosen snapshot over `product.db`, and remove the stale `pr
 snapshots and module records); game files, the content store and ledger files have their own roots
 and are not part of it.
 
-### Full backup
+### Backup
 
-A full archive contains the current `cli`/`app` trees and the durable data root, so the launcher,
-user modules, game data below `rook/`, and the SQLite snapshot are one restore point. Previous
-launcher trees, runtime sockets and the live `product.db`/WAL are not copied:
+Each game module classifies its own content; the platform plans and writes one archive from those
+declarations. Nothing is selected by a hand-written path list.
 
 ```bash
+rl backup create                 # preview: archive path, per-game counts, omissions
 rl backup create --yes
 rl backup list
 ```
 
 The default directory is `$XDG_DATA_HOME/rook-backups` (`~/.local/share/rook-backups`), or
-`<portable-root>/backups` for a portable install. Each archive gets a `.sha256` sidecar. Extra
-paths, such as a game mod source directory, are archived under `external/`:
+`<portable-root>/backups` for a portable install. Each archive gets a `.sha256` sidecar. The output
+must be outside every backed-up root.
+
+`recipe` is the default and the useful restore point:
+
+- metadata, profiles, module manifests and the SQLite product snapshot are bundled;
+- local-only and locally modified content is bundled, because it cannot be re-fetched;
+- remote content with a verified publisher, version and digest is recorded in
+  `backup-manifest.json` instead of copied;
+- deliberate exclusions and unclaimed non-metadata files are listed in the manifest with reasons.
+
+For the DRG profile on this host that means the 12 KB local pak travels with the archive while the
+19 mod.io paks are re-fetched from their pinned file ids. Minecraft applies the same rule to
+Modrinth artifacts, local jars, Prism index files and player saves.
+
+`--mode files` copies every declared byte, including remote content, for an offline archive:
 
 ```bash
-rl backup create --out ~/rook-backups --path ~/drg-mods --yes
+rl backup create --mode files --out ~/rook-backups --yes
 ```
 
-`--mode recipe` keeps the small, re-downloadable part instead: JSON profiles, module manifests and
-receipts, the `active-profile` pointer, and the SQLite product snapshot. It excludes `.pak`, `.dll`,
-`.so`, `.zip` and other content files from the data root, so a mod.io-backed setup remains a recipe
-rather than a copy of every downloaded mod:
+Game content below the product data root is stored under `rook/…` and restores by extracting over
+the stopped launcher data root. Content outside it, such as a Prism instance, is stored under
+`games/<game>/<set>/…`; the manifest names its original root and the set's `restoreHint`. Restore
+steps:
 
-```bash
-rl backup create --mode recipe --out ~/rook-backups --yes
-```
+1. Stop the launcher and daemon; do not restore over a running daemon or an open `product.db`.
+2. Verify the archive's `.sha256` sidecar.
+3. Extract into a staging directory.
+4. Copy `rook/…` into the product data root, and each `games/<game>/<set>/…` back to the root the
+   manifest records (or create a new instance and copy only the files you want).
+5. Re-fetch pinned remote entries with the owning game command; the manifest lists every locator and
+   digest. For DRG, run `rl drg mods apply --allow-write` after the library and profiles are back.
+6. Run the owning game's verify command (`rl drg mods verify`, Minecraft's instance repair or a
+   launch) before trusting the restored state.
 
-An explicit `--path` is a content choice even in recipe mode: the named file or directory is
-archived in full under `external/`. Use it for local mod sources or a specific modified pak that
-cannot be re-fetched byte-for-byte:
-
-```bash
-rl backup create --mode recipe --path ~/game-mod-sources --yes
-```
-
-After restoring a recipe, re-fetch URL/mod.io-backed entries with the owning game command, for
-example `rl drg mods update all --allow-network --allow-write`. Local-only mods have no remote
-source; use `--mode files` when those must travel in the archive.
-
-To restore, stop the launcher and daemon, extract into a staging directory, then replace the
-matching roots (or copy only `rook/drg`, `rook/user-modules/drg` and `external/drg-mods` for a DRG
-setup). Do not restore over a running daemon or an open `product.db`.
+A recipe is not automatically complete merely because it is small: a missing local source, an
+unreadable profile, an invalid remote digest, or a game status without backup rules makes the
+command refuse before it creates an archive.
 
 The desktop package carries `rookd`, `rl`, the modules and a `VERSION` file. `run.sh` requires
 the bundled edge (`RL_REQUIRE_DAEMON=true` at build time), refuses a version mismatch between `VERSION` and

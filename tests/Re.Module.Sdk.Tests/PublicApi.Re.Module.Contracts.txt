@@ -708,6 +708,54 @@ type Re.Product.ActivePartyInvite
   property System.String Code
   property System.String GameId
   property System.String SessionId
+type Re.Product.BackupContentClass
+  field Re.Product.BackupContentClass Excluded = 3
+  field Re.Product.BackupContentClass LocalContent = 1
+  field Re.Product.BackupContentClass Metadata = 0
+  field Re.Product.BackupContentClass RemoteContent = 2
+  field System.Int32 value__
+type Re.Product.BackupItem
+  ctor(System.String, Re.Product.BackupContentClass, System.String, Re.Product.BackupRemoteArtifact)
+  method Re.Product.BackupItem <Clone>$()
+  method System.Boolean Equals(Re.Product.BackupItem)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.BackupItem, Re.Product.BackupItem)
+  method System.Boolean op_Inequality(Re.Product.BackupItem, Re.Product.BackupItem)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.BackupContentClass, ref System.String, ref Re.Product.BackupRemoteArtifact)
+  property Re.Product.BackupContentClass Class
+  property Re.Product.BackupRemoteArtifact Remote
+  property System.String Reason
+  property System.String SourcePath
+type Re.Product.BackupRemoteArtifact
+  ctor(System.String, System.String)
+  method Re.Product.BackupRemoteArtifact <Clone>$()
+  method System.Boolean Equals(Re.Product.BackupRemoteArtifact)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.BackupRemoteArtifact, Re.Product.BackupRemoteArtifact)
+  method System.Boolean op_Inequality(Re.Product.BackupRemoteArtifact, Re.Product.BackupRemoteArtifact)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String Locator
+  property System.String Sha256
+type Re.Product.BackupSet
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.BackupItem>)
+  method Re.Product.BackupSet <Clone>$()
+  method System.Boolean Equals(Re.Product.BackupSet)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.BackupSet, Re.Product.BackupSet)
+  method System.Boolean op_Inequality(Re.Product.BackupSet, Re.Product.BackupSet)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.BackupItem>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.BackupItem> Items
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String DisplayName
+  property System.String Id
+  property System.String RestoreHint
+  property System.String Root
 type Re.Product.CaptureEntry
   ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Int64, System.String)
   method Re.Product.CaptureEntry <Clone>$()
@@ -1390,6 +1438,9 @@ type Re.Product.GameUpdateStatus
   property System.String Summary
   property System.String Warning
 type Re.Product.IAccountOperations
+type Re.Product.IBackupGame
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.BackupSet>> DescribeBackupAsync(System.Threading.CancellationToken)
+  property System.String GameId
 type Re.Product.ICaptureOperations
 type Re.Product.ICaptureSource
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.CaptureRoot>> ListRootsAsync(Re.Product.CaptureSourceRequest, System.Threading.CancellationToken)

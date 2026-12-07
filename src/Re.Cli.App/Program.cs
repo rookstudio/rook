@@ -420,7 +420,7 @@ Add(
     TrustLevel.Trusted);
 Add(
     BackupProductPlugin.Id,
-    new BackupProductPlugin(paths),
+    new BackupProductPlugin(paths, moduleServices.Require<IGameStatusRegistry>()),
     TrustLevel.Trusted);
 Add(
     TrustProductPlugin.Id,

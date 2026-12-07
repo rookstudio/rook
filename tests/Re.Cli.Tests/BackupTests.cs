@@ -1,26 +1,26 @@
 using System.Formats.Tar;
 using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
 using FluentAssertions;
 using Re.Cli.App;
 using Re.Platform.Local;
+using Re.Product;
 
 namespace Re.Cli.Tests;
 
 /// <summary>The backup command owns the difference between durable user data and reinstallable
-/// launcher trees; these tests keep that boundary and the extra-path escape hatch explicit.</summary>
+/// launcher trees. A game classifies its own content; these tests pin the platform boundary,
+/// automatic local/remote handling, and fail-closed provider behavior.</summary>
 public sealed class BackupTests
 {
     [Fact]
-    public async Task CreatesAnArchiveOfDurableDataAndExtraPaths()
+    public async Task CreatesAnArchiveOfDurableDataInFilesMode()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"re-backup-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
+        var root = NewRoot();
         try
         {
-            var paths = new ProductPaths(
-                Path.Combine(root, "data"),
-                Path.Combine(root, "config"),
-                Path.Combine(root, "cache"));
+            var paths = Paths(root);
             Directory.CreateDirectory(Path.Combine(paths.Data, "game-data", "library"));
             Directory.CreateDirectory(Path.Combine(paths.Data, "user-modules", "game-data"));
             Directory.CreateDirectory(Path.Combine(paths.Data, "cli"));
@@ -32,13 +32,8 @@ public sealed class BackupTests
             File.WriteAllText(Path.Combine(paths.Data, "cli.previous", "rl"), "old");
             _ = new SqliteAppStore(paths.Store);
 
-            var extra = Path.Combine(root, "game-mods");
-            Directory.CreateDirectory(extra);
-            File.WriteAllText(Path.Combine(extra, "source.zip"), "zip");
-
-            var service = new ProductBackupService(paths);
-            var result = service.Create(
-                Path.Combine(root, "backups"), extra, "files", CancellationToken.None);
+            var result = await Service(paths).CreateAsync(
+                Path.Combine(root, "backups"), "files", CancellationToken.None);
 
             File.Exists(result.Archive).Should().BeTrue();
             File.Exists(result.Archive + ".sha256").Should().BeTrue();
@@ -47,8 +42,8 @@ public sealed class BackupTests
             names.Should().Contain("rook/user-modules/game-data/module.json");
             names.Should().Contain("rook/product.db");
             names.Should().Contain("rook/cli/rl");
-            names.Should().Contain("external/game-mods/source.zip");
             names.Should().NotContain("rook/cli.previous/rl");
+            names.Should().Contain("backup-manifest.json");
         }
         finally
         {
@@ -57,22 +52,16 @@ public sealed class BackupTests
     }
 
     [Fact]
-    public void PreviewDoesNotWriteTheArchive()
+    public async Task PreviewDoesNotWriteTheArchive()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"re-backup-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
+        var root = NewRoot();
         try
         {
-            var paths = new ProductPaths(
-                Path.Combine(root, "data"),
-                Path.Combine(root, "config"),
-                Path.Combine(root, "cache"));
+            var paths = Paths(root);
             Directory.CreateDirectory(paths.Data);
             File.WriteAllText(Path.Combine(paths.Data, "state.txt"), "state");
             var output = Path.Combine(root, "backups");
-            var service = new ProductBackupService(paths);
-
-            var preview = service.Preview(output, null, "files");
+            var preview = await Service(paths).PreviewAsync(output, "files", CancellationToken.None);
 
             preview.Files.Should().Be(1);
             Directory.Exists(output).Should().BeFalse();
@@ -84,16 +73,12 @@ public sealed class BackupTests
     }
 
     [Fact]
-    public async Task RecipeModeKeepsProfileMetadataAndDropsContent()
+    public async Task RecipeKeepsMetadataAndDropsUnclaimedContent()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"re-backup-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
+        var root = NewRoot();
         try
         {
-            var paths = new ProductPaths(
-                Path.Combine(root, "data"),
-                Path.Combine(root, "config"),
-                Path.Combine(root, "cache"));
+            var paths = Paths(root);
             var profile = Path.Combine(paths.Data, "game-data", "profiles", "default");
             var library = Path.Combine(paths.Data, "game-data", "library");
             var modules = Path.Combine(paths.Data, "user-modules", "game-data");
@@ -106,22 +91,18 @@ public sealed class BackupTests
             File.WriteAllText(Path.Combine(library, "mod.pak"), "large");
             File.WriteAllText(Path.Combine(modules, "Re.Module.GameData.dll"), "binary");
             File.WriteAllText(Path.Combine(modules, "module.json"), "{}");
-            var extra = Path.Combine(root, "mod-sources");
-            Directory.CreateDirectory(extra);
-            File.WriteAllText(Path.Combine(extra, "local.zip"), "zip");
-            var service = new ProductBackupService(paths);
 
-            var result = service.Create(
-                Path.Combine(root, "backups"), extra, "recipe", CancellationToken.None);
+            var result = await Service(paths).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
 
             result.Mode.Should().Be("recipe");
             result.Archive.Should().Contain("rook-recipe-");
+            result.OmissionCount.Should().Be(2);
             var names = await EntriesAsync(result.Archive);
             names.Should().Contain("rook/game-data/profiles/default/profile.json");
             names.Should().Contain("rook/user-modules/game-data/module.json");
             names.Should().NotContain("rook/game-data/library/mod.pak");
             names.Should().NotContain("rook/user-modules/game-data/Re.Module.GameData.dll");
-            names.Should().Contain("external/mod-sources/local.zip");
             names.Should().NotContain("rook/cli/");
             names.Should().NotContain("rook/app/");
         }
@@ -132,30 +113,361 @@ public sealed class BackupTests
     }
 
     [Fact]
-    public void RefusesAnOutputInsideTheLiveDataRoot()
+    public async Task RecipeBundlesLocalContentAndRecordsVerifiedRemoteContent()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"re-backup-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
+        var root = NewRoot();
         try
         {
-            var paths = new ProductPaths(
-                Path.Combine(root, "data"),
-                Path.Combine(root, "config"),
-                Path.Combine(root, "cache"));
-            Directory.CreateDirectory(paths.Data);
-            var service = new ProductBackupService(paths);
+            var paths = Paths(root);
+            var game = Path.Combine(paths.Data, "game");
+            Directory.CreateDirectory(Path.Combine(game, "library"));
+            var local = Path.Combine(game, "library", "local.pak");
+            var remote = Path.Combine(game, "library", "remote.pak");
+            File.WriteAllText(local, "local-bytes");
+            File.WriteAllText(remote, "remote-bytes");
+            var remoteHash = Sha256(remote);
+            var status = new FakeBackupGame(
+                "eco:test",
+                new BackupSet("state", "Test game", game,
+                [
+                    new BackupItem(local, BackupContentClass.LocalContent, "local source"),
+                    new BackupItem(
+                        remote,
+                        BackupContentClass.RemoteContent,
+                        Remote: new BackupRemoteArtifact("https://example.invalid/remote.pak", remoteHash)),
+                ]));
 
-            var action = () => service.Create(
-                Path.Combine(paths.Data, "backups"), null, "files", CancellationToken.None);
+            var result = await Service(paths, status).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
 
-            action.Should().Throw<ProductUpdateException>()
-                .WithMessage("*must not be inside*");
+            var names = await EntriesAsync(result.Archive);
+            names.Should().Contain("rook/game/library/local.pak");
+            names.Should().NotContain("rook/game/library/remote.pak");
+            var manifest = await ManifestAsync(result.Archive);
+            var entries = manifest.RootElement.GetProperty("entries");
+            entries.EnumerateArray().Should().Contain(entry =>
+                entry.GetProperty("archive").GetString() == "rook/game/library/remote.pak"
+                && entry.GetProperty("class").GetString() == "remotecontent"
+                && entry.GetProperty("bundled").GetBoolean() == false
+                && entry.GetProperty("remote").GetProperty("sha256").GetString() == remoteHash);
         }
         finally
         {
             Directory.Delete(root, recursive: true);
         }
     }
+
+    [Fact]
+    public async Task RecipeBundlesATamperedRemoteFileAsLocalContent()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(root);
+            var game = Path.Combine(paths.Data, "game");
+            Directory.CreateDirectory(game);
+            var remote = Path.Combine(game, "remote.pak");
+            File.WriteAllText(remote, "edited");
+            File.WriteAllText(Path.Combine(game, "other"), "expected");
+            var expected = Sha256(Path.Combine(game, "other"));
+            var status = new FakeBackupGame(
+                "eco:test",
+                new BackupSet("state", "Test game", game,
+                [
+                    new BackupItem(
+                        remote,
+                        BackupContentClass.RemoteContent,
+                        Remote: new BackupRemoteArtifact("https://example.invalid/remote.pak", expected)),
+                ]));
+
+            var result = await Service(paths, status).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
+
+            var names = await EntriesAsync(result.Archive);
+            names.Should().Contain("rook/game/remote.pak");
+            var manifest = await ManifestAsync(result.Archive);
+            var entry = manifest.RootElement.GetProperty("entries").EnumerateArray()
+                .Single(item => item.GetProperty("archive").GetString() == "rook/game/remote.pak");
+            entry.GetProperty("class").GetString().Should().Be("localcontent");
+            entry.GetProperty("bundled").GetBoolean().Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task FilesModeBundlesRemoteContent()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(root);
+            var game = Path.Combine(paths.Data, "game");
+            Directory.CreateDirectory(game);
+            var remote = Path.Combine(game, "remote.pak");
+            File.WriteAllText(remote, "remote-bytes");
+            var status = new FakeBackupGame(
+                "eco:test",
+                new BackupSet("state", "Test game", game,
+                [
+                    new BackupItem(
+                        remote,
+                        BackupContentClass.RemoteContent,
+                        Remote: new BackupRemoteArtifact(
+                            "https://example.invalid/remote.pak", Sha256(remote))),
+                ]));
+
+            var result = await Service(paths, status).CreateAsync(
+                Path.Combine(root, "backups"), "files", CancellationToken.None);
+
+            (await EntriesAsync(result.Archive)).Should().Contain("rook/game/remote.pak");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task OffRootContentLandsUnderGamesAndExclusionsBeatMetadata()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(root);
+            Directory.CreateDirectory(paths.Data);
+            var external = Path.Combine(root, "prism", "instance");
+            Directory.CreateDirectory(Path.Combine(external, "config"));
+            File.WriteAllText(Path.Combine(external, "instance.cfg"), "cfg");
+            File.WriteAllText(Path.Combine(external, "config", "secret.json"), "{}");
+            File.WriteAllText(Path.Combine(external, "local.jar"), "jar");
+            var status = new FakeBackupGame(
+                "eco:test",
+                new BackupSet("instance-a", "Instance", external,
+                [
+                    new BackupItem(Path.Combine(external, "instance.cfg"), BackupContentClass.Metadata),
+                    new BackupItem(
+                        Path.Combine(external, "config"),
+                        BackupContentClass.Excluded,
+                        "contains account tokens"),
+                    new BackupItem(Path.Combine(external, "local.jar"), BackupContentClass.LocalContent),
+                ]));
+
+            var result = await Service(paths, status).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
+
+            var names = await EntriesAsync(result.Archive);
+            names.Should().Contain("games/eco-test/instance-a/instance.cfg");
+            names.Should().Contain("games/eco-test/instance-a/local.jar");
+            names.Should().NotContain("games/eco-test/instance-a/config/secret.json");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RefusesAGameWithoutBackupCapabilityAndWritesNothing()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(root);
+            Directory.CreateDirectory(paths.Data);
+            File.WriteAllText(Path.Combine(paths.Data, "state.json"), "{}");
+            var registry = new GameStatusRegistry();
+            registry.Add(new FakeStatus("eco:no-backup"));
+            var output = Path.Combine(root, "backups");
+
+            var action = () => new ProductBackupService(paths, registry).CreateAsync(
+                output, "recipe", CancellationToken.None);
+
+            await action.Should().ThrowAsync<ProductUpdateException>()
+                .WithMessage("*does not declare backup rules*");
+            Directory.Exists(output).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RefusesAThrowingProviderAndWritesNothing()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(root);
+            Directory.CreateDirectory(paths.Data);
+            var output = Path.Combine(root, "backups");
+            var status = new FakeBackupGame("eco:test", throwOnDescribe: true);
+
+            var action = () => Service(paths, status).CreateAsync(
+                output, "recipe", CancellationToken.None);
+
+            await action.Should().ThrowAsync<ProductUpdateException>()
+                .WithMessage("*could not describe its backup*");
+            Directory.Exists(output).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RefusesAnOutputInsideABackedUpRoot()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(root);
+            Directory.CreateDirectory(paths.Data);
+            var external = Path.Combine(root, "prism");
+            Directory.CreateDirectory(external);
+            File.WriteAllText(Path.Combine(external, "file.cfg"), "cfg");
+            var status = new FakeBackupGame(
+                "eco:test",
+                new BackupSet("state", "Test game", external,
+                [
+                    new BackupItem(Path.Combine(external, "file.cfg"), BackupContentClass.Metadata),
+                ]));
+
+            var action = () => Service(paths, status).CreateAsync(
+                Path.Combine(external, "backups"), "recipe", CancellationToken.None);
+
+            await action.Should().ThrowAsync<ProductUpdateException>()
+                .WithMessage("*must not be inside a backed-up root*");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PreviewAndCreateAgreeOnThePlan()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(root);
+            Directory.CreateDirectory(paths.Data);
+            File.WriteAllText(Path.Combine(paths.Data, "state.json"), "{}");
+            var output = Path.Combine(root, "backups");
+            var service = Service(paths);
+
+            var preview = await service.PreviewAsync(output, "recipe", CancellationToken.None);
+            var created = await service.CreateAsync(output, "recipe", CancellationToken.None);
+
+            created.Files.Should().Be(preview.Files);
+            created.Bytes.Should().BeGreaterThan(preview.Bytes);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RefusesMissingLocalContentAndWritesNothing()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(root);
+            var game = Path.Combine(paths.Data, "game");
+            Directory.CreateDirectory(game);
+            var missing = Path.Combine(game, "missing.pak");
+            var status = new FakeBackupGame(
+                "eco:test",
+                new BackupSet("state", "Test game", game,
+                [
+                    new BackupItem(missing, BackupContentClass.LocalContent, "local source"),
+                ]));
+            var output = Path.Combine(root, "backups");
+
+            var action = () => Service(paths, status).CreateAsync(
+                output, "recipe", CancellationToken.None);
+
+            await action.Should().ThrowAsync<ProductUpdateException>()
+                .WithMessage("*missing*");
+            Directory.Exists(output).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RefusesRemoteContentWithoutADigestAndSlugCollisions()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(root);
+            var game = Path.Combine(paths.Data, "game");
+            Directory.CreateDirectory(game);
+            var remote = Path.Combine(game, "remote.pak");
+            File.WriteAllText(remote, "remote");
+            var invalid = new FakeBackupGame(
+                "eco:test",
+                new BackupSet("state", "Test game", game,
+                [
+                    new BackupItem(
+                        remote,
+                        BackupContentClass.RemoteContent,
+                        Remote: new BackupRemoteArtifact("https://example.invalid", "short")),
+                ]));
+            var action = () => Service(paths, invalid).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
+            await action.Should().ThrowAsync<ProductUpdateException>()
+                .WithMessage("*64-character SHA-256*");
+
+            var first = new FakeBackupGame(
+                "eco:test",
+                new BackupSet("state", "Test game", game,
+                [new BackupItem(remote, BackupContentClass.LocalContent)]));
+            var second = new FakeBackupGame(
+                "eco-test",
+                new BackupSet("state", "Other game", game,
+                [new BackupItem(remote, BackupContentClass.LocalContent)]));
+            var collision = () => Service(paths, first, second).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
+            await collision.Should().ThrowAsync<ProductUpdateException>()
+                .WithMessage("*share the archive segment*");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static string NewRoot() =>
+        Path.Combine(Path.GetTempPath(), $"re-backup-{Guid.NewGuid():N}");
+
+    private static ProductPaths Paths(string root) => new(
+        Path.Combine(root, "data"),
+        Path.Combine(root, "config"),
+        Path.Combine(root, "cache"));
+
+    private static ProductBackupService Service(
+        ProductPaths paths,
+        params IGameStatus[] statuses)
+    {
+        var registry = new GameStatusRegistry();
+        foreach (var status in statuses)
+            registry.Add(status);
+        return new ProductBackupService(paths, registry);
+    }
+
+    private static string Sha256(string path) =>
+        Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
 
     private static async Task<IReadOnlyList<string>> EntriesAsync(string archive)
     {
@@ -166,5 +478,54 @@ public sealed class BackupTests
         while (await tar.GetNextEntryAsync() is { } entry)
             names.Add(entry.Name);
         return names;
+    }
+
+    private static async Task<JsonDocument> ManifestAsync(string archive)
+    {
+        using var file = File.OpenRead(archive);
+        using var gzip = new GZipStream(file, CompressionMode.Decompress);
+        await using var tar = new TarReader(gzip);
+        while (await tar.GetNextEntryAsync() is { } entry)
+        {
+            if (!string.Equals(entry.Name, "backup-manifest.json", StringComparison.Ordinal))
+                continue;
+            using var stream = new MemoryStream();
+            await entry.DataStream!.CopyToAsync(stream);
+            return JsonDocument.Parse(stream.ToArray());
+        }
+        throw new InvalidOperationException("The archive has no backup-manifest.json.");
+    }
+
+    private sealed class FakeStatus(string id) : IGameStatus
+    {
+        public string Id => id;
+        public string DisplayName => id;
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(id, id, true, "test", []));
+    }
+
+    private sealed class FakeBackupGame(
+        string id,
+        params BackupSet[] sets) : IGameStatus, IBackupGame
+    {
+        private readonly bool _throw = false;
+
+        public FakeBackupGame(string id, bool throwOnDescribe)
+            : this(id, [])
+        {
+            _throw = throwOnDescribe;
+        }
+
+        public string Id => id;
+        public string GameId => id;
+        public string DisplayName => id;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(id, id, true, "test", []));
+
+        public Task<IReadOnlyList<BackupSet>> DescribeBackupAsync(CancellationToken ct = default) =>
+            _throw
+                ? throw new InvalidOperationException("profile is unreadable")
+                : Task.FromResult<IReadOnlyList<BackupSet>>(sets);
     }
 }

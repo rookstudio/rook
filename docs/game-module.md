@@ -233,6 +233,13 @@ restore confinement. The platform commands are `rl content list|search|plan` and
 `rl saves list|create|restore|delete`; a game may keep its own command surface over the same
 records.
 
+A game may also implement `IBackupGame`. It returns one `BackupSet` per instance or profile set:
+an absolute root, a stable id, and `BackupItem`s classified as `Metadata`, `LocalContent`,
+`RemoteContent` (locator plus SHA-256) or `Excluded` (with a reason). The platform writes the
+archive and the manifest; the game never chooses an archive path. A recipe bundles local content
+and records remote artifacts, while `--mode files` copies remote bytes. A game status without the
+capability makes `rl backup create` refuse instead of silently omitting the game.
+
 The host also publishes `IContentReferences`, the blob tokens every durable save snapshot still
 names. A game that collects unreachable content must union that set with its own instance
 reachability before deleting anything; this is what keeps a restore point's bytes from being

@@ -192,9 +192,18 @@ lifecycle.
   `rl saves list|create|restore|delete` is the neutral surface. A game never stores its own
   snapshot manifest component; `platform/save-snapshot` is registered once by the platform.
 
-Both interfaces are additive: a game with no content model or no save model simply does not
-implement them. An implementation is trusted startup code, exactly like every other module
-extension.
+A game may also implement `IBackupGame` on the same object. It returns `BackupSet` records:
+an absolute root, stable set id, and `BackupItem` classifications (`Metadata`, `LocalContent`,
+`RemoteContent`, `Excluded`). The platform owns archive paths, traversal, digest verification and
+`backup-manifest.json`; the game only states which bytes are local, reproducible from a pinned
+publisher artifact, or deliberately excluded. `RemoteContent` must name a locator and a SHA-256.
+A recipe bundles metadata and local content and records remote artifacts; `--mode files` copies the
+remote bytes too. A game status without `IBackupGame` makes the backup command refuse rather than
+silently omit that game's data.
+
+Both kinds of capability are additive: a game with no content model, save model or backup rules
+simply does not implement them. An implementation is trusted startup code, exactly like every
+other module extension.
 
 The host publishes `IContentReferences` as a module service. It lists every blob token a durable
 save snapshot still names; a game's content-store collector must union that set with its own

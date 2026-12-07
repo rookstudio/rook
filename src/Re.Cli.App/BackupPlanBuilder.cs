@@ -493,8 +493,14 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
     {
         if (entries.TryGetValue(entry.ArchivePath, out var existing))
         {
-            if (string.Equals(existing.SourcePath, entry.SourcePath, ArchiveComparison))
+            if (string.Equals(existing.SourcePath, entry.SourcePath, ArchiveComparison)
+                && (string.Equals(existing.GameId, entry.GameId, StringComparison.Ordinal)
+                    && string.Equals(existing.SetId, entry.SetId, StringComparison.Ordinal)
+                    || existing.GameId.Length == 0
+                    || entry.GameId.Length == 0))
+            {
                 return;
+            }
             throw new ProductUpdateException(
                 "backup.overlap",
                 $"Two backup items claim archive path '{entry.ArchivePath}': "

@@ -114,10 +114,20 @@ public static class ModuleTrustAudit
         }
         else if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
+            ModuleTrustKeySet? revocationKeys = null;
+            string? revocationAnchorError = null;
+            if (policy.HasSeparateRevocationAnchor)
+            {
+                revocationKeys = ModuleTrustVerifier.LoadRevocationKeys(
+                    policy,
+                    out revocationAnchorError);
+            }
+
+            using var ownedRevocationKeys = revocationKeys;
             revocationList = ModuleRevocationList.LoadWithKeys(
                 policy.RevocationPath,
-                keys.Keys,
-                keyError,
+                revocationKeys?.Keys ?? keys.Keys,
+                revocationKeys is null ? keyError : revocationAnchorError,
                 TimeSpan.FromDays(policy.OfflineGraceDays),
                 DateTimeOffset.UtcNow,
                 out var revocationError);
@@ -264,10 +274,20 @@ public static class ModuleTrustAudit
         ModuleRevocationList? revocationList = revocations;
         if (revocations is null && !string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
+            ModuleTrustKeySet? revocationKeys = null;
+            string? revocationAnchorError = null;
+            if (policy.HasSeparateRevocationAnchor)
+            {
+                revocationKeys = ModuleTrustVerifier.LoadRevocationKeys(
+                    policy,
+                    out revocationAnchorError);
+            }
+
+            using var ownedRevocationKeys = revocationKeys;
             revocationList = ModuleRevocationList.LoadWithKeys(
                 policy.RevocationPath,
-                keys.Keys,
-                keyError,
+                revocationKeys?.Keys ?? keys.Keys,
+                revocationKeys is null ? keyError : revocationAnchorError,
                 TimeSpan.FromDays(policy.OfflineGraceDays),
                 now ?? DateTimeOffset.UtcNow,
                 out var revocationError);

@@ -153,6 +153,38 @@ public sealed record ModuleTrustPolicy(
     /// <summary>An embedded revocation anchor, used when no path is configured.</summary>
     public string? RevocationPublicKeyPem { get; init; }
 
+    /// <summary>One previous revocation anchor kept accepted for a rotation window. It is read from
+    /// <c>RL_REVOCATION_PREVIOUS_TRUST_KEY</c>, has no default, and is only consulted alongside the
+    /// current anchor(s); removing the configuration ends the window.</summary>
+    public string? RevocationPreviousPublicKeyPath { get; init; }
+
+    /// <summary>True when a revocation-specific anchor is configured instead of falling back to the
+    /// module trust keys.</summary>
+    public bool HasSeparateRevocationAnchor =>
+        !string.IsNullOrWhiteSpace(RevocationPublicKeyPath)
+        || !string.IsNullOrWhiteSpace(RevocationPublicKeyPem)
+        || !string.IsNullOrWhiteSpace(RevocationPreviousPublicKeyPath);
+
+    /// <summary>The revocation anchors in verification order: the current file anchor, the current
+    /// embedded anchor, then the previous rotation anchor. An empty list means revocations verify
+    /// with the module trust set for backward compatibility.</summary>
+    public IReadOnlyList<ModuleTrustKey> EffectiveRevocationKeys()
+    {
+        var keys = new List<ModuleTrustKey>(3);
+        if (!string.IsNullOrWhiteSpace(RevocationPublicKeyPath))
+            keys.Add(ModuleTrustKey.FromPath("revocation", RevocationPublicKeyPath.Trim()));
+        if (!string.IsNullOrWhiteSpace(RevocationPublicKeyPem))
+            keys.Add(ModuleTrustKey.FromPem("revocation-embedded", RevocationPublicKeyPem));
+        if (!string.IsNullOrWhiteSpace(RevocationPreviousPublicKeyPath))
+        {
+            keys.Add(ModuleTrustKey.FromPath(
+                "revocation-previous",
+                RevocationPreviousPublicKeyPath.Trim()));
+        }
+
+        return keys;
+    }
+
     /// <summary>Optional absolute URL for the signed revocation feed. Absent means the official
     /// primary and mirror are used; a local <see cref="RevocationPath"/> still wins. The feed is
     /// fetched only by audit, verify and registry install, never during module load.</summary>
@@ -162,10 +194,12 @@ public sealed record ModuleTrustPolicy(
     /// negative value is a configuration error. Defaults to 30 days.</summary>
     public int OfflineGraceDays { get; init; } = 30;
 
-    /// <summary>Reads <c>RL_MODULE_TRUST_MODE</c>, the single <c>RL_MODULE_TRUST_KEY</c> and the
-    /// ordered <c>RL_MODULE_TRUST_KEYS</c> set. A missing mode is permissive; an unknown mode falls
-    /// back to pinned with a diagnostic. <paramref name="read"/> exists so tests do not have to
-    /// mutate the process environment.</summary>
+    /// <summary>Reads <c>RL_MODULE_TRUST_MODE</c>, the single <c>RL_MODULE_TRUST_KEY</c>, the
+    /// ordered <c>RL_MODULE_TRUST_KEYS</c> set, the revocation anchors
+    /// <c>RL_REVOCATION_TRUST_KEY</c>/<c>RL_REVOCATION_PREVIOUS_TRUST_KEY</c> and the revocation
+    /// path/URL. A missing mode is permissive; an unknown mode falls back to pinned with a
+    /// diagnostic. <paramref name="read"/> exists so tests do not have to mutate the process
+    /// environment.</summary>
     public static ModuleTrustPolicy FromEnvironment(Func<string, string?>? read = null)
     {
         read ??= Environment.GetEnvironmentVariable;
@@ -201,6 +235,10 @@ public sealed record ModuleTrustPolicy(
         revocationKeyPath = string.IsNullOrWhiteSpace(revocationKeyPath)
             ? null
             : revocationKeyPath.Trim();
+        var revocationPreviousKeyPath = read("RL_REVOCATION_PREVIOUS_TRUST_KEY");
+        revocationPreviousKeyPath = string.IsNullOrWhiteSpace(revocationPreviousKeyPath)
+            ? null
+            : revocationPreviousKeyPath.Trim();
         var revocationsUrl = read(ModuleRevocationFeed.UrlVariable);
         revocationsUrl = string.IsNullOrWhiteSpace(revocationsUrl)
             ? null
@@ -220,6 +258,7 @@ public sealed record ModuleTrustPolicy(
         return new ModuleTrustPolicy(mode, keyPath)
         {
             RevocationPublicKeyPath = revocationKeyPath,
+            RevocationPreviousPublicKeyPath = revocationPreviousKeyPath,
             Keys = keys,
             ConfigurationError = error,
             RevocationPath = revocationPath,
@@ -470,6 +509,50 @@ public static class ModuleTrustVerifier
 
         error = errors.Count == 0 ? null : string.Join(" ", errors);
         return new ModuleTrustKeySet(materials, error);
+    }
+
+    /// <summary>Loads the revocation-specific anchors: the current anchor(s) then the previous
+    /// anchor kept for a rotation window. An empty set with no error means no separate anchor is
+    /// configured and the caller must fall back to the module trust keys. If any explicitly
+    /// configured anchor cannot be read, the result carries an error and no keys, so the revocation
+    /// document fails closed instead of being accepted by whichever anchor happened to load.</summary>
+    public static ModuleTrustKeySet LoadRevocationKeys(ModuleTrustPolicy policy, out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(policy);
+        var configured = policy.EffectiveRevocationKeys();
+        if (configured.Count == 0)
+        {
+            error = null;
+            return ModuleTrustKeySet.Empty;
+        }
+
+        var materials = new List<ModuleTrustKeyMaterial>(configured.Count);
+        var errors = new List<string>();
+        foreach (var key in configured)
+        {
+            var loaded = LoadKey(key, out var keyError);
+            if (loaded is null)
+            {
+                errors.Add($"revocation trust key '{key.Id}': {keyError}");
+                continue;
+            }
+
+            materials.Add(new ModuleTrustKeyMaterial(
+                key.Id,
+                loaded,
+                ComputeSignerHash(loaded)));
+        }
+
+        if (errors.Count > 0)
+        {
+            foreach (var material in materials)
+                material.Dispose();
+            error = string.Join(" ", errors);
+            return new ModuleTrustKeySet([], error);
+        }
+
+        error = null;
+        return new ModuleTrustKeySet(materials, null);
     }
 
     /// <summary>Loads one configured key: its PEM file wins over an embedded PEM.</summary>

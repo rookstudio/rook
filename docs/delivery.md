@@ -230,11 +230,12 @@ scripts/check-daemon-hot-reload.sh artifacts/rl-publish/rl
 
 ## Deliberate limits
 
-- The official release uses distinct update, registry, module and revocation keys. The update anchor
-  has a current + optional previous key window (`RL_UPDATE_TRUST_KEY` and
-  `RL_UPDATE_PREVIOUS_TRUST_KEY`); no previous key is shipped by default. The registry and
-  revocation anchors are still single-key, so rotating either remains a trusted launcher/installer
-  change followed by re-signing that role. Module manifests already accept a configured key set.
+- The official release uses distinct update, registry, module and revocation keys. The update and
+  revocation anchors each have a current + optional previous key window (`RL_UPDATE_TRUST_KEY` with
+  `RL_UPDATE_PREVIOUS_TRUST_KEY`, and `RL_REVOCATION_TRUST_KEY` with
+  `RL_REVOCATION_PREVIOUS_TRUST_KEY`); no previous key is shipped by default. The registry anchor
+  is still single-key, so rotating it remains a trusted launcher/installer change followed by
+  re-signing that role. Module manifests already accept a configured key set.
 - Windows daemon transport, token paths and desktop build are implemented and covered by the native
   Windows workflow; Windows install roots and live game checks remain unverified. macOS daemons and
   install roots are unverified.

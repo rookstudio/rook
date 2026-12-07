@@ -11,9 +11,15 @@ filesystem, network and process permissions, and the module's registration still
   digest. Under `RL_MODULE_TRUST_MODE=pinned`, it must also carry an ECDSA P-256/SHA-256 signature
   from the configured key.
 - A signed revocation list — configured by path or fetched from the official feed with a 15-minute
-  cache — is verified before use and can refuse an id, a version or an assembly digest. A missing,
-  tampered or expired-beyond-grace list refuses pinned startup. Startup itself never fetches; audit,
-  verify and registry install do.
+  cache — is verified before use and can refuse an id, a version or an assembly digest. The feed
+  verifies against the current revocation anchor `RL_REVOCATION_TRUST_KEY` or, during a rotation
+  window, the one previous anchor in `RL_REVOCATION_PREVIOUS_TRUST_KEY`; a signature from either
+  anchor accepts the document, while a third key never does. Both are deployment configuration, no
+  previous key ships by default, and removing `RL_REVOCATION_PREVIOUS_TRUST_KEY` ends the window.
+  Without a separate revocation anchor the list verifies with the module trust set. A malformed or
+  unreadable configured anchor fails closed before any entry is trusted. A missing, tampered or
+  expired-beyond-grace list refuses pinned startup. Startup itself never fetches; audit, verify and
+  registry install do.
 - The loader records what it actually verified (`unsigned`, `digest-only`, `signed`, `revoked`) and
   does not call an invalid package "signed" because a field says so.
 - `ModuleOptions.Configuration` exposes only names declared in the manifest's `settings` list.

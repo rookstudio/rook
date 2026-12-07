@@ -473,35 +473,28 @@ internal sealed partial class ModuleManagementOperations(
     {
         var cacheRoot = services.Find<ProductPaths>()?.Cache
             ?? Path.Combine(Path.GetTempPath(), "rook-cache");
-        var keyPolicy = policy;
-        if (!string.IsNullOrWhiteSpace(policy.RevocationPublicKeyPath))
+        ModuleTrustKeySet keys;
+        string? keyError;
+        if (policy.HasSeparateRevocationAnchor)
         {
-            keyPolicy = policy with
-            {
-                PublicKeyPath = policy.RevocationPublicKeyPath,
-                PublicKeyPem = null,
-                Keys = [],
-            };
+            keys = ModuleTrustVerifier.LoadRevocationKeys(policy, out keyError);
         }
-        else if (policy.RevocationPublicKeyPem is { Length: > 0 } revocationPem)
+        else
         {
-            keyPolicy = policy with
-            {
-                PublicKeyPath = null,
-                PublicKeyPem = revocationPem,
-                Keys = [],
-            };
+            keys = ModuleTrustVerifier.LoadPolicyKeys(policy, out keyError);
         }
 
-        using var keys = ModuleTrustVerifier.LoadPolicyKeys(keyPolicy, out var keyError);
-        return await ModuleRevocationFeed.LoadWithKeysAsync(
-                policy,
-                keys.Keys,
-                keyError,
-                cacheRoot,
-                DateTimeOffset.UtcNow,
-                ct)
-            .ConfigureAwait(false);
+        using (keys)
+        {
+            return await ModuleRevocationFeed.LoadWithKeysAsync(
+                    policy,
+                    keys.Keys,
+                    keyError,
+                    cacheRoot,
+                    DateTimeOffset.UtcNow,
+                    ct)
+                .ConfigureAwait(false);
+        }
     }
 
     private async Task<ProductCommandResult> AuditAsync(CancellationToken ct)

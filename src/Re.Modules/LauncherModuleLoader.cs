@@ -238,17 +238,10 @@ public static class LauncherModuleLoader
             ModuleTrustKeySet? revocationKeys = null;
             try
             {
-                var hasSeparateAnchor = !string.IsNullOrWhiteSpace(policy.RevocationPublicKeyPath)
-                    || !string.IsNullOrWhiteSpace(policy.RevocationPublicKeyPem);
-                if (hasSeparateAnchor)
+                if (policy.HasSeparateRevocationAnchor)
                 {
-                    revocationKeys = ModuleTrustVerifier.LoadPolicyKeys(
-                        policy with
-                        {
-                            PublicKeyPath = policy.RevocationPublicKeyPath,
-                            PublicKeyPem = policy.RevocationPublicKeyPem,
-                            Keys = [],
-                        },
+                    revocationKeys = ModuleTrustVerifier.LoadRevocationKeys(
+                        policy,
                         out var revocationKeyError);
                     if (revocationKeyError is not null)
                     {

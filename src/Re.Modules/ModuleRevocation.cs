@@ -85,8 +85,10 @@ public sealed record ModuleRevocationList(
         return LoadFromJson(json, path, key, keyError, offlineGrace, now, out error);
     }
 
-    /// <summary>Reads and verifies a revocation document against an ordered key set. The first key
-    /// whose signature matches accepts the list; a document signed by no configured key fails.</summary>
+    /// <summary>Reads and verifies a revocation document against an ordered key set, for example
+    /// the current revocation anchor followed by the previous one kept for a rotation window. The
+    /// first key whose signature matches accepts the list; a document signed by no configured key
+    /// fails.</summary>
     public static ModuleRevocationList? LoadWithKeys(
         string path,
         IReadOnlyList<ModuleTrustKeyMaterial> keys,
@@ -507,9 +509,7 @@ public static class ModuleRevocationFeed
         var explicitUrl = policy.RevocationsUrl?.Trim();
         var required = policy.Mode == ModuleTrustMode.Pinned
             && !string.IsNullOrWhiteSpace(explicitUrl);
-        var hasSeparateRevocationAnchor =
-            !string.IsNullOrWhiteSpace(policy.RevocationPublicKeyPath)
-            || !string.IsNullOrWhiteSpace(policy.RevocationPublicKeyPem);
+        var hasSeparateRevocationAnchor = policy.HasSeparateRevocationAnchor;
         var moduleAnchorIsFile =
             !string.IsNullOrWhiteSpace(policy.PublicKeyPath)
             && string.IsNullOrWhiteSpace(policy.PublicKeyPem);

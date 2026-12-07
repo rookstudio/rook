@@ -16,11 +16,14 @@ production composition registers a backed operation and a test exercises it.
 - Four distinct official ECDSA P-256 keys now sign updates/checksums, registry documents, module
   manifests and revocations. The launcher and installers embed only public halves. Rotation is a
   trusted launcher/installer change plus re-signing each artifact role; module/registry consumers
-  must be re-signed or reinstalled after an anchor change. The launcher update anchor supports a
-  rotation window: `RL_UPDATE_TRUST_KEY` is the current anchor and `RL_UPDATE_PREVIOUS_TRUST_KEY`
-  optionally keeps one previous anchor accepted for both the manifest and `SHA256SUMS` signatures.
-  Both are deployment configuration; no previous key is shipped by default, and removing
-  `RL_UPDATE_PREVIOUS_TRUST_KEY` ends the window. The release workflow does not yet drive a rotation.
+  must be re-signed or reinstalled after an anchor change. The launcher update anchor and the
+  revocation anchor each support a rotation window: `RL_UPDATE_TRUST_KEY`/`RL_REVOCATION_TRUST_KEY`
+  are the current anchors and `RL_UPDATE_PREVIOUS_TRUST_KEY`/`RL_REVOCATION_PREVIOUS_TRUST_KEY`
+  optionally keep one previous anchor accepted, for the manifest and `SHA256SUMS` signatures and for
+  `revocations.json` respectively. Both are deployment configuration; no previous key is shipped by
+  default, and removing the previous variable ends the window. Module manifests already verify
+  against an ordered key set, and the registry uses its configured key set, so those roles rotate by
+  adding the new key alongside the old one. The release workflow does not yet drive a rotation.
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
@@ -148,6 +151,13 @@ production composition registers a backed operation and a test exercises it.
   succeeds but loses the clone/link saving, so it costs the space of a second full tree; doctor
   reports `storage-capacity-cross-volume` as a warning and points at relocating the store as an
   optimization, not a requirement.
+- The content store can be audited without mutation. `rl storage usage` reads the on-disk layout
+  and reports blob count, total bytes and the per-algorithm split; an absent store reads as zero
+  and is not created. `rl storage verify [--strays]` re-hashes every blob against the digest that
+  names it and reports corruption with the expected and found digests, plus, on request, files that
+  do not spell a valid `<algorithm>/<2-hex>/<hex>` blob. Verification is read-only: it deletes,
+  moves and repairs nothing, so a corrupt blob is recovered by reinstalling the affected content
+  and a stray is left for the operator. Corruption makes `verify` a failed result; strays do not.
 - `IProcessSessions` and the kernel's `IManagedProcessHost` persist one JSON record per detached
   process under the runtime `processes` directory, so another process or a restarted daemon lists,
   reads and stops the session by id. A supervised launch still waits for the game and is cancelled

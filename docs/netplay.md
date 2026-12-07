@@ -10,9 +10,11 @@ implemented and tested. The module is a registry provider at
 Linux TCP and UDP host/join are proven end to end. The Windows x64 sidecar is cross-built with
 `cargo-xwin`, packaged beside the Linux binary, and exercised by a native `windows-latest` job that
 hosts and joins a local echo server; a native Windows game-client run remains open. Per-guest
-admission and guest reconnect are implemented. A signed community relay directory with measured
-relay selection, a live relayed-path proof, QUIC Datagram, and game adapters beyond Minecraft
-remain open.
+admission and guest reconnect are implemented, and `scripts/test-net-live.py` proves admission,
+drop/reconnect, echo and kick/denial against real iroh sockets on Linux. Terraria and Valheim
+netplay adapters are implemented with hermetic launch tests; their live client runs are unverified.
+A signed community relay directory with measured relay selection, a live relayed-path proof,
+QUIC Datagram, and the remaining game adapters (RimWorld, SS14, Hytale dedicated) remain open.
 
 ## 1. Decision
 
@@ -143,16 +145,21 @@ one 300 MB pack to six players is ~1.8 GB, more than a day of gameplay egress.
 | Game | Host mode | Endpoint | Join injection | Phase |
 |---|---|---|---|---|
 | Minecraft Java | In-game LAN world (v1); dedicated autopilot later | TCP; ephemeral LAN port from 4445/log | `--quickPlayMultiplayer host:port` (1.20+); `--server/--port` only ≤1.19.4 | **1** |
-| Terraria | Host & Play or dedicated server | TCP 7777 | Direct-connect address; manual UI | 1.5 |
+| Terraria | Host & Play or dedicated server | TCP 7777 | `-join host -port port` (Steam client args) | **1.5 adapter; live client unverified** |
 | RimWorld | Modded client listen server; no dedicated server | TCP | Direct-connect address; manual UI | 1.5 |
 | Space Station 14 | Launcher-started server | UDP 1212 + TCP 1212 status | `ss14://host:1212` / autojoin | 1.5 |
 | Hytale dedicated | Launcher/host-started server | UDP/QUIC 5520 | Direct connect / server list | 1.5 |
-| Valheim (Steam backend) | Dedicated server or Steam P2P | UDP 2456–2457 for dedicated | `+connect host:port` (Steam backend) | 1.5 |
+| Valheim (Steam backend) | Dedicated server or Steam P2P | UDP 2456–2457 for dedicated | `+connect host:port` (Steam backend) | **1.5 adapter; live client unverified** |
 | Hytale friend world | In-game share code | UDP/QUIC + candidate list | Rewrite/append a candidate pointing at the tunnel; **test** | 2 (experiment) |
 | Minecraft Bedrock | BDS/Geyser or in-game | TCP signaling + one multiplexed UDP media port | `minecraft://connect?serverUrl=…&serverPort=…`; public candidate advertisement | 2 |
 | Deep Rock Galactic | Steam lobby | — | Steam lobby only | Non-goal |
 | Valheim Crossplay | PlayFab relay | — | PlayFab join; no local/loopback address | Non-goal |
 | Steam/EOS matchmaking-only | — | — | Game-owned control plane | Non-goal |
+
+Terraria and Valheim register `INetplayGame` adapters that launch the client with the documented
+argument pair; the adapter paths and refusals are tested with fake launches, but neither has been
+proven against a live game client yet. RimWorld has no CLI join, and SS14/Hytale dedicated still
+need their launcher-specific connect flows, so those remain manual-UI joins.
 
 Minecraft Bedrock is not "impossible": current BDS multiplexes players onto one UDP port and
 serves HTTP signaling on TCP, so a TCP+UDP forward plus a public candidate advertisement can work.
@@ -277,6 +284,7 @@ Control commands:
 {"command":"approve","guest":"<id or unique prefix>"}
 {"command":"deny","guest":"<id or unique prefix>"}
 {"command":"kick","guest":"<id or unique prefix>"}
+{"command":"drop","guest":"<id or unique prefix>"}
 ```
 
 `list` answers `{"ok":true,"admission":"prompt"|"open","peers":[{"id","guest","state","connected"}]}`
@@ -284,7 +292,9 @@ where `guest` is the first 12 characters of the endpoint id. The other commands 
 `{"ok":true,"id":"<full endpoint id>"}` or `{"ok":false,"error":"..."}`; a missing or ambiguous
 prefix is refused. `deny` and `kick` both add the endpoint to the session's denied set and close
 its live connection; `approve` clears the denial. A denied or kicked endpoint is refused on
-reconnect until it is approved or the session ends.
+reconnect until it is approved or the session ends. `drop` is a diagnostic: it closes an approved
+peer's live connection without denying it, so the guest reconnects and is admitted again; the live
+smoke uses it to exercise the positive reconnect path.
 
 With admission off, a new endpoint is admitted as before, without a prompt. With admission on, the
 host answers the guest's handshake stream with `PENDING` and waits up to 120 seconds for a decision,
@@ -408,8 +418,8 @@ Hermetic:
   recovery from the durable log tail after the command process exits.
 - Admission state machine: pending → approved/denied/kicked, approve clearing a denial, unique
   prefix resolution and ambiguity refusal, and a denied endpoint refused on reconnect.
-- Control protocol: token authentication, `list`/`approve`/`deny`/`kick` parsing, the 4 KiB line
-  cap and short timeouts, and rejection of a missing or wrong token.
+- Control protocol: token authentication, `list`/`approve`/`deny`/`kick`/`drop` parsing, the 4 KiB
+  line cap and short timeouts, and rejection of a missing or wrong token.
 - Admission answer framing: `PENDING` held open, then `OK`/`OK2` or `NO` with the stream finished.
 - Guest reconnect: backoff schedule and cap, ten-minute/TTL deadline, `--no-reconnect`, `NO`
   meaning `reconnect-denied`, and `state`/`reconnects` in the stats and status views.
@@ -420,11 +430,13 @@ Live:
 - Minecraft Java: host opens LAN, guest joins by code; check world load, chunk streaming, ping.
 - Terraria, RimWorld, SS14, Hytale dedicated, Valheim Steam dedicated as adapters land.
 - Soak: 2-hour session, module reload, daemon restart, network change (Wi-Fi → wired).
-- Admission: host with `--admission`, approve one guest and deny another; verify the pending row,
-  that the denied guest cannot reconnect, and that `kick` drops the live connection while the
-  endpoint stays blocked.
-- Guest reconnect: drop the guest's network, verify backoff, `reconnected`, and continued play;
-  then run with `--no-reconnect` and verify the session stops.
+- Admission and reconnect: `scripts/test-net-live.py` starts a real host and guest over the public
+  relays, approves the pending endpoint through the control socket, echoes through the tunnel,
+  drops the approved path, waits for `reconnected`, echoes again, kicks the endpoint and asserts
+  `reconnect-denied` plus the denied/disconnected control row. The Windows native smoke
+  (`scripts/test-net-windows.ps1`) runs the same flow alongside its TCP/UDP echo checks.
+- Two machines on different NATs and a CGNAT/mobile pair; verify admission, denial and reconnect
+  across the real path.
 - Read `party status` stats to compare RTT, throughput, packet loss and relay egress per game-hour
   on direct and relayed paths.
 
@@ -433,9 +445,11 @@ paths both work; only the game port is reachable; Quick Play works on 1.20+ and 
 scheme; a 2-hour session survives without crashes; `party status` reports the live path, RTT,
 traffic counters and admission peers; a denied guest stays blocked while an approved guest
 reconnects. Code replay within the TTL is accepted in v1. The Linux TCP and UDP paths are proven
-end-to-end through the CLI; the Windows sidecar TCP and UDP host/join is proven by the native
-Windows CI job, while a native Windows game run, a live relayed-path proof and the signed relay
-directory remain open.
+end-to-end through the CLI, and the live smoke proves admission, drop/reconnect and kick/denial
+over real iroh sockets. The Windows sidecar TCP/UDP host/join is proven by the native CI job; its
+smoke now also drives admission, drop/reconnect and kick. A native Windows game run, a live
+relayed-path proof, a live Terraria/Valheim client join, and the signed relay directory remain
+open.
 
 ## 9. Roadmap
 
@@ -443,7 +457,7 @@ directory remain open.
 |---|---|---|
 | 0 | ReLib Quick Play + version gate; fix launch tests — **implemented** | ~1 week |
 | 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, TCP+UDP CLI host/join, daemon-owned background sessions, `party status/leave`, custom relays (`--relay`/`ROOK_NET_RELAY`/token), live stats and desktop telemetry, desktop Play together panel, per-guest admission prompt/revocation and guest reconnect — **implemented on Linux and native-Windows-CI-sidecar-tested**; native Windows game run, signed relay directory/measured selection and a live relayed-path proof remain | 2–4 weeks |
-| 2 | Self-hosted relay + token broker; signed community relay directory with measured selection; Terraria/RimWorld/SS14/Hytale dedicated/Valheim Steam; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
+| 2 | Self-hosted relay + token broker; signed community relay directory with measured selection; Terraria/Valheim live client proof and RimWorld/SS14/Hytale dedicated adapters; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
 | 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code candidate rewrite; optional BYO ZeroTier L2; MC dedicated autopilot | 3–6 weeks |
 
 Non-goals: DRG (Steam lobby), Valheim Crossplay (PlayFab), Steam/EOS matchmaking-only games, a
@@ -463,8 +477,10 @@ generic "all games" badge, and bundling a VPN driver/controller.
   but its TTL is the only bound besides `party leave`. A supervised record from before the ledger
   is only cleared, never stopped by pid.
 - Explicit custom relays, live stats, per-guest admission/revocation and guest reconnect are
-  implemented; a signed community relay directory with measured relay selection, a live
-  relayed-path proof, QUIC Datagram and game adapters beyond Minecraft remain open.
+  implemented; `scripts/test-net-live.py` proves the admission/reconnect/kick path on Linux.
+  A signed community relay directory with measured relay selection, a live relayed-path proof,
+  QUIC Datagram, and live Terraria/Valheim joins remain open; RimWorld/SS14/Hytale dedicated
+  still use manual-UI joins.
 - Relay egress for modpack/world transfers; cap or bypass before a public launch.
 
 ## 11. Community relays, sidecar ownership, and adjacent ideas

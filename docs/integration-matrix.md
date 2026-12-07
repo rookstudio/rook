@@ -12,6 +12,9 @@ command that still exists in this checkout.
 | Deep Rock Galactic module | module host suite + fake Steam library | `rl drg status`, `rl drg play --allow-launch` | Steam owns install and launch; the module owns profiles and the external pak |
 | RimWorld module | module host suite + temporary install layout | `rl rimworld play --allow-launch` | direct native or Steam handoff; no game download |
 | Valheim module | module host suite + fake Steam/Thunderstore | `rl valheim play --allow-launch` | Steam owns install; BepInEx and packages are module-owned |
+| Netplay admission/reconnect | sidecar state/control tests + loopback control suite | `python3 rook-modules/scripts/test-net-live.py` | live Linux host/guest through public relays: approve, echo, drop/reconnect, kick/denial; Windows CI smoke runs the same flow |
+| Terraria netplay join | adapter tests with a fake launch | `rl party join CODE --launch` | adapter passes `-join host -port port` to Steam; live client unverified |
+| Valheim netplay join | adapter tests with a fake handoff | `rl party join CODE --launch` | adapter passes `+connect host:port`; live client unverified |
 | Space Station 14 module | module host suite + fake HTTP/processes | `rl ss14 server ADDRESS` | real server checks are opt-in; engine/content signatures are verified |
 | Daemon module hot reload | published `rl` + sample package + temp profile | `./scripts/check-daemon-hot-reload.sh` | same pid across install/remove; next process sees the module |
 | Steam discovery/status | fake Steam roots, Flatpak/Snap/macOS/Windows shapes + module host suite | `rl terraria status` | native Windows/macOS discovery unverified |

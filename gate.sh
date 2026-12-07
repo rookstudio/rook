@@ -45,9 +45,13 @@ enforce_skip_baseline() {
 # and durable storage: the hermetic smoke below scrubs them for the published binary, but the gate
 # itself still inherits them.
 write_build_stamp() {
-    local commit status dirty rl_modules home archive_sha
+    local commit core_commit respect_commit status dirty rl_modules home archive_sha
     commit=$(git rev-parse HEAD 2>/dev/null || true)
     commit=${commit:-unknown}
+    core_commit=$(git -C ../rook-core rev-parse HEAD 2>/dev/null || true)
+    core_commit=${core_commit:-unknown}
+    respect_commit=$(git -C "${RespectRoot:-../Respect.CommandLine}" rev-parse HEAD 2>/dev/null || true)
+    respect_commit=${respect_commit:-unknown}
     status=$(git status --porcelain 2>/dev/null || true)
     if [ -n "$status" ]; then dirty=yes; else dirty=no; fi
     if [ -n "${RL_MODULES+x}" ]; then rl_modules=inherited; else rl_modules=unset; fi
@@ -61,6 +65,8 @@ write_build_stamp() {
     mkdir -p artifacts
     {
         printf 'commit=%s\n' "$commit"
+        printf 'core_commit=%s\n' "$core_commit"
+        printf 'respect_commit=%s\n' "$respect_commit"
         printf 'worktree_dirty=%s\n' "$dirty"
         printf 'rl_modules=%s\n' "$rl_modules"
         printf 'home=%s\n' "$home"
@@ -84,6 +90,10 @@ verify_build_stamp() {
     [ -f "$stamp" ] || fail "BUILD-STAMP is missing at $stamp after publish"
     grep -q '^commit=' "$stamp" || \
       fail "BUILD-STAMP at $stamp has no commit= provenance line"
+    grep -q '^core_commit=' "$stamp" || \
+      fail "BUILD-STAMP at $stamp has no core_commit= provenance line"
+    grep -q '^respect_commit=' "$stamp" || \
+      fail "BUILD-STAMP at $stamp has no respect_commit= provenance line"
 }
 
 # Compare the current per-assembly totals with the checked-in baseline. Both sides are
@@ -137,9 +147,14 @@ case "${1:-}" in
             fail 'build-stamp self-check accepted a stamp without commit='
         fi
         printf 'commit=deadbeef\nworktree_dirty=no\n' >"$probe_dir/BUILD-STAMP"
+        if (verify_build_stamp "$probe_dir/BUILD-STAMP") >/dev/null 2>&1; then
+            fail 'build-stamp self-check accepted a stamp without core_commit='
+        fi
+        printf 'commit=deadbeef\ncore_commit=deadbeef\nrespect_commit=deadbeef\nworktree_dirty=no\n' \
+            >"$probe_dir/BUILD-STAMP"
         (verify_build_stamp "$probe_dir/BUILD-STAMP") >/dev/null 2>&1 || \
-            fail 'build-stamp self-check rejected a stamp with commit='
-        printf 'build-stamp self-check rejected a stamp without commit= and accepted one with it\n'
+            fail 'build-stamp self-check rejected a stamp with full provenance'
+        printf 'build-stamp self-check rejected a stamp without core_commit= and accepted full provenance\n'
         exit 0
         ;;
     --probe-test-baseline)
@@ -196,6 +211,15 @@ $offenders"
 else
     printf '  not a git repository — content check skipped\n'
 fi
+
+step 'contract fingerprints'
+# The SDK baselines regenerate when RL_UPDATE_SDK_API_BASELINE is set; a gate must never rewrite
+# the evidence it verifies by inheriting it from the caller's shell.
+[ -z "${RL_UPDATE_SDK_API_BASELINE:-}${UPDATE_API_APPROVALS:-}" ] || fail \
+  'a baseline-update variable is set. Regenerate deliberately, record the change with
+  scripts/contracts.sh update, then unset the variable before running the gate.'
+[ -f contracts.lock.json ] || fail 'contracts.lock.json is missing'
+./scripts/contracts.sh verify || fail 'an approved public surface does not match its recorded lock'
 
 step 'build (warnings are errors)'
 dotnet build --nologo || fail 'build'

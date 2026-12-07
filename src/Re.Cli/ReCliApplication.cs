@@ -22,10 +22,21 @@ public sealed record ReCliCommand(
     ImmutableArray<string> Path,
     RespectCommandId RespectId);
 
+/// <summary>One command admitted to the CLI surface from a dynamic source: the source that owns
+/// it, the declaration it was admitted under, the contribution registered for it and its route.</summary>
+public sealed record ReCliDynamicCommand(
+    IDynamicCommandSource Source,
+    CommandDeclaration Declaration,
+    CommandContribution Contribution,
+    ImmutableArray<string> Path,
+    RespectCommandId RespectId);
+
 /// <summary>What one pass over a host admits: the commands that earned a live handler, and the
 /// registration diagnostics the run must report whether or not it invokes them.</summary>
 public sealed record ReCliSurface(
-    ImmutableArray<ReCliCommand> Commands, ImmutableArray<Diagnostic> Diagnostics);
+    ImmutableArray<ReCliCommand> Commands,
+    ImmutableArray<Diagnostic> Diagnostics,
+    ImmutableArray<ReCliDynamicCommand> DynamicCommands = default);
 
 /// <summary>Builds a Respect.CommandLine application over a live <see cref="PluginHost"/>: the one
 /// place a plugin surface becomes a command line, used by both the app and the test fixture.</summary>
@@ -52,6 +63,8 @@ public static class ReCliApplication
     /// supply an invoker for <see cref="IsolatedCommandInvoker.Target"/>.</param>
     /// <param name="isolatedInvoker">The invoker that executes those commands, or null when no
     /// isolated plugins are present.</param>
+    /// <param name="dynamicSources">Live command sources queried once while the surface is built;
+    /// their admitted declarations join the same tree as the plugins' static commands.</param>
     /// <remarks>One module's malformed id or rejected descriptor is a diagnostic, never an
     /// exception: the rest of the surface still runs.</remarks>
     public static CommandLineApplication Create(
@@ -59,11 +72,12 @@ public static class ReCliApplication
         ApplicationOptions? options = null,
         IEnumerable<ReCliGroup>? groups = null,
         IReadOnlySet<string>? isolatedPluginIds = null,
-        ICommandInvoker? isolatedInvoker = null)
+        ICommandInvoker? isolatedInvoker = null,
+        IReadOnlyList<IDynamicCommandSource>? dynamicSources = null)
     {
         ArgumentNullException.ThrowIfNull(host);
 
-        var surface = Surface(host);
+        var surface = Surface(host, dynamicSources);
         var declaredGroups = (groups ?? [])
             .GroupBy(group => group.Name, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
@@ -121,7 +135,26 @@ public static class ReCliApplication
             claimedIds.Add(route.Id);
         }
 
+        foreach (var command in surface.DynamicCommands)
+        {
+            // Surface admitted this entry only after its route parsed; skipping keeps a faulty
+            // entry from registering under an empty id.
+            if (!RespectAdapter.TryRoute(command.Declaration.Id, out var route, out _))
+                continue;
+
+            app.Registry.Register(command.Contribution);
+            app.Handlers.Add(
+                route.Id,
+                new RespectAdapter.DynamicCommandHandler(
+                    command.Source, command.Declaration, app.Options));
+
+            routes.Add(route);
+            occupied.Add(PathKey(route.Path));
+            claimedIds.Add(route.Id);
+        }
+
         AddCompletionProviders(host, surface.Commands, providers);
+        AddDynamicCompletionProviders(surface.DynamicCommands, providers);
 
         // Groups are synthesized once over all routes, not per plugin: contributions are
         // re-attributed to the provider's own SourceId, so per-plugin groups would shadow each other.
@@ -141,13 +174,18 @@ public static class ReCliApplication
     /// <summary>Admits commands from the host's installed plugins: an id that does not route, a
     /// descriptor the engine rejects, or a second claim on an id leaves that declaration out with
     /// a diagnostic, and every other command stays live.</summary>
+    /// <param name="host">A built host whose static declarations are read once, here.</param>
+    /// <param name="dynamicSources">Live sources queried once, here; each admitted declaration
+    /// follows the same route and descriptor validation as a static command.</param>
     /// <remarks>A duplicate id is left to the catalog's own <c>RCL2002</c> report; this pass only
     /// keeps the first handler so the two cannot disagree about which source executes.</remarks>
-    public static ReCliSurface Surface(PluginHost host)
+    public static ReCliSurface Surface(
+        PluginHost host, IReadOnlyList<IDynamicCommandSource>? dynamicSources = null)
     {
         ArgumentNullException.ThrowIfNull(host);
 
         var commands = ImmutableArray.CreateBuilder<ReCliCommand>();
+        var dynamicCommands = ImmutableArray.CreateBuilder<ReCliDynamicCommand>();
         var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
         var claimed = new HashSet<RespectCommandId>();
 
@@ -185,7 +223,110 @@ public static class ReCliApplication
             }
         }
 
-        return new ReCliSurface([.. commands], [.. diagnostics]);
+        AdmitDynamicCommands(dynamicSources, claimed, dynamicCommands, diagnostics);
+
+        return new ReCliSurface([.. commands], [.. diagnostics], [.. dynamicCommands]);
+    }
+
+    /// <summary>Admits each source's declarations through the same route and descriptor checks a
+    /// static command gets, in source order. A source that fails to list its commands is one
+    /// diagnostic; the remaining sources and the static surface stay live.</summary>
+    private static void AdmitDynamicCommands(
+        IReadOnlyList<IDynamicCommandSource>? sources,
+        HashSet<RespectCommandId> claimed,
+        ImmutableArray<ReCliDynamicCommand>.Builder admitted,
+        ImmutableArray<Diagnostic>.Builder diagnostics)
+    {
+        if (sources is null)
+            return;
+
+        foreach (var source in sources)
+        {
+            if (source is null)
+                continue;
+
+            IReadOnlyList<CommandDeclaration> declarations;
+            try
+            {
+                // The surface is built synchronously today (static declarations are read the same
+                // way), so the source is awaited here once rather than lazily per catalog build.
+                declarations = source.GetCommandsAsync().AsTask().GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.ProviderFailed,
+                    $"dynamic command source '{source.Id}' failed to list its commands: {ex.Message}",
+                    source.Id));
+                continue;
+            }
+
+            var sourceId = new PluginId(source.Id);
+            if (declarations is null)
+            {
+                diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.ProviderFailed,
+                    $"dynamic command source '{source.Id}' returned no command list.",
+                    source.Id));
+                continue;
+            }
+
+            foreach (var declaration in declarations)
+            {
+                if (declaration is null || declaration.Params is null
+                    || declaration.Params.Any(param => param is null))
+                {
+                    diagnostics.Add(Diagnostic.Error(
+                        DiagnosticCodes.InvalidDescriptor,
+                        $"dynamic command source '{source.Id}' returned a malformed command declaration.",
+                        source.Id));
+                    continue;
+                }
+
+                if (!RespectAdapter.TryRoute(declaration.Id, out var route, out var error))
+                {
+                    diagnostics.Add(Diagnostic.Error(
+                        DiagnosticCodes.InvalidDescriptor,
+                        $"dynamic command source '{source.Id}' declares command '{declaration.Id.Value}', whose id is invalid: {error}",
+                        declaration.Id.Value));
+                    continue;
+                }
+
+                var root = source.CommandRoot;
+                if (string.IsNullOrWhiteSpace(root)
+                    || !declaration.Id.Value.StartsWith(root + "/", StringComparison.Ordinal))
+                {
+                    diagnostics.Add(Diagnostic.Error(
+                        DiagnosticCodes.InvalidDescriptor,
+                        $"dynamic command source '{source.Id}' declares command '{declaration.Id.Value}' outside its command root '{root}'.",
+                        declaration.Id.Value));
+                    continue;
+                }
+
+                var contribution = RespectAdapter.ToContribution(sourceId, declaration, route);
+                var validation = DescriptorValidator.Validate(contribution.Descriptor);
+                if (!validation.IsValid)
+                {
+                    diagnostics.AddRange(validation.Diagnostics);
+                    continue;
+                }
+
+                if (!claimed.Add(route.Id))
+                {
+                    // First claim wins: a static command was admitted above, or an earlier dynamic
+                    // source (or earlier declaration) took this route. The loser is reported, not
+                    // registered, so the catalog never has to choose between two handlers.
+                    diagnostics.Add(Diagnostic.Error(
+                        DiagnosticCodes.DuplicateCommandId,
+                        $"dynamic command source '{source.Id}' declares command '{declaration.Id.Value}', which another command already claims; the first claim wins.",
+                        declaration.Id.Value));
+                    continue;
+                }
+
+                admitted.Add(new ReCliDynamicCommand(
+                    source, declaration, contribution, route.Path, route.Id));
+            }
+        }
     }
 
     // A bare group is still a usage error. Show its actual children immediately so the
@@ -298,6 +439,24 @@ public static class ReCliApplication
 
                 providers.Add(new RespectAdapter.CompletionProviderAdapter(
                     host, command.PluginId, command.CommandId, param.Name));
+            }
+        }
+    }
+
+    /// <summary>Adds one provider per dynamic parameter that declares a completer. The key is the
+    /// same string the derived descriptor wrote into the parameter's completion hint.</summary>
+    private static void AddDynamicCompletionProviders(
+        ImmutableArray<ReCliDynamicCommand> commands, List<ICompletionProvider> providers)
+    {
+        foreach (var command in commands)
+        {
+            foreach (var param in command.Declaration.Params)
+            {
+                if (string.IsNullOrEmpty(param.CompleterTypeName))
+                    continue;
+
+                providers.Add(new RespectAdapter.DynamicCompletionProvider(
+                    command.Source, command.Declaration.Id, param));
             }
         }
     }

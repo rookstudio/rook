@@ -1,0 +1,52 @@
+name: workspace
+description: Cross-repository state, frozen-contract and downstream-build enforcement.
+author: rookstudio
+inputs:
+  caller:
+    description: Repository that owns the pull request.
+    required: true
+  root:
+    description: Workspace root containing every checkout.
+    required: false
+    default: .
+  base-sha:
+    description: Pull-request base commit; empty outside a pull request.
+    required: false
+    default: ''
+  build-consumers:
+    description: Build every managed repository downstream of the caller.
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: repository state
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        CALLER: ${{ inputs.caller }}
+      run: '"$GITHUB_ACTION_PATH/check-state.sh" --root "$ROOT" --ci --caller "$CALLER"'
+
+    - name: frozen contracts
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        CALLER: ${{ inputs.caller }}
+      run: '"$GITHUB_ACTION_PATH/check-contracts.sh" --root "$ROOT" --caller "$CALLER"'
+
+    - name: contract change policy
+      if: inputs.base-sha != ''
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        CALLER: ${{ inputs.caller }}
+        BASE: ${{ inputs.base-sha }}
+      run: '"$GITHUB_ACTION_PATH/check-contract-diff.sh" --root "$ROOT" --repo "$CALLER" --base "$BASE"'
+
+    - name: downstream consumers
+      if: inputs.build-consumers == 'true'
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+        CALLER: ${{ inputs.caller }}
+      run: '"$GITHUB_ACTION_PATH/build-consumers.sh" --root "$ROOT" --changed "$CALLER"'

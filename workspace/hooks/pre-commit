@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Local floor, not the authority. CI runs the same conductor checks plus the consumer build.
+set -euo pipefail
+
+repo_root=$(git rev-parse --show-toplevel)
+root=$repo_root
+while [ "$root" != / ] && [ ! -f "$root/rook/workspace/check-state.sh" ]; do
+  root=$(dirname "$root")
+done
+[ -f "$root/rook/workspace/check-state.sh" ] || {
+  printf 'pre-commit: no rook workspace checkout above %s; skipping harness checks\n' "$repo_root" >&2
+  exit 0
+}
+
+fail() { printf '\n\033[31mpre-commit\033[0m — %s\n' "$*" >&2; exit 1; }
+
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+if [ -n "$staged" ] && grep -Eq '(^|/)(bin|obj|artifacts|build|node_modules|\.dart_tool)/' <<< "$staged"; then
+  fail "generated output is staged:
+$(grep -E '(^|/)(bin|obj|artifacts|build|node_modules|\.dart_tool)/' <<< "$staged")"
+fi
+
+cyrillic=$(git diff --cached --name-only --diff-filter=ACM -z \
+  | xargs -0 -r grep -IlP '[\x{0400}-\x{04FF}]' 2>/dev/null || true)
+[ -z "$cyrillic" ] || fail "Cyrillic content is staged (repository content is English):
+$cyrillic"
+
+"$root/rook/workspace/check-state.sh" --root "$root" --allow-dirty --repo "$repo_root" \
+  || fail 'workspace state check failed'
+
+printf 'pre-commit: harness checks green\n'

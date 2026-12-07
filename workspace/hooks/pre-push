@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Refuse a direct push to the protected branch and re-run the conductor floor. The full gate stays
+# opt-in here (ROOK_PRE_PUSH_GATE=1) because it is long; CI runs it for every pull request.
+set -euo pipefail
+
+repo_root=$(git rev-parse --show-toplevel)
+root=$repo_root
+while [ "$root" != / ] && [ ! -f "$root/rook/workspace/check-state.sh" ]; do
+  root=$(dirname "$root")
+done
+[ -f "$root/rook/workspace/check-state.sh" ] || exit 0
+
+fail() { printf '\n\033[31mpre-push\033[0m — %s\n' "$*" >&2; exit 1; }
+
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  [ -n "${remote_ref:-}" ] || continue
+  if [ "$remote_ref" = refs/heads/main ] && [ "${ROOK_ALLOW_MAIN_PUSH:-0}" != 1 ]; then
+    fail "direct push to main is disabled; open a pull request (override: ROOK_ALLOW_MAIN_PUSH=1)"
+  fi
+done
+
+if [ -f "$repo_root/contracts.lock.json" ]; then
+  (cd "$repo_root" && bash scripts/contracts.sh verify) \
+    || fail 'contract lock verification failed'
+fi
+
+"$root/rook/workspace/check-state.sh" --root "$root" --allow-dirty --repo "$repo_root" \
+  || fail 'workspace state check failed'
+
+if [ "${ROOK_PRE_PUSH_GATE:-0}" = 1 ]; then
+  gate=$(jq -r --arg repo "$(basename "$repo_root")" '.repos[$repo].gate // empty' \
+    "$root/rook/workspace/workspace.json")
+  if [ -n "$gate" ] && [ -f "$repo_root/$gate" ]; then
+    (cd "$repo_root" && bash "$gate") || fail 'repository gate failed'
+  fi
+fi
+
+printf 'pre-push: harness checks green\n'

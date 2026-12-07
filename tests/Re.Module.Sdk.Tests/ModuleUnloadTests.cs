@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using FluentAssertions;
+using Re.Contracts.Commands;
 using Re.Modules;
 using Re.Sample.ExternalModule;
 
@@ -68,6 +70,42 @@ public sealed class ModuleUnloadTests
             if (Directory.Exists(root))
                 DeleteDirectory(Path.GetDirectoryName(root)!);
         }
+    }
+
+    [Fact]
+    public void Unload_removes_dynamic_sources_from_the_host_registry()
+    {
+        var registry = new DynamicCommandSourceRegistry();
+        var source = new EmptyDynamicSource("dyn.unload");
+        registry.Add(source);
+
+        var set = new LauncherModuleSet();
+        set.AttachContext(new AssemblyLoadContext("unload-test", isCollectible: true));
+        set.AttachDynamicSourceRegistry(registry);
+        set.RecordDynamicSources([source]);
+        registry.Sources.Should().ContainSingle();
+
+        set.Unload().Should().BeTrue();
+
+        registry.Sources.Should().BeEmpty(
+            "a module generation must not leave its commands reachable after unload");
+    }
+
+    private sealed class EmptyDynamicSource(string id) : IDynamicCommandSource
+    {
+        public string Id => id;
+
+        public ValueTask<IReadOnlyList<CommandDeclaration>> GetCommandsAsync(
+            CancellationToken ct = default) =>
+            ValueTask.FromResult<IReadOnlyList<CommandDeclaration>>([]);
+
+        public ValueTask<object?> ExecuteAsync(
+            DynamicCommandInvocation invocation, CancellationToken ct = default) =>
+            ValueTask.FromResult<object?>(null);
+
+        public ValueTask<IReadOnlyList<CompletionCandidate>> CompleteAsync(
+            DynamicCompletionRequest request, CancellationToken ct = default) =>
+            ValueTask.FromResult<IReadOnlyList<CompletionCandidate>>([]);
     }
 
     private static (WeakReference Module, WeakReference Assembly, string AssemblyPath) LoadAndUnload(

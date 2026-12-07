@@ -31,7 +31,9 @@ production composition registers a backed operation and a test exercises it.
   verify. Committing the new embedded anchor, setting those release credentials, and removing them
   after the rollout remain operator steps; the registry anchor is still release-only. The transition
   path is covered by unit and hermetic signing/installer checks, not by a live GitHub release
-  rotation.
+  rotation. Production signing status, key custody and the remaining effectful-pack release gates
+  are tracked in
+  [`rook-modules/docs/production-roadmap.md`](../../rook-modules/docs/production-roadmap.md).
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.

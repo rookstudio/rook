@@ -1,0 +1,181 @@
+# Workspace harness
+
+The launcher is a multi-repository product. A green build in one checkout is meaningless if the
+contract it compiled against was already replaced in another. This directory is the conductor: the
+single place that defines the release train, verifies it and turns its rules into merge blockers.
+
+## The invariant
+
+**`main` is always a compatible train.** Every repository's `main` builds against every other
+repository's `main`, and every public contract on `main` matches its recorded lock. A red train is
+not a flaky advisory; it blocks the default branch. A release re-runs the tagged gate and treats a
+red train as a stop signal.
+
+Two required checks enforce it in every managed repository:
+
+| Check | What it proves |
+|---|---|
+| `gate` | The repository's own authority: build, tests, baselines, packaging and its domain rules. |
+| `workspace` | State, frozen contracts and the downstream consumer build, run by the conductor from `rook` `main`, not from the pull request under test. |
+
+Both run on `pull_request` and `merge_group`; the nightly train covers `main` after the queue. The
+`main-protected` ruleset
+requires them, requires a pull request, linear history and a merge queue, and forbids deletion and
+force pushes. The ruleset is code: `workspace/rulesets/main.json`, applied by
+`workspace/apply-protection.sh`.
+
+`workspace.json` starts with `ciShape: caller`: during the rollout only the repository that owns
+the pull request has its workflow pins and job shape validated, so the conductor can land before
+every consumer does; legacy siblings get a warning. Once all five managed repositories carry the new jobs
+and `ref: main` pins, set `ciShape: all`; that makes the checks unconditional, and
+`apply-protection.sh` refuses to run before it. Delete `ciShape` and its warning branches after the
+promotion lands; a mode with one terminal value is deadweight.
+
+## What runs where
+
+| Command | Cost | When |
+|---|---|---|
+| `rook/workspace/verify.sh` | seconds | Before a green claim and in pre-commit/pre-push hooks. |
+| `rook/workspace/build-consumers.sh --changed NAME` | minutes | The `workspace` CI job; builds every transitive consumer of the changed repository. |
+| `rook/workspace/train.sh` | tens of minutes | Nightly, before a release, and after a conductor change. Runs every managed repository gate. |
+| `rook/workspace/apply-protection.sh` | seconds | Once, after the workflows that report `gate`/`workspace` are on `main`. |
+
+`workspace.json` is the source of truth: managed repository paths, URLs, gates, solutions, the
+`dependsOn` graph used to build consumers, and the external dependencies (`ReLib`, `Respect`).
+
+## Cross-repository pins
+
+Sibling checkouts in workflows use `ref: main`. A 40-character pin is rejected by
+`check-state.sh`, because a pin that stops moving hides the next incompatibility until release day.
+The commit actually tested is not lost: `gate.sh` writes `artifacts/BUILD-STAMP` with the launcher
+commit, `core_commit=`, `respect_commit=` and dirty state, and the full train records every gate
+commit in `rook/artifacts/workspace/train.json`. External repositories (`ReLib`, `Respect`) may
+stay pinned; the pin check allows only `externalRepos` entries.
+
+A pull request in an upstream repository is built against the current `main` of every consumer
+(`build-consumers.sh`). A pull request in a downstream repository is built against the current
+`main` of its dependencies (the checkout block in its `workspace` job). Together they close the
+stale-pin hole in both directions. The remaining race — two repositories merging incompatible
+changes in the same instant — is caught by the nightly train, which is why it blocks releases.
+
+## Breaking cross-repository changes
+
+A change that removes or reshapes an upstream surface cannot merge atomically with the consumer
+updates it needs: the upstream pull request builds current consumer `main`, and the consumer pull
+request builds current upstream `main`. Both are red until one side leads. The conductor does not
+hide that; it refuses to pretend the train is green. Use the ordinary sequence:
+
+1. Add the new surface alongside the old one (additive, no consumer break).
+2. Merge the upstream change; migrate and merge consumers.
+3. Remove the old surface in a later upstream change, when no consumer references it.
+
+A temporary compatibility shim is acceptable when it is named and has a removal condition. Moving
+a sibling pin to the old commit is not: `check-state.sh` rejects it precisely because it hides this
+window.
+
+## Frozen contracts
+
+Public surfaces are recorded twice: the approval baseline that the test compares against, and
+`contracts.lock.json`, which records a SHA-256 and a decision. Editing a baseline alone fails the
+gate because the lock no longer matches. The lock lives in the owning repository:
+`rook-core/contracts.lock.json` and `rook/contracts.lock.json`.
+
+### Stabilizing mode (current)
+
+`workspace.json` sets `contractMode: stabilizing`; each lock records a per-package state. Public
+surfaces may change, but every change must be recorded:
+
+```bash
+# 1. regenerate the approval baseline deliberately
+UPDATE_API_APPROVALS=1 dotnet test tests/Re.Abi.ApprovalTests
+
+# 2. record the decision and the new fingerprint
+scripts/contracts.sh update Re.Abi --reason "why the surface changed"
+
+# 3. unset the update variable, then run the gate
+unset UPDATE_API_APPROVALS
+./gate.sh
+```
+
+The gate refuses to run while `UPDATE_API_APPROVALS` or `RL_UPDATE_SDK_API_BASELINE` is set, so an
+inherited environment variable cannot rewrite the evidence it is checking. The `workspace` job also
+requires the lock diff in the same pull request; an approval-only change is red.
+
+### Frozen mode
+
+When the platform stabilizes, freeze every lock in two phases. The repositories merge separately,
+so the manifest cannot say frozen before every lock does.
+
+```bash
+# phase 1: flip every lock; commit each contracts.lock.json and its ADR, merge rook, then
+# rook-core, then the rest
+rook/workspace/freeze-contracts.sh --confirm \
+  --adr rook-core=docs/adr/0010-contract-freeze.md \
+  --adr rook=docs/adr/0001-module-contract-freeze.md
+
+# phase 2: verify every lock is frozen, then set contractMode=frozen
+rook/workspace/freeze-contracts.sh --promote --confirm
+```
+
+After promotion, a public-surface change requires all of:
+
+1. a new ADR in the same repository, included in the same pull request;
+2. a higher contract version in the lock;
+3. an explicit `ROOK_CONTRACT_CHANGE=1` when updating the lock;
+4. the `workspace` job verifying that the ADR exists, is part of the diff and the version rose.
+
+There is no unfreeze command. Reopening a frozen surface is an incident, not a routine edit.
+
+## Changing the conductor
+
+`check-state.sh` itself asserts the shape of every `ci.yml`: a `gate` job named `gate`, a `workspace`
+job named `workspace`, and a `merge_group` trigger. Removing any of them turns every managed repository's
+`workspace` job red. A conductor change therefore needs a `rook` pull request first; only then can a
+consumer repository adopt a different shape.
+
+A repository's own `gate.sh` can still be weakened by a pull request, but it cannot weaken the
+conductor check: state, contract locks, host-version alignment and the consumer build are verified
+independently from the `rook` checkout. The launcher repository is the conductor's root of trust;
+protect it with the ruleset and review its harness changes as infrastructure.
+
+## Local hooks
+
+```bash
+rook/workspace/install-hooks.sh
+# uninstall
+rook/workspace/install-hooks.sh --uninstall
+```
+
+The hooks refuse direct `main` pushes (`ROOK_ALLOW_MAIN_PUSH=1` overrides), Cyrillic content,
+generated output, contract drift and non-conventional commit subjects. They are a convenience:
+they can be bypassed with `--no-verify`, and CI still runs the same checks without an escape hatch.
+
+## Rollout order
+
+1. Merge the conductor in `rook` first: it owns the action, the contract lock and the workflows.
+2. Merge `rook-core` next: the conductor's lock exists by then. Then merge games, modules and
+   the registry; each carries the same two jobs and `ref: main` pins. `ReLib` is an independent
+   library and is not modified by this harness.
+3. Confirm a pull request reports both `gate` and `workspace`, and that a deliberate break turns
+   each one red.
+4. Set `ciShape` to `all` in `workspace.json`, merge that change, and confirm every managed repository's
+   `workspace` job is still green.
+5. Run `rook/workspace/apply-protection.sh`; it creates or updates the same ruleset in every
+   repository.
+6. Run the nightly train once from `workflow_dispatch` and close the red-train issue only after a
+   real green run.
+
+Do not apply the ruleset before the new workflows are on `main`: required checks that no workflow
+reports block every pull request, which is the failure the harness exists to prevent.
+
+## Limits
+
+- A repository administrator can edit a ruleset or bypass a check. GitHub's permission model is the
+  root; the harness makes the normal path mechanical, not the malicious administrator impossible.
+- The workspace is not atomic: two repositories can merge incompatible commits at the same instant.
+  The nightly train catches it and is the release backstop; the merge queue shortens the window.
+- The `workspace` job builds consumers but does not run their tests; each repository's `gate` does.
+  The nightly train runs the full set.
+- The contract lock proves the approved file matches the recorded decision; it does not regenerate
+  the API itself. Rewriting the approval test in the same pull request is still a deliberate,
+  reviewed contract change, not an accidental one. The lock removes drift, not the need for review.

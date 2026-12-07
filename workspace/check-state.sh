@@ -1,0 +1,275 @@
+#!/usr/bin/env bash
+# Cross-repository state invariants for the managed repositories. This is the conductor check: it runs from the rook checkout
+# against every sibling and does not trust the sibling gates to describe their own layout.
+#
+# It is deliberately static: no build, no network, a few seconds. CI runs it in every managed repository's
+# required `workspace` job; a local run is the pre-commit/pre-push floor.
+set -euo pipefail
+
+source "$(dirname "$0")/lib.sh"
+ws_require_tools
+
+workspace_root=$workspace_default_root
+ci=false
+allow_dirty=false
+only_repo=""
+caller=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --root)
+      [ $# -ge 2 ] || ws_fail '--root needs a directory'
+      workspace_root=$(cd "$2" && pwd) || ws_fail "no such workspace root: $2"
+      shift 2
+      ;;
+    --ci)
+      ci=true
+      shift
+      ;;
+    --allow-dirty)
+      allow_dirty=true
+      shift
+      ;;
+    --repo)
+      [ $# -ge 2 ] || ws_fail '--repo needs a repository name or path'
+      only_repo=$2
+      shift 2
+      ;;
+    --caller)
+      [ $# -ge 2 ] || ws_fail '--caller needs a repository name'
+      caller=$2
+      shift 2
+      ;;
+    --help|-h)
+      cat <<'EOF'
+usage: check-state.sh [--root DIR] [--ci] [--allow-dirty] [--repo NAME|PATH] [--caller NAME]
+
+Checks every managed repository in rook/workspace/workspace.json: git identity, cleanliness, tracked
+generated output, workflow pinning, CI shape, SDK alignment, host contract version and the
+game-free base. With --repo, checks only that repository (used by hooks).
+EOF
+      exit 0
+      ;;
+    *)
+      ws_fail "unknown option: $1"
+      ;;
+  esac
+done
+
+if [ "$ci" = true ] && [ "$allow_dirty" = true ]; then
+  ws_fail '--ci and --allow-dirty are mutually exclusive'
+fi
+
+if [ -n "$only_repo" ]; then
+  if [ -z "$(ws_repo_path "$only_repo")" ] && [ -d "$only_repo" ]; then
+    only_repo=$(cd "$only_repo" && pwd)
+  fi
+fi
+
+workspace_owner=$(ws_manifest '.owner')
+ci_shape=$(ws_manifest '.ciShape')
+external_names=$(jq -r '.externalRepos | keys[]' "$workspace_manifest" | tr '\n' ' ')
+if [ -n "$caller" ] && [ -z "$(ws_repo_path "$caller")" ]; then
+  ws_fail "unknown caller repository: $caller"
+fi
+[ "$ci_shape" = caller ] || [ "$ci_shape" = all ] || \
+  ws_fail "workspace ciShape must be 'caller' or 'all', got '$ci_shape'"
+tracked_generated='(^|/)(bin|obj|artifacts|build|node_modules|\.dart_tool)/'
+
+check_remote() {
+  local name=$1 url=${2:-} expected
+  expected=$(ws_repo_field "$name" url)
+  [ -n "$url" ] || ws_fail "$name has no origin remote; expected $expected"
+  url=${url%.git}
+  case "$url" in
+    *github.com[:/]"$workspace_owner/$name"|"$expected"|"${expected%.git}") ;;
+    *) ws_fail "$name origin is '$url', expected $workspace_owner/$name" ;;
+  esac
+}
+
+check_workflows() {
+  local name=$1 path=$2 wf hard bad missing
+  for wf in "$path"/.github/workflows/*.yml; do
+    [ -f "$wf" ] || continue
+    hard=$(awk -v external="$external_names" '
+      /^[[:space:]]*-?[[:space:]]*repository:/ {
+        repo = $0
+        sub(/^.*repository:[[:space:]]*/, "", repo)
+        sub(/[[:space:]]*$/, "", repo)
+        next
+      }
+      /^[[:space:]]+ref:[[:space:]]*[0-9a-f]{40}[[:space:]]*$/ {
+        allowed = 0
+        n = split(external, names, " ")
+        for (i = 1; i <= n; i++) {
+          if (repo ~ ("(^|/)" names[i] "$")) allowed = 1
+        }
+        if (!allowed) print FILENAME ":" NR ": " $0
+        repo = ""
+      }
+    ' "$wf")
+    hard_env=$(grep -nE '^[[:space:]]*[A-Z_]*_REF:[[:space:]]*[0-9a-f]{40}[[:space:]]*$' "$wf" || true)
+    [ -z "$hard$hard_env" ] || ws_fail "$name pins a managed repository by commit in $wf:
+$hard$hard_env
+A managed sibling checkout must use 'ref: main' (or an expression); external repositories
+listed in workspace.json externalRepos may be pinned."
+    bad=$(grep -nE '^[[:space:]]+ref:[[:space:]]*[^$[:space:]]' "$wf" \
+      | grep -vE 'ref:[[:space:]]*(main|refs/heads/main|[0-9a-f]{40})[[:space:]]*$' || true)
+    [ -z "$bad" ] || ws_fail "$name uses a non-main, non-expression ref in $wf:
+$bad"
+    missing=$(awk '
+      /^[[:space:]]*-?[[:space:]]*repository:/ {
+        if (pending && !have) print pending
+        pending = NR
+        have = 0
+        next
+      }
+      /^[[:space:]]+ref:/ { if (pending) have = 1 }
+      END { if (pending && !have) print pending }
+    ' "$wf")
+    [ -z "$missing" ] || ws_fail "$name has a repository checkout without ref: in $wf (line $missing)"
+  done
+}
+
+check_ci_shape() {
+  local name=$1 path=$2 ci_file hard=false problem=""
+  ci_file=$path/.github/workflows/ci.yml
+  # During the rollout only the caller must have the new shape; once every managed repository carries it,
+  # workspace.json flips ciShape to "all" and the same check becomes unconditional.
+  if [ "$ci_shape" = all ] || { [ -n "$caller" ] && [ "$name" = "$caller" ]; }; then
+    hard=true
+  fi
+  if [ ! -f "$ci_file" ]; then
+    problem="has no .github/workflows/ci.yml"
+  elif ! grep -q 'merge_group:' "$ci_file"; then
+    problem="CI does not run on merge_group"
+  elif ! grep -qE '^  gate:' "$ci_file"; then
+    problem="CI has no 'gate' job"
+  elif ! grep -qE '^  workspace:' "$ci_file"; then
+    problem="CI has no 'workspace' job"
+  elif ! grep -qE '^[[:space:]]+name:[[:space:]]*gate[[:space:]]*$' "$ci_file"; then
+    problem="'gate' job has no stable display name 'gate'"
+  elif ! grep -qE '^[[:space:]]+name:[[:space:]]*workspace[[:space:]]*$' "$ci_file"; then
+    problem="'workspace' job has no stable display name 'workspace'"
+  fi
+  [ -n "$problem" ] || return 0
+  if [ "$hard" = true ]; then
+    ws_fail "$name $problem"
+  fi
+  printf '  warning: %s %s (ciShape=caller rollout)\n' "$name" "$problem" >&2
+}
+
+check_repo() {
+  local name=$1 path url status generated
+  path=$workspace_root/$(ws_repo_path "$name")
+  [ -d "$path" ] || ws_fail "$name is missing at $path"
+  [ -d "$path/.git" ] || ws_fail "$name is not a git checkout at $path"
+
+  url=$(git -C "$path" remote get-url origin 2>/dev/null || true)
+  check_remote "$name" "$url"
+
+  if [ "$allow_dirty" != true ]; then
+    status=$(git -C "$path" status --porcelain --untracked-files=normal)
+    [ -z "$status" ] || ws_fail "$name is dirty; commit or stash before a green claim:
+$status"
+  fi
+
+  generated=$(git -C "$path" ls-files | grep -E "$tracked_generated" || true)
+  [ -z "$generated" ] || ws_fail "$name tracks generated output:
+$generated"
+
+  if [ "$ci_shape" = all ] || { [ -n "$caller" ] && [ "$name" = "$caller" ]; }; then
+    check_workflows "$name" "$path"
+    check_ci_shape "$name" "$path"
+  else
+    printf '  warning: %s workflow shape not enforced during the ciShape=caller rollout\n' "$name" >&2
+  fi
+}
+
+repo_names=$(ws_repo_names)
+if [ -n "$only_repo" ]; then
+  target=""
+  while IFS= read -r name; do
+    path=$workspace_root/$(ws_repo_path "$name")
+    [ -d "$path" ] || continue
+    if [ "$only_repo" = "$name" ] || { [ -d "$only_repo" ] && [ "$(cd "$path" && pwd)" = "$only_repo" ]; }; then
+      target=$name
+      break
+    fi
+  done <<< "$repo_names"
+  [ -n "$target" ] || ws_fail "repository is not in the workspace manifest: $only_repo"
+  repo_names=$target
+fi
+
+ws_step "repository state"
+while IFS= read -r name; do
+  check_repo "$name"
+  if [ "$ci_shape" = all ] || { [ -n "$caller" ] && [ "$name" = "$caller" ]; }; then
+    printf '  %s: clean layout, CI shape, pinned main refs\n' "$name"
+  else
+    printf '  %s: clean layout (workflow shape pending ciShape=all)\n' "$name"
+  fi
+done <<< "$repo_names"
+
+if [ -n "$only_repo" ]; then
+  printf '\n\033[32mWORKSPACE STATE GREEN\033[0m — %s\n' "$only_repo"
+  exit 0
+fi
+
+ws_step 'toolchain alignment'
+sdk=$(ws_manifest '.dotnetSdk')
+while IFS= read -r name; do
+  path=$workspace_root/$(ws_repo_path "$name")
+  global=$path/global.json
+  [ -f "$global" ] || continue
+  version=$(jq -r '.sdk.version // empty' "$global")
+  [ "$version" = "$sdk" ] || ws_fail "$name pins .NET SDK '$version', manifest pins '$sdk'"
+  printf '  %s: SDK %s\n' "$name" "$version"
+done <<< "$repo_names"
+
+ws_step 'host contract version'
+host_file=$workspace_root/$(ws_manifest '.contracts.hostVersionSource')
+[ -f "$host_file" ] || ws_fail "missing host contract source: $host_file"
+host_version=$(sed -n 's/.*public const int Version = \([0-9][0-9]*\);.*/\1/p' "$host_file" | head -1)
+[ -n "$host_version" ] || ws_fail "cannot read ModuleContract.Version from $host_file"
+manifest_host=$(ws_manifest '.contracts.hostVersion')
+[ "$host_version" = "$manifest_host" ] || ws_fail \
+  "ModuleContract.Version is $host_version, workspace manifest declares $manifest_host; update workspace.json deliberately"
+printf '  ModuleContract.Version = %s\n' "$host_version"
+
+while IFS= read -r module; do
+  min=$(jq -r '.minHostApi // 1' "$module")
+  case "$min" in ''|*[!0-9]*) ws_fail "$module: minHostApi is not an integer" ;; esac
+  [ "$min" -le "$host_version" ] || ws_fail \
+    "$module requires minHostApi $min, host contract is $host_version"
+done < <(find "$workspace_root/rook-games/games" "$workspace_root/rook-modules/modules" \
+  -name module.json -not -path '*/bin/*' -not -path '*/obj/*' -not -path '*/artifacts/*' 2>/dev/null)
+
+ws_step 'dependency direction'
+core_refs=$(git -C "$workspace_root/rook-core" grep -nE 'RookRoot|(\.\./)+rook/|(\.\.\\)+rook\\' \
+  -- '*.csproj' '*.props' '*.targets' 2>/dev/null || true)
+[ -z "$core_refs" ] || ws_fail "rook-core references the launcher:
+$core_refs"
+
+registry_code=$(git -C "$workspace_root/rook-registry" ls-files '*.cs' '*.csproj' '*.fsproj' 2>/dev/null || true)
+[ -z "$registry_code" ] || ws_fail "rook-registry carries launcher code:
+$registry_code"
+
+ws_step 'game-free base'
+game_names=$(jq -r '.gameNames | join("|")' "$workspace_manifest")
+game_offenders=$(grep -rniE "\b($game_names)\b" \
+    "$workspace_root/rook/src" "$workspace_root/rook/modules" "$workspace_root/rook-core/src" \
+    --include='*.cs' --include='*.json' --include='*.csproj' 2>/dev/null \
+  | grep -vE '/(bin|obj)/' || true)
+[ -z "$game_offenders" ] || ws_fail "base source names an official game:
+$game_offenders"
+
+ws_step 'result'
+if [ "$ci_shape" = all ]; then
+  printf '  every required job is present: %s\n' "$(ws_manifest '.ci.requiredChecks | join(", ")')"
+elif [ -n "$caller" ]; then
+  printf '  caller %s enforced; siblings are legacy until ciShape=all\n' "$caller"
+else
+  printf '  ciShape=caller: workflow shape warnings only until ciShape=all\n'
+fi
+printf '\n\033[32mWORKSPACE STATE GREEN\033[0m — %s repositories\n' "$(wc -w <<< "$repo_names" | tr -d ' ')"

@@ -29,21 +29,11 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
         // The admitted surface is the same set the terminal routes from: a malformed id, a
         // rejected descriptor or a duplicate-id loser is already absent, so the catalog cannot
         // advertise a command that no invocation can reach.
-        var commands = ReCliApplication.Surface(source.Host).Commands
-            .Select(command =>
-            {
-                var declaration = command.Declaration;
-                return new LauncherCommandView(
-                    declaration.Id.Value,
-                    [.. command.Path],
-                    declaration.Summary,
-                    declaration.Description,
-                    declaration.Examples ?? [],
-                    declaration.Params.Select(ToParamView).ToArray(),
-                    ExecutionText(declaration.Execution),
-                    declaration.Preflight,
-                    declaration.PayloadType);
-            })
+        var surface = ReCliApplication.Surface(source.Host, source.DynamicSources);
+        var commands = surface.Commands
+            .Select(command => View(command.Declaration, command.Path))
+            .Concat(surface.DynamicCommands.Select(
+                command => View(command.Declaration, command.Path)))
             .ToList();
 
         commands.Sort(Compare);
@@ -66,6 +56,19 @@ internal sealed class CommandsCommand(CommandCatalogSource source)
         return Task.FromResult<ProductCommandResult>(new RichProductResult(
             true, fields, new PresentationView(sections), new LauncherCommandCatalog(commands)));
     }
+
+    private static LauncherCommandView View(
+        CommandDeclaration declaration, IEnumerable<string> path) =>
+        new(
+            declaration.Id.Value,
+            [.. path],
+            declaration.Summary,
+            declaration.Description,
+            declaration.Examples ?? [],
+            declaration.Params.Select(ToParamView).ToArray(),
+            ExecutionText(declaration.Execution),
+            declaration.Preflight,
+            declaration.PayloadType);
 
     /// <summary>Every declaration order is the host's discovery order; a surface needs one stable
     /// order, so paths sort word by word and the id breaks ties.</summary>
@@ -117,13 +120,15 @@ internal sealed record CommandsInput();
 
 /// <summary>Registered by the composition root with the live host so the catalog sees whatever
 /// plugins the process actually installed.</summary>
-internal sealed class CommandCatalogPlugin(PluginHost host) : IPlugin
+internal sealed class CommandCatalogPlugin(
+    PluginHost host,
+    IReadOnlyList<IDynamicCommandSource>? dynamicSources = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.commands");
 
     public void Configure(IPluginBuilder builder)
     {
-        builder.Export(_ => new CommandCatalogSource(host));
+        builder.Export(_ => new CommandCatalogSource(host, dynamicSources));
         builder.AddCommand<CommandsCommand, CommandsInput, ProductCommandResult>();
     }
 
@@ -134,4 +139,6 @@ internal sealed class CommandCatalogPlugin(PluginHost host) : IPlugin
 }
 
 /// <summary>The live host the catalog reads its declarations from at execution time.</summary>
-internal sealed record CommandCatalogSource(PluginHost Host);
+internal sealed record CommandCatalogSource(
+    PluginHost Host,
+    IReadOnlyList<IDynamicCommandSource>? DynamicSources = null);

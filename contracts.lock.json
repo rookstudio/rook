@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "contracts": {
+    "Re.Module.Contracts": {
+      "state": "unstable",
+      "version": 1,
+      "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
+      "sha256": "14fc244771175b6e0313d646fd38b833113c96eea9e9cbf728cf4a8d4c04b606",
+      "lastDecision": {
+        "date": "2026-12-07",
+        "reason": "baseline recorded at harness introduction",
+        "adr": "",
+        "version": 1
+      }
+    }
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "owner": "rookstudio",
+  "contractMode": "stabilizing",
+  "dotnetSdk": "10.0.100",
+  "repos": {
+    "rook": {
+      "path": "rook",
+      "url": "https://github.com/rookstudio/rook.git",
+      "gate": "./gate.sh",
+      "solution": "rook.slnx",
+      "dependsOn": [
+        "rook-core"
+      ]
+    },
+    "rook-core": {
+      "path": "rook-core",
+      "url": "https://github.com/rookstudio/rook-core.git",
+      "gate": "./gate.sh",
+      "solution": "rook-core.slnx",
+      "dependsOn": []
+    },
+    "rook-games": {
+      "path": "rook-games",
+      "url": "https://github.com/rookstudio/rook-games.git",
+      "gate": "./gate.sh",
+      "solution": "rook-games.slnx",
+      "dependsOn": [
+        "rook",
+        "rook-core",
+        "ReLib"
+      ]
+    },
+    "rook-modules": {
+      "path": "rook-modules",
+      "url": "https://github.com/rookstudio/rook-modules.git",
+      "gate": "./gate.sh",
+      "solution": "rook-modules.slnx",
+      "dependsOn": [
+        "rook",
+        "rook-core",
+        "ReLib"
+      ]
+    },
+    "rook-registry": {
+      "path": "rook-registry",
+      "url": "https://github.com/rookstudio/rook-registry.git",
+      "gate": "./scripts/gate.sh",
+      "solution": null,
+      "dependsOn": []
+    }
+  },
+  "externalRepos": {
+    "Respect.CommandLine": {
+      "path": "Respect.CommandLine",
+      "url": "https://github.com/Hoxiee/Respect.CommandLine.git",
+      "usedBy": [
+        "rook"
+      ]
+    },
+    "ReLib": {
+      "path": "libs/ReLib",
+      "url": "https://github.com/rookstudio/ReLib.git",
+      "usedBy": [
+        "rook-games",
+        "rook-modules"
+      ]
+    }
+  },
+  "contracts": {
+    "hostVersion": 2,
+    "hostVersionSource": "rook/src/Re.Module.Contracts/ModuleContracts.cs",
+    "locks": {
+      "rook-core": "contracts.lock.json",
+      "rook": "contracts.lock.json"
+    }
+  },
+  "ci": {
+    "requiredChecks": [
+      "gate",
+      "workspace"
+    ]
+  },
+  "gameNames": [
+    "minecraft",
+    "valheim",
+    "terraria",
+    "rimworld",
+    "hytale",
+    "ss14",
+    "sunrise",
+    "drg",
+    "deep rock galactic"
+  ],
+  "ciShape": "caller"
+}

@@ -503,6 +503,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         options ??= new ModuleTestHostOptions();
 
         var services = options.Services ?? new ModuleServices();
+        if (services.Find<DynamicCommandSourceRegistry>() is null)
+            services.Provide(new DynamicCommandSourceRegistry());
         var store = services.Find<IStore>() ?? new InMemoryStore();
         var events = services.Find<IEvents>() ?? new InMemoryEvents();
         var jobs = services.Find<IJobs>() ?? new InMemoryJobs();
@@ -650,6 +652,12 @@ public sealed class ModuleTestHost : IAsyncDisposable
             .Select(group => new ReCliGroup(group.Name, group.Summary, group.Rank));
         var output = new StringWriter();
         var error = new StringWriter();
+        IReadOnlyList<IDynamicCommandSource>? dynamicSources =
+            services.Find<DynamicCommandSourceRegistry>() is { Sources.Count: > 0 } dynamicRegistry
+                ? dynamicRegistry.Sources
+                : services.Find<IDynamicCommandSource>() is { } dynamicSource
+                    ? [dynamicSource]
+                    : null;
         var application = ReCliApplication.Create(
             host,
             new ApplicationOptions
@@ -659,7 +667,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
                 StandardError = error,
                 Terminal = TerminalCapabilities.Plain,
             },
-            groups);
+            groups,
+            dynamicSources: dynamicSources);
 
         return new ModuleTestHost(
             host,

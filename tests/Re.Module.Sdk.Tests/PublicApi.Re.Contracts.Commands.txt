@@ -57,6 +57,38 @@ type Re.Contracts.Commands.CompletionRequest
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> SiblingValues
   property System.Object Config
   property System.String Prefix
+type Re.Contracts.Commands.DynamicCommandInvocation
+  ctor(System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object>, System.Collections.Generic.IReadOnlyList<System.String>, System.Boolean)
+  method Re.Contracts.Commands.DynamicCommandInvocation <Clone>$()
+  method System.Boolean Equals(Re.Contracts.Commands.DynamicCommandInvocation)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Contracts.Commands.DynamicCommandInvocation, Re.Contracts.Commands.DynamicCommandInvocation)
+  method System.Boolean op_Inequality(Re.Contracts.Commands.DynamicCommandInvocation, Re.Contracts.Commands.DynamicCommandInvocation)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Boolean)
+  property System.Boolean MachineReadable
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.Object> Values
+  property System.Collections.Generic.IReadOnlyList<System.String> RawTokens
+  property System.String CommandId
+type Re.Contracts.Commands.DynamicCommandSourceRegistry
+  ctor()
+  method System.Boolean Remove(Re.Contracts.Commands.IDynamicCommandSource)
+  method System.Void Add(Re.Contracts.Commands.IDynamicCommandSource)
+  property System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.IDynamicCommandSource> Sources
+type Re.Contracts.Commands.DynamicCompletionRequest
+  ctor(System.String, System.String, Re.Contracts.Commands.CompletionRequest)
+  method Re.Contracts.Commands.DynamicCompletionRequest <Clone>$()
+  method System.Boolean Equals(Re.Contracts.Commands.DynamicCompletionRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Contracts.Commands.DynamicCompletionRequest, Re.Contracts.Commands.DynamicCompletionRequest)
+  method System.Boolean op_Inequality(Re.Contracts.Commands.DynamicCompletionRequest, Re.Contracts.Commands.DynamicCompletionRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref Re.Contracts.Commands.CompletionRequest)
+  property Re.Contracts.Commands.CompletionRequest Request
+  property System.String CommandId
+  property System.String ParameterName
 type Re.Contracts.Commands.FlagAttribute
   ctor(System.String, System.String, System.String)
   property Re.Contracts.Commands.ParamControl Control
@@ -67,6 +99,12 @@ type Re.Contracts.Commands.FlagAttribute
   property System.String[] Requires
 type Re.Contracts.Commands.ICompletionSource
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Contracts.Commands.CompletionRequest, System.Threading.CancellationToken)
+type Re.Contracts.Commands.IDynamicCommandSource
+  method System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CommandDeclaration>> GetCommandsAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Re.Contracts.Commands.CompletionCandidate>> CompleteAsync(Re.Contracts.Commands.DynamicCompletionRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.ValueTask<System.Object> ExecuteAsync(Re.Contracts.Commands.DynamicCommandInvocation, System.Threading.CancellationToken)
+  property System.String CommandRoot
+  property System.String Id
 type Re.Contracts.Commands.OptionAttribute
   ctor(System.String, System.String, System.Boolean, System.String)
   property Re.Contracts.Commands.ParamControl Control

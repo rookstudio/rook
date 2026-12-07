@@ -12,6 +12,7 @@ using Re.Application.Updates;
 using Re.Cli;
 using Re.Cli.App;
 using Re.Cli.Commands;
+using Re.Contracts.Commands;
 using Re.Host;
 using Re.Kernel;
 using Re.Modules;
@@ -191,6 +192,7 @@ ModuleServices CreateModuleServices(
     LaunchWorkflow? moduleLaunch = null)
 {
     var services = new ModuleServices();
+    services.Provide(new DynamicCommandSourceRegistry());
     services.Provide(new AccountProviderRegistry());
     services.Provide(new ShareGameRegistry());
     services.Provide(new PartyInviteRegistry());
@@ -435,7 +437,13 @@ Add(
     TrustLevel.Signed);
 Add(
     CommandCatalogPlugin.Id,
-    new CommandCatalogPlugin(host),
+    new CommandCatalogPlugin(
+        host,
+        moduleServices.Find<DynamicCommandSourceRegistry>() is { Sources.Count: > 0 } catalogRegistry
+            ? catalogRegistry.Sources
+            : moduleServices.Find<IDynamicCommandSource>() is { } catalogSource
+                ? [catalogSource]
+                : null),
     TrustLevel.Signed);
 Add(
     ModuleManagementPlugin.Id,
@@ -459,6 +467,17 @@ var isolatedPluginIds = moduleWorker
         .ToHashSet(StringComparer.Ordinal);
 var isolatedInvoker = isolatedPluginIds.Count == 0 ? null : CreateIsolatedInvoker();
 
+// A module that owns live items can expose one command per item without regenerating its
+// module. The source is module code, so it is found through the same service bag; the CLI
+// admits its declarations alongside the static ones.
+var dynamicSourceRegistry = moduleServices.Find<DynamicCommandSourceRegistry>();
+IReadOnlyList<IDynamicCommandSource>? dynamicSources =
+    dynamicSourceRegistry is { Sources.Count: > 0 } registry
+        ? registry.Sources
+        : moduleServices.Find<IDynamicCommandSource>() is { } singleSource
+            ? [singleSource]
+            : null;
+
 var app = ReCliApplication.Create(
     host,
     new ApplicationOptions
@@ -476,7 +495,8 @@ var app = ReCliApplication.Create(
     },
     groups,
     isolatedPluginIds,
-    isolatedInvoker);
+    isolatedInvoker,
+    dynamicSources);
 if (LauncherGuide.IsHome(args))
     return await LauncherGuide.ShowAsync(app, args, modules.GameCommandRoots, modules.Modules.Count);
 return await CommandManual.RunAsync(app, args);

@@ -1,10 +1,9 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  merge_group:
 
 env:
   DOTNET_NOLOGO: true
@@ -12,7 +11,7 @@ env:
 
 jobs:
   gate:
-    name: Gate
+    name: gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,16 +27,16 @@ jobs:
         with:
           repository: rookstudio/rook-core
           path: rook-core
-          ref: ec332b37c6f6245ff229e28527195ee4600e9bcc
+          ref: main
 
       # Respect.CommandLine is developed alongside this repository and consumed by
-      # project reference through the RespectRoot property. Keep the exact tested revision here;
-      # a moving branch would make an unchanged launcher build non-reproducible.
+      # project reference through the RespectRoot property. The train tests current main, not a
+      # frozen pin: a pin that stops moving hides the incompatibility until release day.
       - uses: actions/checkout@v4
         with:
           repository: Hoxiee/Respect.CommandLine
           path: respect
-          ref: 80bf762ad5779bee6ad58103f90b7a7b398f5988
+          ref: main
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -68,3 +67,61 @@ jobs:
             rook/artifacts/rl-linux-x64.tar.gz
             rook/artifacts/rl-linux-x64.tar.gz.sha256
           if-no-files-found: error
+
+  workspace:
+    name: workspace
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rook
+          fetch-depth: 0
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-core
+          path: rook-core
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-games
+          path: rook-games
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-modules
+          path: rook-modules
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-registry
+          path: rook-registry
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/ReLib
+          path: libs/ReLib
+          ref: ffc525e7ebe80ab8c390d01815bbcdf4a9e8035e
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Hoxiee/Respect.CommandLine
+          path: Respect.CommandLine
+          ref: main
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: rook/global.json
+
+      # The workspace check is the conductor: state, contract locks and the downstream consumer
+      # build. It reads the action from this checkout so a pull request that changes the harness
+      # tests that change rather than main's older copy.
+      - uses: ./rook/workspace
+        with:
+          caller: rook
+          base-sha: ${{ github.event.pull_request.base.sha || '' }}

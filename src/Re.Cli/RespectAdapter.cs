@@ -13,6 +13,7 @@ using Respect.CommandLine;
 using Spectre.Console;
 using AbiCommandId = Re.Abi.CommandId;
 using AbiVisibility = Re.Abi.CommandVisibility;
+using AbiCompletionRequest = Re.Contracts.Commands.CompletionRequest;
 using RespectCommandId = Respect.CommandLine.CommandId;
 
 namespace Re.Cli;
@@ -21,6 +22,14 @@ namespace Re.Cli;
 /// contributions, commands become handlers, completers become providers.</summary>
 internal static class RespectAdapter
 {
+    /// <summary>Machine-readable shape: camelCase members and enum names as strings — the
+    /// output contract since the first release; reflection-based because the result type is
+    /// known only at run time.</summary>
+    private static readonly JsonSerializerOptions MachineJson = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter() },
+    };
 
     public static IReadOnlyList<CommandContribution> ToContributions(
         PluginId pluginId, IReadOnlyList<CommandDeclaration> declarations)
@@ -243,17 +252,154 @@ internal static class RespectAdapter
                 Provider = ProviderName(pluginId, commandId, p.Name),
             };
 
+    /// <summary>Machine-readable stdout is the envelope: the result is handed over as data and
+    /// nothing is drawn there. The declaration's payload type is part of that data, so a surface
+    /// never has to infer which shape it received from the command it happened to run.</summary>
+    private static void RenderMachineResult(
+        object result, CommandDeclaration declaration, IOutput output)
+    {
+        var node = JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson);
+        if (node is JsonObject obj && declaration.PayloadType is { Length: > 0 } payloadType)
+        {
+            obj["payloadType"] = payloadType;
+            if (!obj.ContainsKey("schemaVersion"))
+                obj["schemaVersion"] = LauncherContract.Version;
+        }
+        output.SetData(node);
+        WriteMachineFailure(result, output);
+    }
+
+    private static Task RenderHumanResultAsync(
+        IAnsiConsole console, object result, CancellationToken ct)
+    {
+        var succeeded = result is not ICommandOutcome { Succeeded: false };
+        if (result is IRichlyPresentable rich)
+        {
+            RichRenderer.Render(console, rich.Present());
+        }
+        else
+        {
+            if (result is not IPresentableResult presentable)
+                return Fallback.RenderAsync(console, result, ct);
+            Fallback.RenderFields(console, presentable.Describe().Select(f => (f.Label, f.Value)).ToArray(), succeeded);
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Machine-readable stdout is the envelope; a failed outcome still needs one
+    /// actionable line on stderr so a script that ignores the envelope is not silent. The message
+    /// comes from the result's own fields, never from a second source that could disagree with
+    /// the JSON.</summary>
+    private static void WriteMachineFailure(object result, IOutput output)
+    {
+        if (result is not ICommandOutcome { Succeeded: false })
+            return;
+
+        var message = result is IPresentableResult presentable
+            ? presentable.Describe()
+                .FirstOrDefault(field => field.Label is "Error" or "Finding" or "Refusal"
+                    or "Reason")
+                .Value
+            : null;
+        output.WriteErrorLine(
+            "rl: error: "
+            + (string.IsNullOrWhiteSpace(message)
+                ? "command reported failure; inspect the JSON envelope."
+                : message.Trim()));
+    }
+
+    /// <summary>Executes a command owned by a live <see cref="IDynamicCommandSource"/>. The
+    /// declaration was admitted through the static route and descriptor checks, so the handler
+    /// only builds an invocation and renders the same way a plugin command does.</summary>
+    internal sealed class DynamicCommandHandler : ICommandHandler
+    {
+        private readonly IDynamicCommandSource _source;
+        private readonly CommandDeclaration _declaration;
+        private readonly ApplicationOptions _options;
+
+        public DynamicCommandHandler(
+            IDynamicCommandSource source, CommandDeclaration declaration, ApplicationOptions options)
+        {
+            _source = source;
+            _declaration = declaration;
+            _options = options;
+        }
+
+        public async ValueTask<CommandResult> ExecuteAsync(
+            CommandContext context, CancellationToken cancellationToken)
+        {
+            DynamicCommandInvocation invocation;
+            try
+            {
+                invocation = BuildInvocation(context.Values, context.Output.IsMachineReadable);
+            }
+            catch (InvalidValueException ex)
+            {
+                // Something the user typed, not a fault inside the source: exit 2, not exit 1.
+                return CommandResult.Failure(
+                    Diagnostic.Error(DiagnosticCodes.InvalidValue, ex.Message), ExitCodes.UsageError);
+            }
+
+            var result = await _source.ExecuteAsync(invocation, cancellationToken);
+
+            if (result is not null)
+            {
+                if (context.Output.IsMachineReadable)
+                {
+                    RenderMachineResult(result, _declaration, context.Output);
+                }
+                else
+                {
+                    var console = PageChrome.ConsoleFor(
+                        _options.StandardOutput ?? Console.Out, context.Output.Width,
+                        context.Output.SupportsColor);
+                    var path = string.Join(' ', new[] { _options.Name }.Concat(context.CommandPath));
+                    ResultLayout.Write(console, new Rows(
+                        PageChrome.Route(console, path, failed: result is ICommandOutcome { Succeeded: false }),
+                        Text.Empty));
+                    if (result is IFetchPresentable fetch)
+                        FetchRenderer.Render(console, fetch.Fetch());
+                    else
+                        await RenderHumanResultAsync(console, result, cancellationToken);
+                }
+            }
+
+            return result is ICommandOutcome { Succeeded: false }
+                ? CommandResult.FromExitCode(ExitCodes.Failure)
+                : CommandResult.Success;
+        }
+
+        /// <summary>Collects every declared parameter, keeping the parsed wire value where one is
+        /// bound. A flag that was not given is false rather than absent; an absent optional value
+        /// stays absent, as the invocation contract states.</summary>
+        private DynamicCommandInvocation BuildInvocation(
+            IParsedValues values, bool machineReadable)
+        {
+            var declared = new Dictionary<string, object?>(StringComparer.Ordinal);
+            foreach (var param in _declaration.Params)
+            {
+                if (values.TryGetRawValue(param.Name, out var raw) && raw is not null)
+                {
+                    declared[param.Name] = raw is bool boolValue && param.Kind == ParamKind.Flag
+                        ? boolValue
+                        : raw;
+                    continue;
+                }
+
+                if (param.Kind == ParamKind.Flag)
+                    declared[param.Name] = false;
+            }
+
+            return new DynamicCommandInvocation(
+                _declaration.Id.Value,
+                declared,
+                values.UnparsedTokens,
+                machineReadable);
+        }
+    }
+
     internal sealed class PluginHandler : ICommandHandler
     {
-        /// <summary>Machine-readable shape: camelCase members and enum names as strings — the
-        /// output contract since the first release; reflection-based because the result type is
-        /// known only at run time.</summary>
-        private static readonly JsonSerializerOptions MachineJson = new()
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            Converters = { new JsonStringEnumConverter() },
-        };
-
         private readonly PluginHost _host;
         private readonly PluginId _pluginId;
         private readonly AbiCommandId _commandId;
@@ -297,20 +443,7 @@ internal static class RespectAdapter
             {
                 if (context.Output.IsMachineReadable)
                 {
-                    // The envelope owns stdout in machine mode: the result is handed over as data
-                    // and nothing is drawn there. The declaration's payload type is part of that
-                    // data, so a surface never has to infer which shape it received from the
-                    // command it happened to run.
-                    var node = JsonSerializer.SerializeToNode(result, result.GetType(), MachineJson);
-                    if (node is JsonObject obj
-                        && _declaration.PayloadType is { Length: > 0 } payloadType)
-                    {
-                        obj["payloadType"] = payloadType;
-                        if (!obj.ContainsKey("schemaVersion"))
-                            obj["schemaVersion"] = LauncherContract.Version;
-                    }
-                    context.Output.SetData(node);
-                    WriteMachineFailure(result, context.Output);
+                    RenderMachineResult(result, _declaration, context.Output);
                 }
                 else
                 {
@@ -320,7 +453,7 @@ internal static class RespectAdapter
                     if (result is IFetchPresentable fetch)
                         FetchRenderer.Render(console, fetch.Fetch());
                     else
-                        await RenderResultAsync(console, result, cancellationToken);
+                        await RenderHumanResultAsync(console, result, cancellationToken);
                 }
             }
 
@@ -331,44 +464,6 @@ internal static class RespectAdapter
             return result is ICommandOutcome { Succeeded: false }
                 ? CommandResult.FromExitCode(ExitCodes.Failure)
                 : CommandResult.Success;
-        }
-
-        private static Task RenderResultAsync(IAnsiConsole console, object result, CancellationToken ct)
-        {
-            var succeeded = result is not ICommandOutcome { Succeeded: false };
-            if (result is IRichlyPresentable rich)
-            {
-                RichRenderer.Render(console, rich.Present());
-            }
-            else
-            {
-                if (result is not IPresentableResult presentable)
-                    return Fallback.RenderAsync(console, result, ct);
-                Fallback.RenderFields(console, presentable.Describe().Select(f => (f.Label, f.Value)).ToArray(), succeeded);
-            }
-            return Task.CompletedTask;
-        }
-
-        /// <summary>Machine-readable stdout is the envelope; a failed outcome still needs one
-        /// actionable line on stderr so a script that ignores the envelope is not silent. The
-        /// message comes from the result's own fields, never from a second source that could
-        /// disagree with the JSON.</summary>
-        private static void WriteMachineFailure(object result, IOutput output)
-        {
-            if (result is not ICommandOutcome { Succeeded: false })
-                return;
-
-            var message = result is IPresentableResult presentable
-                ? presentable.Describe()
-                    .FirstOrDefault(field => field.Label is "Error" or "Finding" or "Refusal"
-                        or "Reason")
-                    .Value
-                : null;
-            output.WriteErrorLine(
-                "rl: error: "
-                + (string.IsNullOrWhiteSpace(message)
-                    ? "command reported failure; inspect the JSON envelope."
-                    : message.Trim()));
         }
 
         /// <summary>Builds <c>TIn</c> from parsed values: each constructor parameter pairs with
@@ -475,10 +570,10 @@ internal static class RespectAdapter
                 throw new InvalidValueException($"'{text}' is not a valid {idType.Name}: {inner.Message}");
             }
         }
-
-        /// <summary>A command-line value that cannot become its bound type; answers exit 2, not 1.</summary>
-        private sealed class InvalidValueException(string message) : Exception(message);
     }
+
+    /// <summary>A command-line value that cannot become its bound type; answers exit 2, not 1.</summary>
+    private sealed class InvalidValueException(string message) : Exception(message);
 
     /// <summary>Serves one parameter's completions by asking the host; the host stays the one
     /// place a plugin's code is resolved and run.</summary>
@@ -505,7 +600,43 @@ internal static class RespectAdapter
             CompletionContext context, CancellationToken cancellationToken)
         {
             var results = await _host.CompleteAsync(
-                _pluginId, _commandId, _paramName, context.Word, Typed(context), cancellationToken);
+                _pluginId, _commandId, _paramName, context.Word, CompletionValues(context), cancellationToken);
+            return
+            [
+                .. results.Select(r => string.IsNullOrEmpty(r.Description)
+                    ? CompletionItem.For(r.Value)
+                    : CompletionItem.For(r.Value, r.Description)),
+            ];
+        }
+    }
+
+    /// <summary>Serves one dynamic parameter's completions by asking its source. The key is the
+    /// same string the derived descriptor wrote into that parameter's completion hint.</summary>
+    internal sealed class DynamicCompletionProvider : ICompletionProvider
+    {
+        private readonly IDynamicCommandSource _source;
+        private readonly AbiCommandId _commandId;
+        private readonly ParamDeclaration _parameter;
+
+        public DynamicCompletionProvider(
+            IDynamicCommandSource source, AbiCommandId commandId, ParamDeclaration parameter)
+        {
+            _source = source;
+            _commandId = commandId;
+            _parameter = parameter;
+            Name = ProviderName(new PluginId(source.Id), commandId, parameter.Name);
+        }
+
+        public string Name { get; }
+
+        public async ValueTask<ImmutableArray<CompletionItem>> GetItemsAsync(
+            CompletionContext context, CancellationToken cancellationToken)
+        {
+            var request = new DynamicCompletionRequest(
+                _commandId.Value,
+                _parameter.Name,
+                new AbiCompletionRequest(context.Word, Siblings(context), Config: null));
+            var results = await _source.CompleteAsync(request, cancellationToken);
             return
             [
                 .. results.Select(r => string.IsNullOrEmpty(r.Description)
@@ -514,22 +645,37 @@ internal static class RespectAdapter
             ];
         }
 
-        /// <summary>The parsed values as text (the line is half-typed, so a conversion could fail
-        /// with no channel to report it), keyed by wire name; the host keeps the keys the parameter
-        /// declared as dependencies and drops the rest.</summary>
-        private static Dictionary<string, object?> Typed(CompletionContext context)
+        /// <summary>The typed text of this parameter's declared dependencies, with a dependency
+        /// nothing was typed for present as null — the same shape the host hands a static
+        /// completer. Undeclared values are dropped so a source sees only what it asked for.</summary>
+        private Dictionary<string, object?> Siblings(CompletionContext context)
         {
-            var values = new Dictionary<string, object?>(context.Values.Length, StringComparer.Ordinal);
+            var dependencies = _parameter.Dependencies;
+            if (dependencies is null || dependencies.Length == 0)
+                return new Dictionary<string, object?>(StringComparer.Ordinal);
 
-            foreach (var value in context.Values)
-            {
-                values[value.Name] = value.Values.IsEmpty && value.IsOption
-                    ? value.Negated ? "false" : "true"
-                    : value.Value;
-            }
-
-            return values;
+            var typed = CompletionValues(context);
+            var siblings = new Dictionary<string, object?>(dependencies.Length, StringComparer.Ordinal);
+            foreach (var dependency in dependencies)
+                siblings[dependency] = typed.TryGetValue(dependency, out var value) ? value : null;
+            return siblings;
         }
+    }
+
+    /// <summary>The parsed values as text (the line is half-typed, so a conversion could fail
+    /// with no channel to report it), keyed by wire name.</summary>
+    private static Dictionary<string, object?> CompletionValues(CompletionContext context)
+    {
+        var values = new Dictionary<string, object?>(context.Values.Length, StringComparer.Ordinal);
+
+        foreach (var value in context.Values)
+        {
+            values[value.Name] = value.Values.IsEmpty && value.IsOption
+                ? value.Negated ? "false" : "true"
+                : value.Value;
+        }
+
+        return values;
     }
 
     internal sealed class PluginCommandProvider : ICommandProvider

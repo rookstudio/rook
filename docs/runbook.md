@@ -168,7 +168,9 @@ The launcher release is tag-triggered through `.github/workflows/release.yml`; t
 tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure and asset list live in
 [`releasing.md`](releasing.md).
 
-1. App and core gates green from the exact revisions pinned in the release workflow.
+1. App and core gates green on the tagged commit, with the `core_commit=` / `respect_commit=`
+   lines recorded in `artifacts/BUILD-STAMP`; the nightly workspace train is green on the same
+   `main`.
 2. `VERSION`, `rookd --version`, desktop settings and the packaged `rl --version` agree where
    they describe the same product line; component-specific versions are labelled.
 3. `check-desktop-package.sh`, module provenance, SDK package consumer, package-only SDK scaffold and
@@ -191,7 +193,7 @@ tag-triggered through `.github/workflows/sdk-release.yml`. The full procedure an
 | Linux x64 desktop | versioned bundle, `.desktop`, package check when Flutter is installed | `gate.sh` skips the package step without Flutter; clean-VM window start / screenshot |
 | Windows x64 | workflow exists | no Windows host; cannot claim build, sockets, service or start |
 | macOS | workflow exists | no macOS host; cannot claim Keychain, signing, notarization or Gatekeeper |
-| Remote/CI | CI workflow exists with pinned core and ReLib revisions | no verified push/tag/fresh-clone run; the registry index is published but its release is not exercised from CI |
+| Remote/CI | `gate` and `workspace` workflows exist; the workspace check builds consumers against current `main` | no verified push/tag/fresh-clone run; the registry index is published but its release is not exercised from CI |
 
 These rows are blockers, not flaky checks. They must not be marked green from a Linux checkout.
 

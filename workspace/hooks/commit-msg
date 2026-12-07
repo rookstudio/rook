@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The repository convention is mechanical, not advisory.
+set -euo pipefail
+
+message_file=$1
+subject=$(head -n 1 "$message_file")
+case "$subject" in
+  Merge\ *|Revert\ *|fixup!\ *|squash!\ *) exit 0 ;;
+esac
+
+pattern='^(feat|fix|refactor|docs|test|build|ci|chore|perf|revert)(\([a-z0-9._/-]+\))?!?: .+'
+if ! [[ "$subject" =~ $pattern ]]; then
+  printf '\n\033[31mcommit-msg\033[0m — subject must be "type(scope): imperative description"\n' >&2
+  printf 'types: feat fix refactor docs test build ci chore perf revert\n' >&2
+  printf 'got: %s\n' "$subject" >&2
+  exit 1
+fi

@@ -4,6 +4,7 @@ using Re.Abi;
 using Re.Accounts;
 using Re.Application.Doctor;
 using Re.Application.Operations;
+using Re.Contracts.Commands;
 using Re.Product;
 using Re.Product.Sharing;
 using Re.Module.Sdk;
@@ -50,6 +51,8 @@ public sealed record LoadedModule(
 public sealed class LauncherModuleSet : IDisposable
 {
     private AssemblyLoadContext? _context;
+    private DynamicCommandSourceRegistry? _dynamicSources;
+    private readonly List<IDynamicCommandSource> _contributedDynamicSources = [];
 
     /// <summary>True until <see cref="Unload"/> has been called. A set without loaded assemblies
     /// has nothing to unload.</summary>
@@ -131,9 +134,30 @@ public sealed class LauncherModuleSet : IDisposable
         Games.Clear();
         AccountProviders.Clear();
         ShareGames.Clear();
+        if (_dynamicSources is not null)
+        {
+            foreach (var source in _contributedDynamicSources)
+                _dynamicSources.Remove(source);
+            _contributedDynamicSources.Clear();
+            _dynamicSources = null;
+        }
         _pluginVerification.Clear();
         context.Unload();
         return true;
+    }
+
+    internal void AttachDynamicSourceRegistry(DynamicCommandSourceRegistry? registry) =>
+        _dynamicSources = registry;
+
+    internal void RecordDynamicSources(IEnumerable<IDynamicCommandSource> sources) =>
+        _contributedDynamicSources.AddRange(sources);
+
+    internal void RemoveDynamicSources(IEnumerable<IDynamicCommandSource> sources)
+    {
+        if (_dynamicSources is null)
+            return;
+        foreach (var source in sources)
+            _dynamicSources.Remove(source);
     }
 
     /// <inheritdoc />
@@ -184,6 +208,8 @@ public static class LauncherModuleLoader
             services.Provide(new PartyInviteRegistry());
 
         var result = new LauncherModuleSet();
+        var dynamicSources = services.Find<DynamicCommandSourceRegistry>();
+        result.AttachDynamicSourceRegistry(dynamicSources);
         var manifests = new List<ModuleManifest>();
         foreach (var root in roots)
         {
@@ -412,6 +438,7 @@ public static class LauncherModuleLoader
                 }
 
                 var builder = new ModuleBuilder(services);
+                var sourcesBefore = dynamicSources?.Sources;
                 var sharedOptions = services.Find<ModuleOptions>();
                 if (sharedOptions is not null)
                     services.ReplaceForHost(sharedOptions.WithSettings(manifest.Settings));
@@ -421,6 +448,14 @@ public static class LauncherModuleLoader
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
+                    if (dynamicSources is not null)
+                    {
+                        var added = dynamicSources.Sources
+                            .Where(source => sourcesBefore is null
+                                || !sourcesBefore.Contains(source))
+                            .ToArray();
+                        result.RemoveDynamicSources(added);
+                    }
                     result.Errors.Add(
                         $"Module '{manifest.Id}' registration failed: {exception.Message}");
                     continue;
@@ -430,13 +465,21 @@ public static class LauncherModuleLoader
                     if (sharedOptions is not null)
                         services.ReplaceForHost(sharedOptions);
                 }
+                var addedSources = dynamicSources is null
+                    ? []
+                    : dynamicSources.Sources
+                        .Where(source => sourcesBefore is null
+                            || !sourcesBefore.Contains(source))
+                        .ToArray();
                 if (manifest.IsGame && builder.Games.Count == 0)
                 {
+                    result.RemoveDynamicSources(addedSources);
                     result.Errors.Add(
                         $"Game module '{manifest.Id}' declares kind 'game' but contributes no "
                         + "game status; the GUI cannot list it. Add AddGame(...).");
                     continue;
                 }
+                result.RecordDynamicSources(addedSources);
                 result.Modules.Add(
                     new LoadedModule(module, builder.Plugins)
                     {
@@ -822,6 +865,8 @@ internal static class ModuleAssemblySharing
     {
         "Re.Accounts.ElyBy",
         "Re.Accounts.Microsoft",
+        "Re.GameFamilies.BepInEx",
+        "Re.GameFamilies.Thunderstore",
         "Re.GameKit",
         "Re.Sharing",
         "Re.Steam",

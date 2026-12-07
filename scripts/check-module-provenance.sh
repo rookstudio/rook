@@ -39,7 +39,7 @@ classify() {
         Microsoft.Data.Sqlite|SQLitePCLRaw.*)
             printf 'platform-contract'
             ;;
-        Re.GameKit|Re.Steam)
+        Re.GameKit|Re.Steam|Re.GameFamilies.*)
             printf 'shared-game-library'
             ;;
         Re.Eco.*|ReLib*)
@@ -64,6 +64,10 @@ for probe in Re.Module.Contracts Re.Module.Sdk; do
 done
 [ "$(classify Re.Module.Accounts)" = module ] || {
     printf 'provenance: classifier self-check failed: Re.Module.Accounts is not a module\n' >&2
+    exit 1
+}
+[ "$(classify Re.GameFamilies.BepInEx)" = shared-game-library ] || {
+    printf 'provenance: classifier self-check failed: Re.GameFamilies.BepInEx is not a shared game library\n' >&2
     exit 1
 }
 

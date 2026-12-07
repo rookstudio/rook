@@ -1,0 +1,125 @@
+name: workspace train
+
+# The merge gate builds the consumers of a changed repository. This nightly run goes further: every
+# repository's own gate, in dependency order, against current main. A red train is a release
+# blocker and opens one issue; it is not a flaky advisory.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: workspace-train
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  train:
+    name: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook
+          path: rook
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-core
+          path: rook-core
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-games
+          path: rook-games
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-modules
+          path: rook-modules
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-registry
+          path: rook-registry
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/ReLib
+          path: libs/ReLib
+          ref: ffc525e7ebe80ab8c390d01815bbcdf4a9e8035e
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Hoxiee/Respect.CommandLine
+          path: Respect.CommandLine
+          ref: main
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: rook/global.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install gate dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler jq bc
+
+      - name: Run every gate
+        run: ./rook/workspace/train.sh --root "$GITHUB_WORKSPACE"
+
+      - name: Upload the train record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workspace-train
+          path: rook/artifacts/workspace/train.json
+          if-no-files-found: warn
+
+      - name: Open or update the red-train issue
+        if: failure()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title='Workspace train is red'
+          body="The nightly train failed. A red train blocks releases.
+          Run: $RUN_URL
+          Fix the first red repository, then rerun the workflow."
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+            --json number,title --jq '.[] | select(.title == "Workspace train is red") | .number' \
+            | head -1)
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
+
+      - name: Close the red-train issue
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+            --json number,title --jq '.[] | select(.title == "Workspace train is red") | .number' \
+            | head -1)
+          [ -z "$existing" ] || gh issue close "$existing" --repo "$GITHUB_REPOSITORY" \
+            --comment 'The nightly workspace train is green again.'

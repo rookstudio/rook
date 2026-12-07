@@ -9,10 +9,10 @@ public sealed record ArchiveLimits
     /// <summary>Maximum number of entries.</summary>
     public int MaxEntries { get; init; } = 8192;
 
-    /// <summary>Maximum uncompressed bytes in one entry.</summary>
+    /// <summary>Maximum uncompressed bytes in one entry, measured from the bytes actually read.</summary>
     public long MaxEntryBytes { get; init; } = 256L * 1024 * 1024;
 
-    /// <summary>Maximum uncompressed bytes across all entries.</summary>
+    /// <summary>Maximum uncompressed bytes across all entries, charged as bytes are actually read.</summary>
     public long MaxTotalBytes { get; init; } = 1024L * 1024 * 1024;
 
     /// <summary>Reject symbolic and hard links instead of writing them.</summary>
@@ -62,14 +62,15 @@ public static class Archives
         using var stream = new MemoryStream(archive, writable: false);
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
         var entries = new List<ArchiveEntryData>();
-        long total = 0;
+        var budget = new ArchiveBudget(effective);
         foreach (var entry in zip.Entries)
         {
             var path = ValidateZipEntry(entry, effective, entries.Count);
             var directory = entry.Name.Length == 0;
             var length = directory ? 0 : entry.Length;
-            total = AddBytes(total, length, effective);
-            var content = directory ? [] : ReadBounded(entry.Open(), length, effective.MaxEntryBytes);
+            var content = directory
+                ? []
+                : ReadBounded(entry.Open(), length, effective.MaxEntryBytes, budget, entry.FullName);
             entries.Add(new ArchiveEntryData(path, directory, content, Mode(entry)));
         }
         return entries;
@@ -86,7 +87,7 @@ public static class Archives
         var effective = limits ?? new ArchiveLimits();
         using var source = Open(archive);
         var entries = new List<ArchiveEntryData>();
-        long total = 0;
+        var budget = new ArchiveBudget(effective);
         if (source.Format == ArchiveFormat.Zip)
         {
             using var zip = new ZipArchive(source.Stream, ZipArchiveMode.Read, leaveOpen: true);
@@ -96,8 +97,11 @@ public static class Archives
                 var path = ValidateZipEntry(entry, effective, entries.Count);
                 var directory = entry.Name.Length == 0;
                 var length = directory ? 0 : entry.Length;
-                total = AddBytes(total, length, effective);
-                var content = directory ? [] : ReadBounded(entry.Open(), length, effective.MaxEntryBytes);
+                var content = directory
+                    ? []
+                    : await ReadBoundedAsync(
+                        entry.Open(), length, effective.MaxEntryBytes, budget, entry.FullName, ct)
+                        .ConfigureAwait(false);
                 entries.Add(new ArchiveEntryData(path, directory, content, Mode(entry)));
             }
             return entries;
@@ -109,11 +113,20 @@ public static class Archives
             if (!TryTarEntry(entry, effective, entries.Count, out var path, out var directory))
                 continue;
             var length = directory ? 0 : entry.Length;
-            total = AddBytes(total, length, effective);
-            var content = directory || entry.DataStream is null
-                ? []
-                : await ReadBoundedAsync(entry.DataStream, length, effective.MaxEntryBytes, ct)
+            var data = entry.DataStream;
+            byte[] content;
+            if (directory || data is null)
+            {
+                if (!directory && length != 0)
+                    throw new ArchiveLimitException($"Archive entry '{path}' has no data.");
+                content = [];
+            }
+            else
+            {
+                content = await ReadBoundedAsync(
+                    data, length, effective.MaxEntryBytes, budget, path, ct)
                     .ConfigureAwait(false);
+            }
             entries.Add(new ArchiveEntryData(path, directory, content, Mode(entry)));
         }
         return entries;
@@ -137,7 +150,7 @@ public static class Archives
             ? null
             : PathSafety.Relative(stripPrefix);
         using var source = Open(archive);
-        long total = 0;
+        var budget = new ArchiveBudget(effective);
         var count = 0;
         if (source.Format == ArchiveFormat.Zip)
         {
@@ -151,7 +164,6 @@ public static class Archives
                 count++;
                 var isDirectory = entry.Name.Length == 0;
                 var length = isDirectory ? 0 : entry.Length;
-                total = AddBytes(total, length, effective);
                 var target = PathSafety.CombineWithin(root, relative);
                 if (isDirectory)
                 {
@@ -159,7 +171,7 @@ public static class Archives
                     continue;
                 }
                 EnsureParents(root, target);
-                WriteEntry(entry.Open(), target, length, effective.MaxEntryBytes, Mode(entry));
+                WriteEntry(entry.Open(), target, length, effective.MaxEntryBytes, budget, name, Mode(entry));
             }
             return;
         }
@@ -173,7 +185,6 @@ public static class Archives
                 continue;
             count++;
             var length = isDirectory ? 0 : entry.Length;
-            total = AddBytes(total, length, effective);
             var target = PathSafety.CombineWithin(root, relative);
             if (isDirectory)
             {
@@ -183,7 +194,7 @@ public static class Archives
             EnsureParents(root, target);
             if (entry.DataStream is null)
                 throw new ArchiveLimitException($"Archive entry '{name}' has no data.");
-            WriteEntry(entry.DataStream, target, length, effective.MaxEntryBytes, Mode(entry));
+            WriteEntry(entry.DataStream, target, length, effective.MaxEntryBytes, budget, name, Mode(entry));
         }
     }
 
@@ -206,7 +217,7 @@ public static class Archives
             ? null
             : PathSafety.Relative(stripPrefix);
         using var source = Open(archive);
-        long total = 0;
+        var budget = new ArchiveBudget(effective);
         var count = 0;
         if (source.Format == ArchiveFormat.Zip)
         {
@@ -220,7 +231,6 @@ public static class Archives
                 count++;
                 var isDirectory = entry.Name.Length == 0;
                 var length = isDirectory ? 0 : entry.Length;
-                total = AddBytes(total, length, effective);
                 var target = PathSafety.CombineWithin(root, relative);
                 if (isDirectory)
                 {
@@ -228,7 +238,7 @@ public static class Archives
                     continue;
                 }
                 EnsureParents(root, target);
-                WriteEntry(entry.Open(), target, length, effective.MaxEntryBytes, Mode(entry));
+                WriteEntry(entry.Open(), target, length, effective.MaxEntryBytes, budget, name, Mode(entry));
             }
             return;
         }
@@ -242,7 +252,6 @@ public static class Archives
                 continue;
             count++;
             var length = isDirectory ? 0 : entry.Length;
-            total = AddBytes(total, length, effective);
             var target = PathSafety.CombineWithin(root, relative);
             if (isDirectory)
             {
@@ -255,6 +264,8 @@ public static class Archives
                 target,
                 length,
                 effective.MaxEntryBytes,
+                budget,
+                name,
                 Mode(entry),
                 ct).ConfigureAwait(false);
         }
@@ -399,13 +410,14 @@ public static class Archives
         string target,
         long declaredLength,
         long entryLimit,
+        ArchiveBudget budget,
+        string entryName,
         int mode)
     {
         using (input)
         using (var output = CreateTarget(target))
         {
-            var bytes = CopyBounded(input, output, declaredLength, entryLimit);
-            _ = bytes;
+            _ = CopyBounded(input, output, declaredLength, entryLimit, budget, entryName);
         }
         ApplyMode(target, mode);
     }
@@ -415,15 +427,18 @@ public static class Archives
         string target,
         long declaredLength,
         long entryLimit,
+        ArchiveBudget budget,
+        string entryName,
         int mode,
         CancellationToken ct)
     {
         if (input is null)
-            throw new ArchiveLimitException($"Archive entry '{target}' has no data.");
+            throw new ArchiveLimitException($"Archive entry '{entryName}' has no data.");
         await using (input.ConfigureAwait(false))
         await using (var output = CreateTarget(target))
         {
-            _ = await CopyBoundedAsync(input, output, declaredLength, entryLimit, ct)
+            _ = await CopyBoundedAsync(
+                input, output, declaredLength, entryLimit, budget, entryName, ct)
                 .ConfigureAwait(false);
         }
         ApplyMode(target, mode);
@@ -452,12 +467,17 @@ public static class Archives
         }
     }
 
-    private static byte[] ReadBounded(Stream input, long declaredLength, long limit)
+    private static byte[] ReadBounded(
+        Stream input,
+        long declaredLength,
+        long entryLimit,
+        ArchiveBudget budget,
+        string entryName)
     {
         using (input)
         using (var output = new MemoryStream())
         {
-            CopyBounded(input, output, declaredLength, limit);
+            CopyBounded(input, output, declaredLength, entryLimit, budget, entryName);
             return output.ToArray();
         }
     }
@@ -465,31 +485,48 @@ public static class Archives
     private static async Task<byte[]> ReadBoundedAsync(
         Stream input,
         long declaredLength,
-        long limit,
+        long entryLimit,
+        ArchiveBudget budget,
+        string entryName,
         CancellationToken ct)
     {
         await using (input.ConfigureAwait(false))
         using (var output = new MemoryStream())
         {
-            await CopyBoundedAsync(input, output, declaredLength, limit, ct).ConfigureAwait(false);
+            await CopyBoundedAsync(
+                input, output, declaredLength, entryLimit, budget, entryName, ct)
+                .ConfigureAwait(false);
             return output.ToArray();
         }
     }
 
-    private static long CopyBounded(Stream input, Stream output, long declaredLength, long limit)
+    private static long CopyBounded(
+        Stream input,
+        Stream output,
+        long declaredLength,
+        long entryLimit,
+        ArchiveBudget budget,
+        string entryName)
     {
-        if (declaredLength > limit)
-            throw new ArchiveLimitException("Archive entry is larger than the configured limit.");
+        if (declaredLength < 0 || declaredLength > entryLimit)
+            throw EntryTooLarge(entryName);
         var buffer = new byte[81920];
         long copied = 0;
-        int read;
-        while ((read = input.Read(buffer)) > 0)
+        while (copied < declaredLength)
         {
-            copied += read;
-            if (copied > limit)
-                throw new ArchiveLimitException("Archive entry exceeded the configured limit.");
+            var remainingTotal = budget.Remaining;
+            if (remainingTotal <= 0)
+                throw TotalTooLarge();
+            var want = (int)Math.Min(buffer.Length, Math.Min(declaredLength - copied, remainingTotal));
+            var read = input.Read(buffer, 0, want);
+            if (read <= 0)
+                throw Truncated(entryName);
+            budget.Charge(read);
             output.Write(buffer, 0, read);
+            copied += read;
         }
+        if (input.ReadByte() >= 0)
+            throw ExpandedBeyondDeclared(entryName);
         return copied;
     }
 
@@ -497,23 +534,45 @@ public static class Archives
         Stream input,
         Stream output,
         long declaredLength,
-        long limit,
+        long entryLimit,
+        ArchiveBudget budget,
+        string entryName,
         CancellationToken ct)
     {
-        if (declaredLength > limit)
-            throw new ArchiveLimitException("Archive entry is larger than the configured limit.");
+        if (declaredLength < 0 || declaredLength > entryLimit)
+            throw EntryTooLarge(entryName);
         var buffer = new byte[81920];
         long copied = 0;
-        int read;
-        while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+        while (copied < declaredLength)
         {
-            copied += read;
-            if (copied > limit)
-                throw new ArchiveLimitException("Archive entry exceeded the configured limit.");
+            ct.ThrowIfCancellationRequested();
+            var remainingTotal = budget.Remaining;
+            if (remainingTotal <= 0)
+                throw TotalTooLarge();
+            var want = (int)Math.Min(buffer.Length, Math.Min(declaredLength - copied, remainingTotal));
+            var read = await input.ReadAsync(buffer.AsMemory(0, want), ct).ConfigureAwait(false);
+            if (read <= 0)
+                throw Truncated(entryName);
+            budget.Charge(read);
             await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            copied += read;
         }
+        if (await input.ReadAsync(buffer.AsMemory(0, 1), ct).ConfigureAwait(false) > 0)
+            throw ExpandedBeyondDeclared(entryName);
         return copied;
     }
+
+    private static ArchiveLimitException EntryTooLarge(string entryName) =>
+        new($"Archive entry '{entryName}' is larger than the configured limit.");
+
+    private static ArchiveLimitException TotalTooLarge() =>
+        new("Archive is larger than the configured total limit.");
+
+    private static ArchiveLimitException Truncated(string entryName) =>
+        new($"Archive entry '{entryName}' ended before its declared length.");
+
+    private static ArchiveLimitException ExpandedBeyondDeclared(string entryName) =>
+        new($"Archive entry '{entryName}' expanded beyond its declared length.");
 
     private static int Mode(ZipArchiveEntry entry) => (entry.ExternalAttributes >> 16) & 0xFFFF;
 
@@ -537,6 +596,24 @@ public static class Archives
         OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
+
+    /// <summary>Shared per-archive byte budget. It is charged with bytes actually copied, so an
+    /// entry cannot borrow against a declared length it does not honour.</summary>
+    private sealed class ArchiveBudget(ArchiveLimits limits)
+    {
+        private long _total;
+
+        public long Remaining => limits.MaxTotalBytes - _total;
+
+        public void Charge(long bytes)
+        {
+            if (bytes <= 0)
+                return;
+            if (bytes > Remaining)
+                throw TotalTooLarge();
+            _total += bytes;
+        }
+    }
 
     private enum ArchiveFormat
     {

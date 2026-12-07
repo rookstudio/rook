@@ -25,7 +25,10 @@ Three source dependencies live beside this repository:
 - **ReLib** provides Minecraft metadata resolution and launch assembly through `ReLibRoot`.
 
 `Directory.Build.props` defines the local defaults and the per-machine overrides. CI checks out
-exact tested revisions of Rook Core and ReLib; moving branches are not an acceptable substitute.
+current `main` of Rook Core, games, modules and ReLib: the train tests the code that will merge,
+not a pin that stopped moving. The exact commit and dirty state are recorded in
+`artifacts/BUILD-STAMP`; the nightly `workspace train` runs every managed repository gate against the same
+`main`. Cross-repository state and downstream builds are in the required `workspace` check.
 
 ## The gate
 
@@ -47,6 +50,14 @@ exact tested revisions of Rook Core and ReLib; moving branches are not an accept
 
 Run the gate before every commit that touches code. Changing the skip baseline is its own
 commit with its own reason.
+
+The module contract baseline (`tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt`) is
+recorded in `contracts.lock.json`. Regenerating the baseline with `RL_UPDATE_SDK_API_BASELINE=1`
+is not enough: the gate verifies the lock hash and refuses to run with the variable set. Record the
+change with `scripts/contracts.sh update Re.Module.Contracts --reason "..."`, and add an ADR when
+the surface change is a decision. `ModuleContract.Version` in
+`src/Re.Module.Contracts/ModuleContracts.cs` is checked against the workspace manifest and every
+module's `minHostApi` by the conductor.
 
 ## Invariants, gaps, and ADRs
 

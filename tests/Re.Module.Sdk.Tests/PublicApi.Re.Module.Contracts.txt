@@ -707,6 +707,95 @@ type Re.Product.ActivePartyInvite
   property System.String Code
   property System.String GameId
   property System.String SessionId
+type Re.Product.CaptureEntry
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Int64, System.String)
+  method Re.Product.CaptureEntry <Clone>$()
+  method System.Boolean Equals(Re.Product.CaptureEntry)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.CaptureEntry, Re.Product.CaptureEntry)
+  method System.Boolean op_Inequality(Re.Product.CaptureEntry, Re.Product.CaptureEntry)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int64, ref System.String)
+  property System.Int64 Size
+  property System.String CaptureId
+  property System.String FileName
+  property System.String GameId
+  property System.String InstanceId
+  property System.String MediaKind
+  property System.String ModifiedUtc
+  property System.String Path
+  property System.String SourceId
+type Re.Product.CaptureErrorCodes
+  field System.String InvalidRequest = captures.invalid-request
+  field System.String InvalidSource = captures.invalid-source
+  field System.String NoCapability = captures.unavailable
+  field System.String NoCapture = captures.no-capture
+  field System.String NoSource = captures.no-source
+  field System.String OpenFailed = captures.open-failed
+  field System.String ShareFailed = captures.share-failed
+type Re.Product.CaptureException
+  ctor(System.String, System.String)
+  property System.String Code
+type Re.Product.CaptureList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.CaptureEntry>, System.Boolean, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.CaptureList <Clone>$()
+  method System.Boolean Equals(Re.Product.CaptureList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.CaptureList, Re.Product.CaptureList)
+  method System.Boolean op_Inequality(Re.Product.CaptureList, Re.Product.CaptureList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.CaptureEntry>, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean Truncated
+  property System.Collections.Generic.IReadOnlyList<Re.Product.CaptureEntry> Captures
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.CaptureMediaKinds
+  field System.String Image = image
+  field System.String Video = video
+type Re.Product.CaptureRoot
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Boolean)
+  method Re.Product.CaptureRoot <Clone>$()
+  method System.Boolean Equals(Re.Product.CaptureRoot)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.CaptureRoot, Re.Product.CaptureRoot)
+  method System.Boolean op_Inequality(Re.Product.CaptureRoot, Re.Product.CaptureRoot)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Boolean)
+  property System.Boolean Recursive
+  property System.Collections.Generic.IReadOnlyList<System.String> Extensions
+  property System.String DisplayName
+  property System.String Id
+  property System.String InstanceId
+  property System.String MediaKind
+  property System.String Path
+type Re.Product.CaptureShare
+  ctor(Re.Product.CaptureEntry, System.String, System.Int64)
+  method Re.Product.CaptureShare <Clone>$()
+  method System.Boolean Equals(Re.Product.CaptureShare)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.CaptureShare, Re.Product.CaptureShare)
+  method System.Boolean op_Inequality(Re.Product.CaptureShare, Re.Product.CaptureShare)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.CaptureEntry, ref System.String, ref System.Int64)
+  property Re.Product.CaptureEntry Capture
+  property System.Int64 Bytes
+  property System.String Destination
+type Re.Product.CaptureSourceRequest
+  ctor(System.String)
+  method Re.Product.CaptureSourceRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.CaptureSourceRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.CaptureSourceRequest, Re.Product.CaptureSourceRequest)
+  method System.Boolean op_Inequality(Re.Product.CaptureSourceRequest, Re.Product.CaptureSourceRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String)
+  property System.String InstanceId
 type Re.Product.ContentCapabilityException
   ctor(System.String, System.String)
   property System.String Code
@@ -1190,6 +1279,10 @@ type Re.Product.GameSubjectRef
   property System.String Id
   property System.String Kind
 type Re.Product.IAccountOperations
+type Re.Product.ICaptureOperations
+type Re.Product.ICaptureSource
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.CaptureRoot>> ListRootsAsync(Re.Product.CaptureSourceRequest, System.Threading.CancellationToken)
+  property System.String GameId
 type Re.Product.IContentGame
   method System.Threading.Tasks.Task<Re.Product.ContentResolution> ResolveAsync(Re.Product.ContentPlanRequest, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>> SearchAsync(Re.Product.ContentQuery, System.Threading.CancellationToken)

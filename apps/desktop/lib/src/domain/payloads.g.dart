@@ -23,6 +23,12 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return LauncherAccountBindingsView.fromJson(json);
     case 'LauncherAccountList':
       return LauncherAccountList.fromJson(json);
+    case 'LauncherCaptureList':
+      return LauncherCaptureList.fromJson(json);
+    case 'LauncherCaptureShareView':
+      return LauncherCaptureShareView.fromJson(json);
+    case 'LauncherCaptureView':
+      return LauncherCaptureView.fromJson(json);
     case 'LauncherCommandCatalog':
       return LauncherCommandCatalog.fromJson(json);
     case 'LauncherContentPackageList':
@@ -109,6 +115,9 @@ const Map<String, int> payloadSchemaVersions = {
   'GameStats': 2,
   'LauncherAccountBindingsView': 2,
   'LauncherAccountList': 2,
+  'LauncherCaptureList': 2,
+  'LauncherCaptureShareView': 2,
+  'LauncherCaptureView': 2,
   'LauncherCommandCatalog': 2,
   'LauncherContentPackageList': 2,
   'LauncherContentProfileList': 2,
@@ -1051,6 +1060,106 @@ class LauncherAccountView {
         'offline': offline,
         'selected': selected,
         'expiresAt': expiresAt,
+      };
+}
+
+class LauncherCaptureList {
+  const LauncherCaptureList({
+    this.captures = const [],
+    this.truncated = false,
+    this.warnings = const [],
+  });
+  final List<LauncherCaptureView> captures;
+  final bool truncated;
+  final List<String> warnings;
+
+  factory LauncherCaptureList.fromJson(Map<String, dynamic> json) =>
+      LauncherCaptureList(
+        captures: _list(json['captures'], (item) => LauncherCaptureView.fromJson(_object(item))),
+        truncated: _bool(json['truncated']),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'captures': [for (final item in captures) item.toJson()],
+        'truncated': truncated,
+        'warnings': warnings,
+      };
+}
+
+class LauncherCaptureShareView {
+  const LauncherCaptureShareView({
+    this.captureId = '',
+    this.source = '',
+    this.destination = '',
+    this.bytes = 0,
+  });
+  final String captureId;
+  final String source;
+  final String destination;
+  final int bytes;
+
+  factory LauncherCaptureShareView.fromJson(Map<String, dynamic> json) =>
+      LauncherCaptureShareView(
+        captureId: _string(json['captureId']),
+        source: _string(json['source']),
+        destination: _string(json['destination']),
+        bytes: _int(json['bytes']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'captureId': captureId,
+        'source': source,
+        'destination': destination,
+        'bytes': bytes,
+      };
+}
+
+class LauncherCaptureView {
+  const LauncherCaptureView({
+    this.captureId = '',
+    this.gameId = '',
+    this.instanceId = '',
+    this.sourceId = '',
+    this.fileName = '',
+    this.path = '',
+    this.mediaKind = '',
+    this.size = 0,
+    this.modifiedUtc = '',
+  });
+  final String captureId;
+  final String gameId;
+  final String instanceId;
+  final String sourceId;
+  final String fileName;
+  final String path;
+  final String mediaKind;
+  final int size;
+  final String modifiedUtc;
+
+  factory LauncherCaptureView.fromJson(Map<String, dynamic> json) =>
+      LauncherCaptureView(
+        captureId: _string(json['captureId']),
+        gameId: _string(json['gameId']),
+        instanceId: _string(json['instanceId']),
+        sourceId: _string(json['sourceId']),
+        fileName: _string(json['fileName']),
+        path: _string(json['path']),
+        mediaKind: _string(json['mediaKind']),
+        size: _int(json['size']),
+        modifiedUtc: _string(json['modifiedUtc']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'captureId': captureId,
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'sourceId': sourceId,
+        'fileName': fileName,
+        'path': path,
+        'mediaKind': mediaKind,
+        'size': size,
+        'modifiedUtc': modifiedUtc,
       };
 }
 

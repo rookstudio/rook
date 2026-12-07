@@ -387,6 +387,10 @@ Add(
     new DiagnosticsProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
     TrustLevel.Signed);
 Add(
+    CaptureProductPlugin.Id,
+    new CaptureProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
+    TrustLevel.Signed);
+Add(
     DoctorProductPlugin.Id,
     DoctorProductPlugin.CreateProduction(
         workspace,

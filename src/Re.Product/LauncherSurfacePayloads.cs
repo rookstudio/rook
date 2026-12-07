@@ -109,6 +109,33 @@ public sealed record LauncherSaveSnapshotList(
     string InstanceId,
     IReadOnlyList<SaveSnapshot> Snapshots);
 
+/// <summary>One indexed capture, newest first. The path is local and never fetched.</summary>
+public sealed record LauncherCaptureView(
+    string CaptureId,
+    string GameId,
+    string InstanceId,
+    string SourceId,
+    string FileName,
+    string Path,
+    string MediaKind,
+    long Size,
+    string ModifiedUtc);
+
+/// <summary>The bounded capture index for the current filters. An empty list is a result, not an
+/// error; warnings explain skipped or unavailable roots.</summary>
+public sealed record LauncherCaptureList(
+    IReadOnlyList<LauncherCaptureView> Captures,
+    bool Truncated,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>A capture copied to a person-chosen directory.</summary>
+public sealed record LauncherCaptureShareView(
+    string CaptureId,
+    string Source,
+    string Destination,
+    long Bytes);
+
+
 /// <summary>One store collection result. It is the same shape for a dry run, a confirmed sweep and
 /// a clean store, so a surface reads the numbers instead of the phrasing;
 /// <paramref name="NothingToCollect"/> marks the no-op case and <paramref name="Confirmed"/>

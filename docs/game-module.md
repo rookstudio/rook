@@ -254,6 +254,28 @@ internal sealed class AcmeGameStatus(...) : IGameStatus, IDiagnostics
 `rl diagnose --game <id> --instance <id>` is the neutral surface; `--strict` makes error findings
 fail the command. The game owns the rules and excerpts; the platform owns the report shape.
 
+A game may also implement `ICaptureSource` on the same status object. It declares the absolute
+directories that hold screenshots or clips, the instance each directory belongs to, and the
+suffixes the game writes:
+
+```csharp
+internal sealed class AcmeGameStatus(...) : IGameStatus, ICaptureSource
+{
+    public string GameId => Id;
+
+    public Task<IReadOnlyList<CaptureRoot>> ListRootsAsync(
+        CaptureSourceRequest request, CancellationToken ct) =>
+        // e.g. new CaptureRoot("screenshots", instanceId, "/home/me/.../screenshots", [".png"])
+        ...;
+}
+```
+
+`CaptureWorkflow` validates the roots, scans only declared suffixes, skips symlinks and caps both
+the visited files and the returned rows; it reads metadata only. `rl captures list|open|share` is
+the neutral surface. `list` is newest first, `open --path` prints the file instead of handing it to
+the desktop, and `share --to DIR` copies without overwriting either the original or an existing
+destination. A game with no captures simply does not implement the interface.
+
 Set `PlayDescriptor.NativeRichPresence: true` only when the game has its own Discord Rich Presence.
 The optional Discord provider then leaves that game's own RPC in control in `auto` mode instead of
 publishing a competing Rook activity. Users can override the decision per game with

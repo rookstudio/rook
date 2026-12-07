@@ -7,6 +7,52 @@ type Re.Product.ISettingsService
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> GetAsync(System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingView> SetAsync(System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.LauncherSettingsList> ListAsync(System.Threading.CancellationToken)
+type Re.Product.LauncherCaptureList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCaptureView>, System.Boolean, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LauncherCaptureList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherCaptureList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherCaptureList, Re.Product.LauncherCaptureList)
+  method System.Boolean op_Inequality(Re.Product.LauncherCaptureList, Re.Product.LauncherCaptureList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCaptureView>, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean Truncated
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCaptureView> Captures
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+type Re.Product.LauncherCaptureShareView
+  ctor(System.String, System.String, System.String, System.Int64)
+  method Re.Product.LauncherCaptureShareView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherCaptureShareView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherCaptureShareView, Re.Product.LauncherCaptureShareView)
+  method System.Boolean op_Inequality(Re.Product.LauncherCaptureShareView, Re.Product.LauncherCaptureShareView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Int64)
+  property System.Int64 Bytes
+  property System.String CaptureId
+  property System.String Destination
+  property System.String Source
+type Re.Product.LauncherCaptureView
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Int64, System.String)
+  method Re.Product.LauncherCaptureView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherCaptureView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherCaptureView, Re.Product.LauncherCaptureView)
+  method System.Boolean op_Inequality(Re.Product.LauncherCaptureView, Re.Product.LauncherCaptureView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int64, ref System.String)
+  property System.Int64 Size
+  property System.String CaptureId
+  property System.String FileName
+  property System.String GameId
+  property System.String InstanceId
+  property System.String MediaKind
+  property System.String ModifiedUtc
+  property System.String Path
+  property System.String SourceId
 type Re.Product.LauncherCommandCatalog
   ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherCommandView>)
   method Re.Product.LauncherCommandCatalog <Clone>$()

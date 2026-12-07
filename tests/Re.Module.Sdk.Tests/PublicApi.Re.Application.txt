@@ -1,3 +1,10 @@
+type Re.Application.Captures.CaptureWorkflow
+  ctor(Re.Product.IGameStatusRegistry)
+  field System.Int32 DefaultLimit = 100
+  field System.Int32 MaximumLimit = 1000
+  method System.Threading.Tasks.Task<Re.Product.CaptureEntry> ResolveAsync(System.String, System.String, System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.CaptureList> ListAsync(System.String, System.String, System.String, System.Int32, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.CaptureShare> ShareAsync(System.String, System.String, System.String, System.String, System.String, System.Threading.CancellationToken)
 type Re.Application.Diagnostics.DiagnosticsWorkflow
   ctor(Re.Product.IGameStatusRegistry)
   field System.Int32 MaximumFindings = 100

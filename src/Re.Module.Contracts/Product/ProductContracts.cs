@@ -42,6 +42,9 @@ public interface IContentOperations : IProductOperations;
 /// <summary>Game-neutral diagnostic use cases exposed to product surfaces.</summary>
 public interface IDiagnosticOperations : IProductOperations;
 
+/// <summary>Game-neutral capture use cases exposed to product surfaces.</summary>
+public interface ICaptureOperations : IProductOperations;
+
 /// <summary>Content-store maintenance use cases exposed to product surfaces.</summary>
 public interface IStoreOperations : IProductOperations;
 

@@ -1,0 +1,112 @@
+using FluentAssertions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Re.Abi;
+using Re.Application.Captures;
+using Re.Cli.App;
+using Re.Kernel;
+using Re.Product;
+using Re.Testing;
+
+namespace Re.Cli.Tests;
+
+/// <summary>The capture surface discovers ICaptureSource from the game registration, lists bounded
+/// metadata, resolves paths without decoding media, and copies for sharing.</summary>
+public sealed class CaptureCommandTests
+{
+    [Fact]
+    public async Task ListOpenAndShareAcrossTheCapabilitySeam()
+    {
+        using var temp = new TempDir();
+        temp.Write("captures/shot.png", "pixels");
+        var registry = new GameStatusRegistry();
+        registry.Add(new FakeGame(temp));
+        var adapter = new CaptureOperationsAdapter(new CaptureWorkflow(registry));
+        var context = new NoContext();
+
+        var listed = await adapter.ExecuteAsync(
+            "captures.list", new CaptureListInput(), context, CancellationToken.None);
+        listed.Succeeded.Should().BeTrue();
+        var payload = listed.Payload.Should().BeOfType<LauncherCaptureList>().Subject;
+        payload.Captures.Should().ContainSingle(capture =>
+            capture.FileName == "shot.png" && capture.MediaKind == CaptureMediaKinds.Image);
+        var id = payload.Captures[0].CaptureId;
+
+        var opened = await adapter.ExecuteAsync(
+            "captures.open", new CaptureOpenInput(id, PathOnly: true), context,
+            CancellationToken.None);
+        opened.Succeeded.Should().BeTrue();
+        opened.Payload.Should().BeOfType<LauncherCaptureView>()
+            .Which.Path.Should().Be(Path.Combine(temp.Root, "captures", "shot.png"));
+
+        var destination = Path.Combine(temp.Root, "shared");
+        var shared = await adapter.ExecuteAsync(
+            "captures.share", new CaptureShareInput(id, destination), context,
+            CancellationToken.None);
+        shared.Succeeded.Should().BeTrue();
+        var share = shared.Payload.Should().BeOfType<LauncherCaptureShareView>().Subject;
+        File.ReadAllText(share.Destination).Should().Be("pixels");
+
+        var missingDestination = await adapter.ExecuteAsync(
+            "captures.share", new CaptureShareInput(id), context, CancellationToken.None);
+        missingDestination.Succeeded.Should().BeFalse();
+        missingDestination.Error!.Code.Should().Be(CaptureErrorCodes.InvalidRequest);
+    }
+
+    private sealed class FakeGame(TempDir temp) : IGameStatus, ICaptureSource
+    {
+        public string Id => "eco:test";
+        public string DisplayName => "Test game";
+        public string GameId => Id;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+
+        public Task<IReadOnlyList<CaptureRoot>> ListRootsAsync(
+            CaptureSourceRequest request,
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<CaptureRoot>>(
+            [
+                new CaptureRoot(
+                    "screenshots", "main", Path.Combine(temp.Root, "captures"), [".png"]),
+            ]);
+    }
+
+    private sealed class TempDir : IDisposable
+    {
+        public TempDir()
+        {
+            Root = Path.Combine(Path.GetTempPath(), "re-capture-cli-tests", Guid.NewGuid().ToString("n"));
+            Directory.CreateDirectory(Root);
+        }
+
+        public string Root { get; }
+
+        public void Write(string relative, string content)
+        {
+            var path = Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content);
+        }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(Root))
+                Directory.Delete(Root, recursive: true);
+        }
+    }
+
+    private sealed class NoContext : IExecutionContext
+    {
+        public PluginId Caller => new("re.cli.tests");
+        public ILogger Log => NullLogger.Instance;
+        public IJobs Jobs { get; } = new InMemoryJobs();
+        public IPrompt Prompt => throw new NotSupportedException();
+        public IServiceProvider Services { get; } = new NoServices();
+
+        private sealed class NoServices : IServiceProvider
+        {
+            public object? GetService(Type serviceType) => null;
+        }
+    }
+}

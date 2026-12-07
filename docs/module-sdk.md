@@ -208,6 +208,20 @@ code and caps the report; it never invents a path or a rule. `rl diagnose --game
 Game adapters must bound every read and redact credentials. A diagnostic run never writes, launches
 or reaches the network.
 
+### Captures capability
+
+A game's `IGameStatus` contribution may also implement `ICaptureSource`. It declares one or more
+`CaptureRoot` records: a stable root id, the instance the root belongs to, an absolute directory,
+the suffixes the game writes, and `image` or `video` as the media kind. The platform validates the
+declaration, scans only declared suffixes, skips reparse points and bounds both visited files and
+returned rows. It reads file metadata only; image and video bytes are never decoded.
+
+`rl captures list` is newest first and accepts `--game`, `--instance`, `--source` and `--limit`.
+`rl captures open <id>` hands the local file to the operating system, while `--path` prints the
+resolved path for headless sessions. `rl captures share <id> --to DIR` copies the capture into a
+person-chosen directory, never overwriting the original or an existing destination. A game without
+captures does not implement the interface; no second game registration is needed.
+
 ### Party invite sources
 
 The host seeds a `PartyInviteRegistry`; the netplay module adds its `IPartyInviteSource` and

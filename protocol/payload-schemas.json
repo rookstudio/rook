@@ -297,6 +297,93 @@
         }
       }
     },
+    "LauncherCaptureList": {
+      "schemaVersion": 2,
+      "properties": {
+        "captures": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherCaptureView",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "truncated": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherCaptureShareView": {
+      "schemaVersion": 2,
+      "properties": {
+        "captureId": {
+          "type": "string",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "destination": {
+          "type": "string",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherCaptureView": {
+      "schemaVersion": 2,
+      "properties": {
+        "captureId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "sourceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "fileName": {
+          "type": "string",
+          "nullable": false
+        },
+        "path": {
+          "type": "string",
+          "nullable": false
+        },
+        "mediaKind": {
+          "type": "string",
+          "nullable": false
+        },
+        "size": {
+          "type": "integer",
+          "nullable": false
+        },
+        "modifiedUtc": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
     "LauncherCommandCatalog": {
       "schemaVersion": 2,
       "properties": {

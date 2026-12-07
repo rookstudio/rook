@@ -1,6 +1,6 @@
 Re.Acceptance.Tests=5+0
 Re.Application.Tests=209+0
-Re.Cli.Tests=429+0
+Re.Cli.Tests=430+0
 Re.GameKit.Tests=66+0
 Re.Host.Tests=49+0
 Re.Kernel.Tests=257+0

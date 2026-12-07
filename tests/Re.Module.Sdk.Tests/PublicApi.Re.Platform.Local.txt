@@ -68,9 +68,12 @@ type Re.Platform.Local.Metadata.MetadataCacheRootHealth
   field Re.Platform.Local.Metadata.MetadataCacheRootHealth Unreadable = 2
   field System.Int32 value__
 type Re.Platform.Local.ProductPaths
-  ctor(System.String, System.String, System.String, System.String)
+  ctor(System.String, System.String, System.String, System.String, System.String)
+  field System.String PortableMarker = rook.portable
+  field System.String PortableRootVariable = RL_PORTABLE_ROOT
   method Re.Platform.Local.ProductPaths <Clone>$()
-  method Re.Platform.Local.ProductPaths FromEnvironment()
+  method Re.Platform.Local.ProductPaths FromEnvironment(System.String, System.String)
+  method Re.Platform.Local.ProductPaths FromPortableRoot(System.String)
   method System.Boolean Equals(Re.Platform.Local.ProductPaths)
   method System.Boolean Equals(System.Object)
   method System.Boolean op_Equality(Re.Platform.Local.ProductPaths, Re.Platform.Local.ProductPaths)
@@ -85,6 +88,7 @@ type Re.Platform.Local.ProductPaths
   property System.String Data
   property System.String DesktopRoot
   property System.String KernelWorkspace
+  property System.String PortableRoot
   property System.String RuntimeRoot
   property System.String Store
   property System.String UserModules
@@ -152,6 +156,7 @@ type Re.Platform.Local.SystemPlatformEnvironment
   property System.String UserName
 type Re.Platform.Local.SystemPlatformPaths
   method Re.Platform.Local.SystemPlatformPaths FromEnvironment()
+  method Re.Platform.Local.SystemPlatformPaths FromPortableRoot(Re.Platform.Local.ProductPaths)
   property System.String CacheHome
   property System.String ConfigHome
   property System.String DataHome

@@ -26,6 +26,25 @@ public sealed class SystemPlatformPaths : IPlatformPaths
     /// <inheritdoc />
     public string CacheHome { get; }
 
+    /// <summary>Reads the raw roots for a portable profile: <c>data</c>, <c>config</c> and
+    /// <c>cache</c> are siblings under the portable root, while <see cref="Home"/> remains the
+    /// user's home for game discovery.</summary>
+    public static SystemPlatformPaths FromPortableRoot(ProductPaths paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        if (paths.PortableRoot is not { } root)
+            throw new ArgumentException("The paths are not a portable profile.", nameof(paths));
+        var home = Environment.GetEnvironmentVariable("HOME");
+        if (string.IsNullOrWhiteSpace(home))
+            home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        home = string.IsNullOrWhiteSpace(home) ? root : Path.GetFullPath(home);
+        return new SystemPlatformPaths(
+            home,
+            Path.Combine(root, "data"),
+            Path.Combine(root, "config"),
+            Path.Combine(root, "cache"));
+    }
+
     /// <summary>Reads the current user's roots from the environment. Relative XDG values are
     /// ignored, as the XDG base-directory spec requires.</summary>
     public static SystemPlatformPaths FromEnvironment()

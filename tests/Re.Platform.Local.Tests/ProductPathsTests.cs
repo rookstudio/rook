@@ -24,6 +24,77 @@ public sealed class ProductPathsTests
     }
 
     [Fact]
+    public void PortableRootKeepsEveryProfileDirectoryUnderOneDirectory()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+
+        var paths = ProductPaths.FromPortableRoot(root);
+
+        paths.PortableRoot.Should().Be(Path.GetFullPath(root));
+        paths.Data.Should().Be(Path.Combine(root, "data", "rook"));
+        paths.Config.Should().Be(Path.Combine(root, "config", "rook"));
+        paths.Cache.Should().Be(Path.Combine(root, "cache", "rook"));
+        paths.RuntimeRoot.Should().Be(Path.Combine(root, "run", "rook"));
+        paths.Store.Should().Be(Path.Combine(root, "data", "rook", "product.db"));
+    }
+
+    [Fact]
+    public void PortableEnvironmentVariableSelectsThePortableProfile()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        using var environment = new EnvironmentScope(
+            ("RL_PORTABLE_ROOT", root),
+            ("HOME", Path.Combine(root, "home")));
+
+        var paths = ProductPaths.FromEnvironment();
+
+        paths.PortableRoot.Should().Be(Path.GetFullPath(root));
+        paths.Data.Should().Be(Path.Combine(root, "data", "rook"));
+    }
+
+    [Fact]
+    public void PortableMarkerBesideTheExecutableWinsWithoutAnEnvironmentVariable()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        File.WriteAllText(Path.Combine(root, ProductPaths.PortableMarker), string.Empty);
+        using var environment = new EnvironmentScope(("RL_PORTABLE_ROOT", null));
+
+        var paths = ProductPaths.FromEnvironment(markerDirectory: root);
+
+        paths.PortableRoot.Should().Be(Path.GetFullPath(root));
+        paths.Data.Should().Be(Path.Combine(root, "data", "rook"));
+    }
+
+    [Fact]
+    public void ExplicitPortableRootWinsOverTheMarker()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var marker = Path.Combine(root, "marker");
+        var explicitRoot = Path.Combine(root, "explicit");
+        Directory.CreateDirectory(marker);
+        File.WriteAllText(Path.Combine(marker, ProductPaths.PortableMarker), string.Empty);
+
+        var paths = ProductPaths.FromEnvironment(explicitRoot, marker);
+
+        paths.PortableRoot.Should().Be(Path.GetFullPath(explicitRoot));
+        paths.Data.Should().Be(Path.Combine(explicitRoot, "data", "rook"));
+    }
+
+    [Fact]
+    public void PortablePlatformPathsUseRawSiblingRoots()
+    {
+        var root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var paths = ProductPaths.FromPortableRoot(root);
+
+        var platform = SystemPlatformPaths.FromPortableRoot(paths);
+
+        platform.DataHome.Should().Be(Path.Combine(root, "data"));
+        platform.ConfigHome.Should().Be(Path.Combine(root, "config"));
+        platform.CacheHome.Should().Be(Path.Combine(root, "cache"));
+    }
+
+    [Fact]
     public void EnvironmentPathsRespectAnIsolatedHome()
     {
         if (OperatingSystem.IsWindows())

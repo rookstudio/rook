@@ -27,7 +27,14 @@ using System.Runtime.InteropServices;
 // The platform composition root. It knows the host, the kernel, the daemon and the module contract;
 // it knows no game. Game commands and ecosystems arrive as startup modules discovered under
 // `modules/`, or through RL_MODULES for a development build.
-var paths = ProductPaths.FromEnvironment();
+var rootOption = TakeRootOption(args, out var commandArgs, out var rootError);
+if (rootError is not null)
+{
+    Console.Error.WriteLine("rl: " + rootError);
+    return 1;
+}
+args = commandArgs;
+var paths = ProductPaths.FromEnvironment(rootOption);
 var moduleWorker = string.Equals(
     Environment.GetEnvironmentVariable("RL_MODULE_WORKER"), "1", StringComparison.Ordinal);
 var workspace = new KernelWorkspace(paths.KernelWorkspace)
@@ -99,6 +106,58 @@ IProgress<OperationProgress>? operationProgress = machineReadable
     ? progressStream ? new JsonOperationProgress(Console.Error) : null
     : new ConsoleOperationProgress(Console.Error);
 
+static string? TakeRootOption(
+    IReadOnlyList<string> arguments,
+    out string[] remaining,
+    out string? error)
+{
+    string? root = null;
+    error = null;
+    var kept = new List<string>(arguments.Count);
+    for (var index = 0; index < arguments.Count; index++)
+    {
+        var argument = arguments[index];
+        if (string.Equals(argument, "--root", StringComparison.Ordinal))
+        {
+            if (root is not null)
+            {
+                error = "--root was given more than once.";
+                remaining = [];
+                return null;
+            }
+            if (index + 1 >= arguments.Count || string.IsNullOrWhiteSpace(arguments[index + 1]))
+            {
+                error = "--root needs a directory.";
+                remaining = [];
+                return null;
+            }
+            root = arguments[++index];
+            continue;
+        }
+        if (argument.StartsWith("--root=", StringComparison.Ordinal))
+        {
+            if (root is not null)
+            {
+                error = "--root was given more than once.";
+                remaining = [];
+                return null;
+            }
+            root = argument["--root=".Length..];
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                error = "--root needs a directory.";
+                remaining = [];
+                return null;
+            }
+            continue;
+        }
+        kept.Add(argument);
+    }
+
+    remaining = kept.ToArray();
+    return root;
+}
+
 void Add(PluginId id, IPlugin plugin, TrustLevel claimed)
     => host.AddPlugin(id, plugin, PlatformTrust.Clamp(id, claimed));
 
@@ -114,7 +173,8 @@ var daemonGateway = new DaemonGateway(
     paths.DaemonPid,
     new ProcessDaemonLauncher(
         Environment.ProcessPath ?? "rl",
-        Path.Combine(paths.RuntimeRoot, "daemon.log")));
+        Path.Combine(paths.RuntimeRoot, "daemon.log"),
+        paths.PortableRoot));
 
 // The daemon reloads this bag with every module generation: an old provider registry must not
 // keep an old module assembly alive. A one-shot CLI builds it once and exits with the process.
@@ -147,7 +207,9 @@ ModuleServices CreateModuleServices(
     // Re.Platform.Local adapters are host-owned and seeded once, like the store and job runner.
     services.Provide<TimeProvider>(TimeProvider.System);
     services.Provide<IPlatformEnvironment>(new SystemPlatformEnvironment());
-    services.Provide<IPlatformPaths>(SystemPlatformPaths.FromEnvironment());
+    services.Provide<IPlatformPaths>(paths.PortableRoot is null
+        ? SystemPlatformPaths.FromEnvironment()
+        : SystemPlatformPaths.FromPortableRoot(paths));
     services.Provide<IProcessQuery>(new SystemProcessQuery());
     services.Provide<IProcessSessions>(processSessions);
     services.Provide<Re.Kernel.Contracts.IManagedProcessHost>(managedProcesses);
@@ -611,9 +673,12 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
 // published binary.
 ICommandInvoker CreateIsolatedInvoker()
 {
+    var rootArguments = paths.PortableRoot is null
+        ? Array.Empty<string>()
+        : ["--root", paths.PortableRoot];
     var configured = Environment.GetEnvironmentVariable("ROOK_RL");
     if (!string.IsNullOrWhiteSpace(configured))
-        return new IsolatedCommandInvoker(configured!);
+        return new IsolatedCommandInvoker(configured!, rootArguments);
 
     var process = Environment.ProcessPath;
     if (process is not null
@@ -625,10 +690,10 @@ ICommandInvoker CreateIsolatedInvoker()
         // where the entry assembly sits beside the app's base directory.
         var entryPath = Path.Combine(AppContext.BaseDirectory, entry + ".dll");
         if (File.Exists(entryPath))
-            return new IsolatedCommandInvoker(process, [entryPath]);
+            return new IsolatedCommandInvoker(process, [entryPath, .. rootArguments]);
     }
 
-    return new IsolatedCommandInvoker(process ?? "rl");
+    return new IsolatedCommandInvoker(process ?? "rl", rootArguments);
 }
 
 string ResolveCommandExecutable()

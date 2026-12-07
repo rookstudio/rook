@@ -15,7 +15,10 @@ namespace Re.Cli.App;
 /// stdout and stderr are detached from the terminal: stdin is <c>/dev/null</c> and output appends to
 /// the runtime daemon log (or <c>/dev/null</c> when no log path is given), so neither the daemon nor
 /// the terminal holds the other's pipe.</summary>
-internal sealed class ProcessDaemonLauncher(string executablePath, string? logPath = null)
+internal sealed class ProcessDaemonLauncher(
+    string executablePath,
+    string? logPath = null,
+    string? portableRoot = null)
     : IDaemonLauncher
 {
     /// <summary>Starts the detached daemon and returns the spawned wrapper's pid. The pid that
@@ -54,8 +57,11 @@ internal sealed class ProcessDaemonLauncher(string executablePath, string? logPa
             };
             // Keep this as one raw command line: ArgumentList would escape the inner quotes that
             // cmd's /s /c needs for the executable and redirection targets.
+            var rootArgument = string.IsNullOrWhiteSpace(portableRoot)
+                ? string.Empty
+                : $" --root \"{portableRoot}\"";
             windows.Arguments =
-                $"/d /s /c \"\"{executablePath}\" daemon run >>\"{windowsLog}\" 2>&1\"";
+                $"/d /s /c \"\"{executablePath}\"{rootArgument} daemon run >>\"{windowsLog}\" 2>&1\"";
             return windows;
         }
 
@@ -86,8 +92,10 @@ internal sealed class ProcessDaemonLauncher(string executablePath, string? logPa
         var detacher = FindOnPath("setsid") ?? FindOnPath("nohup");
         if (detacher is not null)
             command.Append(Quote(detacher)).Append(' ');
-        command.Append(Quote(executablePath))
-            .Append(" daemon run </dev/null >>")
+        command.Append(Quote(executablePath));
+        if (!string.IsNullOrWhiteSpace(portableRoot))
+            command.Append(" --root ").Append(Quote(portableRoot));
+        command.Append(" daemon run </dev/null >>")
             .Append(Quote(log))
             .Append(" 2>&1");
         return command.ToString();

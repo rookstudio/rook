@@ -6,12 +6,22 @@ public sealed record ProductPaths
 {
     private const string ProductDirectory = "rook";
 
+    /// <summary>Environment variable naming an explicit portable root.</summary>
+    public const string PortableRootVariable = "RL_PORTABLE_ROOT";
+
+    /// <summary>Marker file that turns the directory beside the executable into a portable root.</summary>
+    public const string PortableMarker = "rook.portable";
+
     private readonly string? _runtimeHome;
 
     /// <summary>Creates product paths from explicit XDG roots. The runtime home holds the ephemeral
     /// daemon socket and pid; when omitted it falls back under <see cref="Data"/>.</summary>
     public ProductPaths(
-        string dataHome, string configHome, string cacheHome, string? runtimeHome = null)
+        string dataHome,
+        string configHome,
+        string cacheHome,
+        string? runtimeHome = null,
+        string? portableRoot = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataHome);
         ArgumentException.ThrowIfNullOrWhiteSpace(configHome);
@@ -21,7 +31,13 @@ public sealed record ProductPaths
         Config = ProductPath(configHome);
         Cache = ProductPath(cacheHome);
         _runtimeHome = string.IsNullOrWhiteSpace(runtimeHome) ? null : runtimeHome;
+        PortableRoot = string.IsNullOrWhiteSpace(portableRoot)
+            ? null
+            : Path.GetFullPath(portableRoot);
     }
+
+    /// <summary>The portable root this profile was opened from, or null for a per-user profile.</summary>
+    public string? PortableRoot { get; }
 
     /// <summary>Durable product data root.</summary>
     public string Data { get; }
@@ -77,9 +93,41 @@ public sealed record ProductPaths
     /// <summary>File recording the running daemon's process id, for status and graceful stop.</summary>
     public string DaemonPid => Path.Combine(RuntimeRoot, "daemon.pid");
 
-    /// <summary>Creates paths from XDG environment variables and the current user's home.</summary>
-    public static ProductPaths FromEnvironment()
+    /// <summary>Creates a self-contained profile under one portable root. Product data, config,
+    /// cache and the daemon runtime live in sibling <c>data/rook</c>, <c>config/rook</c>,
+    /// <c>cache/rook</c> and <c>run/rook</c> directories, so moving the root moves everything.</summary>
+    public static ProductPaths FromPortableRoot(string root)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
+        var full = Path.GetFullPath(root);
+        return new ProductPaths(
+            Path.Combine(full, "data"),
+            Path.Combine(full, "config"),
+            Path.Combine(full, "cache"),
+            Path.Combine(full, "run"),
+            full);
+    }
+
+    /// <summary>Creates paths from XDG environment variables and the current user's home. An
+    /// explicit <paramref name="portableRoot"/>, <see cref="PortableRootVariable"/>, or a
+    /// <see cref="PortableMarker"/> beside the executable selects the portable profile instead.</summary>
+    public static ProductPaths FromEnvironment(
+        string? portableRoot = null,
+        string? markerDirectory = null)
+    {
+        portableRoot = string.IsNullOrWhiteSpace(portableRoot)
+            ? Environment.GetEnvironmentVariable(PortableRootVariable)
+            : portableRoot;
+        var markerRoot = string.IsNullOrWhiteSpace(portableRoot)
+            ? markerDirectory ?? AppContext.BaseDirectory
+            : null;
+        if (markerRoot is not null
+            && File.Exists(Path.Combine(markerRoot, PortableMarker)))
+        {
+            portableRoot = markerRoot;
+        }
+        if (!string.IsNullOrWhiteSpace(portableRoot))
+            return FromPortableRoot(portableRoot);
         var home = Environment.GetEnvironmentVariable("HOME");
         if (string.IsNullOrWhiteSpace(home))
             home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

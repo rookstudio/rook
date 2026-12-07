@@ -270,6 +270,35 @@ public sealed class BackupTests
     }
 
     [Fact]
+    public async Task ExternalStoreCardsAreOmittedWithoutMakingTheArchiveIncomplete()
+    {
+        var root = NewRoot();
+        try
+        {
+            var paths = Paths(root);
+            Directory.CreateDirectory(paths.Data);
+            File.WriteAllText(Path.Combine(paths.Data, "state.json"), "{}");
+            var registry = new GameStatusRegistry();
+            registry.Add(new FakeExternalStoreStatus("steam:1"));
+
+            var result = await new ProductBackupService(paths, registry).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
+
+            result.Complete.Should().BeTrue();
+            result.OmissionCount.Should().Be(1);
+            var manifest = await ManifestAsync(result.Archive);
+            manifest.RootElement.GetProperty("complete").GetBoolean().Should().BeTrue();
+            manifest.RootElement.GetProperty("omissions").EnumerateArray().Should().Contain(
+                omission => omission.GetProperty("gameId").GetString() == "steam:1"
+                    && omission.GetProperty("reason").GetString()!.Contains("steam"));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task RecordsAGameWithoutBackupCapabilityAsIncomplete()
     {
         var root = NewRoot();
@@ -657,6 +686,15 @@ public sealed class BackupTests
             return JsonDocument.Parse(stream.ToArray());
         }
         throw new InvalidOperationException("The archive has no backup-manifest.json.");
+    }
+
+    private sealed class FakeExternalStoreStatus(string id) : IGameStatus, IExternalStoreGame
+    {
+        public string Id => id;
+        public string DisplayName => id;
+        public string ExternalStore => "steam";
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(id, id, true, "test", []));
     }
 
     private sealed class FakeStatus(string id) : IGameStatus

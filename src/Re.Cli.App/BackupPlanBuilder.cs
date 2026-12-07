@@ -86,6 +86,26 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
             ct.ThrowIfCancellationRequested();
             if (status is not IBackupGame backup)
             {
+                if (status is IExternalStoreGame external)
+                {
+                    // External-store cards are catalog entries, not launcher-owned games. Their files stay
+                    // with the external store; the omission is visible, but it does not make the
+                    // launcher's own backup incomplete.
+                    omissions.Add(new BackupOmission(
+                        status.Id,
+                        string.Empty,
+                        $"external store '{external.ExternalStore}' owns this game's files; "
+                        + "Rook does not back them up"));
+                    summaries.Add(new BackupGameSummary(
+                        status.Id,
+                        status.DisplayName,
+                        0,
+                        0,
+                        0,
+                        0,
+                        1));
+                    continue;
+                }
                 complete = false;
                 omissions.Add(new BackupOmission(
                     status.Id,

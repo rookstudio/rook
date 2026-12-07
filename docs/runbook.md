@@ -96,7 +96,8 @@ changed game files.
 A recipe is not automatically complete merely because it is small: a missing local source, an
 unreadable profile or an invalid remote digest makes the command refuse before writing. A game
 module with no backup rules does not block the archive; it is listed as an omission and the
-manifest reports `complete: false`, so the gap is visible instead of silent.
+manifest reports `complete: false`, so the gap is visible instead of silent. External-store cards
+(for example Steam apps) are omissions by design and do not clear `complete`.
 
 The desktop package carries `rookd`, `rl`, the modules and a `VERSION` file. `run.sh` requires
 the bundled edge (`RL_REQUIRE_DAEMON=true` at build time), refuses a version mismatch between `VERSION` and

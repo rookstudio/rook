@@ -238,7 +238,9 @@ an absolute root, a stable id, and `BackupItem`s classified as `Metadata`, `Loca
 `RemoteContent` (locator plus SHA-256) or `Excluded` (with a reason). The platform writes the
 archive and the manifest; the game never chooses an archive path. A recipe bundles local content
 and records remote artifacts, while `--mode files` copies remote bytes. A game status without the
-capability makes `rl backup create` refuse instead of silently omitting the game.
+capability is recorded as an incomplete archive with a named omission. A card owned by an external
+store implements `IExternalStoreGame` instead: its omission is listed, but it does not make the
+launcher's own archive incomplete.
 
 The host also publishes `IContentReferences`, the blob tokens every durable save snapshot still
 names. A game that collects unreachable content must union that set with its own instance

@@ -203,7 +203,7 @@ game metadata whose archived bytes differ from its recorded hash. A non-empty fa
 failed restore. `rl backup restore` owns archive verification, staging, atomic apply and the pending
 `product.db.restore`; the game never copies bundled items again. A recipe bundles metadata and local
 content and records remote artifacts; `--mode files` copies the remote bytes too. A game status
-without `IBackupGame` is recorded as an incomplete archive with a named omission; the platform never guesses that game's files.
+without `IBackupGame` is recorded as an incomplete archive with a named omission; the platform never guesses that game's files. A catalog card owned by an external store implements `IExternalStoreGame`; its omission is listed without marking the launcher's own archive incomplete.
 
 Both kinds of capability are additive: a game with no content model, save model or backup rules
 simply does not implement them. An implementation is trusted startup code, exactly like every

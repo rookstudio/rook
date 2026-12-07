@@ -20,8 +20,7 @@ class _PartyGateway extends FakeLauncherGateway {
           fields: [CommandField(label: 'Sessions', value: '1')],
           payloadType: 'NetplaySessionsView',
           schemaVersion: 2,
-          payloadJson:
-              '{"sessions":[{"sessionId":"0123456789abcdef","role":"host","gameId":"minecraft","operationId":"party:0123456789abcdef","code":"RLPARTY1:test","address":"","port":25565,"udpPort":25566,"expiresAt":"2026-12-07T00:00:00Z","status":"running","path":"direct","rttMs":24,"connections":1,"sentBytes":123456,"receivedBytes":654321,"relay":"https://relay.example"}]}',
+          payloadJson: '{"sessions":[{"sessionId":"0123456789abcdef","role":"host","gameId":"minecraft","operationId":"party:0123456789abcdef","code":"RLPARTY1:test","address":"","port":25565,"udpPort":25566,"expiresAt":"2026-12-07T00:00:00Z","status":"running","path":"direct","rttMs":24,"connections":1,"sentBytes":123456,"receivedBytes":654321,"relay":"https://relay.example","connectionState":"connected","reconnects":0,"peers":[{"id":"aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899","state":"pending","connected":false},{"id":"11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff","state":"approved","connected":true}]}]}',
         );
       }
       if (argv.length >= 2 && argv[1] == 'host') {
@@ -64,6 +63,32 @@ void main() {
     expect(find.text('Join a session'), findsOneWidget);
     expect(find.textContaining('0123456789abcdef'), findsWidgets);
     expect(find.textContaining('direct · 24 ms'), findsOneWidget);
+    expect(find.text('2 peers · 1 pending · 1 approved'), findsOneWidget);
+    expect(find.text('aabbccddeeff · pending'), findsOneWidget);
+    expect(find.text('112233445566 · approved · connected'), findsOneWidget);
+
+    await tester.tap(find.text('Approve'));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    const peerId =
+        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
+    expect(
+      gateway.partyCommands.any(
+        (argv) => argv.join(' ') == 'party approve 0123456789abcdef $peerId',
+      ),
+      isTrue,
+    );
+
+    await tester.ensureVisible(find.byKey(const Key('admission-switch')));
+    await tester.drag(
+      find.byKey(const Key('admission-switch')),
+      const Offset(40, 0),
+    );
+    await tester.pump();
+    expect(
+      tester.widget<Switch>(find.byKey(const Key('admission-switch'))).value,
+      isTrue,
+    );
 
     await tester.tap(find.text('Host in daemon'));
     await tester.pump(const Duration(milliseconds: 500));
@@ -71,6 +96,7 @@ void main() {
     final host = gateway.partyCommands.firstWhere((argv) => argv[1] == 'host');
     expect(host, contains('--background'));
     expect(host, contains('--game'));
+    expect(host, contains('--admission'));
     expect(find.textContaining('Invite created'), findsOneWidget);
     expect(find.textContaining('RLPARTY1:test'), findsWidgets);
   });

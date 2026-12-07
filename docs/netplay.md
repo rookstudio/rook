@@ -9,9 +9,10 @@ implemented and tested. The module is a registry provider at
 
 Linux TCP and UDP host/join are proven end to end. The Windows x64 sidecar is cross-built with
 `cargo-xwin`, packaged beside the Linux binary, and exercised by a native `windows-latest` job that
-hosts and joins a local echo server; a native Windows game-client run remains open. A signed
-community relay directory with measured relay selection, per-guest admission/revocation,
-reconnect, QUIC Datagram, and game adapters beyond Minecraft remain open.
+hosts and joins a local echo server; a native Windows game-client run remains open. Per-guest
+admission and guest reconnect are implemented. A signed community relay directory with measured
+relay selection, a live relayed-path proof, QUIC Datagram, and game adapters beyond Minecraft
+remain open.
 
 ## 1. Decision
 
@@ -92,9 +93,14 @@ product, not a virtual LAN. None is a generic free game relay.
    launches the selected instance with `--quickPlayMultiplayer 127.0.0.1:<local-port>`. Without
    `--launch`, Rook prints the address to enter manually. Relay precedence is explicit `--relay`,
    then `ROOK_NET_RELAY`, then the invite's relay hints; with none of those the join uses iroh's
-   public relays.
-4. Only the declared TCP/UDP ports are forwarded. There is no admission prompt or password in this
-   version: possession of the code is the session capability until it expires.
+   public relays. A guest reconnects after a dropped connection by default: it retries the same
+   endpoint with exponential backoff (1, 2, 4, 8, 16, then 30 seconds per attempt) until ten
+   minutes or the session TTL passes. `--no-reconnect` restores the single-attempt behavior.
+4. Only the declared TCP/UDP ports are forwarded. By default possession of the code is the session
+   capability until it expires. A host adds `--admission` to hold each new endpoint in `pending`
+   and approve or deny that endpoint id with `rl party approve|deny`, or from the desktop Play
+   together panel; a denied or kicked endpoint stays blocked until it is approved or the session
+   ends. No password proof is asked in either mode.
 
 ```mermaid
 flowchart LR
@@ -120,9 +126,10 @@ hints and a per-session tunnel token. Roster cap, password proof and `shareProfi
 not present in the current envelope.
 
 Treat the code as a secret: the token is a bearer capability for the tunnel until its expiry. The
-host checks it before accepting flows, but there is no account identity or admission prompt in this
-version. The long-term design is to keep the code a discovery hint and authorize joins through the
-endpoint handshake plus host admission; that is not what ships today.
+host checks it before accepting flows; there is no account identity or password proof. Admission is
+about the stable endpoint id, not the code: a host that passes `--admission` approves each endpoint
+once, keeps that approval for the session, and a denied or kicked endpoint is refused on reconnect
+until it is approved or the session ends.
 
 ### 3.3 Build sync
 
@@ -208,9 +215,11 @@ environment: export `ROOK_NET_RELAY_TOKEN` before starting the daemon (the CLI n
 secret into the submit argv). A foreground session takes the token from the CLI environment. The sidecar
 binds its endpoint to that relay map; with no relay configured it uses iroh's public relays. It
 emits a `stats` JSON event alongside `hosting`/`joined`/`stopped` carrying `path`, `rttMs`,
-`sentBytes`, `receivedBytes`, `lostPackets`, `connections`, `relay` and an `updatedAt` sample
-timestamp; the `party status` view exposes that timestamp as `telemetryAt`. Both roles sample
-live connections every five seconds; the host aggregates every guest connection into one row.
+`sentBytes`, `receivedBytes`, `lostPackets`, `connections`, `relay`, `state`
+(`connected`/`reconnecting`), a `reconnects` counter and an `updatedAt` sample timestamp; the
+`party status` view exposes that timestamp as `telemetryAt` and the state as `connectionState`.
+Both roles sample live connections every five seconds; the host aggregates every guest connection
+into one row.
 `party status` reads telemetry from the session record's durable log tail, so a remembered
 session still reports its last sample after the command process is gone. Missing samples stay
 absent rather than being reported as zero.
@@ -219,13 +228,18 @@ absent rather than being reported as zero.
 
 ```text
 rl party host --game minecraft --yes
+rl party host --game minecraft --admission --yes
 rl party host 7777 --udp-port 7777 --yes --background
 rl party host --game minecraft --relay https://relay.example --yes
 ROOK_NET_RELAY=https://relay.example ROOK_NET_RELAY_TOKEN=<token> rl party host --game minecraft --yes
 rl party join CODE --launch --yes [--instance NAME]
 rl party join CODE --udp-local-port 0 --yes --background
+rl party join CODE --no-reconnect --yes
 rl party join CODE --relay https://relay.example --yes
 rl party status
+rl party approve SESSION GUEST
+rl party deny SESSION GUEST
+rl party kick SESSION GUEST
 rl party leave SESSION
 ```
 
@@ -234,11 +248,54 @@ Without `--background` the command stays in the foreground and Ctrl+C stops it. 
 resolves the record's process session and reports a live sidecar as running even when the daemon
 operation is gone; `party leave` stops that sidecar by session id and then removes the record.
 Each status row carries `path`, `rttMs`, `sentBytes`, `receivedBytes`, `lostPackets`,
-`connections`, `relay` and `telemetryAt` when the sidecar has sampled them. The desktop Play
-together panel uses the same four commands and its typed `party status` payload; it has no separate
-RPC. It exposes host, join, copy, UDP ports, launch, stop and one compact telemetry line per
-session (`direct · 24 ms · 1 peer · 1.2 MB ↑ / 4.5 MB ↓`), with the relay URL and sample time kept in
-the detail tooltip. Fields the daemon did not report are omitted.
+`connections`, `relay` and `telemetryAt` when the sidecar has sampled them, plus `connectionState`
+(`connected` or `reconnecting`), `reconnects` and a `peers` array of
+`{"id","state","connected"}` where `state` is `pending`, `approved` or `denied`. The host sidecar
+reports its guests in `peers`; a guest row may leave the array empty. Fields the daemon did not
+report are omitted. The desktop Play together panel uses the same commands and its typed `party status`
+payload; it has no separate RPC. It exposes host, join, copy, UDP ports, launch, stop, an
+"Ask me to approve guests" switch that adds `--admission`, a "Reconnect after a drop" switch that
+adds `--no-reconnect` when off, one compact telemetry line per session
+(`direct · 24 ms · 1 peer · 1.2 MB ↑ / 4.5 MB ↓`) and a compact peer list (short id plus state)
+with `Approve`/`Deny` for pending peers and `Kick` for approved or connected peers. The relay URL
+and sample time stay in the detail tooltip.
+
+Admission needs the local control channel. The host passes `--admission`; the launcher also
+supplies a control token through `--control-token` or `ROOK_NET_CONTROL_TOKEN` (the C# launcher
+always sets the environment for a host). `--admission` without a token is an error,
+and control is enabled whenever a token is present. The host binds a loopback TCP listener before
+printing its ready event; the event adds `"controlPort"` and `"admission": "prompt"|"open"`. The
+token is never part of the invite, never printed to stdout or `party status`, and the launcher
+censors it from logs. The control listener accepts one line `ROOKCTL1 <token>`, then one JSON
+command line, then writes one JSON response line; lines are capped at 4 KiB and connections use
+short timeouts.
+
+Control commands:
+
+```json
+{"command":"list"}
+{"command":"approve","guest":"<id or unique prefix>"}
+{"command":"deny","guest":"<id or unique prefix>"}
+{"command":"kick","guest":"<id or unique prefix>"}
+```
+
+`list` answers `{"ok":true,"admission":"prompt"|"open","peers":[{"id","guest","state","connected"}]}`
+where `guest` is the first 12 characters of the endpoint id. The other commands answer
+`{"ok":true,"id":"<full endpoint id>"}` or `{"ok":false,"error":"..."}`; a missing or ambiguous
+prefix is refused. `deny` and `kick` both add the endpoint to the session's denied set and close
+its live connection; `approve` clears the denial. A denied or kicked endpoint is refused on
+reconnect until it is approved or the session ends.
+
+With admission off, a new endpoint is admitted as before, without a prompt. With admission on, the
+host answers the guest's handshake stream with `PENDING` and waits up to 120 seconds for a decision,
+then writes `OK` (or `OK2` for a typed flow) or `NO` and finishes the stream. The guest's reconnect
+path reuses `ROOKNET1`/`ROOKNET2`; an already approved endpoint is auto-admitted. A `NO` response
+means the session is over for that guest: the sidecar emits `reconnect-denied` and stops instead
+of retrying. Otherwise a dropped guest connection emits `reconnecting` with the attempt number and
+delay, retries with exponential backoff (1, 2, 4, 8, 16, then 30 seconds), and emits
+`reconnected`. It gives up after ten minutes or the session TTL, whichever is sooner, with
+`reconnect-failed`; `--no-reconnect` disables the loop. While a reconnect is in flight, local TCP
+accepts are dropped so the game can retry; new UDP datagrams use the current connection.
 
 ### 5.4 Prerequisite: Minecraft Quick Play
 
@@ -260,12 +317,19 @@ because a dotted string comparison puts `26.4-snapshot-10` before `26.4-snapshot
 
 Modules are trusted in-process code, not a sandbox. A background netplay sidecar is owned by the
 durable `IProcessSessions` ledger, not by the daemon command child that started it. The child omits
-`ROOK_NET_PARENT_PID`, so the sidecar survives the CLI, the desktop and a daemon restart. Its TTL
-and an explicit `party leave` are the lifetime bounds; `party status` resolves the record's process
-session id and reports a live sidecar as `running`, an exited or unknown one as `not-running`, and
-a recorded failure as `failed`. `party leave` stops the process session (best effort) and cancels
-the daemon operation when it still exists, then removes the record. A record written before the
-ledger carried the id has no verified process start time, so it is only cleared.
+`ROOK_NET_PARENT_PID`, so the sidecar survives the CLI, the desktop and a daemon restart. The
+record's id and pid are a durable process session. Its TTL and an explicit `party leave` are the
+lifetime bounds; `party status` resolves the record's process session id and reports a live
+sidecar as `running`, an exited or unknown one as `not-running`, and a recorded failure as
+`failed`. `party leave` stops the process session (best effort) and cancels the daemon operation
+when it still exists, then removes the record. A record written before the ledger carried the id
+has no verified process start time, so it is only cleared.
+
+The host sidecar also owns the session's admission state: approved endpoints, pending decisions and
+the denied set live in the sidecar process. `deny` and `kick` add to that set and close the live
+connection, `approve` clears it, and the set dies with the sidecar or session TTL. A guest
+reconnect therefore cannot re-enter a denied session; an approved endpoint is admitted again
+without a new prompt.
 
 ## 6. Relay and economics
 
@@ -294,14 +358,21 @@ zero-config default only because they are rate-limited and unauthenticated.
 
 ## 7. Security and consent
 
-- The `RLPARTY1` code is a capability in v1: it carries a per-session token, checked by the host
-  sidecar. Treat it as a secret and let it expire. A future version keeps the code a discovery
-  hint and adds endpoint authentication plus host admission.
+- The `RLPARTY1` code is a capability: it carries a per-session token, checked by the host
+  sidecar. Treat it as a secret and let it expire. Host admission is separate from the code and
+  keys on the stable endpoint id: an approved endpoint is admitted again after a reconnect, while
+  a denied or kicked endpoint stays blocked until approved or the session ends.
+- The admission control channel is a loopback-only TCP listener authenticated by a per-session
+  token from `--control-token` or `ROOK_NET_CONTROL_TOKEN`. Lines are capped at 4 KiB and
+  connections use short timeouts. The token is never written to the invite, stdout events or
+  `party status`, and the launcher censors it in logs. A host cannot enable admission without a
+  token.
 - Only the declared TCP and UDP game ports are forwarded. There is no default route, no LAN peer
   discovery, no filesystem or daemon RPC exposure. UDP is framed over QUIC streams, so the sidecar
   does not expose a general IP tunnel or a datagram amplification surface.
 - TTL is enforced by both the invite and the sidecar; code replay within the TTL is accepted by
-  design, so rotate the code by restarting the host. Host admission and password proof are planned.
+  design, so rotate the code by restarting the host. Password proof remains planned; admission does
+  not replace code secrecy.
 - QUIC/TLS is end-to-end; a relay sees ciphertext and metadata only. `ROOK_NET_RELAY_TOKEN`
   authenticates a private relay and stays deployment configuration; invites carry relay hints, not
   the token. Stats expose path, relay and traffic counters to the local operator only.
@@ -335,6 +406,13 @@ Hermetic:
   comma-separated list and `ROOK_NET_RELAY_TOKEN` reach the sidecar; default stays public relays.
 - Stats: `stats` event parse, absent-field omission, host five-second aggregation, and telemetry
   recovery from the durable log tail after the command process exits.
+- Admission state machine: pending → approved/denied/kicked, approve clearing a denial, unique
+  prefix resolution and ambiguity refusal, and a denied endpoint refused on reconnect.
+- Control protocol: token authentication, `list`/`approve`/`deny`/`kick` parsing, the 4 KiB line
+  cap and short timeouts, and rejection of a missing or wrong token.
+- Admission answer framing: `PENDING` held open, then `OK`/`OK2` or `NO` with the stream finished.
+- Guest reconnect: backoff schedule and cap, ten-minute/TTL deadline, `--no-reconnect`, `NO`
+  meaning `reconnect-denied`, and `state`/`reconnects` in the stats and status views.
 
 Live:
 
@@ -342,23 +420,30 @@ Live:
 - Minecraft Java: host opens LAN, guest joins by code; check world load, chunk streaming, ping.
 - Terraria, RimWorld, SS14, Hytale dedicated, Valheim Steam dedicated as adapters land.
 - Soak: 2-hour session, module reload, daemon restart, network change (Wi-Fi → wired).
+- Admission: host with `--admission`, approve one guest and deny another; verify the pending row,
+  that the denied guest cannot reconnect, and that `kick` drops the live connection while the
+  endpoint stays blocked.
+- Guest reconnect: drop the guest's network, verify backoff, `reconnected`, and continued play;
+  then run with `--no-reconnect` and verify the session stops.
 - Read `party status` stats to compare RTT, throughput, packet loss and relay egress per game-hour
   on direct and relayed paths.
 
 Acceptance for v1: Minecraft Java host/join by one code on Linux and Windows; direct and relayed
 paths both work; only the game port is reachable; Quick Play works on 1.20+ and the calendar
-scheme; a 2-hour session survives without crashes; `party status` reports the live path, RTT and
-traffic counters. Code replay within the TTL is accepted in v1. The Linux TCP and UDP paths are
-proven end-to-end through the CLI; the Windows sidecar TCP and UDP host/join is proven by the
-native Windows CI job, while a native Windows game run and a relayed path remain open.
+scheme; a 2-hour session survives without crashes; `party status` reports the live path, RTT,
+traffic counters and admission peers; a denied guest stays blocked while an approved guest
+reconnects. Code replay within the TTL is accepted in v1. The Linux TCP and UDP paths are proven
+end-to-end through the CLI; the Windows sidecar TCP and UDP host/join is proven by the native
+Windows CI job, while a native Windows game run, a live relayed-path proof and the signed relay
+directory remain open.
 
 ## 9. Roadmap
 
 | Phase | Scope | Effort |
 |---|---|---|
 | 0 | ReLib Quick Play + version gate; fix launch tests — **implemented** | ~1 week |
-| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, TCP+UDP CLI host/join, daemon-owned background sessions, `party status/leave`, custom relays (`--relay`/`ROOK_NET_RELAY`/token), live stats and desktop telemetry, desktop Play together panel — **implemented on Linux and native-Windows-CI-sidecar-tested**; native Windows game run, signed relay directory/measured selection, admission and reconnect remain | 2–4 weeks |
-| 2 | Self-hosted relay + token broker; signed community relay directory with measured selection; per-guest admission/revocation; Terraria/RimWorld/SS14/Hytale dedicated/Valheim Steam; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
+| 1 | `Re.Module.Netplay` provider package, `rook-net` iroh helper, `RLPARTY1`, Minecraft LAN discovery/status fallback and Quick Play launch, TCP+UDP CLI host/join, daemon-owned background sessions, `party status/leave`, custom relays (`--relay`/`ROOK_NET_RELAY`/token), live stats and desktop telemetry, desktop Play together panel, per-guest admission prompt/revocation and guest reconnect — **implemented on Linux and native-Windows-CI-sidecar-tested**; native Windows game run, signed relay directory/measured selection and a live relayed-path proof remain | 2–4 weeks |
+| 2 | Self-hosted relay + token broker; signed community relay directory with measured selection; Terraria/RimWorld/SS14/Hytale dedicated/Valheim Steam; e4mc/Auto LAN opt-in fallback | 2–4 weeks |
 | 3 | Bedrock TCP+UDP forward + candidate advertisement; Hytale share-code candidate rewrite; optional BYO ZeroTier L2; MC dedicated autopilot | 3–6 weeks |
 
 Non-goals: DRG (Steam lobby), Valheim Crossplay (PlayFab), Steam/EOS matchmaking-only games, a
@@ -377,9 +462,9 @@ generic "all games" badge, and bundling a VPN driver/controller.
 - A background sidecar now outlives the daemon command child through the durable process ledger,
   but its TTL is the only bound besides `party leave`. A supervised record from before the ledger
   is only cleared, never stopped by pid.
-- Explicit custom relays and live stats are implemented; a signed community relay directory with
-  measured relay selection, per-guest admission prompt/revocation, reconnect, QUIC Datagram and
-  game adapters beyond Minecraft remain open.
+- Explicit custom relays, live stats, per-guest admission/revocation and guest reconnect are
+  implemented; a signed community relay directory with measured relay selection, a live
+  relayed-path proof, QUIC Datagram and game adapters beyond Minecraft remain open.
 - Relay egress for modpack/world transfers; cap or bypass before a public launch.
 
 ## 11. Community relays, sidecar ownership, and adjacent ideas

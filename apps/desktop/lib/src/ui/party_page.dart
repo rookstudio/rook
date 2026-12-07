@@ -7,6 +7,30 @@ import 'package:rook_desktop/src/state/launcher_controller.dart';
 import 'package:rook_desktop/src/ui/components.dart';
 import 'package:rook_desktop/src/ui/launcher_glyphs.dart';
 
+/// One admitted or waiting endpoint reported under a session's `peers`.
+class _NetplayPeer {
+  const _NetplayPeer({
+    required this.id,
+    required this.state,
+    required this.connected,
+  });
+
+  factory _NetplayPeer.fromJson(Map<String, dynamic> json) => _NetplayPeer(
+    id: text(json['id']),
+    state: text(json['state']),
+    connected: boolean(json['connected']),
+  );
+
+  final String id;
+  final String state;
+  final bool connected;
+
+  bool get pending => state == 'pending';
+  bool get approved => state == 'approved';
+  String get shortId => id.length <= 12 ? id : id.substring(0, 12);
+  String get label => connected && approved ? '$state · connected' : state;
+}
+
 /// One netplay session reported by `rl party status`.
 class _NetplaySession {
   const _NetplaySession({
@@ -29,9 +53,14 @@ class _NetplaySession {
     required this.lostPackets,
     required this.connections,
     required this.telemetryAt,
+    required this.connectionState,
+    required this.reconnects,
+    required this.peers,
   });
 
-  factory _NetplaySession.fromJson(Map<String, dynamic> json) => _NetplaySession(
+  factory _NetplaySession.fromJson(
+    Map<String, dynamic> json,
+  ) => _NetplaySession(
     sessionId: text(json['sessionId']),
     role: text(json['role']),
     gameId: text(json['gameId']),
@@ -51,6 +80,11 @@ class _NetplaySession {
     lostPackets: _number(json['lostPackets']),
     connections: _number(json['connections']),
     telemetryAt: text(json['telemetryAt']),
+    connectionState: text(json['connectionState']),
+    reconnects: _number(json['reconnects']) ?? 0,
+    peers: [
+      for (final item in objectList(json['peers'])) _NetplayPeer.fromJson(item),
+    ],
   );
 
   static int? _number(Object? value) =>
@@ -75,8 +109,14 @@ class _NetplaySession {
   final int? lostPackets;
   final int? connections;
   final String telemetryAt;
+  final String connectionState;
+  final int reconnects;
+  final List<_NetplayPeer> peers;
 
   bool get running => status == 'running';
+  int get pendingPeers => peers.where((peer) => peer.state == 'pending').length;
+  int get approvedPeers =>
+      peers.where((peer) => peer.state == 'approved').length;
   String get endpoint => code.isNotEmpty ? code : address;
 
   /// A single compact line for the session row; missing fields are omitted so an older
@@ -85,9 +125,11 @@ class _NetplaySession {
     final parts = <String>[
       if (path.isNotEmpty) path,
       if (rttMs != null) '$rttMs ms',
+      if (connectionState == 'reconnecting') 'reconnecting',
       if (connections != null)
         connections == 1 ? '1 peer' : '$connections peers',
     ];
+    if (reconnects > 0) parts.add('$reconnects reconnects');
     final sent = sentBytes == null ? null : _bytes(sentBytes!);
     final received = receivedBytes == null ? null : _bytes(receivedBytes!);
     if (sent != null && received != null) {
@@ -99,6 +141,18 @@ class _NetplaySession {
     }
     if (lostPackets != null) parts.add('$lostPackets lost');
     return parts.join(' · ');
+  }
+
+  /// Counts and states for the compact peer list under a session row.
+  String get peerSummary {
+    if (peers.isEmpty) return '';
+    final denied = peers.where((peer) => peer.state == 'denied').length;
+    return [
+      '${peers.length} ${peers.length == 1 ? 'peer' : 'peers'}',
+      if (pendingPeers > 0) '$pendingPeers pending',
+      if (approvedPeers > 0) '$approvedPeers approved',
+      if (denied > 0) '$denied denied',
+    ].join(' · ');
   }
 
   /// Relay and sample time are detail, not headline: they stay out of the compact line.
@@ -146,6 +200,8 @@ class _PartyPageState extends State<PartyPage> {
   bool _loading = true;
   bool _busy = false;
   bool _launch = false;
+  bool _admission = false;
+  bool _reconnect = true;
   String? _error;
   String? _notice;
   String? _actionCode;
@@ -206,6 +262,7 @@ class _PartyPageState extends State<PartyPage> {
     argv.addAll(['--game', game, '--ttl', _ttl(_hostTtl)]);
     final udp = int.tryParse(_hostUdp.text.trim());
     if (udp != null && udp > 0) argv.addAll(['--udp-port', '$udp']);
+    if (_admission) argv.add('--admission');
     argv.addAll(['--background', '--yes']);
     setState(() {
       _busy = true;
@@ -220,7 +277,9 @@ class _PartyPageState extends State<PartyPage> {
     setState(() {
       _busy = false;
       if (!result.succeeded) {
-        _error = result.error.isEmpty ? 'The daemon refused the session.' : result.error;
+        _error = result.error.isEmpty
+            ? 'The daemon refused the session.'
+            : result.error;
         return;
       }
       _actionCode = fields['Code'];
@@ -253,6 +312,7 @@ class _PartyPageState extends State<PartyPage> {
       '--yes',
     ];
     if (_launch) argv.add('--launch');
+    if (!_reconnect) argv.add('--no-reconnect');
     setState(() {
       _busy = true;
       _error = null;
@@ -266,7 +326,9 @@ class _PartyPageState extends State<PartyPage> {
     setState(() {
       _busy = false;
       if (!result.succeeded) {
-        _error = result.error.isEmpty ? 'The daemon refused the join.' : result.error;
+        _error = result.error.isEmpty
+            ? 'The daemon refused the join.'
+            : result.error;
         return;
       }
       _actionAddress = fields['Address'];
@@ -293,9 +355,47 @@ class _PartyPageState extends State<PartyPage> {
     setState(() {
       _busy = false;
       if (!result.succeeded) {
-        _error = result.error.isEmpty ? 'The session could not be stopped.' : result.error;
+        _error = result.error.isEmpty
+            ? 'The session could not be stopped.'
+            : result.error;
       } else {
         _notice = 'Stopped ${session.sessionId}.';
+      }
+    });
+    await _refresh();
+  }
+
+  Future<void> _peerAction(
+    _NetplaySession session,
+    _NetplayPeer peer,
+    String command,
+  ) async {
+    if (_locked) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    final result = await widget.controller.runCommand([
+      'party',
+      command,
+      session.sessionId,
+      peer.id,
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (!result.succeeded) {
+        _error = result.error.isEmpty
+            ? 'The daemon refused to $command ${peer.shortId}.'
+            : result.error;
+      } else {
+        _notice = switch (command) {
+          'approve' => 'Approved ${peer.shortId}.',
+          'deny' => 'Denied ${peer.shortId}; the endpoint stays blocked.',
+          'kick' => 'Kicked ${peer.shortId}; the endpoint stays blocked.',
+          _ => 'Updated ${peer.shortId}.',
+        };
       }
     });
     await _refresh();
@@ -339,7 +439,8 @@ class _PartyPageState extends State<PartyPage> {
                     'stays valid until you leave or the TTL expires.',
                 trailing: wide
                     ? StatusPill(
-                        label: '${_sessions.where((s) => s.running).length} RUNNING',
+                        label:
+                            '${_sessions.where((s) => s.running).length} RUNNING',
                         color: scheme.primary,
                         icon: LauncherGlyphs.gamepad,
                       )
@@ -429,15 +530,12 @@ class _PartyPageState extends State<PartyPage> {
         children: [
           SectionHeader(
             title: 'Host a game',
-            caption:
-                'Omit the port to let an installed adapter discover a running LAN world.',
+            caption: 'Omit the port to let an installed adapter discover a running LAN world.',
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _hostGame,
-            decoration: const InputDecoration(
-              hintText: 'Game id (minecraft)',
-            ),
+            decoration: const InputDecoration(hintText: 'Game id (minecraft)'),
           ),
           const SizedBox(height: 10),
           Row(
@@ -471,6 +569,15 @@ class _PartyPageState extends State<PartyPage> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          Switch(
+            key: const Key('admission-switch'),
+            value: _admission,
+            onChanged: _locked
+                ? null
+                : (value) => setState(() => _admission = value),
+          ),
+          const Text('Ask me to approve guests'),
           const SizedBox(height: 14),
           FilledButton.icon(
             onPressed: _locked ? null : _host,
@@ -538,9 +645,19 @@ class _PartyPageState extends State<PartyPage> {
           ),
           Switch(
             value: _launch,
-            onChanged: _locked ? null : (value) => setState(() => _launch = value),
+            onChanged: _locked
+                ? null
+                : (value) => setState(() => _launch = value),
           ),
           const Text('Launch the game adapter automatically'),
+          Switch(
+            key: const Key('reconnect-switch'),
+            value: _reconnect,
+            onChanged: _locked
+                ? null
+                : (value) => setState(() => _reconnect = value),
+          ),
+          const Text('Reconnect after a drop'),
           const SizedBox(height: 8),
           FilledButton.icon(
             onPressed: _locked ? null : _join,
@@ -563,8 +680,7 @@ class _PartyPageState extends State<PartyPage> {
         children: [
           SectionHeader(
             title: 'Sessions',
-            caption:
-                'Records are local hints; status comes from the daemon operation list.',
+            caption: 'Records are local hints; status comes from the daemon operation list.',
             trailing: TextButton.icon(
               onPressed: _locked ? null : _refresh,
               icon: const GlyphIcon(LauncherGlyphs.refresh, size: 15),
@@ -588,6 +704,9 @@ class _PartyPageState extends State<PartyPage> {
                 session: session,
                 onLeave: () => _leave(session),
                 onCopy: () => _copy(session.endpoint, 'Endpoint'),
+                onApprove: (peer) => _peerAction(session, peer, 'approve'),
+                onDeny: (peer) => _peerAction(session, peer, 'deny'),
+                onKick: (peer) => _peerAction(session, peer, 'kick'),
               ),
               if (session != _sessions.last) const SizedBox(height: 10),
             ],
@@ -610,18 +729,17 @@ class _PartyPageState extends State<PartyPage> {
           width: 104,
           child: Text(
             label,
-            style: AppTextStyle.caption1.of(context).copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant),
           ),
         ),
         Expanded(
           child: Text(
             value,
-            style: AppTextStyle.caption1.of(context).copyWith(
-              color: scheme.primary,
-              fontFamily: 'monospace',
-            ),
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: scheme.primary, fontFamily: 'monospace'),
           ),
         ),
         IconButton(
@@ -639,11 +757,17 @@ class _SessionRow extends StatelessWidget {
     required this.session,
     required this.onLeave,
     required this.onCopy,
+    required this.onApprove,
+    required this.onDeny,
+    required this.onKick,
   });
 
   final _NetplaySession session;
   final VoidCallback onLeave;
   final VoidCallback onCopy;
+  final ValueChanged<_NetplayPeer> onApprove;
+  final ValueChanged<_NetplayPeer> onDeny;
+  final ValueChanged<_NetplayPeer> onKick;
 
   @override
   Widget build(BuildContext context) {
@@ -675,9 +799,9 @@ class _SessionRow extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             '${session.sessionId}  ·  ${session.operationId}',
-            style: AppTextStyle.caption1.of(context).copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant),
           ),
           if (session.telemetry.isNotEmpty) ...[
             const SizedBox(height: 4),
@@ -689,12 +813,24 @@ class _SessionRow extends StatelessWidget {
                 session.telemetry,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTextStyle.caption1.of(context).copyWith(
-                  color: scheme.onSurfaceVariant,
-                  fontFamily: 'monospace',
-                ),
+                style: AppTextStyle.caption1
+                    .of(context)
+                    .copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontFamily: 'monospace',
+                    ),
               ),
             ),
+          ],
+          if (session.peers.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              session.peerSummary,
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+            for (final peer in session.peers) _peerRow(context, peer),
           ],
           if (endpoint.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -702,17 +838,18 @@ class _SessionRow extends StatelessWidget {
               endpoint,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: AppTextStyle.caption1.of(context).copyWith(
-                color: scheme.primary,
-                fontFamily: 'monospace',
-              ),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.primary, fontFamily: 'monospace'),
             ),
           ],
           if (session.error.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
               session.error,
-              style: AppTextStyle.caption1.of(context).copyWith(color: scheme.error),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: scheme.error),
             ),
           ],
           const SizedBox(height: 8),
@@ -735,6 +872,36 @@ class _SessionRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _peerRow(BuildContext context, _NetplayPeer peer) {
+    final scheme = context.colorScheme;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            '${peer.shortId} · ${peer.label}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontFamily: 'monospace',
+                ),
+          ),
+        ),
+        if (peer.pending || peer.state == 'denied')
+          TextButton(
+            onPressed: () => onApprove(peer),
+            child: const Text('Approve'),
+          ),
+        if (peer.pending)
+          TextButton(onPressed: () => onDeny(peer), child: const Text('Deny')),
+        if (peer.approved || peer.connected)
+          TextButton(onPressed: () => onKick(peer), child: const Text('Kick')),
+      ],
     );
   }
 }

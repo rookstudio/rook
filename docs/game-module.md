@@ -233,6 +233,27 @@ restore confinement. The platform commands are `rl content list|search|plan` and
 `rl saves list|create|restore|delete`; a game may keep its own command surface over the same
 records.
 
+A game may also implement `IDiagnostics` on the same status object:
+
+```csharp
+internal sealed class AcmeGameStatus(...) : IGameStatus, IDiagnostics
+{
+    public Task<IReadOnlyList<DiagnosticSource>> ListSourcesAsync(
+        string instanceId, CancellationToken ct) =>
+        // absolute paths inside the instance, e.g. logs/latest.log or crash-reports/newest.txt
+        ...;
+
+    public Task<DiagnosticReport> DiagnoseAsync(
+        DiagnosticRequest request, CancellationToken ct) =>
+        // bounded reads and stable `acme.*` cause ids; no writes, no network
+        ...;
+}
+```
+
+`DiagnosticsWorkflow` validates the declared paths, clamps the request and normalizes the report.
+`rl diagnose --game <id> --instance <id>` is the neutral surface; `--strict` makes error findings
+fail the command. The game owns the rules and excerpts; the platform owns the report shape.
+
 Set `PlayDescriptor.NativeRichPresence: true` only when the game has its own Discord Rich Presence.
 The optional Discord provider then leaves that game's own RPC in control in `auto` mode instead of
 publishing a competing Rook activity. Users can override the decision per game with

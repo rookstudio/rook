@@ -165,7 +165,15 @@ public sealed record ShareImportInput(
     bool AllowUserData = false,
     [property: Flag("--replace", help: "Allow replacing files that already exist.",
         Effect = ParamEffect.Write)]
-    bool Replace = false);
+    bool Replace = false,
+    [property: Option("--only", help:
+        "Comma-separated content entry ids to include from the manifest. Use 'rl share preview' "
+        + "to list them.")]
+    string? Only = null,
+    [property: Option("--skip", help:
+        "Comma-separated content entry ids to leave out of the manifest. Cannot be combined "
+        + "with --only.")]
+    string? Skip = null);
 
 /// <summary>Checks or applies the newest revision of one followed profile.</summary>
 [Command("re.product/share.update", Summary = "Check or apply a followed profile's next revision",

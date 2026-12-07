@@ -7,12 +7,16 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
   switch (type) {
     case 'ContentResolution':
       return ContentResolution.fromJson(json);
+    case 'ContentStoreRebalance':
+      return ContentStoreRebalance.fromJson(json);
     case 'ContentStoreRelocation':
       return ContentStoreRelocation.fromJson(json);
     case 'ContentStoreUsage':
       return ContentStoreUsage.fromJson(json);
     case 'ContentStoreVerification':
       return ContentStoreVerification.fromJson(json);
+    case 'DiagnosticReport':
+      return DiagnosticReport.fromJson(json);
     case 'GameStats':
       return GameStats.fromJson(json);
     case 'LauncherAccountBindingsView':
@@ -97,9 +101,11 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
 /// The schema version each payload root declares.
 const Map<String, int> payloadSchemaVersions = {
   'ContentResolution': 2,
+  'ContentStoreRebalance': 2,
   'ContentStoreRelocation': 2,
   'ContentStoreUsage': 2,
   'ContentStoreVerification': 2,
+  'DiagnosticReport': 2,
   'GameStats': 2,
   'LauncherAccountBindingsView': 2,
   'LauncherAccountList': 2,
@@ -460,6 +466,46 @@ class ContentStoreCorruption {
       };
 }
 
+class ContentStoreRebalance {
+  const ContentStoreRebalance({
+    this.roots = const [],
+    this.moved = 0,
+    this.skipped = 0,
+    this.movedBytes = 0,
+    this.corrupt = const [],
+    this.healthy = false,
+    this.withinTargets = false,
+  });
+  final List<ContentStoreRootBalance> roots;
+  final int moved;
+  final int skipped;
+  final int movedBytes;
+  final List<ContentStoreCorruption> corrupt;
+  final bool healthy;
+  final bool withinTargets;
+
+  factory ContentStoreRebalance.fromJson(Map<String, dynamic> json) =>
+      ContentStoreRebalance(
+        roots: _list(json['roots'], (item) => ContentStoreRootBalance.fromJson(_object(item))),
+        moved: _int(json['moved']),
+        skipped: _int(json['skipped']),
+        movedBytes: _int(json['movedBytes']),
+        corrupt: _list(json['corrupt'], (item) => ContentStoreCorruption.fromJson(_object(item))),
+        healthy: _bool(json['healthy']),
+        withinTargets: _bool(json['withinTargets']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'roots': [for (final item in roots) item.toJson()],
+        'moved': moved,
+        'skipped': skipped,
+        'movedBytes': movedBytes,
+        'corrupt': [for (final item in corrupt) item.toJson()],
+        'healthy': healthy,
+        'withinTargets': withinTargets,
+      };
+}
+
 class ContentStoreRelocation {
   const ContentStoreRelocation({
     this.source = '',
@@ -500,27 +546,87 @@ class ContentStoreRelocation {
       };
 }
 
+class ContentStoreRootBalance {
+  const ContentStoreRootBalance({
+    this.root = '',
+    this.bytes = 0,
+    this.capacityBytes = null,
+  });
+  final String root;
+  final int bytes;
+  final int? capacityBytes;
+
+  factory ContentStoreRootBalance.fromJson(Map<String, dynamic> json) =>
+      ContentStoreRootBalance(
+        root: _string(json['root']),
+        bytes: _int(json['bytes']),
+        capacityBytes: _intOrNull(json['capacityBytes']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'root': root,
+        'bytes': bytes,
+        'capacityBytes': capacityBytes,
+      };
+}
+
+class ContentStoreRootUsage {
+  const ContentStoreRootUsage({
+    this.root = '',
+    this.blobCount = 0,
+    this.bytes = 0,
+    this.capacityBytes = null,
+    this.freeBytes = null,
+  });
+  final String root;
+  final int blobCount;
+  final int bytes;
+  final int? capacityBytes;
+  final int? freeBytes;
+
+  factory ContentStoreRootUsage.fromJson(Map<String, dynamic> json) =>
+      ContentStoreRootUsage(
+        root: _string(json['root']),
+        blobCount: _int(json['blobCount']),
+        bytes: _int(json['bytes']),
+        capacityBytes: _intOrNull(json['capacityBytes']),
+        freeBytes: _intOrNull(json['freeBytes']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'root': root,
+        'blobCount': blobCount,
+        'bytes': bytes,
+        'capacityBytes': capacityBytes,
+        'freeBytes': freeBytes,
+      };
+}
+
 class ContentStoreUsage {
   const ContentStoreUsage({
     this.blobCount = 0,
     this.totalBytes = 0,
     this.algorithms = const [],
+    this.roots = const [],
   });
   final int blobCount;
   final int totalBytes;
   final List<ContentStoreAlgorithmUsage> algorithms;
+  final List<ContentStoreRootUsage> roots;
 
   factory ContentStoreUsage.fromJson(Map<String, dynamic> json) =>
       ContentStoreUsage(
         blobCount: _int(json['blobCount']),
         totalBytes: _int(json['totalBytes']),
         algorithms: _list(json['algorithms'], (item) => ContentStoreAlgorithmUsage.fromJson(_object(item))),
+        roots: _list(json['roots'], (item) => ContentStoreRootUsage.fromJson(_object(item))),
       );
 
   Map<String, dynamic> toJson() => {
         'blobCount': blobCount,
         'totalBytes': totalBytes,
         'algorithms': [for (final item in algorithms) item.toJson()],
+        'roots': [for (final item in roots) item.toJson()],
       };
 }
 
@@ -549,6 +655,134 @@ class ContentStoreVerification {
         'corrupt': [for (final item in corrupt) item.toJson()],
         'strays': strays,
         'healthy': healthy,
+      };
+}
+
+class DiagnosticEvidence {
+  const DiagnosticEvidence({
+    this.sourceId = '',
+    this.line = null,
+    this.excerpt = '',
+  });
+  final String sourceId;
+  final int? line;
+  final String excerpt;
+
+  factory DiagnosticEvidence.fromJson(Map<String, dynamic> json) =>
+      DiagnosticEvidence(
+        sourceId: _string(json['sourceId']),
+        line: _intOrNull(json['line']),
+        excerpt: _string(json['excerpt']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'sourceId': sourceId,
+        'line': line,
+        'excerpt': excerpt,
+      };
+}
+
+class DiagnosticFinding {
+  const DiagnosticFinding({
+    this.code = '',
+    this.severity = '',
+    this.title = '',
+    this.detail = '',
+    this.next = null,
+    this.confidence = 0,
+    this.evidence = const [],
+  });
+  final String code;
+  final String severity;
+  final String title;
+  final String detail;
+  final String? next;
+  final double confidence;
+  final List<DiagnosticEvidence> evidence;
+
+  factory DiagnosticFinding.fromJson(Map<String, dynamic> json) =>
+      DiagnosticFinding(
+        code: _string(json['code']),
+        severity: _string(json['severity']),
+        title: _string(json['title']),
+        detail: _string(json['detail']),
+        next: _stringOrNull(json['next']),
+        confidence: _double(json['confidence']),
+        evidence: _list(json['evidence'], (item) => DiagnosticEvidence.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'code': code,
+        'severity': severity,
+        'title': title,
+        'detail': detail,
+        'next': next,
+        'confidence': confidence,
+        'evidence': [for (final item in evidence) item.toJson()],
+      };
+}
+
+class DiagnosticReport {
+  const DiagnosticReport({
+    this.gameId = '',
+    this.instanceId = '',
+    this.generatedUtc = '',
+    this.findings = const [],
+    this.warnings = const [],
+    this.sources = const [],
+  });
+  final String gameId;
+  final String instanceId;
+  final String generatedUtc;
+  final List<DiagnosticFinding> findings;
+  final List<String> warnings;
+  final List<DiagnosticSource> sources;
+
+  factory DiagnosticReport.fromJson(Map<String, dynamic> json) =>
+      DiagnosticReport(
+        gameId: _string(json['gameId']),
+        instanceId: _string(json['instanceId']),
+        generatedUtc: _string(json['generatedUtc']),
+        findings: _list(json['findings'], (item) => DiagnosticFinding.fromJson(_object(item))),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+        sources: _list(json['sources'], (item) => DiagnosticSource.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'generatedUtc': generatedUtc,
+        'findings': [for (final item in findings) item.toJson()],
+        'warnings': warnings,
+        'sources': [for (final item in sources) item.toJson()],
+      };
+}
+
+class DiagnosticSource {
+  const DiagnosticSource({
+    this.id = '',
+    this.kind = '',
+    this.path = '',
+    this.displayName = null,
+  });
+  final String id;
+  final String kind;
+  final String path;
+  final String? displayName;
+
+  factory DiagnosticSource.fromJson(Map<String, dynamic> json) =>
+      DiagnosticSource(
+        id: _string(json['id']),
+        kind: _string(json['kind']),
+        path: _string(json['path']),
+        displayName: _stringOrNull(json['displayName']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kind': kind,
+        'path': path,
+        'displayName': displayName,
       };
 }
 
@@ -1628,6 +1862,50 @@ class LauncherShareCodeView {
       };
 }
 
+class LauncherShareFileView {
+  const LauncherShareFileView({
+    this.id = '',
+    this.change = '',
+    this.name = '',
+    this.version = null,
+    this.size = 0,
+    this.required = false,
+    this.trusted = false,
+    this.reason = null,
+  });
+  final String id;
+  final String change;
+  final String name;
+  final String? version;
+  final int size;
+  final bool required;
+  final bool trusted;
+  final String? reason;
+
+  factory LauncherShareFileView.fromJson(Map<String, dynamic> json) =>
+      LauncherShareFileView(
+        id: _string(json['id']),
+        change: _string(json['change']),
+        name: _string(json['name']),
+        version: _stringOrNull(json['version']),
+        size: _int(json['size']),
+        required: _bool(json['required']),
+        trusted: _bool(json['trusted']),
+        reason: _stringOrNull(json['reason']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'change': change,
+        'name': name,
+        'version': version,
+        'size': size,
+        'required': required,
+        'trusted': trusted,
+        'reason': reason,
+      };
+}
+
 class LauncherShareImportView {
   const LauncherShareImportView({
     required this.profile,
@@ -1674,6 +1952,7 @@ class LauncherSharePreviewView {
     this.downloadBytes = 0,
     this.conflicts = const [],
     this.warnings = const [],
+    this.files = const [],
   });
   final String name;
   final String profileName;
@@ -1691,6 +1970,7 @@ class LauncherSharePreviewView {
   final int downloadBytes;
   final List<String> conflicts;
   final List<String> warnings;
+  final List<LauncherShareFileView> files;
 
   factory LauncherSharePreviewView.fromJson(Map<String, dynamic> json) =>
       LauncherSharePreviewView(
@@ -1710,6 +1990,7 @@ class LauncherSharePreviewView {
         downloadBytes: _int(json['downloadBytes']),
         conflicts: _list(json['conflicts'], (item) => _string(item)),
         warnings: _list(json['warnings'], (item) => _string(item)),
+        files: _list(json['files'], (item) => LauncherShareFileView.fromJson(_object(item))),
       );
 
   Map<String, dynamic> toJson() => {
@@ -1729,6 +2010,7 @@ class LauncherSharePreviewView {
         'downloadBytes': downloadBytes,
         'conflicts': conflicts,
         'warnings': warnings,
+        'files': [for (final item in files) item.toJson()],
       };
 }
 

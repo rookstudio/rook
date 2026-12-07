@@ -39,6 +39,47 @@
         }
       }
     },
+    "ContentStoreRebalance": {
+      "schemaVersion": 2,
+      "properties": {
+        "roots": {
+          "type": "array",
+          "items": {
+            "ref": "ContentStoreRootBalance",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "moved": {
+          "type": "integer",
+          "nullable": false
+        },
+        "skipped": {
+          "type": "integer",
+          "nullable": false
+        },
+        "movedBytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "corrupt": {
+          "type": "array",
+          "items": {
+            "ref": "ContentStoreCorruption",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "healthy": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "withinTargets": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
     "ContentStoreRelocation": {
       "schemaVersion": 2,
       "properties": {
@@ -94,6 +135,14 @@
             "nullable": false
           },
           "nullable": false
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "ref": "ContentStoreRootUsage",
+            "nullable": false
+          },
+          "nullable": false
         }
       }
     },
@@ -122,6 +171,47 @@
         },
         "healthy": {
           "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "DiagnosticReport": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "generatedUtc": {
+          "type": "string",
+          "nullable": false
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "ref": "DiagnosticFinding",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "ref": "DiagnosticSource",
+            "nullable": false
+          },
           "nullable": false
         }
       }
@@ -561,6 +651,14 @@
           "type": "array",
           "items": {
             "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherShareFileView",
             "nullable": false
           },
           "nullable": false

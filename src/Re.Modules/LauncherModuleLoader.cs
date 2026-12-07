@@ -180,6 +180,8 @@ public static class LauncherModuleLoader
             services.Provide(new AccountProviderRegistry());
         if (services.Find<ShareGameRegistry>() is null)
             services.Provide(new ShareGameRegistry());
+        if (services.Find<PartyInviteRegistry>() is null)
+            services.Provide(new PartyInviteRegistry());
 
         var result = new LauncherModuleSet();
         var manifests = new List<ModuleManifest>();

@@ -196,6 +196,26 @@ Both interfaces are additive: a game with no content model or no save model simp
 implement them. An implementation is trusted startup code, exactly like every other module
 extension.
 
+### Diagnostics capability
+
+A game's `IGameStatus` contribution may also implement `IDiagnostics`. It declares the exact log,
+crash and system files one instance may read (`DiagnosticSource` with an absolute path), then returns
+stable `DiagnosticFinding` records. The platform's `DiagnosticsWorkflow` discovers the capability
+through the same registry, validates the source paths, clamps the tail, deduplicates findings by
+code and caps the report; it never invents a path or a rule. `rl diagnose --game <id> --instance
+<id>` is the neutral surface, and `--strict` exits non-zero when an error finding exists.
+
+Game adapters must bound every read and redact credentials. A diagnostic run never writes, launches
+or reaches the network.
+
+### Party invite sources
+
+The host seeds a `PartyInviteRegistry`; the netplay module adds its `IPartyInviteSource` and
+`IPartyJoinService`, and a social provider reads the current `ActivePartyInvite` without referencing
+netplay. An invite carries the `RLPARTY1` code, game id and expiry; party size is optional because a
+provider that cannot observe peers must not invent one. A join is always explicit: a provider may
+forward a code to the shared joiner only after the caller confirms it.
+
 ### Netplay adapters
 
 A game module can contribute an `INetplayGame` to the host-seeded `NetplayGameRegistry` during

@@ -6,6 +6,7 @@ using Re.Cli.App;
 using Re.Host;
 using Re.Module.Sdk;
 using Re.Modules;
+using Re.Product;
 using Re.Product.Sharing;
 using Re.Sample.ExternalModule;
 
@@ -65,6 +66,7 @@ public sealed class DaemonModuleHostTests
         var services = new ModuleServices();
         services.Provide(new AccountProviderRegistry());
         services.Provide(new ShareGameRegistry());
+        services.Provide(new PartyInviteRegistry());
         services.Provide<IStore>(host.Store);
         var loaded = LauncherModuleLoader.Load(root, services);
         loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));

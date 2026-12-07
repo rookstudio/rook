@@ -39,6 +39,9 @@ public interface ISaveOperations : IProductOperations;
 /// <summary>Game-neutral content profile, catalog and plan use cases exposed to product surfaces.</summary>
 public interface IContentOperations : IProductOperations;
 
+/// <summary>Game-neutral diagnostic use cases exposed to product surfaces.</summary>
+public interface IDiagnosticOperations : IProductOperations;
+
 /// <summary>Content-store maintenance use cases exposed to product surfaces.</summary>
 public interface IStoreOperations : IProductOperations;
 

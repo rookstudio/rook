@@ -17,8 +17,14 @@ public static class ShareCodec
     /// <summary>The only wire prefix this build writes or accepts.</summary>
     public const string Prefix = "RLSHARE1:";
 
-    /// <summary>The only document schema this build writes or accepts.</summary>
-    public const int SchemaVersion = 1;
+    /// <summary>The document schema this build writes.</summary>
+    public const int SchemaVersion = 2;
+
+    /// <summary>The oldest schema this build still reads. Schema 1 predates the content manifest.</summary>
+    public const int MinimumSchemaVersion = 1;
+
+    /// <summary>The largest content manifest accepted, which bounds a crafted profile's memory.</summary>
+    public const int MaximumManifestEntries = 10_000;
 
     /// <summary>Largest code text accepted, before base64url decoding.</summary>
     public const int MaximumCodeCharacters = 48 * 1024 * 1024;
@@ -160,12 +166,18 @@ public static class ShareCodec
     public static void Validate(ShareProfileDocument document, bool requireAttachmentData)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if (document.SchemaVersion != SchemaVersion)
+        if (document.SchemaVersion is < MinimumSchemaVersion or > SchemaVersion)
         {
             throw new ShareException(
                 ShareCodes.InvalidProfile,
                 $"Share profile schema {document.SchemaVersion} is not supported; this build "
-                + $"understands {SchemaVersion}.");
+                + $"understands {MinimumSchemaVersion} through {SchemaVersion}.");
+        }
+        if (document.SchemaVersion < 2 && document.Manifest is not null)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "A schema 1 profile cannot carry a content manifest.");
         }
         Require(document.ProfileId, "profile id", 128);
         Require(document.Name, "name", 160);
@@ -256,6 +268,51 @@ public static class ShareCodec
             Require(source.Prefix, "source prefix", 512);
             Require(source.Purpose, "source purpose", 512);
         }
+        ValidateManifest(document.Manifest);
+    }
+
+    private static void ValidateManifest(ShareContentManifest? manifest)
+    {
+        if (manifest is null)
+            return;
+        if (manifest.Entries.Count > MaximumManifestEntries)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                $"The content manifest carries {manifest.Entries.Count} entries, over the "
+                + $"{MaximumManifestEntries} entry limit.");
+        }
+
+        Require(manifest.Policy, "manifest policy", 64);
+        RequireOptional(manifest.GameVersion, "manifest game version", 128);
+        RequireOptional(manifest.Loader, "manifest loader", 128);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in manifest.Entries)
+        {
+            Require(entry.Id, "content id", 200);
+            Require(entry.Name, "content name", 200);
+            Require(entry.Kind, "content kind", 64);
+            if (!ids.Add(entry.Id))
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    $"The content manifest contains '{entry.Id}' twice.");
+            }
+            if (entry.Size < 0)
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    $"Content entry '{entry.Id}' declares a negative size.");
+            }
+            if (entry.Sha256 is not null)
+                Hex(entry.Sha256);
+            RequireOptional(entry.Version, "content version", 128);
+            RequireOptional(entry.Provider, "content provider", 64);
+            RequireOptional(entry.ProjectId, "content project id", 128);
+            RequireOptional(entry.FileId, "content file id", 128);
+            RequireOptional(entry.Side, "content side", 32);
+            RequireOptional(entry.Source, "content source", 512);
+        }
     }
 
     /// <summary>Sorts the collections that enter the canonical hash, so adapter declaration order
@@ -271,6 +328,14 @@ public static class ShareCodec
                 .ThenBy(source => source.Prefix, StringComparer.Ordinal)
                 .ThenBy(source => source.Purpose, StringComparer.Ordinal)
                 .ToArray(),
+            Manifest = document.Manifest is null
+                ? null
+                : document.Manifest with
+                {
+                    Entries = document.Manifest.Entries
+                        .OrderBy(entry => entry.Id, StringComparer.Ordinal)
+                        .ToArray(),
+                },
         };
 
     /// <summary>Normalizes one attachment path into the `/` form used on the wire and refuses an

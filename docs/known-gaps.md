@@ -187,8 +187,15 @@ production composition registers a backed operation and a test exercises it.
 
 - Game-neutral content is read/plan only (`rl content list|search|plan`); the game's own install
   command remains the mutation path, and there is no platform-wide resolver or deployment engine.
-- Save snapshots are local manifests only (`rl saves`), and only for a game that implements
-  `ISaveGame`; no hosted or cross-device save sync is implemented.
+- Save snapshots are local manifests only (`rl saves`), for a game that implements `ISaveGame`
+  (Minecraft and RimWorld today); no hosted or cross-device save sync is implemented.
+- `rl diagnose` is local and read-only. It reports only the causes a game adapter encodes; it does
+  not upload logs or infer a rule from a file name.
+- `RLSHARE1` schema 2 can carry a content manifest and per-file review. A game without a manifest
+  cannot be filtered with `--only`/`--skip`; the platform does not parse a game's archive.
+- Discord join publishes an `RLPARTY1` secret only after `rl discord join --enable`; a delivered
+  invite is stored until `rl discord join --yes`. There is no Discord OAuth, friend graph or
+  automatic join.
 
 ## Desktop and platforms
 

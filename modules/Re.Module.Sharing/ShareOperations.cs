@@ -346,6 +346,11 @@ internal sealed class ShareOperations(
             new ResultField("Source", $"{source.Prefix} — {source.Purpose}")));
         fields.AddRange(preview.Conflicts.Select(conflict =>
             new ResultField("Conflict", conflict)));
+        fields.AddRange(preview.Files.Take(200).Select(file =>
+            new ResultField(
+                "File",
+                $"{file.Change}: {file.Name} ({file.Id})"
+                + (file.Reason is null ? string.Empty : " — " + file.Reason))));
         fields.AddRange(preview.Warnings.Select(warning =>
             new ResultField("Warning", warning)));
         fields.Add(new ResultField(
@@ -376,7 +381,18 @@ internal sealed class ShareOperations(
                     source.Kind, source.Prefix, source.Purpose)).ToArray(),
                 preview.DownloadBytes,
                 preview.Conflicts,
-                preview.Warnings));
+                preview.Warnings)
+            {
+                Files = preview.Files.Select(file => new LauncherShareFileView(
+                    file.Id,
+                    file.Change,
+                    file.Name,
+                    file.Version,
+                    file.Size,
+                    file.Required,
+                    file.Trusted,
+                    file.Reason)).ToArray(),
+            });
     }
 
     private async Task<ProductCommandResult> ImportAsync(
@@ -385,6 +401,10 @@ internal sealed class ShareOperations(
         var allowSources = ParseSources(input.AllowSources, out var sourceError);
         if (sourceError is not null)
             return ProductCommandResult.Failure(sourceError);
+        var include = ParseEntries(input.Only);
+        var exclude = ParseEntries(input.Skip);
+        if (include.Count != 0 && exclude.Count != 0)
+            return ProductCommandResult.Failure("Use --only or --skip, not both.");
         var result = await manager.ImportAsync(
             input.Code,
             new ShareImportOptions(
@@ -394,7 +414,9 @@ internal sealed class ShareOperations(
                 input.Yes,
                 input.AllowUserData,
                 input.Replace,
-                input.Force),
+                input.Force,
+                include,
+                exclude),
             ct).ConfigureAwait(false);
         var record = result.Record;
         var fields = new List<ResultField>
@@ -623,6 +645,15 @@ internal sealed class ShareOperations(
             fields.Add(new ResultField("Capture warning", record.CaptureWarning));
         return fields;
     }
+
+    private static IReadOnlyList<string> ParseEntries(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+            ? []
+            : value.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries)
+                .Select(entry => entry.Trim())
+                .Where(entry => entry.Length != 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
 
     private static LauncherShareProfileView View(ShareRecord record) =>
         new(

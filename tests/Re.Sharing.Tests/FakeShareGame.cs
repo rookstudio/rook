@@ -45,7 +45,16 @@ internal sealed class FakeShareGame : IShareGame
             new ShareGamePayload("fake/v1", payload),
             [attachment],
             [new ShareSource("net", "https://example.invalid/", "fake downloads")],
-            ApproximateBytes: 4096));
+            ApproximateBytes: 4096)
+        {
+            Manifest = new ShareContentManifest(
+            [
+                new ShareContentEntry(
+                    "mods/a.jar", "a.jar", ShareContentKinds.Mod,
+                    Version: "1.0", Provider: "fake", Sha256: new string('a', 64),
+                    Size: 4096, Required: true),
+            ]),
+        });
     }
 
     public Task<SharePreview> PreviewAsync(
@@ -57,7 +66,12 @@ internal sealed class FakeShareGame : IShareGame
             request.Profile.Sources,
             DownloadBytes: 4096,
             Conflicts: [],
-            Warnings: []));
+            Warnings: [])
+        {
+            Files = request.Profile.Manifest?.Entries.Select(entry => new ShareFileChange(
+                entry.Id, ShareFileChanges.Add, entry.Name, entry.Version, entry.Size,
+                entry.Required, Trusted: entry.Sha256 is not null)).ToArray() ?? [],
+        });
 
     public Task<ShareApplyResult> ApplyAsync(
         ShareApplyRequest request, CancellationToken ct = default)

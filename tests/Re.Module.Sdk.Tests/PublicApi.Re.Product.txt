@@ -297,6 +297,24 @@ type Re.Product.LauncherShareCodeView
   method System.Void Deconstruct(ref Re.Product.LauncherShareProfileView, ref System.String)
   property Re.Product.LauncherShareProfileView Profile
   property System.String Code
+type Re.Product.LauncherShareFileView
+  ctor(System.String, System.String, System.String, System.String, System.Int64, System.Boolean, System.Boolean, System.String)
+  method Re.Product.LauncherShareFileView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareFileView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareFileView, Re.Product.LauncherShareFileView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareFileView, Re.Product.LauncherShareFileView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int64, ref System.Boolean, ref System.Boolean, ref System.String)
+  property System.Boolean Required
+  property System.Boolean Trusted
+  property System.Int64 Size
+  property System.String Change
+  property System.String Id
+  property System.String Name
+  property System.String Reason
+  property System.String Version
 type Re.Product.LauncherShareImportView
   ctor(Re.Product.LauncherShareProfileView, System.Boolean, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
   method Re.Product.LauncherShareImportView <Clone>$()
@@ -322,6 +340,7 @@ type Re.Product.LauncherSharePreviewView
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.String, ref System.Int32, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareSourceView>, ref System.Int64, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
   property System.Boolean CanApply
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareFileView> Files
   property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareSourceView> Sources
   property System.Collections.Generic.IReadOnlyList<System.String> Conflicts
   property System.Collections.Generic.IReadOnlyList<System.String> Steps

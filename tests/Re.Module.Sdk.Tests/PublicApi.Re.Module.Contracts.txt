@@ -691,6 +691,22 @@ type Re.Platform.ProcessSessionSpec
   property System.Collections.Generic.IReadOnlyList<System.String> Arguments
   property System.String Executable
   property System.String WorkingDirectory
+type Re.Product.ActivePartyInvite
+  ctor(System.String, System.String, System.String, System.DateTimeOffset, System.Nullable<System.Int32>, System.Nullable<System.Int32>)
+  method Re.Product.ActivePartyInvite <Clone>$()
+  method System.Boolean Equals(Re.Product.ActivePartyInvite)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ActivePartyInvite, Re.Product.ActivePartyInvite)
+  method System.Boolean op_Inequality(Re.Product.ActivePartyInvite, Re.Product.ActivePartyInvite)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.DateTimeOffset, ref System.Nullable<System.Int32>, ref System.Nullable<System.Int32>)
+  property System.DateTimeOffset ExpiresAt
+  property System.Nullable<System.Int32> PartyMax
+  property System.Nullable<System.Int32> PartySize
+  property System.String Code
+  property System.String GameId
+  property System.String SessionId
 type Re.Product.ContentCapabilityException
   ctor(System.String, System.String)
   property System.String Code
@@ -875,6 +891,100 @@ type Re.Product.ContentVersionPolicies
   field System.String Exact = exact
   field System.String Latest = latest
   field System.String LatestCompatible = latest-compatible
+type Re.Product.DiagnosticErrorCodes
+  field System.String AmbiguousGame = diagnostics.ambiguous-game
+  field System.String InvalidReport = diagnostics.invalid-report
+  field System.String InvalidRequest = diagnostics.invalid-request
+  field System.String NoCapability = diagnostics.unavailable
+  field System.String NoInstance = diagnostics.no-instance
+  field System.String NoSource = diagnostics.no-source
+  field System.String SourceUnreadable = diagnostics.source-unreadable
+type Re.Product.DiagnosticEvidence
+  ctor(System.String, System.Nullable<System.Int32>, System.String)
+  method Re.Product.DiagnosticEvidence <Clone>$()
+  method System.Boolean Equals(Re.Product.DiagnosticEvidence)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.DiagnosticEvidence, Re.Product.DiagnosticEvidence)
+  method System.Boolean op_Inequality(Re.Product.DiagnosticEvidence, Re.Product.DiagnosticEvidence)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Nullable<System.Int32>, ref System.String)
+  property System.Nullable<System.Int32> Line
+  property System.String Excerpt
+  property System.String SourceId
+type Re.Product.DiagnosticException
+  ctor(System.String, System.String)
+  property System.String Code
+type Re.Product.DiagnosticFinding
+  ctor(System.String, System.String, System.String, System.String, System.String, System.Double)
+  method Re.Product.DiagnosticFinding <Clone>$()
+  method System.Boolean Equals(Re.Product.DiagnosticFinding)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.DiagnosticFinding, Re.Product.DiagnosticFinding)
+  method System.Boolean op_Inequality(Re.Product.DiagnosticFinding, Re.Product.DiagnosticFinding)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Double)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.DiagnosticEvidence> Evidence
+  property System.Double Confidence
+  property System.String Code
+  property System.String Detail
+  property System.String Next
+  property System.String Severity
+  property System.String Title
+type Re.Product.DiagnosticReport
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.DiagnosticFinding>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.DiagnosticReport <Clone>$()
+  method System.Boolean Equals(Re.Product.DiagnosticReport)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.DiagnosticReport, Re.Product.DiagnosticReport)
+  method System.Boolean op_Inequality(Re.Product.DiagnosticReport, Re.Product.DiagnosticReport)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.DiagnosticFinding>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.DiagnosticFinding> Findings
+  property System.Collections.Generic.IReadOnlyList<Re.Product.DiagnosticSource> Sources
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String GameId
+  property System.String GeneratedUtc
+  property System.String InstanceId
+type Re.Product.DiagnosticRequest
+  ctor(System.String, System.String, System.Int32)
+  method Re.Product.DiagnosticRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.DiagnosticRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.DiagnosticRequest, Re.Product.DiagnosticRequest)
+  method System.Boolean op_Inequality(Re.Product.DiagnosticRequest, Re.Product.DiagnosticRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Int32)
+  property System.Int32 TailLines
+  property System.String InstanceId
+  property System.String SourceId
+type Re.Product.DiagnosticSeverities
+  field System.String Error = error
+  field System.String Info = info
+  field System.String Warning = warning
+type Re.Product.DiagnosticSource
+  ctor(System.String, System.String, System.String, System.String)
+  method Re.Product.DiagnosticSource <Clone>$()
+  method System.Boolean Equals(Re.Product.DiagnosticSource)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.DiagnosticSource, Re.Product.DiagnosticSource)
+  method System.Boolean op_Inequality(Re.Product.DiagnosticSource, Re.Product.DiagnosticSource)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String DisplayName
+  property System.String Id
+  property System.String Kind
+  property System.String Path
+type Re.Product.DiagnosticSourceKinds
+  field System.String Config = config
+  field System.String CrashReport = crash-report
+  field System.String GameLog = game-log
+  field System.String SessionLog = session-log
+  field System.String System = system
 type Re.Product.FetchArt
   ctor(System.Collections.Generic.IReadOnlyList<Re.Product.FetchArtLine>)
   method Re.Product.FetchArt <Clone>$()
@@ -1086,6 +1196,11 @@ type Re.Product.IContentGame
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentProfile>> ListProfilesAsync(System.Threading.CancellationToken)
   property System.String GameId
 type Re.Product.IContentOperations
+type Re.Product.IDiagnosticOperations
+type Re.Product.IDiagnostics
+  method System.Threading.Tasks.Task<Re.Product.DiagnosticReport> DiagnoseAsync(Re.Product.DiagnosticRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.DiagnosticSource>> ListSourcesAsync(System.String, System.Threading.CancellationToken)
+  property System.String GameId
 type Re.Product.IFetchPresentable
   method Re.Product.FetchView Fetch()
 type Re.Product.IGameStatus
@@ -1106,6 +1221,12 @@ type Re.Product.IInstanceOperations
 type Re.Product.IJavaOperations
 type Re.Product.IModOperations
 type Re.Product.IPackOperations
+type Re.Product.IPartyInviteSource
+  method System.Threading.Tasks.Task<Re.Product.ActivePartyInvite> CurrentAsync(System.Threading.CancellationToken)
+  property System.String SourceId
+type Re.Product.IPartyJoinService
+  method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> JoinAsync(System.String, System.Boolean, System.String, System.Boolean, Re.Abi.IExecutionContext, System.Threading.CancellationToken)
+  property System.String SourceId
 type Re.Product.IPlayStats
   method System.Threading.Tasks.Task ClearAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.GameStats> GetGameAsync(System.String, System.Threading.CancellationToken)
@@ -1747,6 +1868,12 @@ type Re.Product.LauncherWindowView
   property System.Boolean Fullscreen
   property System.Int32 Height
   property System.Int32 Width
+type Re.Product.PartyInviteRegistry
+  ctor(System.TimeProvider)
+  method System.Threading.Tasks.Task<Re.Product.ActivePartyInvite> CurrentAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> JoinAsync(System.String, System.Boolean, System.String, System.Boolean, Re.Abi.IExecutionContext, System.Threading.CancellationToken)
+  method System.Void AddJoiner(Re.Product.IPartyJoinService)
+  method System.Void AddSource(Re.Product.IPartyInviteSource)
 type Re.Product.PlayInstanceStats
   ctor(System.String, System.String, System.Int64, System.Int32, System.Nullable<System.DateTimeOffset>)
   method Re.Product.PlayInstanceStats <Clone>$()
@@ -2127,7 +2254,7 @@ type Re.Product.Sharing.IShareGame
   property System.String DisplayName
   property System.String GameId
 type Re.Product.Sharing.ShareApplyRequest
-  ctor(Re.Product.Sharing.ShareProfileDocument, System.String, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.String)
+  ctor(Re.Product.Sharing.ShareProfileDocument, System.String, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
   method Re.Product.Sharing.ShareApplyRequest <Clone>$()
   method System.Boolean Equals(Re.Product.Sharing.ShareApplyRequest)
   method System.Boolean Equals(System.Object)
@@ -2135,13 +2262,15 @@ type Re.Product.Sharing.ShareApplyRequest
   method System.Boolean op_Inequality(Re.Product.Sharing.ShareApplyRequest, Re.Product.Sharing.ShareApplyRequest)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref Re.Product.Sharing.ShareProfileDocument, ref System.String, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String)
+  method System.Void Deconstruct(ref Re.Product.Sharing.ShareProfileDocument, ref System.String, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
   property Re.Product.Sharing.ShareProfileDocument Profile
   property System.Boolean AllowNetwork
   property System.Boolean AllowUserData
   property System.Boolean AllowWrite
   property System.Boolean Force
   property System.Boolean Replace
+  property System.Collections.Generic.IReadOnlyList<System.String> Exclude
+  property System.Collections.Generic.IReadOnlyList<System.String> Include
   property System.String LocalTargetId
   property System.String LocalTargetName
 type Re.Product.Sharing.ShareApplyResult
@@ -2183,6 +2312,7 @@ type Re.Product.Sharing.ShareCapture
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref Re.Product.Sharing.ShareGamePayload, ref System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareAttachment>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareSource>, ref System.Int64, ref System.String)
+  property Re.Product.Sharing.ShareContentManifest Manifest
   property Re.Product.Sharing.ShareGamePayload Payload
   property System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareAttachment> Attachments
   property System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareSource> Sources
@@ -2215,9 +2345,73 @@ type Re.Product.Sharing.ShareCodes
   field System.String RevisionConflict = share.revision-conflict
   field System.String SourcesNotAllowed = share.sources-not-allowed
   field System.String WriteNotAllowed = share.write-not-allowed
+type Re.Product.Sharing.ShareContentEntry
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Int64, System.String, System.Boolean, System.String)
+  method Re.Product.Sharing.ShareContentEntry <Clone>$()
+  method System.Boolean Equals(Re.Product.Sharing.ShareContentEntry)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Sharing.ShareContentEntry, Re.Product.Sharing.ShareContentEntry)
+  method System.Boolean op_Inequality(Re.Product.Sharing.ShareContentEntry, Re.Product.Sharing.ShareContentEntry)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int64, ref System.String, ref System.Boolean, ref System.String)
+  property System.Boolean Required
+  property System.Int64 Size
+  property System.String FileId
+  property System.String Id
+  property System.String Kind
+  property System.String Name
+  property System.String ProjectId
+  property System.String Provider
+  property System.String Sha256
+  property System.String Side
+  property System.String Source
+  property System.String Version
+type Re.Product.Sharing.ShareContentKinds
+  field System.String File = file
+  field System.String Mod = mod
+  field System.String Override = override
+  field System.String Pack = pack
+type Re.Product.Sharing.ShareContentManifest
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareContentEntry>, System.String, System.String, System.String)
+  method Re.Product.Sharing.ShareContentManifest <Clone>$()
+  method System.Boolean Equals(Re.Product.Sharing.ShareContentManifest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Sharing.ShareContentManifest, Re.Product.Sharing.ShareContentManifest)
+  method System.Boolean op_Inequality(Re.Product.Sharing.ShareContentManifest, Re.Product.Sharing.ShareContentManifest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareContentEntry>, ref System.String, ref System.String, ref System.String)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareContentEntry> Entries
+  property System.String GameVersion
+  property System.String Loader
+  property System.String Policy
 type Re.Product.Sharing.ShareException
   ctor(System.String, System.String)
   property System.String Code
+type Re.Product.Sharing.ShareFileChange
+  ctor(System.String, System.String, System.String, System.String, System.Int64, System.Boolean, System.Boolean, System.String)
+  method Re.Product.Sharing.ShareFileChange <Clone>$()
+  method System.Boolean Equals(Re.Product.Sharing.ShareFileChange)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Sharing.ShareFileChange, Re.Product.Sharing.ShareFileChange)
+  method System.Boolean op_Inequality(Re.Product.Sharing.ShareFileChange, Re.Product.Sharing.ShareFileChange)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int64, ref System.Boolean, ref System.Boolean, ref System.String)
+  property System.Boolean Required
+  property System.Boolean Trusted
+  property System.Int64 Size
+  property System.String Change
+  property System.String Id
+  property System.String Name
+  property System.String Reason
+  property System.String Version
+type Re.Product.Sharing.ShareFileChanges
+  field System.String Add = add
+  field System.String Keep = keep
+  field System.String Remove = remove
+  field System.String Update = update
 type Re.Product.Sharing.ShareGamePayload
   ctor(System.String, System.String)
   method Re.Product.Sharing.ShareGamePayload <Clone>$()
@@ -2264,6 +2458,7 @@ type Re.Product.Sharing.SharePreview
   method System.String ToString()
   method System.Void Deconstruct(ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareSource>, ref System.Int64, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
   property System.Boolean CanApply
+  property System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareFileChange> Files
   property System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareSource> Sources
   property System.Collections.Generic.IReadOnlyList<System.String> Conflicts
   property System.Collections.Generic.IReadOnlyList<System.String> Steps
@@ -2293,6 +2488,7 @@ type Re.Product.Sharing.ShareProfileDocument
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.Int32, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.String, ref System.DateTimeOffset, ref System.DateTimeOffset, ref Re.Product.Sharing.ShareGamePayload, ref System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareAttachment>, ref System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareSource>, ref System.Int64)
+  property Re.Product.Sharing.ShareContentManifest Manifest
   property Re.Product.Sharing.ShareGamePayload Payload
   property System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareAttachment> Attachments
   property System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.ShareSource> Sources

@@ -17,6 +17,76 @@ public sealed record ShareAttachment(
 /// existing, bounded paths.</summary>
 public sealed record ShareSource(string Kind, string Prefix, string Purpose);
 
+/// <summary>The stable kinds a manifest entry may carry. A game may add its own kind; a surface
+/// renders known kinds and ignores the rest.</summary>
+public static class ShareContentKinds
+{
+    /// <summary>A mod file the receiving instance will install.</summary>
+    public const string Mod = "mod";
+
+    /// <summary>A pack or resource file embedded in the profile.</summary>
+    public const string Override = "override";
+
+    /// <summary>A modpack version pinned as a whole.</summary>
+    public const string Pack = "pack";
+
+    /// <summary>A plain file with no more specific kind.</summary>
+    public const string File = "file";
+}
+
+/// <summary>One file or content entry a shared profile declares. The platform uses this list for
+/// review and per-file selection; it does not fetch or install anything itself. <see cref="Id"/> is
+/// stable within the manifest and is what <see cref="ShareApplyRequest.Include"/> names.</summary>
+public sealed record ShareContentEntry(
+    string Id,
+    string Name,
+    string Kind,
+    string? Version = null,
+    string? Provider = null,
+    string? ProjectId = null,
+    string? FileId = null,
+    string? Sha256 = null,
+    long Size = 0,
+    string? Side = null,
+    bool Required = false,
+    string? Source = null);
+
+/// <summary>The complete content view of one profile. An adapter that cannot describe its files
+/// omits the manifest; an importer then has no per-file selection for that profile.</summary>
+public sealed record ShareContentManifest(
+    IReadOnlyList<ShareContentEntry> Entries,
+    string Policy = "exact",
+    string? GameVersion = null,
+    string? Loader = null);
+
+/// <summary>One stable per-file change kind in a preview.</summary>
+public static class ShareFileChanges
+{
+    /// <summary>The receiving target does not have this entry yet.</summary>
+    public const string Add = "add";
+
+    /// <summary>The receiving target has the entry at a different version or digest.</summary>
+    public const string Update = "update";
+
+    /// <summary>The entry exists locally and the incoming profile does not include it.</summary>
+    public const string Remove = "remove";
+
+    /// <summary>The entry already matches.</summary>
+    public const string Keep = "keep";
+}
+
+/// <summary>One row of the per-file review. <see cref="Id"/> matches a manifest entry.</summary>
+public sealed record ShareFileChange(
+    string Id,
+    string Change,
+    string Name,
+    string? Version,
+    long Size,
+    bool Required,
+    bool Trusted,
+    string? Reason = null);
+
+
 /// <summary>Game-owned payload inside a shared profile. The core never interprets
 /// <see cref="Json"/>; <see cref="Kind"/> is the adapter's schema name, so a future game format is
 /// a new string rather than a core change.</summary>
@@ -41,7 +111,11 @@ public sealed record ShareProfileDocument(
     ShareGamePayload Payload,
     IReadOnlyList<ShareAttachment> Attachments,
     IReadOnlyList<ShareSource> Sources,
-    long ApproximateBytes);
+    long ApproximateBytes)
+{
+    /// <summary>The per-file content view, or null when the adapter cannot describe its files.</summary>
+    public ShareContentManifest? Manifest { get; init; }
+}
 
 /// <summary>One local instance, profile or load order a game module can export.</summary>
 public sealed record ShareLocalTarget(
@@ -69,7 +143,11 @@ public sealed record ShareCapture(
     IReadOnlyList<ShareAttachment> Attachments,
     IReadOnlyList<ShareSource> Sources,
     long ApproximateBytes,
-    string? Warning = null);
+    string? Warning = null)
+{
+    /// <summary>The adapter's content view for review and per-file selection, when it has one.</summary>
+    public ShareContentManifest? Manifest { get; init; }
+}
 
 /// <summary>Read-only preview of importing one profile onto this machine.</summary>
 public sealed record SharePreviewRequest(
@@ -85,7 +163,11 @@ public sealed record SharePreview(
     IReadOnlyList<ShareSource> Sources,
     long DownloadBytes,
     IReadOnlyList<string> Conflicts,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    /// <summary>The per-file review rows, empty when the profile has no manifest.</summary>
+    public IReadOnlyList<ShareFileChange> Files { get; init; } = [];
+}
 
 /// <summary>The consent a caller grants to one import or update. A game adapter must not fetch
 /// or write outside what these flags permit.</summary>
@@ -97,7 +179,9 @@ public sealed record ShareApplyRequest(
     bool AllowUserData,
     bool Replace,
     bool Force,
-    string? LocalTargetName);
+    string? LocalTargetName,
+    IReadOnlyList<string>? Include = null,
+    IReadOnlyList<string>? Exclude = null);
 
 /// <summary>One materialized profile generation. <see cref="LocalTargetId"/> is the game-owned id
 /// (instance id, profile name) the next play command uses.</summary>

@@ -75,7 +75,9 @@ public sealed record ShareImportOptions(
     bool AllowWrite = false,
     bool AllowUserData = false,
     bool Replace = false,
-    bool Force = false);
+    bool Force = false,
+    IReadOnlyList<string>? Include = null,
+    IReadOnlyList<string>? Exclude = null);
 
 /// <summary>Game-neutral shared profiles over the adapters registered by game modules. It owns the
 /// code format, attachment custody, revisions, durable records, feeds and the safety rules; it knows
@@ -208,7 +210,10 @@ public sealed class ShareManager
             capture.Payload,
             capture.Attachments,
             capture.Sources,
-            capture.ApproximateBytes);
+            capture.ApproximateBytes)
+        {
+            Manifest = capture.Manifest,
+        };
         ShareCodec.Validate(document, requireAttachmentData: true);
         document = ShareCodec.Sort(document);
         var revisionId = ShareCodec.ComputeRevisionId(document);
@@ -288,6 +293,7 @@ public sealed class ShareManager
             Attachments = capture.Attachments,
             Sources = capture.Sources,
             ApproximateBytes = capture.ApproximateBytes,
+            Manifest = capture.Manifest,
         };
         ShareCodec.Validate(document, requireAttachmentData: true);
         document = ShareCodec.Sort(document);
@@ -355,6 +361,7 @@ public sealed class ShareManager
         var document = source.Document;
         var game = RequireGame(document);
         EnsureConsent(document, options);
+        EnsureSelection(document, options);
         if (options.Follow && source.Feed is null)
         {
             throw new ShareException(
@@ -431,7 +438,9 @@ public sealed class ShareManager
                 options.AllowUserData,
                 options.Replace,
                 options.Force,
-                existing?.LocalTargetName),
+                existing?.LocalTargetName,
+                options.Include,
+                options.Exclude),
             ct).ConfigureAwait(false);
         if (!applied.Succeeded || string.IsNullOrWhiteSpace(applied.LocalTargetId))
         {
@@ -469,6 +478,8 @@ public sealed class ShareManager
             ConsentUserData = options.AllowUserData || existing?.ConsentUserData == true,
             ConsentReplace = options.Replace || existing?.ConsentReplace == true,
             ConsentLocalChanges = options.Force || existing?.ConsentLocalChanges == true,
+            Include = options.Include ?? existing?.Include ?? [],
+            Exclude = options.Exclude ?? existing?.Exclude ?? [],
             CreatedAt = existing?.CreatedAt ?? now,
             UpdatedAt = now,
             LastCheckedAt = now,
@@ -864,7 +875,9 @@ public sealed class ShareManager
                 record.ConsentUserData,
                 record.ConsentReplace,
                 force || record.ConsentLocalChanges,
-                record.LocalTargetName),
+                record.LocalTargetName,
+                record.Include,
+                record.Exclude),
             ct).ConfigureAwait(false);
         if (!applied.Succeeded || string.IsNullOrWhiteSpace(applied.LocalTargetId))
         {
@@ -916,6 +929,41 @@ public sealed class ShareManager
                 ShareCodes.LocalChanges,
                 $"'{DisplayName(existing)}' has local changes since the last apply. Re-run with "
                 + "--force to replace them, or copy them aside first.");
+        }
+    }
+
+    private static void EnsureSelection(
+        ShareProfileDocument document, ShareImportOptions options)
+    {
+        var include = options.Include ?? [];
+        var exclude = options.Exclude ?? [];
+        if (include.Count == 0 && exclude.Count == 0)
+            return;
+        if (document.Manifest is null)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "This profile has no content manifest, so it cannot be filtered per file.");
+        }
+
+        var known = document.Manifest.Entries
+            .Select(entry => entry.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in include.Concat(exclude))
+        {
+            if (!known.Contains(id))
+            {
+                throw new ShareException(
+                    ShareCodes.InvalidProfile,
+                    $"The profile has no content entry '{id}'. Run 'rl share preview' to list "
+                    + "the exact ids.");
+            }
+        }
+        if (include.Count != 0 && exclude.Count != 0)
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "Use --only or --skip, not both, for one import.");
         }
     }
 

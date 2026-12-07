@@ -1,3 +1,8 @@
+type Re.Application.Diagnostics.DiagnosticsWorkflow
+  ctor(Re.Product.IGameStatusRegistry)
+  field System.Int32 MaximumFindings = 100
+  field System.Int32 MaximumTailLines = 5000
+  method System.Threading.Tasks.Task<Re.Product.DiagnosticReport> DiagnoseAsync(System.String, Re.Product.DiagnosticRequest, System.Threading.CancellationToken)
 type Re.Application.Doctor.ContentGenerationDoctorProbe
   ctor(Re.Application.Doctor.IInstanceInventoryInspection)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorFinding>> InspectAsync(System.Threading.CancellationToken)

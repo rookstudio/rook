@@ -22,6 +22,8 @@ public sealed class ShareCodecTests
         decoded.RevisionId.Should().Be(document.RevisionId);
         decoded.Attachments.Should().ContainSingle()
             .Which.Data.Should().Be(document.Attachments[0].Data);
+        decoded.Manifest!.Entries.Should().ContainSingle()
+            .Which.Id.Should().Be("mods/a.jar");
         var persisted = decoded with
         {
             Attachments = decoded.Attachments
@@ -29,6 +31,32 @@ public sealed class ShareCodecTests
                 .ToArray(),
         };
         ShareCodec.ComputeRevisionId(persisted).Should().Be(decoded.RevisionId);
+    }
+
+    [Fact]
+    public void SchemaOneWithoutManifestStillDecodes()
+    {
+        var document = Sample() with { SchemaVersion = 1, Manifest = null };
+        document = ShareCodec.Sort(document);
+        document = document with { RevisionId = ShareCodec.ComputeRevisionId(document) };
+
+        var decoded = ShareCodec.Decode(ShareCodec.Encode(document));
+
+        decoded.SchemaVersion.Should().Be(1);
+        decoded.Manifest.Should().BeNull();
+    }
+
+    [Fact]
+    public void SchemaOneWithAManifestIsRefused()
+    {
+        var document = Sample() with { SchemaVersion = 1 };
+        document = ShareCodec.Sort(document);
+        document = document with { RevisionId = ShareCodec.ComputeRevisionId(document) };
+
+        var action = () => ShareCodec.Encode(document);
+
+        action.Should().Throw<ShareException>()
+            .Which.Code.Should().Be(ShareCodes.InvalidProfile);
     }
 
     [Fact]
@@ -112,7 +140,16 @@ public sealed class ShareCodecTests
                     Convert.ToBase64String(bytes)),
             ],
             [new ShareSource("net", "https://example.invalid/", "downloads")],
-            ApproximateBytes: 123);
+            ApproximateBytes: 123)
+        {
+            Manifest = new ShareContentManifest(
+            [
+                new ShareContentEntry(
+                    "mods/a.jar", "a.jar", ShareContentKinds.Mod,
+                    Version: "1.0", Provider: "fake", Sha256: new string('a', 64),
+                    Size: bytes.LongLength, Required: true),
+            ]),
+        };
         document = ShareCodec.Sort(document);
         return document with { RevisionId = ShareCodec.ComputeRevisionId(document) };
     }
@@ -225,6 +262,31 @@ public sealed class ShareManagerTests : IDisposable
         forced.Items.Should().ContainSingle()
             .Which.Status.Should().Be(ShareStatuses.Updated);
         (await follower.RequireAsync(imported.Record.Id)).Document.Revision.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task PerFileSelectionIsValidatedAndReachesTheAdapter()
+    {
+        var ownerGame = new FakeShareGame();
+        var owner = Manager("owner", ownerGame);
+        var created = await owner.CreateAsync("eco:fake", "demo", "Coop", null, null, false);
+        var code = (await owner.CodeAsync(created.Id)).Code;
+
+        var followerGame = new FakeShareGame();
+        var follower = Manager("follower", followerGame);
+        var imported = await follower.ImportAsync(
+            code,
+            new ShareImportOptions(
+                AllowWrite: true, AllowSources: true, Include: ["mods/a.jar"]));
+        followerGame.LastApply!.Include.Should().Equal("mods/a.jar");
+        imported.Record.Include.Should().Equal("mods/a.jar");
+
+        var unknown = () => follower.ImportAsync(
+            code,
+            new ShareImportOptions(
+                AllowWrite: true, AllowSources: true, Include: ["mods/missing.jar"]));
+        await unknown.Should().ThrowAsync<ShareException>()
+            .Where(exception => exception.Code == ShareCodes.InvalidProfile);
     }
 
     [Fact]

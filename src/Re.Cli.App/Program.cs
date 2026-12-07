@@ -125,6 +125,7 @@ ModuleServices CreateModuleServices(
     var services = new ModuleServices();
     services.Provide(new AccountProviderRegistry());
     services.Provide(new ShareGameRegistry());
+    services.Provide(new PartyInviteRegistry());
     services.Provide(new ServerBrowserRegistry());
     // One live registry per composition/generation. Modules register dynamic providers against it
     // during Register; the host seeds the static game contributions after the load succeeds.
@@ -316,6 +317,10 @@ Add(
 Add(
     ContentProductPlugin.Id,
     new ContentProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
+    TrustLevel.Signed);
+Add(
+    DiagnosticsProductPlugin.Id,
+    new DiagnosticsProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
     TrustLevel.Signed);
 Add(
     DoctorProductPlugin.Id,

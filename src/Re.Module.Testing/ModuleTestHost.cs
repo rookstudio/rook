@@ -512,6 +512,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         var accountProviders = services.Find<AccountProviderRegistry>()
             ?? new AccountProviderRegistry();
         var shareGames = services.Find<ShareGameRegistry>() ?? new ShareGameRegistry();
+        var partyInvites = services.Find<PartyInviteRegistry>() ?? new PartyInviteRegistry();
         var serverBrowsers = services.Find<ServerBrowserRegistry>() ?? new ServerBrowserRegistry();
         var gameStatuses = services.Find<IGameStatusRegistry>() ?? new GameStatusRegistry();
 
@@ -521,6 +522,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
             services.Provide(accountProviders);
         if (services.Find<ShareGameRegistry>() is null)
             services.Provide(shareGames);
+        if (services.Find<PartyInviteRegistry>() is null)
+            services.Provide(partyInvites);
         if (services.Find<ServerBrowserRegistry>() is null)
             services.Provide(serverBrowsers);
         if (services.Find<IGameStatusRegistry>() is null)

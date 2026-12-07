@@ -86,6 +86,12 @@ public sealed record ShareRecord
     /// choice rather than silently adding or dropping configs.</summary>
     public bool IncludeUserFiles { get; init; }
 
+    /// <summary>Manifest entry ids a follow chose to include, or empty for every entry.</summary>
+    public IReadOnlyList<string> Include { get; init; } = [];
+
+    /// <summary>Manifest entry ids a follow chose to skip, or empty for none.</summary>
+    public IReadOnlyList<string> Exclude { get; init; } = [];
+
     /// <summary>A non-fatal warning from the most recent capture, such as missing local mods or
     /// user files the adapter deliberately could not include.</summary>
     public string? CaptureWarning { get; init; }

@@ -56,7 +56,7 @@ rl share code PROFILE [--out FILE|-]
 rl share preview CODE_OR_FILE_OR_FOLDER_OR_URL
 rl share import CODE_OR_FILE_OR_FOLDER_OR_URL [--name NAME] [--follow]
                        [--allow-sources all] [--yes] [--force]
-                       [--allow-user-data] [--replace]
+                       [--allow-user-data] [--replace] [--only IDS] [--skip IDS]
 rl share update PROFILE [--check] [--force]
 rl share sync [PROFILE] [--check] [--force]
 rl share refresh PROFILE
@@ -96,6 +96,29 @@ rl share publish "Friday Coop" --to "$HOME/Sync/rl-profiles"
 
 `rl share refresh` captures the local target again and increments the revision. `publish` writes
 that revision atomically; a follower's next `sync` applies it.
+
+
+### Content manifest and per-file review
+
+Schema 2 adds an optional content manifest to the same `RLSHARE1` document. The manifest lists the
+exact files or content entries the adapter captured, with a stable id, hash, size and whether the
+entry is required. The platform does not parse a game archive: the game adapter supplies the
+manifest and remains the only component that understands it. Schema 1 documents still decode; a
+schema 1 document with a manifest is refused.
+
+`rl share preview` prints the manifest rows as `add`, `update`, `remove` or `keep`. A one-shot
+import can select entries explicitly:
+
+```bash
+rl share preview Coop.rlshare
+rl share import Coop.rlshare --yes --allow-sources all --only mods/sodium.jar,mods/iris.jar
+rl share import Coop.rlshare --yes --allow-sources all --skip mods/old.jar
+```
+
+`--only` and `--skip` are mutually exclusive, are validated against the manifest before the game
+adapter runs, and are retained on a followed record so later `rl share sync` runs use the same
+selection. A profile without a manifest refuses both flags rather than silently applying
+everything.
 
 ### Code output
 

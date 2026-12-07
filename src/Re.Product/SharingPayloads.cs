@@ -48,6 +48,17 @@ public sealed record LauncherShareTargetList(
 /// <summary>One declared outside source in a preview.</summary>
 public sealed record LauncherShareSourceView(string Kind, string Prefix, string Purpose);
 
+/// <summary>One per-file review row in a preview.</summary>
+public sealed record LauncherShareFileView(
+    string Id,
+    string Change,
+    string Name,
+    string? Version,
+    long Size,
+    bool Required,
+    bool Trusted,
+    string? Reason);
+
 /// <summary>What an import would do, before consent is granted.</summary>
 public sealed record LauncherSharePreviewView(
     string Name,
@@ -65,7 +76,11 @@ public sealed record LauncherSharePreviewView(
     IReadOnlyList<LauncherShareSourceView> Sources,
     long DownloadBytes,
     IReadOnlyList<string> Conflicts,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings)
+{
+    /// <summary>The per-file review rows, empty when the profile has no manifest.</summary>
+    public IReadOnlyList<LauncherShareFileView> Files { get; init; } = [];
+}
 
 /// <summary>An imported or updated profile and what the adapter materialized.</summary>
 public sealed record LauncherShareImportView(

@@ -197,9 +197,13 @@ an absolute root, stable set id, and `BackupItem` classifications (`Metadata`, `
 `RemoteContent`, `Excluded`). The platform owns archive paths, traversal, digest verification and
 `backup-manifest.json`; the game only states which bytes are local, reproducible from a pinned
 publisher artifact, or deliberately excluded. `RemoteContent` must name a locator and a SHA-256.
-A recipe bundles metadata and local content and records remote artifacts; `--mode files` copies the
-remote bytes too. A game status without `IBackupGame` makes the backup command refuse rather than
-silently omit that game's data.
+After the platform restores bundled files, it calls `IBackupGame.RestoreAsync` with the current
+item paths. The game re-fetches only remote items, verifies the manifest SHA-256, and repairs any
+game metadata whose archived bytes differ from its recorded hash. A non-empty failure list is a
+failed restore. `rl backup restore` owns archive verification, staging, atomic apply and the pending
+`product.db.restore`; the game never copies bundled items again. A recipe bundles metadata and local
+content and records remote artifacts; `--mode files` copies the remote bytes too. A game status
+without `IBackupGame` makes the backup command refuse rather than silently omit that game's data.
 
 Both kinds of capability are additive: a game with no content model, save model or backup rules
 simply does not implement them. An implementation is trusted startup code, exactly like every

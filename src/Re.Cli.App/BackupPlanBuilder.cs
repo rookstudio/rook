@@ -37,11 +37,20 @@ internal sealed record BackupGameSummary(
 
 internal sealed record BackupOmission(string GameId, string Path, string Reason);
 
+internal sealed record BackupSetSummary(
+    string GameId,
+    string Id,
+    string DisplayName,
+    string Root,
+    string? RestoreHint,
+    IReadOnlyList<string> Warnings);
+
 internal sealed record BackupPlan(
     bool Recipe,
     string DataRoot,
     IReadOnlyList<BackupPlanEntry> Entries,
     IReadOnlyList<BackupGameSummary> Games,
+    IReadOnlyList<BackupSetSummary> Sets,
     IReadOnlyList<BackupOmission> Omissions,
     IReadOnlyList<string> Roots)
 {
@@ -65,6 +74,7 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
         var exclusions = new List<(string Path, string Reason, string GameId)>();
         var omissions = new List<BackupOmission>();
         var summaries = new List<BackupGameSummary>();
+        var setSummaries = new List<BackupSetSummary>();
         var roots = new List<string> { paths.Data };
         var statuses = await games.ListAsync(ct).ConfigureAwait(false);
         var slugs = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -147,6 +157,13 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
                 }
                 ValidateRoot(status.Id, set);
                 roots.Add(Path.GetFullPath(set.Root));
+                setSummaries.Add(new BackupSetSummary(
+                    status.Id,
+                    set.Id,
+                    set.DisplayName,
+                    Path.GetFullPath(set.Root),
+                    set.RestoreHint,
+                    set.Warnings));
                 var setArchiveRoot = ArchiveRoot(status.Id, slug, set);
                 foreach (var item in set.Items)
                 {
@@ -205,6 +222,10 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
             ordered,
             summaries
                 .OrderBy(summary => summary.GameId, StringComparer.Ordinal)
+                .ToArray(),
+            setSummaries
+                .OrderBy(set => set.GameId, StringComparer.Ordinal)
+                .ThenBy(set => set.Id, StringComparer.Ordinal)
                 .ToArray(),
             omissions
                 .OrderBy(omission => omission.GameId, StringComparer.Ordinal)
@@ -366,6 +387,7 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
             return entry;
         }
 
+        var digest = Sha256File(file);
         var local = new BackupPlanEntry(
             archivePath,
             file,
@@ -374,7 +396,7 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
                 ? BackupPlanClass.Metadata
                 : BackupPlanClass.LocalContent,
             Bundle: true,
-            Sha256: null,
+            Sha256: digest,
             Remote: null,
             reason,
             gameId,
@@ -414,6 +436,11 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
                 continue;
             if (recipe && IsLauncherTree(child))
                 continue;
+            if (recipe && (child == "kernel" || child.StartsWith("kernel/", StringComparison.Ordinal)
+                           || name.EndsWith(".lock", StringComparison.Ordinal)))
+            {
+                continue;
+            }
             if (IsLink(entry))
             {
                 omissions.Add(new BackupOmission(
@@ -433,6 +460,8 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
                 continue;
             var info = new FileInfo(entry);
             var archive = "rook/" + child;
+            if (entries.ContainsKey(archive))
+                continue;
             if (!recipe || MetadataFile(entry))
             {
                 Add(entries, new BackupPlanEntry(
@@ -441,7 +470,7 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
                     info.Length,
                     MetadataFile(entry) ? BackupPlanClass.Metadata : BackupPlanClass.Omitted,
                     Bundle: true,
-                    Sha256: null,
+                    Sha256: Sha256File(entry),
                     Remote: null,
                     MetadataFile(entry) ? null : "not claimed by a game backup rule; full mode chose it",
                     string.Empty,

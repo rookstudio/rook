@@ -27,6 +27,7 @@ internal sealed class BackupProductPlugin(
         builder.Export(_ => new ProductBackupService(paths, games));
         builder.AddCommand<BackupCreateCommand, BackupCreateInput, ProductCommandResult>();
         builder.AddCommand<BackupListCommand, BackupListInput, ProductCommandResult>();
+        builder.AddCommand<BackupRestoreCommand, BackupRestoreInput, ProductCommandResult>();
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
@@ -58,6 +59,7 @@ internal sealed class ProductBackupService(ProductPaths paths, IGameStatusRegist
     };
 
     private readonly BackupPlanBuilder _planner = new(paths, games);
+    private readonly BackupRestoreService _restore = new(paths, games);
 
     internal string DefaultDirectory => paths.PortableRoot is { } portable
         ? Path.Combine(portable, "backups")
@@ -142,6 +144,21 @@ internal sealed class ProductBackupService(ProductPaths paths, IGameStatusRegist
         }
     }
 
+    internal Task<BackupRestoreView> PreviewRestoreAsync(
+        string archive,
+        string? sha256,
+        bool includeLauncher,
+        CancellationToken ct) =>
+        _restore.PreviewAsync(archive, sha256, includeLauncher, ct);
+
+    internal Task<BackupRestoreOutcome> RestoreAsync(
+        string archive,
+        string? sha256,
+        bool includeLauncher,
+        bool allowNetwork,
+        CancellationToken ct) =>
+        _restore.RestoreAsync(archive, sha256, includeLauncher, allowNetwork, ct);
+
     internal IReadOnlyList<BackupListEntry> List(string? output)
     {
         var directory = ResolveDirectory(output);
@@ -195,14 +212,15 @@ internal sealed class ProductBackupService(ProductPaths paths, IGameStatusRegist
     {
         var document = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            format = "rook-backup-2",
+            format = "rook-backup-3",
             mode = plan.Recipe ? "recipe" : "files",
             createdUtc = DateTimeOffset.UtcNow,
             data = plan.DataRoot,
             complete = true,
-            productDatabase = "rook/product.db",
+            productDatabase = File.Exists(paths.Store) ? "rook/product.db" : null,
             roots = plan.Roots,
             games = plan.Games,
+            sets = plan.Sets,
             entries = plan.Entries.Select(entry => new
             {
                 archive = entry.ArchivePath,
@@ -458,6 +476,101 @@ internal sealed class BackupCreateCommand(ProductBackupService service)
     }
 }
 
+[Command("re.platform/backup.restore", Summary = "Restore a launcher data backup",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Verifies the archive and its manifest, stages every bundled file, checks each SHA-256, "
+        + "applies data and game content, hands remote references to each game, and stages "
+        + "product.db for adoption by the next launcher start. Without --yes the command only "
+        + "shows the plan. A recipe with remote references needs --allow-network. Launcher "
+        + "binaries need --include-launcher and a restart afterwards.",
+    Examples = new[]
+    {
+        "rl backup restore ~/rook-backups/rook-recipe-20261207-203236.tar.gz",
+        "rl backup restore ~/rook-backups/rook-recipe-20261207-203236.tar.gz --yes --allow-network",
+        "rl backup restore ~/rook-backups/rook-backup.tar.gz --yes --include-launcher",
+    })]
+internal sealed class BackupRestoreCommand(ProductBackupService service)
+    : ICommand<BackupRestoreInput, ProductCommandResult>
+{
+    public async Task<ProductCommandResult> HandleAsync(
+        BackupRestoreInput input, IExecutionContext context, CancellationToken ct)
+    {
+        try
+        {
+            if (!input.Yes)
+            {
+                var preview = await service.PreviewRestoreAsync(
+                        input.Archive, input.Sha256, input.IncludeLauncher, ct)
+                    .ConfigureAwait(false);
+                return Preview(preview);
+            }
+
+            var result = await service.RestoreAsync(
+                    input.Archive, input.Sha256, input.IncludeLauncher, input.AllowNetwork, ct)
+                .ConfigureAwait(false);
+            var fields = new List<ResultField>
+            {
+                new("Archive", result.Archive),
+                new("Mode", result.Mode),
+                new("Files", result.Files.ToString(CultureInfo.InvariantCulture)),
+                new("Bytes", result.Bytes.ToString(CultureInfo.InvariantCulture)),
+                new("Fetched", result.Fetched.ToString(CultureInfo.InvariantCulture)),
+                new("Database", result.PendingDatabase
+                    ? "staged as product.db.restore; adopted on the next start"
+                    : "not in this archive"),
+            };
+            fields.AddRange(result.Warnings.Take(10)
+                .Select(warning => new ResultField("Warning", warning)));
+            if (result.Warnings.Count > 10)
+                fields.Add(new ResultField(
+                    "MoreWarnings",
+                    (result.Warnings.Count - 10).ToString(CultureInfo.InvariantCulture)));
+            fields.Add(new ResultField(
+                "Next", "Restart the launcher to adopt the restored database and modules."));
+            return new ProductCommandResult(true, fields);
+        }
+        catch (ProductUpdateException exception)
+        {
+            return ProductCommandResult.Refusal(exception.Code, exception.Message);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return ProductCommandResult.Refusal(
+                "backup.write", $"Could not restore the backup: {exception.Message}");
+        }
+    }
+
+    private static ProductCommandResult Preview(BackupRestoreView preview)
+    {
+        var fields = new List<ResultField>
+        {
+            new("Archive", preview.Archive),
+            new("Mode", preview.Mode),
+            new("Files", preview.Files.ToString(CultureInfo.InvariantCulture)),
+            new("Bytes", preview.Bytes.ToString(CultureInfo.InvariantCulture)),
+            new("Sets", preview.Sets.Count.ToString(CultureInfo.InvariantCulture)),
+            new("Remote", preview.Remote.ToString(CultureInfo.InvariantCulture)),
+            new("Launcher", preview.LauncherFiles.ToString(CultureInfo.InvariantCulture)),
+            new("Database", preview.HasDatabase ? "yes" : "no"),
+            new("Consent", "Re-run with --yes to restore."),
+        };
+        if (preview.Remote > 0)
+            fields.Add(new ResultField(
+                "Network", "Remote items need --allow-network to be re-fetched."));
+        if (preview.LauncherFiles > 0)
+            fields.Add(new ResultField(
+                "Launcher", "Launcher binaries need --include-launcher and a restart."));
+        fields.AddRange(preview.Warnings.Take(10)
+            .Select(warning => new ResultField("Warning", warning)));
+        if (preview.Warnings.Count > 10)
+            fields.Add(new ResultField(
+                "MoreWarnings",
+                (preview.Warnings.Count - 10).ToString(CultureInfo.InvariantCulture)));
+        return new ProductCommandResult(true, fields);
+    }
+}
+
 [Command("re.platform/backup.list", Summary = "List launcher data backups",
     Execution = CommandExecution.ReadOnly,
     Description = "Lists tar.gz backups in the default or explicit output directory, newest first.",
@@ -496,3 +609,20 @@ internal sealed record BackupListInput(
     [property: Option("--out", help: "Directory to inspect; defaults beside the data root.",
         Control = ParamControl.Directory)]
     string? Out = null);
+
+internal sealed record BackupRestoreInput(
+    [property: Argument("archive", help: "Path to the tar.gz backup and its .sha256 sidecar.")]
+    string Archive,
+    [property: Option("--sha256", help: "Expected archive SHA-256; defaults to the sidecar.")]
+    string? Sha256 = null,
+    [property: Flag("--include-launcher", help:
+        "Also replace the cli/app trees in the archive; restart afterwards.",
+        Effect = ParamEffect.Write)]
+    bool IncludeLauncher = false,
+    [property: Flag("--allow-network", help:
+        "Re-fetch remote artifacts recorded in the manifest.",
+        Effect = ParamEffect.Network)]
+    bool AllowNetwork = false,
+    [property: Flag("--yes", help: "Apply the restore; without it only the plan is shown.",
+        Effect = ParamEffect.Write)]
+    bool Yes = false);

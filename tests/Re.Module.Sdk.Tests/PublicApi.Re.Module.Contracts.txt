@@ -740,6 +740,62 @@ type Re.Product.BackupRemoteArtifact
   method System.Void Deconstruct(ref System.String, ref System.String)
   property System.String Locator
   property System.String Sha256
+type Re.Product.BackupRestoreContext
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.BackupRestoreSet>, System.Boolean)
+  method Re.Product.BackupRestoreContext <Clone>$()
+  method System.Boolean Equals(Re.Product.BackupRestoreContext)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.BackupRestoreContext, Re.Product.BackupRestoreContext)
+  method System.Boolean op_Inequality(Re.Product.BackupRestoreContext, Re.Product.BackupRestoreContext)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.BackupRestoreSet>, ref System.Boolean)
+  property System.Boolean AllowNetwork
+  property System.Collections.Generic.IReadOnlyList<Re.Product.BackupRestoreSet> Sets
+  property System.String GameId
+type Re.Product.BackupRestoreItem
+  ctor(System.String, Re.Product.BackupContentClass, System.Boolean, System.String, Re.Product.BackupRemoteArtifact)
+  method Re.Product.BackupRestoreItem <Clone>$()
+  method System.Boolean Equals(Re.Product.BackupRestoreItem)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.BackupRestoreItem, Re.Product.BackupRestoreItem)
+  method System.Boolean op_Inequality(Re.Product.BackupRestoreItem, Re.Product.BackupRestoreItem)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref Re.Product.BackupContentClass, ref System.Boolean, ref System.String, ref Re.Product.BackupRemoteArtifact)
+  property Re.Product.BackupContentClass Class
+  property Re.Product.BackupRemoteArtifact Remote
+  property System.Boolean Bundled
+  property System.String Reason
+  property System.String SourcePath
+type Re.Product.BackupRestoreResult
+  ctor(System.Int32, System.Int32, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.BackupRestoreResult <Clone>$()
+  method System.Boolean Equals(Re.Product.BackupRestoreResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.BackupRestoreResult, Re.Product.BackupRestoreResult)
+  method System.Boolean op_Inequality(Re.Product.BackupRestoreResult, Re.Product.BackupRestoreResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.Int32, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Failures
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.Int32 Fetched
+  property System.Int32 Restored
+type Re.Product.BackupRestoreSet
+  ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.BackupRestoreItem>)
+  method Re.Product.BackupRestoreSet <Clone>$()
+  method System.Boolean Equals(Re.Product.BackupRestoreSet)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.BackupRestoreSet, Re.Product.BackupRestoreSet)
+  method System.Boolean op_Inequality(Re.Product.BackupRestoreSet, Re.Product.BackupRestoreSet)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.BackupRestoreItem>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.BackupRestoreItem> Items
+  property System.String Id
+  property System.String RestoreHint
+  property System.String Root
 type Re.Product.BackupSet
   ctor(System.String, System.String, System.String, System.Collections.Generic.IReadOnlyList<Re.Product.BackupItem>)
   method Re.Product.BackupSet <Clone>$()
@@ -1439,6 +1495,7 @@ type Re.Product.GameUpdateStatus
   property System.String Warning
 type Re.Product.IAccountOperations
 type Re.Product.IBackupGame
+  method System.Threading.Tasks.Task<Re.Product.BackupRestoreResult> RestoreAsync(Re.Product.BackupRestoreContext, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.BackupSet>> DescribeBackupAsync(System.Threading.CancellationToken)
   property System.String GameId
 type Re.Product.ICaptureOperations

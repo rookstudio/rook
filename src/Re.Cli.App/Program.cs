@@ -49,6 +49,9 @@ var workspace = new KernelWorkspace(paths.KernelWorkspace)
 SqliteAppStore store;
 try
 {
+    // A restore writes a validated sibling instead of replacing the live database under an open
+    // process. Adopt it before any store, module or daemon can read the old file.
+    ProductStoreRestore.AdoptPending(paths.Store);
     store = new SqliteAppStore(paths.Store);
 }
 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException

@@ -63,4 +63,45 @@ public interface IBackupGame
     /// <summary>Describes every current instance/profile set. A game that is not installed returns
     /// an empty list. The call must not fetch network metadata or write a file.</summary>
     Task<IReadOnlyList<BackupSet>> DescribeBackupAsync(CancellationToken ct = default);
+
+    /// <summary>Completes a restore after the platform applied bundled files. The implementation
+    /// re-fetches remote items only when <see cref="BackupRestoreContext.AllowNetwork"/> is true,
+    /// verifies every digest, and repairs game metadata when the archive carried modified bytes.
+    /// It must not copy bundled items again.</summary>
+    Task<BackupRestoreResult> RestoreAsync(
+        BackupRestoreContext context,
+        CancellationToken ct = default);
 }
+
+/// <summary>One set handed back to a game after the platform has restored its bundled files.
+/// <see cref="Root"/> is the current restore root; item paths are absolute.</summary>
+public sealed record BackupRestoreSet(
+    string Id,
+    string Root,
+    string? RestoreHint,
+    IReadOnlyList<BackupRestoreItem> Items);
+
+/// <summary>One item after bundled bytes were applied. <see cref="Bundled"/> means the platform
+/// placed the local bytes at <see cref="SourcePath"/>; false means the item is a remote reference
+/// the game must re-fetch. A game never re-copies bundled items.</summary>
+public sealed record BackupRestoreItem(
+    string SourcePath,
+    BackupContentClass Class,
+    bool Bundled,
+    string? Reason,
+    BackupRemoteArtifact? Remote);
+
+/// <summary>A game's restore completion. A non-empty <see cref="Failures"/> list makes the platform
+/// report an incomplete restore; it never silently downgrades.</summary>
+public sealed record BackupRestoreResult(
+    int Restored,
+    int Fetched,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<string> Failures);
+
+/// <summary>What a game may do after bundled restore: re-fetch remote items into their current
+/// source paths, verify their digests, and repair game metadata that the archived bytes need.</summary>
+public sealed record BackupRestoreContext(
+    string GameId,
+    IReadOnlyList<BackupRestoreSet> Sets,
+    bool AllowNetwork);

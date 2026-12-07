@@ -119,6 +119,10 @@ type Re.Platform.Local.ProductStoreIntegrity
   field Re.Platform.Local.ProductStoreIntegrity Ok = 1
   field Re.Platform.Local.ProductStoreIntegrity Unreadable = 3
   field System.Int32 value__
+type Re.Platform.Local.ProductStoreRestore
+  field System.String PendingSuffix = .restore
+  method System.Void AdoptPending(System.String)
+  method System.Void Stage(System.String, System.String)
 type Re.Platform.Local.Secrets.SecretNotFoundException
   ctor()
 type Re.Platform.Local.Secrets.SecretServiceVault

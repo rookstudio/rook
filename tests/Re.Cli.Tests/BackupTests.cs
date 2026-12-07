@@ -448,6 +448,167 @@ public sealed class BackupTests
         }
     }
 
+    [Fact]
+    public async Task RestoresBundledDataAndStagesTheProductDatabase()
+    {
+        var root = NewRoot();
+        try
+        {
+            var source = Paths(Path.Combine(root, "source"));
+            Directory.CreateDirectory(Path.Combine(source.Data, "game"));
+            File.WriteAllText(Path.Combine(source.Data, "game", "state.json"), "{}");
+            File.WriteAllText(Path.Combine(source.Data, "game", "local.pak"), "local");
+            _ = new SqliteAppStore(source.Store);
+            var sourceGame = new FakeBackupGame(
+                "eco:test",
+                new BackupSet("state", "Test game", Path.Combine(source.Data, "game"),
+                [
+                    new BackupItem(
+                        Path.Combine(source.Data, "game", "local.pak"),
+                        BackupContentClass.LocalContent,
+                        "local source"),
+                ]));
+            var archive = await Service(source, sourceGame).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
+
+            var target = Paths(Path.Combine(root, "target"));
+            Directory.CreateDirectory(target.Data);
+            _ = new SqliteAppStore(target.Store);
+            var service = Service(target);
+            var preview = await service.PreviewRestoreAsync(
+                archive.Archive, null, includeLauncher: false, CancellationToken.None);
+            preview.Files.Should().BeGreaterThan(0);
+            preview.HasDatabase.Should().BeTrue();
+
+            var outcome = await service.RestoreAsync(
+                archive.Archive, null, includeLauncher: false, allowNetwork: false,
+                CancellationToken.None);
+
+            File.ReadAllText(Path.Combine(target.Data, "game", "state.json")).Should().Be("{}");
+            File.ReadAllText(Path.Combine(target.Data, "game", "local.pak")).Should().Be("local");
+            File.Exists(target.Store + ProductStoreRestore.PendingSuffix).Should().BeTrue();
+            outcome.PendingDatabase.Should().BeTrue();
+
+            ProductStoreRestore.AdoptPending(target.Store);
+            File.Exists(target.Store).Should().BeTrue();
+            File.Exists(target.Store + ProductStoreRestore.PendingSuffix).Should().BeFalse();
+            Directory.EnumerateFiles(target.Data, "product.db.pre-restore-*").Should().NotBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RestoreRequiresNetworkAndHandsRemoteItemsToTheGame()
+    {
+        var root = NewRoot();
+        try
+        {
+            var source = Paths(Path.Combine(root, "source"));
+            var game = Path.Combine(source.Data, "game");
+            Directory.CreateDirectory(game);
+            var remote = Path.Combine(game, "remote.pak");
+            File.WriteAllText(remote, "remote");
+            var status = new FakeBackupGame(
+                "eco:test",
+                new BackupSet("state", "Test game", game,
+                [
+                    new BackupItem(
+                        remote,
+                        BackupContentClass.RemoteContent,
+                        Remote: new BackupRemoteArtifact(
+                            "https://example.invalid/remote.pak", Sha256(remote))),
+                ]));
+            var archive = await Service(source, status).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
+
+            var target = Paths(Path.Combine(root, "target"));
+            var restoreGame = new FakeBackupGame("eco:test");
+            var service = Service(target, restoreGame);
+            var preview = await service.PreviewRestoreAsync(
+                archive.Archive, null, includeLauncher: false, CancellationToken.None);
+            preview.Remote.Should().Be(1);
+
+            var blocked = () => service.RestoreAsync(
+                archive.Archive, null, includeLauncher: false, allowNetwork: false,
+                CancellationToken.None);
+            await blocked.Should().ThrowAsync<ProductUpdateException>()
+                .WithMessage("*--allow-network*");
+
+            var outcome = await service.RestoreAsync(
+                archive.Archive, null, includeLauncher: false, allowNetwork: true,
+                CancellationToken.None);
+            outcome.Fetched.Should().Be(1);
+            restoreGame.LastRestore.Should().NotBeNull();
+            restoreGame.LastRestore!.Sets.Should().ContainSingle();
+            restoreGame.LastRestore.Sets[0].Items.Should().ContainSingle(item =>
+                item.Class == BackupContentClass.RemoteContent
+                && !item.Bundled
+                && item.Remote!.Locator == "https://example.invalid/remote.pak");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RestoreRefusesLauncherBinariesWithoutExplicitConsent()
+    {
+        var root = NewRoot();
+        try
+        {
+            var source = Paths(Path.Combine(root, "source"));
+            Directory.CreateDirectory(Path.Combine(source.Data, "cli"));
+            File.WriteAllText(Path.Combine(source.Data, "cli", "rl"), "binary");
+            var archive = await Service(source).CreateAsync(
+                Path.Combine(root, "backups"), "files", CancellationToken.None);
+            var target = Paths(Path.Combine(root, "target"));
+
+            var action = () => Service(target).RestoreAsync(
+                archive.Archive, null, includeLauncher: false, allowNetwork: false,
+                CancellationToken.None);
+
+            await action.Should().ThrowAsync<ProductUpdateException>()
+                .WithMessage("*--include-launcher*");
+            Directory.Exists(target.Data).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task RefusesATamperedArchiveBeforeWriting()
+    {
+        var root = NewRoot();
+        try
+        {
+            var source = Paths(Path.Combine(root, "source"));
+            Directory.CreateDirectory(source.Data);
+            File.WriteAllText(Path.Combine(source.Data, "state.json"), "{}");
+            var archive = await Service(source).CreateAsync(
+                Path.Combine(root, "backups"), "recipe", CancellationToken.None);
+            File.AppendAllText(archive.Archive, "tampered");
+
+            var target = Paths(Path.Combine(root, "target"));
+            var action = () => Service(target).RestoreAsync(
+                archive.Archive, null, includeLauncher: false, allowNetwork: false,
+                CancellationToken.None);
+
+            await action.Should().ThrowAsync<ProductUpdateException>()
+                .WithMessage("*checksum mismatch*");
+            Directory.Exists(target.Data).Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static string NewRoot() =>
         Path.Combine(Path.GetTempPath(), $"re-backup-{Guid.NewGuid():N}");
 
@@ -523,9 +684,26 @@ public sealed class BackupTests
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(id, id, true, "test", []));
 
+        public Action<BackupRestoreContext>? OnRestore { get; init; }
+
+        public BackupRestoreContext? LastRestore { get; private set; }
+
         public Task<IReadOnlyList<BackupSet>> DescribeBackupAsync(CancellationToken ct = default) =>
             _throw
                 ? throw new InvalidOperationException("profile is unreadable")
                 : Task.FromResult<IReadOnlyList<BackupSet>>(sets);
+
+        public Task<BackupRestoreResult> RestoreAsync(
+            BackupRestoreContext context,
+            CancellationToken ct = default)
+        {
+            LastRestore = context;
+            OnRestore?.Invoke(context);
+            return Task.FromResult(new BackupRestoreResult(
+                0,
+                context.Sets.SelectMany(set => set.Items).Count(item => !item.Bundled),
+                [],
+                []));
+        }
     }
 }

@@ -70,24 +70,32 @@ Modrinth artifacts, local jars, Prism index files and player saves.
 rl backup create --mode files --out ~/rook-backups --yes
 ```
 
-Game content below the product data root is stored under `rook/…` and restores by extracting over
-the stopped launcher data root. Content outside it, such as a Prism instance, is stored under
-`games/<game>/<set>/…`; the manifest names its original root and the set's `restoreHint`. Restore
-steps:
+Game content below the product data root is stored under `rook/…`; external content such as a
+Prism instance is stored under `games/<game>/<set>/…` with its original root in the manifest.
 
-1. Stop the launcher and daemon; do not restore over a running daemon or an open `product.db`.
-2. Verify the archive's `.sha256` sidecar.
-3. Extract into a staging directory.
-4. Copy `rook/…` into the product data root, and each `games/<game>/<set>/…` back to the root the
-   manifest records (or create a new instance and copy only the files you want).
-5. Re-fetch pinned remote entries with the owning game command; the manifest lists every locator and
-   digest. For DRG, run `rl drg mods apply --allow-write` after the library and profiles are back.
-6. Run the owning game's verify command (`rl drg mods verify`, Minecraft's instance repair or a
-   launch) before trusting the restored state.
+Restore previews first, then applies:
+
+```bash
+rl backup restore ~/rook-backups/rook-recipe-20261207-205526.tar.gz
+rl backup restore ~/rook-backups/rook-recipe-20261207-205526.tar.gz \
+  --yes --allow-network
+```
+
+The command verifies the `.sha256` sidecar (or an explicit `--sha256`), requires
+`backup-manifest.json` as the first archive entry, stages every file, checks each bundled SHA-256,
+and writes only after `--yes`. Bundled data and game files are applied with per-file staging and
+atomic renames; files not named by the archive are left alone. Remote references require
+`--allow-network`; each game's provider re-fetches them and verifies their digests. Launcher
+binaries are refused unless `--include-launcher` is passed, and a restart is required afterwards.
+
+`product.db` is staged as `product.db.restore`, never overwritten under the running process. The
+next launcher start adopts it before opening the store and keeps the previous database as
+`product.db.pre-restore-*`. Restart the launcher after every restore, including a recipe that only
+changed game files.
 
 A recipe is not automatically complete merely because it is small: a missing local source, an
-unreadable profile, an invalid remote digest, or a game status without backup rules makes the
-command refuse before it creates an archive.
+unreadable profile, an invalid remote digest, a game status without backup rules, or an archive
+format older than this build makes the command refuse before writing.
 
 The desktop package carries `rookd`, `rl`, the modules and a `VERSION` file. `run.sh` requires
 the bundled edge (`RL_REQUIRE_DAEMON=true` at build time), refuses a version mismatch between `VERSION` and

@@ -46,7 +46,9 @@ a plugin from calling `Console.WriteLine` or reading `Environment` directly; tha
   `components` table. A missing database is created at that version; an existing version-1 file is
   opened and preserved as-is. There is no migration ladder: schema 0 and any newer schema are
   refused at startup without modifying the file, naming the path and version. The directory is
-  `0700` and the file `0600`. `SqliteAppStore.Inspect` reports the same facts read-only.
+  `0700` and the file `0600`. On the first open each UTC day an existing database is copied with
+  SQLite's backup API to `product.db.backups/product-YYYYMMDD.db`; the newest seven are retained.
+  `SqliteAppStore.Inspect` reports schema facts read-only.
 - **No secret in a plan.** Launch secrets are references until the kernel resolves them at the
   process boundary.
 

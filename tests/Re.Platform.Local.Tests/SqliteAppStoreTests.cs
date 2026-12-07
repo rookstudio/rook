@@ -128,6 +128,58 @@ public sealed class SqliteAppStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ReopeningCurrentSchemaCreatesOneDailySnapshot()
+    {
+        var path = Path.Combine(_root, "product.db");
+        var store = new SqliteAppStore(path);
+        await store.SetAsync(new EntityRef("test.profile", "first"), new Profile("alpha", 1));
+        var backups = path + ".backups";
+        Directory.Exists(backups).Should().BeFalse("a fresh database has no state to snapshot");
+
+        _ = new SqliteAppStore(path);
+
+        var files = Directory.GetFiles(backups, "product-*.db");
+        files.Should().ContainSingle();
+        ReadVersion(files[0]).Should().Be(1);
+        RowCount(files[0]).Should().Be(1);
+
+        _ = new SqliteAppStore(path);
+        Directory.GetFiles(backups, "product-*.db").Should().ContainSingle();
+
+        if (OperatingSystem.IsLinux())
+        {
+            File.GetUnixFileMode(files[0]).Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            File.GetUnixFileMode(backups).Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public void DailySnapshotsRetainTheNewestSeven()
+    {
+        var path = Path.Combine(_root, "product.db");
+        _ = new SqliteAppStore(path);
+        var directory = path + ".backups";
+        Directory.CreateDirectory(directory);
+        for (var day = 1; day <= 8; day++)
+            File.WriteAllText(Path.Combine(directory, $"product-202601{day:00}.db"), "old");
+
+        using var source = new SqliteConnection($"Data Source={path};Mode=ReadOnly");
+        source.Open();
+        ProductStoreBackup.CreateIfDue(path, source, DateTimeOffset.Parse(
+            "2026-02-01T00:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+
+        var files = Directory.GetFiles(directory, "product-*.db")
+            .Select(Path.GetFileName)
+            .Order()
+            .ToArray();
+        files.Should().HaveCount(7);
+        files.Should().NotContain("product-20260101.db");
+        files.Should().Contain("product-20260201.db");
+    }
+
+    [Fact]
     public void ExistingSchemaZeroIsRefusedWithoutModification()
     {
         var path = Path.Combine(_root, "product.db");

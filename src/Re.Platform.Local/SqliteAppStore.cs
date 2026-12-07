@@ -331,6 +331,8 @@ public sealed class SqliteAppStore : IStore, IStoreAtomic
         }
 
         ValidateSchema(connection);
+        if (existed)
+            ProductStoreBackup.CreateIfDue(fullPath, connection, DateTimeOffset.UtcNow);
     }
 
     private static void CreateComponentSchema(

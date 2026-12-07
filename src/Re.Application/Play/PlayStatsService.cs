@@ -501,7 +501,7 @@ public sealed class PlayStatsService : IPlayStats, IPlayTracker
                     Duration: endedAt - session.StartedAt,
                     Error: state == PlaySessionStates.Abandoned
                         ? "The process or its owner disappeared before a terminal event."
-                        : "The process exited without a supervised result."),
+                        : "the process exited while the launcher was not observing it."),
                 ct).ConfigureAwait(false);
             if (finished is not null)
                 changed++;
@@ -535,7 +535,10 @@ public sealed class PlayStatsService : IPlayStats, IPlayTracker
         {
             if (IsAlive(pid, session.ProcessStartedAt))
                 return null;
-            return PlaySessionStates.Abandoned;
+            // A recorded pid that is gone is an observed exit, not an abandoned session: the game
+            // ran and stopped while no supervisor was watching. Only a session with no pid and no
+            // live owner is abandoned.
+            return PlaySessionStates.Exited;
         }
 
         // A supervised launch has no game pid until it exits. Its owner is the command child that

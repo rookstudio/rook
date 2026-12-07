@@ -190,6 +190,16 @@ counter. `PlayTracking.Supervised` waits for exit and records its exact duration
 descriptor still gets a fallback row from its subject kind and id, but the card and history will be
 less specific.
 
+A detached launch is a durable session, not a command child. The daemon submits launches detached
+by default, and `rl launch --detach` asks for the same from the CLI: the command returns once the
+OS accepted the process, the main step starts through `IManagedProcessHost`, and the session is
+recorded under the runtime `processes` directory. Any later process or a restarted daemon can list
+it (`rl session list`), read its captured output (`rl session show`/`rl session logs`) and stop it
+(`rl session stop`, which also finishes the matching play session as stopped). A launch that
+declares post-exit hooks cannot detach: an explicit `--detach` is refused with
+`launch.detach-hooks`, and the daemon's default detach keeps that launch supervised so the hooks
+run in order. A plain `rl launch` without `--detach` is still supervised.
+
 Set `PlayDescriptor.NativeRichPresence: true` only when the game has its own Discord Rich Presence.
 The optional Discord provider then leaves that game's own RPC in control in `auto` mode instead of
 publishing a competing Rook activity. Users can override the decision per game with
@@ -426,6 +436,38 @@ what makes a new game discoverable without changing the core or its help text. `
 the same contribution, and the GUI decodes it as `LauncherGameView`; one local inspection feeds the
 terminal and the home screen, so they cannot disagree or ask the game twice. Never return an
 instance or an account binding the game does not actually own.
+
+### Static and dynamic contributions
+
+`builder.AddGame` is the static path: a game module names one `IGameStatus` at registration, and the
+composition seeds it into the `IGameStatusRegistry` after the module set loads. Conformance still
+requires it for `kind: "game"`, and the module keeps working unchanged.
+
+A module whose cards come from an external library registers an `IGameStatusProvider` instead:
+
+```csharp
+public sealed class SteamCards(SteamDiscoveryOptions options) : IGameStatusProvider
+{
+    public async Task<IReadOnlyList<IGameStatus>> ListAsync(CancellationToken ct = default)
+        => (await DiscoverAsync(options, ct))
+            .Select(app => (IGameStatus)new SteamGameStatus(app))
+            .ToArray();
+}
+
+public void Register(IModuleBuilder builder)
+{
+    builder.Services.Require<IGameStatusRegistry>()
+        .AddProvider(new SteamCards(options));
+}
+```
+
+The registry re-queries every provider on each `rl status` / `rl overview` read, flattens static
+contributions first and provider results after them in registration order, keeps the first card per
+ordinal id, queries providers concurrently, and skips a provider that throws instead of hiding the
+cards other sources own. A provider re-reads its own source, so an app installed or a recipe removed
+at runtime changes the next read without a module reload. `Remove(id)` drops a static contribution;
+`RemoveProvider(provider)` drops a dynamic one. A surface still needs a new read to observe the
+change: the wire carries no push notification.
 
 A game with a server list registers an `IServerBrowser` in the seeded
 `ServerBrowserRegistry` during `Register`; the platform command `rl servers` aggregates every

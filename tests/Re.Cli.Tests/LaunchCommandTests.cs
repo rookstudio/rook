@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Re.Abi;
+using Re.Application.Launching;
 using Re.Cli;
 using Re.Cli.Commands;
 using Re.Host;
@@ -98,6 +99,52 @@ public sealed class LaunchCommandTests
         refusal.Message.Should().Contain("--kind");
         first.Starts.Should().Be(0);
         second.Starts.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DetachedLaunchOutputCarriesTheSessionId()
+    {
+        var runner = new RecordingLaunch();
+        var (host, workspace) = await HostAsync(("eco:test/one", runner, new PluginId("test.one")));
+        var workflow = new LaunchWorkflow(
+            host, workspace, managedHost: new RecordingManagedHost());
+
+        var output = await new LaunchCommand(workflow).HandleAsync(
+            new LaunchInput("subject", AllowLaunch: true, Detach: true),
+            new NoContext(), CancellationToken.None);
+
+        output.Approved.Should().BeTrue();
+        output.Started.Should().BeTrue();
+        output.Detached.Should().BeTrue();
+        output.SessionId.Should().Be("managed-session");
+        output.ExitCode.Should().BeNull();
+        output.Describe().Should().Contain(
+            field => field.Label == "Session" && field.Value == "managed-session");
+    }
+
+    private sealed class RecordingManagedHost : IManagedProcessHost
+    {
+        public Task<ManagedProcessStatus> StartAsync(
+            ManagedProcessSpec spec, CancellationToken ct = default) =>
+            Task.FromResult(new ManagedProcessStatus(
+                "managed-session",
+                4242,
+                Running: true,
+                ExitCode: null,
+                OutputPath: "/tmp/managed-session.log",
+                StartedAt: DateTimeOffset.UtcNow,
+                Error: null,
+                ProcessStartedAt: DateTimeOffset.UtcNow));
+
+        public IReadOnlyList<ManagedProcessStatus> List() => [];
+
+        public ManagedProcessStatus? Find(string id) => null;
+
+        public Task StopAsync(string id, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task<string> ReadOutputAsync(
+            string id, int maxChars = 64 * 1024, CancellationToken ct = default) =>
+            Task.FromResult(string.Empty);
     }
 
     private static async Task<(PluginHost Host, KernelWorkspace Workspace)> HostAsync(

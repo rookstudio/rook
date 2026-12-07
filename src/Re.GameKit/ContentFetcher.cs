@@ -1,4 +1,8 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace Re.GameKit;
 
@@ -15,7 +19,9 @@ public sealed record VerifiedContent(
 public sealed record ContentProgress(long Bytes, long? Total);
 
 /// <summary>A download request with an explicit integrity expectation. An empty checksum is
-/// rejected: a caller that cannot name the expected bytes must use a different API and say why.</summary>
+/// rejected: a caller that cannot name the expected bytes must use a different API and say why.
+/// <paramref name="Resume"/> keeps a verified partial file beside the destination so a later
+/// attempt can ask for the remainder; set it false to discard any partial transfer first.</summary>
 public sealed record ContentRequest(
     Uri Url,
     string CacheDirectory,
@@ -23,12 +29,18 @@ public sealed record ContentRequest(
     string Algorithm = "sha256",
     long? ExpectedBytes = null,
     string? CacheExtension = null,
-    bool AllowFileUri = true);
+    bool AllowFileUri = true,
+    bool Resume = true);
 
 /// <summary>Downloads and caches one content-addressed file. HTTP and file URLs are supported;
-/// cached bytes are re-hashed before reuse, and a failed transfer never replaces the cache entry.</summary>
+/// cached bytes are re-hashed before reuse, and a failed transfer never replaces the cache entry.
+/// An interrupted HTTP transfer leaves a <c>.part</c> beside the destination with metadata so the
+/// next attempt continues from the last byte instead of starting over.</summary>
 public sealed class ContentFetcher(HttpClient http)
 {
+    private const int BufferSize = 128 * 1024;
+    private const int PartVersion = 1;
+
     private readonly HttpClient _http = http ?? throw new ArgumentNullException(nameof(http));
 
     /// <summary>Fetches a URL into the cache and returns the verified path.</summary>
@@ -75,14 +87,14 @@ public sealed class ContentFetcher(HttpClient http)
             }
         }
 
-        var temporary = cached + ".part-" + Guid.NewGuid().ToString("n");
+        var part = cached + ".part";
         try
         {
             var (bytes, actual) = await DownloadAsync(
-                request.Url,
-                temporary,
+                request,
+                cached,
                 algorithm,
-                request.ExpectedBytes,
+                checksum,
                 progress,
                 ct).ConfigureAwait(false);
             if (!string.Equals(actual, checksum, StringComparison.Ordinal))
@@ -91,12 +103,13 @@ public sealed class ContentFetcher(HttpClient http)
                     "content.checksum-mismatch",
                     $"Content {algorithm.ToUpperInvariant()} is {actual}, expected {checksum}.");
             }
-            File.Move(temporary, cached, overwrite: true);
+            File.Move(part, cached, overwrite: true);
+            TryDelete(part + ".json");
             return new VerifiedContent(cached, bytes, algorithm, actual);
         }
-        catch
+        catch (Exception exception)
         {
-            TryDelete(temporary);
+            DiscardFailedPart(part, exception);
             throw;
         }
     }
@@ -138,14 +151,14 @@ public sealed class ContentFetcher(HttpClient http)
             File.Delete(destination);
         }
 
-        var temporary = destination + ".part-" + Guid.NewGuid().ToString("n");
+        var part = destination + ".part";
         try
         {
             var (bytes, actual) = await DownloadAsync(
-                request.Url,
-                temporary,
+                request,
+                destination,
                 algorithm,
-                request.ExpectedBytes,
+                checksum,
                 progress,
                 ct).ConfigureAwait(false);
             if (!string.Equals(actual, checksum, StringComparison.Ordinal))
@@ -154,12 +167,13 @@ public sealed class ContentFetcher(HttpClient http)
                     "content.checksum-mismatch",
                     $"Content {algorithm.ToUpperInvariant()} is {actual}, expected {checksum}.");
             }
-            File.Move(temporary, destination, overwrite: true);
+            File.Move(part, destination, overwrite: true);
+            TryDelete(part + ".json");
             return new VerifiedContent(destination, bytes, algorithm, actual);
         }
-        catch
+        catch (Exception exception)
         {
-            TryDelete(temporary);
+            DiscardFailedPart(part, exception);
             throw;
         }
     }
@@ -183,60 +197,277 @@ public sealed class ContentFetcher(HttpClient http)
     }
 
     private async Task<(long Bytes, string Hash)> DownloadAsync(
-        Uri url,
+        ContentRequest request,
         string destination,
+        string algorithm,
+        string checksum,
+        IProgress<ContentProgress>? progress,
+        CancellationToken ct)
+    {
+        var part = destination + ".part";
+        if (request.Url.IsFile)
+        {
+            TryDelete(part + ".json");
+            return await CopyFileAsync(
+                request.Url,
+                part,
+                algorithm,
+                request.ExpectedBytes,
+                progress,
+                ct).ConfigureAwait(false);
+        }
+
+        var metadataPath = part + ".json";
+        ResumeState? resume = request.Resume
+            ? LoadResume(part, metadataPath, request, algorithm, checksum)
+            : null;
+        if (!request.Resume)
+        {
+            TryDelete(part);
+            TryDelete(metadataPath);
+        }
+
+        if (resume is not null)
+        {
+            var resumed = await TryHttpAsync(
+                request,
+                part,
+                metadataPath,
+                algorithm,
+                checksum,
+                resume,
+                progress,
+                ct).ConfigureAwait(false);
+            if (resumed is not null)
+                return resumed.Value;
+            TryDelete(part);
+            TryDelete(metadataPath);
+        }
+
+        var fresh = await TryHttpAsync(
+            request,
+            part,
+            metadataPath,
+            algorithm,
+            checksum,
+            resume: null,
+            progress,
+            ct).ConfigureAwait(false);
+        return fresh
+            ?? throw new ContentException(
+                "content.resume-failed",
+                "The content server refused an unconditional request.");
+    }
+
+    private async Task<(long Bytes, string Hash)?> TryHttpAsync(
+        ContentRequest request,
+        string part,
+        string metadataPath,
+        string algorithm,
+        string checksum,
+        ResumeState? resume,
+        IProgress<ContentProgress>? progress,
+        CancellationToken ct)
+    {
+        FileStream output;
+        try
+        {
+            output = resume is null
+                ? new FileStream(
+                    part,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None,
+                    BufferSize,
+                    FileOptions.Asynchronous)
+                : new FileStream(
+                    part,
+                    FileMode.Open,
+                    FileAccess.ReadWrite,
+                    FileShare.None,
+                    BufferSize,
+                    FileOptions.Asynchronous);
+        }
+        catch (IOException exception)
+        {
+            throw new ContentException(
+                "content.part-busy",
+                $"Download part '{part}' is in use by another transfer: {exception.Message}");
+        }
+
+        await using (output)
+        {
+            using var hash = IncrementalHash.CreateHash(HashName(algorithm));
+            long existing = 0;
+            if (resume is { } state)
+            {
+                existing = state.Length;
+                if (output.Length != existing)
+                    return null;
+
+                output.Position = 0;
+                var replay = new byte[BufferSize];
+                long remaining = existing;
+                while (remaining > 0)
+                {
+                    var read = await output.ReadAsync(
+                        replay.AsMemory(0, (int)Math.Min(replay.Length, remaining)),
+                        ct).ConfigureAwait(false);
+                    if (read == 0)
+                        return null;
+                    hash.AppendData(replay, 0, read);
+                    remaining -= read;
+                }
+                output.Position = existing;
+            }
+
+            using var message = new HttpRequestMessage(HttpMethod.Get, request.Url);
+            if (resume is { Length: > 0 } rangeState)
+            {
+                message.Headers.Range = new RangeHeaderValue(rangeState.Length, null);
+                if (IfRange(rangeState) is { } condition)
+                    message.Headers.IfRange = condition;
+            }
+
+            using var response = await _http.SendAsync(
+                message,
+                HttpCompletionOption.ResponseHeadersRead,
+                ct).ConfigureAwait(false);
+
+            long? total;
+            long? announced;
+            if (resume is { Length: > 0 } resumeState)
+            {
+                if (response.StatusCode == HttpStatusCode.PartialContent)
+                {
+                    var range = response.Content.Headers.ContentRange;
+                    if (range?.From != resumeState.Length
+                        || !ValidatorMatches(resumeState, response))
+                    {
+                        return null;
+                    }
+
+                    total = range!.Length;
+                    if (total is { } length
+                        && request.ExpectedBytes is { } expected
+                        && length != expected)
+                    {
+                        return null;
+                    }
+                    total ??= resumeState.Total ?? request.ExpectedBytes;
+                    announced = response.Content.Headers.ContentLength;
+                }
+                else if (response.StatusCode is HttpStatusCode.OK
+                    or HttpStatusCode.RequestedRangeNotSatisfiable)
+                {
+                    // The server ignored the range or the file shrank: restart clean.
+                    return null;
+                }
+                else if (!response.IsSuccessStatusCode)
+                {
+                    throw HttpFailure(response);
+                }
+                else
+                {
+                    return null;
+                }
+            }
+            else
+            {
+                if (!response.IsSuccessStatusCode)
+                    throw HttpFailure(response);
+                total = response.Content.Headers.ContentLength ?? request.ExpectedBytes;
+                announced = response.Content.Headers.ContentLength;
+            }
+
+            WriteMetadata(metadataPath, new PartMetadata(
+                request.Url.AbsoluteUri,
+                checksum,
+                algorithm,
+                response.Headers.ETag?.ToString(),
+                response.Content.Headers.LastModified?.ToString(
+                    "O", CultureInfo.InvariantCulture),
+                total,
+                PartVersion));
+
+            long bytes = existing;
+            progress?.Report(new ContentProgress(bytes, total));
+            var buffer = new byte[BufferSize];
+            await using (var input = await response.Content
+                .ReadAsStreamAsync(ct).ConfigureAwait(false))
+            {
+                int read;
+                while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                {
+                    bytes += read;
+                    if (request.ExpectedBytes is { } max && bytes > max)
+                    {
+                        throw new ContentException(
+                            "content.size-mismatch",
+                            $"Content is larger than the expected {max} bytes.");
+                    }
+                    hash.AppendData(buffer, 0, read);
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    progress?.Report(new ContentProgress(bytes, total));
+                }
+            }
+            await output.FlushAsync(ct).ConfigureAwait(false);
+
+            if (request.ExpectedBytes is { } exact && bytes != exact)
+            {
+                throw new ContentException(
+                    "content.size-mismatch",
+                    $"Content is {bytes} bytes, expected {exact}.");
+            }
+            if (resume is null && announced is { } declared && bytes != declared)
+            {
+                throw new ContentException(
+                    "content.size-mismatch",
+                    $"Content is {bytes} bytes, but the server announced {declared}.");
+            }
+            return (bytes, Convert.ToHexStringLower(hash.GetHashAndReset()));
+        }
+    }
+
+    private static async Task<(long Bytes, string Hash)> CopyFileAsync(
+        Uri url,
+        string part,
         string algorithm,
         long? expectedBytes,
         IProgress<ContentProgress>? progress,
         CancellationToken ct)
     {
-        using var hash = IncrementalHash.CreateHash(algorithm switch
-        {
-            "sha1" => HashAlgorithmName.SHA1,
-            "sha512" => HashAlgorithmName.SHA512,
-            _ => HashAlgorithmName.SHA256,
-        });
-        await using var output = new FileStream(
-            destination,
-            FileMode.CreateNew,
-            FileAccess.Write,
-            FileShare.None,
-            128 * 1024,
-            FileOptions.Asynchronous);
-        long total = 0;
-        long? reported = expectedBytes;
-        Stream input;
-        HttpResponseMessage? response = null;
-        if (url.IsFile)
-        {
-            input = File.OpenRead(url.LocalPath);
-            reported ??= input.Length;
-        }
-        else
-        {
-            response = await _http.GetAsync(
-                url,
-                HttpCompletionOption.ResponseHeadersRead,
-                ct).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode)
-            {
-                response.Dispose();
-                throw new ContentException(
-                    "content.http-failed",
-                    $"Content request returned {(int)response.StatusCode} {response.ReasonPhrase}.");
-            }
-            reported ??= response.Content.Headers.ContentLength;
-            input = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        }
-
+        FileStream output;
         try
         {
-            var buffer = new byte[128 * 1024];
+            output = new FileStream(
+                part,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                BufferSize,
+                FileOptions.Asynchronous);
+        }
+        catch (IOException exception)
+        {
+            throw new ContentException(
+                "content.part-busy",
+                $"Download part '{part}' is in use by another transfer: {exception.Message}");
+        }
+
+        await using (output)
+        {
+            using var hash = IncrementalHash.CreateHash(HashName(algorithm));
+            await using var input = File.OpenRead(url.LocalPath);
+            var total = input.Length;
+            long bytes = 0;
+            progress?.Report(new ContentProgress(bytes, total));
+            var buffer = new byte[BufferSize];
             int read;
             while ((read = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
             {
-                total += read;
-                if (expectedBytes is { } max && total > max)
+                bytes += read;
+                if (expectedBytes is { } max && bytes > max)
                 {
                     throw new ContentException(
                         "content.size-mismatch",
@@ -244,24 +475,166 @@ public sealed class ContentFetcher(HttpClient http)
                 }
                 hash.AppendData(buffer, 0, read);
                 await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                progress?.Report(new ContentProgress(total, reported));
+                progress?.Report(new ContentProgress(bytes, total));
             }
             await output.FlushAsync(ct).ConfigureAwait(false);
+
+            if (expectedBytes is { } exact && bytes != exact)
+            {
+                throw new ContentException(
+                    "content.size-mismatch",
+                    $"Content is {bytes} bytes, expected {exact}.");
+            }
+            return (bytes, Convert.ToHexStringLower(hash.GetHashAndReset()));
         }
-        finally
+    }
+
+    private static ResumeState? LoadResume(
+        string part,
+        string metadataPath,
+        ContentRequest request,
+        string algorithm,
+        string checksum)
+    {
+        if (!File.Exists(part))
         {
-            await input.DisposeAsync().ConfigureAwait(false);
-            response?.Dispose();
+            TryDelete(metadataPath);
+            return null;
         }
 
-        if (expectedBytes is { } exact && total != exact)
+        var metadata = TryReadMetadata(metadataPath);
+        long length;
+        try
         {
-            throw new ContentException(
-                "content.size-mismatch",
-                $"Content is {total} bytes, expected {exact}.");
+            length = new FileInfo(part).Length;
         }
-        return (total, Convert.ToHexStringLower(hash.GetHashAndReset()));
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            TryDelete(part);
+            TryDelete(metadataPath);
+            return null;
+        }
+
+        var compatible = metadata is not null
+            && metadata.Version == PartVersion
+            && string.Equals(metadata.Url, request.Url.AbsoluteUri, StringComparison.Ordinal)
+            && string.Equals(metadata.Checksum, checksum, StringComparison.Ordinal)
+            && string.Equals(metadata.Algorithm, algorithm, StringComparison.Ordinal)
+            && length > 0
+            && (metadata.Total is not { } total || length < total)
+            && (request.ExpectedBytes is not { } expected
+                || (length <= expected
+                    && (metadata.Total is not { } declared || declared == expected)));
+        if (!compatible)
+        {
+            TryDelete(part);
+            TryDelete(metadataPath);
+            return null;
+        }
+
+        return new ResumeState(
+            length,
+            metadata!.ETag,
+            metadata.LastModified,
+            metadata.Total);
     }
+
+    private static PartMetadata? TryReadMetadata(string path)
+    {
+        try
+        {
+            return File.Exists(path)
+                ? JsonSerializer.Deserialize<PartMetadata>(File.ReadAllText(path))
+                : null;
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static void WriteMetadata(string path, PartMetadata metadata)
+    {
+        try
+        {
+            File.WriteAllText(path, JsonSerializer.Serialize(metadata));
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or ArgumentException)
+        {
+            // Losing metadata costs a future resume, never correctness: the part is re-hashed and
+            // the transfer restarts when the metadata cannot be read.
+        }
+    }
+
+    private static RangeConditionHeaderValue? IfRange(ResumeState state)
+    {
+        if (!string.IsNullOrEmpty(state.ETag)
+            && EntityTagHeaderValue.TryParse(state.ETag, out var etag))
+        {
+            return new RangeConditionHeaderValue(etag);
+        }
+
+        if (!string.IsNullOrEmpty(state.LastModified)
+            && DateTimeOffset.TryParse(
+                state.LastModified,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                out var modified))
+        {
+            return new RangeConditionHeaderValue(modified);
+        }
+
+        return null;
+    }
+
+    private static bool ValidatorMatches(ResumeState state, HttpResponseMessage response)
+    {
+        if (!string.IsNullOrEmpty(state.ETag))
+        {
+            var etag = response.Headers.ETag?.ToString();
+            if (etag is not null && !string.Equals(etag, state.ETag, StringComparison.Ordinal))
+                return false;
+        }
+
+        if (!string.IsNullOrEmpty(state.LastModified)
+            && response.Content.Headers.LastModified is { } modified
+            && !string.Equals(
+                modified.ToString("O", CultureInfo.InvariantCulture),
+                state.LastModified,
+                StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static ContentException HttpFailure(HttpResponseMessage response) =>
+        new(
+            "content.http-failed",
+            $"Content request returned {(int)response.StatusCode} {response.ReasonPhrase}.");
+
+    private static void DiscardFailedPart(string part, Exception exception)
+    {
+        if (exception is ContentException failure
+            && failure.Code is "content.checksum-mismatch" or "content.size-mismatch")
+        {
+            TryDelete(part);
+            TryDelete(part + ".json");
+        }
+    }
+
+    private static HashAlgorithmName HashName(string algorithm) =>
+        algorithm switch
+        {
+            "sha1" => HashAlgorithmName.SHA1,
+            "sha512" => HashAlgorithmName.SHA512,
+            _ => HashAlgorithmName.SHA256,
+        };
 
     private static string HashAlgorithm(string value) =>
         value.Trim().ToLowerInvariant() switch
@@ -316,6 +689,21 @@ public sealed class ContentFetcher(HttpClient http)
             // Cleanup is best effort; the original failure is the useful diagnostic.
         }
     }
+
+    private readonly record struct ResumeState(
+        long Length,
+        string? ETag,
+        string? LastModified,
+        long? Total);
+
+    private sealed record PartMetadata(
+        string Url,
+        string Checksum,
+        string Algorithm,
+        string? ETag,
+        string? LastModified,
+        long? Total,
+        int Version);
 }
 
 /// <summary>A stable content-transfer or verification failure.</summary>

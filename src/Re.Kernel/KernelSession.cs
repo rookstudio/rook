@@ -39,10 +39,13 @@ public sealed record KernelWorkspace(string Root)
     /// recovery is safe.</summary>
     public string Stage => Path.Combine(Root, "stage");
 
-    /// <summary>Where admitted content lives, addressed by its digest; a sibling of the world so
-    /// a materialization is a clone or a link rather than a copy across a device
-    /// boundary.</summary>
-    public string Store => Path.Combine(Root, "store");
+    /// <summary>Where admitted content lives, addressed by its digest; defaults to a sibling of the
+    /// world so a materialization is a clone or a link rather than a copy across a device
+    /// boundary. A deployment may place it on another volume, where materialization copies.</summary>
+    public string Store => StoreRoot ?? Path.Combine(Root, "store");
+
+    /// <summary>An explicit store location. Null keeps the store beside the world.</summary>
+    public string? StoreRoot { get; init; }
 
     /// <summary>The journal database.</summary>
     public string Journal => Path.Combine(Root, "journal.db");
@@ -93,6 +96,8 @@ public sealed class KernelSession : IAsyncDisposable
     /// store. Null or empty grants no store read; a store read reaches nothing outside the machine,
     /// so this is the plan's declaration of which already-admitted blobs it will place, not a
     /// person's consent to a host.</param>
+    /// <param name="managedHost">Optional durable session host a detached process is started
+    /// through; platform-owned processes stay supervised in this session.</param>
     public KernelSession(
         KernelWorkspace workspace,
         IReadOnlyList<string> grantedAreas,
@@ -101,10 +106,11 @@ public sealed class KernelSession : IAsyncDisposable
         IFetcher? fetcher = null,
         IReadOnlyList<string>? grantedProcesses = null,
         ISecretVault? secrets = null,
-        IReadOnlyList<string>? grantedStore = null)
+        IReadOnlyList<string>? grantedStore = null,
+        IManagedProcessHost? managedHost = null)
         : this(
             workspace, grantedAreas, seals, grantedSources, fetcher, grantedProcesses, secrets,
-            grantedStore, realmRoots: null)
+            grantedStore, realmRoots: null, managedHost: managedHost)
     {
     }
 
@@ -125,7 +131,8 @@ public sealed class KernelSession : IAsyncDisposable
         IReadOnlyList<KernelRealmRoot>? realmRoots)
         : this(
             workspace, grantedAreas, seals: null, grantedSources: null, fetcher: null,
-            grantedProcesses: null, secrets: null, grantedStore: null, realmRoots)
+            grantedProcesses: null, secrets: null, grantedStore: null, realmRoots,
+            managedHost: null)
     {
     }
 
@@ -140,7 +147,8 @@ public sealed class KernelSession : IAsyncDisposable
         IReadOnlyList<string>? grantedProcesses,
         ISecretVault? secrets,
         IReadOnlyList<string>? grantedStore,
-        IReadOnlyList<KernelRealmRoot>? realmRoots)
+        IReadOnlyList<KernelRealmRoot>? realmRoots,
+        IManagedProcessHost? managedHost = null)
     {
         Directory.CreateDirectory(workspace.Root);
         _journal = new SqliteJournal(workspace.Journal);
@@ -206,7 +214,7 @@ public sealed class KernelSession : IAsyncDisposable
             new ArtifactTreeProjectionExecutor(_defaultRealm, archiveExecutor, ResolveRealm), _broker,
             adaptive: new AdaptiveBarrierPolicy(BarrierPolicy.Default.MaxConcurrency));
         Supervisor = new ProcessSupervisor(
-            _journal, _broker, secrets ?? RefusingSecretVault.Instance, _defaultRealm);
+            _journal, _broker, secrets ?? RefusingSecretVault.Instance, _defaultRealm, managedHost);
         Questions = new QuestionChannel();
     }
 

@@ -19,6 +19,55 @@ public interface IGameStatus
     Task<GameStatus> InspectAsync(CancellationToken ct = default);
 }
 
+/// <summary>A live source of game contributions, re-queried for every platform read. A provider is
+/// what makes a card dynamic: an external library that changes while the launcher runs (a Steam app
+/// installed or removed, a local recipe imported or deleted) is visible on the next read without a
+/// module reload or a rebuilt service graph.</summary>
+public interface IGameStatusProvider
+{
+    /// <summary>Returns the contributions this source currently owns. The platform calls this on
+    /// every read, so implementations must return cheap local state and must not cache a snapshot
+    /// across a change they can observe themselves.</summary>
+    Task<IReadOnlyList<IGameStatus>> ListAsync(CancellationToken ct = default);
+}
+
+/// <summary>The platform's live set of game contributions. The composition root seeds one static
+/// contribution per game module and every dynamic provider; a surface reads it through
+/// <see cref="ListAsync"/> instead of a list captured at module-registration time.</summary>
+public interface IGameStatusRegistry
+{
+    /// <summary>A monotonic counter bumped by every successful registration change. A caller that
+    /// caches a derivation can compare revisions, but rendering must still call
+    /// <see cref="ListAsync"/> because a provider's own contents can change without a mutation.</summary>
+    long Revision { get; }
+
+    /// <summary>Raised after a registration change, outside the registry lock. A provider's
+    /// internal content change does not raise it.</summary>
+    event EventHandler? Changed;
+
+    /// <summary>Registers one static contribution. A duplicate id keeps the first registration and
+    /// does not change the revision.</summary>
+    void Add(IGameStatus game);
+
+    /// <summary>Registers a dynamic source. The same provider instance registered twice keeps one;
+    /// the first registration wins.</summary>
+    void AddProvider(IGameStatusProvider provider);
+
+    /// <summary>Removes a static contribution by its ordinal id. Returns false when no static
+    /// contribution owns that id; a provider-supplied card changes when its provider stops
+    /// returning it.</summary>
+    bool Remove(string gameId);
+
+    /// <summary>Removes a provider by reference identity. Returns false when it was not registered.</summary>
+    bool RemoveProvider(IGameStatusProvider provider);
+
+    /// <summary>The read-time snapshot every surface uses. Providers are re-queried on every call,
+    /// so an external change is visible without rebuilding the module graph. Static contributions
+    /// come first in registration order, then provider results in provider order; ordinal id
+    /// dedupe keeps the first registration when two sources describe the same game.</summary>
+    Task<IReadOnlyList<IGameStatus>> ListAsync(CancellationToken ct = default);
+}
+
 /// <summary>One game as both the setup surface and the home screen read it. Flat fields are the
 /// plain-text truth; <see cref="Instances"/> and the install state are the same facts the GUI
 /// renders. A game that genuinely has no instance model returns an empty list and says so through

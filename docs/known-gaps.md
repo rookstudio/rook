@@ -77,11 +77,12 @@ production composition registers a backed operation and a test exercises it.
   package carries the copy it was built against.
 - `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package;
   external scaffolds use conformance unless they add that project reference.
-- A `signatureVersion: 2` signature covers every file in the module directory and the loader refuses
-  an unlisted DLL; all official packages from `registry-2026-11-29.2` are v2. Version 1 stays
-  accepted as `signed-entry-only`, including under pinned trust. Registry installs verify a
-  whole-archive SHA-256 before extraction; a local directory install has no archive digest, so only
-  v2 binds sibling files.
+- A `signatureVersion: 2` signature covers every regular file in the module directory except
+  `module.json`, and the loader refuses any unlisted regular file; all official packages from
+  `registry-2026-11-29.2` are v2. Version 1 is `signed-entry-only` and is accepted only outside
+  pinned trust; a pinned host refuses it and requires v2. Registry installs verify a whole-archive
+  SHA-256 before extraction; a local directory install has no archive digest, so only v2 binds
+  sibling files.
 - `rl module verify` is trust-only: it checks manifest, compatibility, digest, signature,
   revocation and declared dependencies without loading the assembly. `install`, `update`, `rollback`,
   `registry install` and `registry update` do run the package's module code during staging
@@ -134,17 +135,26 @@ production composition registers a backed operation and a test exercises it.
 - Plan-time metadata reads happen before a reconciliation capability exists and are outside the
   effect journal. The cache is rebuildable; the read is not a kernel effect.
 - An interrupted operation is recovered and surfaced, not resumed from its middle: recovery
-  reconciles effects, it does not replay the remaining plan.
-- Writing reconciliation refuses a store and world on different volumes instead of silently
-  copying. Relocate the store to the world volume.
-- `IProcessSessions` owns module-started long-lived processes with captured output and stop, but the
-  kernel's approved launch workflow still waits for the game and is cancelled with the command. A
-  cross-process stop of a kernel-supervised launch is not implemented; a module that needs it must
-  use its own durable session registry until the kernel exposes one.
+  reconciles effects, it does not replay the remaining plan. Content downloads are the exception:
+  `ContentFetcher` keeps a verified `<file>.part` with metadata beside the destination and resumes
+  it with a ranged request, re-hashing the bytes already present before appending.
+- Writing reconciliation copies when the store and world sit on different volumes. The install
+  succeeds but loses the clone/link saving, so it costs the space of a second full tree; doctor
+  reports `storage-capacity-cross-volume` as a warning and points at relocating the store as an
+  optimization, not a requirement.
+- `IProcessSessions` and the kernel's `IManagedProcessHost` persist one JSON record per detached
+  process under the runtime `processes` directory, so another process or a restarted daemon lists,
+  reads and stops the session by id. A supervised launch still waits for the game and is cancelled
+  with its command; only a detached launch (the daemon default, or `--detach`) is durable and
+  independent of the command that started it. An explicit `--detach` is refused when the ecosystem
+  declares post-exit hooks (`launch.detach-hooks`), because hooks must run after the game exits;
+  the daemon's default detach silently keeps such a launch supervised instead.
 - Live command children do not survive a core-daemon restart, and the child itself is not resumed.
   The operation ledger and attach/replay do: kernel work stays in the durable journal, and command
   sessions persist summary, frames, error and exit code in product.db, so a restarted daemon lists
-  and replays that history.
+  and replays that history. A detached game session is not a command child: it has its own durable
+  record, stays running across the restart, and is closed by pid reconciliation or `rl session
+  stop`.
 - One operation ledger: the C# daemon (`rl daemon run`) owns command execution, sequence-numbered
   event history and the merged operation list. The Rust `rookd` edge serves the desktop over
   loopback TCP and forwards every RPC to that daemon over a Unix socket or, on Windows, a private
@@ -174,8 +184,9 @@ production composition registers a backed operation and a test exercises it.
   the staged `rl --version`, swaps the CLI tree and retains the replaced tree for `rl update
   rollback`. `rl update desktop check|apply|rollback` does the same for the separate `rook/app`
   root; Settings can stage the signed bundle (`app.pending`), which the next `run.sh` launch swaps
-  before Flutter starts. A running daemon is restarted only when it is
-  idle and the update is not daemon-hosted; otherwise the result reports a deferred restart and
+  before Flutter starts. A running daemon is restarted only when it is idle, no operation is
+  active and no game session is running, and the update is not daemon-hosted; otherwise the result
+  reports a deferred restart and
   `rl daemon status` prints a `Skew` field when the daemon's launcher version or wire protocol
   differs from the CLI. Command-shaped requests from another daemon protocol generation are refused.
 - The desktop shell has no tray icon, single-instance focus handoff, background updater or full
@@ -185,13 +196,16 @@ production composition registers a backed operation and a test exercises it.
 
 ## Games
 
-- Minecraft, Sunrise, Terraria, RimWorld and Valheim are separate modules in `rook-games`. Their
-  hermetic journeys are in the games gate; live JVM/Steam checks remain opt-in and are documented in
-  each game's README.
-- Steam and Library home cards are registration-time snapshots: each module calls `AddGame` once
-  per app or entry that exists when it registers. An app installed or a library entry imported
-  after the module loaded appears in the next process, not in the current overview; there is no
-  dynamically growing game-status registry.
+- Minecraft, Sunrise, Terraria, RimWorld, Valheim, SS14, DRG and Hytale are separate modules in
+  `rook-games`. Their hermetic journeys are in the games gate; live JVM/Steam/client checks remain
+  opt-in and are documented in each game's README.
+- Steam and Library home cards are dynamic: each module registers an `IGameStatusProvider` on the
+  shared `IGameStatusRegistry`, and every `rl status`/`rl overview` read re-queries it. Steam
+  re-discovers the local library on a 5-second TTL (local file I/O, no network); the Library
+  provider calls `repository.ListAsync` on every read. An app installed or a recipe imported or
+  removed while the daemon runs appears or disappears on the next read without a module reload.
+  The desktop shell still needs a new read to see a change; there is no change-push notification
+  over the wire.
 - Terraria is Steam-only: Steam owns its install, updates and process, and the launcher reports
   ownership as unknown and refuses a launch it cannot prove.
 - Sunrise's installer downloads and unpacks directly, and Steam-owned install/update/launch
@@ -201,8 +215,13 @@ production composition registers a backed operation and a test exercises it.
   See the 2026-11-29 amendment in [`canon.md`](canon.md).
 - Minecraft's plan and install path is proven against the gate's stub and an opt-in live client; a
   cold live run needs network, a display and a managed Java runtime.
-- ReLib's own `DescribeNatives`/`ExtractNativesAsync` still key on the legacy `natives` map. The
-  launcher's projection handles both LWJGL forms; the library follow-up is tracked upstream.
+- ReLib's `DescribeNatives`/`ExtractNativesAsync` handle both metadata shapes: the legacy per-OS
+  `natives` map and a modern standalone library whose coordinate carries `:natives-<platform>`.
+  Hermetic tests cover both; a live LWJGL 2 extraction run remains manual.
+- SS14's built-in in-process loader extracts native libraries from the signed engine archive at run
+  time. The module does not ship a standalone `SS14.Loader` or a prebuilt native set;
+  `RL_SS14_LOADER` uses one the user already installed, and a real authenticated client launch is
+  opt-in only.
 
 ## Deliberate non-goals
 

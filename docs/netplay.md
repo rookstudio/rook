@@ -169,11 +169,12 @@ load in either order. A game module registers its adapter during `Register`; the
 still knows nothing about specific games.
 
 `rl party host|join --background` submits an ordinary daemon command session. The daemon owns the
-child process, the sidecar, its output and its cancellation; the CLI or desktop can detach and
-later use `party status` or `party leave`. The module writes a private session record with the
-invite or local address so a later process can show it without keeping module code alive. This is
-daemon-owned process lifetime, not a second netplay RPC; `rookd` remains a stateless gRPC edge.
-Cancel is the daemon command cancel operation, and the record is removed after the child exits.
+command child; the sidecar it starts is a durable process session in the shared process ledger.
+The module writes a private session record with the invite or local address and that process
+session id and pid, so a later process can show and stop the session without keeping module code
+alive. This is the process ledger, not a second netplay RPC; `rookd` remains a stateless gRPC edge.
+`party leave` cancels the daemon operation when it exists and stops the sidecar by process session
+id. A foreground command keeps its parent-death watcher and removes its record when it exits.
 
 ### 5.2 Transport implementation
 
@@ -202,10 +203,11 @@ rl party leave SESSION
 ```
 
 Without `--background` the command stays in the foreground and Ctrl+C stops it. With
-`--background` the daemon owns the session and returns the invite or address; `party status`
-reports records and daemon status, and `party leave` cancels the operation. The desktop
-Play together panel uses the same four commands and its typed `party status` payload; it has no
-separate RPC. It exposes host, join, copy, UDP ports, launch and stop; transport/ping/player
+`--background` the daemon starts the session and returns the invite or address. `party status`
+resolves the record's process session and reports a live sidecar as running even when the daemon
+operation is gone; `party leave` stops that sidecar by session id and then removes the record. The
+desktop Play together panel uses the same four commands and its typed `party status` payload; it
+has no separate RPC. It exposes host, join, copy, UDP ports, launch and stop; transport/ping/player
 telemetry remains future work.
 
 ### 5.4 Prerequisite: Minecraft Quick Play
@@ -226,12 +228,14 @@ because a dotted string comparison puts `26.4-snapshot-10` before `26.4-snapshot
 
 ### 5.5 Session durability
 
-Modules are trusted in-process code, not a sandbox. A background netplay session is a daemon
-command child; it survives the CLI and desktop detaching, but the daemon's reload path drains
-command sessions for 30 seconds and then stops leftovers. A daemon restart also ends the session.
-The invite and sidecar TTL are the backstops, and `party status` reports a record whose operation
-is gone as `not-running`; `party leave` removes it. Moving the supervisor into a host-owned service
-would add journal/RecoveryRequired semantics and is still future work.
+Modules are trusted in-process code, not a sandbox. A background netplay sidecar is owned by the
+durable `IProcessSessions` ledger, not by the daemon command child that started it. The child omits
+`ROOK_NET_PARENT_PID`, so the sidecar survives the CLI, the desktop and a daemon restart. Its TTL
+and an explicit `party leave` are the lifetime bounds; `party status` resolves the record's process
+session id and reports a live sidecar as `running`, an exited or unknown one as `not-running`, and
+a recorded failure as `failed`. `party leave` stops the process session (best effort) and cancels
+the daemon operation when it still exists, then removes the record. A record written before the
+ledger carried the id has no verified process start time, so it is only cleared.
 
 ## 6. Relay and economics
 
@@ -327,8 +331,9 @@ generic "all games" badge, and bundling a VPN driver/controller.
 - Bedrock's NetherNet path needs a TCP signaling forward plus a public UDP candidate; test with
   BDS/WaterdogPE and a real client before calling it supported.
 - Hytale share-code candidate rewriting is plausible but unproven; test against the live client.
-- Session durability across daemon restart; a background session is a daemon command child, so a
-  restart ends it. A host-owned journaled supervisor is still future work.
+- A background sidecar now outlives the daemon command child through the durable process ledger,
+  but its TTL is the only bound besides `party leave`; there is no relay selection, admission or
+  stats layer. A supervised record from before the ledger is only cleared, never stopped by pid.
 - Relay egress for modpack/world transfers; cap or bypass before a public launch.
 
 ## 11. Community relays, sidecar ownership, and adjacent ideas
@@ -360,11 +365,11 @@ The Rust `rook-net` sidecar is owned by the C# daemon through `IProcessSessions`
 
 - `rookd` stays a stateless gRPC edge; the daemon owns the command child, the sidecar and its
   cancellation.
-- The child is an ordinary daemon command session; status and leave use the daemon operation list
-  and cancel operation, not a second netplay socket.
+- The child is an ordinary daemon command session; the sidecar is a durable process session, so
+  status and leave resolve it by id instead of needing a second netplay socket.
 - The daemon keeps the sidecar alive across UI restarts; the desktop is a client, not the owner.
-- One sidecar per session, bounded; a daemon restart ends it and the record is reported as stale
-  until `party leave` removes it.
+- One sidecar per session, bounded by its TTL. A daemon restart does not end it; `party leave`
+  stops it by process session id and removes the record.
 
 ### 11.3 DHT and fake LAN announcements
 

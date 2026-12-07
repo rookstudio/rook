@@ -34,8 +34,48 @@ type Re.Kernel.Contracts.ICapability
   method Re.Kernel.Contracts.ICapability Attenuate(System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>)
   property System.Boolean IsRevoked
   property System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect> Effects
+type Re.Kernel.Contracts.IManagedProcessHost
+  method Re.Kernel.Contracts.ManagedProcessStatus Find(System.String)
+  method System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.ManagedProcessStatus> List()
+  method System.Threading.Tasks.Task StopAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Kernel.Contracts.ManagedProcessStatus> StartAsync(Re.Kernel.Contracts.ManagedProcessSpec, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> ReadOutputAsync(System.String, System.Int32, System.Threading.CancellationToken)
 type Re.Kernel.Contracts.IProcessStarter
   method System.Threading.Tasks.Task<Re.Kernel.Contracts.ProcessOutcome> StartAsync(Re.Kernel.Contracts.ProcessSpec, System.Threading.CancellationToken)
+type Re.Kernel.Contracts.ManagedProcessSpec
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.Kernel.Contracts.ManagedProcessSpec <Clone>$()
+  method System.Boolean Equals(Re.Kernel.Contracts.ManagedProcessSpec)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.ManagedProcessSpec, Re.Kernel.Contracts.ManagedProcessSpec)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.ManagedProcessSpec, Re.Kernel.Contracts.ManagedProcessSpec)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Boolean ScrubSensitiveEnvironment
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Censor
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Environment
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.String Executable
+  property System.String WorkingArea
+type Re.Kernel.Contracts.ManagedProcessStatus
+  ctor(System.String, System.Nullable<System.Int32>, System.Boolean, System.Nullable<System.Int32>, System.String, System.DateTimeOffset, System.String, System.Nullable<System.DateTimeOffset>)
+  method Re.Kernel.Contracts.ManagedProcessStatus <Clone>$()
+  method System.Boolean Equals(Re.Kernel.Contracts.ManagedProcessStatus)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Kernel.Contracts.ManagedProcessStatus, Re.Kernel.Contracts.ManagedProcessStatus)
+  method System.Boolean op_Inequality(Re.Kernel.Contracts.ManagedProcessStatus, Re.Kernel.Contracts.ManagedProcessStatus)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Nullable<System.Int32>, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.DateTimeOffset, ref System.String, ref System.Nullable<System.DateTimeOffset>)
+  property System.Boolean Running
+  property System.DateTimeOffset StartedAt
+  property System.Nullable<System.DateTimeOffset> ProcessStartedAt
+  property System.Nullable<System.Int32> ExitCode
+  property System.Nullable<System.Int32> ProcessId
+  property System.String Error
+  property System.String OutputPath
+  property System.String SessionId
 type Re.Kernel.Contracts.OperationId
   ctor(System.String)
   method System.Boolean Equals(Re.Kernel.Contracts.OperationId)
@@ -58,7 +98,7 @@ type Re.Kernel.Contracts.Payload
   property System.ReadOnlyMemory<System.Byte> Bytes
   property System.String SchemaId
 type Re.Kernel.Contracts.ProcessOutcome
-  ctor(System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.TimeSpan, System.Nullable<System.Int32>, System.Nullable<System.DateTimeOffset>)
+  ctor(System.Boolean, System.Boolean, System.Nullable<System.Int32>, System.String, System.String, System.String, System.TimeSpan, System.Nullable<System.Int32>, System.Nullable<System.DateTimeOffset>, System.String)
   method Re.Kernel.Contracts.ProcessOutcome <Clone>$()
   method System.Boolean Equals(Re.Kernel.Contracts.ProcessOutcome)
   method System.Boolean Equals(System.Object)
@@ -66,13 +106,14 @@ type Re.Kernel.Contracts.ProcessOutcome
   method System.Boolean op_Inequality(Re.Kernel.Contracts.ProcessOutcome, Re.Kernel.Contracts.ProcessOutcome)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.TimeSpan, ref System.Nullable<System.Int32>, ref System.Nullable<System.DateTimeOffset>)
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.Nullable<System.Int32>, ref System.String, ref System.String, ref System.String, ref System.TimeSpan, ref System.Nullable<System.Int32>, ref System.Nullable<System.DateTimeOffset>, ref System.String)
   property System.Boolean Started
   property System.Boolean Successful
   property System.Nullable<System.DateTimeOffset> ProcessStartedAt
   property System.Nullable<System.Int32> ExitCode
   property System.Nullable<System.Int32> ProcessId
   property System.String Error
+  property System.String SessionId
   property System.String StandardError
   property System.String StandardOutput
   property System.TimeSpan Duration

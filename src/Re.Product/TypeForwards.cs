@@ -41,6 +41,8 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherGameInstallState))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherGameInstallEvidence))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.IGameStatus))]
+[assembly: TypeForwardedTo(typeof(global::Re.Product.IGameStatusProvider))]
+[assembly: TypeForwardedTo(typeof(global::Re.Product.IGameStatusRegistry))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.GameStatus))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.GameCapabilities))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.LauncherServerBrowserView))]

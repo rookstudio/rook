@@ -545,6 +545,53 @@ public sealed class ReconciliationWorkflowTests
         }
     }
 
+    [Fact]
+    public async Task CrossVolumeStoreCopiesInsteadOfRefusingTheWrite()
+    {
+        var store = CrossVolumeStore();
+        var workspace = Workspace() with { StoreRoot = store };
+        try
+        {
+            var host = Host((TestEcosystem.Id, new TestEcosystem("application workflow")));
+            await host.BuildAsync();
+            var workflow = new ReconciliationWorkflow(host, workspace);
+            var target = new ReconciliationTarget("named", Kind);
+
+            if (OperatingSystem.IsLinux() && Directory.Exists("/dev/shm"))
+            {
+                var plan = await workflow.PlanAsync(target);
+                plan.SameVolume.Should().BeFalse(
+                    "the content store is on a different filesystem than the world");
+            }
+
+            var installed = await workflow.InstallAsync(new ReconciliationApplyRequest(
+                target, ReconciliationSourceConsent.None, []));
+
+            installed.Succeeded.Should().BeTrue(
+                "a cross-volume materialization copies rather than refusing the plan");
+            installed.Code.Should().Be("reconciliation.complete");
+            File.ReadAllText(Path.Combine(workspace.World, "managed", "named", "content.bin"))
+                .Should().Be("application workflow");
+        }
+        finally
+        {
+            if (Directory.Exists(workspace.Root))
+                Directory.Delete(workspace.Root, recursive: true);
+            if (Directory.Exists(store))
+                Directory.Delete(store, recursive: true);
+        }
+    }
+
+    private static string CrossVolumeStore()
+    {
+        var root = OperatingSystem.IsLinux() && Directory.Exists("/dev/shm")
+            ? "/dev/shm"
+            : Path.GetTempPath();
+        var path = Path.Combine(root, $"re-cross-volume-store-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
     private static string ExternalDirectory()
     {
         var path = Path.Combine(Path.GetTempPath(), $"re-external-app-{Guid.NewGuid():N}");

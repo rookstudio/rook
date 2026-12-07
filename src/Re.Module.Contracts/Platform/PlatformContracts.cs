@@ -135,13 +135,15 @@ public interface IProcessSession : IAsyncDisposable
 
 /// <summary>The host-owned process-session seam. It is for module-owned long-lived processes; an
 /// approved game launch belongs to the kernel's <c>IProcessStarter</c> and keeps its journal and
-/// capability semantics.</summary>
+/// capability semantics, while a detached launch reaches this seam through the kernel's managed
+/// host.</summary>
 public interface IProcessSessions
 {
     /// <summary>Starts one process and returns its observable session.</summary>
     Task<IProcessSession> StartAsync(ProcessSessionSpec spec, CancellationToken ct = default);
 
-    /// <summary>Sessions started by this host, including finished ones retained for inspection.</summary>
+    /// <summary>Every session in this host's log directory, including finished and adopted ones
+    /// retained for inspection.</summary>
     IReadOnlyList<IProcessSession> List();
 
     /// <summary>Finds a live or retained session by id.</summary>

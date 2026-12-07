@@ -90,7 +90,12 @@ public sealed class StorageCapacityDoctorProbe(
             findings.Add(new DoctorFinding(
                 DoctorCodes.StorageCapacityCrossVolume,
                 DoctorSeverity.Warning,
-                DoctorRemediations.RelocateStoreToWorldVolume));
+                DoctorRemediations.RelocateStoreToWorldVolume)
+            {
+                Message = "The content store and world are on different volumes. Installs copy "
+                    + "instead of sharing bytes, so they still succeed but cost more space; put "
+                    + "both on one volume to deduplicate.",
+            });
         }
 
         return findings;

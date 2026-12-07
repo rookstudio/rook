@@ -29,6 +29,9 @@ public sealed class ModuleTestHostTests
             .Which.Route.Should().Be("re.product/test.hello");
         host.Games.Should().ContainSingle()
             .Which.Id.Should().Be("eco:test");
+        // The same static contribution is seeded into the live registry a surface reads.
+        (await host.ListGamesAsync()).Should().ContainSingle()
+            .Which.Id.Should().Be("eco:test");
         host.Host.State(new PluginId("re.test")).Should().Be(PluginState.Active);
 
         var status = await host.Games[0].InspectAsync();

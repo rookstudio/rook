@@ -21,20 +21,31 @@ public sealed class ProcessSupervisor : ISupervisor
     private readonly IJournal _journal;
     private readonly ICapabilityBroker _broker;
     private readonly IProcessExecutor _executor;
+    private readonly IManagedProcessHost? _managedHost;
 
-    /// <summary>Creates process supervision over the same journal, broker and realm as reconciliation.</summary>
+    /// <summary>Creates process supervision over the same journal, broker and realm as reconciliation.
+    /// A managed host, when given, receives a detached child so the session outlives this process;
+    /// platform-owned children stay supervised here.</summary>
     public ProcessSupervisor(
-        IJournal journal, ICapabilityBroker broker, ISecretVault secrets, LocalRealm realm)
-        : this(journal, broker, new LocalProcessExecutor(secrets, realm))
+        IJournal journal,
+        ICapabilityBroker broker,
+        ISecretVault secrets,
+        LocalRealm realm,
+        IManagedProcessHost? managedHost = null)
+        : this(journal, broker, new LocalProcessExecutor(secrets, realm), managedHost)
     {
     }
 
     internal ProcessSupervisor(
-        IJournal journal, ICapabilityBroker broker, IProcessExecutor executor)
+        IJournal journal,
+        ICapabilityBroker broker,
+        IProcessExecutor executor,
+        IManagedProcessHost? managedHost = null)
     {
         _journal = journal;
         _broker = broker;
         _executor = executor;
+        _managedHost = managedHost;
     }
 
     /// <summary>Binds one approved step to one operation. No intent is written until contributed
@@ -64,7 +75,9 @@ public sealed class ProcessSupervisor : ISupervisor
         try
         {
             capability = await _broker.IssueAsync(step, ct);
-            outcome = await _executor.StartAsync(spec, capability, ct);
+            outcome = _managedHost is not null && spec.Ownership == ProcessOwnership.Detached
+                ? await _executor.StartManagedAsync(spec, capability, _managedHost, ct)
+                : await _executor.StartAsync(spec, capability, ct);
         }
         catch (OperationCanceledException)
         {
@@ -153,6 +166,16 @@ internal interface IProcessExecutor
 {
     Task<ProcessOutcome> StartAsync(
         ProcessSpec spec, ICapability capability, CancellationToken ct);
+
+    /// <summary>Starts a detached request through the durable managed-session host. The default
+    /// refuses so a test executor can prove it was never asked to reach the host.</summary>
+    Task<ProcessOutcome> StartManagedAsync(
+        ProcessSpec spec,
+        ICapability capability,
+        IManagedProcessHost host,
+        CancellationToken ct) =>
+        Task.FromException<ProcessOutcome>(new NotSupportedException(
+            "this executor cannot start a managed detached process"));
 }
 
 internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm realm) : IProcessExecutor
@@ -162,6 +185,36 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
 
     public Task<ProcessOutcome> StartAsync(
         ProcessSpec spec, ICapability capability, CancellationToken ct)
+    {
+        var replacements = ResolveAreas(spec, capability);
+        return WithSecretsAsync(
+            spec,
+            capability,
+            replacements,
+            spec.Secrets.ToList(),
+            index: 0,
+            (resolved, sensitive) => _process.StartAsync(resolved, sensitive, ct),
+            ct);
+    }
+
+    public Task<ProcessOutcome> StartManagedAsync(
+        ProcessSpec spec,
+        ICapability capability,
+        IManagedProcessHost host,
+        CancellationToken ct)
+    {
+        var replacements = ResolveAreas(spec, capability);
+        return WithSecretsAsync(
+            spec,
+            capability,
+            replacements,
+            spec.Secrets.ToList(),
+            index: 0,
+            (resolved, _) => RunManagedAsync(resolved, host, ct),
+            ct);
+    }
+
+    private Dictionary<string, string> ResolveAreas(ProcessSpec spec, ICapability capability)
     {
         // This is the last line before any path can reach Process.Start. A forged, revoked or
         // attenuated handle stops here without asking the OS for anything.
@@ -186,8 +239,35 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
             replacements[placeholder] = resolved;
         }
 
-        var secretEntries = spec.Secrets.ToList();
-        return WithSecretsAsync(spec, capability, replacements, secretEntries, index: 0, ct);
+        return replacements;
+    }
+
+    private static async Task<ProcessOutcome> RunManagedAsync(
+        ResolvedProcess spec, IManagedProcessHost host, CancellationToken ct)
+    {
+        var startedAt = Stopwatch.GetTimestamp();
+        var status = await host.StartAsync(
+            new ManagedProcessSpec(
+                spec.Executable,
+                spec.Arguments,
+                spec.WorkingDirectory,
+                spec.Environment)
+            {
+                Censor = spec.Censor,
+                ScrubSensitiveEnvironment = spec.ScrubSensitiveEnvironment,
+            },
+            ct);
+        return new ProcessOutcome(
+            Started: status.ProcessId is not null,
+            Successful: status.ProcessId is not null && status.Error is null,
+            ExitCode: null,
+            StandardOutput: null,
+            StandardError: null,
+            Error: status.Error,
+            Duration: Stopwatch.GetElapsedTime(startedAt),
+            ProcessId: status.ProcessId,
+            ProcessStartedAt: status.ProcessStartedAt,
+            SessionId: status.SessionId);
     }
 
     private Task<ProcessOutcome> WithSecretsAsync(
@@ -196,13 +276,13 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
         Dictionary<string, string> replacements,
         IReadOnlyList<KeyValuePair<string, SecretRef>> secretEntries,
         int index,
+        Func<ResolvedProcess, IEnumerable<string>, Task<ProcessOutcome>> start,
         CancellationToken ct)
     {
         if (index == secretEntries.Count)
-            return _process.StartAsync(
+            return start(
                 Resolve(spec, capability, replacements),
-                secretEntries.Select(entry => replacements[entry.Key]),
-                ct);
+                secretEntries.Select(entry => replacements[entry.Key]));
 
         var (placeholder, reference) = secretEntries[index];
         return secrets.UseAsync(
@@ -211,7 +291,7 @@ internal sealed class LocalProcessExecutor(ISecretVault secrets, LocalRealm real
             {
                 replacements[placeholder] = value;
                 return WithSecretsAsync(
-                    spec, capability, replacements, secretEntries, index + 1, ct);
+                    spec, capability, replacements, secretEntries, index + 1, start, ct);
             },
             ct);
     }

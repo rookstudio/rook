@@ -89,7 +89,8 @@ internal sealed class ProductUpdateService(
     string? releaseKeyPem = null,
     Func<CancellationToken, Task<DaemonStatus>>? daemonStatus = null,
     Func<CancellationToken, Task<int?>>? activeOperations = null,
-    Func<CancellationToken, Task>? restartDaemon = null)
+    Func<CancellationToken, Task>? restartDaemon = null,
+    Func<CancellationToken, Task<int>>? runningGameSessions = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string _currentVersion = Normalize(
@@ -628,6 +629,12 @@ internal sealed class ProductUpdateService(
                 return $"running {version}; restart deferred (active state unknown)";
             if (active > 0)
                 return $"running {version}; restart deferred ({active} active operation(s))";
+            if (runningGameSessions is not null)
+            {
+                var games = await runningGameSessions(ct).ConfigureAwait(false);
+                if (games > 0)
+                    return $"running {version}; restart deferred ({games} running game session(s))";
+            }
             if (restartDaemon is null)
                 return $"running {version}; restart required";
 

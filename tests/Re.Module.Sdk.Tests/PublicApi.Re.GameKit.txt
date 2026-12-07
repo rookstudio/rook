@@ -91,7 +91,7 @@ type Re.GameKit.ContentProgress
   property System.Int64 Bytes
   property System.Nullable<System.Int64> Total
 type Re.GameKit.ContentRequest
-  ctor(System.Uri, System.String, System.String, System.String, System.Nullable<System.Int64>, System.String, System.Boolean)
+  ctor(System.Uri, System.String, System.String, System.String, System.Nullable<System.Int64>, System.String, System.Boolean, System.Boolean)
   method Re.GameKit.ContentRequest <Clone>$()
   method System.Boolean Equals(Re.GameKit.ContentRequest)
   method System.Boolean Equals(System.Object)
@@ -99,8 +99,9 @@ type Re.GameKit.ContentRequest
   method System.Boolean op_Inequality(Re.GameKit.ContentRequest, Re.GameKit.ContentRequest)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.Uri, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int64>, ref System.String, ref System.Boolean)
+  method System.Void Deconstruct(ref System.Uri, ref System.String, ref System.String, ref System.String, ref System.Nullable<System.Int64>, ref System.String, ref System.Boolean, ref System.Boolean)
   property System.Boolean AllowFileUri
+  property System.Boolean Resume
   property System.Nullable<System.Int64> ExpectedBytes
   property System.String Algorithm
   property System.String CacheDirectory

@@ -8,8 +8,9 @@ using Re.Sample.ExternalModule;
 
 namespace Re.Module.Sdk.Tests;
 
-/// <summary>Signature version 2 covers every file the module directory lists and refuses an
-/// unlisted DLL; version 1 keeps the entry-assembly-only payload and is labelled distinctly.</summary>
+/// <summary>Signature version 2 covers every regular file the module directory contains and
+/// refuses an unlisted one; version 1 keeps the entry-assembly-only payload and is accepted only
+/// outside pinned trust.</summary>
 public sealed class ModuleSignatureVersionTests
 {
     private static readonly string[] Permissions = ["process"];
@@ -138,9 +139,9 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
-    public void V1PackageStillVerifiesAsEntryOnly()
+    public void PinnedRefusesAV1PackageAndNamesSignatureVersionTwo()
     {
-        using var package = new FakePackage(TempRoot(), "v1-entry-only");
+        using var package = new FakePackage(TempRoot(), "v1-pinned");
         try
         {
             package.WriteEntry();
@@ -148,8 +149,74 @@ public sealed class ModuleSignatureVersionTests
 
             var verification = package.Verify();
 
+            verification.Valid.Should().BeFalse();
+            verification.Verification.Should().Be(ModuleVerification.Unsigned);
+            verification.Error.Should().Contain("signature version 1")
+                .And.Contain("requires signature version 2")
+                .And.Contain("only the entry assembly");
+        }
+        finally
+        {
+            Delete(package.Root);
+        }
+    }
+
+    [Fact]
+    public void PermissiveV1PackageStillVerifiesAsEntryOnly()
+    {
+        using var package = new FakePackage(TempRoot(), "v1-permissive");
+        try
+        {
+            package.WriteEntry();
+            package.WriteManifest(signatureVersion: 1, signed: true);
+
+            var verification = package.Verify(ModuleTrustMode.Permissive);
+
             verification.Valid.Should().BeTrue(verification.Error);
             verification.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
+        }
+        finally
+        {
+            Delete(package.Root);
+        }
+    }
+
+    [Fact]
+    public void V2RefusesAnUnlistedNestedNonDllFile()
+    {
+        using var package = new FakePackage(TempRoot(), "unlisted-nested");
+        try
+        {
+            package.WriteEntry();
+            package.WriteManifest(signatureVersion: 2);
+            package.WriteFile("nested/data.bin", [0x01, 0x02]);
+
+            var verification = package.Verify();
+
+            verification.Valid.Should().BeFalse();
+            verification.Error.Should().Contain("nested/data.bin").And.Contain("not listed");
+        }
+        finally
+        {
+            Delete(package.Root);
+        }
+    }
+
+    [Fact]
+    public void V2RefusesAListedFileThatIsMissing()
+    {
+        using var package = new FakePackage(TempRoot(), "listed-missing");
+        try
+        {
+            package.WriteEntry();
+            package.WriteFile("extra.bin", [0x01]);
+            package.WriteManifest(signatureVersion: 2);
+            File.Delete(Path.Combine(package.DirectoryPath, "extra.bin"));
+
+            var verification = package.Verify();
+
+            verification.Valid.Should().BeFalse();
+            verification.Error.Should().Contain("extra.bin").And.Contain("missing");
         }
         finally
         {
@@ -174,7 +241,7 @@ public sealed class ModuleSignatureVersionTests
             package.RemoveManifestFields("signatureVersion");
             var withoutVersionAndFiles = package.Verify();
             withoutVersionAndFiles.Valid.Should().BeFalse();
-            withoutVersionAndFiles.Error.Should().Contain("signature is invalid");
+            withoutVersionAndFiles.Error.Should().Contain("requires signature version 2");
         }
         finally
         {
@@ -211,16 +278,20 @@ public sealed class ModuleSignatureVersionTests
     }
 
     [Fact]
-    public void AuditLabelsDistinguishSignedV2SignedEntryOnlyAndUnsigned()
+    public void AuditLabelsDistinguishV2PinnedV1PermissiveV1AndUnsigned()
     {
-        AssertAuditLabel(2, signed: true, ModuleVerification.Signed);
-        AssertAuditLabel(1, signed: true, ModuleVerification.SignedEntryOnly);
-        AssertAuditLabel(1, signed: false, ModuleVerification.Unsigned);
+        AssertAuditLabel(2, signed: true, ModuleTrustMode.Pinned, ModuleVerification.Signed);
+        AssertAuditLabel(
+            1, signed: true, ModuleTrustMode.Permissive, ModuleVerification.SignedEntryOnly);
+        AssertAuditLabel(1, signed: true, ModuleTrustMode.Pinned, ModuleVerification.Unsigned);
+        AssertAuditLabel(
+            1, signed: false, ModuleTrustMode.Permissive, ModuleVerification.Unsigned);
     }
 
     private static void AssertAuditLabel(
         int signatureVersion,
         bool signed,
+        ModuleTrustMode mode,
         ModuleVerification expected)
     {
         var root = TempRoot();
@@ -232,7 +303,7 @@ public sealed class ModuleSignatureVersionTests
 
             var audit = ModuleTrustAudit.Inspect(
                 root,
-                new ModuleTrustPolicy(ModuleTrustMode.Pinned, package.KeyPath));
+                new ModuleTrustPolicy(mode, package.KeyPath));
 
             audit.Modules.Should().ContainSingle()
                 .Which.Verification.Should().Be(expected);
@@ -424,10 +495,11 @@ public sealed class ModuleSignatureVersionTests
             File.WriteAllText(path, manifest.ToJsonString());
         }
 
-        public ModulePackageVerification Verify() =>
+        public ModulePackageVerification Verify(
+            ModuleTrustMode mode = ModuleTrustMode.Pinned) =>
             ModuleTrustAudit.VerifyPackage(
                 DirectoryPath,
-                new ModuleTrustPolicy(ModuleTrustMode.Pinned, KeyPath));
+                new ModuleTrustPolicy(mode, KeyPath));
 
         public void Dispose() => _key.Dispose();
     }

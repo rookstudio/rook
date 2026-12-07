@@ -25,7 +25,7 @@ public sealed class ModuleTrustMultiKeyTests
         var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
         var signature = Sign(secondary, "multi", digest);
 
-        var policy = new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive)
         {
             Keys =
             [
@@ -66,7 +66,7 @@ public sealed class ModuleTrustMultiKeyTests
         using var secondary = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var foreign = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
-        var policy = new ModuleTrustPolicy(ModuleTrustMode.Pinned)
+        var policy = new ModuleTrustPolicy(ModuleTrustMode.Permissive)
         {
             Keys =
             [

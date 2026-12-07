@@ -5,19 +5,18 @@ using Re.Product;
 namespace Re.Cli.App;
 
 /// <summary>Surfaces the platform-wide first-run status: the core's one game-agnostic answer to
-/// "what do I run next?". Every installed game contributes an <see cref="IGameStatus"/> through
-/// its startup module; this plugin hands the collected statuses to the <c>status</c> command
-/// without knowing which game produced one.</summary>
+/// "what do I run next?". Every installed game contributes an <see cref="IGameStatus"/> through a
+/// module; the plugin reads the live <see cref="IGameStatusRegistry"/> so a card added, removed or
+/// re-discovered at runtime is visible on the next read without a reload.</summary>
 internal sealed class PlatformStatusPlugin : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform");
 
-    private readonly IReadOnlyList<IGameStatus> _games;
+    private readonly IGameStatusRegistry _games;
     private readonly IPlayStats? _stats;
 
-    /// <summary>Creates the status surface over every game contribution the loaded modules
-    /// supplied, in load order.</summary>
-    internal PlatformStatusPlugin(IReadOnlyList<IGameStatus> games, IPlayStats? stats = null)
+    /// <summary>Creates the status surface over the composition's live game registry.</summary>
+    internal PlatformStatusPlugin(IGameStatusRegistry games, IPlayStats? stats = null)
     {
         _games = games ?? throw new ArgumentNullException(nameof(games));
         _stats = stats;
@@ -26,7 +25,7 @@ internal sealed class PlatformStatusPlugin : IPlugin
     public void Configure(IPluginBuilder builder)
     {
         // The command is resolved from this plugin's own container, so its constructor dependence
-        // is the same object the loader collected — no second registration path.
+        // is the same registry the loader seeded — no second registration path.
         builder.Export(_ => new PlatformStatusSource(_games, _stats));
         builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, ProductCommandResult>();
     }

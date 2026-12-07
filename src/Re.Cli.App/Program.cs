@@ -70,8 +70,16 @@ var host = new PluginHost(
 using var fetcher = new HttpFetcher();
 var reconciliation = new ReconciliationWorkflow(host, workspace, fetcher);
 var playStats = new PlayStatsService(store);
+Directory.CreateDirectory(paths.RuntimeRoot);
+// One durable session ledger for the CLI and the daemon. Leaving running children alive on
+// disposal is what makes a detached launch outlive the process that started it; a supervised launch
+// has already exited by then.
+var processSessions = new LocalProcessSessions(
+    Path.Combine(paths.RuntimeRoot, "processes"),
+    leaveRunningOnDispose: true);
+var managedProcesses = new ManagedProcessHost(processSessions);
 var launch = new LaunchWorkflow(
-    host, workspace, reconciliation, playTracker: playStats);
+    host, workspace, reconciliation, playTracker: playStats, managedHost: managedProcesses);
 using var http = new HttpClient();
 
 var machineReadable = HasFlag(args, "--json");
@@ -91,7 +99,8 @@ void Add(PluginId id, IPlugin plugin, TrustLevel claimed)
 Add(PlatformVocabularyPlugin.PluginId, new PlatformVocabularyPlugin(), TrustLevel.Trusted);
 Add(
     ReCliPlugin.PluginId,
-    new ReCliPlugin(host, workspace, fetcher),
+    new ReCliPlugin(
+        host, workspace, fetcher, launch, processSessions, playStats, playStats),
     TrustLevel.Trusted);
 
 var daemonGateway = new DaemonGateway(
@@ -113,6 +122,9 @@ ModuleServices CreateModuleServices(
     services.Provide(new AccountProviderRegistry());
     services.Provide(new ShareGameRegistry());
     services.Provide(new ServerBrowserRegistry());
+    // One live registry per composition/generation. Modules register dynamic providers against it
+    // during Register; the host seeds the static game contributions after the load succeeds.
+    services.Provide<IGameStatusRegistry>(new GameStatusRegistry());
     services.Provide(paths);
     services.Provide(workspace);
     services.Provide<IStore>((moduleHost ?? host).Store);
@@ -130,8 +142,8 @@ ModuleServices CreateModuleServices(
     services.Provide<IPlatformEnvironment>(new SystemPlatformEnvironment());
     services.Provide<IPlatformPaths>(SystemPlatformPaths.FromEnvironment());
     services.Provide<IProcessQuery>(new SystemProcessQuery());
-    services.Provide<IProcessSessions>(
-        new LocalProcessSessions(Path.Combine(paths.RuntimeRoot, "processes")));
+    services.Provide<IProcessSessions>(processSessions);
+    services.Provide<Re.Kernel.Contracts.IManagedProcessHost>(managedProcesses);
     services.Provide<IJavaRuntimeProbe>(new JavaVersionProbe());
     services.Provide(
         new ModuleOptions(
@@ -241,6 +253,12 @@ catch (Exception exception) when (exception is InvalidOperationException
 foreach (var (id, plugin) in modules.Plugins)
     Add(id, plugin, modules.TrustLevelOf(id));
 
+// A game module still declares one static contribution through AddGame; extension modules add
+// providers that re-read their own source on every surface read. Both land in the same registry.
+var gameStatuses = moduleServices.Require<IGameStatusRegistry>();
+foreach (var game in modules.Games)
+    gameStatuses.Add(game);
+
 // The platform-wide first-run surface: it reads every game status the modules contributed, so its
 // table can tell a newcomer what to run next without the core naming a game.
 Add(
@@ -258,18 +276,20 @@ Add(
             daemonStatus: daemonGateway.StatusAsync,
             activeOperations: daemonGateway.ActiveOperationsAsync,
             restartDaemon: async token => await daemonGateway.RestartAsync(token)
-                .ConfigureAwait(false))),
+                .ConfigureAwait(false),
+            runningGameSessions: async token =>
+                (await playStats.RunningAsync(token).ConfigureAwait(false)).Count)),
     TrustLevel.Trusted);
 
 Add(
     PlatformStatusPlugin.Id,
-    new PlatformStatusPlugin(modules.Games, playStats),
+    new PlatformStatusPlugin(gameStatuses, playStats),
     TrustLevel.Signed);
 
 Add(
     OverviewProductPlugin.Id,
     new OverviewProductPlugin(
-        modules.Games,
+        gameStatuses,
         moduleServices.Find<IAccountDirectory>(),
         playStats),
     TrustLevel.Signed);
@@ -494,7 +514,12 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
     var moduleHost = new PluginHost(store, new AppEvents(), jobs, secrets);
     var moduleReconciliation = new ReconciliationWorkflow(moduleHost, workspace, fetcher);
     var moduleLaunch = new LaunchWorkflow(
-        moduleHost, workspace, moduleReconciliation, playTracker: playStats);
+        moduleHost,
+        workspace,
+        moduleReconciliation,
+        playTracker: playStats,
+        managedHost: managedProcesses,
+        defaultDetach: true);
     var services = CreateModuleServices(
         daemonMode: true,
         moduleHost,
@@ -528,6 +553,13 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
 
         foreach (var (id, plugin) in loaded.Plugins)
             moduleHost.AddPlugin(id, plugin, loaded.TrustLevelOf(id));
+
+        // Each daemon generation owns a fresh registry; a static game module contribution is
+        // seeded alongside the providers its modules registered during Register.
+        var gameStatuses = services.Require<IGameStatusRegistry>();
+        foreach (var game in loaded.Games)
+            gameStatuses.Add(game);
+
         moduleHost.AddPlugin(
             PlayStatsProductPlugin.Id,
             new PlayStatsProductPlugin(playStats, playStats, daemon: true),

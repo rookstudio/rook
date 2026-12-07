@@ -335,6 +335,140 @@ public sealed class ProcessSupervisorTests
             "a process has no filesystem fingerprint and must never be interpreted as one");
     }
 
+    [Fact]
+    public async Task ADetachedManagedStartReturnsSessionIdAndPidWithoutWaiting()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-managed-host-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            var host = new RecordingManagedHost();
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                new Secrets(),
+                realm,
+                host);
+
+            var outcome = await supervisor.Bind(new OperationId("run:managed"), Step())
+                .StartAsync(DetachedSpec(), CancellationToken.None);
+
+            outcome.Started.Should().BeTrue();
+            outcome.Successful.Should().BeTrue();
+            outcome.SessionId.Should().Be("managed-session");
+            outcome.ProcessId.Should().Be(4242);
+            outcome.ExitCode.Should().BeNull("a detached start has no exit to report");
+            outcome.StandardOutput.Should().BeNull();
+            host.Calls.Should().Be(1);
+            host.Spec!.Executable.Should().Be("/bin/sh");
+            host.Spec.Arguments.Should().BeEquivalentTo(new[] { "-c", "exit 0" });
+            journal.Events.Should().Equal("intent", "outcome");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task APlatformProcessStaysSupervisedEvenWhenAManagedHostIsComposed()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-managed-supervised-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            var host = new RecordingManagedHost();
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                new Secrets(),
+                realm,
+                host);
+
+            var outcome = await supervisor.Bind(new OperationId("run:supervised"), Step())
+                .StartAsync(Spec(), CancellationToken.None);
+
+            outcome.Started.Should().BeTrue();
+            outcome.Successful.Should().BeTrue();
+            outcome.ExitCode.Should().Be(0);
+            outcome.SessionId.Should().BeNull();
+            host.Calls.Should().Be(0, "platform ownership is supervised here, never handed off");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ADetachedStartWithoutAManagedHostStillStartsTheProcess()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-detached-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(
+                journal,
+                Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" }),
+                new Secrets(),
+                realm);
+
+            var outcome = await supervisor.Bind(new OperationId("run:detached"), Step())
+                .StartAsync(DetachedSpec(), CancellationToken.None);
+
+            outcome.Started.Should().BeTrue();
+            outcome.Successful.Should().BeTrue();
+            outcome.ProcessId.Should().NotBeNull();
+            outcome.SessionId.Should().BeNull();
+            outcome.ExitCode.Should().BeNull();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private static ProcessSpec DetachedSpec() => Spec() with
+    {
+        WaitForExit = false,
+        Ownership = ProcessOwnership.Detached,
+    };
+
+    private sealed class RecordingManagedHost : IManagedProcessHost
+    {
+        public int Calls { get; private set; }
+        public ManagedProcessSpec? Spec { get; private set; }
+
+        public Task<ManagedProcessStatus> StartAsync(
+            ManagedProcessSpec spec, CancellationToken ct = default)
+        {
+            Calls++;
+            Spec = spec;
+            return Task.FromResult(new ManagedProcessStatus(
+                "managed-session",
+                ProcessId: 4242,
+                Running: true,
+                ExitCode: null,
+                OutputPath: "/tmp/managed-session.log",
+                StartedAt: DateTimeOffset.UtcNow,
+                Error: null,
+                ProcessStartedAt: DateTimeOffset.UtcNow));
+        }
+
+        public IReadOnlyList<ManagedProcessStatus> List() => [];
+
+        public ManagedProcessStatus? Find(string id) => null;
+
+        public Task StopAsync(string id, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task<string> ReadOutputAsync(
+            string id, int maxChars = 64 * 1024, CancellationToken ct = default) =>
+            Task.FromResult(string.Empty);
+    }
+
     private static StepEnvelope Step() => new(
         new StepId("process:subject"),
         new[]

@@ -4,6 +4,9 @@
     <PackageDescription>Local Linux platform services for Rook product state and paths.</PackageDescription>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Re.Platform.Local.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
     <ProjectReference Include="..\..\..\rook-core\src\Re.Kernel.Contracts\Re.Kernel.Contracts.csproj" />
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />

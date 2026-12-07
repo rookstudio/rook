@@ -6,6 +6,8 @@ using Re.Application.Snapshotting;
 using Re.Cli.Commands;
 using Re.Host;
 using Re.Kernel;
+using Re.Platform;
+using Re.Product;
 
 namespace Re.Cli;
 
@@ -20,6 +22,10 @@ public sealed class ReCliPlugin : IPlugin
     private readonly PluginHost _host;
     private readonly KernelWorkspace? _workspace;
     private readonly IFetcher? _fetcher;
+    private readonly LaunchWorkflow? _launch;
+    private readonly IProcessSessions? _sessions;
+    private readonly IPlayStats? _playStats;
+    private readonly IPlayTracker? _playTracker;
 
     /// <summary>Creates the plugin with the kernel commands finding their own workspace and
     /// transport.</summary>
@@ -35,14 +41,29 @@ public sealed class ReCliPlugin : IPlugin
     /// <param name="host">The host the commands dispatch through.</param>
     /// <param name="workspace">Where the journal, world and store live; null uses the default.</param>
     /// <param name="fetcher">How bytes come from outside; null lets each command own one.</param>
+    /// <param name="launch">The composition's launch workflow, so <c>rl launch</c> keeps the play
+    /// tracker and managed session host the daemon and CLI share; null constructs a bare one.</param>
+    /// <param name="sessions">The durable process session ledger; null leaves the session commands
+    /// out of the surface.</param>
+    /// <param name="playStats">The play-time reader used when a session stop must close the
+    /// matching running play session.</param>
+    /// <param name="playTracker">The play-time writer paired with <paramref name="playStats"/>.</param>
     public ReCliPlugin(
         PluginHost host,
         KernelWorkspace? workspace,
-        IFetcher? fetcher)
+        IFetcher? fetcher,
+        LaunchWorkflow? launch = null,
+        IProcessSessions? sessions = null,
+        IPlayStats? playStats = null,
+        IPlayTracker? playTracker = null)
     {
         _host = host;
         _workspace = workspace;
         _fetcher = fetcher;
+        _launch = launch;
+        _sessions = sessions;
+        _playStats = playStats;
+        _playTracker = playTracker;
     }
 
     /// <inheritdoc />
@@ -51,7 +72,16 @@ public sealed class ReCliPlugin : IPlugin
         builder.Export<PluginHost>(_ => _host);
         builder.Export<ReconciliationWorkflow>(_ =>
             new ReconciliationWorkflow(_host, _workspace, _fetcher));
-        builder.Export<LaunchWorkflow>(_ => new LaunchWorkflow(_host, _workspace));
+        builder.Export<LaunchWorkflow>(_ =>
+            _launch ?? new LaunchWorkflow(_host, _workspace));
+        if (_sessions is { } sessions)
+        {
+            builder.Export<IProcessSessions>(_ => sessions);
+            if (_playStats is { } playStats)
+                builder.Export<IPlayStats>(_ => playStats);
+            if (_playTracker is { } playTracker)
+                builder.Export<IPlayTracker>(_ => playTracker);
+        }
         builder.Export<SnapshotWorkflow>(_ => new SnapshotWorkflow(_host));
         builder.Export<PresentationWorkflow>(_ => new PresentationWorkflow(_host));
         builder.Export<EnumerationWorkflow>(_ => new EnumerationWorkflow(_host));
@@ -75,6 +105,14 @@ public sealed class ReCliPlugin : IPlugin
         builder.AddCommand<PlanShowCommand, PlanShowInput, PlanShowOutput>();
         builder.AddCommand<PlanApplyCommand, PlanApplyInput, PlanApplyOutput>();
         builder.AddCommand<LaunchCommand, LaunchInput, LaunchOutput>();
+        if (_sessions is not null)
+        {
+            builder.AddCommand<SessionListCommand, SessionListInput, SessionListOutput>();
+            builder.AddCommand<SessionShowCommand, SessionShowInput, SessionShowOutput>();
+            builder.AddCommand<SessionLogsCommand, SessionLogsInput, SessionLogsOutput>();
+            if (_playStats is not null && _playTracker is not null)
+                builder.AddCommand<SessionStopCommand, SessionStopInput, SessionStopOutput>();
+        }
         builder.AddCommand<SnapshotDescribeCommand, SnapshotDescribeInput, SnapshotDescribeOutput>();
         builder.AddCommand<PresentCommand, PresentInput, PresentOutput>();
         builder.AddCommand<EnumerateCommand, EnumerateInput, EnumerateOutput>();

@@ -79,6 +79,79 @@ public sealed class LaunchWorkflowTests
     }
 
     [Fact]
+    public async Task DetachedLaunchReturnsASessionAndKeepsThePlaySessionRunning()
+    {
+        var stats = new PlayStatsService(new InMemoryStore());
+        var runner = new RecordingLaunch();
+        var managed = new RecordingManagedHost();
+        var (workflow, _) = await CreateAsync(runner, stats, managed);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true, Detach: true));
+
+        result.Approved.Should().BeTrue();
+        result.Started.Should().BeTrue();
+        result.Successful.Should().BeTrue();
+        result.ExitCode.Should().BeNull("a detached launch has no exit to report");
+        result.Detached.Should().BeTrue();
+        result.SessionId.Should().Be("managed-session");
+        managed.Calls.Should().Be(1);
+
+        var running = await stats.RunningAsync();
+        var play = running.Should().ContainSingle().Subject;
+        play.ProcessId.Should().Be(4242);
+        play.Tracking.Should().Be(PlayTrackingModes.Detached);
+        play.State.Should().NotBe(PlaySessionStates.Exited);
+    }
+
+    [Fact]
+    public async Task AnExplicitDetachWithPostExitHooksIsRefusedBeforeAnyProcessStarts()
+    {
+        var runner = new RecordingLaunch
+        {
+            PostExit = [Hook("Post-exit hook", "exit 0")],
+        };
+        var managed = new RecordingManagedHost();
+        var (workflow, _) = await CreateAsync(runner, playTracker: null, managedHost: managed);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true, Detach: true));
+
+        result.Approved.Should().BeFalse();
+        result.Started.Should().BeFalse();
+        result.Refusal.Should().NotBeNull();
+        result.Refusal!.Code.Should().Be("launch.detach-hooks");
+        result.Refusal.Next.Should().Contain("without --detach");
+        runner.Starts.Should().Be(0);
+        managed.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ADaemonDefaultDetachWithPostExitHooksStaysSupervised()
+    {
+        var stats = new PlayStatsService(new InMemoryStore());
+        var runner = new RecordingLaunch
+        {
+            PostExit = [Hook("Post-exit hook", "exit 0")],
+        };
+        var managed = new RecordingManagedHost();
+        var (workflow, _) = await CreateAsync(
+            runner, stats, managedHost: managed, defaultDetach: true);
+
+        var result = await workflow.LaunchAsync(new ApplicationLaunchRequest(
+            new LaunchTarget("subject", Kind), AllowLaunch: true));
+
+        result.Detached.Should().BeFalse();
+        result.SessionId.Should().BeNull();
+        result.Succeeded.Should().BeTrue();
+        runner.Starts.Should().Be(1);
+        managed.Calls.Should().Be(0, "post-exit hooks make the launch supervised");
+        (await stats.RunningAsync()).Should().BeEmpty();
+        (await stats.SessionsAsync(new PlaySessionQuery())).Sessions
+            .Should().ContainSingle().Which.State.Should().Be(PlaySessionStates.Exited);
+    }
+
+    [Fact]
     public async Task MissingApprovalLeavesProcessAndJournalUntouched()
     {
         var runner = new RecordingLaunch();
@@ -450,7 +523,9 @@ public sealed class LaunchWorkflowTests
 
     private static async Task<(LaunchWorkflow Workflow, KernelWorkspace Workspace)> CreateAsync(
         RecordingLaunch runner,
-        IPlayTracker? playTracker = null)
+        IPlayTracker? playTracker = null,
+        IManagedProcessHost? managedHost = null,
+        bool defaultDetach = false)
     {
         var host = new PluginHost(
             new InMemoryStore(), new InMemoryEvents(), new InMemoryJobs(), new InMemorySecretVault());
@@ -460,7 +535,12 @@ public sealed class LaunchWorkflowTests
         var workspace = new KernelWorkspace(Path.Combine(
             Path.GetTempPath(), $"re-application-launch-{Guid.NewGuid():N}"));
         Directory.CreateDirectory(Path.Combine(workspace.World, "subject"));
-        return (new LaunchWorkflow(host, workspace, playTracker: playTracker), workspace);
+        return (new LaunchWorkflow(
+            host,
+            workspace,
+            playTracker: playTracker,
+            managedHost: managedHost,
+            defaultDetach: defaultDetach), workspace);
     }
 
     private static async Task<StepEnvelope> WriteInterruptedIntentAsync(
@@ -521,6 +601,36 @@ public sealed class LaunchWorkflowTests
 
         public Task DeleteAsync(SecretRef reference, CancellationToken ct = default) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class RecordingManagedHost : IManagedProcessHost
+    {
+        public int Calls { get; private set; }
+
+        public Task<ManagedProcessStatus> StartAsync(
+            ManagedProcessSpec spec, CancellationToken ct = default)
+        {
+            Calls++;
+            return Task.FromResult(new ManagedProcessStatus(
+                "managed-session",
+                ProcessId: 4242,
+                Running: true,
+                ExitCode: null,
+                OutputPath: "/tmp/managed-session.log",
+                StartedAt: DateTimeOffset.UtcNow,
+                Error: null,
+                ProcessStartedAt: DateTimeOffset.UtcNow));
+        }
+
+        public IReadOnlyList<ManagedProcessStatus> List() => [];
+
+        public ManagedProcessStatus? Find(string id) => null;
+
+        public Task StopAsync(string id, CancellationToken ct = default) => Task.CompletedTask;
+
+        public Task<string> ReadOutputAsync(
+            string id, int maxChars = 64 * 1024, CancellationToken ct = default) =>
+            Task.FromResult(string.Empty);
     }
 
     private sealed class VocabularyPlugin : IPlugin

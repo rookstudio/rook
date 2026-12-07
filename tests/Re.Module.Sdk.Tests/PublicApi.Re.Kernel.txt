@@ -203,8 +203,8 @@ type Re.Kernel.KernelRealmRoot
   property System.String Path
 type Re.Kernel.KernelSession
   ctor(Re.Kernel.KernelWorkspace, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.KernelRealmRoot>)
-  ctor(Re.Kernel.KernelWorkspace, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Seal>, System.Collections.Generic.IReadOnlyList<System.String>, Re.Kernel.IFetcher, System.Collections.Generic.IReadOnlyList<System.String>, Re.Abi.ISecretVault, System.Collections.Generic.IReadOnlyList<System.String>)
-  ctor(Re.Kernel.KernelWorkspace, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Seal>, System.Collections.Generic.IReadOnlyList<System.String>, Re.Kernel.IFetcher, System.Collections.Generic.IReadOnlyList<System.String>, Re.Abi.ISecretVault, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.KernelRealmRoot>)
+  ctor(Re.Kernel.KernelWorkspace, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Seal>, System.Collections.Generic.IReadOnlyList<System.String>, Re.Kernel.IFetcher, System.Collections.Generic.IReadOnlyList<System.String>, Re.Abi.ISecretVault, System.Collections.Generic.IReadOnlyList<System.String>, Re.Kernel.Contracts.IManagedProcessHost)
+  ctor(Re.Kernel.KernelWorkspace, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.Seal>, System.Collections.Generic.IReadOnlyList<System.String>, Re.Kernel.IFetcher, System.Collections.Generic.IReadOnlyList<System.String>, Re.Abi.ISecretVault, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.Kernel.KernelRealmRoot>, Re.Kernel.Contracts.IManagedProcessHost)
   method Re.Kernel.Contracts.Diagnostic Validate(Re.Kernel.Contracts.StepEnvelope)
   method Re.Kernel.Proposal Propose(Re.Kernel.Contracts.OperationId, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.StepEnvelope>)
   method System.Threading.Tasks.Task<Re.Kernel.RecoveryReport> RecoverAsync(System.Threading.CancellationToken)
@@ -232,6 +232,7 @@ type Re.Kernel.KernelWorkspace
   property System.String Root
   property System.String Stage
   property System.String Store
+  property System.String StoreRoot
   property System.String World
 type Re.Kernel.KernelWorkspaceInspection
   ctor(Re.Kernel.KernelWorkspace)
@@ -290,7 +291,7 @@ type Re.Kernel.OutcomeKind
   field Re.Kernel.OutcomeKind Wedged = 3
   field System.Int32 value__
 type Re.Kernel.ProcessSupervisor
-  ctor(Re.Kernel.IJournal, Re.Kernel.ICapabilityBroker, Re.Abi.ISecretVault, Re.Kernel.LocalRealm)
+  ctor(Re.Kernel.IJournal, Re.Kernel.ICapabilityBroker, Re.Abi.ISecretVault, Re.Kernel.LocalRealm, Re.Kernel.Contracts.IManagedProcessHost)
   method Re.Kernel.Contracts.IProcessStarter Bind(Re.Kernel.Contracts.OperationId, Re.Kernel.Contracts.StepEnvelope)
 type Re.Kernel.Proposal
   ctor(Re.Kernel.Contracts.OperationId, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.StepEnvelope>)

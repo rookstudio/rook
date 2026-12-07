@@ -111,9 +111,9 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
 /// <summary>Input for <see cref="PlatformStatusCommand"/>: it takes none.</summary>
 public sealed record PlatformStatusInput();
 
-/// <summary>The game and play-time sources one platform status read aggregates.</summary>
+/// <summary>The live game registry and play-time sources one platform status read aggregates.</summary>
 public sealed record PlatformStatusSource(
-    IReadOnlyList<IGameStatus> Games,
+    IGameStatusRegistry Games,
     IPlayStats? Stats = null);
 
 /// <summary>The single inspection and wire projection shared by <c>rl status</c> and
@@ -122,6 +122,19 @@ internal static class GameStatusProjection
 {
     /// <summary>The word shown when nothing is left to do.</summary>
     internal const string Ready = "ready";
+
+    /// <summary>Reads the registry's snapshot, then inspects every game exactly once. The registry
+    /// re-queries its providers on this call, so a card that appeared or vanished in an external
+    /// library is visible without rebuilding the plugin graph.</summary>
+    internal static async Task<LauncherGameView[]> InspectAsync(
+        IGameStatusRegistry registry,
+        IPlayStats? stats,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        var games = await registry.ListAsync(ct).ConfigureAwait(false);
+        return await InspectAsync(games, stats, ct).ConfigureAwait(false);
+    }
 
     /// <summary>Inspects every game once, isolates a failed inspection to its own row, and keeps
     /// one card when an external store and a dedicated module describe the same display name.</summary>

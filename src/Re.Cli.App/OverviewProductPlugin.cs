@@ -171,10 +171,10 @@ internal sealed class OverviewCommand(OverviewSource source)
 /// <summary>Input for the single home-screen snapshot: it takes none.</summary>
 internal sealed record OverviewInput();
 
-/// <summary>Registered by the composition root with the game contributions and account directory
+/// <summary>Registered by the composition root with the live game registry and account directory
 /// the loaded modules produced.</summary>
 internal sealed class OverviewProductPlugin(
-    IReadOnlyList<IGameStatus> games,
+    IGameStatusRegistry games,
     IAccountDirectory? accounts,
     IPlayStats? stats = null) : IPlugin
 {
@@ -194,6 +194,6 @@ internal sealed class OverviewProductPlugin(
 
 /// <summary>The game and account sources one overview read aggregates.</summary>
 internal sealed record OverviewSource(
-    IReadOnlyList<IGameStatus> Games,
+    IGameStatusRegistry Games,
     IAccountDirectory? Accounts,
     IPlayStats? Stats = null);

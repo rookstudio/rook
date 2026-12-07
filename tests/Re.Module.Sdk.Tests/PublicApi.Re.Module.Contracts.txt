@@ -902,6 +902,16 @@ type Re.Product.IGameStatus
   method System.Threading.Tasks.Task<Re.Product.GameStatus> InspectAsync(System.Threading.CancellationToken)
   property System.String DisplayName
   property System.String Id
+type Re.Product.IGameStatusProvider
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.IGameStatus>> ListAsync(System.Threading.CancellationToken)
+type Re.Product.IGameStatusRegistry
+  event System.EventHandler Changed
+  method System.Boolean Remove(System.String)
+  method System.Boolean RemoveProvider(Re.Product.IGameStatusProvider)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.IGameStatus>> ListAsync(System.Threading.CancellationToken)
+  method System.Void Add(Re.Product.IGameStatus)
+  method System.Void AddProvider(Re.Product.IGameStatusProvider)
+  property System.Int64 Revision
 type Re.Product.IInstanceOperations
 type Re.Product.IJavaOperations
 type Re.Product.IModOperations

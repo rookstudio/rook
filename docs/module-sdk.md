@@ -411,9 +411,10 @@ listed path must be relative and contain no `..`, absolute root, backslash, driv
 or NUL; it must resolve inside the module directory, name a regular file and match the listed
 SHA-256. The manifest `sha256` stays the entry assembly's digest and must match its `files` entry.
 The loader and audit refuse a package whose listed file is missing or mismatched, and refuse every
-top-level `*.dll` in the module directory that `files` does not name. Listed non-DLL files are
-verified too. `signatureVersion: 1` (or absent) keeps the entry-only payload, must not declare
-`files`, and covers only `assembly`; other DLLs beside it are trusted as before.
+regular file under the module directory except `module.json` that `files` does not name; symlinks
+and other reparse points are skipped while enumerating and refused when listed. `signatureVersion:
+1` (or absent) keeps the entry-only payload, must not declare `files`, and covers only `assembly`;
+it is accepted only outside pinned trust, while a pinned host refuses it and requires v2.
 
 Removing `files` or `signatureVersion` from a version-2 manifest turns it into a version-1
 manifest whose canonical text cannot reproduce the version-2 signature, so verification fails
@@ -426,8 +427,8 @@ also verifies the whole package archive's SHA-256 before extraction; a local dir
 no such archive digest, so the manifest check is the only integrity check there. The launcher never
 holds a private key. Once a module
 passes, `LoadedModule.Verification` records `Unsigned`, `DigestOnly`, `SignedEntryOnly` (a valid
-signature-version-1 signature: the entry assembly only) or `Signed` (a valid signature-version-2
-signature: the whole listed directory), and `LoadedModule.Permissions` preserves the manifest's
+signature-version-1 signature outside pinned trust: the entry assembly only) or `Signed` (a valid
+signature-version-2 signature: the whole listed directory), and `LoadedModule.Permissions` preserves the manifest's
 advisory permission names. That record is derived from verification, not from the manifest's claimed
 fields: an unsigned module is never reported as `Signed`, even if `module.json` contains a
 `signature` string. `rl module list` and `module audit` report the deployment trust mode plus each

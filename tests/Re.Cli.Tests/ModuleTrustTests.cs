@@ -641,7 +641,7 @@ public sealed class ModuleTrustTests
 
             loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
             var module = loaded.Modules.Should().ContainSingle().Subject;
-            module.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
+            module.Verification.Should().Be(ModuleVerification.Signed);
             module.Permissions.Should().ContainSingle().Which.Should().Be("process");
         }
         finally
@@ -687,7 +687,7 @@ public sealed class ModuleTrustTests
 
             audit.Healthy.Should().BeTrue(string.Join("; ", audit.Errors));
             var module = audit.Modules.Should().ContainSingle().Subject;
-            module.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
+            module.Verification.Should().Be(ModuleVerification.Signed);
             module.Permissions.Should().ContainSingle().Which.Should().Be("process");
         }
         finally
@@ -814,7 +814,7 @@ public sealed class ModuleTrustTests
 
             loaded.Errors.Should().BeEmpty(string.Join("; ", loaded.Errors));
             loaded.Modules.Should().ContainSingle()
-                .Which.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
+                .Which.Verification.Should().Be(ModuleVerification.Signed);
         }
         finally
         {
@@ -989,7 +989,7 @@ public sealed class ModuleTrustTests
 
             audit.Healthy.Should().BeTrue(string.Join("; ", audit.Errors));
             audit.Modules.Should().ContainSingle()
-                .Which.Verification.Should().Be(ModuleVerification.SignedEntryOnly);
+                .Which.Verification.Should().Be(ModuleVerification.Signed);
 
             var package = ModuleTrustAudit.VerifyPackage(
                 Path.Combine(root, "external-sample"),
@@ -1205,8 +1205,23 @@ public sealed class ModuleTrustTests
         var assembly = Path.Combine(directory, assemblyName);
         var digest = ModuleTrustVerifier.ComputeSha256(assembly);
         var permissions = new[] { "process" };
+        var files = Directory
+            .EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(directory, file).Replace('\\', '/'))
+            .Where(path => !string.Equals(path, "module.json", StringComparison.Ordinal))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .Select(path => new ModuleSignedFile(
+                path,
+                ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, path))))
+            .ToArray();
         var payload = new ModuleSignaturePayload(
-            "external-sample", "1.0.0", digest, ModuleContract.Version, permissions);
+            "external-sample", "1.0.0", digest, ModuleContract.Version, permissions)
+        {
+            SignatureVersion = signed
+                ? ModuleSignaturePayload.AllFilesVersion
+                : ModuleSignaturePayload.EntryOnlyVersion,
+            Files = signed ? files : [],
+        };
         var signature = signed
             ? Convert.ToBase64String(
                 key!.SignData(
@@ -1229,6 +1244,8 @@ public sealed class ModuleTrustTests
                 sha256 = signed ? digest : null,
                 signature,
                 signatureAlgorithm = signed ? ModuleTrustVerifier.SignatureAlgorithm : null,
+                signatureVersion = signed ? ModuleSignaturePayload.AllFilesVersion : 1,
+                files = signed ? files : null,
             }));
     }
 

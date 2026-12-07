@@ -240,7 +240,7 @@ type Re.Application.Inspection.PresentationWorkflow
   ctor(Re.Host.PluginHost)
   method System.Threading.Tasks.Task<Re.Application.Inspection.PresentationDescription> DescribeAsync(Re.Application.Inspection.PresentationTarget, System.Threading.CancellationToken)
 type Re.Application.Launching.ApplicationLaunchRequest
-  ctor(Re.Application.Launching.LaunchTarget, Re.Vocab.Core.LaunchIdentity, System.String, System.Boolean, System.Boolean, System.String, System.Nullable<System.UInt16>)
+  ctor(Re.Application.Launching.LaunchTarget, Re.Vocab.Core.LaunchIdentity, System.String, System.Boolean, System.Boolean, System.String, System.Nullable<System.UInt16>, System.Boolean)
   method Re.Application.Launching.ApplicationLaunchRequest <Clone>$()
   method System.Boolean Equals(Re.Application.Launching.ApplicationLaunchRequest)
   method System.Boolean Equals(System.Object)
@@ -248,10 +248,11 @@ type Re.Application.Launching.ApplicationLaunchRequest
   method System.Boolean op_Inequality(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.ApplicationLaunchRequest)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref Re.Application.Launching.LaunchTarget, ref Re.Vocab.Core.LaunchIdentity, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Nullable<System.UInt16>)
+  method System.Void Deconstruct(ref Re.Application.Launching.LaunchTarget, ref Re.Vocab.Core.LaunchIdentity, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Nullable<System.UInt16>, ref System.Boolean)
   property Re.Application.Launching.LaunchTarget Target
   property Re.Vocab.Core.LaunchIdentity Identity
   property System.Boolean AllowLaunch
+  property System.Boolean Detach
   property System.Boolean Offline
   property System.Nullable<System.UInt16> ServerPort
   property System.String Executable
@@ -271,6 +272,7 @@ type Re.Application.Launching.ApplicationLaunchResult
   property Re.Application.Launching.LaunchPreview Preview
   property Re.Application.Launching.LaunchRefusal Refusal
   property System.Boolean Approved
+  property System.Boolean Detached
   property System.Boolean RecoveryRequired
   property System.Boolean Started
   property System.Boolean Succeeded
@@ -281,6 +283,7 @@ type Re.Application.Launching.ApplicationLaunchResult
   property System.String Consent
   property System.String Diagnostics
   property System.String Error
+  property System.String SessionId
 type Re.Application.Launching.LaunchPreview
   ctor(Re.Abi.PluginId, Re.Abi.EntityRef, Re.Vocab.Core.LaunchDescription, System.Collections.Generic.IReadOnlyList<Re.Kernel.Contracts.Effect>, System.String, System.String)
   method Re.Application.Launching.LaunchPreview <Clone>$()
@@ -338,7 +341,7 @@ type Re.Application.Launching.LaunchTarget
   property System.String Kind
   property System.String Subject
 type Re.Application.Launching.LaunchWorkflow
-  ctor(Re.Host.PluginHost, Re.Kernel.KernelWorkspace, Re.Application.Reconciliation.ReconciliationWorkflow, Re.Host.LaunchSecretBroker, System.Func<System.String>, Re.Product.IPlayTracker)
+  ctor(Re.Host.PluginHost, Re.Kernel.KernelWorkspace, Re.Application.Reconciliation.ReconciliationWorkflow, Re.Host.LaunchSecretBroker, System.Func<System.String>, Re.Product.IPlayTracker, Re.Kernel.Contracts.IManagedProcessHost, System.Boolean)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.LaunchSecretMaterial, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Threading.CancellationToken)
 type Re.Application.OperationPlan
@@ -951,3 +954,12 @@ type Re.Application.Snapshotting.SnapshotWorkflow
 type Re.Application.ThroughputEstimator
   ctor(System.Nullable<System.TimeSpan>)
   method Re.Application.OperationThroughput Observe(System.DateTimeOffset, System.Int64, System.Int64)
+type Re.Product.GameStatusRegistry
+  ctor()
+  event System.EventHandler Changed
+  method System.Boolean Remove(System.String)
+  method System.Boolean RemoveProvider(Re.Product.IGameStatusProvider)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.IGameStatus>> ListAsync(System.Threading.CancellationToken)
+  method System.Void Add(Re.Product.IGameStatus)
+  method System.Void AddProvider(Re.Product.IGameStatusProvider)
+  property System.Int64 Revision

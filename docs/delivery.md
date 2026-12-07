@@ -83,8 +83,9 @@ names a different archive, version, channel or build fails closed before the swa
 therefore never applies a beta build even when the manifest is newer.
 
 **Daemon rule.** `rl update apply` never kills active work. It restarts a running daemon only when
-the daemon reports no active operations and the updater is not itself daemon-hosted. Otherwise it
-reports a deferred restart. `rl daemon status` compares the daemon's launcher version and
+the daemon reports no active operations, no game session is running, and the updater is not itself
+daemon-hosted. Otherwise it reports a deferred restart (naming the active operations or running
+game sessions when present). `rl daemon status` compares the daemon's launcher version and
 wire-protocol version with the CLI and prints a `Skew` field when they differ. Direct `rl` commands
 that submit work first refuse a daemon from another protocol generation instead of executing a shape
 it may misread.
@@ -167,7 +168,7 @@ not turn a completed on-disk install into a failed one.
 | Launcher version | `Directory.Build.props` / release tag | `update.json` version; `rl --version` |
 | Module contract | `Re.Module.Contracts` assembly | A module built against another contract is refused before load |
 | Manifest schema | `module.json` `schemaVersion` | Unknown version refused by every surface |
-| Signature version | `module.json` `signatureVersion` | 1 = entry only, 2 = every listed file |
+| Signature version | `module.json` `signatureVersion` | 1 = entry only (permissive only), 2 = every regular file (required by pinned) |
 | Registry schema | signed registry `schemaVersion` | Unknown version refuses the whole document |
 | Daemon protocol | `DaemonProtocol.CurrentVersion` | Reported in the status handshake |
 | Desktop bundle | `VERSION` + `rookd --version` | `run.sh` refuses a mismatched pair |

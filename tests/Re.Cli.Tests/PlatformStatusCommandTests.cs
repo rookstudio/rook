@@ -157,6 +157,37 @@ public sealed class PlatformStatusCommandTests
     }
 
     [Fact]
+    public async Task Status_ReadsTheLiveRegistryOnEveryRun()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(Game("eco:forest", "Forest", ready: true, "all set"));
+        var harness = await BuildAsync(registry);
+
+        var first = await harness.RunAsync(["--json", "status"]);
+
+        first.Exit.Should().Be(0);
+        using (var document = JsonDocument.Parse(first.Written.Trim()))
+        {
+            document.RootElement.GetProperty("data").GetProperty("payload")
+                .GetProperty("games").EnumerateArray()
+                .Select(game => game.GetProperty("id").GetString()).Should()
+                .Equal("eco:forest");
+        }
+
+        // The plugin graph was built once; a status registered afterwards must still appear.
+        registry.Add(Game("eco:ocean", "Ocean", ready: false, "account still missing"));
+
+        var second = await harness.RunAsync(["--json", "status"]);
+
+        second.Exit.Should().Be(0);
+        using var updated = JsonDocument.Parse(second.Written.Trim());
+        updated.RootElement.GetProperty("data").GetProperty("payload")
+            .GetProperty("games").EnumerateArray()
+            .Select(game => game.GetProperty("id").GetString()).Should()
+            .Equal("eco:forest", "eco:ocean");
+    }
+
+    [Fact]
     public async Task Status_ProjectsInstancesInstallStateAndCapabilities()
     {
         var status = new GameStatus("eco:forest", "Forest", false, "needs setup", [])
@@ -333,19 +364,29 @@ public sealed class PlatformStatusCommandTests
         IReadOnlyList<IGameStatus> games,
         IPlayStats? stats = null)
     {
-        var plugin = new StatusPlugin(games, stats);
+        var registry = new GameStatusRegistry();
+        foreach (var game in games)
+            registry.Add(game);
+        return BuildAsync(registry, stats);
+    }
+
+    private static Task<SurfaceFixture.CliHarness> BuildAsync(
+        IGameStatusRegistry registry,
+        IPlayStats? stats = null)
+    {
+        var plugin = new StatusPlugin(registry, stats);
         return SurfaceFixture.BuildCliAsync(
             SurfaceFixture.ConfigDir(),
             (StatusPlugin.Id, plugin, TrustLevel.Trusted));
     }
 
-    private sealed class StatusPlugin(IReadOnlyList<IGameStatus> games, IPlayStats? stats) : IPlugin
+    private sealed class StatusPlugin(IGameStatusRegistry games, IPlayStats? stats) : IPlugin
     {
         public static readonly PluginId Id = new("test.platform.status");
 
         public void Configure(IPluginBuilder builder)
         {
-            builder.Export<IReadOnlyList<IGameStatus>>(_ => games);
+            builder.Export<IGameStatusRegistry>(_ => games);
             builder.Export(_ => new PlatformStatusSource(games, stats));
             builder.AddCommand<PlatformStatusCommand, PlatformStatusInput, ProductCommandResult>();
         }

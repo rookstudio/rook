@@ -394,7 +394,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
         IReadOnlyList<IDoctorProbe> doctorProbes,
         IReadOnlyList<string> daemonKinds,
         AccountProviderRegistry accountProviders,
-        ShareGameRegistry shareGames)
+        ShareGameRegistry shareGames,
+        IGameStatusRegistry gameStatuses)
     {
         _host = host;
         _application = application;
@@ -419,6 +420,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
         DaemonKinds = daemonKinds;
         AccountProviders = accountProviders;
         ShareGames = shareGames;
+        GameStatuses = gameStatuses;
     }
 
     /// <summary>The live plugin host. Useful for diagnostics and direct dispatch assertions.</summary>
@@ -463,8 +465,16 @@ public sealed class ModuleTestHost : IAsyncDisposable
     /// <summary>Every command the module registered after activation.</summary>
     public IReadOnlyList<ModuleCommand> Commands { get; }
 
-    /// <summary>Game status contributions the module registered.</summary>
+    /// <summary>Game status contributions the module registered statically.</summary>
     public IReadOnlyList<IGameStatus> Games { get; }
+
+    /// <summary>The live game registry the module saw through its service bag. A module that adds
+    /// a provider can be read through <see cref="ListGamesAsync"/> to observe its dynamic cards.</summary>
+    public IGameStatusRegistry GameStatuses { get; }
+
+    /// <summary>The registry's read-time snapshot, re-querying any provider the module registered.</summary>
+    public Task<IReadOnlyList<IGameStatus>> ListGamesAsync(CancellationToken ct = default) =>
+        GameStatuses.ListAsync(ct);
 
     /// <summary>Doctor probes the module registered.</summary>
     public IReadOnlyList<IDoctorProbe> DoctorProbes { get; }
@@ -498,6 +508,7 @@ public sealed class ModuleTestHost : IAsyncDisposable
             ?? new AccountProviderRegistry();
         var shareGames = services.Find<ShareGameRegistry>() ?? new ShareGameRegistry();
         var serverBrowsers = services.Find<ServerBrowserRegistry>() ?? new ServerBrowserRegistry();
+        var gameStatuses = services.Find<IGameStatusRegistry>() ?? new GameStatusRegistry();
 
         if (services.Find<IStore>() is null)
             services.Provide<IStore>(store);
@@ -507,6 +518,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
             services.Provide(shareGames);
         if (services.Find<ServerBrowserRegistry>() is null)
             services.Provide(serverBrowsers);
+        if (services.Find<IGameStatusRegistry>() is null)
+            services.Provide<IGameStatusRegistry>(gameStatuses);
         if (services.Find<IEvents>() is null)
             services.Provide<IEvents>(events);
         if (services.Find<IJobs>() is null)
@@ -606,6 +619,10 @@ public sealed class ModuleTestHost : IAsyncDisposable
             accountProviders.Register(provider);
         foreach (var game in builder.ShareGames)
             shareGames.Add(game);
+        // Static AddGame contributions seed the same registry a module's provider targets, so a
+        // test reads both through one snapshot.
+        foreach (var game in builder.Games)
+            gameStatuses.Add(game);
 
         foreach (var (id, plugin) in builder.Plugins)
             host.AddPlugin(id, plugin, options.TrustLevel);
@@ -659,7 +676,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
             builder.DoctorProbes,
             builder.DaemonKinds,
             accountProviders,
-            shareGames);
+            shareGames,
+            gameStatuses);
     }
 
     /// <summary>Runs one command line exactly as a shell would, through the real parser and

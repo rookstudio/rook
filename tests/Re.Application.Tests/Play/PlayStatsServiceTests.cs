@@ -90,7 +90,8 @@ public sealed class PlayStatsServiceTests
 
         changed.Should().Be(1);
         var session = await stats.GetSessionAsync("dead");
-        session!.State.Should().Be(PlaySessionStates.Abandoned);
+        session!.State.Should().Be(PlaySessionStates.Exited);
+        session.Error.Should().Contain("not observing it");
     }
 
     [Fact]

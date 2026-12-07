@@ -617,7 +617,7 @@ public static class ModuleTrustVerifier
     /// <summary>Applies the deployment trust policy to one manifest without loading its assembly.
     /// The loader and the installed-module audit share this check so a signature cannot pass one
     /// surface and fail the other. <paramref name="moduleDirectory"/> is the module's own directory:
-    /// signature version 2 verifies every listed file and refuses an unlisted DLL there.</summary>
+    /// signature version 2 verifies every listed file and refuses any unlisted regular file there.</summary>
     public static ModuleTrustCheck VerifyManifest(
         string id,
         string version,
@@ -688,6 +688,18 @@ public static class ModuleTrustVerifier
             return new ModuleTrustCheck(
                 $"Module '{id}' carries a signature but no sha256 digest.",
                 ModuleVerification.Unsigned);
+
+        if (policy.Mode == ModuleTrustMode.Pinned
+            && signatureVersion == ModuleSignaturePayload.EntryOnlyVersion)
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' declares signature version "
+                + $"{ModuleSignaturePayload.EntryOnlyVersion}; pinned trust requires signature "
+                + $"version {ModuleSignaturePayload.AllFilesVersion}, because version "
+                + $"{ModuleSignaturePayload.EntryOnlyVersion} signs only the entry assembly and "
+                + "cannot bind sibling files.",
+                ModuleVerification.Unsigned);
+        }
 
         if (hasSignature)
         {
@@ -868,8 +880,10 @@ public static class ModuleTrustVerifier
     }
 
     /// <summary>Whole-directory guarantees for signature version 2: the entry assembly is listed,
-    /// every top-level DLL is listed, and every listed file is a regular file inside the module
-    /// directory whose bytes match the declared digest.</summary>
+    /// every regular file under the module directory other than <c>module.json</c> is listed, and
+    /// every listed file is a regular file inside the module directory whose bytes match the
+    /// declared digest. Symlinks and other reparse points are skipped while enumerating and
+    /// refused when a manifest lists one.</summary>
     private static string? VerifySignedFiles(
         string moduleDirectory,
         string assembly,
@@ -884,29 +898,34 @@ public static class ModuleTrustVerifier
         var listed = new HashSet<string>(
             files.Select(file => file?.Path ?? string.Empty),
             StringComparer.OrdinalIgnoreCase);
-        string[] dlls;
+        string[] onDisk;
         try
         {
-            dlls = Directory
-                .EnumerateFiles(moduleDirectory, "*", SearchOption.TopDirectoryOnly)
-                .Where(file => string.Equals(
-                    Path.GetExtension(file),
-                    ".dll",
-                    StringComparison.OrdinalIgnoreCase))
+            onDisk = Directory
+                .EnumerateFiles(
+                    moduleDirectory,
+                    "*",
+                    new EnumerationOptions
+                    {
+                        RecurseSubdirectories = true,
+                        AttributesToSkip = FileAttributes.ReparsePoint,
+                        IgnoreInaccessible = false,
+                    })
+                .Select(file => Path.GetRelativePath(moduleDirectory, file).Replace('\\', '/'))
+                .Where(path => !string.Equals(path, "module.json", StringComparison.Ordinal))
                 .ToArray();
         }
         catch (Exception exception) when (exception is IOException
             or UnauthorizedAccessException
             or ArgumentException)
         {
-            return $"module directory could not be listed for its DLLs: {exception.Message}";
+            return $"module directory could not be listed for its files: {exception.Message}";
         }
 
-        foreach (var dll in dlls)
+        foreach (var path in onDisk)
         {
-            var name = Path.GetFileName(dll);
-            if (!listed.Contains(name))
-                return $"assembly '{name}' in the module directory is not listed in the signed files.";
+            if (!listed.Contains(path))
+                return $"file '{path}' in the module directory is not listed in the signed files.";
         }
 
         foreach (var file in files)

@@ -401,7 +401,8 @@ public sealed class LaunchCommand : ICommand<LaunchInput, LaunchOutput>
                     : input.Identity is { Length: > 0 } ? LaunchIdentity.Named(input.Identity) : null,
                 input.Executable,
                 input.AllowLaunch,
-                input.Offline),
+                input.Offline,
+                Detach: input.Detach),
             ct);
         return new LaunchOutput(
             result.Subject.Kind,
@@ -414,7 +415,9 @@ public sealed class LaunchCommand : ICommand<LaunchInput, LaunchOutput>
             result.Consent,
             result.Caveat,
             result.Recovered,
-            result.Refusal);
+            result.Refusal,
+            result.SessionId,
+            result.Detached);
     }
 }
 
@@ -426,6 +429,7 @@ public sealed class LaunchCommand : ICommand<LaunchInput, LaunchOutput>
 /// <param name="Executable">An exact executable target; null lets the ecosystem discover one.</param>
 /// <param name="Anonymous">Start without an identity even when one is selected.</param>
 /// <param name="Offline">Start without an online session; ecosystems without one ignore it.</param>
+/// <param name="Detach">Return once the process is running and keep the session durable.</param>
 public sealed record LaunchInput(
     [property: Argument("subject", help: "The subject to start.")] string Subject,
     [property: Flag("--allow-launch", help:
@@ -447,7 +451,12 @@ public sealed record LaunchInput(
     bool Anonymous = false,
     [property: Flag("--offline", help:
         "Start without an online session; ecosystems that have no offline mode ignore it.")]
-    bool Offline = false);
+    bool Offline = false,
+    [property: Flag("--detach", help:
+        "Return once the process is running and keep the session durable; refused when the "
+        + "launch declares post-exit hooks.",
+        Effect = ParamEffect.Process)]
+    bool Detach = false);
 
 /// <summary>Typed surface result for one launch request.</summary>
 public sealed record LaunchOutput(
@@ -461,7 +470,9 @@ public sealed record LaunchOutput(
     string Consent,
     string? Caveat,
     IReadOnlyList<string> Recovered,
-    LaunchRefusal? Refusal = null) : IPresentableResult, ICommandOutcome
+    LaunchRefusal? Refusal = null,
+    string? SessionId = null,
+    bool Detached = false) : IPresentableResult, ICommandOutcome
 {
     internal static LaunchOutput Declined(string kind, string subject, string consent) => new(
         kind, subject, Approved: false, Started: false, Successful: false, ExitCode: null,
@@ -491,11 +502,13 @@ public sealed record LaunchOutput(
         {
             new("Subject", $"{Subject} ({Kind})"),
             new("Approval", Approved ? "approved" : "not approved"),
-            new("Process", Started
-                ? Successful ? "completed successfully" : "failed"
-                : "not started"),
+            new("Process", !Started
+                ? "not started"
+                : Detached ? "running (detached)" : Successful ? "completed successfully" : "failed"),
             new("Consent", Consent),
         };
+        if (SessionId is not null)
+            fields.Add(new ResultField("Session", SessionId));
         if (Refusal is { } refusal)
         {
             fields.Add(new ResultField("Refused", $"{refusal.Code}: {refusal.Message}"));

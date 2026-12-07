@@ -549,6 +549,53 @@ public sealed class UpdateTests
         }
     }
 
+    [Fact]
+    public async Task A_running_game_session_defers_the_daemon_restart()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"re-update-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var paths = new ProductPaths(
+                Path.Combine(root, "data"),
+                Path.Combine(root, "config"),
+                Path.Combine(root, "cache"));
+            var settings = new ProductSettingsService(new SqliteAppStore(paths.Store));
+            var restarted = false;
+            var updates = new ProductUpdateService(
+                new HttpClient(),
+                paths,
+                settings,
+                currentVersion: "1.0.0",
+                daemonStatus: _ => Task.FromResult(new DaemonStatus(
+                    Listening: true,
+                    Pid: 1,
+                    PidAlive: true,
+                    SocketPath: "test.sock")
+                {
+                    DaemonVersion = "1.0.0",
+                    ProtocolVersion = DaemonProtocol.CurrentVersion,
+                    ProtocolCompatible = true,
+                }),
+                activeOperations: _ => Task.FromResult<int?>(0),
+                restartDaemon: _ =>
+                {
+                    restarted = true;
+                    return Task.CompletedTask;
+                },
+                runningGameSessions: _ => Task.FromResult(1));
+
+            var state = await updates.RestartDaemonIfIdleAsync(CancellationToken.None);
+
+            state.Should().Contain("restart deferred").And.Contain("1 running game session(s)");
+            restarted.Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private sealed class NotFoundHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(

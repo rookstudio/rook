@@ -8,6 +8,15 @@ namespace Re.Application.Launching;
 public sealed record LaunchTarget(string Subject, string? Kind = null);
 
 /// <summary>Input for describing and optionally starting one process.</summary>
+/// <param name="Target">The subject selected for launch.</param>
+/// <param name="Identity">The identity selected for this launch, interpreted by the ecosystem.</param>
+/// <param name="Executable">An exact executable target; null lets the ecosystem discover one.</param>
+/// <param name="AllowLaunch">Explicit consent to the irreversible process effect.</param>
+/// <param name="Offline">Start without an online session; ecosystems without one ignore it.</param>
+/// <param name="ServerAddress">An optional server address to join.</param>
+/// <param name="ServerPort">An optional port paired with <paramref name="ServerAddress"/>.</param>
+/// <param name="Detach">Return as soon as the OS accepted the main process and keep the session
+/// durable. Refused when the launch declares post-exit hooks.</param>
 public sealed record ApplicationLaunchRequest(
     LaunchTarget Target,
     LaunchIdentity? Identity = null,
@@ -15,7 +24,8 @@ public sealed record ApplicationLaunchRequest(
     bool AllowLaunch = false,
     bool Offline = false,
     string? ServerAddress = null,
-    ushort? ServerPort = null);
+    ushort? ServerPort = null,
+    bool Detach = false);
 
 /// <summary>A stable launch refusal. A surface reads <see cref="Code"/> instead of matching an
 /// exception message; <see cref="Next"/> is the command that resolves the refusal when one exists.</summary>
@@ -54,6 +64,14 @@ public sealed record ApplicationLaunchResult(
     /// <summary>The exact preview this result described or started. Present for a dry run and for
     /// an approved launch, so a surface never calls the ecosystem a second time to render argv.</summary>
     public LaunchPreview? Preview { get; init; }
+
+    /// <summary>The durable managed-session id for a detached launch, or null when the launch was
+    /// supervised or no managed host was composed.</summary>
+    public string? SessionId { get; init; }
+
+    /// <summary>Whether the main process was started detached and the launch returned without
+    /// waiting for it.</summary>
+    public bool Detached { get; init; }
 
     /// <summary>Whether the consent gate or approved process completed as intended.</summary>
     public bool Succeeded =>

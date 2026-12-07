@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using FluentAssertions;
+using Re.Kernel.Contracts;
 using Re.Platform;
 using Re.Platform.Local;
 
@@ -73,6 +75,186 @@ public sealed class ProcessSessionsTests
         finally
         {
             try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [Fact]
+    public async Task ADurableRecordIsListedAndStoppedFromASecondInstance()
+    {
+        var root = NewRoot();
+        try
+        {
+            var owner = new LocalProcessSessions(root, leaveRunningOnDispose: true);
+            var started = await owner.StartAsync(new ProcessSessionSpec(
+                "/bin/sh",
+                ["-c", "printf 'durable-output\\n'; sleep 60"],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal)));
+            var id = started.Id;
+            var pid = started.ProcessId;
+            pid.Should().NotBeNull();
+
+            await owner.DisposeAsync();
+
+            await using var second = new LocalProcessSessions(root);
+            var found = second.Find(id);
+            found.Should().NotBeNull();
+            found!.ProcessId.Should().Be(pid);
+            found.HasExited.Should().BeFalse(
+                "the child outlives the owner because the host leaves running sessions alive");
+
+            var log = await WaitForOutputAsync(found);
+            log.Should().Contain("durable-output");
+
+            await found.StopAsync();
+
+            found.HasExited.Should().BeTrue();
+            IsAlive(pid!.Value).Should().BeFalse();
+
+            await using var third = new LocalProcessSessions(root);
+            third.Find(id)!.HasExited.Should().BeTrue(
+                "the stopped state is durable, not a first-instance memory");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task AReusedPidWhoseStartTimeChangedIsNotKilled()
+    {
+        var root = NewRoot();
+        try
+        {
+            var pid = Environment.ProcessId;
+            var logPath = Path.Combine(root, "proc-reused.log");
+            await File.WriteAllTextAsync(logPath, "recorded");
+            LocalProcessSessions.WriteRecord(root, new ProcessSessionRecord(
+                LocalProcessSessions.SchemaVersion,
+                "proc-reused",
+                pid,
+                DateTimeOffset.UtcNow.AddHours(-1),
+                "sh",
+                root,
+                logPath,
+                DateTimeOffset.UtcNow.AddHours(-1),
+                LocalProcessSessions.RunningState,
+                null,
+                null,
+                Environment.ProcessId,
+                null));
+
+            await using var sessions = new LocalProcessSessions(root);
+            var session = sessions.Find("proc-reused");
+            session.Should().NotBeNull();
+            await session!.StopAsync();
+
+            // The test process is the real owner of that pid; a start-time mismatch means the
+            // record names a process that no longer exists, never this one.
+            IsAlive(pid).Should().BeTrue();
+            session.HasExited.Should().BeTrue("the recorded process is gone even though its pid lives");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [Fact]
+    public async Task TheManagedHostExposesTheSameDurableSession()
+    {
+        var root = NewRoot();
+        try
+        {
+            await using var sessions = new LocalProcessSessions(root, leaveRunningOnDispose: true);
+            var host = new ManagedProcessHost(sessions);
+            var status = await host.StartAsync(new ManagedProcessSpec(
+                "/bin/sh",
+                ["-c", "printf 'managed-output\\n'; sleep 60"],
+                root,
+                new Dictionary<string, string>(StringComparer.Ordinal)));
+
+            status.SessionId.Should().StartWith("proc-");
+            status.ProcessId.Should().NotBeNull();
+            status.Running.Should().BeTrue();
+            status.StartedAt.Should().BeAfter(DateTimeOffset.UtcNow.AddMinutes(-1));
+
+            var log = await WaitForManagedOutputAsync(host, status.SessionId);
+            log.Should().Contain("managed-output");
+
+            await host.StopAsync(status.SessionId);
+            host.Find(status.SessionId)!.Running.Should().BeFalse();
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    private static string NewRoot()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            "re-process-sessions",
+            Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(root);
+        return root;
+    }
+
+    private static async Task<string> WaitForOutputAsync(IProcessSession session)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var output = await session.ReadOutputAsync();
+            if (output.Contains("durable-output", StringComparison.Ordinal))
+                return output;
+            await Task.Delay(50);
+        }
+
+        return await session.ReadOutputAsync();
+    }
+
+    private static async Task<string> WaitForManagedOutputAsync(
+        IManagedProcessHost host, string sessionId)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var output = await host.ReadOutputAsync(sessionId);
+            if (output.Contains("managed-output", StringComparison.Ordinal))
+                return output;
+            await Task.Delay(50);
+        }
+
+        return await host.ReadOutputAsync(sessionId);
+    }
+
+    private static bool IsAlive(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static void TryDelete(string root)
+    {
+        try
+        {
+            Directory.Delete(root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 }

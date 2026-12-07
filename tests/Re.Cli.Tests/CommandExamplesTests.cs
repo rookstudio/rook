@@ -243,11 +243,11 @@ public sealed class CommandExamplesTests
 
         host.AddPlugin(
             PlatformStatusPlugin.Id,
-            new PlatformStatusPlugin([]),
+            new PlatformStatusPlugin(new GameStatusRegistry()),
             TrustLevel.Signed);
         host.AddPlugin(
             OverviewProductPlugin.Id,
-            new OverviewProductPlugin([], null),
+            new OverviewProductPlugin(new GameStatusRegistry(), null),
             TrustLevel.Signed);
 
         var gateway = new DaemonGateway(

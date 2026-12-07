@@ -19,15 +19,31 @@ public sealed class LaunchWorkflow
     private readonly Func<string> _operationNonce;
     private readonly SubjectRouter _router;
     private readonly IPlayTracker? _playTracker;
+    private readonly IManagedProcessHost? _managedHost;
+    private readonly bool _defaultDetach;
 
     /// <summary>Creates a launch workflow over the host and kernel surroundings.</summary>
+    /// <param name="host">The host whose plugins contribute ecosystems.</param>
+    /// <param name="workspace">Where the journal and world live; null uses the default.</param>
+    /// <param name="reconciliation">The shared reconciliation workflow; null creates one.</param>
+    /// <param name="secrets">The launch secret broker; null creates one.</param>
+    /// <param name="operationNonce">Produces the unique operation suffix; null uses a guid.</param>
+    /// <param name="playTracker">Records play sessions at the launch boundary.</param>
+    /// <param name="managedHost">Durable session host a detached launch starts through; without one
+    /// a detached launch still starts but has no cross-process session id.</param>
+    /// <param name="defaultDetach">Whether a launch detaches unless the caller asks otherwise. The
+    /// daemon sets this so a submitted launch returns once the OS accepted the process; the CLI
+    /// leaves it false so a plain <c>rl launch</c> keeps the supervised contract, hooks
+    /// included.</param>
     public LaunchWorkflow(
         PluginHost host,
         KernelWorkspace? workspace = null,
         ReconciliationWorkflow? reconciliation = null,
         LaunchSecretBroker? secrets = null,
         Func<string>? operationNonce = null,
-        IPlayTracker? playTracker = null)
+        IPlayTracker? playTracker = null,
+        IManagedProcessHost? managedHost = null,
+        bool defaultDetach = false)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _workspace = workspace ?? KernelWorkspace.Default();
@@ -36,6 +52,8 @@ public sealed class LaunchWorkflow
         _operationNonce = operationNonce ?? (() => Guid.NewGuid().ToString("N"));
         _router = new SubjectRouter(_host);
         _playTracker = playTracker;
+        _managedHost = managedHost;
+        _defaultDetach = defaultDetach;
     }
 
     /// <summary>Describes and, after explicit approval, starts one subject.</summary>
@@ -79,6 +97,24 @@ public sealed class LaunchWorkflow
         }
 
         var storage = await SubjectRouter.DescribeStorageAsync(route.Storage, route.Subject, ct);
+
+        // Post-exit hooks are part of one supervised launch: they react to the game's exit and
+        // cannot run if the launcher has already returned. A daemon-default detach quietly keeps
+        // such a launch supervised; an explicit --detach is refused rather than pretending.
+        var detach = input.Detach || _defaultDetach;
+        if (detach && description.PostExit is { Count: > 0 })
+        {
+            if (input.Detach)
+            {
+                return Refused(route, new LaunchRefusal(
+                    "launch.detach-hooks",
+                    "This launch declares post-exit hooks, which only run after the game exits.",
+                    "re-run without --detach so the launch stays supervised through its hooks"));
+            }
+
+            detach = false;
+        }
+
         var operation = new OperationId(
             $"process:{route.Subject.Kind}:{route.Subject.Id}:{_operationNonce()}");
         if (await UninstalledAsync(route, ct) is { } installationRefusal)
@@ -130,7 +166,8 @@ public sealed class LaunchWorkflow
             storage.WritableRoots,
             storage.Seals,
             grantedProcesses: plan.Processes,
-            secrets: secretLease?.Vault ?? _host.SecretsFor(route.Source));
+            secrets: secretLease?.Vault ?? _host.SecretsFor(route.Source),
+            managedHost: _managedHost);
 
         var recovered = await session.RecoverAsync(ct);
         var recoveryDiagnostics = recovered.Steps
@@ -172,14 +209,15 @@ public sealed class LaunchWorkflow
         ProcessOutcome outcome;
         try
         {
-            play = await BeginPlayAsync(route, description, operation, ct);
+            play = await BeginPlayAsync(route, description, operation, detach, ct);
             if (play is not null && play.Tracking == PlayTracking.Supervised)
                 heartbeat = HeartbeatLoopAsync(play.Session.SessionId, heartbeatCts.Token);
+            var starter = session.Supervisor.Bind(operation, plan.Main);
             outcome = await route.Runner.StartAsync(
                 route.Subject,
                 request,
                 description,
-                session.Supervisor.Bind(operation, plan.Main),
+                detach ? new DetachedStarter(starter) : starter,
                 ct);
         }
         catch (Exception exception)
@@ -235,6 +273,8 @@ public sealed class LaunchWorkflow
                 ?? (outcome.Started && !outcome.Successful ? ProcessDiagnostics(outcome) : null))
         {
             Preview = preview,
+            SessionId = outcome.SessionId,
+            Detached = detach,
         };
     }
 
@@ -242,15 +282,20 @@ public sealed class LaunchWorkflow
         RoutedLaunch route,
         LaunchDescription description,
         OperationId operation,
+        bool detach,
         CancellationToken ct)
     {
         if (_playTracker is null)
             return null;
         var descriptor = description.Play;
-        var tracking = descriptor?.Tracking
-            ?? (description.Ownership == ProcessOwnership.Platform
-                ? PlayTracking.Supervised
-                : PlayTracking.Detached);
+        var tracking = detach
+            ? descriptor?.Tracking == PlayTracking.External
+                ? PlayTracking.External
+                : PlayTracking.Detached
+            : descriptor?.Tracking
+                ?? (description.Ownership == ProcessOwnership.Platform
+                    ? PlayTracking.Supervised
+                    : PlayTracking.Detached);
         if (tracking == PlayTracking.External)
             return null;
 
@@ -685,6 +730,21 @@ public sealed class LaunchWorkflow
             steps.SelectMany(step => step.Effects).ToArray(),
             consent,
             description.Caveat);
+
+    // The ecosystem builds a supervised ProcessSpec because that is what its description promised.
+    // A detaching launch rewrites only that one request at the boundary; hooks keep their own
+    // supervised starters and still run in order.
+    private sealed class DetachedStarter(IProcessStarter inner) : IProcessStarter
+    {
+        public Task<ProcessOutcome> StartAsync(ProcessSpec spec, CancellationToken ct) =>
+            inner.StartAsync(
+                spec with
+                {
+                    WaitForExit = false,
+                    Ownership = ProcessOwnership.Detached,
+                },
+                ct);
+    }
 
     private sealed record RoutedLaunch(
         PluginId Source,

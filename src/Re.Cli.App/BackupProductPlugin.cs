@@ -43,6 +43,7 @@ internal sealed record BackupCreateView(
     int Files,
     IReadOnlyList<string> Roots,
     string Mode,
+    bool Complete,
     IReadOnlyList<BackupGameSummary> Games,
     int OmissionCount);
 
@@ -132,6 +133,7 @@ internal sealed class ProductBackupService(ProductPaths paths, IGameStatusRegist
                 files,
                 plan.Roots,
                 plan.Recipe ? "recipe" : "files",
+                plan.Complete,
                 plan.Games,
                 plan.OmissionCount);
         }
@@ -187,6 +189,7 @@ internal sealed class ProductBackupService(ProductPaths paths, IGameStatusRegist
             plan.BundledFiles + (database > 0 ? 1 : 0),
             plan.Roots,
             recipe ? "recipe" : "files",
+            plan.Complete,
             plan.Games,
             plan.OmissionCount);
     }
@@ -216,7 +219,7 @@ internal sealed class ProductBackupService(ProductPaths paths, IGameStatusRegist
             mode = plan.Recipe ? "recipe" : "files",
             createdUtc = DateTimeOffset.UtcNow,
             data = plan.DataRoot,
-            complete = true,
+            complete = plan.Complete,
             productDatabase = File.Exists(paths.Store) ? "rook/product.db" : null,
             roots = plan.Roots,
             games = plan.Games,
@@ -462,6 +465,7 @@ internal sealed class BackupCreateCommand(ProductBackupService service)
             new("Files", view.Files.ToString(CultureInfo.InvariantCulture)),
             new("Bytes", view.Bytes.ToString(CultureInfo.InvariantCulture)),
             new("Roots", string.Join(", ", view.Roots)),
+            new("Complete", view.Complete ? "yes" : "no"),
         };
         fields.AddRange(view.Games.Select(game => new ResultField(
             "Game " + game.GameId,

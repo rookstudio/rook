@@ -182,6 +182,12 @@ internal sealed class BackupRestoreService(ProductPaths paths, IGameStatusRegist
         var actions = new List<RestoreAction>();
         var warnings = new List<string>(staged.Manifest.Omissions
             .Select(omission => $"{omission.GameId}: omitted {omission.Path} ({omission.Reason})"));
+        if (!staged.Manifest.Complete)
+        {
+            warnings.Add(
+                "This archive declares itself incomplete: at least one game did not provide "
+                + "backup rules. Restore the files it contains, then configure that game separately.");
+        }
         var launcherFiles = 0;
         var hasDatabase = false;
         var remote = 0;

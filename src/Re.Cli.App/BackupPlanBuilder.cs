@@ -47,6 +47,7 @@ internal sealed record BackupSetSummary(
 
 internal sealed record BackupPlan(
     bool Recipe,
+    bool Complete,
     string DataRoot,
     IReadOnlyList<BackupPlanEntry> Entries,
     IReadOnlyList<BackupGameSummary> Games,
@@ -76,6 +77,7 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
         var summaries = new List<BackupGameSummary>();
         var setSummaries = new List<BackupSetSummary>();
         var roots = new List<string> { paths.Data };
+        var complete = true;
         var statuses = await games.ListAsync(ct).ConfigureAwait(false);
         var slugs = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -84,11 +86,20 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
             ct.ThrowIfCancellationRequested();
             if (status is not IBackupGame backup)
             {
-                throw new ProductUpdateException(
-                    "backup.game-capability",
-                    $"Game '{status.Id}' does not declare backup rules. Update or remove its module "
-                    + "before creating a backup; the platform will not guess which game files are "
-                    + "reproducible.");
+                complete = false;
+                omissions.Add(new BackupOmission(
+                    status.Id,
+                    string.Empty,
+                    "game does not declare backup rules; its files are not included"));
+                summaries.Add(new BackupGameSummary(
+                    status.Id,
+                    status.DisplayName,
+                    0,
+                    0,
+                    0,
+                    0,
+                    1));
+                continue;
             }
 
             if (!string.Equals(status.Id, backup.GameId, StringComparison.Ordinal))
@@ -218,6 +229,7 @@ internal sealed class BackupPlanBuilder(ProductPaths paths, IGameStatusRegistry 
             .ToArray();
         return new BackupPlan(
             recipe,
+            complete,
             paths.Data,
             ordered,
             summaries

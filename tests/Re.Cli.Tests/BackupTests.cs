@@ -270,7 +270,7 @@ public sealed class BackupTests
     }
 
     [Fact]
-    public async Task RefusesAGameWithoutBackupCapabilityAndWritesNothing()
+    public async Task RecordsAGameWithoutBackupCapabilityAsIncomplete()
     {
         var root = NewRoot();
         try
@@ -282,12 +282,14 @@ public sealed class BackupTests
             registry.Add(new FakeStatus("eco:no-backup"));
             var output = Path.Combine(root, "backups");
 
-            var action = () => new ProductBackupService(paths, registry).CreateAsync(
+            var result = await new ProductBackupService(paths, registry).CreateAsync(
                 output, "recipe", CancellationToken.None);
 
-            await action.Should().ThrowAsync<ProductUpdateException>()
-                .WithMessage("*does not declare backup rules*");
-            Directory.Exists(output).Should().BeFalse();
+            result.Complete.Should().BeFalse();
+            result.OmissionCount.Should().Be(1);
+            Directory.Exists(output).Should().BeTrue();
+            var manifest = await ManifestAsync(result.Archive);
+            manifest.RootElement.GetProperty("complete").GetBoolean().Should().BeFalse();
         }
         finally
         {

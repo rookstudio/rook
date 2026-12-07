@@ -73,7 +73,7 @@ public sealed class DaemonModuleHostTests
         foreach (var (id, plugin) in loaded.Plugins)
             host.AddPlugin(id, plugin, loaded.TrustLevelOf(id));
         await host.BuildAsync();
-        return new DaemonModuleHost.Generation(loaded, host);
+        return new DaemonModuleHost.Generation(loaded, host, services);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

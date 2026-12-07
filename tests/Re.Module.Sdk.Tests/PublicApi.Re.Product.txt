@@ -129,6 +129,53 @@ type Re.Product.LauncherContentProfileList
   method System.String ToString()
   method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentProfile>)
   property System.Collections.Generic.IReadOnlyList<Re.Product.ContentProfile> Profiles
+type Re.Product.LauncherGameUpdateApplyView
+  ctor(System.String, System.String, System.Boolean, System.String, System.String, System.Int32, System.String)
+  method Re.Product.LauncherGameUpdateApplyView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherGameUpdateApplyView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherGameUpdateApplyView, Re.Product.LauncherGameUpdateApplyView)
+  method System.Boolean op_Inequality(Re.Product.LauncherGameUpdateApplyView, Re.Product.LauncherGameUpdateApplyView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.Int32, ref System.String)
+  property System.Boolean Updated
+  property System.Int32 Applied
+  property System.String FromVersion
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Summary
+  property System.String ToVersion
+type Re.Product.LauncherGameUpdateList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherGameUpdateView>)
+  method Re.Product.LauncherGameUpdateList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherGameUpdateList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherGameUpdateList, Re.Product.LauncherGameUpdateList)
+  method System.Boolean op_Inequality(Re.Product.LauncherGameUpdateList, Re.Product.LauncherGameUpdateList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherGameUpdateView>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherGameUpdateView> Updates
+type Re.Product.LauncherGameUpdateView
+  ctor(System.String, System.String, System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.String)
+  method Re.Product.LauncherGameUpdateView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherGameUpdateView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherGameUpdateView, Re.Product.LauncherGameUpdateView)
+  method System.Boolean op_Inequality(Re.Product.LauncherGameUpdateView, Re.Product.LauncherGameUpdateView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String)
+  property System.Boolean Available
+  property System.Boolean Due
+  property System.String AvailableVersion
+  property System.String CurrentVersion
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Mode
+  property System.String Summary
+  property System.String Warning
 type Re.Product.LauncherJavaInstallView
   ctor(System.String, System.String, System.String, System.Nullable<System.Int32>, System.Int32)
   method Re.Product.LauncherJavaInstallView <Clone>$()
@@ -639,3 +686,5 @@ type Re.Product.ProductSettingKeys
   field System.String TrustMode = modules.trust-mode
   field System.String UpdateChannel = updates.channel
   field System.String UpdateManifest = updates.manifest
+  field System.String UpdateMaxConcurrency = updates.max-concurrency
+  field System.String UpdatePolicy = updates.policies

@@ -227,6 +227,27 @@ resolved path for headless sessions. `rl captures share <id> --to DIR` copies th
 person-chosen directory, never overwriting the original or an existing destination. A game without
 captures does not implement the interface; no second game registration is needed.
 
+### Update policy capability
+
+A Rook-owned game may implement `IGameUpdate` on its `IGameStatus` contribution. `CheckAsync` must
+be a read-only comparison against the game's own source; `ApplyAsync` must reuse the game's existing
+governed mutation. The platform's `UpdateWorkflow` checks `GameCapabilities.ManagesInstall`, reads
+the durable per-game policy and runs `IUpdateGate` before a launch. Modes are `manual`, `on-launch`,
+`always` and `high-priority`; a window is local `HH:mm-HH:mm` and may wrap midnight. The global
+`updates.max-concurrency` cap bounds one `rl updates run`.
+
+```bash
+rl updates list [--game ID] [--check]
+rl updates policy ID [--mode MODE] [--window HH:mm-HH:mm|none]
+rl updates apply ID [--instance ID] --yes
+rl updates run [--game ID] --yes
+```
+
+The daemon evaluates `always` and `high-priority` one minute after startup and then every six
+hours; `on-launch` remains on the game's launch path. The explicit `rl updates run` is an immediate
+evaluation of the same due policy. A failed check or apply is a warning at launch, not a launch
+blocker. External stores never expose this capability; their own updater remains authoritative.
+
 ### Party invite sources
 
 The host seeds a `PartyInviteRegistry`; the netplay module adds its `IPartyInviteSource` and

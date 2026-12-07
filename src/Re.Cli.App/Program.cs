@@ -8,6 +8,7 @@ using Re.Application.Operations;
 using Re.Application.Play;
 using Re.Application.Reconciliation;
 using Re.Application.Saving;
+using Re.Application.Updates;
 using Re.Cli;
 using Re.Cli.App;
 using Re.Cli.Commands;
@@ -180,6 +181,7 @@ var daemonGateway = new DaemonGateway(
 // The daemon reloads this bag with every module generation: an old provider registry must not
 // keep an old module assembly alive. A one-shot CLI builds it once and exits with the process.
 ModuleServices CreateModuleServices(
+    ProductSettingsService settings,
     bool daemonMode,
     PluginHost? moduleHost = null,
     ReconciliationWorkflow? moduleReconciliation = null,
@@ -198,6 +200,11 @@ ModuleServices CreateModuleServices(
     services.Provide<IStore>((moduleHost ?? host).Store);
     services.Provide<IContentReferences>(
         new SaveContentReferences(() => (moduleHost ?? host).Store));
+    services.Provide<ISettingsService>(settings);
+    var updateWorkflow = new UpdateWorkflow(
+        services.Require<IGameStatusRegistry>(), settings);
+    services.Provide(updateWorkflow);
+    services.Provide<IUpdateGate>(updateWorkflow);
     services.Provide<IJobs>(jobs);
     services.Provide(store);
     services.Provide(moduleReconciliation ?? reconciliation);
@@ -294,7 +301,7 @@ if (moduleRecovery is not null)
 if (DaemonInvocation.IsRun(args))
     return await RunDaemonAsync();
 
-var moduleServices = CreateModuleServices(daemonMode: false);
+var moduleServices = CreateModuleServices(productSettings, daemonMode: false);
 var modules = LauncherModuleLoader.Load(
     moduleDeployment.LoadRoots,
     moduleServices,
@@ -392,6 +399,10 @@ Add(
 Add(
     CaptureProductPlugin.Id,
     new CaptureProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
+    TrustLevel.Signed);
+Add(
+    UpdatePolicyProductPlugin.Id,
+    new UpdatePolicyProductPlugin(moduleServices.Require<UpdateWorkflow>()),
     TrustLevel.Signed);
 Add(
     DoctorProductPlugin.Id,
@@ -577,6 +588,9 @@ async Task<int> RunDaemonAsync()
 
     while (true)
     {
+        using var schedulerCts = CancellationTokenSource.CreateLinkedTokenSource(
+            daemonCts.Token);
+        var scheduler = RunScheduledUpdatesAsync(generation.Services, schedulerCts.Token);
         var server = new DaemonServer(
             sessionHost,
             (request, token) => ResolveSubmit(generation.Modules, request, token),
@@ -596,6 +610,19 @@ async Task<int> RunDaemonAsync()
             Console.Error.WriteLine(ex.Message);
             return 1;
         }
+        finally
+        {
+            // The scheduler holds the generation's services. Stop it before the generation is
+            // released, or a reload would leave a timer reading unloaded module objects.
+            schedulerCts.Cancel();
+            try
+            {
+                await scheduler;
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
 
         if (!server.ReloadRequested)
             break;
@@ -610,6 +637,43 @@ async Task<int> RunDaemonAsync()
     return 0;
 }
 
+async Task RunScheduledUpdatesAsync(ModuleServices services, CancellationToken ct)
+{
+    // Give the daemon one minute to finish recovery and module activation, then evaluate the
+    // durable policies. `always` is the only mode this loop picks up; high-priority also runs
+    // here, while on-launch stays on the game's launch path.
+    try
+    {
+        await Task.Delay(TimeSpan.FromMinutes(1), ct);
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var updates = services.Require<UpdateWorkflow>();
+                await updates.RunDueAsync(confirmed: true, ct: ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (UpdateException exception) when (
+                exception.Code is UpdateErrorCodes.NoCapability or UpdateErrorCodes.NotOwned)
+            {
+                // No Rook-owned updater is installed; the periodic pass stays silent.
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                Console.Error.WriteLine($"daemon: update policy: {exception.Message}");
+            }
+
+            await Task.Delay(TimeSpan.FromHours(6), ct);
+        }
+    }
+    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+    {
+    }
+}
+
 async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
 {
     var moduleHost = new PluginHost(store, new AppEvents(), jobs, secrets);
@@ -622,10 +686,11 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
         managedHost: managedProcesses,
         defaultDetach: true);
     var services = CreateModuleServices(
+        productSettings,
         daemonMode: true,
-        moduleHost,
-        moduleReconciliation,
-        moduleLaunch);
+        moduleHost: moduleHost,
+        moduleReconciliation: moduleReconciliation,
+        moduleLaunch: moduleLaunch);
     var loaded = LauncherModuleLoader.Load(
         moduleDeployment.LoadRoots, services, moduleTrust);
     ReportModuleDiagnostics(loaded);
@@ -667,7 +732,7 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
             TrustLevel.Trusted);
         await moduleHost.BuildAsync();
 
-        return new DaemonModuleHost.Generation(loaded, moduleHost);
+        return new DaemonModuleHost.Generation(loaded, moduleHost, services);
     }
     catch
     {

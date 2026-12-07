@@ -19,6 +19,12 @@ public static class ProductSettingKeys
 
     /// <summary>Whether a launch asks for explicit consent: <c>required</c> or <c>off</c>.</summary>
     public const string LaunchConsent = "launch.consent";
+
+    /// <summary>Per-game update policies as a JSON object keyed by game id.</summary>
+    public const string UpdatePolicy = UpdateSettingKeys.Policies;
+
+    /// <summary>Maximum games one update run may update at once, 1–4.</summary>
+    public const string UpdateMaxConcurrency = UpdateSettingKeys.MaxConcurrency;
 }
 
 /// <summary>One resolved setting: the effective value, where it came from, and the closed set a

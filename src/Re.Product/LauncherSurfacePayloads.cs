@@ -135,6 +135,31 @@ public sealed record LauncherCaptureShareView(
     string Destination,
     long Bytes);
 
+/// <summary>One game's update policy and current answer.</summary>
+public sealed record LauncherGameUpdateView(
+    string GameId,
+    string? InstanceId,
+    string Mode,
+    string? CurrentVersion,
+    string? AvailableVersion,
+    bool Available,
+    bool Due,
+    string Summary,
+    string? Warning);
+
+/// <summary>Every Rook-owned game that exposes updates.</summary>
+public sealed record LauncherGameUpdateList(IReadOnlyList<LauncherGameUpdateView> Updates);
+
+/// <summary>One applied game update. <c>Updated=false</c> is a successful no-op.</summary>
+public sealed record LauncherGameUpdateApplyView(
+    string GameId,
+    string? InstanceId,
+    bool Updated,
+    string? FromVersion,
+    string? ToVersion,
+    int Applied,
+    string Summary);
+
 
 /// <summary>One store collection result. It is the same shape for a dry run, a confirmed sweep and
 /// a clean store, so a surface reads the numbers instead of the phrasing;

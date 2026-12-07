@@ -41,6 +41,12 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return LauncherDoctorView.fromJson(json);
     case 'LauncherGameList':
       return LauncherGameList.fromJson(json);
+    case 'LauncherGameUpdateApplyView':
+      return LauncherGameUpdateApplyView.fromJson(json);
+    case 'LauncherGameUpdateList':
+      return LauncherGameUpdateList.fromJson(json);
+    case 'LauncherGameUpdateView':
+      return LauncherGameUpdateView.fromJson(json);
     case 'LauncherOperationListView':
       return LauncherOperationListView.fromJson(json);
     case 'LauncherOverview':
@@ -124,6 +130,9 @@ const Map<String, int> payloadSchemaVersions = {
   'LauncherDaemonStatusView': 2,
   'LauncherDoctorView': 2,
   'LauncherGameList': 2,
+  'LauncherGameUpdateApplyView': 2,
+  'LauncherGameUpdateList': 2,
+  'LauncherGameUpdateView': 2,
   'LauncherOperationListView': 2,
   'LauncherOverview': 2,
   'LauncherSaveSetList': 2,
@@ -1464,6 +1473,110 @@ class LauncherGameList {
 
   Map<String, dynamic> toJson() => {
         'games': [for (final item in games) item.toJson()],
+      };
+}
+
+class LauncherGameUpdateApplyView {
+  const LauncherGameUpdateApplyView({
+    this.gameId = '',
+    this.instanceId = null,
+    this.updated = false,
+    this.fromVersion = null,
+    this.toVersion = null,
+    this.applied = 0,
+    this.summary = '',
+  });
+  final String gameId;
+  final String? instanceId;
+  final bool updated;
+  final String? fromVersion;
+  final String? toVersion;
+  final int applied;
+  final String summary;
+
+  factory LauncherGameUpdateApplyView.fromJson(Map<String, dynamic> json) =>
+      LauncherGameUpdateApplyView(
+        gameId: _string(json['gameId']),
+        instanceId: _stringOrNull(json['instanceId']),
+        updated: _bool(json['updated']),
+        fromVersion: _stringOrNull(json['fromVersion']),
+        toVersion: _stringOrNull(json['toVersion']),
+        applied: _int(json['applied']),
+        summary: _string(json['summary']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'updated': updated,
+        'fromVersion': fromVersion,
+        'toVersion': toVersion,
+        'applied': applied,
+        'summary': summary,
+      };
+}
+
+class LauncherGameUpdateList {
+  const LauncherGameUpdateList({
+    this.updates = const [],
+  });
+  final List<LauncherGameUpdateView> updates;
+
+  factory LauncherGameUpdateList.fromJson(Map<String, dynamic> json) =>
+      LauncherGameUpdateList(
+        updates: _list(json['updates'], (item) => LauncherGameUpdateView.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'updates': [for (final item in updates) item.toJson()],
+      };
+}
+
+class LauncherGameUpdateView {
+  const LauncherGameUpdateView({
+    this.gameId = '',
+    this.instanceId = null,
+    this.mode = '',
+    this.currentVersion = null,
+    this.availableVersion = null,
+    this.available = false,
+    this.due = false,
+    this.summary = '',
+    this.warning = null,
+  });
+  final String gameId;
+  final String? instanceId;
+  final String mode;
+  final String? currentVersion;
+  final String? availableVersion;
+  final bool available;
+  final bool due;
+  final String summary;
+  final String? warning;
+
+  factory LauncherGameUpdateView.fromJson(Map<String, dynamic> json) =>
+      LauncherGameUpdateView(
+        gameId: _string(json['gameId']),
+        instanceId: _stringOrNull(json['instanceId']),
+        mode: _string(json['mode']),
+        currentVersion: _stringOrNull(json['currentVersion']),
+        availableVersion: _stringOrNull(json['availableVersion']),
+        available: _bool(json['available']),
+        due: _bool(json['due']),
+        summary: _string(json['summary']),
+        warning: _stringOrNull(json['warning']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'mode': mode,
+        'currentVersion': currentVersion,
+        'availableVersion': availableVersion,
+        'available': available,
+        'due': due,
+        'summary': summary,
+        'warning': warning,
       };
 }
 

@@ -1,5 +1,6 @@
 using Re.Host;
 using Re.Modules;
+using Re.Module.Sdk;
 
 namespace Re.Cli.App;
 
@@ -8,7 +9,8 @@ namespace Re.Cli.App;
 /// lets the daemon drop every module-owned object, not just the assembly load context.</summary>
 internal sealed class DaemonModuleHost : IAsyncDisposable
 {
-    internal sealed record Generation(LauncherModuleSet Modules, PluginHost Host);
+    internal sealed record Generation(
+        LauncherModuleSet Modules, PluginHost Host, ModuleServices Services);
 
     private readonly Func<Task<Generation>> _load;
     private Generation? _current;
@@ -26,6 +28,12 @@ internal sealed class DaemonModuleHost : IAsyncDisposable
     public LauncherModuleSet Modules =>
         (Volatile.Read(ref _current) ?? throw new ObjectDisposedException(nameof(DaemonModuleHost)))
         .Modules;
+
+    /// <summary>The services the current generation registered; a daemon-owned scheduler reads
+    /// its update workflow from here and stops before the generation is released.</summary>
+    public ModuleServices Services =>
+        (Volatile.Read(ref _current) ?? throw new ObjectDisposedException(nameof(DaemonModuleHost)))
+        .Services;
 
     /// <summary>Loads and activates a fresh generation, swaps it in, then deactivates and unloads
     /// the previous one. A load failure leaves the old handlers serving.</summary>

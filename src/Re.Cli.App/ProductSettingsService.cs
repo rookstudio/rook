@@ -27,7 +27,7 @@ internal sealed record ProductSettingDefinition(
 /// <summary>Reads and writes product settings through the component store. Environment variables
 /// win over stored values, and stored values win over defaults; the reported source makes that
 /// precedence visible instead of silently flattening it.</summary>
-internal sealed class ProductSettingsService(IStore store) : ISettingsService
+internal sealed class ProductSettingsService(IStore store) : ISettingsService, IUpdatePolicySettings
 {
     private static EntityRef Ref() => new(ProductSettingsRecord.ComponentId, "product");
 
@@ -64,6 +64,18 @@ internal sealed class ProductSettingsService(IStore store) : ISettingsService
             "RL_LAUNCH_CONSENT",
             "Whether launching a game asks for explicit consent.",
             ["required", "off"]),
+        new(
+            ProductSettingKeys.UpdatePolicy,
+            "{}",
+            "RL_UPDATE_POLICIES",
+            "Per-game update policies as a JSON object keyed by game id.",
+            []),
+        new(
+            ProductSettingKeys.UpdateMaxConcurrency,
+            "1",
+            "RL_UPDATE_MAX_CONCURRENCY",
+            "Maximum games one update run may update at once (1-4).",
+            ["1", "2", "3", "4"]),
     ];
 
     public async Task<LauncherSettingsList> ListAsync(CancellationToken ct)
@@ -98,6 +110,14 @@ internal sealed class ProductSettingsService(IStore store) : ISettingsService
             ct).ConfigureAwait(false);
         return Resolve(definition, values);
     }
+
+    async Task<string> IUpdatePolicySettings.ReadAsync(
+        string key, CancellationToken ct) =>
+        (await GetAsync(key, ct).ConfigureAwait(false)).Value;
+
+    async Task IUpdatePolicySettings.WriteAsync(
+        string key, string value, CancellationToken ct) =>
+        await SetAsync(key, value, ct).ConfigureAwait(false);
 
     private static ProductSettingDefinition Definition(string key)
     {

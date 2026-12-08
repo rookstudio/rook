@@ -55,11 +55,9 @@ public sealed class PlatformStatusCommandTests
             .And.Contain("Ocean")
             .And.Contain("all set")
             .And.Contain("account still missing")
-            .And.Contain("not ready")
             .And.Contain("rl account login")
             .And.Contain("rl java install");
-        run.Written.Should().Contain("Needs attention (1)").And.Contain("Ready (1)")
-            .And.Contain("2 of 2 complete").And.Contain("0 of 1 complete");
+        run.Written.Should().Contain("Needs attention (1)").And.Contain("Ready (1)");
         run.Written.IndexOf("Ocean", StringComparison.Ordinal).Should()
             .BeLessThan(run.Written.IndexOf("Forest", StringComparison.Ordinal));
     }
@@ -137,7 +135,7 @@ public sealed class PlatformStatusCommandTests
         game.GetProperty("stats").GetProperty("lastPlayedAt").GetString().Should().NotBeNull();
 
         var text = await harness.RunAsync(["status"]);
-        text.Written.Should().Contain("Playtime").And.Contain("1h 30m");
+        text.Written.Should().Contain("1h 30m").And.NotContain("Playtime");
     }
 
     [Fact]
@@ -225,6 +223,54 @@ public sealed class PlatformStatusCommandTests
         var instance = game.GetProperty("instances").EnumerateArray().Single();
         instance.GetProperty("id").GetString().Should().Be("inst:one");
         instance.GetProperty("selected").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Status_HidesNotInstalledStorefrontRowsAndCountsThem()
+    {
+        var installed = Status("steam:repo", "Repo", ready: true, "all set") with
+        {
+            InstallState = LauncherGameInstallState.Installed,
+            Capabilities = new GameCapabilities { ExternalStore = "steam" },
+        };
+        var local = Status("eco:hytale", "Hytale", ready: false, "Hytale was not found");
+        var harness = await BuildAsync(
+            [new FakeGameStatus(installed), .. Missing(3), new FakeGameStatus(local)]);
+
+        var run = await harness.RunAsync(["status"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Repo").And.Contain("Hytale")
+            .And.Contain("Not installed (3)")
+            .And.Contain("Install one in Steam to add it here.");
+        run.Written.Should().NotContain("Missing");
+    }
+
+    [Fact]
+    public async Task Status_WithOnlyStorefrontRowsShowsTheCountInsteadOfTheCatalogue()
+    {
+        var harness = await BuildAsync(Missing(3));
+
+        var run = await harness.RunAsync(["status"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Not installed (3)")
+            .And.Contain("Install one in Steam to add it here.")
+            .And.NotContain("Missing")
+            .And.NotContain("Needs attention");
+    }
+
+    [Fact]
+    public async Task Status_KeepsALoneNotInstalledCardActionable()
+    {
+        var harness = await BuildAsync([new FakeGameStatus(MissingStatus(1))]);
+
+        var run = await harness.RunAsync(["status"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Missing 1")
+            .And.Contain("Needs attention (1)")
+            .And.NotContain("Not installed (");
     }
 
     [Fact]
@@ -359,6 +405,22 @@ public sealed class PlatformStatusCommandTests
         string summary,
         params ReadinessStep[] steps) =>
         new(id, displayName, ready, summary, steps);
+
+    private static IGameStatus[] Missing(int count) =>
+        Enumerable.Range(1, count)
+            .Select(index => (IGameStatus)new FakeGameStatus(MissingStatus(index)))
+            .ToArray();
+
+    private static GameStatus MissingStatus(int index) =>
+        Status(
+            $"steam:missing-{index}",
+            $"Missing {index}",
+            ready: false,
+            $"Steam found; Missing {index} is not installed") with
+        {
+            InstallState = LauncherGameInstallState.NotInstalled,
+            Capabilities = new GameCapabilities { ExternalStore = "steam" },
+        };
 
     private static Task<SurfaceFixture.CliHarness> BuildAsync(
         IReadOnlyList<IGameStatus> games,

@@ -21,7 +21,7 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0); `
 pins `10.0.100` with `rollForward: latestFeature`. The repository is net10.0-only — that is
 deliberate, not an oversight; please do not send multi-targeting PRs.
 
-Three source dependencies live beside this repository:
+The app build uses two source dependencies; the game and module builds add ReLib:
 
 - **Rook Core** provides `Re.Abi`, the contract packages and conformance tools at
   `../rook-core`;

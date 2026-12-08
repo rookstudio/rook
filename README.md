@@ -225,12 +225,12 @@ Prerequisites: the .NET 10 SDK, Rust (`cargo`) with `protoc`, Python 3, `jq`, `b
 `tar`, `sha256sum` and `openssl` for the gates. The desktop shell additionally needs Flutter and an
 X11/Wayland session; without Flutter the launcher gate skips the desktop package step.
 
-This repository is one checkout in a workspace. Its default path properties expect `rook-core` at
-`../rook-core`, `Respect.CommandLine`
-([repository](https://github.com/Hoxiee/Respect.CommandLine)) at `../../Respect.CommandLine`, and
-ReLib at `../libs/ReLib`. Override `CoreRoot`, `RespectRoot` and `ReLibRoot` for another layout.
-The gate hard-fails without `rook-core`, and `--app-only` still needs `Respect.CommandLine` for the
-project reference. [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the properties.
+This repository expects `rook-core` at `../rook-core` and `Respect.CommandLine`
+([repository](https://github.com/Hoxiee/Respect.CommandLine)) at `../../Respect.CommandLine`.
+Override `RespectRoot` for another Respect layout; the launcher references `rook-core` as a fixed
+sibling. Game and module builds additionally use ReLib at `../libs/ReLib` (`ReLibRoot`). The gate
+hard-fails without `rook-core`, and `--app-only` still needs `Respect.CommandLine` for the project
+reference. [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the properties.
 
 ```bash
 ./gate.sh

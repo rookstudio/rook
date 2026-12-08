@@ -498,9 +498,10 @@ The loader can verify an assembly digest and an ECDSA P-256/SHA-256 signature be
 - `RL_MODULE_TRUST_MODE=pinned` requires every module to carry a matching digest and signature.
 - `RL_MODULE_TRUST_KEY=/path/to/public.pem` supplies the trust anchor. A private-key PEM is refused.
 - The launcher embeds the official registry and module anchors, so a default installation verifies
-  the official registry and its packages. Fingerprints and rotation rules are in
+  the official registry and its packages. Registry and revocation fingerprints are in
   [`rook-registry/keys/README.md`](https://github.com/rookstudio/rook-registry/blob/main/keys/README.md);
-  a custom key file replaces the embedded anchor.
+  `rl module audit` reports the signer fingerprint recorded for a module. A custom key file replaces
+  the embedded anchor.
 
 The signature covers this exact UTF-8 text, with permissions sorted ordinally. Version 1 (or an
 absent `signatureVersion`):

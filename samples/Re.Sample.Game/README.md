@@ -1,8 +1,10 @@
 # Re.Sample.Game
 
-The complete, copyable example of a Rook game module. Copy this directory, rename the
-project, namespace, module id and command root, and you have a working game module: it compiles
-against the SDK alone and never references the launcher app, the CLI or the GUI.
+The complete, in-tree example of a Rook game module. It uses project references into this
+checkout (`../../src/Re.Module.Sdk`, `../../src/Re.Product` and the sibling `rook-core` projects),
+so it is not a standalone copy target: a copy outside this workspace will not resolve those
+references. External authors should start from `rl module new` and add package references; this
+sample is the game-shaped reference for building inside the Rook tree.
 
 A game module owns exactly three things:
 

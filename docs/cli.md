@@ -1,0 +1,74 @@
+# CLI guide
+
+`rl` is the primary and supported interface. The desktop shell is an early test surface over the
+same daemon, product store and module loader.
+
+## First screen
+
+Run `rl` to see the version, loaded-module count and a shortcut to each available game's status or
+menu. On a colour terminal the [Rook mark](../src/Re.Cli.App/Brand/rl.svg) sits beside the library
+(embedded in `rl`, no icon font or side file) and shrinks or drops out before it would break a
+command. With an empty library the page points to the package install command when available.
+
+`rl status` puts games needing attention first, with setup progress and the next action for each.
+`rl overview` keeps installation, selection and the next action together; `rl module list` shows the
+inventory first, then trust settings and manifest details.
+
+## Play-time ledger
+
+`rl stats summary` reads the local play-time ledger: total, today/week/month, every game's time,
+session count and live sessions. `rl stats game <id>`, `rl stats sessions`, `rl stats current`,
+`rl stats export --out FILE` and `rl stats clear --yes` are the rest of the surface.
+
+The launcher records the session at the launch boundary, so a game module does not keep its own
+counter; the daemon also closes sessions whose process or launching child disappeared. Nothing is
+uploaded.
+
+## Help and routing
+
+`rl --help` opens the command directory. In a group such as `rl module --help`, **Commands** shows
+full invocations and **Explore** links to nested menus, while a leaf such as
+`rl module install --help` puts the invocation and examples first. A bare group shows its menu on
+stderr and exits 2.
+
+The route at the top identifies each result in scrollback. Prompts stay inline, a live operation
+fits its stage and percentage on one line, and redirected progress prints only its final status.
+Lists switch to labelled records when columns would crowd a narrow terminal.
+
+Use `--no-color` for unstyled text without artwork and `--json` for the structured result. No
+alternate screen, pager or icon font is required.
+
+## Version and snapshots
+
+`rl --version` prints the launcher version, the module contract version (`2`) and the bundled
+contracts assembly version. `rl kernel snapshot SUBJECT --kind KIND` reports what a snapshot would
+cover for any ecosystem that claims the snapshotable verb.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | The requested state is in place, including an already-stopped daemon and an empty operation list. |
+| `1` | Failure or refusal. |
+| `2` | The command line was misused. |
+
+## Modules and games
+
+The user module root is `$XDG_DATA_HOME/rook/user-modules` by default; replacing the launcher
+bundle on upgrade leaves it untouched. Packages from a registry can be installed with:
+
+```bash
+rl module list
+rl module registry list
+rl module registry install minecraft
+rl status
+```
+
+The default index is a static file from
+`https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`, with a jsDelivr
+mirror and no GitHub REST API use; pass `--registry <index.json|URL>` or set `RL_REGISTRY` for a
+local or community source. The trust anchors, key rotation and update rules are in
+[`install.md`](install.md), [`delivery.md`](delivery.md) and [`security.md`](security.md).
+
+A game adds its own command group when its module is installed. See the
+[support matrix](support-matrix.md) for what each integration actually covers.

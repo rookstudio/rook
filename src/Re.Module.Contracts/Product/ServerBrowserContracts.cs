@@ -70,6 +70,15 @@ public sealed class ServerBrowserRegistry
         }
     }
 
+    /// <summary>Removes one browser by game id. Returns false when no browser owns it.</summary>
+    public bool Remove(string gameId)
+    {
+        if (string.IsNullOrWhiteSpace(gameId))
+            return false;
+        lock (_gate)
+            return _browsers.Remove(gameId);
+    }
+
     /// <summary>Lists browsers in stable game-id order.</summary>
     public IReadOnlyList<IServerBrowser> List()
     {

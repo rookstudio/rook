@@ -34,9 +34,19 @@ var rootOption = TakeRootOption(args, out var commandArgs, out var rootError);
 if (rootError is not null)
 {
     Console.Error.WriteLine("rl: " + rootError);
-    return 1;
+    return ExitCodes.UsageError;
 }
 args = commandArgs;
+// The binary can identify itself without opening a profile or executing installed modules.
+// Mixed requests still need the real catalog (local switches, the terminator and diagnostics).
+if (args.Contains("--version") && args.All(arg => arg is "--version" or "--json" or "--no-color"))
+{
+    var versionApp = new CommandLineApplication(new CommandRegistry(), new ApplicationOptions
+    {
+        Name = "rl", Version = LauncherVersion(),
+    });
+    return await versionApp.RunAsync(args);
+}
 var paths = ProductPaths.FromEnvironment(rootOption);
 var moduleWorker = string.Equals(
     Environment.GetEnvironmentVariable("RL_MODULE_WORKER"), "1", StringComparison.Ordinal);
@@ -112,6 +122,10 @@ IProgress<OperationProgress>? operationProgress = machineReadable
     ? progressStream ? new JsonOperationProgress(Console.Error) : null
     : new ConsoleOperationProgress(Console.Error);
 
+static string LauncherVersion() =>
+    $"{typeof(Program).Assembly.GetName().Version!.ToString(3)} (module contract {ModuleContract.Version}; "
+    + $"contracts {typeof(ModuleContract).Assembly.GetName().Version!.ToString(3)})";
+
 static string? TakeRootOption(
     IReadOnlyList<string> arguments,
     out string[] remaining,
@@ -123,6 +137,11 @@ static string? TakeRootOption(
     for (var index = 0; index < arguments.Count; index++)
     {
         var argument = arguments[index];
+        if (argument == "--")
+        {
+            kept.AddRange(arguments.Skip(index));
+            break;
+        }
         if (string.Equals(argument, "--root", StringComparison.Ordinal))
         {
             if (root is not null)
@@ -131,7 +150,8 @@ static string? TakeRootOption(
                 remaining = [];
                 return null;
             }
-            if (index + 1 >= arguments.Count || string.IsNullOrWhiteSpace(arguments[index + 1]))
+            if (index + 1 >= arguments.Count || string.IsNullOrWhiteSpace(arguments[index + 1])
+                || arguments[index + 1].StartsWith("--", StringComparison.Ordinal))
             {
                 error = "--root needs a directory.";
                 remaining = [];
@@ -187,6 +207,9 @@ var daemonGateway = new DaemonGateway(
 ModuleServices CreateModuleServices(
     ProductSettingsService settings,
     bool daemonMode,
+    ModuleTrustPolicy trust,
+    ModuleRevocationList? revocations,
+    string? revocationError,
     PluginHost? moduleHost = null,
     ReconciliationWorkflow? moduleReconciliation = null,
     LaunchWorkflow? moduleLaunch = null)
@@ -197,6 +220,8 @@ ModuleServices CreateModuleServices(
     services.Provide(new ShareGameRegistry());
     services.Provide(new PartyInviteRegistry());
     services.Provide(new ServerBrowserRegistry());
+    services.Provide<IPackAdmission>(
+        OfficialPackAdmission.Create(trust, revocations, revocationError));
     // One live registry per composition/generation. Modules register dynamic providers against it
     // during Register; the host seeds the static game contributions after the load succeeds.
     services.Provide<IGameStatusRegistry>(new GameStatusRegistry());
@@ -281,6 +306,32 @@ if (moduleTrust.RevocationPublicKeyPath is null)
     };
 }
 var registrySource = Setting(ProductSettingKeys.RegistryUrl);
+// Revocation is an admission gate at startup, not only an audit command. Use the last verified
+// document from the cache; never fetch on the hot path. Once a cache exists, a missing, stale or
+// unreadable list refuses modules rather than silently running a withdrawn one.
+ModuleRevocationList? startupRevocations = null;
+string? startupRevocationError = null;
+var revocationCache = Path.Combine(paths.Cache, ModuleRevocationFeed.CacheFileName);
+if (File.Exists(revocationCache))
+{
+    var revocationKeys = moduleTrust.HasSeparateRevocationAnchor
+        ? ModuleTrustVerifier.LoadRevocationKeys(moduleTrust, out var revocationKeyError)
+        : ModuleTrustVerifier.LoadPolicyKeys(moduleTrust, out revocationKeyError);
+    using (revocationKeys)
+    {
+        startupRevocations = ModuleRevocationList.LoadWithKeys(
+            revocationCache,
+            revocationKeys.Keys,
+            revocationKeys.Error ?? revocationKeyError,
+            TimeSpan.FromDays(moduleTrust.OfflineGraceDays),
+            DateTimeOffset.UtcNow,
+            out startupRevocationError);
+    }
+    moduleTrust = moduleTrust with { RequireRevocation = true };
+}
+if (startupRevocationError is not null)
+    Console.Error.WriteLine($"module: revocation: {startupRevocationError}");
+
 var moduleDeployment = new ModuleDeployment(
     moduleRoot,
     moduleTrust,
@@ -306,11 +357,13 @@ if (moduleRecovery is not null)
 if (DaemonInvocation.IsRun(args))
     return await RunDaemonAsync();
 
-var moduleServices = CreateModuleServices(productSettings, daemonMode: false);
+var moduleServices = CreateModuleServices(
+    productSettings, daemonMode: false, moduleTrust, startupRevocations, startupRevocationError);
 var modules = LauncherModuleLoader.Load(
     moduleDeployment.LoadRoots,
     moduleServices,
-    moduleTrust);
+    moduleTrust,
+    revocations: startupRevocations);
 ReportModuleDiagnostics(modules);
 try
 {
@@ -414,7 +467,10 @@ Add(
     DoctorProductPlugin.CreateProduction(
         workspace,
         paths.Store,
-        modules.DoctorProbes,
+        [
+            new GameCompositionDoctorProbe(gameStatuses),
+            .. modules.DoctorProbes,
+        ],
         modules.Errors,
         modules.Modules.Count),
     TrustLevel.Signed);
@@ -483,9 +539,7 @@ var app = ReCliApplication.Create(
     new ApplicationOptions
     {
         Name = "rl",
-        Version = $"{typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "2.0.2"}"
-            + $" (module contract {ModuleContract.Version}; "
-            + $"contracts {typeof(ModuleContract).Assembly.GetName().Version?.ToString(3)})",
+        Version = LauncherVersion(),
         Summary = PlatformStatusCommand.ApplicationSummary,
         Description = PlatformStatusCommand.ApplicationDescription,
         Help = HelpOptions.Compact with
@@ -534,6 +588,15 @@ static IEnumerable<ReCliGroup> PlatformGroups() =>
     new("module", "List, install, verify, and remove launcher modules", 230),
     new("stats", "See play time, sessions and current activity", 240),
     new("storage", "Inspect and verify the kernel content store", 250),
+    new("backup", "Export or restore launcher data"),
+    new("captures", "Browse game captures"),
+    new("content", "Inspect game content"),
+    new("saves", "Manage game saves"),
+    new("session", "Inspect and control game sessions"),
+    new("settings", "View and change launcher settings"),
+    new("trust", "Inspect launcher trust policy"),
+    new("update", "Check and manage launcher updates"),
+    new("updates", "Manage game update policies"),
     new("plan", "Inspect and apply a raw plan", 300),
     new("plugin", "Inspect loaded plugins", 310),
     new("journal", "Read the effect journal", 320),
@@ -715,11 +778,14 @@ async Task<DaemonModuleHost.Generation> LoadDaemonGenerationAsync()
     var services = CreateModuleServices(
         productSettings,
         daemonMode: true,
+        moduleTrust,
+        startupRevocations,
+        startupRevocationError,
         moduleHost: moduleHost,
         moduleReconciliation: moduleReconciliation,
         moduleLaunch: moduleLaunch);
     var loaded = LauncherModuleLoader.Load(
-        moduleDeployment.LoadRoots, services, moduleTrust);
+        moduleDeployment.LoadRoots, services, moduleTrust, revocations: startupRevocations);
     ReportModuleDiagnostics(loaded);
     try
     {

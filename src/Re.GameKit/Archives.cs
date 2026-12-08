@@ -448,7 +448,10 @@ public static class Archives
     {
         if (File.Exists(target) && (File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0)
             throw new PathSafetyException($"Archive target '{target}' is a symbolic link.");
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var parent = Path.GetDirectoryName(target)!;
+        if (new DirectoryInfo(parent).LinkTarget is not null)
+            throw new PathSafetyException($"Archive parent '{parent}' is a symbolic link.");
+        Directory.CreateDirectory(parent);
         return new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
     }
 
@@ -458,8 +461,11 @@ public static class Archives
         while (parent is not null && PathSafety.IsWithin(root, parent)
             && !string.Equals(parent, root, PathComparison))
         {
-            if (Directory.Exists(parent)
-                && (File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
+            // A dangling link is exactly the case Directory.Exists reports false for. Inspect the
+            // link itself, so creating a child cannot resolve through it.
+            if (new DirectoryInfo(parent).LinkTarget is not null
+                || (Directory.Exists(parent)
+                    && (File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0))
             {
                 throw new PathSafetyException($"Archive parent '{parent}' is a symbolic link.");
             }

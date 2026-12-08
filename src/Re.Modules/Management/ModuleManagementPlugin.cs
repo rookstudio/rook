@@ -63,15 +63,16 @@ public sealed class ModuleManagementPlugin(ModuleDeployment deployment, ModuleSe
     Execution = CommandExecution.ReadOnly,
     PayloadType = "ModuleListView",
     Description =
-        "Read each installed module.json under the bundled and user module roots and report its "
-        + "id, version, entry type, assembly and origin. No module code is loaded; use --json for "
-        + "the typed payload.",
-    Examples = new[] { "rl module list", "rl --json module list" })]
+        "Show installed modules and their trust evidence. Use --details for manifest data, "
+        + "execution modes and file locations, or --json for the complete typed payload.",
+    Examples = new[] { "rl module list", "rl module list --details", "rl --json module list" })]
 internal sealed class ModuleListCommand(IModuleManagement service)
     : ProductCommand<IModuleManagement, ModuleListInput>(service, "module.list");
 
-/// <summary>Input for <see cref="ModuleListCommand"/>: it takes none.</summary>
-internal sealed record ModuleListInput();
+/// <summary>Input for the module inventory.</summary>
+internal sealed record ModuleListInput(
+    [property: Flag("--details", help: "Show module roots, entry assemblies and manifest details.")]
+    bool Details = false);
 
 /// <summary>Verifies every installed module against the deployment trust policy.</summary>
 [Command("re.modules/module.audit", Summary = "Verify installed modules against the trust policy",

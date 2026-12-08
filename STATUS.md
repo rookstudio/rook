@@ -1,0 +1,99 @@
+# Project status
+
+**Rook is an early-stage, actively developed gaming platform.** Public releases exist and the
+tested first-party paths work, but the platform architecture, extension contracts, storage formats
+and integration boundaries are still being stabilized. Breaking changes should be expected between
+releases.
+
+Approval tests and contract locks exist to make every public-surface change deliberate. They are
+change control, not a long-term compatibility guarantee.
+
+This page is the source of truth for project maturity. Other documents link here for the full
+position and may repeat only the headline status.
+
+## What version `1.0.0` means
+
+`1.0.0` is the current launcher and package release line. It is the first public release, not a
+claim that the platform ABI is frozen or that every integration is production-proven.
+
+- The workspace contract mode is `stabilizing` (`workspace/workspace.json`). Public surfaces may
+  change; each change updates the approval baseline and `contracts.lock.json` with a recorded
+  reason.
+- A contract change that is a decision rather than an accident also needs an ADR.
+- Freezing the contracts is a later, explicit step (`workspace/freeze-contracts.sh`). It has not
+  been taken.
+- `ModuleContract.Version` is `2`, the current host API generation. A module built against another
+  generation is refused before load and must be rebuilt.
+- `Re.Module.Contracts` and `Re.Module.Sdk` packages are version `1.0.0` with assembly version
+  `2.0.0.0`. The package version and the host API generation are different numbers on purpose.
+
+## Release versus `main`
+
+The latest release is built from a tag. `main` may contain newer, unreleased work, and a feature
+documented in this repository may not be present in the last downloadable release. A release is
+verified by the same gates as `main`, but only the tag defines the released content.
+
+## Evidence levels
+
+| Evidence level | What it proves |
+|---|---|
+| Build verification | The project compiles with warnings as errors. |
+| Contract verification | API baselines and contract locks match the recorded decision. |
+| Integration verification | Subsystems interact in hermetic tests and the named opt-in scripts. |
+| Production readiness | The product has been exercised by real users on the target platform. |
+
+Rook has evidence for the first three levels in the scenarios named by the gates. The fourth level
+is partial: Linux x86-64 is the primary platform, and several live game and desktop paths remain
+manual or unverified. See [`docs/known-gaps.md`](docs/known-gaps.md) and
+[`docs/integration-matrix.md`](docs/integration-matrix.md).
+
+## Platforms
+
+| Platform | Status |
+|---|---|
+| Linux x86-64 CLI | Primary release target and the supported interface. Built, gated and released as a self-contained archive. |
+| Linux x86-64 desktop | Early test surface. Built and packaged when Flutter is available; the gate skips the desktop package without it. Not a finished GUI. |
+| Windows x86-64 | Experimental. Native `rl`, daemon and desktop builds plus CI, but no signed installer and no full live game journey. |
+| macOS | Unverified. The desktop bundle is not built or started on a native runner; daemon and credential paths remain open. |
+
+A build or a green CI run is not the same claim as a supported end-user platform. The current
+platform policy is also in [`docs/install.md`](docs/install.md).
+
+## Extension status
+
+Rook's module architecture and SDK are public so they can be inspected and tested. External module
+development is **experimental, not a supported workflow** at this stage:
+
+- The host contract is stabilizing; breaking changes should be expected.
+- There is no compatibility or migration guarantee for third-party modules.
+- There is no inclusion guarantee in the official registry or support channel.
+- Modules are trusted executable code, not a sandbox. See [`docs/security.md`](docs/security.md).
+
+Third-party developers are welcome to experiment with the SDK and report what breaks. First-party
+game integrations are the path that stabilizes the contracts.
+
+## Security model
+
+Rook verifies the integrity and provenance of official packages with cryptographic signatures.
+Signatures, manifests and scoped services decide admission and accidental sharing. They do not
+sandbox a module.
+
+The default trust mode is `permissive`: unsigned local modules can load, while a declared digest or
+signature is still verified. `pinned` requires every module to carry a matching digest and
+signature. Official packages are signed and verified against the embedded key.
+
+Installing a third-party module is equivalent to installing an application with your current user
+privileges. Only install modules from publishers you trust. The authoritative boundary is
+[`docs/security.md`](docs/security.md).
+
+## Documentation map
+
+| Question | Document |
+|---|---|
+| What can Rook do today? | [`README.md`](README.md) |
+| Which games and platforms are supported? | [`docs/support-matrix.md`](docs/support-matrix.md) |
+| What is deliberately missing? | [`docs/known-gaps.md`](docs/known-gaps.md) |
+| How is the launcher built? | [`docs/architecture.md`](docs/architecture.md) |
+| How do I install it? | [`docs/install.md`](docs/install.md) |
+| How is a module built? | [`docs/module-sdk.md`](docs/module-sdk.md) |
+| What is the project trying to be? | [`docs/vision.md`](docs/vision.md) |

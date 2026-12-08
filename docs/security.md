@@ -7,9 +7,10 @@ filesystem, network and process permissions, and the module's registration still
 
 ## What is enforced
 
-- A module assembly must match the contract stamp the host speaks and the manifest's assembly
-  digest. Under `RL_MODULE_TRUST_MODE=pinned`, it must also carry an ECDSA P-256/SHA-256 signature
-  from the configured key.
+- A module assembly must match the contract stamp the host speaks. In the default `permissive`
+  trust mode an unsigned module can load; a digest or signature that is declared is still verified,
+  so a tampered claim fails closed. Under `RL_MODULE_TRUST_MODE=pinned`, every module must carry a
+  matching digest and an ECDSA P-256/SHA-256 signature from the configured key.
 - A signed revocation list — configured by path or fetched from the official feed with a 15-minute
   cache — is verified before use and can refuse an id, a version or an assembly digest. The feed
   verifies against the current revocation anchor `RL_REVOCATION_TRUST_KEY` or, during a rotation
@@ -33,15 +34,18 @@ filesystem, network and process permissions, and the module's registration still
   That is an intentional part of installation, not a verification-only step; `module verify` is the
   trust-only path that never loads the assembly. Accepted digests are recorded in a local trust
   history, which is audit evidence, not an execution grant.
-- A pinned host requires `signatureVersion: 2`. A v2 manifest signature covers the manifest
-  identity, the entry digest and every regular file in the module directory; the loader refuses a
-  file that is not listed and refuses a listed file whose digest changed. `signatureVersion: 1`
-  (or absent) covers only the entry assembly, so it is accepted only outside pinned trust and is
-  reported as `signed-entry-only`; a pinned host refuses it and names signature version 2.
-  Registry installs also verify a whole-archive SHA-256; a local directory install has no archive
-  digest, so v2 is the only way to bind sibling files.
+- A pinned host accepts `signatureVersion: 2` or `3` and refuses version 1. Versions 2 and 3 cover
+  the manifest identity, the entry digest and every regular file in the module directory; the loader
+  refuses a file that is not listed and refuses a listed file whose digest changed. Version 3 also
+  binds the manifest declarations the loader acts on (entry point, kind, distribution, execution,
+  `after` ordering, settings and capabilities), so changing one requires re-signing. `signatureVersion:
+  1` (or absent) covers only the entry assembly, so it is accepted only outside pinned trust and is
+  reported as `signed-entry-only`; a pinned host refuses it. Registry installs also verify a
+  whole-archive SHA-256; a local directory install has no archive digest, so versions 2 and 3 bind
+  sibling files.
 - To migrate a v1 package to pinned trust, re-sign it with `scripts/sign-module.sh` (its default is
-  v2, which lists every file) and reinstall it; a re-signed package keeps its id and version.
+  v3, which lists every file and binds the declarations) and reinstall it; a re-signed package keeps
+  its id and version.
 
 ## Local daemon
 

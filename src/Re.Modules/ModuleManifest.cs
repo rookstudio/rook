@@ -86,16 +86,34 @@ internal sealed record ModuleManifest
     public string SignatureAlgorithm { get; init; } = ModuleTrustVerifier.SignatureAlgorithm;
 
     /// <summary>Which canonical text the signature covers: 1 (or absent) signs the identity and the
-    /// entry assembly digest only; 2 additionally signs every file named in <see cref="Files"/>.</summary>
+    /// entry assembly digest only; 2 additionally signs every file named in <see cref="Files"/>; 3
+    /// also signs the manifest declarations the loader acts on (entry, kind, distribution,
+    /// execution, dependencies, settings and capabilities).</summary>
     public int SignatureVersion { get; init; } = ModuleSignaturePayload.EntryOnlyVersion;
 
-    /// <summary>Every file a signature-version-2 signature covers, with its declared SHA-256. Absent
-    /// or empty for signature version 1. Sorted by ordinal path when the publisher writes it.</summary>
+    /// <summary>Every file a signature-version-2 or 3 signature covers, with its declared SHA-256.
+    /// Absent or empty for signature version 1. Sorted by ordinal path when the publisher writes
+    /// it.</summary>
     public IReadOnlyList<ModuleSignedFile>? Files { get; init; }
 
     /// <summary>The directory the manifest was read from. Never accepted from the manifest file.</summary>
     [JsonIgnore]
     public string Directory { get; init; } = string.Empty;
+
+    /// <summary>The declarations a signature-version-3 signature binds. They are derived only from
+    /// manifest fields, never from the filesystem, so the loader and verifier construct the exact
+    /// same canonical text.</summary>
+    public ModuleSignatureDeclarations SignatureDeclarations() => new(
+        SchemaVersion,
+        Kind,
+        Distribution,
+        Assembly,
+        Entry,
+        Execution,
+        ContractVersion,
+        After?.ToArray() ?? [],
+        Settings?.ToArray() ?? [],
+        Capabilities?.ToArray() ?? []);
 }
 
 /// <summary>Reads one <c>module.json</c> with the shared completeness, schema, host-API and
@@ -197,19 +215,21 @@ internal static class ModuleCompatibility
         }
 
         if (manifest.SignatureVersion is not (ModuleSignaturePayload.EntryOnlyVersion
-            or ModuleSignaturePayload.AllFilesVersion))
+            or ModuleSignaturePayload.AllFilesVersion
+            or ModuleSignaturePayload.ManifestAndFilesVersion))
         {
             return $"Module '{manifest.Id}' declares signature version {manifest.SignatureVersion}; "
-                + $"supported versions are {ModuleSignaturePayload.EntryOnlyVersion} and "
-                + $"{ModuleSignaturePayload.AllFilesVersion}.";
+                + $"supported versions are {ModuleSignaturePayload.EntryOnlyVersion}, "
+                + $"{ModuleSignaturePayload.AllFilesVersion} and "
+                + $"{ModuleSignaturePayload.ManifestAndFilesVersion}.";
         }
 
-        if (manifest.SignatureVersion == ModuleSignaturePayload.AllFilesVersion)
+        if (ModuleSignaturePayload.CoversFiles(manifest.SignatureVersion))
         {
             if (manifest.Files is null || manifest.Files.Count == 0)
             {
                 return $"Module '{manifest.Id}' declares signature version "
-                    + $"{ModuleSignaturePayload.AllFilesVersion} but no files list.";
+                    + $"{manifest.SignatureVersion} but no files list.";
             }
 
             if (!manifest.Files.Any(file => file is not null && string.Equals(
@@ -218,7 +238,7 @@ internal static class ModuleCompatibility
                     StringComparison.Ordinal)))
             {
                 return $"Module '{manifest.Id}' signature version "
-                    + $"{ModuleSignaturePayload.AllFilesVersion} does not list its entry assembly "
+                    + $"{manifest.SignatureVersion} does not list its entry assembly "
                     + $"'{manifest.Assembly}'.";
             }
 

@@ -173,10 +173,24 @@ public class RichRendererTests
                 [new("Other"), new("Offline")],
             ]) { Title = "Profiles [local]" },
         ]);
-        var output = Capture(() => RichRenderer.Render(view), width: 34, color: false);
+        var output = Capture(() => RichRenderer.Render(view), width: 26, color: false);
         output.Should().Contain("Profiles [local]").And.Contain("rl demo play").And.Contain("—");
         output.Split("Profile ").Length.Should().Be(3);
-        output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 34);
+        output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 26);
+    }
+
+    [Fact]
+    public void WideListingGivesLongCommandsTheWholeLineInsteadOfWrappingAColumn()
+    {
+        const string command = "rl demo install --game-dir /a/long/path/to/a/game --allow-write";
+        var view = new PresentationView([
+            new TableSection(["Profile", "State", "Next"], [
+                [new("The blue profile"), new("The local install is missing"), new(command)],
+            ]) { Title = "Profiles" },
+        ]);
+        var output = Capture(() => RichRenderer.Render(view), width: 76, color: false);
+        output.Should().Contain(command);
+        output.Split('\n').Should().OnlyContain(line => line.GetCellWidth() <= 76);
     }
 
     [Fact]

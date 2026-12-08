@@ -6,6 +6,10 @@ packages, the conformance host) lives in the sibling `rook-core` repository — 
 must never be needed to unblock a plugin author, and a PR there must never reference anything
 here.
 
+Rook is in active development. The workspace contract mode is `stabilizing`, so public surfaces
+may change with a recorded decision; a green gate is not a production-readiness claim. Read
+[`STATUS.md`](STATUS.md) before treating a release version as a long-term stability promise.
+
 ## Getting set up
 
 ```bash
@@ -17,12 +21,15 @@ You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0); `
 pins `10.0.100` with `rollForward: latestFeature`. The repository is net10.0-only — that is
 deliberate, not an oversight; please do not send multi-targeting PRs.
 
-Three source dependencies live beside this repository:
+The app build uses two source dependencies; the game and module builds add ReLib:
 
 - **Rook Core** provides `Re.Abi`, the contract packages and conformance tools at
   `../rook-core`;
-- **Respect.CommandLine** provides parsing, routing, help and completion through `RespectRoot`;
-- **ReLib** provides Minecraft metadata resolution and launch assembly through `ReLibRoot`.
+- **Respect.CommandLine** provides parsing, routing, help and completion through `RespectRoot`
+  ([repository](https://github.com/Hoxiee/Respect.CommandLine)); the default is
+  `../../Respect.CommandLine`, override it per machine;
+- **ReLib** provides Minecraft metadata resolution and launch assembly through `ReLibRoot`; the
+  default is `../libs/ReLib` for the game and module builds.
 
 `Directory.Build.props` defines the local defaults and the per-machine overrides. CI checks out
 current `main` of Rook Core, games, modules and ReLib: the train tests the code that will merge,
@@ -84,6 +91,25 @@ update the skip baseline only if a skip turned green on its own.
 - One commit = one logical change, `type(scope): imperative description` (see `AGENTS.md` for
   the full convention). No "wip", no "fix test".
 - Main branch is `main`; slice work on short kebab-case branches, merged after a green gate.
+
+## Contributions at this stage
+
+Rook is undergoing rapid architectural development. The most valuable contributions right now are
+reproducible bug reports, compatibility testing, documentation fixes and reports of real-world
+integration failures.
+
+| Kind of contribution | Current policy |
+|---|---|
+| Bug reports | Welcome. |
+| Testing games and platforms | Welcome. |
+| Documentation fixes | Welcome. |
+| Small bug fixes | Welcome; open an issue first if the fix crosses a contract. |
+| New official game modules | Discuss before implementing; a compiled module is only for behavior the shared family cannot express. |
+| Public API or contract changes | Discuss first; a change updates the baseline and lock with a reason, and a decision needs an ADR. |
+| Large architectural pull requests | Discuss first. |
+
+External module development is possible, but the SDK is not yet stable enough to provide
+compatibility or maintenance guarantees. See [`STATUS.md`](STATUS.md).
 
 ## Reporting problems
 

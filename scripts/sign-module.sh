@@ -2,21 +2,23 @@
 # Sign one module.json with an ECDSA P-256 key. The private key never enters the
 # launcher; this script is a publisher-side helper.
 #
-# Default is signature version 2: the signature covers every regular file below
-# the package directory except module.json (all DLLs, the entry assembly and any
-# data/PDB files), listed by ordinal path in `files`. Pass --v1 to keep the legacy
-# entry-assembly-only payload.
+# Default is signature version 3: the signature covers every file below the
+# package directory except module.json, plus the manifest declarations the loader
+# acts on (entry point, kind, distribution, execution, dependencies, settings and
+# capabilities). Version 2 covers files only; version 1 covers the entry assembly
+# digest only. Pass --v2 or --v1 to keep an older payload.
 set -euo pipefail
 
 usage() {
-  printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v1]\n' "$0" >&2
+  printf 'Usage: %s <package-directory> <ec-private-key.pem> [--v1|--v2]\n' "$0" >&2
 }
 
-signature_version=2
+signature_version=3
 positional=()
 for argument in "$@"; do
   case "$argument" in
     --v1) signature_version=1 ;;
+    --v2) signature_version=2 ;;
     --help|-h) usage; exit 0 ;;
     *) positional+=("$argument") ;;
   esac
@@ -46,8 +48,8 @@ if [ "$signature_version" -eq 1 ]; then
   # Version 1 canonical text: identity, entry digest and sorted permissions only.
   printf '%s\n%s\n%s\n%s\n%s\n' "$id" "$version" "$sha" "$minimum" "$permissions" >"$payload"
 else
-  # Version 2 covers every file except module.json itself. Paths are relative to
-  # the package directory, use forward slashes and are sorted by ordinal path.
+  # Version 2 and 3 cover every file except module.json itself. Paths are relative
+  # to the package directory, use forward slashes and are sorted by ordinal path.
   files_tsv="${payload}.files"
   : >"$files_tsv"
   (
@@ -68,9 +70,24 @@ else
   }
 
   # id, version, entry sha256, minHostApi, sorted permissions, signatureVersion,
-  # then one `path<TAB>sha256` line per file in ordinal path order.
+  # then for version 3 the declaration lines, then one `path<TAB>sha256` line per
+  # file in ordinal path order.
   printf '%s\n%s\n%s\n%s\n%s\n%s\n' \
     "$id" "$version" "$sha" "$minimum" "$permissions" "$signature_version" >"$payload"
+  if [ "$signature_version" -eq 3 ]; then
+    schema=$(jq -r '.schemaVersion // 1' "$package/module.json")
+    kind=$(jq -r '(.kind // "") | ascii_downcase' "$package/module.json")
+    distribution=$(jq -r '(.distribution // "") | ascii_downcase' "$package/module.json")
+    entry=$(jq -r '.entry' "$package/module.json")
+    execution=$(jq -r '(.execution // "in-process") | ascii_downcase' "$package/module.json")
+    contract=$(jq -r '.contractVersion // ""' "$package/module.json")
+    after=$(jq -r '(.after // []) | join(",")' "$package/module.json")
+    settings=$(jq -r '(.settings // []) | sort | join(",")' "$package/module.json")
+    capabilities=$(jq -r '(.capabilities // []) | sort | join(",")' "$package/module.json")
+    printf '%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n%s\n' \
+      "$schema" "$kind" "$distribution" "$assembly" "$entry" "$execution" \
+      "$contract" "$after" "$settings" "$capabilities" >>"$payload"
+  fi
   while IFS=$'\t' read -r relative digest; do
     printf '%s\t%s\n' "$relative" "$digest" >>"$payload"
   done <"$files_tsv"

@@ -21,7 +21,7 @@ public static class Fallback
         }
 
         if (output is IEnumerable items)
-            ResultLayout.Write(console, RenderItems(console.Profile.Width, items.Cast<object?>().ToArray()));
+            ResultLayout.Write(console, RenderItems(console, console.Profile.Width, items.Cast<object?>().ToArray()));
         else
         {
             var fields = Properties(output).Select(p => (p.Name, Value: p.GetValue(output))).ToArray();
@@ -29,7 +29,7 @@ public static class Fallback
             if (collections.Length == 0)
                 RenderFields(console, fields.Select(f => (f.Name, Display(f.Value))).ToArray());
             else if (fields.Length == 1)
-                ResultLayout.Write(console, RenderItems(console.Profile.Width, ((IEnumerable)collections[0].Value!).Cast<object?>().ToArray()));
+                ResultLayout.Write(console, RenderItems(console, console.Profile.Width, ((IEnumerable)collections[0].Value!).Cast<object?>().ToArray()));
             else
             {
                 // A collection does not replace its siblings: flags such as Truncated and
@@ -40,7 +40,7 @@ public static class Fallback
                 if (facts.Length > 0)
                     blocks.Add(ResultLayout.Facts(width, facts));
                 foreach (var (name, value) in collections)
-                    blocks.Add(ResultLayout.Section(console, name, RenderItems(width - PageChrome.Gutter(width),
+                    blocks.Add(ResultLayout.Section(console, name, RenderItems(console, width - PageChrome.Gutter(width),
                         ((IEnumerable)value!).Cast<object?>().ToArray())));
                 ResultLayout.Write(console, ResultLayout.Blocks(blocks));
             }
@@ -65,7 +65,7 @@ public static class Fallback
             PageChrome.Inset(body, PageChrome.Gutter(width))));
     }
 
-    private static IRenderable RenderItems(int width, object?[] items)
+    private static IRenderable RenderItems(IAnsiConsole console, int width, object?[] items)
     {
         if (items.Length == 0)
             return new Rows(ResultLayout.Empty("No entries."));
@@ -78,7 +78,7 @@ public static class Fallback
         var columns = rows.SelectMany(row => row.Keys).Distinct().ToArray();
         if (columns.Length == 0)
             return new Rows(items.Select(Value));
-        return ResultLayout.Listing(width, columns,
+        return ResultLayout.Listing(console, width, columns,
             rows.Select(row => columns.Select(c => Value(row.GetValueOrDefault(c))).ToArray()).ToArray());
     }
 

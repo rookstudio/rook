@@ -6,9 +6,14 @@ project, one manifest, one `ILauncherModule` implementation. The core discovers 
 published separately from the launcher archive and installed into
 `$XDG_DATA_HOME/rook/user-modules`, so a launcher upgrade never removes a game.
 
-This is the checklist for the next game. Minecraft, Sunrise, Terraria, RimWorld and Valheim are
-the shipping examples: a launcher-managed ecosystem, a direct-download ecosystem, a Steam-only
-game, a store-less game with game-owned mods, and a Steam game with a third-party mod host.
+This is the checklist for the next compiled game. Minecraft, Sunrise, Terraria, RimWorld, SS14,
+DRG and Hytale are the compiled shipping examples: a launcher-managed ecosystem, a direct-download
+ecosystem, a Steam-only game, a store-less game with game-owned mods, a server-driven client, a
+Steam game with an external mod loader, and an offline-first client. Valheim and R.E.P.O. are
+curated data packs in the `recipes` runtime, not compiled modules; a typical Steam + BepInEx +
+Thunderstore game belongs there unless it needs behavior the closed family cannot express.
+External module development is experimental at this stage; read
+[`../STATUS.md`](../STATUS.md) before treating the SDK as a supported third-party surface.
 An external author should start with `docs/module-sdk.md` and the minimal sample under
 `samples/Re.Sample.ExternalModule/`; the SDK also exposes `ModuleConformance.Inspect`. For a
 complete game-shaped example, copy `samples/Re.Sample.Game/`.
@@ -137,8 +142,9 @@ rl module new Acme.Game --output ~/src
 ```
 
 The generated tree has the project, `module.json`, a game-status contribution, one example product
-command and `tests/Acme.Game.Tests`. That test project runs `ModuleConformance.Inspect` and
-`ModuleTestHost` through load, command listing, game status and a command run. In this checkout, pass
+command and `tests/Acme.Game.Tests`. The default test project runs `ModuleConformance.Inspect`;
+pass `--testing-project` to also add a `ModuleTestHost` suite through load, command listing, game
+status and a command run. In this checkout, pass
 `--contracts-project ./src/Re.Module.Contracts --testing-project ./src/Re.Module.Testing` to build
 against the source projects; add the full `Re.Module.Sdk` reference when the game opens kernel
 sessions or renders terminal UI. The command never overwrites an existing target. Replace the
@@ -147,8 +153,10 @@ install/launch behavior.
 
 The repository keeps one complete game-shaped sample at `samples/Re.Sample.Game/`: manifest
 `kind: "game"`, game status, a command that declares its typed payload, a fetch status page and its
-own ASCII art, plus a `ModuleTestHost` suite. Copy it when the scaffold's hello command is not
-enough of a starting point. `samples/Re.Sample.ExternalModule/` stays the minimal module for an
+own ASCII art, plus a `ModuleTestHost` suite. It is an in-tree sample linked by project reference,
+not a standalone copy target: a copy outside this checkout will not resolve its `Re.Module.Sdk`,
+`Re.Product` or `rook-core` references. External authors should start from `rl module new` and add
+package references. `samples/Re.Sample.ExternalModule/` stays the minimal module for an
 external author; the contracts consumer check compiles the command, account and share shape against
 the `Re.Module.Contracts` package alone.
 
@@ -434,12 +442,13 @@ var logo = new FetchArt(
 ```
 
 The art is characters and `#rgb`/`#rrggbb` colours only, so it stays surface-neutral; the surface
-escapes it, colours each run, and aligns its top edge with the page heading. Without art the emblem
-is the ecosystem name's first three letters in block type, coloured from `ColorSeed`. In unstyled
-output solid art becomes shade blocks chosen by luminance, so a logo survives without colour; the
-emblem is dropped only when it would leave too little width for the facts. Values wrap under their
-labels on narrow terminals. The view is never serialized: `--json` still reads the flat fields and
-the typed payload.
+escapes it, colours each run, and aligns its top edge with the page heading. An official game page
+must ship its own 32 by 32 logo; the generic fetch-page fallback below is not a substitute for it.
+Without art the generic emblem is the ecosystem name's first three letters in block type, coloured
+from `ColorSeed`. In unstyled output solid art becomes shade blocks chosen by luminance, so a logo
+survives without colour; the emblem is dropped only when it would leave too little width for the
+facts. Values wrap under their labels on narrow terminals. The view is never serialized: `--json`
+still reads the flat fields and the typed payload.
 
 The renderer draws each section as a title and a side-less box, pads every value to the widest label
 in its section, and caps the box width so a long path wraps instead of stretching across the screen.

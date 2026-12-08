@@ -3,6 +3,11 @@
 This is the current, deliberately bounded behavior. A declaration is not a shipping feature until
 production composition registers a backed operation and a test exercises it.
 
+This page is a gap register, not a product-maturity claim. Read
+[`../STATUS.md`](../STATUS.md) for the project stage and [`support-matrix.md`](support-matrix.md)
+for integration and verification levels. A green gate does not make an unverified live path
+supported.
+
 ## Distribution
 
 - Launcher publication is tag-triggered through `.github/workflows/release.yml`, and SDK publication
@@ -10,9 +15,11 @@ production composition registers a backed operation and a test exercises it.
   `MODULE_SIGNING_KEY`; the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name
   secret and a nuget.org
   policy. A machine without these can run the gate and build artifacts but cannot publish. Registry
-  packages and `relays.json` are published by the `registry-v*` tag workflow, which runs
+  packages and `relays.json` can be published by the `registry-v*` tag workflow, which runs
   `rook-registry/scripts/release-registry.sh`; the tagged tree must contain the staged archives, and
-  the manual script remains the fallback. An expired or withdrawn registry release is handled by
+  the manual script remains the fallback. The current published releases were produced with the
+  manual script and the `registry-YYYY-MM-DD.N` tag convention; the automated workflow path remains
+  release-operation work. An expired or withdrawn registry release is handled by
   republishing the generated branch, not by deleting immutable release assets.
 - Four distinct official ECDSA P-256 keys now sign updates/checksums, registry documents, module
   manifests and revocations. The launcher and installers embed only public halves. Rotation is a
@@ -33,7 +40,7 @@ production composition registers a backed operation and a test exercises it.
   path is covered by unit and hermetic signing/installer checks, not by a live GitHub release
   rotation. Production signing status, key custody and the remaining effectful-pack release gates
   are tracked in
-  [`rook-modules/docs/production-roadmap.md`](../../rook-modules/docs/production-roadmap.md).
+  [`rook-modules/docs/production-roadmap.md`](https://github.com/rookstudio/rook-modules/blob/main/docs/production-roadmap.md).
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
@@ -97,11 +104,12 @@ production composition registers a backed operation and a test exercises it.
 - `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package;
   external scaffolds use conformance unless they add that project reference.
 - A `signatureVersion: 2` signature covers every regular file in the module directory except
-  `module.json`, and the loader refuses any unlisted regular file; all official packages from
-  `registry-2026-11-29.2` are v2. Version 1 is `signed-entry-only` and is accepted only outside
-  pinned trust; a pinned host refuses it and requires v2. Registry installs verify a whole-archive
-  SHA-256 before extraction; a local directory install has no archive digest, so only v2 binds
-  sibling files.
+  `module.json`, and the loader refuses any unlisted regular file. `signatureVersion: 3` also binds
+  the manifest declarations the loader acts on (entry point, kind, distribution, execution,
+  `after` ordering, settings and capabilities), so changing one requires re-signing. Version 1 is
+  `signed-entry-only` and is accepted only outside pinned trust; a pinned host refuses it and
+  accepts version 2 or 3. Registry installs verify a whole-archive SHA-256 before extraction; a
+  local directory install has no archive digest, so versions 2 and 3 bind sibling files.
 - `rl module verify` is trust-only: it checks manifest, compatibility, digest, signature,
   revocation and declared dependencies without loading the assembly. `install`, `update`, `rollback`,
   `registry install` and `registry update` do run the package's module code during staging
@@ -219,7 +227,8 @@ production composition registers a backed operation and a test exercises it.
 
 ## Desktop and platforms
 
-- The desktop shell is an early shipping surface. The Linux bundle and package lifecycle are built
+- The desktop shell is an early test surface, not the supported interface. The CLI is the primary
+  surface. The Linux bundle and package lifecycle are built
   and checked only when Flutter is installed; the gate skips that step, with a message, otherwise.
   The local-library collection renders at most 60 cards per page and asks for another page rather
   than mounting an unbounded grid; the command still materializes the full filtered list in memory.
@@ -252,9 +261,11 @@ production composition registers a backed operation and a test exercises it.
 
 ## Games
 
-- Minecraft, Sunrise, Terraria, RimWorld, Valheim, SS14, DRG and Hytale are separate modules in
-  `rook-games`. Their hermetic journeys are in the games gate; live JVM/Steam/client checks remain
-  opt-in and are documented in each game's README.
+- Minecraft, Sunrise, Terraria, RimWorld, SS14, DRG and Hytale are compiled modules in
+  `rook-games`. Valheim and R.E.P.O. are curated data packs in `rook-modules`' `recipes` runtime,
+  not separate compiled modules. Their hermetic journeys are in the owning repository gates; live
+  JVM/Steam/client checks remain opt-in and are documented in each game's README and in
+  [`support-matrix.md`](support-matrix.md).
 - Steam and Library home cards are dynamic: each module registers an `IGameStatusProvider` on the
   shared `IGameStatusRegistry`, and every `rl status`/`rl overview` read re-queries it. Steam
   re-discovers the local library on a 5-second TTL (local file I/O, no network); the Library

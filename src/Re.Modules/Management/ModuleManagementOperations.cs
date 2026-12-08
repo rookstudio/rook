@@ -60,7 +60,7 @@ internal sealed partial class ModuleManagementOperations(
 
             var result = operation switch
             {
-                "module.list" => List(),
+                "module.list" when input is ModuleListInput inventory => List(inventory.Details),
                 "module.audit" => await AuditAsync(ct).ConfigureAwait(false),
                 "module.new" when input is ModuleNewInput create => New(create),
                 "module.install" when input is ModuleInstallInput install =>
@@ -355,7 +355,7 @@ internal sealed partial class ModuleManagementOperations(
         }
     }
 
-    private ProductCommandResult List()
+    private ProductCommandResult List(bool details)
     {
         var root = RootPath();
         var audits = InspectRoots();
@@ -423,21 +423,27 @@ internal sealed partial class ModuleManagementOperations(
         if (entries.Count == 0)
             sections.Add(new FieldsSection([
                 PresentedField.Of("Library", "No modules installed."),
-                PresentedField.Of("Next", "rl module install <package>", Emphasis.Accent),
+                PresentedField.Of("Next", "rl module registry list", Emphasis.Accent),
             ]) { Title = "Installed modules (0)" });
         else
             sections.Add(new TableSection(
-                ["Module", "Version", "Kind", "Execution", "Origin", "Signature"],
+                ["Module", "Version", "Origin", "Signature"],
                 entries.Select(entry => (IReadOnlyList<PresentedValue>)[
-                    new(entry.Id, Emphasis.Accent), new(entry.Version), new(entry.Kind),
-                    new(entry.Execution), new(entry.Origin),
+                    new(entry.Id, Emphasis.Accent), new(entry.Version), new(entry.Origin),
                     new(entry.Verification, entry.Signed ? Emphasis.Positive : Emphasis.Warning),
                 ]).ToArray()) { Title = $"Installed modules ({entries.Count})" });
         if (diagnostics.Count > 0)
             sections.Add(new FieldsSection(diagnostics.Select(message =>
                 PresentedField.Of("Warning", message, Emphasis.Warning)).ToArray()) { Title = "Warnings" });
-        sections.Add(settingsSection);
-        if (entries.Count > 0)
+        if (details)
+            sections.Add(settingsSection);
+        else
+            sections.Add(new FieldsSection([
+                PresentedField.Of("Trust", primary.TrustMode),
+                PresentedField.Of("Warning", TrustWarning),
+                PresentedField.Of("Details", "rl module list --details", Emphasis.Accent),
+            ]));
+        if (details && entries.Count > 0)
         {
             var manifests = entries.Select(entry =>
             {
@@ -445,6 +451,7 @@ internal sealed partial class ModuleManagementOperations(
                 {
                     entry.Entry,
                     entry.Assembly,
+                    "Kind: " + entry.Kind,
                     "Distribution: " + entry.Distribution,
                     "Execution: " + entry.Execution,
                 };
@@ -1189,7 +1196,43 @@ internal sealed partial class ModuleManagementOperations(
                     source.Stale,
                     source.Warning))
                 .ToArray());
-        return new ProductCommandResult(true, fields, view);
+        if (!includeInstalled)
+            return new ProductCommandResult(true, fields, view);
+
+        var sections = new List<PresentationSection>();
+        foreach (var (title, offers) in new[]
+        {
+            ("Games", entries.Where(entry => entry.Kind == ModuleKinds.Game)),
+            ("Extensions", entries.Where(entry => entry.Kind != ModuleKinds.Game)),
+        })
+        {
+            var cards = offers.Select(entry =>
+            {
+                var name = string.Equals(entry.DisplayName, entry.Id, StringComparison.OrdinalIgnoreCase)
+                    ? entry.Id : $"{entry.DisplayName} ({entry.Id})";
+                var state = !entry.Installed ? "available"
+                    : entry.UpdateAvailable ? $"update from {entry.InstalledVersion}"
+                    : "installed";
+                return new PresentedCard(name, null, [
+                    PresentedField.Of(string.Empty, $"{entry.Version} · {state}", Emphasis.Muted),
+                    PresentedField.Of(string.Empty, entry.Summary),
+                ]);
+            }).ToArray();
+            if (cards.Length > 0)
+                sections.Add(new CardsSection(cards) { Title = $"{title} ({cards.Length})" });
+        }
+        if (entries.Length == 0)
+            sections.Add(new FieldsSection([PresentedField.Of(string.Empty, "This registry offers no modules.")]));
+        else if (entries.Any(entry => !entry.Installed))
+            sections.Add(new FieldsSection([
+                PresentedField.Of("Next", "rl module registry install <id>", Emphasis.Accent),
+                PresentedField.Of("Advice", "Use the ID shown by the offer. For a custom registry, pass the same --registry option."),
+            ]));
+        var metadata = new List<PresentedField> { PresentedField.Of("Registries", view.Sources.Count.ToString(CultureInfo.InvariantCulture)) };
+        if (load.Warning is not null)
+            metadata.Add(PresentedField.Of("Warning", load.Warning, Emphasis.Warning));
+        sections.Insert(0, new FieldsSection(metadata) { Title = registry.Document.Name });
+        return new RichProductResult(true, fields, new PresentationView(sections), view);
     }
 
     private async Task<ProductCommandResult> RegistryInstallAsync(

@@ -67,6 +67,10 @@ public static class DoctorCodes
     public const string ModuleLoadNone = "platform.module-load-none";
     /// <summary>At least one ecosystem module failed to load or was refused.</summary>
     public const string ModuleLoadFailed = "platform.module-load-failed";
+    /// <summary>Every game contribution claimed a distinct ecosystem id.</summary>
+    public const string GameCompositionOk = "platform.game-composition-ok";
+    /// <summary>Two game sources claimed one ecosystem id; the first won and the other is hidden.</summary>
+    public const string GameCompositionConflict = "platform.game-composition-conflict";
 }
 
 /// <summary>Stable machine-readable remediation codes emitted by built-in doctor probes.</summary>

@@ -28,7 +28,7 @@ internal static class RichRenderer
         return ResultLayout.Section(console, section.Title, section switch
         {
             FieldsSection fields => RenderFields(width, fields.Fields),
-            TableSection table => ResultLayout.Listing(width, table.Columns,
+            TableSection table => ResultLayout.Listing(console, width, table.Columns,
                 table.Rows.Select(row => RenderRow(console, width, table.Columns.Count, row)).ToArray()),
             CardsSection cards => cards.Cards.Count == 0 ? ResultLayout.Empty("No entries.")
                 : ResultLayout.Blocks(cards.Cards.Select(card => RenderCard(console, width, card))),
@@ -58,6 +58,9 @@ internal static class RichRenderer
 
     private static IRenderable RenderCard(IAnsiConsole console, int width, PresentedCard card)
     {
+        if (card.Image is null && card.Fields.Count == 0)
+            return PageChrome.Ink(card.Title, ToneOf(card.TitleEmphasis), bold: true);
+
         var inset = PageChrome.Gutter(width);
         var bodyWidth = width - inset;
         var image = CanIllustrate(console, bodyWidth) ? RenderImage(card.Image) : null;

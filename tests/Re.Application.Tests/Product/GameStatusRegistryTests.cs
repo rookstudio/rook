@@ -86,6 +86,9 @@ public sealed class GameStatusRegistryTests
         var games = await registry.ListAsync();
 
         games.Should().ContainSingle().Which.Should().BeSameAs(staticGame);
+        registry.StaticIds.Should().Equal("eco:same");
+        registry.ListConflicts().Should().Contain(conflict =>
+            conflict.Id == "eco:same" && conflict.Winner == "static");
     }
 
     [Fact]

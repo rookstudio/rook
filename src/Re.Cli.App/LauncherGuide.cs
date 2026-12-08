@@ -8,7 +8,7 @@ namespace Re.Cli.App;
 /// <summary>The launcher's front page. All advertised routes come from the admitted catalog.</summary>
 internal static class LauncherGuide
 {
-    private enum Group { Launcher, Games, Setup, Operations, GameTools, Tools, Extensions, Diagnostics }
+    private enum Group { Launcher, Games, GameTools, Setup, Maintenance, Operations, Extensions, Tools, Diagnostics }
 
     internal static bool IsHome(string[] args) =>
         args.All(arg => arg is "-h" or "--help" or "--no-color");
@@ -41,6 +41,7 @@ internal static class LauncherGuide
                 Group.Launcher => "Launcher commands",
                 Group.Games => "Installed games",
                 Group.Setup => "Accounts & modules",
+                Group.Maintenance => "Launcher settings & maintenance",
                 Group.Operations => "Background operations",
                 Group.GameTools => "Game tools",
                 Group.Tools => "Command tools",
@@ -88,11 +89,16 @@ internal static class LauncherGuide
                 ? entry with { Description = null } : entry;
         }).ToArray();
         var module = groups[Group.Setup].FirstOrDefault(root => root.Name == "module" && root.Descriptor.Visibility == CommandVisibility.Normal);
-        (string Command, string Cue)? next = games.Length == 0 && module is not null && module.TryGetChild("install", out var install)
-            && install!.Descriptor.Visibility == CommandVisibility.Normal
-            ? ("rl module install <package>", "Add your first game from a local package.")
-            : groups[Group.Launcher].Any(root => root.Name == "status" && root.Descriptor.Visibility == CommandVisibility.Normal)
-                ? ("rl status", "Check setup before launching.") : null;
+        (string Command, string Cue)? next = null;
+        if (games.Length == 0 && module is not null)
+        {
+            if (VisibleChild(VisibleChild(module, "registry"), "list") is { } browse)
+                next = (Entry(browse).Term, "Browse the registry to choose your first game.");
+            else if (VisibleChild(module, "install") is not null)
+                next = ("rl module install <package>", "Add your first game from a local package.");
+        }
+        if (next is null && groups[Group.Launcher].Any(root => root.Name == "status" && root.Descriptor.Visibility == CommandVisibility.Normal))
+            next = ("rl status", "Check setup before launching.");
         var launcher = groups[Group.Launcher].Select(root =>
         {
             var entry = Entry(root);
@@ -127,13 +133,18 @@ internal static class LauncherGuide
             && target!.Descriptor.Visibility == CommandVisibility.Normal ? target : root;
     }
 
+    private static CatalogCommand? VisibleChild(CatalogCommand? parent, string name) =>
+        parent is not null && parent.TryGetChild(name, out var child) && child!.Descriptor.Visibility == CommandVisibility.Normal
+            ? child : null;
+
     private static Group GroupOf(string name, IReadOnlySet<string> games) => name switch
     {
         "status" or "overview" or "doctor" => Group.Launcher,
         _ when games.Contains(name) => Group.Games,
         "account" or "share" or "module" => Group.Setup,
-        "daemon" or "ops" or "attach" => Group.Operations,
-        "launch" or "snapshot" => Group.GameTools,
+        "daemon" or "ops" or "attach" or "session" => Group.Operations,
+        "launch" or "snapshot" or "stats" or "saves" or "content" or "captures" or "servers" or "diagnose" or "updates" => Group.GameTools,
+        "settings" or "update" or "trust" or "storage" or "backup" => Group.Maintenance,
         "commands" or "completion" => Group.Tools,
         "plan" or "plugin" or "journal" or "kernel"
             or "present" or "list" or "contain" or "kinds" => Group.Diagnostics,

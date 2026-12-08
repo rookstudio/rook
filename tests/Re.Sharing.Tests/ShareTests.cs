@@ -68,6 +68,28 @@ public sealed class ShareCodecTests
     }
 
     [Fact]
+    public void EncodeRefusesALoaderOrExecutableAttachment()
+    {
+        var bytes = Encoding.UTF8.GetBytes("abc");
+        var document = Sample() with
+        {
+            Attachments =
+            [
+                new ShareAttachment(
+                    "BepInEx/core/BepInEx.dll",
+                    Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
+                    bytes.Length,
+                    Convert.ToBase64String(bytes)),
+            ],
+        };
+
+        var action = () => ShareCodec.Encode(document);
+
+        action.Should().Throw<ShareException>()
+            .Which.Code.Should().Be(ShareCodes.InvalidProfile);
+    }
+
+    [Fact]
     public void DecodeRefusesATamperedCode()
     {
         var code = ShareCodec.Encode(Sample());

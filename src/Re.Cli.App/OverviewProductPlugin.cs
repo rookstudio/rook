@@ -35,10 +35,10 @@ internal sealed class OverviewCommand(OverviewSource source)
         if (games.Length == 0)
         {
             fields.Add(new ResultField("Games", "no game modules installed"));
-            fields.Add(new ResultField("Next", "rl module install <package>"));
+            fields.Add(new ResultField("Next", PlatformStatusCommand.BrowseGames));
             fields.Add(new ResultField(
                 "Advice",
-                "Install a game package, then run 'rl overview' again."));
+                PlatformStatusCommand.PackageAdvice));
         }
         foreach (var game in games)
         {
@@ -71,14 +71,20 @@ internal sealed class OverviewCommand(OverviewSource source)
             var cards = games.OrderBy(game => game.Ready).Select(game =>
             {
                 var details = new List<PresentedField>();
-                var install = game.InstallState != LauncherGameInstallState.Unknown;
+                var install = game.InstallState switch
+                {
+                    LauncherGameInstallState.Installed => "installed",
+                    LauncherGameInstallState.NotInstalled => "not installed",
+                    LauncherGameInstallState.Unavailable => "unavailable",
+                    _ => null,
+                };
                 details.Add(PresentedField.Of("Setup", game.Ready ? "ready" : "not ready",
                     game.Ready ? Emphasis.Positive : Emphasis.Warning));
-                if (install)
-                    details.Add(PresentedField.Of("Installation", string.IsNullOrWhiteSpace(game.InstallDetail)
-                        ? game.InstallState : $"{game.InstallState} ({game.InstallDetail})"));
-                else
-                    details.Add(PresentedField.Of("Summary", game.Summary));
+                if (install is not null)
+                    details.Add(PresentedField.Of("Installation", install));
+                var summary = PlatformStatusCommand.SummaryForTerminal(game);
+                if (!string.IsNullOrWhiteSpace(summary) && summary != game.Next)
+                    details.Add(PresentedField.Of(string.Empty, summary));
                 if (game.Capabilities.ContributesInstances)
                 {
                     var selected = game.Instances.FirstOrDefault(instance => instance.Id == game.SelectedInstanceId);
@@ -104,8 +110,8 @@ internal sealed class OverviewCommand(OverviewSource source)
         {
             sections.Add(new FieldsSection([
                 PresentedField.Of("Games", "No game modules installed."),
-                PresentedField.Of("Next", "rl module install <package>", Emphasis.Accent),
-                PresentedField.Of("Advice", "Install a game package, then run 'rl overview' again.",
+                PresentedField.Of("Next", PlatformStatusCommand.BrowseGames, Emphasis.Accent),
+                PresentedField.Of("Advice", PlatformStatusCommand.PackageAdvice,
                     Emphasis.Muted),
             ]) { Title = "Games" });
         }
@@ -126,9 +132,12 @@ internal sealed class OverviewCommand(OverviewSource source)
         }
         else
         {
-            sections.Add(new FieldsSection([PresentedField.Of("Accounts",
-                accountList.Error ?? "No accounts available.",
-                accountList.Error is null ? Emphasis.Muted : Emphasis.Warning)]) { Title = "Accounts" });
+            var empty = new List<PresentedField> { PresentedField.Of(string.Empty,
+                accountList.Error ?? "No accounts yet.",
+                accountList.Error is null ? Emphasis.Muted : Emphasis.Warning) };
+            if (accountList.Error is null && source.Accounts is not null)
+                empty.Add(PresentedField.Of("Next", "rl account list"));
+            sections.Add(new FieldsSection(empty) { Title = "Accounts" });
         }
         return new RichProductResult(true, fields, new PresentationView(sections), payload);
     }

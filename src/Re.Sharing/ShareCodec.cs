@@ -188,6 +188,10 @@ public static class ShareCodec
         foreach (var attachment in document.Attachments)
         {
             ValidatePath(attachment.Path);
+            if (!ShareAttachmentPolicy.IsAllowed(attachment.Path, out var policyReason))
+            {
+                throw new ShareException(ShareCodes.InvalidProfile, policyReason!);
+            }
             if (!paths.Add(attachment.Path))
             {
                 throw new ShareException(

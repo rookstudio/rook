@@ -1,179 +1,299 @@
-# Rook
+# ROOK
 
 [![CI](https://github.com/rookstudio/rook/actions/workflows/ci.yml/badge.svg)](https://github.com/rookstudio/rook/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/net-10.0-512BD4.svg)](Directory.Build.props)
+[![Status: active development](https://img.shields.io/badge/status-active%20development-orange.svg)](STATUS.md)
 
-The **app** half: the extension-point broker, durable product services, the CLI surface and the `rl`
-executable. The base artifact contains no game module; official games live in
-[rook-games](https://github.com/rookstudio/rook-games) as separate startup modules. The **SDK** half
-is [Rook Core](https://github.com/rookstudio/rook-core) at `../rook-core/`, which never references
-this repository.
+**An open-source, modular, local-first gaming platform.** Manage games, mods, profiles and
+multiplayer from one application, without a mandatory Rook account.
 
-| Project | Kind | Purpose |
-|---|---|---|
-| `src/Re.Host` | internal, bundled in SDK | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry, and dispatcher. Product plugins do not reference it; trusted module authors get host workflows through the SDK package. |
-| `src/Re.Cli.UiKit` | library (not a standalone package) | Composable Spectre primitives, bounded raster previews, renderers, fallback presentation, and theme tokens. |
-| `src/Re.Cli` | library (not a standalone package) | Dynamic `Respect.CommandLine` surface over a live host, including platform and diagnostic command declarations; game declarations arrive from modules. |
-| `src/Re.Cli.App` | exe (`rl`) | Platform-only composition root. Wires durable state, jobs, credentials, workflows, the daemon and module discovery; it references no game. |
-| `src/Re.Modules` | internal | Host-side module loader, manifest trust verification, local deployment, registry client and the `rl module *` management surface; the module contract itself lives in `Re.Module.Contracts`. |
-| `src/Re.Module.Sdk` | packable | Full module package for games: contracts, compatibility shim and the host, kernel, local-path and terminal UI implementations. |
-| `src/Re.Module.Contracts` | packable | Module contract assembly and thin package: entry contract, conformance, product/account/share seams, progress and daemon submit contracts; no host or native dependencies. |
-| `src/Re.Module.Testing` | test host (project reference only) | Real `PluginHost` and `ReCliApplication` dispatcher over an in-memory platform, for a module's own acceptance suite. Not a second launcher and not a sandbox. |
-| `src/Re.Product` | internal, bundled in SDK | Surface-neutral product command contracts, presentation helpers and daemon-submit helpers shared by modules. |
-| `src/Re.Sharing` | internal | Game-neutral shared profiles: portable codes, revisions, attachment custody, durable follows, feeds and synchronisation. |
-| `src/Re.Application` | internal, bundled in SDK | Product workflows for reconciliation, supervised launch, background operations, progress models, and diagnostics. |
-| `src/Re.Platform.Local` | internal, bundled in SDK | XDG-aware SQLite state, local jobs, and Linux Secret Service credentials. |
-| `src/Re.Kernel` | internal, bundled in SDK | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection, and process supervision. |
-| `src/Re.Steam` | internal | Game-neutral Steam discovery: libraries, app manifests, Workshop content and client commands. |
-| `src/Re.Accounts` | internal | Provider-neutral account records, capabilities, credential bundles, selectors and session broker. |
-| `modules/Re.Module.Accounts` | module | Offline identity, durable account storage, per-consumer selection and the global `rl account` surface. |
-| `modules/Re.Module.Sharing` | module | The global `rl share` surface: shared game profiles, codes, feeds and synchronisation. |
+Rook is a host, not a game list baked into a launcher. Games, account providers and other
+capabilities arrive as startup modules, so the base artifact stays game-free and each ecosystem
+keeps its own behavior. The platform is the reusable machinery; `rl` is the launcher application
+you install on top of it.
 
-Build with `dotnet build`; warnings are errors. Test with `dotnet test`. `./gate.sh` is the single
-authority on green: it gates Rook Core, builds and tests the launcher, enforces the skip, English-only
-and per-assembly baselines, publishes the release executable and smoke-tests it without a system
-.NET runtime. It is also the release build; the **Release artifact** section describes its output.
+> **Project status: active development.** Public releases exist and the tested first-party paths
+> work, but the platform architecture and extension contracts are still being stabilized. Public
+> APIs, module contracts, storage formats and integration boundaries may change between releases.
+> Approval tests and contract locks make changes deliberate; they are not a long-term compatibility
+> guarantee. Read [`STATUS.md`](STATUS.md) for the current maturity, platform and compatibility
+> position.
 
-`Re.Cli` and `Re.Cli.UiKit` are consumed by project reference inside this tree (`Re.Cli` references
-the sibling `Respect.CommandLine` checkout and the non-packable `Re.Product`), so publish them only
-after replacing those with `PackageReference` entries. The known exception is `Re.Module.Minecraft`,
-which references `Re.Cli.UiKit` directly; the 8b lock covers samples and plugin-facing contracts,
-not that shipped game module.
+**[Download the latest release](https://github.com/rookstudio/rook/releases/latest)** ·
+[Install](docs/install.md) · [Supported games](docs/support-matrix.md) ·
+[Why Rook](#why-rook) · [Build from source](#build-from-source) ·
+[Extend](docs/module-sdk.md)
 
-## Using the terminal launcher
+## Start here
 
-Run `rl` to see the version, loaded-module count and a shortcut to each available game's status or
-menu. On a colour terminal the [Rook mark](src/Re.Cli.App/Brand/rl.svg) sits beside the library
-(embedded in `rl`, no icon font or side file) and shrinks or drops out before it would break a
-command. With an empty library the page points to the package install command when available.
-`rl status` puts games needing attention first, with setup progress and the next action for each.
-`rl stats summary` reads the local play-time ledger: total, today/week/month, every game's time,
-session count and live sessions. `rl stats game <id>`, `rl stats sessions`, `rl stats current`,
-`rl stats export --out FILE` and `rl stats clear --yes` are the rest of the surface. The launcher
-records the session at the launch boundary, so a game module does not keep its own counter; the
-daemon also closes sessions whose process or launching child disappeared. Nothing is uploaded.
-`rl --help` opens the command directory; in a group such as `rl module --help`, **Commands** shows
-full invocations and **Explore** links to nested menus, while a leaf such as `rl module install
---help` puts the invocation and examples first. A bare group shows its menu on stderr and exits 2.
+| I want to... | Go to |
+|---|---|
+| Play | [Download the latest release](https://github.com/rookstudio/rook/releases/latest), then [`docs/install.md`](docs/install.md). |
+| Build or hack on Rook | [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/architecture.md`](docs/architecture.md). |
+| Extend Rook with a module | [`docs/module-sdk.md`](docs/module-sdk.md); read the experimental-status caveat in [`STATUS.md`](STATUS.md) first. |
 
-The route at the top identifies each result in scrollback. `rl overview` keeps installation,
-selection and the next action together; `rl module list` shows the inventory first, then trust
-settings and manifest details. Prompts stay inline, a live operation fits its stage and percentage
-on one line, and redirected progress prints only its final status. Lists switch to labelled records
-when columns would crowd a narrow terminal. Use `--no-color` for unstyled text without artwork and
-`--json` for the structured result; no alternate screen, pager or icon font is required.
-`rl kernel snapshot SUBJECT --kind KIND` reports what a snapshot would cover for any ecosystem that
-claims the snapshotable verb. `rl --version` prints the launcher version, the module contract
-version (`2`) and the bundled contracts assembly version. Exit codes: `0` means the requested state
-is in place (including an already-stopped daemon and an empty operation list), `1` means failure or
-refusal, `2` means the command line was misused.
+## What Rook does
 
-## Prerequisites
+- **One game library.** Installed games, Steam titles, imported launchers and local entries appear
+  in `rl status` and `rl overview` with the next action for each.
+- **Mods and instances.** Native integrations own their loader and mod lifecycle; family packs
+  cover a closed set of BepInEx/Thunderstore and MelonLoader games with data instead of a compiled
+  module per game.
+- **Isolated profiles.** Named launch profiles, managed Wine/Proton prefixes, runners, DXVK/VKD3D
+  components and per-profile environment or arguments.
+- **Shared builds.** Portable `RLSHARE1` profile codes and feeds, with per-file review where the
+  game provides a manifest. Shared attachments are capped at 24 MiB; worlds and large asset packs
+  stay outside the feature.
+- **Multiplayer.** `RLPARTY1` invites over an iroh tunnel, TCP and UDP, optional per-guest
+  admission, reconnect and a signed community relay directory. Live game joins remain per-game and
+  are marked in the support matrix; no game join is live-verified yet.
+- **One command-line surface, one early shell.** The scriptable terminal CLI (`rl`) is the primary
+  and supported interface. The desktop shell is an early test surface over the same daemon, product
+  store and module loader.
+- **Local-first state.** XDG-aware files, SQLite product state and Linux Secret Service
+  credentials. Nothing is uploaded by default.
 
-Building and gating need the .NET 10 SDK, the Rust toolchain (`cargo`), `protoc`, `jq`, `bc`, `strings`
-(binutils), `tar`, `sha256sum` and one-time network for the SDK consumer check. The desktop package
-check needs Flutter and an X11/Wayland session (skipped when absent); live game checks add Java and a display.
+## Who it is for
 
-## Release artifact
+| Audience | What Rook is today |
+|---|---|
+| Player | A multi-ecosystem launcher and mod manager for the games listed in the support matrix. |
+| Advanced user | A local, scriptable environment with a CLI, JSON output and recoverable operations. |
+| Module developer | A public module SDK and host contract that are still being stabilized. |
+| Contributor | An early-stage platform with a working product and many recorded gaps. |
 
-The distributable is `artifacts/rl-linux-x64.tar.gz`: a self-contained Linux x86-64 `rl` plus the
-platform modules `accounts` and `sharing` under `modules/`. It needs no system .NET runtime and
-contains no game; optional sign-in providers and games are separate startup packages.
+## Supported games and platforms
+
+Support is two different questions: how a game is integrated, and how far that integration has been
+verified. Rook uses five integration levels — native module, family data pack, external launcher,
+library only and catalog only — and three verification levels — live-tested, automated and
+unverified. The summary is [`docs/support-matrix.md`](docs/support-matrix.md); `rl recipe catalog`
+lists every catalog game and its reason.
+
+| Level | Meaning |
+|---|---|
+| Native integration | A dedicated first-party module with its own commands, install or launch path and tests. |
+| Family integration | A signed data pack for a closed BepInEx/Thunderstore or MelonLoader family, executed by the shared `recipes` runtime. |
+| External launcher | Rook organizes the entry and hands install, update and launch to Steam or another client. |
+| Library only | Rook imports or records a launch recipe and metadata; it does not own the game files. |
+| Catalog only | Rook knows the game in the recipes catalog but has no data pack and no compiled module for it. |
+
+On this line there are **7 compiled game modules** in `rook-games`, **316 family packs** (314
+generated plus curated Valheim and R.E.P.O.) and a **412-game catalog**. Only Minecraft is
+Live-tested; the other six compiled modules are Automated; 314 of the 316 family packs are
+Unverified per game. A catalog entry is not a promise that the game can be installed; the
+[`support matrix`](docs/support-matrix.md) carries the per-level detail.
+
+| Platform | Status |
+|---|---|
+| Linux x86-64 CLI | Primary release target, built and gated. |
+| Linux x86-64 desktop | Early test surface, not a finished GUI; packaged when Flutter is available. |
+| Windows x86-64 | Experimental: builds and CI, no signed installer, no full live game journey. |
+| macOS | Unverified; no native build or start claim. |
+
+A build or a green CI run is not the same claim as a supported end-user platform. See
+[`STATUS.md`](STATUS.md) and [`docs/install.md`](docs/install.md).
+
+## Install
+
+The primary distribution is a self-contained Linux x86-64 archive. It needs no system .NET runtime
+and contains no game; games are separate startup modules, and official packages are signed.
 
 ```bash
-scripts/install.sh artifacts/rl-linux-x64.tar.gz
+# Fresh install. Download the archive, checksum list and signature from the latest release, then:
+base=https://github.com/rookstudio/rook/releases/latest/download
+curl -fLO "$base/rl-linux-x64.tar.gz"
+curl -fLO "$base/SHA256SUMS"
+curl -fLO "$base/SHA256SUMS.sig"
+sha256sum --ignore-missing -c SHA256SUMS
+
+# Manual install into the same root the installer and updater manage:
+cli_root="${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli"
+mkdir -p "$cli_root" "$HOME/.local/bin"
+tar -xzf rl-linux-x64.tar.gz -C "$cli_root"
+ln -sfn "$cli_root/rl" "$HOME/.local/bin/rl"
+export PATH="$HOME/.local/bin:$PATH"
+rl --version
 rl status
 ```
 
-`gate.sh` writes `artifacts/rl-linux-x64.tar.gz.sha256` beside the archive; the installer verifies a
-sibling checksum when present and fails closed on mismatch (`--sha256 HEX` pins a digest,
-`--no-verify` opts out). The CLI installs under `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`
-and links as `~/.local/bin/rl`; the desktop bundle keeps its separate `rook/app` root.
-
-A release tag (`vX.Y.Z`) runs the signed release workflow, which publishes the CLI, desktop bundle,
-checksums and `update.json`; `rl update check` reads the stable source by default. The separate
-`sdk-vX.Y.Z` tag publishes `Re.Module.Contracts` and `Re.Module.Sdk`; the exact commands, required
-secrets and clean-install checks are in [`docs/releasing.md`](docs/releasing.md). The end-to-end
-delivery contract for launcher updates, module dependency transactions, revocation and daemon
-version skew is [`docs/delivery.md`](docs/delivery.md).
-
-The user module root is `$XDG_DATA_HOME/rook/user-modules` by default; replacing the launcher
-bundle on upgrade leaves it untouched. Packages from a registry can be installed with:
+The manual path verifies the archive digest. For a signature-verified install, use the installer
+from the matching release tag; it verifies `SHA256SUMS.sig` against the embedded release key and
+stages the tree atomically:
 
 ```bash
-rl module list
-rl module registry list
+# Replace <release-tag> with the tag of the release you downloaded.
+git clone --branch <release-tag> --depth 1 https://github.com/rookstudio/rook.git
+./rook/scripts/install.sh rl-linux-x64.tar.gz
+```
+
+The release archive does not contain the installer. Use `rl update apply` for upgrades, not this
+block. Keep the bundled `modules/` directory beside the executable; a copied lone binary is not a
+complete install. The full installer, checksum and signature path, desktop bundle and update
+commands are in [`docs/install.md`](docs/install.md).
+
+Install a game module, then ask what is missing:
+
+```bash
 rl module registry install minecraft
 rl status
+rl minecraft play
 ```
 
-The default index is a static file from
-`https://raw.githubusercontent.com/rookstudio/rook-registry/registry/index.json`, with a jsDelivr
-mirror and no GitHub REST API use; pass `--registry <index.json|URL>` or set `RL_REGISTRY` for a
-local or community source. Four separate ECDSA P-256 keys are embedded: updates and release sums
-(SHA-256 `15ead9c7e70e0d669199c78d3ef378b49cb7deb44971bfb780d889924e0443a5`), registry indexes and
-child registries (`f65aea61b6f1f772811a6b1766f0f3ec73e01d98f9007e5d9cd6e03dfb5a074f`), module
-manifests (`6d5a2a4fbd0c2f906949a73f08bf959bc15a1f64de37a50506132a61b389fe38`) and revocations
-(`510f1198f126f43580e2077a1b09242e563329baaf84c099c941a1961df83407`). Replace any anchor
-independently with `RL_UPDATE_TRUST_KEY`, `RL_REGISTRY_TRUST_KEY`,
-`RL_MODULE_TRUST_KEY`/`RL_MODULE_TRUST_KEYS` and `RL_REVOCATION_TRUST_KEY`. See
-[`docs/known-gaps.md`](docs/known-gaps.md).
+`rl --help` lists the platform command directory; a game adds its own group when its module is
+installed. `--json` returns the structured result and `--no-color` removes styling. The full
+surface is in [`docs/cli.md`](docs/cli.md).
 
-## Desktop
+## Why Rook
 
-The desktop shell and its daemon start together with one command:
+Managing games often means maintaining several unrelated launchers, mod managers, runtime
+installers and multiplayer tools. Rook explores a shared, local-first platform that preserves each
+game's requirements instead of forcing every game into one launcher model.
 
-```bash
-scripts/desktop.sh
-```
+The platform provides reusable mechanisms for installation, content management, profiles, accounts,
+process supervision and networking. Games retain their own behavior. A Minecraft instance, a
+Steam-owned game and a BepInEx family pack can share the same library and daemon without sharing a
+launch path.
 
-It builds the release daemon and Flutter bundle on first use, starts `rookd` on loopback, opens
-the window and stops the daemon it started when the window closes; an already-listening daemon is
-attached to instead. Without Flutter the gate skips the desktop package and this script cannot
-build the shell.
+Rook is not trying to replace Steam, GOG, Prism Launcher or Lutris. It wants to be the layer that
+organizes them locally and makes the pieces cooperate. The principles and explicit non-goals are in
+[`docs/vision.md`](docs/vision.md).
 
-The daemon writes a per-run token to the first of `ROOKD_TOKEN_FILE`,
-`$XDG_RUNTIME_DIR/rook/daemon.token`, `$XDG_STATE_HOME/rook/daemon.token` or
-`$HOME/.local/state/rook/daemon.token` (mode `0600`, directory `0700`), with `rookd.pid`
-beside it. Every RPC carries it in the `x-rook-token` header; the client reads the same order
-and reports `DAEMON_TOKEN_MISSING` when none is readable. To package a self-contained Linux x64
-directory with its own `rl`, modules, daemon and Flutter bundle:
+## A real terminal result
 
-```bash
-scripts/package-desktop.sh
-```
+The CLI is not a mockup. `rl status` puts games needing attention first, with a summary and the next
+action for each; ready games and external stores follow.
 
-The result is `artifacts/rook-desktop-linux-x64/` and its `.tar.gz`; run its `run.sh` to start.
-After the one-time install, the same signed manifest updates the desktop bundle separately:
-
-```bash
-rl update desktop check
-rl update desktop apply
-rl update desktop rollback
-```
-
-Settings can check and stage the signed desktop bundle; the packaged `run.sh` swaps it on the next
-launch. The commands remain available for scripted and headless updates.
-
-## Games
-
-Games are startup modules: a package declares its commands, product plugins, one game status and
-its share adapter, and the base binary contains no game command group or launch branch. Every
-packaged game module on this line is built against module contract 2 and declares
-`"minHostApi": 2`; an assembly built against contract 1 is refused before load and must be
-rebuilt. Install a game and its commands appear under `rl <id>`:
-
-```bash
-rl module install /path/to/<game>-1.0.0.tar.gz
+```text
 rl status
-rl <game> play
+
+Needs attention (3)
+  Minecraft
+    No account
+    Next  rl minecraft play
+
+  R.E.P.O.
+    R.E.P.O. is installed; BepInEx is not
+    Next  rl recipe loader install repo --allow-network --allow-write
+
+  Valheim
+    Valheim is installed; BepInEx is not
+    Next  rl recipe loader install valheim --allow-network --allow-write
 ```
 
-Official game packages are built from [rook-games](https://github.com/rookstudio/rook-games) and
-signed with the embedded key; `RL_MODULE_TRUST_MODE=pinned` refuses third-party packages not signed
-by the configured anchor, and `rl module registry install <game>` needs no explicit source. The
-optional Microsoft and Ely.by providers live in
-[rook-modules](https://github.com/rookstudio/rook-modules); publishers may run their own
-registries. See `docs/module-sdk.md` for the module contract, verification and conformance check,
-and `../rook-games/games/<id>/README.md` for each game's integration seams.
+Output is rendered for terminals of different widths; redirected output prints its final status
+only. The desktop shell uses the same daemon and product state.
+
+**Interface status.** The CLI is the supported interface today. The desktop shell is an early test
+surface, not a finished GUI; screenshots are intentionally omitted until it is ready for a public
+walkthrough. The terminal output above is a real result from a clean profile with the Minecraft and
+recipes modules installed.
+
+## Architecture
+
+The base launcher is the app half: the extension-point broker, the kernel, durable product
+services, the CLI and the desktop transport. The contract and ABI core is
+[`rook-core`](https://github.com/rookstudio/rook-core): the ABI, contract packages and conformance
+bench. The module SDK packages (`Re.Module.Contracts`, `Re.Module.Sdk`) are built in this
+repository. The base artifact contains no game module, game command group or
+game-specific branch. A game becomes available by installing a module; a module is discovered
+through a registry or a local package.
+
+The component table, layering and startup/trust flow are in
+[`docs/architecture.md`](docs/architecture.md). The module contract and host API generation are in
+[`docs/module-sdk.md`](docs/module-sdk.md).
+
+## Security model
+
+Rook verifies the integrity and provenance of official packages with cryptographic signatures.
+Signatures, manifests and scoped services decide admission and accidental sharing. They do not
+sandbox a module.
+
+Signature enforcement is not the default: `RL_MODULE_TRUST_MODE=permissive` loads unsigned local
+modules and still verifies any digest or signature that is present. `pinned` requires a matching
+digest and signature for every module. Official packages are signed and verified against the
+embedded key.
+
+Installing a third-party module is equivalent to installing an application with your current user
+privileges. Only install modules from publishers you trust. The authoritative boundary is
+[`docs/security.md`](docs/security.md).
+
+## Build from source
+
+Prerequisites: the .NET 10 SDK, Rust (`cargo`) with `protoc`, Python 3, `jq`, `bc`, `strings`,
+`tar`, `sha256sum` and `openssl` for the gates. The desktop shell additionally needs Flutter and an
+X11/Wayland session; without Flutter the launcher gate skips the desktop package step.
+
+This repository expects `rook-core` at `../rook-core` and `Respect.CommandLine`
+([repository](https://github.com/Hoxiee/Respect.CommandLine)) at `../../Respect.CommandLine`.
+Override `RespectRoot` for another Respect layout; the launcher references `rook-core` as a fixed
+sibling. Game and module builds additionally use ReLib at `../libs/ReLib` (`ReLibRoot`). The gate
+hard-fails without `rook-core`, and `--app-only` still needs `Respect.CommandLine` for the project
+reference. [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the properties.
+
+```bash
+./gate.sh
+```
+
+The gate is the single authority on green. It gates Rook Core, builds and tests the launcher,
+enforces the skip, English-only and per-assembly baselines, publishes the self-contained
+`rl-linux-x64.tar.gz` and smoke-tests it without a system .NET runtime. It is also the release build.
+A normal gate does not publish and does not sign with the release keys.
+
+A green gate is engineering evidence, not a production-readiness claim. The four project-maturity
+levels (build, contract, integration and production readiness) are defined in
+[`STATUS.md`](STATUS.md).
+
+Cross-repository work uses the workspace conductor:
+
+```bash
+./workspace/verify.sh     # state, contract locks and downstream consumers; seconds
+./workspace/train.sh      # every managed repository gate; nightly and release equivalent
+```
+
+The workspace rules, sibling checkouts and gates are in [`CONTRIBUTING.md`](CONTRIBUTING.md) and
+[`workspace/README.md`](workspace/README.md).
+
+## Extending Rook
+
+The module architecture and SDK are public for inspection and experimentation. External module
+development is **not yet a supported workflow**: the host contract is stabilizing, breaking changes
+should be expected, and there is no compatibility, migration or official-registry guarantee for
+third-party modules.
+
+Start with [`docs/module-sdk.md`](docs/module-sdk.md), the minimal sample under
+`samples/Re.Sample.ExternalModule/` and the game-shaped sample under `samples/Re.Sample.Game/`.
+First-party game integrations are the path that stabilizes the contracts; discuss a new official
+game before implementing it.
+
+## Documentation
+
+| Question | Document |
+|---|---|
+| Project maturity and version meaning | [`STATUS.md`](STATUS.md) |
+| Install, checksums and updates | [`docs/install.md`](docs/install.md) |
+| CLI usage and output rules | [`docs/cli.md`](docs/cli.md) |
+| Game and platform support | [`docs/support-matrix.md`](docs/support-matrix.md) |
+| Architecture and components | [`docs/architecture.md`](docs/architecture.md) |
+| Vision and non-goals | [`docs/vision.md`](docs/vision.md) |
+| Known gaps and unverified paths | [`docs/known-gaps.md`](docs/known-gaps.md) |
+| Integration evidence | [`docs/integration-matrix.md`](docs/integration-matrix.md) |
+| Module SDK | [`docs/module-sdk.md`](docs/module-sdk.md) |
+| Game module checklist | [`docs/game-module.md`](docs/game-module.md) |
+| Netplay | [`docs/netplay.md`](docs/netplay.md) |
+| Sharing | [`docs/sharing.md`](docs/sharing.md) |
+| Security | [`docs/security.md`](docs/security.md) |
+| Release process | [`docs/releasing.md`](docs/releasing.md) |
+
+## Contributing
+
+Rook is in rapid architectural development. The most valuable contributions at this stage are
+reproducible bug reports, compatibility testing, documentation fixes and reports of real-world
+integration failures. Please discuss new game integrations, public API changes and substantial
+architectural contributions before starting implementation. See [`CONTRIBUTING.md`](CONTRIBUTING.md)
+for the exact policy and the gate.
+
+## License
+
+[MIT](LICENSE)

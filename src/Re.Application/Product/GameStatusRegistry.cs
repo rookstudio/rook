@@ -9,6 +9,7 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
     private readonly List<IGameStatus> _games = [];
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
     private readonly List<IGameStatusProvider> _providers = [];
+    private IReadOnlyList<GameStatusConflict> _conflicts = [];
     private long _revision;
 
     /// <inheritdoc />
@@ -34,9 +35,13 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
         lock (_gate)
         {
             // First registration wins: a provider later returning the same id must not duplicate a
-            // card, and a redundant static registration is not a mutation.
+            // card, and a redundant static registration is not a mutation. The collision remains
+            // visible through ListConflicts so a composition fault is never silent.
             if (!_ids.Add(game.Id))
+            {
+                _conflicts = [.. _conflicts, new GameStatusConflict(game.Id, "static", "static")];
                 return;
+            }
             _games.Add(game);
             _revision++;
             changed = Changed;
@@ -115,11 +120,20 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var conflicts = new List<GameStatusConflict>();
         var snapshot = new List<IGameStatus>(games.Length);
         foreach (var game in games)
         {
             if (seen.Add(game.Id))
+            {
                 snapshot.Add(game);
+                sources[game.Id] = "static";
+            }
+            else
+            {
+                conflicts.Add(new GameStatusConflict(game.Id, sources[game.Id], "static"));
+            }
         }
 
         if (providers.Length > 0)
@@ -129,17 +143,44 @@ public sealed class GameStatusRegistry : IGameStatusRegistry
             // cannot hide the games other sources own.
             var lists = await Task.WhenAll(providers.Select(provider => SafeListAsync(provider, ct)))
                 .ConfigureAwait(false);
-            foreach (var list in lists)
+            for (var index = 0; index < lists.Length; index++)
             {
-                foreach (var game in list)
+                var source = "provider:" + providers[index].GetType().Name;
+                foreach (var game in lists[index])
                 {
                     if (seen.Add(game.Id))
+                    {
                         snapshot.Add(game);
+                        sources[game.Id] = source;
+                    }
+                    else
+                    {
+                        conflicts.Add(new GameStatusConflict(game.Id, sources[game.Id], source));
+                    }
                 }
             }
         }
 
+        lock (_gate)
+            _conflicts = conflicts;
         return snapshot;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> StaticIds
+    {
+        get
+        {
+            lock (_gate)
+                return _games.Select(game => game.Id).ToArray();
+        }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<GameStatusConflict> ListConflicts()
+    {
+        lock (_gate)
+            return _conflicts;
     }
 
     private static async Task<IReadOnlyList<IGameStatus>> SafeListAsync(

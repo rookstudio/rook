@@ -257,9 +257,15 @@ public static class LauncherModuleLoader
                 result.Errors.Add(
                     $"Module revocation list '{revocations.Source}' expired more than "
                     + $"{policy.OfflineGraceDays} days ago; refusing modules until it is refreshed.");
-                if (policy.Mode == ModuleTrustMode.Pinned)
+                if (policy.Mode == ModuleTrustMode.Pinned || policy.RequireRevocation)
                     return result;
             }
+        }
+        else if (policy.RequireRevocation)
+        {
+            result.Errors.Add(
+                "Module revocation is required but no verified revocation list is available.");
+            return result;
         }
         else if (!string.IsNullOrWhiteSpace(policy.RevocationPath))
         {
@@ -274,7 +280,7 @@ public static class LauncherModuleLoader
                     if (revocationKeyError is not null)
                     {
                         result.Errors.Add(revocationKeyError);
-                        if (policy.Mode == ModuleTrustMode.Pinned)
+                        if (policy.Mode == ModuleTrustMode.Pinned || policy.RequireRevocation)
                             return result;
                     }
                 }
@@ -289,7 +295,7 @@ public static class LauncherModuleLoader
                 if (revocationError is not null)
                 {
                     result.Errors.Add(revocationError);
-                    if (policy.Mode == ModuleTrustMode.Pinned)
+                    if (policy.Mode == ModuleTrustMode.Pinned || policy.RequireRevocation)
                         return result;
                 }
                 else if (revocations!.Stale)
@@ -297,7 +303,7 @@ public static class LauncherModuleLoader
                     result.Errors.Add(
                         $"Module revocation list '{policy.RevocationPath}' expired more than "
                         + $"{policy.OfflineGraceDays} days ago; refusing modules until it is refreshed.");
-                    if (policy.Mode == ModuleTrustMode.Pinned)
+                    if (policy.Mode == ModuleTrustMode.Pinned || policy.RequireRevocation)
                         return result;
                 }
             }
@@ -365,7 +371,8 @@ public static class LauncherModuleLoader
                 manifest.SignatureVersion,
                 manifest.Files,
                 revocations,
-                trustKeys.Keys);
+                trustKeys.Keys,
+                manifest.SignatureDeclarations());
             if (trust.Error is not null)
             {
                 result.Errors.Add(trust.Error);

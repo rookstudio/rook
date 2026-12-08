@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Re.GameKit;
 using Re.Product.Sharing;
 
 namespace Re.Sharing;
@@ -22,6 +23,10 @@ public sealed class ShareBlobStore(string root)
         var stored = new List<ShareAttachment>(attachments.Count);
         foreach (var attachment in attachments)
         {
+            if (!ShareAttachmentPolicy.IsAllowed(attachment.Path, out var policyReason))
+            {
+                throw new ShareException(ShareCodes.InvalidProfile, policyReason!);
+            }
             if (attachment.Data is null)
             {
                 stored.Add(attachment);
@@ -56,7 +61,7 @@ public sealed class ShareBlobStore(string root)
 
             var path = PathFor(hash);
             if (!File.Exists(path) || new FileInfo(path).Length != bytes.LongLength)
-                await WriteAtomicAsync(path, bytes, ct).ConfigureAwait(false);
+                await WriteAtomicAsync(hash, bytes, ct).ConfigureAwait(false);
             stored.Add(attachment with { Data = null });
         }
         return stored;
@@ -100,48 +105,31 @@ public sealed class ShareBlobStore(string root)
         return document with { Attachments = hydrated };
     }
 
-    private string PathFor(string sha256) => Path.Combine(_root, sha256.ToLowerInvariant() + ".blob");
-
-    private static async Task WriteAtomicAsync(string path, byte[] bytes, CancellationToken ct)
+    private string PathFor(string sha256)
     {
-        var directory = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(directory);
+        var normalized = sha256.ToLowerInvariant();
+        if (normalized.Length != 64
+            || normalized.Any(character => character is not (>= '0' and <= '9'
+                or >= 'a' and <= 'f')))
+        {
+            throw new ShareException(
+                ShareCodes.InvalidProfile,
+                "An attachment digest is not SHA-256.");
+        }
+        return Path.Combine(_root, normalized + ".blob");
+    }
+
+    private async Task WriteAtomicAsync(string sha256, byte[] bytes, CancellationToken ct)
+    {
+        Directory.CreateDirectory(_root);
         // Attachment bytes are user files selected for sharing; another local account must not read
         // them from the cache before they are published.
         if (!OperatingSystem.IsWindows())
             File.SetUnixFileMode(
-                directory,
+                _root,
                 UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N");
-        try
-        {
-            var options = new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                Share = FileShare.None,
-                BufferSize = 64 * 1024,
-                Options = FileOptions.Asynchronous,
-            };
-            if (!OperatingSystem.IsWindows())
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            await using (var stream = new FileStream(temporary, options))
-            {
-                await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
-                await stream.FlushAsync(ct).ConfigureAwait(false);
-            }
-            File.Move(temporary, path, overwrite: true);
-        }
-        finally
-        {
-            try
-            {
-                if (File.Exists(temporary))
-                    File.Delete(temporary);
-            }
-            catch (IOException)
-            {
-            }
-        }
+        using var set = new ConfinedFileSet(_root);
+        set.Write(sha256 + ".blob", bytes);
+        await set.CommitAsync(ct).ConfigureAwait(false);
     }
 }

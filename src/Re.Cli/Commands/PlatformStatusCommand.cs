@@ -30,6 +30,9 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         + "Run 'rl overview' for accounts and every game in one snapshot. "
         + "Use --json for machine-readable results.";
 
+    internal const string BrowseGames = "rl module registry list";
+    internal const string PackageAdvice = "Already have a package? Use rl module install <package>.";
+
     /// <inheritdoc />
     public async Task<ProductCommandResult> HandleAsync(
         PlatformStatusInput input, IExecutionContext context, CancellationToken ct)
@@ -44,15 +47,15 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
                 true,
                 [
                     new ResultField("Games", "no game modules installed"),
-                    new ResultField("Next", "rl module install <package>"),
+                    new ResultField("Next", BrowseGames),
                     new ResultField(
                         "Advice",
-                        "Install a game package, then run 'rl status' again."),
+                        PackageAdvice),
                 ],
                 PresentationView.Detail("Game library", [
                     PresentedField.Of("Games", "no game modules installed"),
-                    PresentedField.Of("Next", "rl module install <package>", Emphasis.Accent),
-                    PresentedField.Of("Advice", "Install a game package, then run 'rl status' again.",
+                    PresentedField.Of("Next", BrowseGames, Emphasis.Accent),
+                    PresentedField.Of("Advice", PackageAdvice,
                         Emphasis.Muted),
                 ]),
                 new LauncherGameList([]));
@@ -98,9 +101,9 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
 
         var sections = new List<PresentationSection>();
         if (needsSetup.Count > 0)
-            sections.Add(StatusTable("Needs attention", needsSetup));
+            sections.Add(StatusList("Needs attention", needsSetup));
         if (ready.Count > 0)
-            sections.Add(StatusTable("Ready", ready));
+            sections.Add(StatusList("Ready", ready));
         if (passive.Count > 0)
             sections.Add(PassiveStoreSection(passive));
         if (catalog.Count > 0)
@@ -158,47 +161,37 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         ]) { Title = $"{where} library ({games.Count})" };
     }
 
-    /// <summary>The compact status list: one row per game, no cover image and no repeated
-    /// readiness prose. The next command stays a full cell so it can be copied.</summary>
-    private static TableSection StatusTable(string title, IReadOnlyList<LauncherGameView> games)
+    // Status is a reading order, not a comparison grid: the reason and the module's actual next
+    // step each get a full line. Never infer a runnable command from a prose prerequisite.
+    private static CardsSection StatusList(string title, IReadOnlyList<LauncherGameView> games)
     {
-        var rows = games.Select(game =>
+        var cards = games.Select(game =>
         {
             var playtime = game.Stats is { TotalSeconds: > 0 } stats
-                ? $" ({GameStatusProjection.Playtime(stats.TotalSeconds)})"
-                : string.Empty;
-            var next = NextAction(game);
-            return (IReadOnlyList<PresentedValue>)
-            [
-                new(game.DisplayName + playtime),
-                new(game.Summary, game.Ready ? Emphasis.Muted : Emphasis.Warning),
-                next == GameStatusProjection.Ready
-                    ? new("—", Emphasis.Muted)
-                    : new PresentedValue(next, next.StartsWith("rl ", StringComparison.Ordinal)
-                        ? Emphasis.Accent
-                        : Emphasis.Muted),
-            ];
+                ? $" ({GameStatusProjection.Playtime(stats.TotalSeconds)})" : string.Empty;
+            var fields = new List<PresentedField>();
+            var next = game.Next is GameStatusProjection.Ready ? null : game.Next;
+            var summary = SummaryForTerminal(game);
+            if (!string.IsNullOrWhiteSpace(summary) && summary != next)
+                fields.Add(PresentedField.Of(string.Empty, summary));
+            if (!string.IsNullOrWhiteSpace(next))
+                fields.Add(PresentedField.Of("Next", next));
+            return new PresentedCard(game.DisplayName + playtime, null, fields);
         }).ToArray();
-        return new TableSection(["Game", "Summary", "Next"], rows)
-        {
-            Title = $"{title} ({games.Count})",
-        };
+        return new CardsSection(cards) { Title = $"{title} ({cards.Length})" };
     }
 
-    /// <summary>A prose "next" can repeat the summary; a table cell prefers the copyable command
-    /// from the same step list.</summary>
-    private static string NextAction(LauncherGameView game)
+    internal static string SummaryForTerminal(LauncherGameView game)
     {
-        if (!string.IsNullOrWhiteSpace(game.Next))
-            return IsCommand(game.Next) ? game.Next : GameStatusProjection.Ready;
-        var command = game.Steps
-            .FirstOrDefault(step => !step.Done && IsCommand(step.Command))?.Command
-            ?? game.Steps.LastOrDefault(step => IsCommand(step.Command))?.Command;
-        return command ?? GameStatusProjection.Ready;
+        // Storefront probes can append a machine-local search trace after the actual failure.
+        // Keep that evidence in the payload; on the overview use the provider's short reason.
+        if (game.InstallState == LauncherGameInstallState.Unavailable
+            && game.Next is { Length: > 0 } and not GameStatusProjection.Ready
+            && game.Summary.Contains("; searched ", StringComparison.Ordinal)
+            && game.Summary.IndexOf(". ", StringComparison.Ordinal) is var end && end >= 0)
+            return game.Summary[..(end + 1)];
+        return game.Summary;
     }
-
-    private static bool IsCommand(string? value) =>
-        value is not null && value.StartsWith("rl ", StringComparison.Ordinal);
 
     /// <summary>A storefront group must be at least this large before its uninstalled rows are
     /// treated as catalogue noise rather than individual games worth naming.</summary>

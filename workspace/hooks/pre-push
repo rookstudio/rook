@@ -27,6 +27,9 @@ fi
 "$root/rook/workspace/check-state.sh" --root "$root" --allow-dirty --repo "$repo_root" \
   || fail 'workspace state check failed'
 
+"$root/rook/workspace/friction/friction.py" check --root "$root" \
+  || fail 'friction register check failed'
+
 if [ "${ROOK_PRE_PUSH_GATE:-0}" = 1 ]; then
   gate=$(jq -r --arg repo "$(basename "$repo_root")" '.repos[$repo].gate // empty' \
     "$root/rook/workspace/workspace.json")

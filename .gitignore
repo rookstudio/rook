@@ -36,6 +36,8 @@ Desktop.ini
 core
 
 # --- CI / tooling ---
+__pycache__/
+*.pyc
 *.received.txt
 /.vs/
 

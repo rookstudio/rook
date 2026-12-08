@@ -37,6 +37,8 @@ done
 "$dir/check-state.sh" "${args[@]}"
 if [ -n "$root" ]; then
   "$dir/check-contracts.sh" --root "$root"
+  "$dir/friction/friction.py" check --root "$root"
 else
   "$dir/check-contracts.sh"
+  "$dir/friction/friction.py" check
 fi

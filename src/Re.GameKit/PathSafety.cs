@@ -110,6 +110,16 @@ public static class PathSafety
             reason = "The name is a dot segment.";
             return false;
         }
+        if (value[^1] is ' ' or '.')
+        {
+            reason = "The name ends with a space or dot, which Windows strips.";
+            return false;
+        }
+        if (IsReservedName(value))
+        {
+            reason = "The name is a Windows reserved device name.";
+            return false;
+        }
         foreach (var character in value)
         {
             if (character is '/' or '\\' or ':' or '*' or '?' or '"' or '<' or '>' or '|'
@@ -134,6 +144,12 @@ public static class PathSafety
     {
         if (segment.Length == 0 || segment == "." || segment == "..")
             return false;
+        // Windows strips trailing spaces and dots per component, so a lexical segment such as
+        // ".. " would resolve to the parent even though it is not the exact ".." token.
+        if (segment[^1] is ' ' or '.')
+            return false;
+        if (IsReservedName(segment))
+            return false;
         if (segment is [var first, ..] && first == '~')
             return false;
         foreach (var character in segment)
@@ -142,6 +158,30 @@ public static class PathSafety
                 return false;
         }
         return true;
+    }
+
+    private static bool IsReservedName(string value)
+    {
+        var dot = value.IndexOf('.', StringComparison.Ordinal);
+        var stem = dot < 0 ? value : value[..dot];
+        if (stem.Equals("CON", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("PRN", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("AUX", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("NUL", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("CLOCK$", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("CONIN$", StringComparison.OrdinalIgnoreCase)
+            || stem.Equals("CONOUT$", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        if (stem.Length == 4
+            && (stem.StartsWith("COM", StringComparison.OrdinalIgnoreCase)
+                || stem.StartsWith("LPT", StringComparison.OrdinalIgnoreCase))
+            && stem[3] is >= '1' and <= '9')
+        {
+            return true;
+        }
+        return false;
     }
 
     private static StringComparison Comparison =>

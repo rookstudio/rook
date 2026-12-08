@@ -66,8 +66,8 @@ done
     printf 'provenance: classifier self-check failed: Re.Module.Accounts is not a module\n' >&2
     exit 1
 }
-[ "$(classify Re.GameFamilies.BepInEx)" = shared-game-library ] || {
-    printf 'provenance: classifier self-check failed: Re.GameFamilies.BepInEx is not a shared game library\n' >&2
+[ "$(classify Re.GameFamilies.Loaders)" = shared-game-library ] || {
+    printf 'provenance: classifier self-check failed: Re.GameFamilies.Loaders is not a shared game library\n' >&2
     exit 1
 }
 

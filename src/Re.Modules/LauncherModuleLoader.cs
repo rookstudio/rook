@@ -865,7 +865,7 @@ internal static class ModuleAssemblySharing
     {
         "Re.Accounts.ElyBy",
         "Re.Accounts.Microsoft",
-        "Re.GameFamilies.BepInEx",
+        "Re.GameFamilies.Loaders",
         "Re.GameFamilies.Thunderstore",
         "Re.GameKit",
         "Re.Sharing",

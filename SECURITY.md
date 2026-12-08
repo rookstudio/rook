@@ -18,17 +18,21 @@ We will acknowledge reports within 5 business days and keep you informed of prog
 
 ## Scope
 
-The interesting surface here is the trust model: capabilities a plugin may obtain, effect
-refusal and containment, secrets scoping, and the launch path. The kernel enforces these
-invariants by test (`docs/canon.md`, "Kernel invariants") — a report that an invariant does not hold is a
-kernel bug regardless of which plugin exercised it.
+The interesting surface here is the trust model for kernel-mediated effects: declared-effect
+refusal, secrets scoping, and the launch path. The kernel enforces those invariants by test
+(`docs/canon.md`, "Kernel invariants") — a report that an invariant does not hold is a kernel bug
+regardless of which plugin exercised it. OS-level confinement is not enforced: a module runs with
+the launcher user's filesystem, network and process privileges.
 
 Third-party modules can be installed and loaded. They are trusted in-process code: manifest
-signatures and digests are admission control, but there is no sandbox or hot unload (see
-`docs/known-gaps.md`). Reports that assume an isolated plugin runtime are about a mechanism that
-does not exist.
+signatures and digests are admission control, but there is no sandbox and no per-module hot unload.
+A running daemon can swap a whole module generation and unload the previous collectible context;
+that is lifetime management and best-effort GC, not revocation. Reports that assume an isolated
+plugin runtime are about a mechanism that does not exist.
 
 ## Supported versions
 
-Only the latest published release receives security fixes. This tree is the first stable `1.0.0`
-line; a later release becomes supported when published.
+Only the latest published release receives security fixes. This tree is the first `1.0.0` release
+line; a later release becomes supported when published. The version is not a claim that the
+platform or its extension contracts are frozen; see
+[`STATUS.md`](STATUS.md) for the current project stage.

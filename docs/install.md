@@ -4,6 +4,9 @@ The supported product is a self-contained Linux x86-64 tarball containing `rl` a
 `modules/` directory. Games are separate module packages and are not in the launcher archive. No
 system .NET runtime is required.
 
+The CLI is the primary and supported interface. The desktop shell is an early test surface over the
+same daemon and product state, not a finished GUI.
+
 Platform policy: Linux x86-64 is the supported and gated distribution target. Windows now has a
 native loopback daemon endpoint, detached `rl daemon start`, native `rl`/`rookd` builds and a
 Windows desktop build workflow; there is no signed Windows installer yet, so a Windows source build
@@ -158,7 +161,8 @@ rl update apply --repair   # reinstall the same signed release
 in the manifest, the signed `SHA256SUMS` and its detached signature. It extracts into a staging
 tree beside the CLI root, runs the staged `rl --version` once, and swaps the directory atomically.
 The replaced tree is kept as `cli.previous`; `rl update rollback` restores it and keeps the replaced
-tree as `cli.failed-<id>` for diagnosis.
+tree as `cli.failed-<id>` for diagnosis. A validly signed manifest whose version is not newer than
+the running launcher is refused; `--repair` is the explicit same-version reinstall.
 
 The running process keeps its old image; restart the CLI or desktop afterwards. The same signed
 manifest may name the desktop archive; update that separate root with:
@@ -207,11 +211,17 @@ regenerated on every daemon start.
 
 ## First launch
 
-Start with the platform status, which names the next command for every installed game:
+From an empty profile, run `rl` and follow **Next** to the registry. Choose an offer by ID and
+install it, then check the next action for each game:
 
 ```bash
+rl module registry list
+rl module registry install minecraft
 rl status
 ```
+
+Each game in `rl status` has a short reason and its next action. `rl module list` shows what's
+installed; `rl module list --details` shows the manifest and file locations.
 
 For Minecraft the shortest path is:
 

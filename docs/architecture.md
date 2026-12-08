@@ -1,0 +1,75 @@
+# Architecture
+
+Rook is a modular platform, not a single launcher binary with game branches. The base artifact
+contains the host, the kernel, durable product services, the CLI and the desktop transport. Games,
+account providers and other capabilities arrive as startup modules.
+
+The full public component table lives here rather than in the root README so a first-time reader
+meets the product before the C# assembly list.
+
+## Layers
+
+| Layer | Responsibility |
+|---|---|
+| Kernel | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch and process supervision. It stores and interprets no game word. |
+| Host | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry and dispatcher. |
+| Product | Surface-neutral command contracts, workflows, reconciliation, supervised launch, progress and daemon submission. |
+| Surfaces | The terminal CLI (`Re.Cli`/`Re.Cli.App`) and the desktop transport. Payloads and command groups are generated from module declarations, not hardcoded per game. |
+| Modules | Trusted startup packages. A game module adds one game's commands, status, adapters and launch behavior. Optional providers add accounts, Steam, the local library, netplay, Discord presence and family game packs. |
+
+## Repositories
+
+| Repository | Purpose |
+|---|---|
+| `rook` (this repository) | Launcher host, CLI, desktop shell, sharing and bundled platform modules. |
+| [`rook-core`](https://github.com/rookstudio/rook-core) | Contract and SDK packages: ABI, command, kernel, vocabulary, game contracts and the conformance bench. Never references `rook`. |
+| [`rook-games`](https://github.com/rookstudio/rook-games) | First-party game modules, one self-contained directory per compiled game. |
+| [`rook-modules`](https://github.com/rookstudio/rook-modules) | Official non-game modules: account providers, Steam, local library, netplay, Discord, family game packs. |
+| [`rook-registry`](https://github.com/rookstudio/rook-registry) | Signed discovery documents and release scripts. |
+| [`ReLib`](https://github.com/rookstudio/ReLib) | Standalone Minecraft Java metadata, install, launch, Java and auth libraries. |
+
+The direction rule is strict: `rook-core` never references `rook`; the launcher may reference core
+contracts; a game name does not appear in core or in the launcher's shared composition.
+
+## Projects in this repository
+
+| Project | Kind | Purpose |
+|---|---|---|
+| `src/Re.Host` | internal, bundled in SDK | Extension-point broker: plugin registration, policy and trust, component migrations, diagnostics, command registry and dispatcher. Product plugins do not reference it; trusted module authors get host workflows through the SDK package. |
+| `src/Re.Cli.UiKit` | library, not a standalone package | Composable Spectre primitives, bounded raster previews, renderers, fallback presentation and theme tokens. |
+| `src/Re.Cli` | library, not a standalone package | Dynamic `Respect.CommandLine` surface over a live host, including platform and diagnostic command declarations; game declarations arrive from modules. |
+| `src/Re.Cli.App` | executable (`rl`) | Platform-only composition root. Wires durable state, jobs, credentials, workflows, the daemon and module discovery; it references no game. |
+| `src/Re.Modules` | internal | Host-side module loader, manifest trust verification, local deployment, registry client and the `rl module *` management surface. The module contract itself lives in `Re.Module.Contracts`. |
+| `src/Re.Module.Sdk` | packable | Full module package for games: contracts, compatibility shim and the host, kernel, local-path and terminal UI implementations. |
+| `src/Re.Module.Contracts` | packable | Module contract assembly and thin package: entry contract, conformance, product/account/share seams, progress and daemon submit contracts. No host or native dependencies. |
+| `src/Re.Module.Testing` | test host, project reference only | Real `PluginHost` and `ReCliApplication` dispatcher over an in-memory platform, for a module's own acceptance suite. Not a second launcher and not a sandbox. |
+| `src/Re.Product` | internal, bundled in SDK | Surface-neutral product command contracts, presentation helpers and daemon-submit helpers shared by modules. |
+| `src/Re.Sharing` | internal | Game-neutral shared profiles: portable codes, revisions, attachment custody, durable follows, feeds and synchronisation. |
+| `src/Re.Application` | internal, bundled in SDK | Product workflows for reconciliation, supervised launch, background operations, progress models and diagnostics. |
+| `src/Re.Platform.Local` | internal, bundled in SDK | XDG-aware SQLite state, local jobs and Linux Secret Service credentials. |
+| `src/Re.Kernel` | internal, bundled in SDK | Neutral effect execution: journal, capabilities, realms, content store, recovery, bounded fetch, archive projection and process supervision. |
+| `src/Re.Steam` | internal | Game-neutral Steam discovery: libraries, app manifests, Workshop content and client commands. |
+| `src/Re.Accounts` | internal | Provider-neutral account records, capabilities, credential bundles, selectors and session broker. |
+| `modules/Re.Module.Accounts` | module | Offline identity, durable account storage, per-consumer selection and the global `rl account` surface. |
+| `modules/Re.Module.Sharing` | module | The global `rl share` surface: shared game profiles, codes, feeds and synchronisation. |
+
+## Startup and trust
+
+1. The host discovers modules from bundled, user and registry roots.
+2. The loader verifies the manifest, the declared host API generation, the assembly stamp, the file
+   digests and, under pinned trust, the signature and revocation state.
+3. A module's `Register` runs in the launcher process and contributes commands, product plugins,
+   game status and adapters.
+4. The kernel executes declared filesystem, network and process effects with a journal and
+   capability handles. A module that performs its own effects owns their recovery.
+
+Signatures are admission control, not a sandbox. The authoritative boundary is
+[`security.md`](security.md).
+
+## Further reading
+
+- Module contract and versioning: [`module-sdk.md`](module-sdk.md),
+  [`rook-core/docs/versioning.md`](https://github.com/rookstudio/rook-core/blob/main/docs/versioning.md).
+- Game module checklist: [`game-module.md`](game-module.md).
+- Kernel invariants and structural rules: [`canon.md`](canon.md).
+- Release and delivery: [`releasing.md`](releasing.md), [`delivery.md`](delivery.md).

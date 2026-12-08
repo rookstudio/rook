@@ -23,12 +23,22 @@ security boundary. Signed manifests, digest verification and local distribution 
 the host agrees to execute, not what an executing module is allowed to do. Secrets and configuration
 are attenuated per plugin; see [`security.md`](security.md).
 
+## Status
+
+Rook's module architecture and SDK are public for inspection and experimentation. External module
+development is **experimental, not a supported workflow** at this stage: the host contract is
+stabilizing, breaking changes should be expected, and there is no compatibility, migration or
+official-registry guarantee for third-party modules. This page documents the current contract so
+that experiments and first-party modules use the same surface. See
+[`../STATUS.md`](../STATUS.md).
+
 ## Contract version
 
 `ModuleContract.Version` is **2**. It is the contribution model that replaced the split readiness
 and launcher-game surfaces: one `IGameStatus` per game, a game-neutral `LauncherInstanceView`,
 typed launch refusals and a seeded platform service set. A module compiled against contract 1 or
-any other stamp is refused and must be rebuilt against `Re.Module.Contracts` 2.0.0.
+any other stamp is refused and must be rebuilt against host contract 2
+(`Re.Module.Contracts` package 1.0.0, assembly 2.0.0.0).
 
 Admission happens twice, in this order:
 
@@ -537,10 +547,11 @@ trusted code once admitted; signatures are admission control, not a sandbox.
 
 A pinned deployment can point at a signed revocation list with `RL_MODULE_REVOCATIONS`. The
 document has kind `re.module-revocations`, schema 1, `issuedAt`/`expiresAt`, and entries
-`{id, version?, sha256?, reason}` signed by the deployment's module anchor over its canonical text;
-the official default feed instead verifies against the separate revocation anchor described below. The loader
-matches the id/version/assembly digest before `LoadFromAssemblyPath`; an id-only entry revokes every
-version. A missing, unreadable, badly signed or expired-beyond-grace list refuses pinned startup
+`{id, version?, sha256?, reason}` signed by the configured revocation anchor, or by the module
+trust set when no separate revocation anchor is configured; the official default feed uses the
+separate revocation anchor described below. The loader matches the id/version/assembly digest
+before `LoadFromAssemblyPath`; an id-only entry revokes every version. A missing, unreadable,
+badly signed or expired-beyond-grace list refuses pinned startup
 instead of silently skipping revocation. `RL_MODULE_REVOCATION_GRACE_DAYS` defaults to 30 and bounds
 an offline cache; a list past `expiresAt + grace` is unusable.
 
@@ -555,9 +566,10 @@ load never fetch the feed: a start that cannot reach the network keeps loading i
 modules under the existing trust policy.
 
 Transport is the registry transport: https-only, a bounded document size, and manual redirects with
-a scheme re-check on every hop. The document must verify against the same module trust anchor as a
-module manifest before its entries are used; a tampered or unsigned feed is refused, never accepted
-as "nothing revoked". The last verified document is cached at
+a scheme re-check on every hop. The document must verify against the revocation anchor — the
+current `RL_REVOCATION_TRUST_KEY` and its optional previous anchor, or the module trust set when no
+separate revocation anchor is configured — before its entries are used; a tampered or unsigned feed
+is refused, never accepted as "nothing revoked". The last verified document is cached at
 `$XDG_CACHE_HOME/rook/revocations.json` for fifteen minutes, so repeated commands do not hit
 the network. During an outage the cached copy is reused inside the offline grace; a 404 or an
 unreachable host is a warning, not a failure, unless the trust mode is pinned and
@@ -751,8 +763,8 @@ neither uses the GitHub REST API, so discovery does not consume API quota. `--re
 Remote transport is https-only. The loader follows redirects manually and re-checks every hop, so
 an http or non-https redirect target is refused. `file` and local paths are accepted for a local
 index and package source; plain `http` is not a remote registry transport. An unsigned registry is
-accepted only under permissive trust and `module registry install` prints that warning; under
-pinned trust it is refused. Each index and child document is cached separately for
+accepted under permissive trust, the default, and `module registry install` prints that warning;
+under pinned trust it is refused. Each index and child document is cached separately for
 five minutes, and the last verified copies are used during a network outage while inside the
 offline grace. A broken child is reported and skipped without taking the whole catalog down.
 

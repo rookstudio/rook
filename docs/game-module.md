@@ -6,9 +6,14 @@ project, one manifest, one `ILauncherModule` implementation. The core discovers 
 published separately from the launcher archive and installed into
 `$XDG_DATA_HOME/rook/user-modules`, so a launcher upgrade never removes a game.
 
-This is the checklist for the next game. Minecraft, Sunrise, Terraria, RimWorld and Valheim are
-the shipping examples: a launcher-managed ecosystem, a direct-download ecosystem, a Steam-only
-game, a store-less game with game-owned mods, and a Steam game with a third-party mod host.
+This is the checklist for the next compiled game. Minecraft, Sunrise, Terraria, RimWorld, SS14,
+DRG and Hytale are the compiled shipping examples: a launcher-managed ecosystem, a direct-download
+ecosystem, a Steam-only game, a store-less game with game-owned mods, a server-driven client, a
+Steam game with an external mod loader, and an offline-first client. Valheim and R.E.P.O. are
+curated data packs in the `recipes` runtime, not compiled modules; a typical Steam + BepInEx +
+Thunderstore game belongs there unless it needs behavior the closed family cannot express.
+External module development is experimental at this stage; read
+[`../STATUS.md`](../STATUS.md) before treating the SDK as a supported third-party surface.
 An external author should start with `docs/module-sdk.md` and the minimal sample under
 `samples/Re.Sample.ExternalModule/`; the SDK also exposes `ModuleConformance.Inspect`. For a
 complete game-shaped example, copy `samples/Re.Sample.Game/`.

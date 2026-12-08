@@ -34,7 +34,8 @@ modules, so the base archive cannot grow a game by accident. It publishes each m
 manifest's `version` passed as `-p:ModuleVersion`, so the module assembly and the manifest describe the
 same release; an explicit `AssemblyVersion` on a shared contract assembly is not overridden by the
 publish command. Every packaged module on this release line
-is built against `Re.Module.Contracts` 2.0.0 and declares `minHostApi: 2`; a module built against another
+is built against host contract 2 (`Re.Module.Contracts` package 1.0.0, assembly 2.0.0.0) and
+declares `minHostApi: 2`; a module built against another
 contract major is refused before its assembly is loaded, so packaging a stale binary is not a
 working shortcut.
 

@@ -3,6 +3,11 @@
 This is the current, deliberately bounded behavior. A declaration is not a shipping feature until
 production composition registers a backed operation and a test exercises it.
 
+This page is a gap register, not a product-maturity claim. Read
+[`../STATUS.md`](../STATUS.md) for the project stage and [`support-matrix.md`](support-matrix.md)
+for integration and verification levels. A green gate does not make an unverified live path
+supported.
+
 ## Distribution
 
 - Launcher publication is tag-triggered through `.github/workflows/release.yml`, and SDK publication
@@ -33,7 +38,7 @@ production composition registers a backed operation and a test exercises it.
   path is covered by unit and hermetic signing/installer checks, not by a live GitHub release
   rotation. Production signing status, key custody and the remaining effectful-pack release gates
   are tracked in
-  [`rook-modules/docs/production-roadmap.md`](../../rook-modules/docs/production-roadmap.md).
+  [`rook-modules/docs/production-roadmap.md`](https://github.com/rookstudio/rook-modules/blob/main/docs/production-roadmap.md).
 - Revocations are a signed `revocations.json` on the registry branch, read with a jsDelivr mirror, a
   15-minute cache and offline grace. Withdrawing a version is a deliberate generator edit,
   re-signing and a registry release; the feed never changes as a side effect of publishing packages.
@@ -219,7 +224,8 @@ production composition registers a backed operation and a test exercises it.
 
 ## Desktop and platforms
 
-- The desktop shell is an early shipping surface. The Linux bundle and package lifecycle are built
+- The desktop shell is an early test surface, not the supported interface. The CLI is the primary
+  surface. The Linux bundle and package lifecycle are built
   and checked only when Flutter is installed; the gate skips that step, with a message, otherwise.
   The local-library collection renders at most 60 cards per page and asks for another page rather
   than mounting an unbounded grid; the command still materializes the full filtered list in memory.
@@ -252,9 +258,11 @@ production composition registers a backed operation and a test exercises it.
 
 ## Games
 
-- Minecraft, Sunrise, Terraria, RimWorld, Valheim, SS14, DRG and Hytale are separate modules in
-  `rook-games`. Their hermetic journeys are in the games gate; live JVM/Steam/client checks remain
-  opt-in and are documented in each game's README.
+- Minecraft, Sunrise, Terraria, RimWorld, SS14, DRG and Hytale are compiled modules in
+  `rook-games`. Valheim and R.E.P.O. are curated data packs in `rook-modules`' `recipes` runtime,
+  not separate compiled modules. Their hermetic journeys are in the owning repository gates; live
+  JVM/Steam/client checks remain opt-in and are documented in each game's README and in
+  [`support-matrix.md`](support-matrix.md).
 - Steam and Library home cards are dynamic: each module registers an `IGameStatusProvider` on the
   shared `IGameStatusRegistry`, and every `rl status`/`rl overview` read re-queries it. Steam
   re-discovers the local library on a 5-second TTL (local file I/O, no network); the Library

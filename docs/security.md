@@ -7,9 +7,10 @@ filesystem, network and process permissions, and the module's registration still
 
 ## What is enforced
 
-- A module assembly must match the contract stamp the host speaks and the manifest's assembly
-  digest. Under `RL_MODULE_TRUST_MODE=pinned`, it must also carry an ECDSA P-256/SHA-256 signature
-  from the configured key.
+- A module assembly must match the contract stamp the host speaks. In the default `permissive`
+  trust mode an unsigned module can load; a digest or signature that is declared is still verified,
+  so a tampered claim fails closed. Under `RL_MODULE_TRUST_MODE=pinned`, every module must carry a
+  matching digest and an ECDSA P-256/SHA-256 signature from the configured key.
 - A signed revocation list — configured by path or fetched from the official feed with a 15-minute
   cache — is verified before use and can refuse an id, a version or an assembly digest. The feed
   verifies against the current revocation anchor `RL_REVOCATION_TRUST_KEY` or, during a rotation

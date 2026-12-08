@@ -1,5 +1,9 @@
 # External integration matrix
 
+This page records the evidence behind each integration. It is not the support-level matrix: see
+[`support-matrix.md`](support-matrix.md) for the native/family/external/library/catalog
+classification and the live-tested/automated/unverified level of each surface.
+
 Hermetic gate = fake services and no real game client. Opt-in = a command outside `gate.sh`.
 Native/manual = requires a host or account this Linux checkout cannot provide. The former
 top-level live-test opt-in harness has been removed; every opt-in row below names a script or
@@ -11,7 +15,8 @@ command that still exists in this checkout.
 | Hytale offline client | module host suite + fake client/Java; official device-code, archive and mirror install paths | `rl hytale play --allow-launch` | the module owns installation; a real client launch against the live service remains unverified |
 | Deep Rock Galactic module | module host suite + fake Steam library | `rl drg status`, `rl drg play --allow-launch` | Steam owns install and launch; the module owns profiles and the external pak |
 | RimWorld module | module host suite + temporary install layout | `rl rimworld play --allow-launch` | direct native or Steam handoff; no game download |
-| Valheim module | module host suite + fake Steam/Thunderstore | `rl valheim play --allow-launch` | Steam owns install; BepInEx and packages are module-owned |
+| Valheim (recipes pack) | module host suite + fake Steam/Thunderstore | `rl recipe play valheim --allow-launch` | Steam owns install; BepInEx and packages are pack-owned |
+| R.E.P.O. (recipes pack) | module host suite + fake Steam/Thunderstore | `rl recipe play repo --allow-launch` | Same recipe runtime as Valheim; direct or Steam handoff |
 | Netplay admission/reconnect | sidecar state/control tests + loopback control suite | `python3 rook-modules/scripts/test-net-live.py` | live Linux host/guest through public relays: approve, echo, drop/reconnect, kick/denial; Windows CI smoke runs the same flow |
 | Terraria netplay join | adapter tests with a fake launch | `rl party join CODE --launch` | adapter passes `-join host -port port` to Steam; live client unverified |
 | Valheim netplay join | adapter tests with a fake handoff | `rl party join CODE --launch` | adapter passes `+connect host:port`; live client unverified |

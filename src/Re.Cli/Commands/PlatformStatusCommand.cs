@@ -61,6 +61,7 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         var fields = new List<ResultField>(views.Length * 4);
         var needsSetup = new List<LauncherGameView>();
         var ready = new List<LauncherGameView>();
+        var passive = new List<LauncherGameView>();
         // A storefront can report every app it knows, so a single missing app is not enough
         // evidence that a card is catalogue filler. Collapse only a group large enough to be a
         // catalogue; a dedicated module's one "not installed" card stays actionable.
@@ -89,6 +90,8 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
             // cards and collapse the rest into one count.
             if (catalogIds.Contains(view.Id))
                 catalog.Add(view);
+            else if (IsPassiveStoreCard(view))
+                passive.Add(view);
             else
                 (view.Ready ? ready : needsSetup).Add(view);
         }
@@ -98,6 +101,8 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
             sections.Add(StatusTable("Needs attention", needsSetup));
         if (ready.Count > 0)
             sections.Add(StatusTable("Ready", ready));
+        if (passive.Count > 0)
+            sections.Add(PassiveStoreSection(passive));
         if (catalog.Count > 0)
         {
             var store = catalog
@@ -127,6 +132,31 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         && game.Stats is null
         && game.Instances.Count == 0
         && string.IsNullOrWhiteSpace(game.SelectedInstanceId);
+
+    /// <summary>A ready storefront card with no launcher-owned setup is a library entry, not a
+    /// play-next card. Collapse those into one count instead of repeating the store's build prose.
+    /// </summary>
+    private static bool IsPassiveStoreCard(LauncherGameView game) =>
+        game.Ready
+        && !game.Capabilities.HasMods
+        && !game.Capabilities.ManagesInstall
+        && !game.Capabilities.ManagesLaunch
+        && !string.IsNullOrWhiteSpace(game.Capabilities.ExternalStore);
+
+    private static FieldsSection PassiveStoreSection(IReadOnlyList<LauncherGameView> games)
+    {
+        var store = games
+            .Select(game => game.Capabilities.ExternalStore)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var where = store.Length == 1 ? StoreName(store[0]!) : "your game store";
+        return new FieldsSection([
+            PresentedField.Of(
+                "Advice", $"Launch these from {where}; they have no launcher-managed setup.",
+                Emphasis.Muted),
+        ]) { Title = $"{where} library ({games.Count})" };
+    }
 
     /// <summary>The compact status list: one row per game, no cover image and no repeated
     /// readiness prose. The next command stays a full cell so it can be copied.</summary>

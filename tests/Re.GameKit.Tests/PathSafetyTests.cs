@@ -24,6 +24,10 @@ public sealed class PathSafetyTests
     [InlineData("a/../b")]
     [InlineData("a:b")]
     [InlineData("a\0b")]
+    [InlineData("a/.. /b")]
+    [InlineData("a/.../b")]
+    [InlineData("a/CON/b")]
+    [InlineData("a/COM1/b")]
     [InlineData("")]
     public void RejectsEscapesAndAmbiguousPaths(string input)
     {
@@ -48,6 +52,10 @@ public sealed class PathSafetyTests
     [InlineData("a/b", false)]
     [InlineData("a:b", false)]
     [InlineData("name ", false)]
+    [InlineData("name.", false)]
+    [InlineData("CON", false)]
+    [InlineData("NUL.txt", false)]
+    [InlineData("mod.", false)]
     public void ValidatesFileStems(string name, bool expected)
     {
         PathSafety.TryFileStem(name, 64, out _).Should().Be(expected);

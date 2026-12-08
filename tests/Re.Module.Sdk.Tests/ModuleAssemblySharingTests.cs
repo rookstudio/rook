@@ -23,7 +23,7 @@ public sealed class ModuleAssemblySharingTests
     [InlineData("Re.Sample.Game")]
     [InlineData("Re.Module.Minecraft")]
     [InlineData("Re.Module.Accounts")]
-    [InlineData("Re.GameFamilies.BepInEx")]
+    [InlineData("Re.GameFamilies.Loaders")]
     [InlineData("Re.GameFamilies.Thunderstore")]
     [InlineData("Re.Sharing")]
     [InlineData("Re.Steam")]

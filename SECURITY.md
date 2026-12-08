@@ -4,8 +4,8 @@
 
 Please report security vulnerabilities **privately** — do not open a public issue.
 
-Email the maintainers, or use GitHub's private vulnerability reporting
-(Repository → Security → *Report a vulnerability*) if the repository is configured for it.
+Use GitHub's private vulnerability reporting: **Repository → Security → Report a vulnerability**.
+The repository is configured for it.
 
 Please include:
 

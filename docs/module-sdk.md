@@ -61,11 +61,15 @@ it was built against the old contract.
 
 ```xml
 <!-- extension module: commands, game status, account or share contributions -->
-<PackageReference Include="Re.Module.Contracts" Version="…" />
+<PackageReference Include="Re.Module.Contracts" Version="1.0.0" />
 
 <!-- game module: also opens kernel sessions, renders terminal UI, uses GameKit/Steam helpers -->
-<PackageReference Include="Re.Module.Sdk" Version="…" />
+<PackageReference Include="Re.Module.Sdk" Version="1.0.0" />
 ```
+
+Pin the version you tested. The current source line is `1.0.0` with assembly version `2.0.0.0` and
+host contract 2. `dotnet add package` resolves the newest published version, which may not be this
+line; use an explicit version in the project file.
 
 `FetchView`, `FetchArt`, `ProductPresentation` and the `Launcher*` payloads live in
 `Re.Module.Contracts`; a game's mandatory status page therefore needs no host or UI assembly.
@@ -398,7 +402,7 @@ The extended schema is optional:
   "sha256": "<64 lowercase hex chars>",
   "signature": "<base64 ECDSA signature>",
   "signatureAlgorithm": "ecdsa-p256-sha256",
-  "signatureVersion": 2,
+  "signatureVersion": 3,
   "files": [
     { "path": "Re.Sample.ExternalModule.dll", "sha256": "<64 lowercase hex chars>" }
   ]
@@ -413,7 +417,8 @@ is still "trusted startup code". Do not describe a module as sandboxed.
 `capabilities` is a schema-1 list of up to 32 lowercase `domain:name` tokens (for example
 `minecraft:instances` or `accounts:provider`). It is descriptive metadata for surfaces that must
 describe a module before running it: `module list` and `module audit` read it without loading the
-assembly. It is **not** a permission grant, not enforced, and not part of the signature payload.
+assembly. It is **not** a permission grant and is not enforced. Signature version 3 binds the
+capability list, so changing it requires re-signing, but it still grants nothing.
 An invalid or duplicate capability declaration is refused before assembly load.
 
 `execution` is `in-process` (the default) or `isolated`. In `isolated` mode the host still loads
@@ -492,9 +497,10 @@ The loader can verify an assembly digest and an ECDSA P-256/SHA-256 signature be
   is still checked, so a tampered claim fails closed.
 - `RL_MODULE_TRUST_MODE=pinned` requires every module to carry a matching digest and signature.
 - `RL_MODULE_TRUST_KEY=/path/to/public.pem` supplies the trust anchor. A private-key PEM is refused.
-- The launcher embeds the official release key, so a default installation verifies the official
-  registry and its packages. The fingerprint is in
-  [`README.md`](../README.md); a custom key file replaces the embedded anchor.
+- The launcher embeds the official registry and module anchors, so a default installation verifies
+  the official registry and its packages. Fingerprints and rotation rules are in
+  [`rook-registry/keys/README.md`](https://github.com/rookstudio/rook-registry/blob/main/keys/README.md);
+  a custom key file replaces the embedded anchor.
 
 The signature covers this exact UTF-8 text, with permissions sorted ordinally. Version 1 (or an
 absent `signatureVersion`):
@@ -510,32 +516,46 @@ ordinal path:
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n2\n<path>\t<sha256>\n...
 ```
 
-`signatureVersion: 2` requires a non-empty `files` array that includes the entry `assembly`. Every
-listed path must be relative and contain no `..`, absolute root, backslash, drive/stream separator
-or NUL; it must resolve inside the module directory, name a regular file and match the listed
-SHA-256. The manifest `sha256` stays the entry assembly's digest and must match its `files` entry.
-The loader and audit refuse a package whose listed file is missing or mismatched, and refuse every
-regular file under the module directory except `module.json` that `files` does not name; symlinks
-and other reparse points are skipped while enumerating and refused when listed. `signatureVersion:
-1` (or absent) keeps the entry-only payload, must not declare `files`, and covers only `assembly`;
-it is accepted only outside pinned trust, while a pinned host refuses it and requires v2.
+Version 3 appends the declaration lines before the file lines:
 
-Removing `files` or `signatureVersion` from a version-2 manifest turns it into a version-1
-manifest whose canonical text cannot reproduce the version-2 signature, so verification fails
-closed. A version-2 manifest with a `files` list but no matching signature still has its file
-list checked under permissive trust, but is reported as digest-only or unsigned, never signed.
+```text
+<id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n3\n
+<schemaVersion>\n<kind>\n<distribution>\n<assembly>\n<entry>\n<execution>\n
+<contractVersion-or-empty>\n<after-joined>\n<sorted settings>\n<sorted capabilities>\n
+<path>\t<sha256>\n...
+```
 
-The digest covers the entry assembly's file bytes. A version-2 signature additionally covers
-every listed sibling: another DLL or a data file that changes no longer loads. A registry install
-also verifies the whole package archive's SHA-256 before extraction; a local directory install has
-no such archive digest, so the manifest check is the only integrity check there. The launcher never
-holds a private key. Once a module
+Version 3 covers every file and the manifest declarations the loader acts on: schema version,
+kind, distribution, assembly, entry, execution mode, contract version, `after` order, settings and
+capabilities. Changing any of them requires re-signing. Version 3 is the signer default.
+
+`signatureVersion: 2` and `3` require a non-empty `files` array that includes the entry `assembly`.
+Every listed path must be relative and contain no `..`, absolute root, backslash, drive/stream
+separator or NUL; it must resolve inside the module directory, name a regular file and match the
+listed SHA-256. The manifest `sha256` stays the entry assembly's digest and must match its `files`
+entry. The loader and audit refuse a package whose listed file is missing or mismatched, and refuse
+every regular file under the module directory except `module.json` that `files` does not name;
+symlinks and other reparse points are skipped while enumerating and refused when listed.
+`signatureVersion: 1` (or absent) keeps the entry-only payload, must not declare `files`, and covers
+only `assembly`; it is accepted only outside pinned trust. A pinned host accepts version 2 or 3 and
+refuses version 1.
+
+Removing `files` or `signatureVersion` from a version-2 or version-3 manifest turns it into a
+version-1 manifest whose canonical text cannot reproduce the older signature, so verification
+fails closed. A version-2/3 manifest with a `files` list but no matching signature still has its
+file list checked under permissive trust, but is reported as digest-only or unsigned, never signed.
+
+The digest covers the entry assembly's file bytes. A version-2 or version-3 signature additionally
+covers every listed sibling: another DLL or a data file that changes no longer loads. A registry
+install also verifies the whole package archive's SHA-256 before extraction; a local directory
+install has no such archive digest, so the manifest check is the only integrity check there. The
+launcher never holds a private key. Once a module
 passes, `LoadedModule.Verification` records `Unsigned`, `DigestOnly`, `SignedEntryOnly` (a valid
 signature-version-1 signature outside pinned trust: the entry assembly only) or `Signed` (a valid
-signature-version-2 signature: the whole listed directory), and `LoadedModule.Permissions` preserves the manifest's
-advisory permission names. That record is derived from verification, not from the manifest's claimed
-fields: an unsigned module is never reported as `Signed`, even if `module.json` contains a
-`signature` string. `rl module list` and `module audit` report the deployment trust mode plus each
+signature-version-2 or 3 signature: the whole listed directory), and `LoadedModule.Permissions`
+preserves the manifest's advisory permission names. That record is derived from verification, not
+from the manifest's claimed fields: an unsigned module is never reported as `Signed`, even if
+`module.json` contains a `signature` string. `rl module list` and `module audit` report the deployment trust mode plus each
 module's verified evidence with the stable machine strings `unsigned`, `digest-only`,
 `signed-entry-only` and `signed`, without loading module code; a manifest that merely declares a
 signature is not labelled signed until its digest and signature verify.
@@ -788,9 +808,10 @@ RL_MODULE_TRUST_MODE=pinned RL_MODULE_TRUST_KEY=$PWD/publisher-public.pem \
 
 The script lists every regular file below the package directory except `module.json` itself (all
 DLLs, the entry assembly, PDBs and data files; the strict list, not only `*.dll`), sorts them by
-ordinal path, computes each SHA-256, writes `signatureVersion: 2` and `files`, then signs the
-version-2 canonical text and stores a base64 ECDSA-P256/SHA-256 signature in `module.json`. Pass
-`--v1` to keep the legacy entry-assembly-only payload (no `files`, no `signatureVersion`).
-Re-sign after changing any identity field, any listed file or the permissions. A checked-in
-private key is never acceptable; the trust history records signer fingerprints so a key change is
-visible.
+ordinal path, computes each SHA-256, and signs the version-3 canonical text by default. Version 3
+writes `signatureVersion: 3` and `files` and also binds the manifest declarations above; version 2
+writes `signatureVersion: 2` and the file list only; version 1 writes the legacy
+entry-assembly-only payload (no `files`, no `signatureVersion`). Pass `--v2` or `--v1` to select an
+older payload. Re-sign after changing any identity field, any listed file, the permissions, or a
+version-3 declaration. A checked-in private key is never acceptable; the trust history records
+signer fingerprints so a key change is visible.

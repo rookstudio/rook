@@ -111,7 +111,8 @@ without consulting `SHA256SUMS` or its signature.
 
 ## Install
 
-Build or download `rl-linux-x64.tar.gz`, then run the user-level installer from this repository:
+Build or download `rl-linux-x64.tar.gz`, then run the user-level installer from this repository.
+The release archive contains `rl` and `modules/`, not the installer:
 
 ```bash
 scripts/install.sh path/to/rl-linux-x64.tar.gz
@@ -131,12 +132,14 @@ scripts/install.sh --completion fish path/to/rl-linux-x64.tar.gz
 Without the installer:
 
 ```bash
-mkdir -p ~/.local/opt/rook
-tar -xzf rl-linux-x64.tar.gz -C ~/.local/opt/rook
-ln -sfn ~/.local/opt/rook/rl ~/.local/bin/rl
+cli_root="${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli"
+mkdir -p "$cli_root" "$HOME/.local/bin"
+tar -xzf rl-linux-x64.tar.gz -C "$cli_root"
+ln -sfn "$cli_root/rl" "$HOME/.local/bin/rl"
 ```
 
-Keep the bundled `modules/` beside the executable. `rl` discovers those modules relative to the
+This is the same tree the installer and `rl update apply` manage. Keep the bundled `modules/`
+beside the executable. `rl` discovers those modules relative to the
 executable's real path, so a symlink is safe but a copied lone binary is not a complete install.
 Game modules are installed separately into `$XDG_DATA_HOME/rook/user-modules`; that directory
 lives outside both install roots and survives reinstall and upgrade.

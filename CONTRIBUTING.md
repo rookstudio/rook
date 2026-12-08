@@ -25,7 +25,8 @@ Three source dependencies live beside this repository:
 
 - **Rook Core** provides `Re.Abi`, the contract packages and conformance tools at
   `../rook-core`;
-- **Respect.CommandLine** provides parsing, routing, help and completion through `RespectRoot`;
+- **Respect.CommandLine** provides parsing, routing, help and completion through `RespectRoot`
+  ([repository](https://github.com/Hoxiee/Respect.CommandLine));
 - **ReLib** provides Minecraft metadata resolution and launch assembly through `ReLibRoot`.
 
 `Directory.Build.props` defines the local defaults and the per-machine overrides. CI checks out

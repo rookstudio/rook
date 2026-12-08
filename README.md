@@ -43,9 +43,11 @@ you install on top of it.
 - **Isolated profiles.** Named launch profiles, managed Wine/Proton prefixes, runners, DXVK/VKD3D
   components and per-profile environment or arguments.
 - **Shared builds.** Portable `RLSHARE1` profile codes and feeds, with per-file review where the
-  game provides a manifest. No hosted account or discovery backend.
+  game provides a manifest. Shared attachments are capped at 24 MiB; worlds and large asset packs
+  stay outside the feature.
 - **Multiplayer.** `RLPARTY1` invites over an iroh tunnel, TCP and UDP, optional per-guest
-  admission, reconnect and a signed community relay directory.
+  admission, reconnect and a signed community relay directory. Live game joins remain per-game and
+  are marked in the support matrix; no game join is live-verified yet.
 - **One command-line surface, one early shell.** The scriptable terminal CLI (`rl`) is the primary
   and supported interface. The desktop shell is an early test surface over the same daemon, product
   store and module loader.
@@ -56,7 +58,7 @@ you install on top of it.
 
 | Audience | What Rook is today |
 |---|---|
-| Player | A universal launcher and mod manager for the games listed in the support matrix. |
+| Player | A multi-ecosystem launcher and mod manager for the games listed in the support matrix. |
 | Advanced user | A local, scriptable environment with a CLI, JSON output and recoverable operations. |
 | Module developer | A public module SDK and host contract that are still being stabilized. |
 | Contributor | An early-stage platform with a working product and many recorded gaps. |
@@ -66,7 +68,8 @@ you install on top of it.
 Support is two different questions: how a game is integrated, and how far that integration has been
 verified. Rook uses five integration levels — native module, family data pack, external launcher,
 library only and catalog only — and three verification levels — live-tested, automated and
-unverified. The exact per-game table is [`docs/support-matrix.md`](docs/support-matrix.md).
+unverified. The summary is [`docs/support-matrix.md`](docs/support-matrix.md); `rl recipe catalog`
+lists every catalog game and its reason.
 
 | Level | Meaning |
 |---|---|
@@ -74,7 +77,7 @@ unverified. The exact per-game table is [`docs/support-matrix.md`](docs/support-
 | Family integration | A signed data pack for a closed BepInEx/Thunderstore or MelonLoader family, executed by the shared `recipes` runtime. |
 | External launcher | Rook organizes the entry and hands install, update and launch to Steam or another client. |
 | Library only | Rook imports or records a launch recipe and metadata; it does not own the game files. |
-| Catalog only | Rook knows the game but has no effectful integration yet. |
+| Catalog only | Rook knows the game in the recipes catalog but has no data pack for it; a separate compiled module may still exist. |
 
 On this line there are **7 compiled game modules** in `rook-games`, **316 family packs** (314
 generated plus curated Valheim and R.E.P.O.) and a **412-game catalog**. A catalog entry is not a
@@ -96,18 +99,26 @@ The primary distribution is a self-contained Linux x86-64 archive. It needs no s
 and contains no game; games are separate startup modules, and official packages are signed.
 
 ```bash
-# Download rl-linux-x64.tar.gz from the latest release, then:
-mkdir -p ~/.local/opt/rook
-tar -xzf rl-linux-x64.tar.gz -C ~/.local/opt/rook
-ln -sfn ~/.local/opt/rook/rl ~/.local/bin/rl
+# Download the archive and checksum list from the latest release, then:
+base=https://github.com/rookstudio/rook/releases/latest/download
+curl -fLO "$base/rl-linux-x64.tar.gz"
+curl -fLO "$base/SHA256SUMS"
+sha256sum --ignore-missing -c SHA256SUMS
+
+# Manual install into the same root the installer and updater manage:
+cli_root="${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli"
+mkdir -p "$cli_root" "$HOME/.local/bin"
+tar -xzf rl-linux-x64.tar.gz -C "$cli_root"
+ln -sfn "$cli_root/rl" "$HOME/.local/bin/rl"
 rl --version
 rl status
 ```
 
-Keep the bundled `modules/` directory beside the executable; a copied lone binary is not a complete
-install. Verify the archive against the release `SHA256SUMS` and its signature before trusting it.
-The full installer, checksum and signature path, desktop bundle and update commands are in
-[`docs/install.md`](docs/install.md).
+The manual path verifies the archive digest. The source `scripts/install.sh` additionally verifies
+`SHA256SUMS.sig` against the embedded release key and stages the tree atomically; the release
+archive does not contain the installer. Keep the bundled `modules/` directory beside the
+executable; a copied lone binary is not a complete install. The full installer, checksum and
+signature path, desktop bundle and update commands are in [`docs/install.md`](docs/install.md).
 
 Install a game module, then ask what is missing:
 
@@ -169,9 +180,10 @@ recipes modules installed.
 ## Architecture
 
 The base launcher is the app half: the extension-point broker, the kernel, durable product
-services, the CLI and the desktop transport. The SDK half is
+services, the CLI and the desktop transport. The contract and ABI core is
 [`rook-core`](https://github.com/rookstudio/rook-core): the ABI, contract packages and conformance
-bench a module compiles against. The base artifact contains no game module, game command group or
+bench. The module SDK packages (`Re.Module.Contracts`, `Re.Module.Sdk`) are built in this
+repository. The base artifact contains no game module, game command group or
 game-specific branch. A game becomes available by installing a module; a module is discovered
 through a registry or a local package.
 
@@ -200,6 +212,12 @@ Prerequisites: the .NET 10 SDK, Rust (`cargo`) with `protoc`, Python 3, `jq`, `b
 `tar`, `sha256sum` and `openssl` for the gates. The desktop shell additionally needs Flutter and an
 X11/Wayland session; without Flutter the launcher gate skips the desktop package step.
 
+This repository is one checkout in a workspace. Clone `rook-core`, `Respect.CommandLine`
+([repository](https://github.com/Hoxiee/Respect.CommandLine)) and ReLib beside it before running
+the gate; `gate.sh` hard-fails without `rook-core`, and `--app-only` still needs
+`Respect.CommandLine` for the project reference. [`CONTRIBUTING.md`](CONTRIBUTING.md) lists the
+exact sibling paths and path properties.
+
 ```bash
 ./gate.sh
 ```
@@ -209,8 +227,9 @@ enforces the skip, English-only and per-assembly baselines, publishes the self-c
 `rl-linux-x64.tar.gz` and smoke-tests it without a system .NET runtime. It is also the release build.
 A normal gate does not publish and does not sign with the release keys.
 
-A green gate is engineering evidence, not a production-readiness claim. The four verification
-levels are defined in [`STATUS.md`](STATUS.md).
+A green gate is engineering evidence, not a production-readiness claim. The four project-maturity
+levels (build, contract, integration and production readiness) are defined in
+[`STATUS.md`](STATUS.md).
 
 Cross-repository work uses the workspace conductor:
 

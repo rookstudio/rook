@@ -15,9 +15,11 @@ supported.
   `MODULE_SIGNING_KEY`; the SDK uses NuGet Trusted Publishing with the `NUGET_USER` profile-name
   secret and a nuget.org
   policy. A machine without these can run the gate and build artifacts but cannot publish. Registry
-  packages and `relays.json` are published by the `registry-v*` tag workflow, which runs
+  packages and `relays.json` can be published by the `registry-v*` tag workflow, which runs
   `rook-registry/scripts/release-registry.sh`; the tagged tree must contain the staged archives, and
-  the manual script remains the fallback. An expired or withdrawn registry release is handled by
+  the manual script remains the fallback. The current published releases were produced with the
+  manual script and the `registry-YYYY-MM-DD.N` tag convention; the automated workflow path remains
+  release-operation work. An expired or withdrawn registry release is handled by
   republishing the generated branch, not by deleting immutable release assets.
 - Four distinct official ECDSA P-256 keys now sign updates/checksums, registry documents, module
   manifests and revocations. The launcher and installers embed only public halves. Rotation is a
@@ -102,11 +104,12 @@ supported.
 - `Re.Module.Testing` is a source/project-reference test host, not a standalone NuGet package;
   external scaffolds use conformance unless they add that project reference.
 - A `signatureVersion: 2` signature covers every regular file in the module directory except
-  `module.json`, and the loader refuses any unlisted regular file; all official packages from
-  `registry-2026-11-29.2` are v2. Version 1 is `signed-entry-only` and is accepted only outside
-  pinned trust; a pinned host refuses it and requires v2. Registry installs verify a whole-archive
-  SHA-256 before extraction; a local directory install has no archive digest, so only v2 binds
-  sibling files.
+  `module.json`, and the loader refuses any unlisted regular file. `signatureVersion: 3` also binds
+  the manifest declarations the loader acts on (entry point, kind, distribution, execution,
+  `after` ordering, settings and capabilities), so changing one requires re-signing. Version 1 is
+  `signed-entry-only` and is accepted only outside pinned trust; a pinned host refuses it and
+  accepts version 2 or 3. Registry installs verify a whole-archive SHA-256 before extraction; a
+  local directory install has no archive digest, so versions 2 and 3 bind sibling files.
 - `rl module verify` is trust-only: it checks manifest, compatibility, digest, signature,
   revocation and declared dependencies without loading the assembly. `install`, `update`, `rollback`,
   `registry install` and `registry update` do run the package's module code during staging

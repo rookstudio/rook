@@ -8,8 +8,8 @@ releases.
 Approval tests and contract locks exist to make every public-surface change deliberate. They are
 change control, not a long-term compatibility guarantee.
 
-This page is the source of truth for project maturity. Other documents link here instead of
-repeating a status claim.
+This page is the source of truth for project maturity. Other documents link here for the full
+position and may repeat only the headline status.
 
 ## What version `1.0.0` means
 
@@ -33,9 +33,9 @@ The latest release is built from a tag. `main` may contain newer, unreleased wor
 documented in this repository may not be present in the last downloadable release. A release is
 verified by the same gates as `main`, but only the tag defines the released content.
 
-## What is already verified
+## Evidence levels
 
-| Level | What it proves |
+| Evidence level | What it proves |
 |---|---|
 | Build verification | The project compiles with warnings as errors. |
 | Contract verification | API baselines and contract locks match the recorded decision. |

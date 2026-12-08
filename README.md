@@ -80,8 +80,10 @@ lists every catalog game and its reason.
 | Catalog only | Rook knows the game in the recipes catalog but has no data pack and no compiled module for it. |
 
 On this line there are **7 compiled game modules** in `rook-games`, **316 family packs** (314
-generated plus curated Valheim and R.E.P.O.) and a **412-game catalog**. A catalog entry is not a
-promise that the game can be installed.
+generated plus curated Valheim and R.E.P.O.) and a **412-game catalog**. Only Minecraft is
+Live-tested; the other six compiled modules are Automated; 314 of the 316 family packs are
+Unverified per game. A catalog entry is not a promise that the game can be installed; the
+[`support matrix`](docs/support-matrix.md) carries the per-level detail.
 
 | Platform | Status |
 |---|---|
@@ -99,10 +101,11 @@ The primary distribution is a self-contained Linux x86-64 archive. It needs no s
 and contains no game; games are separate startup modules, and official packages are signed.
 
 ```bash
-# Download the archive and checksum list from the latest release, then:
+# Fresh install. Download the archive, checksum list and signature from the latest release, then:
 base=https://github.com/rookstudio/rook/releases/latest/download
 curl -fLO "$base/rl-linux-x64.tar.gz"
 curl -fLO "$base/SHA256SUMS"
+curl -fLO "$base/SHA256SUMS.sig"
 sha256sum --ignore-missing -c SHA256SUMS
 
 # Manual install into the same root the installer and updater manage:
@@ -110,15 +113,18 @@ cli_root="${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli"
 mkdir -p "$cli_root" "$HOME/.local/bin"
 tar -xzf rl-linux-x64.tar.gz -C "$cli_root"
 ln -sfn "$cli_root/rl" "$HOME/.local/bin/rl"
+export PATH="$HOME/.local/bin:$PATH"
 rl --version
 rl status
 ```
 
-The manual path verifies the archive digest. The source `scripts/install.sh` additionally verifies
-`SHA256SUMS.sig` against the embedded release key and stages the tree atomically; the release
-archive does not contain the installer. Keep the bundled `modules/` directory beside the
-executable; a copied lone binary is not a complete install. The full installer, checksum and
-signature path, desktop bundle and update commands are in [`docs/install.md`](docs/install.md).
+The manual path verifies the archive digest. For a signature-verified install, run
+`scripts/install.sh` from a checkout at the release tag: the source installer verifies
+`SHA256SUMS.sig` against the embedded release key and stages the tree atomically. The release
+archive does not contain the installer. Use `rl update apply` for upgrades, not this block. Keep the
+bundled `modules/` directory beside the executable; a copied lone binary is not a complete install.
+The full installer, checksum and signature path, desktop bundle and update commands are in
+[`docs/install.md`](docs/install.md).
 
 Install a game module, then ask what is missing:
 

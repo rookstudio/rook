@@ -23,7 +23,8 @@ but they are not the same claim.
 | Unverified | The code path exists but no real client or platform run has been recorded. |
 
 Native integration and live testing are independent. A compiled module can be automated but not
-live-tested; a data pack can be live-tested without a compiled module.
+live-tested; a data pack can be live-tested without a compiled module. A catalog-only entry is not
+assigned a verification level because it has no integration.
 
 ## Official compiled games
 
@@ -54,7 +55,7 @@ are catalog-only.** `rl recipe catalog` prints the reason for each.
 | Valheim | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; a live client run is unverified. Steam owns install; BepInEx and packages are pack-owned. Direct or Steam handoff. |
 | R.E.P.O. | Family (`recipes`, curated pack) | Automated | Fake Steam/Thunderstore path; a live client run is unverified. Same runtime as Valheim; direct or Steam handoff. |
 | 314 generated packs | Family (`recipes`) | Unverified | Generated from the pinned ecosystem snapshot. The supply and schema are gated, but no individual game install is live-tested. Closed BepInEx/MelonLoader family only. |
-| 95 catalog-only entries | Catalog only | Unverified | No recipes pack and no compiled module. Another loader family, install rules the closed family cannot express, or no supported store binding. |
+| 95 catalog-only entries | Catalog only | — | No recipes pack and no compiled module. Another loader family, install rules the closed family cannot express, or no supported store binding. |
 
 Every game in the catalog is listed. A game can be installed and launched only through a pack or a
 compiled module above; a catalog entry alone is not an integration. Use
@@ -67,7 +68,7 @@ compiled module above; a catalog entry alone is not an integration. Use
 | Installed Steam apps | External launcher | Automated | Fake Steam roots. A live client run is unverified. Steam owns download, compatibility tool and process; Rook lists and hands off. |
 | Local library entries | Library only | Automated | Imports from Lutris, Steam shortcuts, Heroic, GOG, Bottles and RetroArch; native, Wine, Proton, emulator and wrapper launch recipes. |
 | Netplay | Platform capability | Automated | Sidecar state/control tests plus the opt-in live Linux host/guest script; Windows CI smoke. TCP/UDP tunnels, invites, admission, reconnect. No game join is live-verified yet. |
-| Shared profiles | Platform capability | Automated | Portable codes, feeds and attachments; no hosted discovery or account backend. |
+| Shared profiles | Platform capability | Automated | Portable codes, feeds and attachments; no hosted discovery or account backend. Attachments are capped at 24 MiB. |
 
 ## Where the evidence lives
 

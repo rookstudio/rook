@@ -16,7 +16,7 @@ Two required checks enforce it in every managed repository:
 | Check | What it proves |
 |---|---|
 | `gate` | The repository's own authority: build, tests, baselines, packaging and its domain rules. |
-| `workspace` | State, frozen contracts and the downstream consumer build, run by the conductor from `rook` `main`, not from the pull request under test. |
+| `workspace` | State, frozen contracts, the friction register and the downstream consumer build, run by the conductor from `rook` `main`, not from the pull request under test. |
 
 Both run on `pull_request` and `merge_group`; the nightly train covers `main` after the queue. The
 `main-protected` ruleset
@@ -72,6 +72,15 @@ hide that; it refuses to pretend the train is green. Use the ordinary sequence:
 A temporary compatibility shim is acceptable when it is named and has a removal condition. Moving
 a sibling pin to the old commit is not: `check-state.sh` rejects it precisely because it hides this
 window.
+
+## Friction register
+
+[`friction/`](friction/) records failure modes that cost real work: symptom, cause, resolution and
+the guard that now prevents recurrence. A fixed entry needs a guard that exists in the workspace;
+open entries name the next step; accepted entries name the decision. `INDEX.md` is generated.
+
+`friction.py check` runs in `verify.sh`, the required `workspace` job and the hooks. The schema and
+commands are in [`friction/README.md`](friction/README.md).
 
 ## Frozen contracts
 

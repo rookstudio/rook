@@ -1,5 +1,5 @@
 name: workspace
-description: Cross-repository state, frozen-contract and downstream-build enforcement.
+description: Cross-repository state, frozen-contract, friction-register and downstream-build enforcement.
 author: rookstudio
 inputs:
   caller:
@@ -33,6 +33,12 @@ runs:
         ROOT: ${{ inputs.root }}
         CALLER: ${{ inputs.caller }}
       run: '"$GITHUB_ACTION_PATH/check-contracts.sh" --root "$ROOT" --caller "$CALLER"'
+
+    - name: friction register
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+      run: '"$GITHUB_ACTION_PATH/friction/friction.py" check --root "$ROOT"'
 
     - name: contract change policy
       if: inputs.base-sha != ''

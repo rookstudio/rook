@@ -28,4 +28,7 @@ $cyrillic"
 "$root/rook/workspace/check-state.sh" --root "$root" --allow-dirty --repo "$repo_root" \
   || fail 'workspace state check failed'
 
+"$root/rook/workspace/friction/friction.py" check --root "$root" \
+  || fail 'friction register check failed'
+
 printf 'pre-commit: harness checks green\n'

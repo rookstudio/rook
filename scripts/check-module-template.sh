@@ -77,4 +77,31 @@ grep -q 'Validation:' "$root/verify.log" || {
     exit 1
 }
 
+# Verification is a trust-only check. Install and invoke the generated module so the published
+# host must actually provide the shared SDK assembly and load a module built against it.
+env \
+    HOME="$root/home" \
+    DOTNET_CLI_HOME="$root/dotnet" \
+    XDG_STATE_HOME="$root/state" \
+    XDG_DATA_HOME="$root/data" \
+    XDG_CONFIG_HOME="$root/config" \
+    "$rl" --no-color module install "$publish" >"$root/install.log" 2>&1 || {
+    cat "$root/install.log" >&2
+    exit 1
+}
+env \
+    HOME="$root/home" \
+    DOTNET_CLI_HOME="$root/dotnet" \
+    XDG_STATE_HOME="$root/state" \
+    XDG_DATA_HOME="$root/data" \
+    XDG_CONFIG_HOME="$root/config" \
+    "$rl" --no-color templateprobe hello world >"$root/hello.log" 2>&1 || {
+    cat "$root/hello.log" >&2
+    exit 1
+}
+grep -q 'Hello, world' "$root/hello.log" || {
+    printf 'installed template module did not execute its command\n' >&2
+    exit 1
+}
+
 printf 'module template check passed: %s\n' "$root/output/$module"

@@ -118,13 +118,20 @@ rl --version
 rl status
 ```
 
-The manual path verifies the archive digest. For a signature-verified install, run
-`scripts/install.sh` from a checkout at the release tag: the source installer verifies
-`SHA256SUMS.sig` against the embedded release key and stages the tree atomically. The release
-archive does not contain the installer. Use `rl update apply` for upgrades, not this block. Keep the
-bundled `modules/` directory beside the executable; a copied lone binary is not a complete install.
-The full installer, checksum and signature path, desktop bundle and update commands are in
-[`docs/install.md`](docs/install.md).
+The manual path verifies the archive digest. For a signature-verified install, use the installer
+from the matching release tag; it verifies `SHA256SUMS.sig` against the embedded release key and
+stages the tree atomically:
+
+```bash
+# Replace <release-tag> with the tag of the release you downloaded.
+git clone --branch <release-tag> --depth 1 https://github.com/rookstudio/rook.git
+./rook/scripts/install.sh rl-linux-x64.tar.gz
+```
+
+The release archive does not contain the installer. Use `rl update apply` for upgrades, not this
+block. Keep the bundled `modules/` directory beside the executable; a copied lone binary is not a
+complete install. The full installer, checksum and signature path, desktop bundle and update
+commands are in [`docs/install.md`](docs/install.md).
 
 Install a game module, then ask what is missing:
 

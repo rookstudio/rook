@@ -123,8 +123,11 @@ internal sealed class ProcessSteamCommandRunner : ISteamCommandRunner
             {
                 FileName = spec.Program,
                 UseShellExecute = false,
-                RedirectStandardOutput = !handoff,
-                RedirectStandardError = !handoff,
+                // Even a handoff must not inherit the caller's stdout/stderr: Steam's
+                // descendants keep those descriptors open and a piped `rl recipe play` then
+                // waits for a game/Steam process that it never owns.
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
                 CreateNoWindow = true,
             },
         };
@@ -143,7 +146,11 @@ internal sealed class ProcessSteamCommandRunner : ISteamCommandRunner
         }
 
         if (handoff)
+        {
+            _ = DrainAsync(process.StandardOutput);
+            _ = DrainAsync(process.StandardError);
             return new SteamCommandResult(true, null, string.Empty, string.Empty);
+        }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(DefaultTimeout);
@@ -171,6 +178,23 @@ internal sealed class ProcessSteamCommandRunner : ISteamCommandRunner
             process.ExitCode,
             await stdout.ConfigureAwait(false),
             await stderr.ConfigureAwait(false));
+    }
+
+    private static async Task DrainAsync(StreamReader reader)
+    {
+        try
+        {
+            var buffer = new char[4096];
+            while (await reader.ReadAsync(buffer).ConfigureAwait(false) > 0)
+            {
+            }
+        }
+        catch (Exception exception) when (exception is IOException
+            or ObjectDisposedException
+            or InvalidOperationException)
+        {
+            // The handoff process may exit or be disposed before its pipe drains.
+        }
     }
 
     private static async Task<string> ReadAfterKillAsync(Task<string> read)

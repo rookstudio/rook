@@ -19,10 +19,13 @@ public static class ProcessProbe
         {
             if (string.IsNullOrWhiteSpace(raw))
                 continue;
-            var name = stripExe && raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-                ? raw[..^4]
-                : raw;
-            if (processes.Find(name).Running)
+            // Wine exposes Windows process names with their .exe suffix on Linux, while a
+            // native Linux name usually has none. Query the exact name first, then the stripped
+            // alias, so both shapes match without guessing the host OS.
+            if (processes.Find(raw).Running)
+                return true;
+            if (stripExe && raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                && processes.Find(raw[..^4]).Running)
                 return true;
         }
         return false;

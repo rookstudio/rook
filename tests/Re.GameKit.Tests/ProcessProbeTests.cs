@@ -6,11 +6,19 @@ namespace Re.GameKit.Tests;
 public sealed class ProcessProbeTests
 {
     [Fact]
-    public void FindsAnyNameAndStripsExe()
+    public void FindsAnyNameAndStripsExeAsAFallback()
     {
         var query = new Query("Game");
         ProcessProbe.IsRunning(query, ["Game.exe", "other"]).Should().BeTrue();
-        query.Names.Should().Contain("Game");
+        query.Names.Should().Contain("Game.exe").And.Contain("Game");
+    }
+
+    [Fact]
+    public void FindsAWindowsNameWithItsExeSuffix()
+    {
+        var query = new Query("REPO.exe");
+        ProcessProbe.IsRunning(query, ["REPO.exe"]).Should().BeTrue();
+        query.Names.Should().Contain("REPO.exe");
     }
 
     [Fact]

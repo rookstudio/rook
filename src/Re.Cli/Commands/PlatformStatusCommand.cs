@@ -59,8 +59,18 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
         }
 
         var fields = new List<ResultField>(views.Length * 4);
-        var ready = new List<PresentedCard>();
-        var needsSetup = new List<PresentedCard>();
+        var needsSetup = new List<LauncherGameView>();
+        var ready = new List<LauncherGameView>();
+        // A storefront can report every app it knows, so a single missing app is not enough
+        // evidence that a card is catalogue filler. Collapse only a group large enough to be a
+        // catalogue; a dedicated module's one "not installed" card stays actionable.
+        var catalogIds = views
+            .Where(IsStorefrontRow)
+            .GroupBy(game => game.Capabilities.ExternalStore!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() >= CatalogGroupThreshold)
+            .SelectMany(group => group.Select(game => game.Id))
+            .ToHashSet(StringComparer.Ordinal);
+        var catalog = new List<LauncherGameView>();
         foreach (var view in views)
         {
             var next = view.Next ?? GameStatusProjection.Ready;
@@ -68,40 +78,106 @@ public sealed class PlatformStatusCommand(PlatformStatusSource source)
             fields.Add(new ResultField("Ready", view.Ready ? "ready" : "not ready"));
             fields.Add(new ResultField("Summary", view.Summary));
             fields.Add(new ResultField("Next", next));
-            var facts = new List<PresentedField>
-            {
-                PresentedField.Of("Setup", view.Ready ? "ready" : "not ready",
-                    view.Ready ? Emphasis.Positive : Emphasis.Warning),
-                PresentedField.Of("Summary", view.Summary),
-            };
-            if (view.Steps.Count > 0)
-                facts.Add(PresentedField.Of("Steps", $"{view.Steps.Count(step => step.Done)} of {view.Steps.Count} complete"));
             if (view.Stats is { } stats)
             {
                 fields.Add(new ResultField("Playtime", GameStatusProjection.Playtime(stats.TotalSeconds)));
                 if (stats.LastPlayedAt is { } last)
                     fields.Add(new ResultField("Last played", GameStatusProjection.When(last)));
-                facts.Add(PresentedField.Of(
-                    "Playtime", GameStatusProjection.Playtime(stats.TotalSeconds), Emphasis.Muted));
             }
-            if (next != GameStatusProjection.Ready)
-                facts.Add(PresentedField.Of("Next", next, Emphasis.Accent));
-            (view.Ready ? ready : needsSetup).Add(
-                new PresentedCard(view.DisplayName, view.Image, facts));
+
+            // Status is an action list for this machine, not a catalogue: keep installed/local
+            // cards and collapse the rest into one count.
+            if (catalogIds.Contains(view.Id))
+                catalog.Add(view);
+            else
+                (view.Ready ? ready : needsSetup).Add(view);
         }
 
-        // Only the human view puts unfinished setups first; the wire payload keeps module order.
         var sections = new List<PresentationSection>();
         if (needsSetup.Count > 0)
-            sections.Add(new CardsSection(needsSetup) { Title = $"Needs attention ({needsSetup.Count})" });
+            sections.Add(StatusTable("Needs attention", needsSetup));
         if (ready.Count > 0)
-            sections.Add(new CardsSection(ready) { Title = $"Ready ({ready.Count})" });
+            sections.Add(StatusTable("Ready", ready));
+        if (catalog.Count > 0)
+        {
+            var store = catalog
+                .Select(game => game.Capabilities.ExternalStore)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            var where = store.Length == 1 ? StoreName(store[0]!) : "your game store";
+            sections.Add(new FieldsSection([
+                PresentedField.Of(
+                    "Advice", $"Install one in {where} to add it here.", Emphasis.Muted),
+            ]) { Title = $"Not installed ({catalog.Count})" });
+        }
         return new RichProductResult(
             true,
             fields,
             new PresentationView(sections),
             new LauncherGameList(views));
     }
+
+    /// <summary>One row a storefront adds for an app without local content. Rows like this are
+    /// only collapsed when their store contributes several; a lone card remains actionable.</summary>
+    private static bool IsStorefrontRow(LauncherGameView game) =>
+        !game.Ready
+        && game.InstallState == LauncherGameInstallState.NotInstalled
+        && !string.IsNullOrWhiteSpace(game.Capabilities.ExternalStore)
+        && game.Stats is null
+        && game.Instances.Count == 0
+        && string.IsNullOrWhiteSpace(game.SelectedInstanceId);
+
+    /// <summary>The compact status list: one row per game, no cover image and no repeated
+    /// readiness prose. The next command stays a full cell so it can be copied.</summary>
+    private static TableSection StatusTable(string title, IReadOnlyList<LauncherGameView> games)
+    {
+        var rows = games.Select(game =>
+        {
+            var playtime = game.Stats is { TotalSeconds: > 0 } stats
+                ? $" ({GameStatusProjection.Playtime(stats.TotalSeconds)})"
+                : string.Empty;
+            var next = NextAction(game);
+            return (IReadOnlyList<PresentedValue>)
+            [
+                new(game.DisplayName + playtime),
+                new(game.Summary, game.Ready ? Emphasis.Muted : Emphasis.Warning),
+                next == GameStatusProjection.Ready
+                    ? new("—", Emphasis.Muted)
+                    : new PresentedValue(next, next.StartsWith("rl ", StringComparison.Ordinal)
+                        ? Emphasis.Accent
+                        : Emphasis.Muted),
+            ];
+        }).ToArray();
+        return new TableSection(["Game", "Summary", "Next"], rows)
+        {
+            Title = $"{title} ({games.Count})",
+        };
+    }
+
+    /// <summary>A prose "next" can repeat the summary; a table cell prefers the copyable command
+    /// from the same step list.</summary>
+    private static string NextAction(LauncherGameView game)
+    {
+        if (!string.IsNullOrWhiteSpace(game.Next))
+            return IsCommand(game.Next) ? game.Next : GameStatusProjection.Ready;
+        var command = game.Steps
+            .FirstOrDefault(step => !step.Done && IsCommand(step.Command))?.Command
+            ?? game.Steps.LastOrDefault(step => IsCommand(step.Command))?.Command;
+        return command ?? GameStatusProjection.Ready;
+    }
+
+    private static bool IsCommand(string? value) =>
+        value is not null && value.StartsWith("rl ", StringComparison.Ordinal);
+
+    /// <summary>A storefront group must be at least this large before its uninstalled rows are
+    /// treated as catalogue noise rather than individual games worth naming.</summary>
+    private const int CatalogGroupThreshold = 3;
+
+    /// <summary>A capitalized store token for a plain sentence; no game or module name leaks into
+    /// the core.</summary>
+    private static string StoreName(string value) =>
+        char.ToUpperInvariant(value[0]) + value[1..];
 
     /// <summary>The next thing a person should run: the first undone step that names a command,
     /// otherwise the last step that names one, otherwise <c>ready</c>.</summary>

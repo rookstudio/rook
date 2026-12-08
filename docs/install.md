@@ -40,6 +40,7 @@ They share product state, never each other's files.
 Installing an archive needs only:
 
 - Linux x86-64 with `tar`;
+- `curl` to download the release files;
 - `sha256sum` (coreutils) for checksum verification, and `openssl` when the archive ships a
   `SHA256SUMS.sig`;
 - `~/.local/bin` on `PATH` for the `rl` symlink.
@@ -111,34 +112,49 @@ without consulting `SHA256SUMS` or its signature.
 
 ## Install
 
-Build or download `rl-linux-x64.tar.gz`, then run the user-level installer from this repository.
-The release archive contains `rl` and `modules/`, not the installer:
+Download the archive, checksum list and signature from the latest release, then use the installer
+from the matching release tag. The release archive contains `rl` and `modules/`, not the installer:
 
 ```bash
-scripts/install.sh path/to/rl-linux-x64.tar.gz
+base=https://github.com/rookstudio/rook/releases/latest/download
+curl -fLO "$base/rl-linux-x64.tar.gz"
+curl -fLO "$base/SHA256SUMS"
+curl -fLO "$base/SHA256SUMS.sig"
+sha256sum --ignore-missing -c SHA256SUMS
+
+# Replace <release-tag> with the tag of the release you downloaded.
+tag=<release-tag>
+curl -fLO "https://raw.githubusercontent.com/rookstudio/rook/$tag/scripts/install.sh"
+chmod +x install.sh
+./install.sh rl-linux-x64.tar.gz
 ```
 
-It installs the CLI under `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`, replaces the
-previous tree by staging and rename, and links `~/.local/bin/rl` to `cli/rl`.
+The installer verifies `SHA256SUMS.sig` against the embedded release key and installs the CLI
+under `${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli`, replacing the previous tree by staging and
+rename, and links `~/.local/bin/rl` to `cli/rl`. This is a fresh install; use `rl update apply` for
+upgrades.
 
 Optional shell completion:
 
 ```bash
-scripts/install.sh --completion bash path/to/rl-linux-x64.tar.gz
-scripts/install.sh --completion zsh  path/to/rl-linux-x64.tar.gz
-scripts/install.sh --completion fish path/to/rl-linux-x64.tar.gz
+./install.sh --completion bash rl-linux-x64.tar.gz
+./install.sh --completion zsh  rl-linux-x64.tar.gz
+./install.sh --completion fish rl-linux-x64.tar.gz
 ```
 
-Without the installer:
+Without the installer, verify at least the archive digest and extract into the same tree the
+installer and `rl update apply` manage:
 
 ```bash
+sha256sum --ignore-missing -c SHA256SUMS
 cli_root="${XDG_DATA_HOME:-$HOME/.local/share}/rook/cli"
 mkdir -p "$cli_root" "$HOME/.local/bin"
 tar -xzf rl-linux-x64.tar.gz -C "$cli_root"
 ln -sfn "$cli_root/rl" "$HOME/.local/bin/rl"
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-This is the same tree the installer and `rl update apply` manage. Keep the bundled `modules/`
+The manual path does not check `SHA256SUMS.sig`; the installer does. Keep the bundled `modules/`
 beside the executable. `rl` discovers those modules relative to the
 executable's real path, so a symlink is safe but a copied lone binary is not a complete install.
 Game modules are installed separately into `$XDG_DATA_HOME/rook/user-modules`; that directory

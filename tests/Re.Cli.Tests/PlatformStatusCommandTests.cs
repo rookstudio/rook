@@ -231,7 +231,7 @@ public sealed class PlatformStatusCommandTests
         var installed = Status("steam:repo", "Repo", ready: true, "all set") with
         {
             InstallState = LauncherGameInstallState.Installed,
-            Capabilities = new GameCapabilities { ExternalStore = "steam" },
+            Capabilities = new GameCapabilities { ExternalStore = "steam", HasMods = true },
         };
         var local = Status("eco:hytale", "Hytale", ready: false, "Hytale was not found");
         var harness = await BuildAsync(
@@ -271,6 +271,32 @@ public sealed class PlatformStatusCommandTests
         run.Written.Should().Contain("Missing 1")
             .And.Contain("Needs attention (1)")
             .And.NotContain("Not installed (");
+    }
+
+    [Fact]
+    public async Task Status_CollapsesPassiveStorefrontGames()
+    {
+        GameStatus Passive(int index) => Status(
+            $"steam:{index}", $"Store game {index}", ready: true,
+            "Installed (build 1); Steam owns updates.") with
+        {
+            InstallState = LauncherGameInstallState.Installed,
+            Capabilities = new GameCapabilities { ExternalStore = "steam" },
+            Next = $"rl steam play {index} --allow-launch",
+        };
+        var managed = Game("eco:forest", "Forest", ready: true, "Ready; mods active");
+        var harness = await BuildAsync(
+            [new FakeGameStatus(Passive(1)), new FakeGameStatus(Passive(2)), managed]);
+
+        var run = await harness.RunAsync(["status"]);
+
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Ready (1)")
+            .And.Contain("Forest")
+            .And.Contain("Steam library (2)")
+            .And.Contain("Launch these from Steam")
+            .And.NotContain("Store game 1")
+            .And.NotContain("Store game 2");
     }
 
     [Fact]

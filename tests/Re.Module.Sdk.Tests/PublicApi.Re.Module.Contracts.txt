@@ -206,6 +206,8 @@ type Re.Application.Doctor.DoctorCodes
   field System.String ContentGenerationPending = content-generation-pending
   field System.String EffectJournalOk = effect-journal-ok
   field System.String EffectJournalUnclosedIntent = effect-journal-unclosed-intent
+  field System.String GameCompositionConflict = platform.game-composition-conflict
+  field System.String GameCompositionOk = platform.game-composition-ok
   field System.String InstanceStorageInstallIncomplete = instance-storage-install-incomplete
   field System.String InstanceStorageLayoutOutdated = instance-storage-layout-outdated
   field System.String InstanceStorageOk = instance-storage-ok
@@ -578,6 +580,7 @@ type Re.Module.Sdk.ModuleServices
 type Re.Module.Sdk.NetplayGameRegistry
   ctor()
   method Re.Module.Sdk.INetplayGame Find(System.String)
+  method System.Boolean Remove(System.String)
   method System.Void Register(Re.Module.Sdk.INetplayGame)
   property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.INetplayGame> Games
 type Re.Module.Sdk.NetplayHostEndpoint
@@ -1370,6 +1373,19 @@ type Re.Product.GameStatus
   property System.String SelectedAccountId
   property System.String SelectedInstanceId
   property System.String Summary
+type Re.Product.GameStatusConflict
+  ctor(System.String, System.String, System.String)
+  method Re.Product.GameStatusConflict <Clone>$()
+  method System.Boolean Equals(Re.Product.GameStatusConflict)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.GameStatusConflict, Re.Product.GameStatusConflict)
+  method System.Boolean op_Inequality(Re.Product.GameStatusConflict, Re.Product.GameStatusConflict)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String Id
+  property System.String Loser
+  property System.String Winner
 type Re.Product.GameSubjectRef
   ctor(System.String, System.String, System.String)
   method Re.Product.GameSubjectRef <Clone>$()
@@ -1529,9 +1545,11 @@ type Re.Product.IGameStatusRegistry
   event System.EventHandler Changed
   method System.Boolean Remove(System.String)
   method System.Boolean RemoveProvider(Re.Product.IGameStatusProvider)
+  method System.Collections.Generic.IReadOnlyList<Re.Product.GameStatusConflict> ListConflicts()
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.IGameStatus>> ListAsync(System.Threading.CancellationToken)
   method System.Void Add(Re.Product.IGameStatus)
   method System.Void AddProvider(Re.Product.IGameStatusProvider)
+  property System.Collections.Generic.IReadOnlyCollection<System.String> StaticIds
   property System.Int64 Revision
 type Re.Product.IGameUpdate
   method System.Threading.Tasks.Task<Re.Product.GameUpdateCheck> CheckAsync(System.String, System.Threading.CancellationToken)
@@ -1540,6 +1558,9 @@ type Re.Product.IGameUpdate
 type Re.Product.IInstanceOperations
 type Re.Product.IJavaOperations
 type Re.Product.IModOperations
+type Re.Product.IPackAdmission
+  method System.String RevocationReason(System.String, System.String, System.String)
+  method System.String VerifyDocument(System.Byte[], System.String)
 type Re.Product.IPackOperations
 type Re.Product.IPartyInviteSource
   method System.Threading.Tasks.Task<Re.Product.ActivePartyInvite> CurrentAsync(System.Threading.CancellationToken)
@@ -2195,6 +2216,8 @@ type Re.Product.LauncherWindowView
   property System.Int32 Width
 type Re.Product.PartyInviteRegistry
   ctor(System.TimeProvider)
+  method System.Boolean RemoveJoiner(System.String)
+  method System.Boolean RemoveSource(System.String)
   method System.Threading.Tasks.Task<Re.Product.ActivePartyInvite> CurrentAsync(System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.ProductCommandResult> JoinAsync(System.String, System.Boolean, System.String, System.Boolean, Re.Abi.IExecutionContext, System.Threading.CancellationToken)
   method System.Void AddJoiner(Re.Product.IPartyJoinService)
@@ -2568,6 +2591,7 @@ type Re.Product.ServerBrowserQuery
   property System.String Search
 type Re.Product.ServerBrowserRegistry
   ctor()
+  method System.Boolean Remove(System.String)
   method System.Collections.Generic.IReadOnlyList<Re.Product.IServerBrowser> List()
   method System.Void Add(Re.Product.IServerBrowser)
 type Re.Product.Sharing.IShareGame
@@ -2752,6 +2776,7 @@ type Re.Product.Sharing.ShareGamePayload
 type Re.Product.Sharing.ShareGameRegistry
   ctor()
   method Re.Product.Sharing.IShareGame Find(System.String)
+  method System.Boolean Remove(System.String)
   method System.Threading.Tasks.Task<Re.Product.Sharing.IShareGame> FindByTargetAsync(System.String, System.Threading.CancellationToken)
   method System.Void Add(Re.Product.Sharing.IShareGame)
   property System.Collections.Generic.IReadOnlyList<Re.Product.Sharing.IShareGame> Games

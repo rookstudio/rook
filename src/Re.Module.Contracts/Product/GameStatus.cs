@@ -70,7 +70,21 @@ public interface IGameStatusRegistry
     /// come first in registration order, then provider results in provider order; ordinal id
     /// dedupe keeps the first registration when two sources describe the same game.</summary>
     Task<IReadOnlyList<IGameStatus>> ListAsync(CancellationToken ct = default);
+
+    /// <summary>Composition conflicts observed by the most recent <see cref="ListAsync"/> or by a
+    /// duplicate static registration: two sources claimed one game id and the first won. Empty
+    /// when no collision has been seen. This is diagnostic evidence, never a second registry.</summary>
+    IReadOnlyList<GameStatusConflict> ListConflicts() => [];
+
+    /// <summary>The ids claimed by static module contributions. A dynamic provider checks this
+    /// before an effect so a pack cannot act under an id a compiled module already owns.</summary>
+    IReadOnlyCollection<string> StaticIds => [];
 }
+
+/// <summary>One game id claimed twice. <see cref="Winner"/> and <see cref="Loser"/> name the
+/// retained and dropped sources so a doctor or status surface can name both without parsing logs.
+/// </summary>
+public sealed record GameStatusConflict(string Id, string Winner, string Loser);
 
 /// <summary>One game as both the setup surface and the home screen read it. Flat fields are the
 /// plain-text truth; <see cref="Instances"/> and the install state are the same facts the GUI

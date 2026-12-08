@@ -82,6 +82,16 @@ public sealed class PartyInviteRegistry
         _joiners.Add(joiner);
     }
 
+    /// <summary>Removes one invite source by provider id. Returns false when none owns it.</summary>
+    public bool RemoveSource(string sourceId) =>
+        _sources.RemoveAll(source => string.Equals(
+            source.SourceId, sourceId, StringComparison.Ordinal)) > 0;
+
+    /// <summary>Removes one joiner by provider id. Returns false when none owns it.</summary>
+    public bool RemoveJoiner(string sourceId) =>
+        _joiners.RemoveAll(joiner => string.Equals(
+            joiner.SourceId, sourceId, StringComparison.Ordinal)) > 0;
+
     /// <summary>The newest unexpired invite any provider reports, or null.</summary>
     public async Task<ActivePartyInvite?> CurrentAsync(CancellationToken ct = default)
     {

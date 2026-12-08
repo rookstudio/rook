@@ -5,10 +5,10 @@
       "state": "unstable",
       "version": 1,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "14fc244771175b6e0313d646fd38b833113c96eea9e9cbf728cf4a8d4c04b606",
+      "sha256": "e48bdfa9fd07e3fb0fec217e68e62f64df8982f1df3ce8ce65c086850e1c27e5",
       "lastDecision": {
-        "date": "2026-12-07",
-        "reason": "baseline recorded at harness introduction",
+        "date": "2026-12-08",
+        "reason": "add pack admission, game composition conflict reporting, and removable adapter registries for data packs",
         "adr": "",
         "version": 1
       }

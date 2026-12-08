@@ -70,6 +70,14 @@ type Re.GameKit.AtomicFileSet
   property System.Int32 Count
 type Re.GameKit.CommandLine
   method System.Collections.Generic.IReadOnlyList<System.String> Split(System.String)
+type Re.GameKit.ConfinedFileSet
+  ctor(System.String, System.Collections.Generic.IEnumerable<System.String>)
+  method System.Threading.Tasks.Task CommitAsync(System.Threading.CancellationToken)
+  method System.Void Commit()
+  method System.Void Dispose()
+  method System.Void Remove(System.String)
+  method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>)
+  property System.String Root
 type Re.GameKit.ContentException
   ctor(System.String, System.String)
   property System.String Code

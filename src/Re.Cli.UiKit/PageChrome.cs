@@ -68,7 +68,7 @@ internal static class PageChrome
     internal static IRenderable Next(string value, int width)
     {
         if (!value.StartsWith("rl ", StringComparison.Ordinal))
-            return Ink(value, Tone.Muted);
+            return Ink(value);
 
         var label = Ink("Next", Tone.Muted, bold: true);
         var action = Ink(value, Tone.Accent, bold: true);

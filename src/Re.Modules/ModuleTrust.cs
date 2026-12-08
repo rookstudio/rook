@@ -194,6 +194,11 @@ public sealed record ModuleTrustPolicy(
     /// negative value is a configuration error. Defaults to 30 days.</summary>
     public int OfflineGraceDays { get; init; } = 30;
 
+    /// <summary>True when a missing, unreadable or stale revocation list refuses every module
+    /// instead of warning. The composition sets it once a revocation cache has ever existed, so an
+    /// installed module cannot become executable again merely because the feed is offline.</summary>
+    public bool RequireRevocation { get; init; }
+
     /// <summary>Reads <c>RL_MODULE_TRUST_MODE</c>, the single <c>RL_MODULE_TRUST_KEY</c>, the
     /// ordered <c>RL_MODULE_TRUST_KEYS</c> set, the revocation anchors
     /// <c>RL_REVOCATION_TRUST_KEY</c>/<c>RL_REVOCATION_PREVIOUS_TRUST_KEY</c> and the revocation
@@ -358,9 +363,27 @@ public sealed record ModuleTrustPolicy(
 /// directory. The writer sorts a package's files by ordinal path.</summary>
 public sealed record ModuleSignedFile(string Path, string Sha256);
 
+/// <summary>The manifest declarations a signature-version-3 signature covers. They are the fields
+/// the loader acts on but that the file digests cannot bind: entry point, module kind, distribution,
+/// execution mode, host API choices, dependencies and the settings/capabilities a module may read or
+/// advertise. Normalization matches the host's own comparison rules so a signature can never accept
+/// a declaration the loader would interpret differently.</summary>
+public sealed record ModuleSignatureDeclarations(
+    int SchemaVersion,
+    string? Kind,
+    string? Distribution,
+    string Assembly,
+    string Entry,
+    string? Execution,
+    int? ContractVersion,
+    IReadOnlyList<string> After,
+    IReadOnlyList<string> Settings,
+    IReadOnlyList<string> Capabilities);
+
 /// <summary>The exact text a module signature covers. The canonical form is the manifest identity
-/// and host metadata plus, for version 2, every covered file digest; never the assembly bytes: the
-/// digests bind the bytes to the signed text.</summary>
+/// and host metadata plus, for version 2, every covered file digest, and for version 3 the
+/// declaration set as well; never the assembly bytes: the digests bind the bytes to the signed
+/// text.</summary>
 public sealed record ModuleSignaturePayload(
     string Id,
     string Version,
@@ -374,31 +397,68 @@ public sealed record ModuleSignaturePayload(
     /// <summary>The signature version that covers every file in <see cref="Files"/>.</summary>
     public const int AllFilesVersion = 2;
 
+    /// <summary>The signature version that covers every file and the manifest declarations in
+    /// <see cref="Declarations"/>, so changing the entry point, kind, execution mode or settings
+    /// without re-signing is refused.</summary>
+    public const int ManifestAndFilesVersion = 3;
+
     /// <summary>Which canonical text this payload signs. Defaults to the entry-only version so
     /// callers that predate whole-directory signing keep their exact bytes.</summary>
     public int SignatureVersion { get; init; } = EntryOnlyVersion;
 
-    /// <summary>The covered files for <see cref="AllFilesVersion"/>. Empty for version 1.</summary>
+    /// <summary>The covered files for <see cref="AllFilesVersion"/> and above. Empty for version
+    /// 1.</summary>
     public IReadOnlyList<ModuleSignedFile> Files { get; init; } = [];
+
+    /// <summary>The covered declarations for <see cref="ManifestAndFilesVersion"/>. Null for
+    /// versions 1 and 2.</summary>
+    public ModuleSignatureDeclarations? Declarations { get; init; }
+
+    /// <summary>True when the version binds every file in the module directory.</summary>
+    public static bool CoversFiles(int version) => version >= AllFilesVersion;
 
     /// <summary>The canonical UTF-8 text. Version 1 is
     /// <c>id\nversion\nsha256\nminHostApi\nsorted permissions\n</c>. Version 2 is that same text
     /// with a <c>2\n</c> line appended, then one <c>path\tsha256\n</c> line per file in ordinal path
-    /// order. Permissions are sorted ordinally and joined with commas; an empty set leaves an empty
-    /// line.</summary>
+    /// order. Version 3 appends the declaration lines before the file lines:
+    /// schemaVersion, normalized kind, normalized distribution, assembly, entry, normalized
+    /// execution, contractVersion (or empty), declared-after order, sorted settings and sorted
+    /// capabilities. Permissions and capability lists are sorted ordinally and joined with commas;
+    /// an empty set leaves an empty line.</summary>
     public string Canonical()
     {
-        var permissions = string.Join(
-            ",",
-            (Permissions ?? []).OrderBy(permission => permission, StringComparer.Ordinal));
+        var permissions = JoinSorted(Permissions);
         var identity = string.Create(
             CultureInfo.InvariantCulture,
             $"{Id}\n{Version}\n{Sha256}\n{MinHostApi}\n{permissions}\n");
-        if (SignatureVersion != AllFilesVersion)
+        if (!CoversFiles(SignatureVersion))
             return identity;
 
         var builder = new StringBuilder(identity);
         builder.Append(CultureInfo.InvariantCulture, $"{SignatureVersion}\n");
+        if (SignatureVersion == ManifestAndFilesVersion)
+        {
+            var declarations = Declarations
+                ?? throw new InvalidOperationException(
+                    "A signature-version-3 payload requires its manifest declarations.");
+            builder.Append(CultureInfo.InvariantCulture, $"{declarations.SchemaVersion}\n")
+                .Append(Normalize(declarations.Kind)).Append('\n')
+                .Append(Normalize(declarations.Distribution)).Append('\n')
+                .Append(declarations.Assembly).Append('\n')
+                .Append(declarations.Entry).Append('\n')
+                .Append(Normalize(declarations.Execution ?? ModuleExecution.InProcess))
+                .Append('\n')
+                .Append(declarations.ContractVersion?.ToString(CultureInfo.InvariantCulture)
+                    ?? string.Empty)
+                .Append('\n')
+                .Append(string.Join(",", declarations.After ?? []))
+                .Append('\n')
+                .Append(JoinSorted(declarations.Settings))
+                .Append('\n')
+                .Append(JoinSorted(declarations.Capabilities))
+                .Append('\n');
+        }
+
         foreach (var file in (Files ?? []).OrderBy(file => file.Path, StringComparer.Ordinal))
         {
             builder.Append(file.Path)
@@ -412,6 +472,14 @@ public sealed record ModuleSignaturePayload(
 
     /// <summary>The canonical text encoded as UTF-8, ready for signing or verification.</summary>
     public byte[] CanonicalBytes() => Encoding.UTF8.GetBytes(Canonical());
+
+    private static string Normalize(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToLowerInvariant();
+
+    private static string JoinSorted(IReadOnlyList<string>? values) =>
+        string.Join(
+            ",",
+            (values ?? []).OrderBy(value => value, StringComparer.Ordinal));
 }
 
 /// <summary>The trust evidence or the refusal reason for one manifest. When a signature matched,
@@ -717,22 +785,25 @@ public static class ModuleTrustVerifier
         int signatureVersion = ModuleSignaturePayload.EntryOnlyVersion,
         IReadOnlyList<ModuleSignedFile>? files = null,
         ModuleRevocationList? revocations = null,
-        IReadOnlyList<ModuleTrustKeyMaterial>? keys = null)
+        IReadOnlyList<ModuleTrustKeyMaterial>? keys = null,
+        ModuleSignatureDeclarations? declarations = null)
     {
         using var keyScope = ResolveVerificationKeys(policy, key, keys, keyError);
         string? signerId = null;
         string? signerSha256 = null;
         if (signatureVersion is not (ModuleSignaturePayload.EntryOnlyVersion
-            or ModuleSignaturePayload.AllFilesVersion))
+            or ModuleSignaturePayload.AllFilesVersion
+            or ModuleSignaturePayload.ManifestAndFilesVersion))
         {
             return new ModuleTrustCheck(
                 $"Module '{id}' declares signature version {signatureVersion}; supported versions are "
-                + $"{ModuleSignaturePayload.EntryOnlyVersion} and "
-                + $"{ModuleSignaturePayload.AllFilesVersion}.",
+                + $"{ModuleSignaturePayload.EntryOnlyVersion}, "
+                + $"{ModuleSignaturePayload.AllFilesVersion} and "
+                + $"{ModuleSignaturePayload.ManifestAndFilesVersion}.",
                 ModuleVerification.Unsigned);
         }
 
-        var allFiles = signatureVersion == ModuleSignaturePayload.AllFilesVersion;
+        var allFiles = ModuleSignaturePayload.CoversFiles(signatureVersion);
         var signedFiles = files ?? [];
         if (!allFiles && files is not null)
         {
@@ -745,8 +816,17 @@ public static class ModuleTrustVerifier
         if (allFiles && signedFiles.Count == 0)
         {
             return new ModuleTrustCheck(
-                $"Module '{id}' declares signature version {ModuleSignaturePayload.AllFilesVersion} "
+                $"Module '{id}' declares signature version {signatureVersion} "
                 + "but no files list.",
+                ModuleVerification.Unsigned);
+        }
+
+        if (signatureVersion == ModuleSignaturePayload.ManifestAndFilesVersion
+            && declarations is null)
+        {
+            return new ModuleTrustCheck(
+                $"Module '{id}' declares signature version "
+                + $"{ModuleSignaturePayload.ManifestAndFilesVersion} but no manifest declarations.",
                 ModuleVerification.Unsigned);
         }
 
@@ -778,7 +858,8 @@ public static class ModuleTrustVerifier
             return new ModuleTrustCheck(
                 $"Module '{id}' declares signature version "
                 + $"{ModuleSignaturePayload.EntryOnlyVersion}; pinned trust requires signature "
-                + $"version {ModuleSignaturePayload.AllFilesVersion}, because version "
+                + $"version {ModuleSignaturePayload.AllFilesVersion} or "
+                + $"{ModuleSignaturePayload.ManifestAndFilesVersion}, because version "
                 + $"{ModuleSignaturePayload.EntryOnlyVersion} signs only the entry assembly and "
                 + "cannot bind sibling files.",
                 ModuleVerification.Unsigned);
@@ -810,6 +891,9 @@ public static class ModuleTrustVerifier
             {
                 SignatureVersion = signatureVersion,
                 Files = allFiles ? [.. signedFiles] : [],
+                Declarations = signatureVersion == ModuleSignaturePayload.ManifestAndFilesVersion
+                    ? declarations
+                    : null,
             };
             string? signatureError = null;
             foreach (var candidate in keyScope.Keys)
@@ -980,7 +1064,7 @@ public static class ModuleTrustVerifier
 
         var listed = new HashSet<string>(
             files.Select(file => file?.Path ?? string.Empty),
-            StringComparer.OrdinalIgnoreCase);
+            StringComparer.Ordinal);
         string[] onDisk;
         try
         {

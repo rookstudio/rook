@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Re.Abi;
 using Re.Cli.App;
@@ -260,7 +261,7 @@ public sealed class StorageCommandTests : IDisposable
         var run = await harness.RunAsync(["storage", "relocate", unknown, "--yes"]);
 
         run.Exit.Should().Be(1);
-        run.Written.Should().Contain("not a configured content-store root");
+        Regex.Replace(run.Written, @"\s+", " ").Should().Contain("not a configured content-store root");
         File.Exists(store.PathOf(id)).Should().BeTrue();
         Directory.Exists(unknown).Should().BeFalse();
     }

@@ -242,6 +242,11 @@ public sealed class ShareGameRegistry
         _games.Add(game);
     }
 
+    /// <summary>Removes one adapter by game id. Returns false when no adapter owns it.</summary>
+    public bool Remove(string gameId) =>
+        _games.RemoveAll(game => string.Equals(
+            game.GameId, gameId, StringComparison.Ordinal)) > 0;
+
     /// <summary>Every registered adapter, in load order.</summary>
     public IReadOnlyList<IShareGame> Games => _games;
 

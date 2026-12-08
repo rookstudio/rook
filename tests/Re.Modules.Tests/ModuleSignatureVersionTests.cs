@@ -1,0 +1,154 @@
+using System.Security.Cryptography;
+using FluentAssertions;
+using Re.Module.Sdk;
+
+namespace Re.Modules.Tests;
+
+/// <summary>Signature version 3 binds the manifest declarations the loader acts on, and the file
+/// set is compared ordinally so a case-variant sibling cannot slip past a listed path.</summary>
+public sealed class ModuleSignatureVersionTests
+{
+    [Fact]
+    public void Version3SignatureBindsTheDeclarations()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("v3");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "Entry.dll"), [0x4d, 0x5a, 0x03]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        var files = new[]
+        {
+            new ModuleSignedFile("Entry.dll", digest),
+        };
+        var declarations = Declarations("Re.Sample.Entry");
+        var payload = new ModuleSignaturePayload("v3", "1.0.0", digest, 2, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.ManifestAndFilesVersion,
+            Files = files,
+            Declarations = declarations,
+        };
+        var signature = Convert.ToBase64String(
+            key.SignData(
+                payload.CanonicalBytes(),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+
+        var accepted = ModuleTrustVerifier.VerifyManifest(
+            "v3", "1.0.0", "Entry.dll", digest, signature, ModuleTrustVerifier.SignatureAlgorithm,
+            2, [], directory, new ModuleTrustPolicy(), key, null,
+            ModuleSignaturePayload.ManifestAndFilesVersion, files,
+            declarations: declarations);
+        accepted.Error.Should().BeNull();
+        accepted.Verification.Should().Be(ModuleVerification.Signed);
+
+        var changed = declarations with { Entry = "Re.Other.Entry" };
+        var refused = ModuleTrustVerifier.VerifyManifest(
+            "v3", "1.0.0", "Entry.dll", digest, signature, ModuleTrustVerifier.SignatureAlgorithm,
+            2, [], directory, new ModuleTrustPolicy(), key, null,
+            ModuleSignaturePayload.ManifestAndFilesVersion, files,
+            declarations: changed);
+        refused.Error.Should().Contain("signature");
+        refused.Verification.Should().Be(ModuleVerification.Unsigned);
+    }
+
+    [Fact]
+    public void Version3RequiresDeclarations()
+    {
+        using var tree = new TempTree();
+        var directory = tree.PathFor("v3-no-declarations");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "Entry.dll"), [0x4d, 0x5a, 0x04]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var digest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        var files = new[] { new ModuleSignedFile("Entry.dll", digest) };
+
+        var refused = ModuleTrustVerifier.VerifyManifest(
+            "v3", "1.0.0", "Entry.dll", digest, "AA==", ModuleTrustVerifier.SignatureAlgorithm,
+            2, [], directory, new ModuleTrustPolicy(), key, null,
+            ModuleSignaturePayload.ManifestAndFilesVersion, files);
+        refused.Error.Should().Contain("declarations");
+    }
+
+    [Fact]
+    public void Version2FileSetIsOrdinal()
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            return;
+        using var tree = new TempTree();
+        var directory = tree.PathFor("case");
+        Directory.CreateDirectory(directory);
+        File.WriteAllBytes(Path.Combine(directory, "Entry.dll"), [0x4d, 0x5a, 0x05]);
+        File.WriteAllBytes(Path.Combine(directory, "X.dll"), [0x01]);
+        File.WriteAllBytes(Path.Combine(directory, "x.dll"), [0x02]);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var entryDigest = ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "Entry.dll"));
+        var files = new[]
+        {
+            new ModuleSignedFile("Entry.dll", entryDigest),
+            new ModuleSignedFile(
+                "X.dll", ModuleTrustVerifier.ComputeSha256(Path.Combine(directory, "X.dll"))),
+        };
+        var payload = new ModuleSignaturePayload("case", "1.0.0", entryDigest, 2, [])
+        {
+            SignatureVersion = ModuleSignaturePayload.AllFilesVersion,
+            Files = files,
+        };
+        var signature = Convert.ToBase64String(
+            key.SignData(
+                payload.CanonicalBytes(),
+                HashAlgorithmName.SHA256,
+                DSASignatureFormat.IeeeP1363FixedFieldConcatenation));
+
+        var refused = ModuleTrustVerifier.VerifyManifest(
+            "case", "1.0.0", "Entry.dll", entryDigest, signature,
+            ModuleTrustVerifier.SignatureAlgorithm, 2, [], directory,
+            new ModuleTrustPolicy(), key, null,
+            ModuleSignaturePayload.AllFilesVersion, files);
+        refused.Error.Should().Contain("x.dll");
+    }
+
+    [Fact]
+    public void RequiredRevocationRefusesWhenNoListIsAvailable()
+    {
+        using var tree = new TempTree();
+        var module = tree.PathFor("module");
+        Directory.CreateDirectory(module);
+        File.WriteAllText(
+            Path.Combine(module, "module.json"),
+            """{"schemaVersion":1,"id":"sample","version":"1.0.0","assembly":"sample.dll","entry":"Sample","minHostApi":2}""");
+
+        var result = LauncherModuleLoader.Load(
+            [tree.PathFor("")],
+            new ModuleServices(),
+            new ModuleTrustPolicy { RequireRevocation = true });
+
+        result.Errors.Should().Contain(error => error.Contains("revocation"));
+    }
+
+    private static ModuleSignatureDeclarations Declarations(string entry) => new(
+        SchemaVersion: 1,
+        Kind: "extension",
+        Distribution: "registry",
+        Assembly: "Entry.dll",
+        Entry: entry,
+        Execution: "in-process",
+        ContractVersion: 2,
+        After: [],
+        Settings: ["RL_SAMPLE"],
+        Capabilities: ["sample:read"]);
+
+    private sealed class TempTree : IDisposable
+    {
+        private readonly string _root = Path.Combine(
+            Path.GetTempPath(), "re-module-signature-tests", Guid.NewGuid().ToString("n"));
+
+        public string PathFor(string relative) => Path.Combine(_root, relative);
+
+        public void Dispose()
+        {
+            if (Directory.Exists(_root))
+                Directory.Delete(_root, recursive: true);
+        }
+    }
+}

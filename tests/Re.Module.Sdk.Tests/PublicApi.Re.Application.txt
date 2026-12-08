@@ -49,6 +49,11 @@ type Re.Application.Doctor.EffectJournalDoctorProbe
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorFinding>> InspectAsync(System.Threading.CancellationToken)
   property Re.Application.Doctor.DoctorArea Area
   property System.String Id
+type Re.Application.Doctor.GameCompositionDoctorProbe
+  ctor(Re.Product.IGameStatusRegistry)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.DoctorFinding>> InspectAsync(System.Threading.CancellationToken)
+  property Re.Application.Doctor.DoctorArea Area
+  property System.String Id
 type Re.Application.Doctor.IInstanceInventoryInspection
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Application.Doctor.EcosystemInstanceHealth>> ReadAsync(System.Threading.CancellationToken)
 type Re.Application.Doctor.IMetadataCacheInspection
@@ -1021,7 +1026,9 @@ type Re.Product.GameStatusRegistry
   event System.EventHandler Changed
   method System.Boolean Remove(System.String)
   method System.Boolean RemoveProvider(Re.Product.IGameStatusProvider)
+  method System.Collections.Generic.IReadOnlyList<Re.Product.GameStatusConflict> ListConflicts()
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.IGameStatus>> ListAsync(System.Threading.CancellationToken)
   method System.Void Add(Re.Product.IGameStatus)
   method System.Void AddProvider(Re.Product.IGameStatusProvider)
+  property System.Collections.Generic.IReadOnlyCollection<System.String> StaticIds
   property System.Int64 Revision

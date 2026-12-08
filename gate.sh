@@ -369,6 +369,14 @@ smoke_env=(
     'DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent'
     'RELIB_MICROSOFT_CLIENT_ID='
 )
+version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --root "$smoke_root/unused-profile" --version) || \
+  fail 'archived rl did not report its version without an installed .NET runtime'
+[[ "$version" == "rl "* && ! -e "$smoke_root/unused-profile" ]] || \
+  fail 'archived rl version returned unexpected output or opened a profile'
+version_json=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version --json) || \
+  fail 'archived rl did not return version in JSON'
+jq -e --arg version "${version#rl }" '.exitCode == 0 and .data.version == $version' \
+  <<<"$version_json" >/dev/null || fail 'archived rl version changed its JSON envelope'
 help=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color --help) || \
   fail 'archived rl help required a runtime service, network, or system .NET'
 [[ "$help" == *'Usage'* && "$help" == *'Launcher commands'* && "$help" == *'rl module --help'* ]] || \
@@ -379,13 +387,10 @@ module_listing=$(env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color modu
   fail 'module list failed after loading the base modules'
 [[ "$module_listing" == *'accounts'* && "$module_listing" == *'sharing'* ]] || \
   fail 'base module list is missing accounts or sharing'
-version=$(timeout 15 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --version) || \
-  fail 'archived rl did not start without an installed .NET runtime'
-[[ "$version" == "rl "* ]] || fail "archived rl returned an unexpected version: $version"
 home=$(timeout 15 env "${smoke_env[@]}" COLUMNS=80 "$smoke_root/artifact/rl" --no-color) || \
   fail 'archived rl could not open the launcher home'
 [[ "$home" == *"Rook Launcher  ${version#rl }"* && "$home" == *'No game shortcuts'* && \
-   "$home" == *'2 loaded'* && "$home" == *'rl module install <package>'* ]] || \
+   "$home" == *'2 loaded'* && "$home" == *'rl module registry list'* ]] || \
   fail 'archived rl home lost the release identity, library or first action'
 env "${smoke_env[@]}" "$smoke_root/artifact/rl" --no-color journal show >/dev/null || \
   fail 'archived rl could not cold-extract and open its native SQLite journal'

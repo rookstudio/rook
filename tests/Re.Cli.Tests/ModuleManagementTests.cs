@@ -37,13 +37,17 @@ public sealed class ModuleManagementTests
         var listed = await rl.RunAsync("module", "list");
 
         listed.Exit.Should().Be(0, Because(listed));
-        listed.Written.Should().Contain(SampleId);
-        listed.Written.Should().Contain("Re.Sample.ExternalModule.ExternalModule");
-        listed.Written.Should().Contain("Re.Sample.ExternalModule.dll");
-        listed.Written.Should().Contain("Trust");
-        listed.Written.Should().Contain("unsigned");
-        listed.Written.Should().Contain("Capabilities").And.Contain("example:hello");
-        listed.Written.Should().Contain("trusted code");
+        listed.Written.Should().Contain(SampleId).And.Contain("unsigned");
+        listed.Written.Should().Contain("rl module list --details").And.NotContain("Re.Sample.ExternalModule.dll");
+
+        var details = await rl.RunAsync("module", "list", "--details");
+
+        details.Exit.Should().Be(0, Because(details));
+        details.Written.Should().Contain("Re.Sample.ExternalModule.ExternalModule");
+        details.Written.Should().Contain("Re.Sample.ExternalModule.dll");
+        details.Written.Should().Contain("Trust");
+        details.Written.Should().Contain("Capabilities").And.Contain("example:hello");
+        details.Written.Should().Contain("trusted code");
 
         var audited = await rl.RunAsync("module", "audit");
 

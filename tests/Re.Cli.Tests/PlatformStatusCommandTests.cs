@@ -24,7 +24,7 @@ public sealed class PlatformStatusCommandTests
         run.Exit.Should().Be(0);
         run.Written.Should().Contain("no game modules installed")
             .And.Contain("rl module install <package>")
-            .And.Contain("Install a game package")
+            .And.Contain("rl module registry list")
             .And.NotContain("with 'rl module install");
     }
 
@@ -60,6 +60,27 @@ public sealed class PlatformStatusCommandTests
         run.Written.Should().Contain("Needs attention (1)").And.Contain("Ready (1)");
         run.Written.IndexOf("Ocean", StringComparison.Ordinal).Should()
             .BeLessThan(run.Written.IndexOf("Forest", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Status_KeepsExternalPrerequisitesAndCommandsReadable()
+    {
+        const string command = "rl ocean configure --game-dir <path>";
+        var harness = await BuildAsync([
+            new FakeGameStatus(Status("eco:forest", "Forest", false,
+                "Store client missing. Store client was not found; searched 1 root(s): /example/path") with
+            {
+                InstallState = LauncherGameInstallState.Unavailable,
+                Next = "Install the store client, then run: rl forest status",
+            }),
+            new FakeGameStatus(Status("eco:ocean", "Ocean", false, "Point to the local install") with { Next = command }),
+        ]);
+        var run = await harness.RunAsync(["status"]);
+        run.Exit.Should().Be(0);
+        run.Written.Should().Contain("Install the store client, then run: rl forest status")
+            .And.Contain(command).And.NotContain("/example/path");
+        var json = await harness.RunAsync(["--json", "status"]);
+        json.Written.Should().Contain("/example/path");
     }
 
     [Fact]

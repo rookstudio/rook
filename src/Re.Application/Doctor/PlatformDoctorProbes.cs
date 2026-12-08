@@ -163,3 +163,44 @@ public sealed class SecretVaultDoctorProbe(ISecretVaultInspection inspection)
         };
     }
 }
+
+/// <summary>Inspects the live game-status composition for ids claimed by two sources. A duplicate
+/// is a composition fault: the registry keeps the first card and a surface would otherwise hide the
+/// second without a diagnostic.</summary>
+public sealed class GameCompositionDoctorProbe(Re.Product.IGameStatusRegistry games)
+    : IDoctorProbe
+{
+    /// <inheritdoc />
+    public string Id => "game-composition";
+
+    /// <inheritdoc />
+    public DoctorArea Area => DoctorArea.Ecosystem;
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DoctorFinding>> InspectAsync(CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(games);
+        _ = await games.ListAsync(ct).ConfigureAwait(false);
+        var conflicts = games.ListConflicts();
+        if (conflicts.Count == 0)
+            return [new DoctorFinding(DoctorCodes.GameCompositionOk, DoctorSeverity.Information)];
+        return
+        [
+            .. conflicts.Select(conflict => new DoctorFinding(
+                DoctorCodes.GameCompositionConflict,
+                DoctorSeverity.Error,
+                DoctorRemediations.RetryOrInspectSubsystem,
+                DoctorRepairDisposition.None)
+            {
+                Message = $"Game id '{conflict.Id}' is claimed by {conflict.Winner} and "
+                    + $"{conflict.Loser}; the first registration is shown.",
+                Details = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["game"] = conflict.Id,
+                    ["winner"] = conflict.Winner,
+                    ["loser"] = conflict.Loser,
+                },
+            }),
+        ];
+    }
+}

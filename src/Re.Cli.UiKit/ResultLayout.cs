@@ -53,10 +53,13 @@ internal static class ResultLayout
     internal static IRenderable Facts(int width, IEnumerable<(string Label, string? Value, Tone Tone)> fields)
     {
         var pairs = new List<(string Label, IRenderable Value)>();
+        var prose = new List<IRenderable>();
         var actions = new List<IRenderable>();
         foreach (var (label, value, tone) in fields)
         {
-            if (label == "Next" && !string.IsNullOrWhiteSpace(value))
+            if (label.Length == 0 && value is not null)
+                prose.Add(PageChrome.Ink(value, tone));
+            else if (label == "Next" && !string.IsNullOrWhiteSpace(value))
                 actions.Add(PageChrome.Next(value, width));
             else if (label == "Advice")
                 // Advice is prose, never a command: it stays plain text beside the copyable Next.
@@ -64,6 +67,11 @@ internal static class ResultLayout
             else
                 pairs.Add((label, value is null ? Empty("—") : PageChrome.Ink(value, tone)));
         }
+        // Text-only cards read as a single paragraph followed by their action, not a form.
+        if (prose.Count > 0 && pairs.Count == 0)
+            return new Rows(prose.Concat(actions));
+        if (prose.Count > 0)
+            actions.Insert(0, new Rows(prose));
         if (pairs.Count > 0)
             actions.Insert(0, Pairs(width, pairs));
         return actions.Count == 0 ? Empty("No details.") : Blocks(actions);
@@ -100,42 +108,44 @@ internal static class ResultLayout
     }
 
     internal static IRenderable Listing(
-        int width, IReadOnlyList<string> labels, IReadOnlyList<IRenderable[]> rows)
+        IAnsiConsole console, int width, IReadOnlyList<string> labels, IReadOnlyList<IRenderable[]> rows)
     {
         if (rows.Count == 0 || labels.Count == 0)
             return Empty("No entries.");
 
-        // Leave room for real values. A checkmark column needs far less than a named column.
-        var minimumWidth = labels.Sum(label => string.IsNullOrWhiteSpace(label)
-            ? 3 : Math.Max(14, label.GetCellWidth() + 2));
-        if (width < minimumWidth)
+        // Headers fitting on one line is not enough: a wrapped invocation or diagnostic is
+        // harder to read in a column than in a labelled record. Measure the actual cells.
+        var renderOptions = RenderOptions.Create(console, null);
+        var widths = labels.Select(label => label.GetCellWidth()).ToArray();
+        foreach (var row in rows)
+        {
+            for (var i = 0; i < widths.Length; i++)
+                widths[i] = Math.Max(widths[i], row[i].Measure(renderOptions, width).Max);
+        }
+        if (widths.Sum() + 2 * (labels.Count - 1) > width)
         {
             return Blocks(rows.Select(row =>
             {
-                var stacked = labels.Any(label => label.GetCellWidth() + 2 > width / 2) || width < 24;
-                var grid = stacked ? new Grid().AddColumn() : new Grid().AddColumn().AddColumn();
-                // Status tables can start with an unlabelled glyph. Keep it next to the
-                // record identity when the wide row becomes a vertical block.
                 var withIcon = labels.Count >= 2 && string.IsNullOrWhiteSpace(labels[0]);
+                var fields = new List<IRenderable>();
                 for (var i = withIcon ? 1 : 0; i < labels.Count; i++)
                 {
                     var value = withIcon && i == 1 ? Ui.Row(row[0], row[1]) : row[i];
                     var label = PageChrome.Ink(labels[i], Tone.Muted);
-                    if (stacked)
-                    {
-                        grid.AddRow(label);
-                        grid.AddRow(PageChrome.Inset(value, PageChrome.Gutter(width)));
-                    }
-                    else
-                        grid.AddRow(label, value);
+                    var labelWidth = labels[i].GetCellWidth();
+                    // Decide per field: short data remains on one line; an overlong value gets
+                    // the whole width rather than wrapping under a permanent label column.
+                    fields.Add(labelWidth + 2 + value.Measure(renderOptions, width).Max <= width
+                        ? PageChrome.Columns(labelWidth, 2, width).AddRow(label, value)
+                        : new Rows(label, value));
                 }
-                return (IRenderable)grid;
+                return (IRenderable)new Rows(fields);
             }));
         }
 
         var table = new Grid();
         for (var i = 0; i < labels.Count; i++)
-            table.AddColumn(new GridColumn { Padding = new Padding(0, 0, i + 1 == labels.Count ? 0 : 2, 0) });
+            table.AddColumn(new GridColumn { Width = widths[i], Padding = new Padding(0, 0, i + 1 == labels.Count ? 0 : 2, 0) });
         table.AddRow(labels.Select(label => PageChrome.Ink(label, Tone.Muted, bold: true)).ToArray<IRenderable>());
         foreach (var row in rows)
             table.AddRow(row);

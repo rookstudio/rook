@@ -53,6 +53,15 @@ public sealed class NetplayGameRegistry
         }
     }
 
+    /// <summary>Removes one adapter by game id. Returns false when no adapter owns it.</summary>
+    public bool Remove(string gameId)
+    {
+        if (string.IsNullOrWhiteSpace(gameId))
+            return false;
+        lock (_games)
+            return _games.Remove(gameId);
+    }
+
     /// <summary>Finds the adapter for a game id, case-insensitively, or null.</summary>
     public INetplayGame? Find(string? gameId)
     {

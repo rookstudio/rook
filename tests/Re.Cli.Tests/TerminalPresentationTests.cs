@@ -48,6 +48,9 @@ public sealed class TerminalPresentationTests
         (await Home()).Should().Contain("rl status").And.NotContain("rl module install");
         Add("install", ["module"]);
         (await Home()).Should().Contain("rl module install <package>");
+        Add("registry", ["module"]);
+        Add("list", ["module", "registry"], CommandVisibility.Hidden);
+        (await Home()).Should().Contain("rl module install <package>").And.NotContain("rl module registry list");
         Add("a-long-extension-name", []);
         (await Home()).Should().Contain("1 game shortcut").And.Contain("rl a-long-extension-name")
             .And.Contain("[local]").And.NotContain("rl module install");

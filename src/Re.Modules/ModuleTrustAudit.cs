@@ -208,7 +208,8 @@ public static class ModuleTrustAudit
                 manifest.SignatureVersion,
                 manifest.Files,
                 revocationList,
-                keys.Keys);
+                keys.Keys,
+                manifest.SignatureDeclarations());
             entries.Add(new ModuleTrustAuditEntry(
                 manifest.Id,
                 manifest.Version,
@@ -338,7 +339,8 @@ public static class ModuleTrustAudit
             manifest.SignatureVersion,
             manifest.Files,
             revocationList,
-            keys.Keys);
+            keys.Keys,
+            manifest.SignatureDeclarations());
         if (trust.Error is not null)
             errors.Add(trust.Error);
 

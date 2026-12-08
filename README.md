@@ -77,7 +77,7 @@ lists every catalog game and its reason.
 | Family integration | A signed data pack for a closed BepInEx/Thunderstore or MelonLoader family, executed by the shared `recipes` runtime. |
 | External launcher | Rook organizes the entry and hands install, update and launch to Steam or another client. |
 | Library only | Rook imports or records a launch recipe and metadata; it does not own the game files. |
-| Catalog only | Rook knows the game in the recipes catalog but has no data pack for it; a separate compiled module may still exist. |
+| Catalog only | Rook knows the game in the recipes catalog but has no data pack and no compiled module for it. |
 
 On this line there are **7 compiled game modules** in `rook-games`, **316 family packs** (314
 generated plus curated Valheim and R.E.P.O.) and a **412-game catalog**. A catalog entry is not a

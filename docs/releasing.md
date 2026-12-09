@@ -1,5 +1,9 @@
 # Releasing Rook
 
+A deliberate clean-start reset is a separate, destructive operation. Use the
+[release reset runbook](../workspace/release-reset.md) and its read-only preflight; do not
+reuse an already-published NuGet version.
+
 Two independent release lines exist:
 
 | Line | Tag | Workflow | Artifacts |

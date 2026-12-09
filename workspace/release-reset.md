@@ -12,8 +12,9 @@ decision.
 
 1. **NuGet is immutable.** `Re.Module.Sdk` and `Re.Module.Contracts` already publish `1.0.0`,
    `1.1.0` and `2.0.0`. A clean reset cannot republish any of those versions. Choose a
-   never-published SDK version (for example `3.0.0`) or new package ids before deleting the current
-   SDK release. This is the one collision that deleting GitHub releases cannot fix.
+   never-published SDK version (for example `1.0.1`) or new package ids before deleting the current
+   SDK release. This is the one collision that deleting GitHub releases cannot fix. The package
+   version is distribution identity, not the contract assembly major.
 2. **Do not blindly reuse tag/asset URLs.** GitHub release assets and the raw/jsDelivr registry
    documents are cached. Recreating the same tag and asset name can briefly serve old bytes. If the
    product version must stay `1.0.0`, delete the old release/tag, purge the CDN cache, and verify the
@@ -34,7 +35,7 @@ decision.
 Run the read-only audit with the proposed product and SDK versions:
 
 ```bash
-rook/workspace/release-reset-audit.sh 1.0.0 3.0.0
+rook/workspace/release-reset-audit.sh 1.0.1 1.0.1
 ```
 
 It prints current releases/tags, NuGet versions, the registry branch, version carriers and secret
@@ -44,15 +45,22 @@ Recommended minimum:
 
 | Line | Target | Why |
 |---|---|---|
-| Launcher | `1.0.0` or a new `2.0.0` | GitHub tags can be recreated; a new version avoids asset caches |
-| Modules | same generation as the launcher | Package versions are independently checked by `package-module.sh` |
-| SDK | `3.0.0` (never published) | `1.0.0`, `1.1.0`, `2.0.0` already exist on NuGet |
+| Launcher | `1.0.1` | Free tag, free NuGet target, and an existing `1.0.0` client can update forward |
+| Modules | `1.0.1` | Free package versions; existing `>=1.0.0` ranges still resolve |
+| SDK package | `1.0.1` | Free on NuGet; `1.0.0`, `1.1.0`, `2.0.0` are already occupied |
+| Contract assembly | unchanged (`3.0.0.0`) | Package version and contract major are independent |
 | Schema/contract | unchanged unless breaking | Do not reset compatibility by accident |
 
-If the product version must remain `1.0.0`, the SDK still needs a fresh package version or new
-package ids. Do not delete the NuGet package and assume it can be republished. Unlisting an old
-version does not free it: an exact version remains restorable. Unlisting does hide it from search
-and floating resolution, so do it after the replacement is live, but it is not a clean slate.
+`1.0.1` is the simplest clean start: it is greater than the current `1.0.0`, so the updater moves
+forward without a manual downgrade; it is not published on NuGet; and it does not imply a fake
+`3.0.0` platform major. The SDK package may be `1.0.1` while its contract assembly remains
+`3.0.0.0`.
+
+Do not reuse `1.0.0` for the clean launcher tag if avoiding stale asset caches matters. `1.0.1`
+has the same public meaning without reusing the old tag; the old `1.0.0` release can be deleted after
+the new one is ready. Do not delete a NuGet package and assume it can be republished; unlisting an
+old version does not free it. Unlisting does hide it from search and floating resolution, so do it
+after the replacement is live, but it is not a clean slate.
 
 ## Optional pre-1.0 ladder
 

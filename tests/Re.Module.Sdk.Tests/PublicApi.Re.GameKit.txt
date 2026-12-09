@@ -37,6 +37,7 @@ type Re.GameKit.ArchiveLimits
   method System.Boolean op_Inequality(Re.GameKit.ArchiveLimits, Re.GameKit.ArchiveLimits)
   method System.Int32 GetHashCode()
   method System.String ToString()
+  property System.Boolean AllowRelativeLinks
   property System.Boolean RejectLinks
   property System.Int32 MaxEntries
   property System.Int64 MaxEntryBytes
@@ -44,9 +45,11 @@ type Re.GameKit.ArchiveLimits
 type Re.GameKit.Archives
   method System.Collections.Generic.IReadOnlyList<Re.GameKit.ArchiveEntryData> ReadAll(System.Byte[], Re.GameKit.ArchiveLimits)
   method System.Threading.Tasks.Task ExtractAsync(System.String, System.String, Re.GameKit.ArchiveLimits, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task ExtractAsync(System.String, System.String, System.String, Re.GameKit.ArchiveLimits, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ArchiveEntryData>> ReadAllAsync(System.String, Re.GameKit.ArchiveLimits, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.ArchiveEntryInfo>> ListAsync(System.String, Re.GameKit.ArchiveLimits, System.Threading.CancellationToken)
   method System.Void Extract(System.String, System.String, Re.GameKit.ArchiveLimits, System.String, System.Threading.CancellationToken)
+  method System.Void Extract(System.String, System.String, System.String, Re.GameKit.ArchiveLimits, System.String, System.Threading.CancellationToken)
 type Re.GameKit.AtomicFile
   method System.String Sha256(System.ReadOnlySpan<System.Byte>)
   method System.String Sha256File(System.String)
@@ -78,6 +81,7 @@ type Re.GameKit.ConfinedFileSet
   method System.Threading.Tasks.Task WriteAsync(System.String, System.IO.Stream, System.Threading.CancellationToken)
   method System.Void Commit()
   method System.Void CreateDirectory(System.String)
+  method System.Void CreateSymbolicLink(System.String, System.String)
   method System.Void Dispose()
   method System.Void Remove(System.String)
   method System.Void Write(System.String, System.IO.Stream)

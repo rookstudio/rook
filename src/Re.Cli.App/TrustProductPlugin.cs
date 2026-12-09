@@ -1,6 +1,8 @@
+using System.Text;
 using Re.Abi;
 using Re.Application.Trust;
 using Re.Contracts.Commands;
+using Re.GameKit;
 using Re.Product;
 using Re.Vocab.Core;
 
@@ -98,6 +100,13 @@ internal sealed class TrustRotateCommand : ICommand<TrustRotateInput, ProductCom
         try
         {
             directory = Path.GetFullPath(input.Out);
+            if (OutputPathGuard.IsSymbolicDirectory(directory))
+            {
+                return ProductCommandResult.Refusal(
+                    "trust.output",
+                    $"The rotation directory '{input.Out}' is a symbolic link; name its real "
+                    + "directory instead.");
+            }
             Directory.CreateDirectory(directory);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
@@ -112,19 +121,23 @@ internal sealed class TrustRotateCommand : ICommand<TrustRotateInput, ProductCom
         var environmentPath = Path.Combine(directory, "rotation.env");
         try
         {
-            File.WriteAllText(currentPath, plan.CurrentKeyPem);
-            File.WriteAllText(nextPath, plan.NextKeyPem);
             var environment = plan.PreviousVariable is { } previousVariable
                 ? $"{plan.CurrentVariable}={nextPath}{Environment.NewLine}"
                     + $"{previousVariable}={currentPath}{Environment.NewLine}"
                 : $"{plan.CurrentVariable}=current={currentPath};next={nextPath}"
                     + Environment.NewLine;
-            File.WriteAllText(
-                environmentPath,
-                $"# staged by rl trust rotate; append to the deployment environment{Environment.NewLine}"
-                + environment);
+            using var set = new ConfinedFileSet(directory);
+            set.Write("current-public.pem", Encoding.UTF8.GetBytes(plan.CurrentKeyPem));
+            set.Write("next-public.pem", Encoding.UTF8.GetBytes(plan.NextKeyPem));
+            set.Write(
+                "rotation.env",
+                Encoding.UTF8.GetBytes(
+                    $"# staged by rl trust rotate; append to the deployment environment{Environment.NewLine}"
+                    + environment));
+            await set.CommitAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                              or PathSafetyException)
         {
             return ProductCommandResult.Refusal(
                 "trust.write", $"Could not write the rotation window: {exception.Message}");

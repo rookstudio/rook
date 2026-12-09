@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Re.Abi;
+using Re.GameKit;
 using Re.Product.Sharing;
 using Re.Sharing;
 using Re.Vocab.Core;
@@ -290,9 +292,13 @@ internal sealed class ShareOperations(
         if (!string.IsNullOrWhiteSpace(input.Out) && !toStdout)
         {
             var path = Path.GetFullPath(input.Out);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await File.WriteAllTextAsync(path, result.Code + Environment.NewLine, ct)
-                .ConfigureAwait(false);
+            var directory = Path.GetDirectoryName(path)!;
+            RefuseSymbolicDirectory(directory);
+            using var set = new ConfinedFileSet(directory);
+            set.Write(
+                Path.GetFileName(path),
+                Encoding.UTF8.GetBytes(result.Code + Environment.NewLine));
+            await set.CommitAsync(ct).ConfigureAwait(false);
             fields.Add(new("File", path));
             fields.Add(new("Next", "send the file, or import it with --follow"));
         }
@@ -322,6 +328,18 @@ internal sealed class ShareOperations(
             fields,
             ProductPresentation.Panel("Share code", fields),
             new LauncherShareCodeView(View(result.Record), result.Code));
+    }
+
+    /// <summary>The user named the output directory; it is the trusted root, but a link in its
+    /// place would redirect the write outside that root, so it is refused before staging.</summary>
+    private static void RefuseSymbolicDirectory(string directory)
+    {
+        if (new DirectoryInfo(directory).LinkTarget is not null
+            || (Directory.Exists(directory)
+                && (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0))
+        {
+            throw new PathSafetyException($"'{directory}' is a symbolic link.");
+        }
     }
 
     private async Task<ProductCommandResult> PreviewAsync(

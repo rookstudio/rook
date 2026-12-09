@@ -249,6 +249,74 @@ public sealed class ConfinedFileSetTests
         File.ReadAllBytes(Path.Combine(tree.Root, "file.txt")).Should().Equal(5);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RefusesALinkBelowAnUnpublishableStagedLink(bool linkStagedFirst)
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        using var outside = new TempTree();
+        Directory.CreateDirectory(Path.Combine(tree.Root, "dir"));
+        Directory.CreateSymbolicLink(Path.Combine(tree.Root, "dir", "sub"), outside.Root);
+        using var set = new ConfinedFileSet(tree.Root);
+        if (linkStagedFirst)
+        {
+            set.CreateSymbolicLink("x", "dir/sub/file");
+            set.CreateSymbolicLink("dir", "safe");
+        }
+        else
+        {
+            set.CreateSymbolicLink("dir", "safe");
+            set.CreateSymbolicLink("x", "dir/sub/file");
+        }
+
+        var act = () => set.Commit();
+
+        act.Should().Throw<PathSafetyException>();
+        new FileInfo(Path.Combine(tree.Root, "x")).LinkTarget.Should().BeNull();
+        Directory.EnumerateFileSystemEntries(outside.Root).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RejectsAStagedLinkChainLongerThanTheDepthLimit(bool reverse)
+    {
+        using var tree = new TempTree();
+        using var set = new ConfinedFileSet(tree.Root);
+        StageChain(set, 41, reverse);
+
+        var act = () => set.Commit();
+
+        act.Should().Throw<PathSafetyException>();
+        Directory.EnumerateFileSystemEntries(tree.Root).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AcceptsAStagedLinkChainAtTheDepthLimit()
+    {
+        using var tree = new TempTree();
+        using var set = new ConfinedFileSet(tree.Root);
+        StageChain(set, 40, reverse: false);
+
+        set.Commit();
+
+        new FileInfo(Path.Combine(tree.Root, "l0")).LinkTarget.Should().Be("l1");
+        new FileInfo(Path.Combine(tree.Root, "l39")).LinkTarget.Should().Be("base");
+    }
+
+    private static void StageChain(ConfinedFileSet set, int count, bool reverse)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            var position = reverse ? count - 1 - index : index;
+            var target = position == count - 1 ? "base" : "l" + (position + 1);
+            set.CreateSymbolicLink("l" + position, target);
+        }
+    }
+
     private sealed class TempTree : IDisposable
     {
         public TempTree()

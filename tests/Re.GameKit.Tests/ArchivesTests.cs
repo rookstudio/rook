@@ -72,6 +72,136 @@ public sealed class ArchivesTests
     }
 
     [Fact]
+    public async Task ExtractsARelativeTarSymbolicLink()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var archive = tree.PathOf("links.tar");
+        await CreateTarWithSymlinkAsync(
+            archive,
+            [("lib64/libwine.so.1.0", "binary"u8.ToArray())],
+            ("lib64/libwine.so.1", "libwine.so.1.0"));
+        var destination = tree.PathOf("out");
+
+        await Archives.ExtractAsync(
+            archive,
+            destination,
+            new ArchiveLimits { RejectLinks = false, AllowRelativeLinks = true });
+
+        var link = Path.Combine(destination, "lib64", "libwine.so.1");
+        new FileInfo(link).LinkTarget.Should().Be("libwine.so.1.0");
+        File.ReadAllText(Path.Combine(destination, "lib64", "libwine.so.1.0"))
+            .Should().Be("binary");
+    }
+
+    [Fact]
+    public async Task RefusesATarSymbolicLinkThatEscapesTheRoot()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var outside = tree.PathOf("outside");
+        Directory.CreateDirectory(outside);
+        var archive = tree.PathOf("escape.tar");
+        await CreateTarWithSymlinkAsync(
+            archive,
+            [("nested/seed.txt", "seed"u8.ToArray())],
+            ("nested/link", "../../outside/created"));
+        var destination = tree.PathOf("out");
+
+        var act = () => Archives.ExtractAsync(
+            archive,
+            destination,
+            new ArchiveLimits { RejectLinks = false, AllowRelativeLinks = true });
+
+        await act.Should().ThrowAsync<PathSafetyException>();
+        Directory.EnumerateFileSystemEntries(outside).Should().BeEmpty();
+        File.Exists(Path.Combine(destination, "nested", "link")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RefusesALinkChainThatEscapesThroughAStagedLink()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var outside = tree.PathOf("outside");
+        Directory.CreateDirectory(outside);
+        var archive = tree.PathOf("chain.tar");
+        await CreateTarWithSymlinkAsync(
+            archive,
+            [],
+            ("a/link", ".."),
+            ("x", "a/link/../.."));
+        var destination = tree.PathOf("out");
+
+        var act = () => Archives.ExtractAsync(
+            archive,
+            destination,
+            new ArchiveLimits { RejectLinks = false, AllowRelativeLinks = true });
+
+        await act.Should().ThrowAsync<PathSafetyException>();
+        Directory.EnumerateFileSystemEntries(outside).Should().BeEmpty();
+        Directory.EnumerateFileSystemEntries(destination).Should().BeEmpty();
+        File.Exists(tree.PathOf("x")).Should().BeFalse();
+        File.Exists(tree.PathOf("a")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ExtractsALinkChainThatStaysInsideTheRoot()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var archive = tree.PathOf("chain.tar");
+        await CreateTarWithSymlinkAsync(
+            archive,
+            [("lib64/libwine.so.1.0", "binary"u8.ToArray())],
+            ("lib64/libwine.so.1", "libwine.so.1.0"),
+            ("lib64/libwine.so", "libwine.so.1"));
+        var destination = tree.PathOf("out");
+
+        await Archives.ExtractAsync(
+            archive,
+            destination,
+            new ArchiveLimits { RejectLinks = false, AllowRelativeLinks = true });
+
+        var final = File.ResolveLinkTarget(
+            Path.Combine(destination, "lib64", "libwine.so"),
+            returnFinalTarget: true);
+        final.Should().NotBeNull();
+        var resolved = Path.GetFullPath(final!.FullName);
+        resolved.Should().Be(
+            Path.GetFullPath(Path.Combine(destination, "lib64", "libwine.so.1.0")));
+        PathSafety.IsWithin(destination, resolved).Should().BeTrue();
+        File.ReadAllText(resolved).Should().Be("binary");
+    }
+
+    [Fact]
+    public async Task ExtractsARelativeParentLinkInsideTheRoot()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var archive = tree.PathOf("parent.tar");
+        await CreateTarWithSymlinkAsync(
+            archive,
+            [("a/file", "inside"u8.ToArray())],
+            ("a/b/link", "../file"));
+        var destination = tree.PathOf("out");
+
+        await Archives.ExtractAsync(
+            archive,
+            destination,
+            new ArchiveLimits { RejectLinks = false, AllowRelativeLinks = true });
+
+        var link = Path.Combine(destination, "a", "b", "link");
+        new FileInfo(link).LinkTarget.Should().Be("../file");
+        File.ReadAllText(link).Should().Be("inside");
+    }
+
+    [Fact]
     public async Task ExtractsAZeroLengthTarEntry()
     {
         using var tree = new TempTree();
@@ -285,6 +415,41 @@ public sealed class ArchivesTests
     }
 
     [Fact]
+    public async Task RefusesASymlinkedRelativeDestinationBelowTheRoot()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var root = tree.PathOf("root");
+        var outside = tree.PathOf("outside");
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(outside);
+        Directory.CreateSymbolicLink(Path.Combine(root, "linked"), outside);
+        var archive = tree.PathOf("payload.zip");
+        CreateZip(archive, ("file.txt", "x"u8.ToArray(), 0x1A4));
+
+        var act = () => Archives.ExtractAsync(archive, root, "linked");
+
+        await act.Should().ThrowAsync<PathSafetyException>();
+        Directory.EnumerateFileSystemEntries(outside).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ExtractsBelowANestedRelativeDestination()
+    {
+        using var tree = new TempTree();
+        var root = tree.PathOf("root");
+        Directory.CreateDirectory(root);
+        var archive = tree.PathOf("nested.zip");
+        CreateZip(archive, ("file.txt", "nested"u8.ToArray(), 0x1A4));
+
+        await Archives.ExtractAsync(archive, root, "game/data");
+
+        File.ReadAllText(Path.Combine(root, "game", "data", "file.txt")).Should().Be("nested");
+        Directory.Exists(tree.PathOf("game")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task FailedExtractionLeavesNoTargetsOrTemps()
     {
         using var tree = new TempTree();
@@ -428,6 +593,24 @@ public sealed class ArchivesTests
             {
                 DataStream = new MemoryStream(content),
             }, cancellationToken: default);
+    }
+
+    private static async Task CreateTarWithSymlinkAsync(
+        string path,
+        (string Name, byte[] Content)[] files,
+        params (string Path, string Target)[] links)
+    {
+        await using var file = File.Create(path);
+        await using var tar = new TarWriter(file, leaveOpen: false);
+        foreach (var (name, content) in files)
+            await tar.WriteEntryAsync(new UstarTarEntry(TarEntryType.RegularFile, name)
+            {
+                DataStream = new MemoryStream(content),
+            }, cancellationToken: default);
+        foreach (var (linkPath, linkTarget) in links)
+            await tar.WriteEntryAsync(
+                new UstarTarEntry(TarEntryType.SymbolicLink, linkPath) { LinkName = linkTarget },
+                cancellationToken: default);
     }
 
     private static async Task CreatePaxTarAsync(

@@ -3,9 +3,9 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Re.GameKit;
 
-/// <summary>A set of writes, directories and deletions confined to one root and committed without
-/// following a symbolic link. On Linux every parent directory is opened with
-/// <c>O_DIRECTORY|O_NOFOLLOW</c> and the final rename happens through that descriptor, so replacing
+/// <summary>A set of writes, directories, relative symbolic links and deletions confined to one
+/// root and committed without following a symbolic link. On Linux every parent directory is opened
+/// with <c>O_DIRECTORY|O_NOFOLLOW</c> and the final rename happens through that descriptor, so replacing
 /// a parent with a link between the check and the write is refused rather than followed. Other
 /// platforms keep the lexical check and reparse-point refusal. Sealed roots are refused before the
 /// first byte, independently of the caller's own consent flags. Streamed writes are staged into a
@@ -26,6 +26,7 @@ public sealed class ConfinedFileSet : IDisposable
     private readonly string _root;
     private readonly string[] _seals;
     private readonly List<StagedWrite> _writes = [];
+    private readonly List<StagedLink> _links = [];
     private readonly List<string> _directories = [];
     private readonly List<string> _deletes = [];
     private readonly HashSet<string> _targets = new(TargetComparison);
@@ -159,24 +160,42 @@ public sealed class ConfinedFileSet : IDisposable
     /// before it.</summary>
     public void CreateDirectory(string relative) => _directories.Add(TargetUnique(relative));
 
+    /// <summary>Stages one symbolic link. The link path is validated and seal-checked like a write
+    /// target, and must be publishable: its final component may replace a file or an existing link
+    /// but not a real directory, and no parent component may be another staged link, a
+    /// non-directory or an existing link. <paramref name="target"/> must be relative (no absolute,
+    /// drive or UNC target) and is resolved from the link's parent through the other staged links
+    /// in this set and any existing on-disk components without following them; a target that pops
+    /// above the root, passes through an existing link, cycles or nests too deeply is refused
+    /// before anything is published. Publication replaces an existing entry via the same no-follow
+    /// parent walk as a write.</summary>
+    public void CreateSymbolicLink(string relative, string target)
+    {
+        var normalized = TargetUnique(relative);
+        _links.Add(new StagedLink(normalized, LinkTarget(normalized, target)));
+    }
+
     /// <summary>Stages one file deletion.</summary>
     public void Remove(string relative) => _deletes.Add(Target(relative));
 
-    /// <summary>Commits every staged directory, write and deletion. Each file is published
-    /// atomically through a fresh no-follow parent walk; a write staged with
+    /// <summary>Commits every staged directory, write, symbolic link and deletion. Each file is
+    /// published atomically through a fresh no-follow parent walk; a write staged with
     /// <c>replace: false</c> fails if the destination already exists. A failure leaves earlier
     /// targets committed, later targets uncommitted and their temporary files removed.</summary>
     public void Commit()
     {
         EnsureReady();
+        ValidateLinks();
         try
         {
-            if (_writes.Count > 0 || _directories.Count > 0)
+            if (_writes.Count > 0 || _links.Count > 0 || _directories.Count > 0)
                 Directory.CreateDirectory(_root);
             foreach (var relative in _directories)
                 CreateDirectoryTarget(relative);
             foreach (var write in _writes)
                 CommitWrite(write);
+            foreach (var link in _links)
+                CommitLink(link);
             foreach (var relative in _deletes)
                 DeleteTarget(relative);
             _committed = true;
@@ -189,14 +208,15 @@ public sealed class ConfinedFileSet : IDisposable
         }
     }
 
-    /// <summary>Asynchronously commits every staged directory, write and deletion. A write
-    /// staged with <c>replace: false</c> fails if the destination already exists.</summary>
+    /// <summary>Asynchronously commits every staged directory, write, symbolic link and deletion.
+    /// A write staged with <c>replace: false</c> fails if the destination already exists.</summary>
     public async Task CommitAsync(CancellationToken ct = default)
     {
         EnsureReady();
+        ValidateLinks();
         try
         {
-            if (_writes.Count > 0 || _directories.Count > 0)
+            if (_writes.Count > 0 || _links.Count > 0 || _directories.Count > 0)
                 Directory.CreateDirectory(_root);
             foreach (var relative in _directories)
             {
@@ -210,6 +230,11 @@ public sealed class ConfinedFileSet : IDisposable
                     await CommitWriteLinuxAsync(write, ct).ConfigureAwait(false);
                 else
                     await CommitWritePortableAsync(write, ct).ConfigureAwait(false);
+            }
+            foreach (var link in _links)
+            {
+                ct.ThrowIfCancellationRequested();
+                CommitLink(link);
             }
             foreach (var relative in _deletes)
             {
@@ -233,6 +258,7 @@ public sealed class ConfinedFileSet : IDisposable
         foreach (var write in _writes)
             DeleteStagedTemp(write);
         _writes.Clear();
+        _links.Clear();
         _directories.Clear();
         _deletes.Clear();
     }
@@ -514,6 +540,259 @@ public sealed class ConfinedFileSet : IDisposable
             await output.FlushAsync(ct).ConfigureAwait(false);
         }
         ApplyMode(path, mode);
+    }
+
+    private const int MaxLinkDepth = 40;
+
+    /// <summary>Validates every staged link against the final tree before anything is published.
+    /// Targets are resolved from each link's parent through the other staged links, so the result
+    /// does not depend on commit order; existing on-disk symlinks are refused rather than read.</summary>
+    private void ValidateLinks()
+    {
+        if (_links.Count == 0)
+            return;
+        var links = new Dictionary<string, StagedLink>(TargetComparison);
+        foreach (var link in _links)
+            links[link.Relative] = link;
+        PreflightLinkPaths(links);
+        var resolved = new Dictionary<string, ResolvedLink>(TargetComparison);
+        foreach (var link in _links)
+        {
+            _ = ResolveStagedLink(
+                link, links, resolved, new HashSet<string>(TargetComparison), depth: 0);
+        }
+    }
+
+    /// <summary>Proves every staged link can actually be published before any target resolution
+    /// treats it as part of the final tree. A final component may replace a file or an existing
+    /// link, but not a real directory; parent components must be ordinary directories and cannot
+    /// be other staged links.</summary>
+    private void PreflightLinkPaths(IReadOnlyDictionary<string, StagedLink> links)
+    {
+        foreach (var link in links.Values)
+        {
+            var full = Path.Combine(_root, link.Relative);
+            if (Directory.Exists(full) && !IsLinked(full))
+            {
+                throw new PathSafetyException(
+                    $"Symbolic link '{link.Relative}' would replace a directory.");
+            }
+
+            var segments = link.Relative.Split('/');
+            var parent = new List<string>(segments.Length);
+            for (var index = 0; index < segments.Length - 1; index++)
+            {
+                parent.Add(segments[index]);
+                var relative = string.Join('/', parent);
+                if (links.ContainsKey(relative))
+                {
+                    throw new PathSafetyException(
+                        $"Symbolic link '{link.Relative}' is below staged link '{relative}'.");
+                }
+                RefuseNonDirectory(relative, link.Relative);
+            }
+        }
+    }
+
+    private void RefuseNonDirectory(string relative, string owner)
+    {
+        var full = Path.Combine(_root, relative);
+        if (IsLinked(full))
+        {
+            throw new PathSafetyException(
+                $"Symbolic link '{owner}' is below link '{relative}'.");
+        }
+        if ((File.Exists(full) || Directory.Exists(full)) && !Directory.Exists(full))
+        {
+            throw new PathSafetyException(
+                $"Symbolic link '{owner}' is below non-directory '{relative}'.");
+        }
+    }
+
+    private ResolvedLink ResolveStagedLink(
+        StagedLink link,
+        IReadOnlyDictionary<string, StagedLink> links,
+        IDictionary<string, ResolvedLink> resolved,
+        HashSet<string> expanding,
+        int depth)
+    {
+        if (resolved.TryGetValue(link.Relative, out var cached))
+        {
+            if (depth + cached.Height > MaxLinkDepth)
+                throw TooDeep(link.Relative);
+            return cached;
+        }
+        if (depth >= MaxLinkDepth || !expanding.Add(link.Relative))
+        {
+            throw TooDeep(link.Relative);
+        }
+
+        try
+        {
+            var result = new List<string>();
+            var height = 1;
+            var segments = link.Relative.Split('/');
+            for (var index = 0; index < segments.Length - 1; index++)
+            {
+                result.Add(segments[index]);
+                RefuseExistingLink(string.Join('/', result), link.Relative);
+            }
+            foreach (var segment in link.Target.Split('/'))
+            {
+                if (segment.Length == 0 || segment == ".")
+                    continue;
+                if (segment == "..")
+                {
+                    if (result.Count == 0)
+                    {
+                        throw new PathSafetyException(
+                            $"Symbolic link '{link.Relative}' escapes the confined root.");
+                    }
+                    result.RemoveAt(result.Count - 1);
+                    continue;
+                }
+
+                var candidate = result.Count == 0
+                    ? segment
+                    : string.Join('/', result) + "/" + segment;
+                if (links.TryGetValue(candidate, out var nested))
+                {
+                    var nestedResolved = ResolveStagedLink(
+                        nested, links, resolved, expanding, depth + 1);
+                    result = new List<string>(nestedResolved.Path);
+                    height = Math.Max(height, nestedResolved.Height + 1);
+                    continue;
+                }
+
+                RefuseExistingLink(candidate, link.Relative);
+                result.Add(segment);
+            }
+
+            if (depth + height > MaxLinkDepth)
+                throw TooDeep(link.Relative);
+            var computed = new ResolvedLink(result.ToArray(), height);
+            resolved[link.Relative] = computed;
+            return computed;
+        }
+        finally
+        {
+            expanding.Remove(link.Relative);
+        }
+    }
+
+    private static PathSafetyException TooDeep(string relative) =>
+        new($"Symbolic link '{relative}' has a cycle or is nested too deeply.");
+
+    private static bool IsLinked(string path)
+    {
+        var info = Directory.Exists(path)
+            ? (FileSystemInfo)new DirectoryInfo(path)
+            : new FileInfo(path);
+        return info.LinkTarget is not null
+            || ((File.Exists(path) || Directory.Exists(path))
+                && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0);
+    }
+
+    private void RefuseExistingLink(string relative, string owner)
+    {
+        if (IsLinked(Path.Combine(_root, relative)))
+        {
+            throw new PathSafetyException(
+                $"Symbolic link '{owner}' resolves through existing link '{relative}'.");
+        }
+    }
+
+    private void CommitLink(StagedLink link)
+    {
+        if (OperatingSystem.IsLinux())
+            CommitLinkLinux(link);
+        else
+            CommitLinkPortable(link);
+    }
+
+    private void CommitLinkLinux(StagedLink link)
+    {
+        var target = Path.Combine(_root, link.Relative);
+        var (directory, name) = Split(target);
+        var parent = OpenParent(_root, directory);
+        var temporary = TemporaryName();
+        var consumed = false;
+        try
+        {
+            if (Native.symlinkat(link.Target, parent, temporary) != 0)
+                throw Native.Error($"cannot create symbolic link '{target}'");
+            if (Native.renameat(parent, temporary, parent, name) != 0)
+                throw Native.Error($"cannot replace '{target}'");
+            consumed = true;
+        }
+        finally
+        {
+            if (!consumed)
+                _ = Native.unlinkat(parent, temporary, 0);
+            _ = Native.close(parent);
+        }
+    }
+
+    private void CommitLinkPortable(StagedLink link)
+    {
+        var target = Path.Combine(_root, link.Relative);
+        RefuseLinkedParent(_root, link.Relative);
+        var directory = Path.GetDirectoryName(target)!;
+        Directory.CreateDirectory(directory);
+        var temporary = Path.Combine(directory, TemporaryName());
+        try
+        {
+            File.CreateSymbolicLink(temporary, link.Target);
+            File.Move(temporary, target, overwrite: true);
+        }
+        catch
+        {
+            TryDeletePath(temporary);
+            throw;
+        }
+    }
+
+    /// <summary>Validates a link target as a path relative to the link's parent. The target may
+    /// use <c>..</c> only while it stays below the set root; absolute, drive-qualified and
+    /// outside-resolving targets are refused before staging.</summary>
+    private static string LinkTarget(string relativeLink, string target)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(target);
+        var text = target.Replace('\\', '/');
+        if (text.StartsWith('/')
+            || text.StartsWith('~')
+            || (text.Length >= 2 && char.IsAsciiLetter(text[0]) && text[1] == ':'))
+        {
+            throw new PathSafetyException(
+                $"Symbolic link '{relativeLink}' has an absolute target '{target}'.");
+        }
+
+        var resolved = new List<string>();
+        var segments = relativeLink.Split('/');
+        for (var index = 0; index < segments.Length - 1; index++)
+            resolved.Add(segments[index]);
+        foreach (var segment in text.Split('/'))
+        {
+            if (segment.Length == 0 || segment == ".")
+                continue;
+            if (segment == "..")
+            {
+                if (resolved.Count == 0)
+                {
+                    throw new PathSafetyException(
+                        $"Symbolic link '{relativeLink}' escapes the confined root.");
+                }
+                resolved.RemoveAt(resolved.Count - 1);
+                continue;
+            }
+            if (segment.Contains('\0'))
+            {
+                throw new PathSafetyException(
+                    $"Symbolic link '{relativeLink}' has an invalid target.");
+            }
+            resolved.Add(segment);
+        }
+        return text;
     }
 
     private void CreateDirectoryTarget(string relative)
@@ -917,6 +1196,10 @@ public sealed class ConfinedFileSet : IDisposable
         UnixFileMode? Mode,
         bool Replace);
 
+    private sealed record StagedLink(string Relative, string Target);
+
+    private sealed record ResolvedLink(string[] Path, int Height);
+
     private static class Native
     {
         internal const int OReadOnly = 0;
@@ -953,6 +1236,9 @@ public sealed class ConfinedFileSet : IDisposable
 
         [DllImport("libc", SetLastError = true)]
         internal static extern int unlinkat(int dirfd, string path, int flags);
+
+        [DllImport("libc", SetLastError = true)]
+        internal static extern int symlinkat(string target, int newdirfd, string linkpath);
 
         [DllImport("libc", SetLastError = true)]
         internal static extern int fchmod(int fd, uint mode);

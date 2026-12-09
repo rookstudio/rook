@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Re.Abi;
 using Re.Application.Play;
 using Re.Cli.UiKit;
 using Re.Contracts.Commands;
+using Re.GameKit;
 using Re.Product;
 using Re.Vocab.Core;
 
@@ -360,14 +362,19 @@ internal sealed class StatsExportCommand(PlayStatsCommandSource source)
             summary,
             sessions = sessions.Sessions,
         };
-        Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
-        await File.WriteAllTextAsync(
-            path,
-            JsonSerializer.Serialize(document, new JsonSerializerOptions(JsonSerializerDefaults.Web)
-            {
-                WriteIndented = true,
-            }),
-            ct).ConfigureAwait(false);
+        var directory = Path.GetDirectoryName(path) ?? ".";
+        if (OutputPathGuard.IsSymbolicDirectory(directory))
+            throw new PathSafetyException($"'{directory}' is a symbolic link.");
+        using var set = new ConfinedFileSet(directory);
+        set.Write(
+            Path.GetFileName(path),
+            Encoding.UTF8.GetBytes(JsonSerializer.Serialize(
+                document,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web)
+                {
+                    WriteIndented = true,
+                })));
+        await set.CommitAsync(ct).ConfigureAwait(false);
         var view = new PlayStatsExportView(
             path,
             sessions.Sessions.Count,

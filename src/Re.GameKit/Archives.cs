@@ -18,6 +18,11 @@ public sealed record ArchiveLimits
 
     /// <summary>Reject symbolic and hard links instead of writing them.</summary>
     public bool RejectLinks { get; init; } = true;
+
+    /// <summary>Accept tar symbolic links whose targets resolve below the extraction root. Only
+    /// applied when <see cref="RejectLinks"/> is false. Zip symbolic links are never published as
+    /// links.</summary>
+    public bool AllowRelativeLinks { get; init; }
 }
 
 /// <summary>One validated archive entry, without its bytes.</summary>
@@ -80,7 +85,7 @@ public static class Archives
     }
 
     /// <summary>Reads a small archive into validated entries. Use this for manifest-sized files;
-    /// large game packages should be streamed with <see cref="ExtractAsync"/>.</summary>
+    /// large game packages should be streamed with <c>ExtractAsync</c>.</summary>
     public static async Task<IReadOnlyList<ArchiveEntryData>> ReadAllAsync(
         string archive,
         ArchiveLimits? limits = null,
@@ -113,7 +118,8 @@ public static class Archives
         await using var tar = new TarReader(source.Stream, leaveOpen: true);
         while (await tar.GetNextEntryAsync(cancellationToken: ct).ConfigureAwait(false) is { } entry)
         {
-            if (!TryTarEntry(entry, effective, entries.Count, out var path, out var directory))
+            if (!TryTarEntry(
+                    entry, effective, entries.Count, out var path, out var directory, out _))
                 continue;
             var length = directory ? 0 : entry.Length;
             var data = entry.DataStream;
@@ -136,23 +142,46 @@ public static class Archives
     }
 
     /// <summary>Synchronous counterpart for a caller whose public surface is synchronous. It
-    /// applies the same limits and confinement as <see cref="ExtractAsync"/>.</summary>
+    /// applies the same limits and confinement as <c>ExtractAsync</c>.</summary>
     public static void Extract(
         string archive,
         string destination,
         ArchiveLimits? limits = null,
         string? stripPrefix = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        ExtractCore(archive, destination, ".", limits, stripPrefix, ct);
+
+    /// <summary>Synchronous extraction below a trusted root. <paramref name="relativeDestination"/>
+    /// is normalized as a path below <paramref name="root"/> and is never treated as a root itself;
+    /// entry names are joined beneath it and validated by one <see cref="ConfinedFileSet"/>.
+    /// <c>"."</c> extracts directly under the root.</summary>
+    public static void Extract(
+        string archive,
+        string root,
+        string relativeDestination,
+        ArchiveLimits? limits = null,
+        string? stripPrefix = null,
+        CancellationToken ct = default) =>
+        ExtractCore(archive, root, relativeDestination, limits, stripPrefix, ct);
+
+    private static void ExtractCore(
+        string archive,
+        string root,
+        string relativeDestination,
+        ArchiveLimits? limits,
+        string? stripPrefix,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(archive);
-        ArgumentException.ThrowIfNullOrWhiteSpace(destination);
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var effective = limits ?? new ArchiveLimits();
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
-        Directory.CreateDirectory(root);
+        var destination = NormalizeDestination(relativeDestination);
+        var rootPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        Directory.CreateDirectory(rootPath);
         var prefix = string.IsNullOrWhiteSpace(stripPrefix)
             ? null
             : PathSafety.Relative(stripPrefix);
-        using var set = new ConfinedFileSet(root);
+        using var set = new ConfinedFileSet(rootPath);
         using var source = Open(archive);
         var budget = new ArchiveBudget(effective);
         var count = 0;
@@ -168,18 +197,19 @@ public static class Archives
                     continue;
                 count++;
                 TrackTarget(targets, relative, name);
+                var target = Below(destination, relative);
                 if (entry.Name.Length == 0)
                 {
-                    RefuseLinkedEntry(root, relative, directory: true);
-                    set.CreateDirectory(relative);
+                    RefuseLinkedEntry(rootPath, target, directory: true);
+                    set.CreateDirectory(target);
                     continue;
                 }
-                RefuseLinkedEntry(root, relative, directory: false);
+                RefuseLinkedEntry(rootPath, target, directory: false);
                 var length = entry.Length;
                 EnsureDeclaredFits(length, effective.MaxEntryBytes, name);
                 using var input = entry.Open();
                 using var bounded = new BoundedEntryStream(input, length, budget, name);
-                set.Write(relative, bounded, EntryMode(Mode(entry)));
+                set.Write(target, bounded, EntryMode(Mode(entry)));
             }
             set.Commit();
             return;
@@ -188,19 +218,27 @@ public static class Archives
         using var tar = new TarReader(source.Stream, leaveOpen: true);
         while (tar.GetNextEntry() is { } entry)
         {
-            if (!TryTarEntry(entry, effective, count, out var name, out var isDirectory))
+            if (!TryTarEntry(
+                    entry, effective, count, out var name, out var isDirectory, out var linkTarget))
                 continue;
             if (!ApplyPrefix(name, prefix, out var relative))
                 continue;
             count++;
             TrackTarget(targets, relative, name);
-            if (isDirectory)
+            var target = Below(destination, relative);
+            if (linkTarget is not null)
             {
-                RefuseLinkedEntry(root, relative, directory: true);
-                set.CreateDirectory(relative);
+                RefuseLinkedEntry(rootPath, target, directory: false);
+                set.CreateSymbolicLink(target, linkTarget);
                 continue;
             }
-            RefuseLinkedEntry(root, relative, directory: false);
+            if (isDirectory)
+            {
+                RefuseLinkedEntry(rootPath, target, directory: true);
+                set.CreateDirectory(target);
+                continue;
+            }
+            RefuseLinkedEntry(rootPath, target, directory: false);
             var length = entry.Length;
             EnsureDeclaredFits(length, effective.MaxEntryBytes, name);
             var input = entry.DataStream;
@@ -208,11 +246,11 @@ public static class Archives
             {
                 if (length != 0)
                     throw new ArchiveLimitException($"Archive entry '{name}' has no data.");
-                set.Write(relative, ReadOnlySpan<byte>.Empty, EntryMode(Mode(entry)));
+                set.Write(target, ReadOnlySpan<byte>.Empty, EntryMode(Mode(entry)));
                 continue;
             }
             using var bounded = new BoundedEntryStream(input, length, budget, name);
-            set.Write(relative, bounded, EntryMode(Mode(entry)));
+            set.Write(target, bounded, EntryMode(Mode(entry)));
         }
         set.Commit();
     }
@@ -221,22 +259,46 @@ public static class Archives
     /// traversal and links are rejected, duplicate targets are rejected, per-entry and total
     /// limits are enforced, and an optional prefix is removed (entries outside it are skipped).
     /// Nothing appears at a target before every entry passed validation.</summary>
-    public static async Task ExtractAsync(
+    public static Task ExtractAsync(
         string archive,
         string destination,
         ArchiveLimits? limits = null,
         string? stripPrefix = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        ExtractCoreAsync(archive, destination, ".", limits, stripPrefix, ct);
+
+    /// <summary>Extracts below a trusted root and a caller-relative destination.
+    /// <paramref name="relativeDestination"/> is normalized as a path below
+    /// <paramref name="root"/> and is never treated as a root itself; entry names are joined
+    /// beneath it and validated by one <see cref="ConfinedFileSet"/>. <c>"."</c> extracts
+    /// directly under the root.</summary>
+    public static Task ExtractAsync(
+        string archive,
+        string root,
+        string relativeDestination,
+        ArchiveLimits? limits = null,
+        string? stripPrefix = null,
+        CancellationToken ct = default) =>
+        ExtractCoreAsync(archive, root, relativeDestination, limits, stripPrefix, ct);
+
+    private static async Task ExtractCoreAsync(
+        string archive,
+        string root,
+        string relativeDestination,
+        ArchiveLimits? limits,
+        string? stripPrefix,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(archive);
-        ArgumentException.ThrowIfNullOrWhiteSpace(destination);
+        ArgumentException.ThrowIfNullOrWhiteSpace(root);
         var effective = limits ?? new ArchiveLimits();
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
-        Directory.CreateDirectory(root);
+        var destination = NormalizeDestination(relativeDestination);
+        var rootPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        Directory.CreateDirectory(rootPath);
         var prefix = string.IsNullOrWhiteSpace(stripPrefix)
             ? null
             : PathSafety.Relative(stripPrefix);
-        using var set = new ConfinedFileSet(root);
+        using var set = new ConfinedFileSet(rootPath);
         using var source = Open(archive);
         var budget = new ArchiveBudget(effective);
         var count = 0;
@@ -252,18 +314,19 @@ public static class Archives
                     continue;
                 count++;
                 TrackTarget(targets, relative, name);
+                var target = Below(destination, relative);
                 if (entry.Name.Length == 0)
                 {
-                    RefuseLinkedEntry(root, relative, directory: true);
-                    set.CreateDirectory(relative);
+                    RefuseLinkedEntry(rootPath, target, directory: true);
+                    set.CreateDirectory(target);
                     continue;
                 }
-                RefuseLinkedEntry(root, relative, directory: false);
+                RefuseLinkedEntry(rootPath, target, directory: false);
                 var length = entry.Length;
                 EnsureDeclaredFits(length, effective.MaxEntryBytes, name);
                 var input = entry.Open();
                 await using var bounded = new BoundedEntryStream(input, length, budget, name);
-                await set.WriteAsync(relative, bounded, EntryMode(Mode(entry)), ct)
+                await set.WriteAsync(target, bounded, EntryMode(Mode(entry)), ct)
                     .ConfigureAwait(false);
             }
             await set.CommitAsync(ct).ConfigureAwait(false);
@@ -273,19 +336,27 @@ public static class Archives
         await using var tar = new TarReader(source.Stream, leaveOpen: true);
         while (await tar.GetNextEntryAsync(cancellationToken: ct).ConfigureAwait(false) is { } entry)
         {
-            if (!TryTarEntry(entry, effective, count, out var name, out var isDirectory))
+            if (!TryTarEntry(
+                    entry, effective, count, out var name, out var isDirectory, out var linkTarget))
                 continue;
             if (!ApplyPrefix(name, prefix, out var relative))
                 continue;
             count++;
             TrackTarget(targets, relative, name);
-            if (isDirectory)
+            var target = Below(destination, relative);
+            if (linkTarget is not null)
             {
-                RefuseLinkedEntry(root, relative, directory: true);
-                set.CreateDirectory(relative);
+                RefuseLinkedEntry(rootPath, target, directory: false);
+                set.CreateSymbolicLink(target, linkTarget);
                 continue;
             }
-            RefuseLinkedEntry(root, relative, directory: false);
+            if (isDirectory)
+            {
+                RefuseLinkedEntry(rootPath, target, directory: true);
+                set.CreateDirectory(target);
+                continue;
+            }
+            RefuseLinkedEntry(rootPath, target, directory: false);
             var length = entry.Length;
             EnsureDeclaredFits(length, effective.MaxEntryBytes, name);
             var input = entry.DataStream;
@@ -293,12 +364,12 @@ public static class Archives
             {
                 if (length != 0)
                     throw new ArchiveLimitException($"Archive entry '{name}' has no data.");
-                await set.WriteAsync(relative, Stream.Null, EntryMode(Mode(entry)), ct)
+                await set.WriteAsync(target, Stream.Null, EntryMode(Mode(entry)), ct)
                     .ConfigureAwait(false);
                 continue;
             }
             await using var bounded = new BoundedEntryStream(input, length, budget, name);
-            await set.WriteAsync(relative, bounded, EntryMode(Mode(entry)), ct)
+            await set.WriteAsync(target, bounded, EntryMode(Mode(entry)), ct)
                 .ConfigureAwait(false);
         }
         await set.CommitAsync(ct).ConfigureAwait(false);
@@ -424,7 +495,8 @@ public static class Archives
         await using var tar = new TarReader(stream, leaveOpen: true);
         while (await tar.GetNextEntryAsync(cancellationToken: ct).ConfigureAwait(false) is { } entry)
         {
-            if (!TryTarEntry(entry, limits, entries.Count, out var path, out var directory))
+            if (!TryTarEntry(
+                    entry, limits, entries.Count, out var path, out var directory, out _))
                 continue;
             var length = directory ? 0 : entry.Length;
             total = AddBytes(total, length, limits);
@@ -453,10 +525,12 @@ public static class Archives
         ArchiveLimits limits,
         int count,
         out string path,
-        out bool directory)
+        out bool directory,
+        out string? linkTarget)
     {
         path = string.Empty;
         directory = false;
+        linkTarget = null;
         if (entry.EntryType is TarEntryType.GlobalExtendedAttributes
             or TarEntryType.ExtendedAttributes)
             return false;
@@ -466,7 +540,16 @@ public static class Archives
         {
             if (limits.RejectLinks)
                 throw new ArchiveLimitException($"Archive entry '{entry.Name}' is a link.");
-            return false;
+            if (entry.EntryType == TarEntryType.HardLink || !limits.AllowRelativeLinks)
+                return false;
+            if (string.IsNullOrWhiteSpace(entry.LinkName))
+                throw new ArchiveLimitException(
+                    $"Archive entry '{entry.Name}' has no symbolic link target.");
+            if (!PathSafety.TryRelative(entry.Name, out path))
+                throw new PathSafetyException(
+                    $"Archive entry '{entry.Name}' escapes the destination.");
+            linkTarget = entry.LinkName;
+            return true;
         }
         if (entry.EntryType is not (TarEntryType.RegularFile
             or TarEntryType.V7RegularFile
@@ -495,6 +578,19 @@ public static class Archives
         relative = path[marker.Length..];
         return relative.Length > 0;
     }
+
+    /// <summary>Treats a caller's relative destination as a prefix below the trusted root, never
+    /// as another root. <c>"."</c> means the root itself; any absolute, drive-qualified or
+    /// escaping value is refused.</summary>
+    private static string NormalizeDestination(string relativeDestination)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativeDestination);
+        var text = relativeDestination.Replace('\\', '/');
+        return text is "." or "./" ? string.Empty : PathSafety.Relative(text);
+    }
+
+    private static string Below(string destination, string relative) =>
+        destination.Length == 0 ? relative : destination + "/" + relative;
 
     private static readonly StringComparer ArchivePathComparison =
         OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()

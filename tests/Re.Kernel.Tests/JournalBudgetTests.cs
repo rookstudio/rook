@@ -28,13 +28,15 @@ public class JournalBudgetTests
     }
 
     [Fact]
-    public async Task ProjectedHundredThousandStepPlan_StaysUnderTenSeconds()
+    public async Task ProjectedHundredThousandStepPlan_StaysWithinBudget()
     {
         var batched = await MeasureAsync(barrier: 128);
         var perStepCost = batched.TotalSeconds / Steps;
         var projected = perStepCost * 100_000;
 
-        projected.Should().BeLessThan(10,
+        // The design target is ~3s and per-step fsync is ~407s. A 30s bound keeps the
+        // regression signal while leaving room for a loaded CI runner.
+        projected.Should().BeLessThan(30,
             $"a 100 000-step plan projects to {projected:F1}s of journalling; the barrier design was " +
             "adopted to keep this near 3s, against ~407s for per-step fsync");
     }

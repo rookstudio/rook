@@ -7,6 +7,10 @@ namespace Re.Application.Tests.Play;
 
 public sealed class PlayStatsServiceTests
 {
+    // Above Linux pid_max and outside any realistic Windows PID, so a host process cannot
+    // collide with the test's "gone" process and keep the session running.
+    private const int DeadProcessId = int.MaxValue;
+
     [Fact]
     public async Task FinishAddsDurationAndInstanceOnce()
     {
@@ -84,7 +88,7 @@ public sealed class PlayStatsServiceTests
             "Example",
             SessionId: "dead",
             StartedAt: DateTimeOffset.UtcNow.AddMinutes(-1)));
-        await stats.AttachProcessAsync("dead", 999_999, null);
+        await stats.AttachProcessAsync("dead", DeadProcessId, null);
 
         var changed = await stats.ReconcileAsync();
 
@@ -101,7 +105,7 @@ public sealed class PlayStatsServiceTests
         var started = DateTimeOffset.UtcNow.AddMinutes(-2);
         await stats.BeginAsync(new PlaySessionStart(
             "eco:example", "Example", SessionId: "detached", StartedAt: started));
-        await stats.AttachProcessAsync("detached", 999_999, null);
+        await stats.AttachProcessAsync("detached", DeadProcessId, null);
 
         await stats.ReconcileAsync();
 

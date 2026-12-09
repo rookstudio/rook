@@ -17,7 +17,8 @@ decision.
 2. **Do not blindly reuse tag/asset URLs.** GitHub release assets and the raw/jsDelivr registry
    documents are cached. Recreating the same tag and asset name can briefly serve old bytes. If the
    product version must stay `1.0.0`, delete the old release/tag, purge the CDN cache, and verify the
-   new URL from a clean profile. A new version line is safer.
+   new URL from a clean profile. A new version line is safer and allows a draft-release cutover;
+   an existing tag cannot be held by a draft while the old release still owns it.
 3. **The registry version guard is intentionally strict.** It compares the new release with the live
    `registry` branch. A reset to lower module versions is refused until the branch is deleted. Delete
    the branch only as part of this runbook, after its backup is verified.
@@ -49,7 +50,8 @@ Recommended minimum:
 | Schema/contract | unchanged unless breaking | Do not reset compatibility by accident |
 
 If the product version must remain `1.0.0`, the SDK still needs a fresh package version or new
-package ids. Do not delete the NuGet package and assume it can be republished.
+package ids. Do not delete the NuGet package and assume it can be republished. Unlisting old NuGet
+versions is cosmetic: an exact version remains restorable and cannot be reused.
 
 ## Preflight
 

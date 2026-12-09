@@ -72,6 +72,35 @@ public sealed class ArchivesTests
     }
 
     [Fact]
+    public async Task ExtractsAZeroLengthTarEntry()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("empty.tar");
+        await CreateTarAsync(archive, ("empty.txt", []));
+        var destination = tree.PathOf("out");
+
+        await Archives.ExtractAsync(archive, destination);
+
+        var path = Path.Combine(destination, "empty.txt");
+        File.Exists(path).Should().BeTrue();
+        new FileInfo(path).Length.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ExtractsAnEntryNameNearTheFileSystemLimit()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("long.tar");
+        var name = new string('a', 240) + ".txt";
+        await CreatePaxTarAsync(archive, (name, "x"u8.ToArray()));
+        var destination = tree.PathOf("out");
+
+        await Archives.ExtractAsync(archive, destination);
+
+        File.Exists(Path.Combine(destination, name)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task StripsPrefixAndSkipsOutsideEntries()
     {
         using var tree = new TempTree();
@@ -203,6 +232,158 @@ public sealed class ArchivesTests
         entries[1].Content.Should().Equal("beta"u8.ToArray());
     }
 
+    [Fact]
+    public void ExtractsZipSynchronously()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("sync.zip");
+        CreateZip(archive, ("dir/file.txt", "sync"u8.ToArray(), 0x1A4));
+        var destination = tree.PathOf("out");
+
+        Archives.Extract(archive, destination);
+
+        File.ReadAllText(Path.Combine(destination, "dir", "file.txt")).Should().Be("sync");
+    }
+
+    [Fact]
+    public void CreatesEmptyDirectoryEntries()
+    {
+        using var tree = new TempTree();
+        var package = tree.PathOf("package");
+        Directory.CreateDirectory(Path.Combine(package, "empty"));
+        Directory.CreateDirectory(Path.Combine(package, "nested"));
+        File.WriteAllText(Path.Combine(package, "nested", "file.txt"), "x");
+        var archive = tree.PathOf("dirs.zip");
+        ZipFile.CreateFromDirectory(package, archive);
+        var destination = tree.PathOf("out");
+
+        Archives.Extract(archive, destination);
+
+        Directory.Exists(Path.Combine(destination, "empty")).Should().BeTrue();
+        File.ReadAllText(Path.Combine(destination, "nested", "file.txt")).Should().Be("x");
+    }
+
+    [Fact]
+    public async Task RefusesAPreExistingSymlinkedSubdirectory()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var outside = tree.PathOf("outside");
+        Directory.CreateDirectory(outside);
+        var destination = tree.PathOf("out");
+        Directory.CreateDirectory(destination);
+        Directory.CreateSymbolicLink(Path.Combine(destination, "sub"), outside);
+        var archive = tree.PathOf("nested.zip");
+        CreateZip(archive, ("sub/file.txt", "x"u8.ToArray(), 0x1A4));
+
+        var act = () => Archives.ExtractAsync(archive, destination);
+
+        await act.Should().ThrowAsync<PathSafetyException>();
+        File.Exists(Path.Combine(outside, "file.txt")).Should().BeFalse();
+        Directory.GetFiles(outside).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task FailedExtractionLeavesNoTargetsOrTemps()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("partial.zip");
+        CreateZip(
+            archive,
+            ("good.txt", "ok"u8.ToArray(), 0x1A4),
+            ("../escape", "x"u8.ToArray(), 0x1A4));
+        var destination = tree.PathOf("out");
+
+        var act = () => Archives.ExtractAsync(archive, destination);
+
+        await act.Should().ThrowAsync<PathSafetyException>();
+        File.Exists(Path.Combine(destination, "good.txt")).Should().BeFalse();
+        Directory.GetFiles(destination, "*", SearchOption.AllDirectories).Should().BeEmpty();
+        File.Exists(tree.PathOf("escape")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ReadsAPlainTarWhoseFirstEntryStartsWithPk()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("pk.tar");
+        await CreateTarAsync(archive, ("PKG/mod.txt", "hello"u8.ToArray()));
+
+        (await Archives.ListAsync(archive)).Should().ContainSingle()
+            .Which.Path.Should().Be("PKG/mod.txt");
+        var destination = tree.PathOf("out");
+        await Archives.ExtractAsync(archive, destination);
+        File.ReadAllText(Path.Combine(destination, "PKG", "mod.txt")).Should().Be("hello");
+    }
+
+    [Fact]
+    public async Task DetectsAZipWithAPkPrefixedStub()
+    {
+        using var tree = new TempTree();
+        var source = tree.PathOf("source.zip");
+        CreateZip(source, ("stub/file.txt", "stubbed"u8.ToArray(), 0x1A4));
+        var archive = tree.PathOf("stubbed.zip");
+        PrependStub(source, archive, "PK!!"u8.ToArray());
+
+        (await Archives.ListAsync(archive)).Should().ContainSingle()
+            .Which.Path.Should().Be("stub/file.txt");
+        var destination = tree.PathOf("out");
+        await Archives.ExtractAsync(archive, destination);
+        File.ReadAllText(Path.Combine(destination, "stub", "file.txt")).Should().Be("stubbed");
+    }
+
+    [Fact]
+    public async Task TypeOnlyZipExternalAttributesKeepReadablePermissions()
+    {
+        using var tree = new TempTree();
+        var archive = tree.PathOf("type-only.zip");
+        CreateZip(archive, ("file.txt", "readable"u8.ToArray(), 0x8000));
+        var destination = tree.PathOf("out");
+
+        await Archives.ExtractAsync(archive, destination);
+
+        var path = Path.Combine(destination, "file.txt");
+        File.ReadAllText(path).Should().Be("readable");
+        if (!OperatingSystem.IsWindows())
+        {
+            var mode = (int)File.GetUnixFileMode(path) & 0x1FF;
+            mode.Should().NotBe(0);
+            (mode & 0x100).Should().Be(0x100);
+        }
+    }
+
+    private static void PrependStub(string source, string destination, byte[] stub)
+    {
+        var bytes = File.ReadAllBytes(source);
+        var span = bytes.AsSpan();
+        ReadOnlySpan<byte> eocdSignature = [0x50, 0x4B, 0x05, 0x06];
+        ReadOnlySpan<byte> centralSignature = [0x50, 0x4B, 0x01, 0x02];
+        var eocd = span.LastIndexOf(eocdSignature);
+        if (eocd < 0)
+            throw new InvalidOperationException("The ZIP end of central directory is missing.");
+        var centralOffset = BinaryPrimitives.ReadUInt32LittleEndian(span[(eocd + 16)..]);
+        BinaryPrimitives.WriteUInt32LittleEndian(
+            span[(eocd + 16)..],
+            centralOffset + (uint)stub.Length);
+        var position = (int)centralOffset;
+        while (position + 46 <= bytes.Length
+            && span.Slice(position, 4).SequenceEqual(centralSignature))
+        {
+            var localOffset = BinaryPrimitives.ReadUInt32LittleEndian(span[(position + 42)..]);
+            BinaryPrimitives.WriteUInt32LittleEndian(
+                span[(position + 42)..],
+                localOffset + (uint)stub.Length);
+            var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(span[(position + 28)..]);
+            var extraLength = BinaryPrimitives.ReadUInt16LittleEndian(span[(position + 30)..]);
+            var commentLength = BinaryPrimitives.ReadUInt16LittleEndian(span[(position + 32)..]);
+            position += 46 + nameLength + extraLength + commentLength;
+        }
+        using var output = File.Create(destination);
+        output.Write(stub);
+        output.Write(bytes);
+    }
+
     private static void PatchZipDeclaredUncompressedSize(string path, uint declared)
     {
         var bytes = File.ReadAllBytes(path);
@@ -234,6 +415,32 @@ public sealed class ArchivesTests
             using var output = entry.Open();
             output.Write(content);
         }
+    }
+
+    private static async Task CreateTarAsync(
+        string path,
+        params (string Name, byte[] Content)[] entries)
+    {
+        await using var file = File.Create(path);
+        await using var tar = new TarWriter(file, leaveOpen: false);
+        foreach (var (name, content) in entries)
+            await tar.WriteEntryAsync(new UstarTarEntry(TarEntryType.RegularFile, name)
+            {
+                DataStream = new MemoryStream(content),
+            }, cancellationToken: default);
+    }
+
+    private static async Task CreatePaxTarAsync(
+        string path,
+        params (string Name, byte[] Content)[] entries)
+    {
+        await using var file = File.Create(path);
+        await using var tar = new TarWriter(file, leaveOpen: false);
+        foreach (var (name, content) in entries)
+            await tar.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, name)
+            {
+                DataStream = new MemoryStream(content),
+            }, cancellationToken: default);
     }
 
     private static async Task CreateTarGzipAsync(

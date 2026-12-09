@@ -73,10 +73,19 @@ type Re.GameKit.CommandLine
 type Re.GameKit.ConfinedFileSet
   ctor(System.String, System.Collections.Generic.IEnumerable<System.String>)
   method System.Threading.Tasks.Task CommitAsync(System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task WriteAsync(System.String, System.IO.Stream, System.Nullable<System.IO.UnixFileMode>, System.Boolean, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task WriteAsync(System.String, System.IO.Stream, System.Nullable<System.IO.UnixFileMode>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task WriteAsync(System.String, System.IO.Stream, System.Threading.CancellationToken)
   method System.Void Commit()
+  method System.Void CreateDirectory(System.String)
   method System.Void Dispose()
   method System.Void Remove(System.String)
+  method System.Void Write(System.String, System.IO.Stream)
+  method System.Void Write(System.String, System.IO.Stream, System.Nullable<System.IO.UnixFileMode>)
+  method System.Void Write(System.String, System.IO.Stream, System.Nullable<System.IO.UnixFileMode>, System.Boolean)
   method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>)
+  method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>)
+  method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>, System.Boolean)
   property System.String Root
 type Re.GameKit.ContentException
   ctor(System.String, System.String)

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Formats.Tar;
 using System.IO.Compression;
 
@@ -37,6 +38,8 @@ public sealed record ArchiveEntryData(
 /// symlink and never trusts an entry name; callers choose the destination and optional prefix.</summary>
 public static class Archives
 {
+    private static readonly byte[] EndOfCentralDirectorySignature = [0x50, 0x4B, 0x05, 0x06];
+
     /// <summary>Lists entries after validating names, types and limits. No bytes are extracted.</summary>
     public static async Task<IReadOnlyList<ArchiveEntryInfo>> ListAsync(
         string archive,
@@ -149,9 +152,11 @@ public static class Archives
         var prefix = string.IsNullOrWhiteSpace(stripPrefix)
             ? null
             : PathSafety.Relative(stripPrefix);
+        using var set = new ConfinedFileSet(root);
         using var source = Open(archive);
         var budget = new ArchiveBudget(effective);
         var count = 0;
+        var targets = new HashSet<string>(ArchivePathComparison);
         if (source.Format == ArchiveFormat.Zip)
         {
             using var zip = new ZipArchive(source.Stream, ZipArchiveMode.Read, leaveOpen: true);
@@ -162,17 +167,21 @@ public static class Archives
                 if (!ApplyPrefix(name, prefix, out var relative))
                     continue;
                 count++;
-                var isDirectory = entry.Name.Length == 0;
-                var length = isDirectory ? 0 : entry.Length;
-                var target = PathSafety.CombineWithin(root, relative);
-                if (isDirectory)
+                TrackTarget(targets, relative, name);
+                if (entry.Name.Length == 0)
                 {
-                    Directory.CreateDirectory(target);
+                    RefuseLinkedEntry(root, relative, directory: true);
+                    set.CreateDirectory(relative);
                     continue;
                 }
-                EnsureParents(root, target);
-                WriteEntry(entry.Open(), target, length, effective.MaxEntryBytes, budget, name, Mode(entry));
+                RefuseLinkedEntry(root, relative, directory: false);
+                var length = entry.Length;
+                EnsureDeclaredFits(length, effective.MaxEntryBytes, name);
+                using var input = entry.Open();
+                using var bounded = new BoundedEntryStream(input, length, budget, name);
+                set.Write(relative, bounded, EntryMode(Mode(entry)));
             }
+            set.Commit();
             return;
         }
 
@@ -184,23 +193,34 @@ public static class Archives
             if (!ApplyPrefix(name, prefix, out var relative))
                 continue;
             count++;
-            var length = isDirectory ? 0 : entry.Length;
-            var target = PathSafety.CombineWithin(root, relative);
+            TrackTarget(targets, relative, name);
             if (isDirectory)
             {
-                Directory.CreateDirectory(target);
+                RefuseLinkedEntry(root, relative, directory: true);
+                set.CreateDirectory(relative);
                 continue;
             }
-            EnsureParents(root, target);
-            if (entry.DataStream is null)
-                throw new ArchiveLimitException($"Archive entry '{name}' has no data.");
-            WriteEntry(entry.DataStream, target, length, effective.MaxEntryBytes, budget, name, Mode(entry));
+            RefuseLinkedEntry(root, relative, directory: false);
+            var length = entry.Length;
+            EnsureDeclaredFits(length, effective.MaxEntryBytes, name);
+            var input = entry.DataStream;
+            if (input is null)
+            {
+                if (length != 0)
+                    throw new ArchiveLimitException($"Archive entry '{name}' has no data.");
+                set.Write(relative, ReadOnlySpan<byte>.Empty, EntryMode(Mode(entry)));
+                continue;
+            }
+            using var bounded = new BoundedEntryStream(input, length, budget, name);
+            set.Write(relative, bounded, EntryMode(Mode(entry)));
         }
+        set.Commit();
     }
 
     /// <summary>Extracts zip or tar entries below a fresh destination. Names are normalized,
-    /// traversal and links are rejected, per-entry and total limits are enforced, and an optional
-    /// prefix is removed (entries outside it are skipped).</summary>
+    /// traversal and links are rejected, duplicate targets are rejected, per-entry and total
+    /// limits are enforced, and an optional prefix is removed (entries outside it are skipped).
+    /// Nothing appears at a target before every entry passed validation.</summary>
     public static async Task ExtractAsync(
         string archive,
         string destination,
@@ -216,9 +236,11 @@ public static class Archives
         var prefix = string.IsNullOrWhiteSpace(stripPrefix)
             ? null
             : PathSafety.Relative(stripPrefix);
+        using var set = new ConfinedFileSet(root);
         using var source = Open(archive);
         var budget = new ArchiveBudget(effective);
         var count = 0;
+        var targets = new HashSet<string>(ArchivePathComparison);
         if (source.Format == ArchiveFormat.Zip)
         {
             using var zip = new ZipArchive(source.Stream, ZipArchiveMode.Read, leaveOpen: true);
@@ -229,17 +251,22 @@ public static class Archives
                 if (!ApplyPrefix(name, prefix, out var relative))
                     continue;
                 count++;
-                var isDirectory = entry.Name.Length == 0;
-                var length = isDirectory ? 0 : entry.Length;
-                var target = PathSafety.CombineWithin(root, relative);
-                if (isDirectory)
+                TrackTarget(targets, relative, name);
+                if (entry.Name.Length == 0)
                 {
-                    Directory.CreateDirectory(target);
+                    RefuseLinkedEntry(root, relative, directory: true);
+                    set.CreateDirectory(relative);
                     continue;
                 }
-                EnsureParents(root, target);
-                WriteEntry(entry.Open(), target, length, effective.MaxEntryBytes, budget, name, Mode(entry));
+                RefuseLinkedEntry(root, relative, directory: false);
+                var length = entry.Length;
+                EnsureDeclaredFits(length, effective.MaxEntryBytes, name);
+                var input = entry.Open();
+                await using var bounded = new BoundedEntryStream(input, length, budget, name);
+                await set.WriteAsync(relative, bounded, EntryMode(Mode(entry)), ct)
+                    .ConfigureAwait(false);
             }
+            await set.CommitAsync(ct).ConfigureAwait(false);
             return;
         }
 
@@ -251,24 +278,30 @@ public static class Archives
             if (!ApplyPrefix(name, prefix, out var relative))
                 continue;
             count++;
-            var length = isDirectory ? 0 : entry.Length;
-            var target = PathSafety.CombineWithin(root, relative);
+            TrackTarget(targets, relative, name);
             if (isDirectory)
             {
-                Directory.CreateDirectory(target);
+                RefuseLinkedEntry(root, relative, directory: true);
+                set.CreateDirectory(relative);
                 continue;
             }
-            EnsureParents(root, target);
-            await WriteEntryAsync(
-                entry.DataStream,
-                target,
-                length,
-                effective.MaxEntryBytes,
-                budget,
-                name,
-                Mode(entry),
-                ct).ConfigureAwait(false);
+            RefuseLinkedEntry(root, relative, directory: false);
+            var length = entry.Length;
+            EnsureDeclaredFits(length, effective.MaxEntryBytes, name);
+            var input = entry.DataStream;
+            if (input is null)
+            {
+                if (length != 0)
+                    throw new ArchiveLimitException($"Archive entry '{name}' has no data.");
+                await set.WriteAsync(relative, Stream.Null, EntryMode(Mode(entry)), ct)
+                    .ConfigureAwait(false);
+                continue;
+            }
+            await using var bounded = new BoundedEntryStream(input, length, budget, name);
+            await set.WriteAsync(relative, bounded, EntryMode(Mode(entry)), ct)
+                .ConfigureAwait(false);
         }
+        await set.CommitAsync(ct).ConfigureAwait(false);
     }
 
     private static ArchiveSource Open(string archive)
@@ -278,19 +311,86 @@ public static class Archives
         {
             Span<byte> magic = stackalloc byte[4];
             var read = stream.Read(magic);
-            stream.Position = 0;
-            if (read >= 2 && magic[0] == 0x50 && magic[1] == 0x4B)
-                return new ArchiveSource(stream, ArchiveFormat.Zip);
-            if (read >= 2 && magic[0] == 0x1F && magic[1] == 0x8B)
+            var header = magic[..read];
+            if (read >= 2 && header[0] == 0x1F && header[1] == 0x8B)
+            {
+                stream.Position = 0;
                 return new ArchiveSource(
                     new GZipStream(stream, CompressionMode.Decompress, leaveOpen: false),
                     ArchiveFormat.Tar);
+            }
+            if (IsZipHeader(header)
+                || (StartsWithPk(header) && HasEndOfCentralDirectory(stream)))
+            {
+                stream.Position = 0;
+                return new ArchiveSource(stream, ArchiveFormat.Zip);
+            }
+            stream.Position = 0;
             return new ArchiveSource(stream, ArchiveFormat.Tar);
         }
         catch
         {
             stream.Dispose();
             throw;
+        }
+    }
+
+    private static bool IsZipHeader(ReadOnlySpan<byte> header) =>
+        header.Length >= 4
+        && header[0] == 0x50
+        && header[1] == 0x4B
+        && ((header[2] == 0x03 && header[3] == 0x04)
+            || (header[2] == 0x05 && header[3] == 0x06)
+            || (header[2] == 0x07 && header[3] == 0x08)
+            || (header[2] == 0x01 && header[3] == 0x02));
+
+    private static bool StartsWithPk(ReadOnlySpan<byte> header) =>
+        header.Length >= 2 && header[0] == 0x50 && header[1] == 0x4B;
+
+    private static bool HasEndOfCentralDirectory(Stream stream)
+    {
+        if (!stream.CanSeek)
+            return false;
+        var position = stream.Position;
+        try
+        {
+            var length = stream.Length;
+            if (length < 22)
+                return false;
+            // The comment field is at most 65,535 bytes, so the record starts at most
+            // 22 + 65,535 bytes before EOF.
+            var window = (int)Math.Min(length, 22L + 65_535);
+            var start = length - window;
+            var buffer = new byte[window];
+            stream.Position = start;
+            var read = 0;
+            while (read < window)
+            {
+                var count = stream.Read(buffer, read, window - read);
+                if (count <= 0)
+                    break;
+                read += count;
+            }
+
+            var span = buffer.AsSpan(0, read);
+            for (var index = span.Length - 22; index >= 0; index--)
+            {
+                if (!span.Slice(index, 4).SequenceEqual(EndOfCentralDirectorySignature))
+                    continue;
+                var candidate = span[index..];
+                var commentLength = BinaryPrimitives.ReadUInt16LittleEndian(candidate[20..]);
+                if (commentLength != candidate.Length - 22)
+                    continue;
+                var directorySize = BinaryPrimitives.ReadUInt32LittleEndian(candidate[12..]);
+                var directoryOffset = BinaryPrimitives.ReadUInt32LittleEndian(candidate[16..]);
+                if ((long)directoryOffset + directorySize <= length)
+                    return true;
+            }
+            return false;
+        }
+        finally
+        {
+            stream.Position = position;
         }
     }
 
@@ -369,6 +469,7 @@ public static class Archives
             return false;
         }
         if (entry.EntryType is not (TarEntryType.RegularFile
+            or TarEntryType.V7RegularFile
             or TarEntryType.ContiguousFile
             or TarEntryType.Directory))
         {
@@ -395,6 +496,46 @@ public static class Archives
         return relative.Length > 0;
     }
 
+    private static readonly StringComparer ArchivePathComparison =
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
+
+    private static void TrackTarget(HashSet<string> targets, string relative, string name)
+    {
+        if (!targets.Add(relative))
+        {
+            throw new ArchiveLimitException(
+                $"Archive entry '{name}' duplicates the target '{relative}'.");
+        }
+    }
+
+    private static void RefuseLinkedEntry(string root, string relative, bool directory)
+    {
+        var current = root;
+        var segments = relative.Split('/');
+        for (var index = 0; index < segments.Length - 1; index++)
+        {
+            current = Path.Combine(current, segments[index]);
+            RefuseLinkedDirectory(current, relative);
+        }
+        if (directory)
+            RefuseLinkedDirectory(Path.Combine(root, relative), relative);
+    }
+
+    private static void RefuseLinkedDirectory(string path, string entry)
+    {
+        // A dangling link is exactly the case Directory.Exists reports false for. Inspect the link
+        // itself so creating a child cannot resolve through it.
+        if (new DirectoryInfo(path).LinkTarget is not null
+            || (Directory.Exists(path)
+                && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0))
+        {
+            throw new PathSafetyException(
+                $"Archive entry '{entry}' would be extracted through symbolic link '{path}'.");
+        }
+    }
+
     private static long AddBytes(long total, long length, ArchiveLimits limits)
     {
         if (length < 0 || length > limits.MaxEntryBytes)
@@ -405,71 +546,129 @@ public static class Archives
         return total;
     }
 
-    private static void WriteEntry(
+    private static void EnsureDeclaredFits(long declaredLength, long entryLimit, string entryName)
+    {
+        if (declaredLength < 0 || declaredLength > entryLimit)
+            throw EntryTooLarge(entryName);
+    }
+
+    private static UnixFileMode? EntryMode(int mode)
+    {
+        var permissions = mode & 0x1FF;
+        return OperatingSystem.IsWindows() || permissions == 0
+            ? null
+            : (UnixFileMode)permissions;
+    }
+
+    /// <summary>One archive entry exposed as a stream, charging the shared budget and enforcing
+    /// the declared length while <see cref="ConfinedFileSet"/> copies it into its staging file.</summary>
+    private sealed class BoundedEntryStream(
         Stream input,
-        string target,
         long declaredLength,
-        long entryLimit,
         ArchiveBudget budget,
-        string entryName,
-        int mode)
+        string entryName) : Stream
     {
-        using (input)
-        using (var output = CreateTarget(target))
-        {
-            _ = CopyBounded(input, output, declaredLength, entryLimit, budget, entryName);
-        }
-        ApplyMode(target, mode);
-    }
+        private long _consumed;
+        private bool _finished;
 
-    private static async Task WriteEntryAsync(
-        Stream? input,
-        string target,
-        long declaredLength,
-        long entryLimit,
-        ArchiveBudget budget,
-        string entryName,
-        int mode,
-        CancellationToken ct)
-    {
-        if (input is null)
-            throw new ArchiveLimitException($"Archive entry '{entryName}' has no data.");
-        await using (input.ConfigureAwait(false))
-        await using (var output = CreateTarget(target))
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => declaredLength;
+
+        public override long Position
         {
-            _ = await CopyBoundedAsync(
-                input, output, declaredLength, entryLimit, budget, entryName, ct)
+            get => _consumed;
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) =>
+            Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (buffer.Length == 0)
+                return 0;
+            if (_consumed >= declaredLength)
+                return Finish();
+            var remaining = budget.Remaining;
+            if (remaining <= 0)
+                throw TotalTooLarge();
+            var want = (int)Math.Min(
+                buffer.Length,
+                Math.Min(declaredLength - _consumed, remaining));
+            var read = input.Read(buffer[..want]);
+            if (read <= 0)
+                throw Truncated(entryName);
+            budget.Charge(read);
+            _consumed += read;
+            return read;
+        }
+
+        public override int ReadByte()
+        {
+            Span<byte> one = stackalloc byte[1];
+            return Read(one) == 0 ? -1 : one[0];
+        }
+
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            if (buffer.Length == 0)
+                return 0;
+            if (_consumed >= declaredLength)
+                return Finish();
+            var remaining = budget.Remaining;
+            if (remaining <= 0)
+                throw TotalTooLarge();
+            var want = (int)Math.Min(
+                buffer.Length,
+                Math.Min(declaredLength - _consumed, remaining));
+            var read = await input
+                .ReadAsync(buffer[..want], cancellationToken)
                 .ConfigureAwait(false);
+            if (read <= 0)
+                throw Truncated(entryName);
+            budget.Charge(read);
+            _consumed += read;
+            return read;
         }
-        ApplyMode(target, mode);
-    }
 
-    private static FileStream CreateTarget(string target)
-    {
-        if (File.Exists(target) && (File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0)
-            throw new PathSafetyException($"Archive target '{target}' is a symbolic link.");
-        var parent = Path.GetDirectoryName(target)!;
-        if (new DirectoryInfo(parent).LinkTarget is not null)
-            throw new PathSafetyException($"Archive parent '{parent}' is a symbolic link.");
-        Directory.CreateDirectory(parent);
-        return new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
-    }
-
-    private static void EnsureParents(string root, string target)
-    {
-        var parent = Path.GetDirectoryName(target);
-        while (parent is not null && PathSafety.IsWithin(root, parent)
-            && !string.Equals(parent, root, PathComparison))
+        public override void Flush()
         {
-            // A dangling link is exactly the case Directory.Exists reports false for. Inspect the
-            // link itself, so creating a child cannot resolve through it.
-            if (new DirectoryInfo(parent).LinkTarget is not null
-                || (Directory.Exists(parent)
-                    && (File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0))
-            {
-                throw new PathSafetyException($"Archive parent '{parent}' is a symbolic link.");
-            }
-            parent = Path.GetDirectoryName(parent);
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) =>
+            throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                input.Dispose();
+            base.Dispose(disposing);
+        }
+
+        private int Finish()
+        {
+            if (_finished)
+                return 0;
+            _finished = true;
+            if (input.ReadByte() >= 0)
+                throw ExpandedBeyondDeclared(entryName);
+            return 0;
         }
     }
 
@@ -583,25 +782,6 @@ public static class Archives
     private static int Mode(ZipArchiveEntry entry) => (entry.ExternalAttributes >> 16) & 0xFFFF;
 
     private static int Mode(TarEntry entry) => (int)entry.Mode;
-
-    private static void ApplyMode(string path, int mode)
-    {
-        if (OperatingSystem.IsWindows() || mode == 0)
-            return;
-        try
-        {
-            File.SetUnixFileMode(path, (UnixFileMode)(mode & 0x1FF));
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // Mode restoration is best effort on filesystems that cannot represent it.
-        }
-    }
-
-    private static StringComparison PathComparison =>
-        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
 
     /// <summary>Shared per-archive byte budget. It is charged with bytes actually copied, so an
     /// entry cannot borrow against a declared length it does not honour.</summary>

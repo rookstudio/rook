@@ -1,6 +1,4 @@
-using System.Formats.Tar;
 using System.Globalization;
-using System.IO.Compression;
 using Re.Abi;
 using Re.GameKit;
 using Re.Application.Operations;
@@ -15,129 +13,32 @@ namespace Re.Modules.Management;
 
 internal sealed partial class ModuleManagementOperations
 {
+    /// <summary>Zip and tar packages share one confined extractor. The limits map the module
+    /// package policy onto <see cref="ArchiveLimits"/>: at most <see cref="MaximumArchiveEntries"/>
+    /// entries, and at most <see cref="MaximumArchiveBytes"/> uncompressed in one entry or the
+    /// whole archive, which never let a package expand past the old single budget.</summary>
+    private static readonly ArchiveLimits ModuleArchiveLimits = new()
+    {
+        MaxEntries = MaximumArchiveEntries,
+        MaxEntryBytes = MaximumArchiveBytes,
+        MaxTotalBytes = MaximumArchiveBytes,
+        RejectLinks = true,
+    };
+
     internal static void ExtractPackageArchive(string archive, string destination)
     {
-        if (archive.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        try
         {
-            ExtractZip(archive, destination);
-            return;
+            // The extractor detects zip and tar from the file's magic, so a registry cache named
+            // after its digest needs no original suffix and no extension-based branch here.
+            Archives.Extract(archive, destination, ModuleArchiveLimits);
         }
-
-        ExtractTar(archive, destination);
-    }
-
-    private static void ExtractZip(string archive, string destination)
-    {
-        using var package = ZipFile.OpenRead(archive);
-        var entries = 0;
-        long total = 0;
-        foreach (var entry in package.Entries)
+        catch (Exception exception) when (exception is ArchiveLimitException or PathSafetyException)
         {
-            if (++entries > MaximumArchiveEntries)
-                throw new InvalidDataException(
-                    $"archive has more than {MaximumArchiveEntries} entries.");
-
-            var target = SafeArchivePath(destination, entry.FullName);
-            if (entry.FullName.EndsWith("/", StringComparison.Ordinal))
-            {
-                Directory.CreateDirectory(target);
-                continue;
-            }
-
-            using var input = entry.Open();
-            CopyArchiveEntry(input, target, ref total);
-            ApplyUnixMode(target, (UnixFileMode)((entry.ExternalAttributes >> 16) & 0xFFF));
-        }
-    }
-
-    private static void ExtractTar(string archive, string destination)
-    {
-        using var file = File.OpenRead(archive);
-        // Registry downloads are cached under a digest name, so the original suffix is not
-        // available here. Detect gzip from its header instead of trusting the file name.
-        using var decompressed = HasGzipHeader(file)
-            ? new GZipStream(file, CompressionMode.Decompress)
-            : null;
-        Stream content = decompressed is null ? file : decompressed;
-        using var reader = new TarReader(content);
-        var entries = 0;
-        long total = 0;
-        while (reader.GetNextEntry() is { } entry)
-        {
-            if (++entries > MaximumArchiveEntries)
-                throw new InvalidDataException(
-                    $"archive has more than {MaximumArchiveEntries} entries.");
-
-            if (entry.EntryType is TarEntryType.GlobalExtendedAttributes
-                or TarEntryType.ExtendedAttributes)
-            {
-                continue;
-            }
-
-            var target = SafeArchivePath(destination, entry.Name);
-            if (entry.EntryType == TarEntryType.Directory)
-            {
-                Directory.CreateDirectory(target);
-                continue;
-            }
-
-            if (entry.EntryType is not (TarEntryType.RegularFile
-                or TarEntryType.V7RegularFile
-                or TarEntryType.ContiguousFile)
-                || entry.DataStream is null)
-            {
-                throw new InvalidDataException(
-                    $"archive entry '{entry.Name}' is not a regular file or directory.");
-            }
-
-            CopyArchiveEntry(entry.DataStream, target, ref total);
-            ApplyUnixMode(target, entry.Mode);
-        }
-    }
-
-    private static bool HasGzipHeader(FileStream file)
-    {
-        Span<byte> header = stackalloc byte[2];
-        var read = file.Read(header);
-        file.Position = 0;
-        return read == 2 && header[0] == 0x1F && header[1] == 0x8B;
-    }
-
-    private static string SafeArchivePath(string destination, string name)
-    {
-        if (string.IsNullOrWhiteSpace(name) || name.Contains('\0'))
-            throw new InvalidDataException($"archive contains an invalid path '{name}'.");
-
-        var normalized = name.Replace('\\', '/');
-        if (normalized.StartsWith("/", StringComparison.Ordinal))
-            throw new InvalidDataException($"archive contains an absolute path '{name}'.");
-
-        var fullDestination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
-        var target = Path.GetFullPath(Path.Combine(fullDestination, normalized));
-        var prefix = fullDestination + Path.DirectorySeparatorChar;
-        if (!target.StartsWith(prefix, StringComparison.Ordinal))
-            throw new InvalidDataException($"archive path '{name}' escapes its destination.");
-        return target;
-    }
-
-    private static void CopyArchiveEntry(Stream input, string target, ref long total)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        using var output = new FileStream(
-            target,
-            FileMode.CreateNew,
-            FileAccess.Write,
-            FileShare.None);
-        var buffer = new byte[81920];
-        int read;
-        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
-        {
-            total += read;
-            if (total > MaximumArchiveBytes)
-                throw new InvalidDataException(
-                    $"archive expands beyond {MaximumArchiveBytes / (1024 * 1024)} MiB.");
-
-            output.Write(buffer, 0, read);
+            // Archive-content failures (malformed entries, limits, links and traversal) become
+            // InvalidDataException for package callers. Destination I/O failures stay
+            // IOException/UnauthorizedAccessException; PreparePackageSource catches both kinds.
+            throw new InvalidDataException(exception.Message, exception);
         }
     }
 

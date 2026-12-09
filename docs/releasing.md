@@ -33,11 +33,25 @@ scripts/release.sh tag --push
 
 `scripts/release.sh tag` refuses a dirty tree or an existing tag. The `UPDATE_SIGNING_KEY` and
 `MODULE_SIGNING_KEY` secrets must contain the ECDSA P-256 private keys whose public halves are
-embedded in `OfficialTrust`; the workflow checks both public-half SHA-256 values before it builds.
+embedded in `OfficialTrust`; the launcher release workflow checks both public-half SHA-256 values
+before it builds.
 A release without them is intentionally refused; the gate can still run unsigned on a development
-machine. The registry, revocation, relay-directory and relay-revocation keys are used by the
-tag-triggered `rook-registry` release path; the manual script remains available for an offline
-release.
+machine. The tag-triggered `rook-registry` path uses `REGISTRY_SIGNING_KEY`, which also signs the
+relay documents by default, and verifies the pre-signed `revocations.json`; only the manual path
+signs revocations with the offline revocation key. The manual registry script remains available
+for an offline release.
+
+## Key custody and CI-only signing
+
+The update, module and registry keys are never developer-held release tools: they exist only as
+release-environment secrets, and official release signing runs only in tag-triggered workflows.
+The launcher workflow validates both keys against its anchors; the registry workflow validates
+`REGISTRY_SIGNING_KEY` against the checked-in public key. The `rook-modules` release workflow only
+checks that `MODULE_SIGNING_KEY` is present and does not compare it with the module anchor (process
+gap). Revocation documents are signed manually with the offline revocation key. A local `./gate.sh`
+stays unsigned unless a key is explicitly provided. The custody policy, role table,
+rotation/revocation runbook, withdrawal rules and operator checklist are in
+[key-custody.md](key-custody.md).
 
 Release notes may be committed at `.github/release-notes/vX.Y.Z.md`. Without that file the workflow
 uses the release title as the manifest note.

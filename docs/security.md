@@ -5,6 +5,8 @@ manifests and scoped services decide admission and accidental sharing; they are 
 A module may execute its command handlers in a worker process, but that worker has the same user,
 filesystem, network and process permissions, and the module's registration still runs in the host.
 
+Private-key custody and CI-only release signing are covered in [key-custody.md](key-custody.md).
+
 ## What is enforced
 
 - A module assembly must match the contract stamp the host speaks. In the default `permissive`

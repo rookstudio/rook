@@ -19,6 +19,17 @@ public sealed class ConfinedFileSetTests
     }
 
     [Fact]
+    public void AcceptsADirectoryWhoseNameStartsWithTwoDots()
+    {
+        using var tree = new TempTree();
+        using var set = new ConfinedFileSet(tree.Root);
+        set.Write("..cache/file.txt", [1]);
+        set.Commit();
+
+        File.ReadAllBytes(Path.Combine(tree.Root, "..cache", "file.txt")).Should().Equal(1);
+    }
+
+    [Fact]
     public void AcceptsAConfiguredRootBehindALink()
     {
         if (!OperatingSystem.IsLinux())
@@ -83,6 +94,159 @@ public sealed class ConfinedFileSetTests
         var act = () => set.Commit();
         act.Should().Throw<IOException>();
         File.Exists(Path.Combine(outside, "file.txt")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void CommitsAStreamedWrite()
+    {
+        using var tree = new TempTree();
+        using var set = new ConfinedFileSet(tree.Root);
+        using var source = new MemoryStream([4, 5, 6]);
+        set.Write("nested/stream.bin", source, (UnixFileMode)0x1A0);
+
+        File.Exists(Path.Combine(tree.Root, "nested", "stream.bin")).Should().BeFalse();
+        set.Commit();
+
+        var target = Path.Combine(tree.Root, "nested", "stream.bin");
+        File.ReadAllBytes(target).Should().Equal(4, 5, 6);
+        if (!OperatingSystem.IsWindows())
+            ((int)File.GetUnixFileMode(target) & 0x1FF).Should().Be(0x1A0);
+    }
+
+    [Fact]
+    public async Task CommitsAnAsyncStreamedWrite()
+    {
+        using var tree = new TempTree();
+        using var set = new ConfinedFileSet(tree.Root);
+        using var source = new MemoryStream([8, 9]);
+        await set.WriteAsync("async/stream.bin", source);
+
+        File.Exists(Path.Combine(tree.Root, "async", "stream.bin")).Should().BeFalse();
+        await set.CommitAsync();
+
+        File.ReadAllBytes(Path.Combine(tree.Root, "async", "stream.bin"))
+            .Should().Equal(8, 9);
+    }
+
+    [Fact]
+    public void RejectsDuplicateTargets()
+    {
+        using var tree = new TempTree();
+        using var set = new ConfinedFileSet(tree.Root);
+        set.Write("same.txt", [1]);
+
+        using var second = new MemoryStream([2]);
+        var act = () => set.Write("same.txt", second);
+        act.Should().Throw<InvalidOperationException>().WithMessage("*already staged*");
+    }
+
+    [Fact]
+    public void DisposeRemovesStagedTemporaryFiles()
+    {
+        using var tree = new TempTree();
+        var directory = Path.Combine(tree.Root, "nested");
+        using (var set = new ConfinedFileSet(tree.Root))
+        {
+            using var source = new MemoryStream([1, 2]);
+            set.Write("nested/file.txt", source);
+
+            var staged = Directory.GetFiles(directory);
+            staged.Should().ContainSingle();
+            var name = Path.GetFileName(staged[0]);
+            name.Should().StartWith(".re-").And.EndWith(".tmp");
+            File.Exists(Path.Combine(directory, "file.txt")).Should().BeFalse();
+        }
+
+        Directory.GetFiles(directory).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void RefusesAParentSwappedToALinkAfterStreamStaging()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+        using var tree = new TempTree();
+        var outside = Path.Combine(tree.Root, "outside");
+        Directory.CreateDirectory(outside);
+        Directory.CreateDirectory(Path.Combine(tree.Root, "parent"));
+        using var set = new ConfinedFileSet(tree.Root);
+        using var source = new MemoryStream([7]);
+        set.Write("parent/file.txt", source);
+
+        Directory.Delete(Path.Combine(tree.Root, "parent"), recursive: true);
+        Directory.CreateSymbolicLink(Path.Combine(tree.Root, "parent"), outside);
+
+        var act = () => set.Commit();
+        act.Should().Throw<IOException>();
+        File.Exists(Path.Combine(outside, "file.txt")).Should().BeFalse();
+        Directory.GetFiles(outside).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void NoReplaceWriteCreatesAnAbsentTarget()
+    {
+        using var tree = new TempTree();
+        using var set = new ConfinedFileSet(tree.Root);
+        set.Write("file.txt", [3], mode: null, replace: false);
+        set.Commit();
+
+        File.ReadAllBytes(Path.Combine(tree.Root, "file.txt")).Should().Equal(3);
+    }
+
+    [Fact]
+    public void NoReplaceWriteRefusesAnExistingTarget()
+    {
+        using var tree = new TempTree();
+        var target = Path.Combine(tree.Root, "file.txt");
+        File.WriteAllBytes(target, [9]);
+        using var set = new ConfinedFileSet(tree.Root);
+        set.Write("file.txt", [1], mode: null, replace: false);
+
+        var act = () => set.Commit();
+        act.Should().Throw<IOException>().WithMessage("*already exists*");
+        File.ReadAllBytes(target).Should().Equal(9);
+        Directory.GetFiles(tree.Root, "*.tmp").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ReplaceWriteOverwritesAnExistingTarget()
+    {
+        using var tree = new TempTree();
+        var target = Path.Combine(tree.Root, "file.txt");
+        File.WriteAllBytes(target, [9]);
+        using var set = new ConfinedFileSet(tree.Root);
+        set.Write("file.txt", [1], mode: null, replace: true);
+        set.Commit();
+
+        File.ReadAllBytes(target).Should().Equal(1);
+    }
+
+    [Fact]
+    public void NoReplaceStreamWriteRefusesAnExistingTarget()
+    {
+        using var tree = new TempTree();
+        var target = Path.Combine(tree.Root, "file.txt");
+        File.WriteAllBytes(target, [9]);
+        using var set = new ConfinedFileSet(tree.Root);
+        using var source = new MemoryStream([1, 2]);
+        set.Write("file.txt", source, mode: null, replace: false);
+
+        var act = () => set.Commit();
+        act.Should().Throw<IOException>().WithMessage("*already exists*");
+        File.ReadAllBytes(target).Should().Equal(9);
+        Directory.GetFiles(tree.Root).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task NoReplaceAsyncStreamWriteCreatesAnAbsentTarget()
+    {
+        using var tree = new TempTree();
+        using var set = new ConfinedFileSet(tree.Root);
+        using var source = new MemoryStream([5]);
+        await set.WriteAsync("file.txt", source, mode: null, replace: false);
+        await set.CommitAsync();
+
+        File.ReadAllBytes(Path.Combine(tree.Root, "file.txt")).Should().Equal(5);
     }
 
     private sealed class TempTree : IDisposable

@@ -1,0 +1,205 @@
+# Key custody and CI-only signing
+
+Rook signs four release roles with separate ECDSA P-256 keys. Public halves live in
+`src/Re.Cli.App/OfficialTrust.cs` (all four) and `rook-registry/keys/` (registry and revocation).
+Private halves never enter a checkout, package, registry document, developer home or artifact.
+Official updates, modules and registry documents are signed only in tag-triggered workflows;
+revocation documents are signed manually with the offline key. Items marked **process** are not
+implemented in this repo; the trust boundary is [security.md](security.md).
+
+## What a signature proves
+
+A valid signature proves that the role's key holder signed these exact bytes, so they are
+publisher-authored and unmodified since signing. For an update it binds
+`SHA256SUMS`/`update.json` and the archive digest; for a module it binds the identity, entry
+digest, listed files and (version 3) the declarations the loader acts on.
+
+A signature does **not** prove that code is safe or sandboxed, that the publisher is trustworthy
+beyond key possession, or that `install.sh` is authentic; installer substitution is a separate
+trust decision. Signed modules still run as trusted code.
+
+Threats include a stolen key, a malicious change reaching a tag, a compromised runner, an
+unreviewed insider release, key loss, replay/downgrade and asset replacement. Role separation,
+fingerprint checks, pinned verification, signed revocation and immutable releases reduce these;
+HSM/KMS and dual control are **process** controls.
+
+## Roles
+
+| Role | Anchor | Signs | Deployment override | Rotation shape |
+|---|---|---|---|---|
+| update | `OfficialTrust.UpdatePublicKeyPem`, SHA-256 `15ead9c7e70e0d669199c78d3ef378b49cb7deb44971bfb780d889924e0443a5` | `SHA256SUMS`, `update.json` | `RL_UPDATE_TRUST_KEY` + `RL_UPDATE_PREVIOUS_TRUST_KEY` | current + previous window, `.sig` / `.sig.next` |
+| registry | `rook-registry/keys/official-registry-public.pem`, SHA-256 `f65aea61b6f1f772811a6b1766f0f3ec73e01d98f9007e5d9cd6e03dfb5a074f` | `index.json`, every `registries/*/registry.json`, `relays.json`, `relay-revocations.json` | `RL_REGISTRY_TRUST_KEY` + multi-key policy | ordered key set; one branch signature set |
+| module | `OfficialTrust.ModulePublicKeyPem`, fingerprint pinned in `.github/workflows/release.yml` | `module.json` v3 signatures over every package file | `RL_MODULE_TRUST_KEY` / ordered `RL_MODULE_TRUST_KEYS` | ordered key set, no previous variable |
+| revocation | `rook-registry/keys/official-revocation-public.pem`, SHA-256 `510f1198f126f43580e2077a1b09242e563329baaf84c099c941a1961df83407` | `revocations.json` | `RL_REVOCATION_TRUST_KEY` + `RL_REVOCATION_PREVIOUS_TRUST_KEY` | current + previous window |
+
+The launcher workflow checks `MODULE_SIGNING_KEY` against the pinned module fingerprint and
+`UPDATE_SIGNING_KEY` against the compiled update anchor before the gate; the registry release
+verifies its key against `keys/official-registry-public.pem`. No role key signs another role's
+artifacts.
+
+## Custody rules
+
+1. **No key material in the tree.** Never commit a private key, paste one into a workflow, or put
+   one in `artifacts/`, a package, registry document or test fixture; only public anchors are tracked.
+2. **Release environment only.** The update, module and registry keys are GitHub Actions
+   repository secrets consumed by the jobs below. Each goes to a `0600` file in the ephemeral
+   runner; the registry workflow deletes its file in an `EXIT` trap.
+3. **No developer-home copy.** `scripts/build-update-manifest.sh` falls back to
+   `~/.config/rook-signing/update-private.pem` for rehearsals; the official key is never there.
+4. **Least privilege.** `rook` holds `UPDATE_SIGNING_KEY`/`MODULE_SIGNING_KEY`, `rook-modules`
+   holds `MODULE_SIGNING_KEY`, and `rook-registry` holds `REGISTRY_SIGNING_KEY`; tag rights spend them.
+5. **Two-person approval (process).** A tag or dispatch should need a second maintainer's
+   approval. The release workflows read repository secrets and have no reviewer gate today; use a
+   protected GitHub Environment or a reviewed tag. Workflow edits can read secrets, so review
+   them too; this is not enforced by code.
+6. **Offline backup (process).** Keep encrypted offline copies with split custody, outside CI and
+   home directories; record and rehearse the public fingerprint. No backup automation exists here.
+7. **Audit trail (partly implemented).** `artifacts/BUILD-STAMP` records commit, dirty flag and
+   `core_commit=`/`respect_commit=`; releases are immutable; `rl module audit` reports a
+   signer-change finding without a fingerprint; `revocations.json` is the public withdrawal record.
+   Keep an external log of date, operators, role, fingerprint, tag, digests and verification output.
+
+## CI-only signing
+
+| Secret / variable | Workflow | Consumed by |
+|---|---|---|
+| `UPDATE_SIGNING_KEY` | `.github/workflows/release.yml` | `scripts/sign-release.sh`, `scripts/build-update-manifest.sh` |
+| `UPDATE_PREVIOUS_SIGNING_KEY` (secret), `UPDATE_PREVIOUS_ANCHOR_SHA256` (variable) | `.github/workflows/release.yml` | transition release only |
+| `MODULE_SIGNING_KEY` | `.github/workflows/release.yml`, `rook-modules/.github/workflows/release.yml` | `scripts/publish-modules.sh` via `RL_MODULE_SIGNING_KEY`; `scripts/package-module.sh` / `scripts/sign-module.sh` |
+| `REGISTRY_SIGNING_KEY` | `rook-registry/.github/workflows/release.yml` | `scripts/release-registry.sh` |
+| revocation private key | none | manual `rook-registry/scripts/build-revocations.sh --key`, then publish |
+
+A matching tag triggers each workflow (launcher and modules accept a dispatch naming an existing
+tag). The launcher job compares the key with the compiled update anchor or pinned module
+fingerprint; the registry job compares it with `rook-registry/keys/official-registry-public.pem`.
+Both run `./gate.sh`, sign, and create one immutable release; `rook-registry` also requires a
+signed `revocations.json`. The `rook-modules` workflow only checks `MODULE_SIGNING_KEY` is
+non-empty and does not compare it with the module anchor: a remaining process gap.
+
+A developer gate is unsigned unless a key is supplied. Without `RL_UPDATE_SIGNING_KEY`,
+`./gate.sh` prints `release checksums left unsigned: RL_UPDATE_SIGNING_KEY is not set`; base
+modules stay unsigned without `RL_MODULE_SIGNING_KEY`. The launcher release sets
+`RL_REQUIRE_SIGNED_MODULES=1`, so its gate refuses unsigned releases. Drills use a generated key.
+
+Verify a published release with the embedded anchors, from a clean profile where possible:
+
+```bash
+rl --help
+rl update check
+# from the rook-registry checkout
+RL_REGISTRY_TRUST_KEY="$PWD/keys/official-registry-public.pem" \
+  rl module registry verify --registry ./index.json
+# from the rook checkout; substitute the package you published
+RL_MODULE_TRUST_MODE=pinned rl module verify ./modules/Re.Module.Sharing
+rl module audit
+```
+
+`rl module registry verify` downloads no package archives and loads no assembly; with a remote
+`--registry` URL it fetches the index and referenced child registries over HTTP. `rl module verify`
+is the trust-only package check; pinned mode needs a digest and matching v2/v3 signature.
+
+## Rotation and revocation
+
+### Update anchor
+
+`rl trust rotate OLD.pem NEW.pem --role update --out DIR --yes` validates two public anchors and
+writes `current-public.pem`, `next-public.pem` and `rotation.env` (current = new, previous = old);
+it never touches a private key or the compiled anchor.
+
+1. Run the command and record both DER fingerprints (it hashes DER SubjectPublicKeyInfo).
+   `UPDATE_PREVIOUS_ANCHOR_SHA256` and `OfficialTrust.PublicKeySha256` use the normalized public-PEM
+   SHA-256 (`openssl pkey -in KEY.pem -pubout | sha256sum | awk '{print $1}'`); never use DER.
+2. Commit the new anchor to `OfficialTrust` (`UpdatePublicKeyPem` and the new public-PEM
+   `PublicKeySha256`), `scripts/install.sh` and `scripts/install-desktop.sh`.
+   `scripts/check-trust-anchors.sh` and `.github/workflows/release.yml` read that constant; a stale
+   value rejects the tree and key. Bump the version.
+3. Set `UPDATE_SIGNING_KEY` to the new key, `UPDATE_PREVIOUS_SIGNING_KEY` to the old key, and
+   `UPDATE_PREVIOUS_ANCHOR_SHA256` to the old public-PEM SHA-256 from that command.
+4. Tag the transition release. It publishes the old-key `SHA256SUMS.sig`/`update.json.sig` plus
+   new-key `.sig.next`; old clients use the primary, new-anchor clients use `.next`.
+5. After the window, remove the previous secret and variable; the next normal release signs with
+   the new key and removes `.sig.next`. Remove `RL_UPDATE_PREVIOUS_TRUST_KEY` to end the window.
+
+Re-sign: `SHA256SUMS` and `update.json` on the transition release and every later one.
+
+### Module anchor
+
+1. `rl trust rotate OLD.pem NEW.pem --role module --out DIR --yes` stages
+   `RL_MODULE_TRUST_KEYS=current=...;next=...`.
+2. Deploy both keys, old first; verification tries them in order.
+3. Re-sign every package with `scripts/sign-module.sh <dir> NEW.pem` (v3 covers every file and
+   declaration), re-package, update the child registry entry, then publish new tags.
+4. In the same commit, embed the new anchor in `OfficialTrust.ModulePublicKeyPem` and replace the
+   hard-coded public-PEM SHA-256 in `.github/workflows/release.yml`, only after re-signed packages
+   exist. Old clients embedding only the old anchor reject new-key packages, so keep old assets
+   until they update; remove the old key after the window.
+
+Re-sign: every published module package. It keeps id and version, but its archive digest changes,
+so republish its registry entry and archive; old immutable assets remain.
+
+### Revocation anchor
+
+1. `rl trust rotate OLD.pem NEW.pem --role revocation --out DIR --yes` stages
+   `RL_REVOCATION_TRUST_KEY=new` and `RL_REVOCATION_PREVIOUS_TRUST_KEY=old`.
+2. Deploy the new launcher anchor with that window (deployment configuration; a default install
+   has no previous anchor). Either anchor accepts the document; the window does not make one
+   `revocations.json` carry two signatures.
+3. Keep signing with the old key and public file while supported clients embed only the old anchor.
+   On the switch, replace `rook-registry/keys/official-revocation-public.pem` and its public-PEM
+   SHA-256 in `rook-registry/keys/README.md` (and the role table above), then sign with
+   `scripts/build-revocations.sh --key <key>`, verify, and publish with `release-registry.sh`.
+   Both scripts verify that file, so no new-key document is published while it is stale.
+
+Re-sign: `revocations.json` on every publication, even an empty set. Relay revocation is separate:
+`relay-revocations.json` is signed with the registry key, not the revocation key.
+
+### Registry anchor
+
+The registry anchor has no staged rotation command (`rl trust rotate` refuses it), but
+verification accepts an ordered set: `RL_REGISTRY_TRUST_KEY` is prepended and configured multi-key
+policy keys (`RL_MODULE_TRUST_KEYS` today) remain; a registry key there also joins module trust.
+One branch commit serves one signature set, and a single-anchor launcher needs configuration for a
+second, so choose:
+
+- **Managed overlap:** set `RL_REGISTRY_TRUST_KEY` to the old public key and add the new key through
+  the multi-key policy, publish new-key documents, then remove the old anchor after the fleet moves.
+- **Flag day:** update every supported client, then publish new-key documents in one window.
+
+Before the `registry-v*` tag, replace `rook-registry/keys/official-registry-public.pem` and its
+public-PEM SHA-256 in `rook-registry/keys/README.md`; the tag workflow has no `--public-key`
+override. Sign `index.json`, every child registry, `relays.json` and `relay-revocations.json` with
+the new key, and publish a new immutable `registry-v*` tag and generated branch.
+
+## Withdrawing a release
+
+Never delete or rewrite a published asset, tag or generated branch document; immutable assets are history.
+
+- Registry discovery: republish the `registry` branch at the previous document commit, or publish corrected documents.
+- Module withdrawal: edit the revocation builder to add an entry (`id`, optional
+  `version`/`sha256`, `reason`), run it, and publish a new registry release; the package remains,
+  the signed feed refuses it.
+- Launcher: no revocation feed and `rl update` never downgrades; publish a higher signed version, and rotate the update anchor on compromise.
+- Relay: add the URL to `relays/revoked.json`, rebuild/re-sign `relay-revocations.json`, and publish.
+
+Record the incident, affected ids/digests and verification output in the external signing log.
+
+## Operator checklist
+
+Before signing:
+- [ ] Active CI role keys exist only in the release environment; the approved encrypted offline backup is their only other permitted copy, and the revocation key stays offline.
+- [ ] Two-person approval recorded; the operator can name the fingerprint and expected anchor.
+- [ ] The tagged commit carries the version bump and any anchor change; `scripts/release.sh check`
+      and `scripts/check-trust-anchors.sh` pass.
+- [ ] CI `./gate.sh` passes with `RL_REQUIRE_SIGNED_MODULES=1`; no intended artifact is unsigned.
+- [ ] Registry: `./scripts/gate.sh` passes, archives are staged and `revocations.json` is signed.
+- [ ] The offline backup was restorable at its recorded fingerprint during the last drill.
+
+After signing:
+- [ ] The workflow finished green; no secret or key path appears in logs; the runner was ephemeral.
+- [ ] The release has `SHA256SUMS`, `SHA256SUMS.sig`, `update.json`, `update.json.sig` and
+      `BUILD-STAMP`; `.sig.next` exists only for a rotation release.
+- [ ] `rl update check` verifies; pinned `rl module verify` and `rl module registry verify` pass;
+      `rl module audit` reports no signer-change finding.
+- [ ] Tag, fingerprint, digests and verification output are in the external log.
+- [ ] The rotation window has an owner and end date; the previous secret/variable/environment is
+      removed when it closes, and the retired key is recorded as out of service.

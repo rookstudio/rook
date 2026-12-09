@@ -478,6 +478,95 @@ public sealed class ModuleManagementTests
     }
 
     [Fact]
+    public void ExtractPackageArchive_RefusesATraversalEntry()
+    {
+        using var layout = new Layout();
+        var archive = Path.Combine(layout.Base, "evil-package.zip");
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        {
+            using var writer = new StreamWriter(zip.CreateEntry("../escaped.txt").Open());
+            writer.Write("escape");
+        }
+        var destination = Path.Combine(layout.Base, "destination");
+
+        var act = () => ModuleManagementOperations.ExtractPackageArchive(archive, destination);
+
+        act.Should().Throw<InvalidDataException>().WithMessage("*escapes*");
+        File.Exists(Path.Combine(layout.Base, "escaped.txt")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void ExtractPackageArchive_RefusesAChildDirectorySymlink()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        using var layout = new Layout();
+        var outside = Path.Combine(layout.Base, "outside");
+        Directory.CreateDirectory(outside);
+        var destination = Path.Combine(layout.Base, "linked-destination");
+        Directory.CreateDirectory(destination);
+        Directory.CreateSymbolicLink(Path.Combine(destination, "child"), outside);
+        var archive = Path.Combine(layout.Base, "child-link.zip");
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        {
+            using var writer = new StreamWriter(zip.CreateEntry("child/escaped.txt").Open());
+            writer.Write("escape");
+        }
+
+        var act = () => ModuleManagementOperations.ExtractPackageArchive(archive, destination);
+
+        act.Should().Throw<InvalidDataException>();
+        Directory.EnumerateFileSystemEntries(outside).Should().BeEmpty(
+            "extraction must not write through a symlinked directory");
+    }
+
+    [Fact]
+    public void ExtractPackageArchive_ExtractsANormalZip()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var archive = Path.Combine(layout.Base, "package.zip");
+        ZipFile.CreateFromDirectory(package, archive);
+        var destination = Path.Combine(layout.Base, "zip-out");
+
+        ModuleManagementOperations.ExtractPackageArchive(archive, destination);
+
+        File.Exists(Path.Combine(destination, "module.json")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ExtractPackageArchive_ExtractsANormalTar()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var archive = Path.Combine(layout.Base, "package.tar");
+        TarFile.CreateFromDirectory(package, archive, includeBaseDirectory: false);
+        var destination = Path.Combine(layout.Base, "tar-out");
+
+        ModuleManagementOperations.ExtractPackageArchive(archive, destination);
+
+        File.Exists(Path.Combine(destination, "module.json")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ExtractPackageArchive_DetectsATarWhoseFirstEntryStartsWithPk()
+    {
+        using var layout = new Layout();
+        var package = layout.CreatePackage("1.0.0");
+        var named = Path.Combine(layout.Base, "PKG");
+        CopyDirectory(package, named);
+        var archive = Path.Combine(layout.Base, "PKG.tar");
+        TarFile.CreateFromDirectory(named, archive, includeBaseDirectory: true);
+        var destination = Path.Combine(layout.Base, "pk-tar-out");
+
+        ModuleManagementOperations.ExtractPackageArchive(archive, destination);
+
+        File.Exists(Path.Combine(destination, "PKG", "module.json")).Should().BeTrue(
+            "a tar entry starting with PK is not a zip signature");
+    }
+
+    [Fact]
     public async Task List_ShowsABundledModuleAndInstallRefusesToShadowIt()
     {
         using var layout = new Layout();

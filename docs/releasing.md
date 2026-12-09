@@ -29,6 +29,13 @@ The `approval` job runs before the protected environment and before `publish-sdk
 itself fails the release. `scripts/check-nuget-approval.sh` (part of the gate) fails if either guard
 is removed or if another workflow starts calling `publish-sdk.sh`.
 
+## Retired NuGet versions
+
+`Re.Module.Sdk` and `Re.Module.Contracts` versions `1.0.0`, `1.1.0` and `2.0.0` were unlisted and
+deprecated on 2026-12-10. Exact versions remain restorable by a pinned consumer, but they are not
+searchable or selected by floating ranges and cannot be republished. Before stabilization, the
+active NuGet line is `0.1.0-pre` (or `0.1.0-pre.N`).
+
 A deliberate clean-start reset is a separate, destructive operation. Use the
 [release reset runbook](../workspace/release-reset.md) and its read-only preflight; do not
 reuse an already-published NuGet version.

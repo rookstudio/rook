@@ -50,8 +50,9 @@ Recommended minimum:
 | Schema/contract | unchanged unless breaking | Do not reset compatibility by accident |
 
 If the product version must remain `1.0.0`, the SDK still needs a fresh package version or new
-package ids. Do not delete the NuGet package and assume it can be republished. Unlisting old NuGet
-versions is cosmetic: an exact version remains restorable and cannot be reused.
+package ids. Do not delete the NuGet package and assume it can be republished. Unlisting an old
+version does not free it: an exact version remains restorable. Unlisting does hide it from search
+and floating resolution, so do it after the replacement is live, but it is not a clean slate.
 
 ## Optional pre-1.0 ladder
 
@@ -68,8 +69,9 @@ Conditions for that ladder:
   `1.0.0`, `2.0.0` or the old SDK versions. `0.1.0` modules do not satisfy `>=1.0.0` ranges.
 - Keep the module host contract/API version separate from the package version. A `0.1.0` package can
   still target contract 3.
-- Unlisting `1.0.0`, `1.1.0` and `2.0.0` on NuGet is cosmetic: exact versions remain restorable and
-  cannot be republished. Use deprecation messages and point them at the new line.
+- Unlisting `1.0.0`, `1.1.0` and `2.0.0` on NuGet does not free them: exact versions remain
+  restorable and cannot be republished. It does hide them from search and floating resolution, so do
+  it after the new line is live; add deprecation messages pointing at the replacement.
 - If "clean" must include searchable/installable legacy packages, use new package ids instead; that
   is the only true clean slate on NuGet.
 

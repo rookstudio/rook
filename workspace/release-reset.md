@@ -53,6 +53,26 @@ If the product version must remain `1.0.0`, the SDK still needs a fresh package 
 package ids. Do not delete the NuGet package and assume it can be republished. Unlisting old NuGet
 versions is cosmetic: an exact version remains restorable and cannot be reused.
 
+## Optional pre-1.0 ladder
+
+A `0.1.0 -> 1.0.1 -> 2.0.1` ladder is technically valid: all three versions are unused on NuGet,
+and new tags avoid the legacy release-asset cache. It is a reasonable choice if the first public
+line should honestly say "pre-1.0". It does not remove the legacy versions from NuGet.
+
+Conditions for that ladder:
+
+- Install `0.1.0` manually over the old `1.0.0` launcher. The updater compares versions and will not
+  downgrade an existing `1.0.0` client to `0.1.0`; from `0.1.0`, the `1.0.1` and `2.0.1` updates
+  work normally.
+- Update every module dependency range, registry entry, template and document that currently names
+  `1.0.0`, `2.0.0` or the old SDK versions. `0.1.0` modules do not satisfy `>=1.0.0` ranges.
+- Keep the module host contract/API version separate from the package version. A `0.1.0` package can
+  still target contract 3.
+- Unlisting `1.0.0`, `1.1.0` and `2.0.0` on NuGet is cosmetic: exact versions remain restorable and
+  cannot be republished. Use deprecation messages and point them at the new line.
+- If "clean" must include searchable/installable legacy packages, use new package ids instead; that
+  is the only true clean slate on NuGet.
+
 ## Preflight
 
 1. Record the current state:

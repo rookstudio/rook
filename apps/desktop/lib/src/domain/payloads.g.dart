@@ -93,6 +93,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return ModuleRegistryUpdateView.fromJson(json);
     case 'ModuleRegistryView':
       return ModuleRegistryView.fromJson(json);
+    case 'PackFeedInstall':
+      return PackFeedInstall.fromJson(json);
     case 'PlaySessionList':
       return PlaySessionList.fromJson(json);
     case 'PlayStatsClearView':
@@ -156,6 +158,7 @@ const Map<String, int> payloadSchemaVersions = {
   'ModuleRegistryInstallView': 2,
   'ModuleRegistryUpdateView': 2,
   'ModuleRegistryView': 2,
+  'PackFeedInstall': 2,
   'PlaySessionList': 2,
   'PlayStatsClearView': 2,
   'PlayStatsExportView': 2,
@@ -3116,6 +3119,38 @@ class ModuleRegistryView {
       };
 }
 
+class PackFeedInstall {
+  const PackFeedInstall({
+    this.source = '',
+    this.directory = null,
+    this.installed = false,
+    this.packs = const [],
+    this.bytes = 0,
+  });
+  final String source;
+  final String? directory;
+  final bool installed;
+  final List<RecipePackFeedEntry> packs;
+  final int bytes;
+
+  factory PackFeedInstall.fromJson(Map<String, dynamic> json) =>
+      PackFeedInstall(
+        source: _string(json['source']),
+        directory: _stringOrNull(json['directory']),
+        installed: _bool(json['installed']),
+        packs: _list(json['packs'], (item) => RecipePackFeedEntry.fromJson(_object(item))),
+        bytes: _int(json['bytes']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'source': source,
+        'directory': directory,
+        'installed': installed,
+        'packs': [for (final item in packs) item.toJson()],
+        'bytes': bytes,
+      };
+}
+
 class PlayInstanceStats {
   const PlayInstanceStats({
     this.instanceId = '',
@@ -3345,6 +3380,34 @@ class PlayStatsSummary {
         'sessionCount': sessionCount,
         'games': [for (final item in games) item.toJson()],
         'running': [for (final item in running) item.toJson()],
+      };
+}
+
+class RecipePackFeedEntry {
+  const RecipePackFeedEntry({
+    this.id = '',
+    this.version = '',
+    this.sha256 = '',
+    this.file = '',
+  });
+  final String id;
+  final String version;
+  final String sha256;
+  final String file;
+
+  factory RecipePackFeedEntry.fromJson(Map<String, dynamic> json) =>
+      RecipePackFeedEntry(
+        id: _string(json['id']),
+        version: _string(json['version']),
+        sha256: _string(json['sha256']),
+        file: _string(json['file']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'version': version,
+        'sha256': sha256,
+        'file': file,
       };
 }
 

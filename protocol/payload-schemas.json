@@ -1269,6 +1269,35 @@
         }
       }
     },
+    "PackFeedInstall": {
+      "schemaVersion": 2,
+      "properties": {
+        "source": {
+          "type": "string",
+          "nullable": false
+        },
+        "directory": {
+          "type": "string",
+          "nullable": true
+        },
+        "installed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "packs": {
+          "type": "array",
+          "items": {
+            "ref": "RecipePackFeedEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        }
+      }
+    },
     "PlaySessionList": {
       "schemaVersion": 2,
       "properties": {

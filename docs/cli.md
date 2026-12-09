@@ -72,3 +72,22 @@ local or community source. The trust anchors, key rotation and update rules are 
 
 A game adds its own command group when its module is installed. See the
 [support matrix](support-matrix.md) for what each integration actually covers.
+
+## Game-pack feeds
+
+A separately shipped game-pack feed is signed data under the product data root, not a module
+package. The host owns the install command at the `feed` root; `recipe` stays owned by the
+dynamic game-pack module, so a compiled command never claims part of that tree.
+
+```bash
+rl feed install --from https://example.invalid/recipe-packs/
+rl feed install --from ./recipe-packs --yes
+rl feed install --from /srv/rook/recipe-packs --yes
+```
+
+The source is an https directory URL or a local directory holding `index.json`, the detached
+`index.sig` and the pack documents named by the signed index. The launcher verifies the exact index
+bytes with its pack admission, checks every digest and revocation entry, stages the tree and
+replaces `<data>/recipe-packs` atomically. Without `--yes` it fetches and verifies but writes
+nothing. A refused signature, digest, name or unavailable revocation keeps the previous feed; the
+game-pack runtime reads the new one at the next start.

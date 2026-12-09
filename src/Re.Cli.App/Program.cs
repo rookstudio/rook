@@ -110,6 +110,14 @@ var managedProcesses = new ManagedProcessHost(processSessions);
 var launch = new LaunchWorkflow(
     host, workspace, reconciliation, playTracker: playStats, managedHost: managedProcesses);
 using var http = new HttpClient();
+// The pack-feed installer enforces its own redirect cap and scheme check, which needs a client
+// that does not follow redirects behind its back. The shared client above keeps its defaults for
+// the rest of the composition.
+using var feedHttp = new HttpClient(new SocketsHttpHandler
+{
+    AllowAutoRedirect = false,
+    ConnectTimeout = TimeSpan.FromSeconds(10),
+});
 
 var machineReadable = HasFlag(args, "--json");
 // Machine progress goes to stderr. A pipeline (`rl --json ... | jq`) keeps stderr on the terminal,
@@ -484,6 +492,13 @@ Add(
     new BackupProductPlugin(paths, moduleServices.Require<IGameStatusRegistry>()),
     TrustLevel.Trusted);
 Add(
+    RecipeFeedProductPlugin.Id,
+    new RecipeFeedProductPlugin(
+        paths,
+        moduleServices.Find<IPackAdmission>(),
+        feedHttp),
+    TrustLevel.Trusted);
+Add(
     TrustProductPlugin.Id,
     new TrustProductPlugin(),
     TrustLevel.Trusted);
@@ -588,6 +603,7 @@ static IEnumerable<ReCliGroup> PlatformGroups() =>
     new("module", "List, install, verify, and remove launcher modules", 230),
     new("stats", "See play time, sessions and current activity", 240),
     new("storage", "Inspect and verify the kernel content store", 250),
+    new("feed", "Install a signed game-pack feed", 260),
     new("backup", "Export or restore launcher data"),
     new("captures", "Browse game captures"),
     new("content", "Inspect game content"),

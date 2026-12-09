@@ -419,6 +419,7 @@ step 'linux package lifecycle'
 
 step 'release signing rotation'
 ./scripts/check-release-signing.sh || fail 'release signing rotation'
+./scripts/check-nuget-approval.sh || fail 'NuGet publish approval gate is missing'
 
 step 'signed release update'
 ./scripts/check-release-update.sh "$archive" || fail 'signed release update'

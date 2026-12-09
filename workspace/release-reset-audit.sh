@@ -110,6 +110,22 @@ for repo in rook rook-modules rook-registry; do
   note "$repo" "$(gh secret list --repo "rookstudio/$repo" --json name --jq '.[].name' 2>/dev/null | paste -sd, -)"
 done
 
+printf '\nNuGet publication lock\n'
+approval=$(gh variable list --repo rookstudio/rook --json name,value   --jq '.[] | select(.name == "NUGET_PUBLISH_APPROVED") | .value' 2>/dev/null || true)
+if [ -z "$approval" ]; then
+  note NUGET_PUBLISH_APPROVED "unset (NuGet publishing locked)"
+elif [ "$approval" = "true" ]; then
+  warning "NUGET_PUBLISH_APPROVED is true; NuGet is currently unlocked, delete it after the release"
+else
+  warning "NUGET_PUBLISH_APPROVED is set to '$approval'; only the exact value true unlocks publishing"
+fi
+reviewers=$(gh api repos/rookstudio/rook/environments/production   --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length' 2>/dev/null || printf '0')
+if [ "${reviewers:-0}" -eq 0 ]; then
+  blocker "the production environment has no required reviewer; NuGet could publish without approval"
+else
+  note production "required reviewer configured"
+fi
+
 printf '\n'
 if [ "$blockers" -ne 0 ]; then
   printf 'RESET PREFLIGHT BLOCKED: %s blocker(s), %s warning(s)\n' "$blockers" "$warnings" >&2

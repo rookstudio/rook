@@ -1,5 +1,26 @@
 # Releasing Rook
 
+## NuGet publication is explicit
+
+No launcher, module or registry release publishes NuGet. The only publisher is
+`.github/workflows/sdk-release.yml`, and it has two independent gates:
+
+1. the repository variable `NUGET_PUBLISH_APPROVED` must be exactly `true`; the approval job
+   refuses otherwise;
+2. the publish job uses the protected `production` environment, which requires a reviewer.
+
+A `sdk-v*` tag or a manual dispatch is therefore not enough. Set the variable only on an explicit
+platform-release decision, and delete it immediately after the release:
+
+```bash
+gh variable set NUGET_PUBLISH_APPROVED --repo rookstudio/rook --body true
+gh variable delete NUGET_PUBLISH_APPROVED --repo rookstudio/rook
+```
+
+The `approval` job runs before the protected environment and before `publish-sdk.sh`; a tag by
+itself fails the release. `scripts/check-nuget-approval.sh` (part of the gate) fails if the guard is
+removed or if another workflow starts calling `publish-sdk.sh`.
+
 A deliberate clean-start reset is a separate, destructive operation. Use the
 [release reset runbook](../workspace/release-reset.md) and its read-only preflight; do not
 reuse an already-published NuGet version.

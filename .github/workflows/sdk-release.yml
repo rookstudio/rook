@@ -18,9 +18,29 @@ permissions:
   id-token: write
 
 jobs:
+  approval:
+    name: Require explicit NuGet approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the repository approval variable
+        shell: bash
+        env:
+          NUGET_PUBLISH_APPROVED: ${{ vars.NUGET_PUBLISH_APPROVED }}
+        run: |
+          set -euo pipefail
+          [ "${NUGET_PUBLISH_APPROVED:-}" = "true" ] || {
+            printf 'SDK release: NuGet publishing is locked.\n' >&2
+            printf 'Set NUGET_PUBLISH_APPROVED=true only on an explicit platform release decision.\n' >&2
+            exit 1
+          }
+          printf 'NuGet publishing approved for this run; the production environment still requires reviewer approval.\n'
+
   publish:
     name: Pack and publish
+    needs: approval
     runs-on: ubuntu-latest
+    # The production environment must have a required reviewer; this is the second gate.
     environment: production
     timeout-minutes: 35
     steps:

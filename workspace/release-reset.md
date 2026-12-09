@@ -26,7 +26,11 @@ decision.
 4. **Keep schema and contract versions independent.** A product reset does not justify resetting
    `ModuleContract.Version`, payload schema versions, protocol versions or public API baselines.
    Bump those only for an actual breaking change.
-5. **Keep the signing keys unless rotation is deliberate.** The update, module, registry and
+5. **NuGet publication stays locked during and after the reset.** A reset does not authorize a
+   NuGet publish. The only SDK publisher requires `NUGET_PUBLISH_APPROVED=true` and a reviewer
+   approval on the protected `production` environment; delete the variable immediately after an
+   approved release. See `docs/releasing.md`.
+6. **Keep the signing keys unless rotation is deliberate.** The update, module, registry and
    revocation keys are anchored in the launcher. Rotating them requires a new launcher anchor and a
    sequenced `UPDATE_PREVIOUS_*` window; do not combine that with a version reset unless planned.
 

@@ -1,0 +1,65 @@
+name: Pack feed
+
+# The official module signing key is a repository secret in rook; rook-modules deliberately has no
+# second copy. This workflow signs the recipe-pack feed from a modules checkout and uploads the
+# verified archive as an artifact. A release operator attaches that artifact to the immutable
+# feed-v* release in rook-modules. No key material crosses the artifact boundary.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Feed release tag (feed-v*)
+        required: true
+        default: feed-v2026-12-10.1
+        type: string
+      modules-ref:
+        description: rook-modules ref to package
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    name: Pack and verify the signed feed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-modules
+          ref: ${{ inputs.modules-ref }}
+          path: rook-modules
+
+      - name: Write the module key
+        shell: bash
+        env:
+          MODULE_SIGNING_KEY: ${{ secrets.MODULE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "${MODULE_SIGNING_KEY:-}" ] || {
+            printf 'pack-feed: MODULE_SIGNING_KEY is not configured\n' >&2
+            exit 1
+          }
+          umask 077
+          printf '%s\n' "$MODULE_SIGNING_KEY" >"$RUNNER_TEMP/module-key.pem"
+
+      - name: Pack the feed
+        shell: bash
+        working-directory: rook-modules
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          ./scripts/package-pack-feed.sh --tag "$TAG" --key "$RUNNER_TEMP/module-key.pem"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: recipe-packs-${{ inputs.tag }}
+          path: |
+            rook-modules/artifacts/recipe-packs-${{ inputs.tag }}.tar.gz
+            rook-modules/artifacts/recipe-packs-${{ inputs.tag }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7

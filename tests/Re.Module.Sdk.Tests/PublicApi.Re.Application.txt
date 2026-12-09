@@ -150,6 +150,7 @@ type Re.Application.Doctor.StorageCapacityDoctorProbe
 type Re.Application.Execution.LaunchOperationWorkflow
   ctor(Re.Application.Execution.OperationOrchestrator, Re.Application.Launching.LaunchWorkflow)
   method System.Threading.Tasks.Task<Re.Application.OperationResult<Re.Application.Launching.ApplicationLaunchResult>> LaunchAsync(System.String, Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.LaunchSecretMaterial, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.OperationResult<Re.Application.Launching.ApplicationLaunchResult>> LaunchAsync(System.String, Re.Application.Launching.ApplicationLaunchRequest, System.Collections.Generic.IReadOnlyList<Re.Application.Launching.LaunchSecretMaterial>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.OperationResult<Re.Application.Launching.ApplicationLaunchResult>> LaunchAsync(System.String, Re.Application.Launching.ApplicationLaunchRequest, System.Threading.CancellationToken)
 type Re.Application.Execution.OperationExecutionContext
   method Re.Application.OperationProgress Report(System.String, System.Int64, System.Int64, System.String)
@@ -361,6 +362,7 @@ type Re.Application.Launching.LaunchTarget
 type Re.Application.Launching.LaunchWorkflow
   ctor(Re.Host.PluginHost, Re.Kernel.KernelWorkspace, Re.Application.Reconciliation.ReconciliationWorkflow, Re.Host.LaunchSecretBroker, System.Func<System.String>, Re.Product.IPlayTracker, Re.Kernel.Contracts.IManagedProcessHost, System.Boolean)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, Re.Application.Launching.LaunchSecretMaterial, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Collections.Generic.IReadOnlyList<Re.Application.Launching.LaunchSecretMaterial>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Application.Launching.ApplicationLaunchResult> LaunchAsync(Re.Application.Launching.ApplicationLaunchRequest, System.Threading.CancellationToken)
 type Re.Application.OperationPlan
   ctor(System.String, System.Collections.Generic.IEnumerable<Re.Application.OperationStage>)

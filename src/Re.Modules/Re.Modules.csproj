@@ -20,5 +20,6 @@
     <InternalsVisibleTo Include="Re.Acceptance.Tests" />
     <InternalsVisibleTo Include="Re.Module.Accounts" />
     <InternalsVisibleTo Include="Re.Module.Sdk.Tests" />
+    <InternalsVisibleTo Include="Re.Modules.Tests" />
   </ItemGroup>
 </Project>

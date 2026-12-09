@@ -280,6 +280,89 @@ public sealed class AccountService(
             ct);
     }
 
+    /// <inheritdoc />
+    public async Task<AccountSessionLease> AcquireMaterialAsync(
+        Account account,
+        string capability,
+        IReadOnlyDictionary<string, string>? parameters = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+        ArgumentException.ThrowIfNullOrWhiteSpace(capability);
+
+        var session = await AcquireAsync(account, capability, ct).ConfigureAwait(false);
+        var current = session.Account;
+        var provider = providers.Require(current.Provider);
+        if (provider is not IAccountSessionProvider materialProvider)
+        {
+            throw new AccountProviderException(
+                "capability-unavailable",
+                $"{provider.DisplayName} does not derive '{capability}' material.");
+        }
+
+        var accessToken = await ReadAccessTokenAsync(session, ct).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(accessToken))
+        {
+            throw new AccountProviderException(
+                "credential-missing", "The account has no access token. Sign in again.");
+        }
+
+        var result = await materialProvider
+            .CreateSessionAsync(
+                current,
+                accessToken,
+                new AccountSessionRequest(capability, parameters),
+                ct)
+            .ConfigureAwait(false);
+        if (result is null || result.Values is not { Count: > 0 } values)
+        {
+            throw new AccountProviderException(
+                "session-incomplete", "The provider returned no session material.");
+        }
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var value in values)
+        {
+            if (value is null
+                || string.IsNullOrWhiteSpace(value.Name)
+                || string.IsNullOrWhiteSpace(value.Value)
+                || !names.Add(value.Name))
+            {
+                throw new AccountProviderException(
+                    "session-incomplete",
+                    "The provider returned an invalid or duplicate session material name.");
+            }
+        }
+
+        var source = new SessionSecretVault(vault());
+        var materials = new List<AccountSecretMaterial>(values.Count);
+        try
+        {
+            foreach (var value in values)
+            {
+                var reference = await source.StoreAsync(value.Value, ct).ConfigureAwait(false);
+                materials.Add(new AccountSecretMaterial(
+                    new PluginId(provider.Id),
+                    source,
+                    reference,
+                    value.Name,
+                    result.ExpiryUtc));
+            }
+            return new AccountSessionLease(
+                source,
+                materials,
+                Earliest(session.ExpiryUtc, result.ExpiryUtc));
+        }
+        catch
+        {
+            await source.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private static DateTimeOffset? Earliest(DateTimeOffset? left, DateTimeOffset? right) =>
+        left is null ? right : right is null ? left : left <= right ? left : right;
+
     private static IReadOnlyDictionary<string, string>? MergeProfiles(
         IReadOnlyDictionary<string, string>? current,
         IReadOnlyDictionary<string, string>? incoming)

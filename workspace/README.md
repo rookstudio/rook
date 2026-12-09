@@ -36,6 +36,7 @@ promotion lands; a mode with one terminal value is deadweight.
 | Command | Cost | When |
 |---|---|---|
 | `rook/workspace/verify.sh` | seconds | Before a green claim and in pre-commit/pre-push hooks. |
+| `rook/workspace/verify.sh --repo NAME --allow-dirty` | seconds | Local state check for one repository while siblings are mid-edit; contracts and friction stay workspace-wide. |
 | `rook/workspace/build-consumers.sh --changed NAME` | minutes | The `workspace` CI job; builds every transitive consumer of the changed repository. |
 | `rook/workspace/train.sh` | tens of minutes | Nightly, before a release, and after a conductor change. Runs every managed repository gate. |
 | `rook/workspace/apply-protection.sh` | seconds | Once, after the workflows that report `gate`/`workspace` are on `main`. |

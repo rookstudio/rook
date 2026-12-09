@@ -6,7 +6,7 @@
   "id": "accounts",
   "assembly": "Re.Module.Accounts.dll",
   "entry": "Re.Module.Accounts.AccountsModule",
-  "minHostApi": 2,
+  "minHostApi": 3,
   "capabilities": [
     "accounts:registry"
   ]

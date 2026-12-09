@@ -249,8 +249,12 @@ Cross-repository work uses the workspace conductor:
 
 ```bash
 ./workspace/verify.sh     # state, contract locks and downstream consumers; seconds
+./workspace/verify.sh --repo rook --allow-dirty  # state scoped to one repo while siblings are dirty
 ./workspace/train.sh      # every managed repository gate; nightly and release equivalent
 ```
+
+`--repo` scopes only the state check; contract locks and the friction register stay workspace-wide.
+A scoped run is a local check, not a release or workspace green claim.
 
 The workspace rules, sibling checkouts and gates are in [`CONTRIBUTING.md`](CONTRIBUTING.md) and
 [`workspace/README.md`](workspace/README.md).

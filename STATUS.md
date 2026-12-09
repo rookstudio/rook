@@ -22,10 +22,10 @@ claim that the platform ABI is frozen or that every integration is production-pr
 - A contract change that is a decision rather than an accident also needs an ADR.
 - Freezing the contracts is a later, explicit step (`workspace/freeze-contracts.sh`). It has not
   been taken.
-- `ModuleContract.Version` is `2`, the current host API generation. A module built against another
+- `ModuleContract.Version` is `3`, the current host API generation. A module built against another
   generation is refused before load and must be rebuilt.
-- `Re.Module.Contracts` and `Re.Module.Sdk` packages are version `1.0.0` with assembly version
-  `2.0.0.0`. The package version and the host API generation are different numbers on purpose.
+- `Re.Module.Contracts` and `Re.Module.Sdk` packages are version `2.0.0` with assembly version
+  `3.0.0.0`. The package version and the host API generation are different numbers on purpose.
 
 ## Release versus `main`
 

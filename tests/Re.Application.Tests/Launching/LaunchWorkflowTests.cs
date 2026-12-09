@@ -228,6 +228,83 @@ public sealed class LaunchWorkflowTests
     }
 
     [Fact]
+    public async Task ApprovedLaunchCarriesTwoProviderSecrets()
+    {
+        var runner = new RecordingLaunch { IncludeApprovedSecrets = true };
+        var identity = new SecretRef("provider/identity-token");
+        var session = new SecretRef("provider/session-token");
+        var source = new MultiVault(
+            (identity, "identity-token-value"),
+            (session, "session-token-value"));
+        var (workflow, _) = await CreateAsync(runner);
+        var provider = new PluginId("test.credentials");
+
+        var result = await workflow.LaunchAsync(
+            new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind), AllowLaunch: true),
+            [
+                new LaunchSecretMaterial(provider, source, identity, "${identity_token}"),
+                new LaunchSecretMaterial(provider, source, session, "${session_token}"),
+            ]);
+
+        result.Succeeded.Should().BeTrue();
+        runner.Approved.Should().NotBeNull();
+        runner.Approved!.Secrets.Should().HaveCount(2);
+        runner.Approved.Secrets["${identity_token}"].Value.Should().StartWith("secret-alias/");
+        runner.Approved.Secrets["${session_token}"].Value.Should().StartWith("secret-alias/");
+        runner.Approved.Secrets.Values.Should().OnlyHaveUniqueItems(
+            "each lease must issue a distinct alias");
+        source.Uses[identity].Should().Be(1);
+        source.Uses[session].Should().Be(1);
+    }
+
+    [Fact]
+    public async Task DuplicateLaunchPlaceholderIsRefusedBeforeVaultRead()
+    {
+        var runner = new RecordingLaunch();
+        var source = new RecordingVault();
+        var (workflow, _) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(
+            new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind), AllowLaunch: true),
+            [Material(source), Material(source)]);
+
+        result.Approved.Should().BeFalse();
+        result.Refusal.Should().NotBeNull();
+        result.Refusal!.Code.Should().Be("launch.credential-invalid");
+        result.Refusal.Message.Should().Contain("distinct placeholders");
+        runner.Starts.Should().Be(0);
+        source.Uses.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AnExpiredMaterialRefusesTheWholeSetBeforeAnyVaultRead()
+    {
+        var runner = new RecordingLaunch();
+        var source = new RecordingVault();
+        var (workflow, _) = await CreateAsync(runner);
+
+        var result = await workflow.LaunchAsync(
+            new ApplicationLaunchRequest(
+                new LaunchTarget("subject", Kind), AllowLaunch: true),
+            [
+                Material(source),
+                Material(
+                    source,
+                    placeholder: "${second_token}",
+                    expiryUtc: DateTimeOffset.UtcNow.AddMinutes(-1)),
+            ]);
+
+        result.Approved.Should().BeFalse();
+        result.Refusal.Should().NotBeNull();
+        result.Refusal!.Code.Should().Be("launch.credential-expired");
+        runner.Starts.Should().Be(0);
+        source.Uses.Should().Be(0,
+            "validation runs over the whole set before any provider vault is read");
+    }
+
+    [Fact]
     public async Task ExpiredMaterialIsRefusedBeforeVaultRead()
     {
         var runner = new RecordingLaunch();
@@ -597,6 +674,30 @@ public sealed class LaunchWorkflowTests
             if (BeforeUseAsync is not null)
                 await BeforeUseAsync(ct);
             return await use("private-token");
+        }
+
+        public Task DeleteAsync(SecretRef reference, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class MultiVault : ISecretVault
+    {
+        private readonly Dictionary<SecretRef, string> _values;
+        public Dictionary<SecretRef, int> Uses { get; } = [];
+
+        public MultiVault(params (SecretRef Reference, string Value)[] values) =>
+            _values = values.ToDictionary(item => item.Reference, item => item.Value);
+
+        public Task<SecretRef> StoreAsync(string value, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<T> UseAsync<T>(
+            SecretRef reference,
+            Func<string, Task<T>> use,
+            CancellationToken ct = default)
+        {
+            Uses[reference] = Uses.GetValueOrDefault(reference) + 1;
+            return use(_values[reference]);
         }
 
         public Task DeleteAsync(SecretRef reference, CancellationToken ct = default) =>

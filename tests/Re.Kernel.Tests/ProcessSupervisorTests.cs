@@ -155,6 +155,57 @@ public sealed class ProcessSupervisorTests
     }
 
     [Fact]
+    public async Task TwoSecretValuesAreSubstitutedAndCensoredIndependently()
+    {
+        // The launch contract grew a multi-secret shape for online game sessions. The kernel is
+        // the last place a value can become visible in output, so prove both slots resolve, a
+        // repeated placeholder sees the same value, and neither literal reaches the captured
+        // streams. This is the guard the platform-level two-material test will lean on.
+        var root = Path.Combine(Path.GetTempPath(), $"re-proc-two-secrets-{Guid.NewGuid():N}");
+        try
+        {
+            var realm = Realm(root);
+            var broker = Broker(proc: new[] { "/bin/sh" }, fs: new[] { "subject" });
+            var secrets = new Secrets();
+            var identity = await secrets.StoreAsync("identity-do-not-leak");
+            var session = await secrets.StoreAsync("session-do-not-leak");
+            await using var journal = new RecordingJournal();
+            var supervisor = new ProcessSupervisor(journal, broker, secrets, realm);
+            var spec = Spec() with
+            {
+                Arguments =
+                [
+                    "-c",
+                    "printf '%s|%s|%s' \"$1\" \"$2\" \"$1\"",
+                    "sh",
+                    "{identity}",
+                    "{session}",
+                ],
+                Secrets = new Dictionary<string, SecretRef>
+                {
+                    ["{identity}"] = identity,
+                    ["{session}"] = session,
+                },
+            };
+
+            var outcome = await supervisor.Bind(new OperationId("run:two-secrets"), Step())
+                .StartAsync(spec, CancellationToken.None);
+
+            outcome.Started.Should().BeTrue();
+            outcome.Successful.Should().BeTrue();
+            outcome.StandardOutput.Should().Be("[secret]|[secret]|[secret]");
+            outcome.StandardOutput.Should().NotContain("identity-do-not-leak")
+                .And.NotContain("session-do-not-leak");
+            secrets.ActiveCallbacks.Should().Be(0,
+                "both values must be consumed inside the supervised spawn callback");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task AManagedExecutableTargetIsResolvedInsideTheRealmAfterTheProcDemand()
     {
         // A managed runtime is not an absolute path: it lives inside the world at a realm-relative

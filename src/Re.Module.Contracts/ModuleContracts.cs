@@ -9,16 +9,16 @@ using Re.Product.Sharing;
 
 namespace Re.Module.Sdk;
 
-/// <summary>The module contract version. This is the second stable module contract; a module built
+/// <summary>The module contract version. This is the third module contract; a module built
 /// against another version is refused before any of its types are constructed. The SDK is a
 /// compile and registration boundary, not a sandbox: modules are trusted startup code.</summary>
 public static class ModuleContract
 {
-    /// <summary>The only contract version this host understands. Version 2 makes the contribution
-    /// model explicit: one <see cref="IGameStatus"/> per game, a neutral instance view, typed
-    /// launch refusals and a game-neutral platform service set. A module built against an older or
-    /// newer contract is refused before its types are constructed.</summary>
-    public const int Version = 2;
+    /// <summary>The only contract version this host understands. Version 3 adds multi-material
+    /// launch projection and provider-derived account session material, so a game can start with
+    /// several operation-scoped secrets without owning a credential vault. A module built against
+    /// an older or newer contract is refused before its types are constructed.</summary>
+    public const int Version = 3;
 }
 
 /// <summary>What a module contributes to the launcher. A <see cref="Game"/> module must give the

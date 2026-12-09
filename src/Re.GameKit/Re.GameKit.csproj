@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\rook-core\src\Re.Abi\Re.Abi.csproj" />
+    <ProjectReference Include="..\..\..\rook-core\src\Re.Vocab.Core\Re.Vocab.Core.csproj" />
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>

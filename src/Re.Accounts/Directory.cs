@@ -103,4 +103,13 @@ public interface IAccountSessionBroker
 
     /// <summary>Reads the access token through the account's vault reference.</summary>
     Task<string> ReadAccessTokenAsync(AccountSession session, CancellationToken ct = default);
+
+    /// <summary>Derives operation-scoped material from the account session. The returned lease
+    /// owns the values and removes them when disposed; the caller maps the material names to its
+    /// own process-boundary placeholders.</summary>
+    Task<AccountSessionLease> AcquireMaterialAsync(
+        Account account,
+        string capability,
+        IReadOnlyDictionary<string, string>? parameters = null,
+        CancellationToken ct = default);
 }

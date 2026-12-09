@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-24 entries: 20 fixed, 3 open, 1 accepted.
+29 entries: 25 fixed, 3 open, 1 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 24 |
-| Fixed | 20 |
+| Entries | 29 |
+| Fixed | 25 |
 | Open | 3 |
 | Accepted | 1 |
 | Open P0 | 0 |
 | Open P1 | 1 |
-| Guard references | 41 |
-| Distinct guards | 32 |
+| Guard references | 55 |
+| Distinct guards | 39 |
 
 ## Open
 
@@ -42,6 +42,11 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) | 2026-12-10 | p1 | tooling/contracts | A host API bump was rejected by three registry builders |  | [`gate`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`check`](../../workspace/check-state.sh) |
+| [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md) | 2026-12-10 | p2 | tooling/gates | Checking one game required rebuilding every game |  | [`gate`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`check`](../../workspace/verify.sh) |
+| [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) | 2026-12-10 | p1 | sdk/accounts | Account login and session contracts assume one auth shape |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountChallengeTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountProviderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs)<br>[`test`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) |
+| [FR-0026](ledger/FR-0026-every-account-aware-test-rebuilt-the-account-stack.md) | 2026-12-10 | p2 | module/testing | Every account-aware test rebuilt the account stack |  | [`test`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs) |
+| [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md) | 2026-12-10 | p2 | game/hytale | An online game session needed two secrets through a one-secret seam |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleOnlineLaunchTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleSessionMaterialTests.cs) |
 | [FR-0022](ledger/FR-0022-release-gate-loaded-no-modules.md) | 2026-12-08 | p0 | launcher/release | The release gate loaded no modules | [8b0880d](https://github.com/rookstudio/rook/commit/8b0880d)<br>[49749dc](https://github.com/rookstudio/rook/commit/49749dc)<br>[8b5ca3e](https://github.com/rookstudio/rook-registry/commit/8b5ca3e) | [`gate`](../../gate.sh)<br>[`gate`](../../scripts/publish-modules.sh) |
 | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md) | 2026-12-08 | p1 | conductor/contracts | The cross-repository guarantees lived in prose | [ea6e53f](https://github.com/rookstudio/rook/commit/ea6e53f) | [`check`](../../workspace/verify.sh)<br>[`check`](../../workspace/check-state.sh) |
 | [FR-0020](ledger/FR-0020-status-materialized-the-whole-storefront.md) | 2026-12-08 | p1 | launcher/status | Status materialized the whole storefront | [6ea2170](https://github.com/rookstudio/rook/commit/6ea2170)<br>[b913e4d](https://github.com/rookstudio/rook/commit/b913e4d)<br>[52d3679](https://github.com/rookstudio/rook-modules/commit/52d3679) | [`test`](../../tests/Re.Cli.Tests/PlatformStatusCommandTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeModuleTests.cs) |
@@ -67,23 +72,30 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
-| sdk | 11 | 8 | 3 | 0 |
+| sdk | 12 | 9 | 3 | 0 |
 | launcher | 7 | 6 | 0 | 1 |
-| module | 4 | 4 | 0 | 0 |
+| module | 5 | 5 | 0 | 0 |
+| tooling | 3 | 3 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
-| tooling | 1 | 1 | 0 | 0 |
+| game | 1 | 1 | 0 | 0 |
 
 ## Shared guards
 
 | Guard | Kind | Protects |
 |---|---|---|
 | [`rook-core/contracts.lock.json`](https://github.com/rookstudio/rook-core/blob/main/contracts.lock.json) | contract | [FR-0001](ledger/FR-0001-no-pre-load-abi-admission.md), [FR-0004](ledger/FR-0004-child-process-was-a-blind-spot.md), [FR-0005](ledger/FR-0005-credentials-travelled-through-the-environment.md), [FR-0007](ledger/FR-0007-module-state-was-process-local.md), [FR-0014](ledger/FR-0014-dynamic-commands-needed-a-live-source.md) |
+| [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) |
 | [`rook/contracts.lock.json`](../../contracts.lock.json) | contract | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0003](ledger/FR-0003-launch-was-planned-twice.md), [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md) |
-| [`rook/workspace/check-state.sh`](../../workspace/check-state.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0023](ledger/FR-0023-base-launcher-had-to-know-every-game.md) |
+| [`rook/workspace/verify.sh`](../../workspace/verify.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md) |
+| [`rook-games/gate.sh`](https://github.com/rookstudio/rook-games/blob/main/gate.sh) | gate | [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) |
+| [`rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
+| [`rook-modules/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs`](../../tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs) | test | [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md), [FR-0011](ledger/FR-0011-game-cards-were-a-startup-snapshot.md) |
+| [`rook/tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0026](ledger/FR-0026-every-account-aware-test-rebuilt-the-account-stack.md) |
+| [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-27 guards protect a single entry and are linked from that entry.
+28 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

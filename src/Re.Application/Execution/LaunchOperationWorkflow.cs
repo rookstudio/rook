@@ -19,22 +19,31 @@ public sealed class LaunchOperationWorkflow
     public Task<OperationResult<ApplicationLaunchResult>> LaunchAsync(
         string operationId,
         ApplicationLaunchRequest request,
-        CancellationToken ct = default) => RunAsync(operationId, request, null, ct);
+        CancellationToken ct = default) => RunAsync(operationId, request, [], ct);
 
     /// <summary>Launches with provider-owned material projected by the existing launch workflow.</summary>
     public Task<OperationResult<ApplicationLaunchResult>> LaunchAsync(
         string operationId,
         ApplicationLaunchRequest request,
         LaunchSecretMaterial secret,
-        CancellationToken ct = default) => RunAsync(operationId, request, secret, ct);
+        CancellationToken ct = default) =>
+        RunAsync(operationId, request, secret is null ? [] : [secret], ct);
+
+    /// <summary>Launches with several provider-owned materials projected by the launch workflow.</summary>
+    public Task<OperationResult<ApplicationLaunchResult>> LaunchAsync(
+        string operationId,
+        ApplicationLaunchRequest request,
+        IReadOnlyList<LaunchSecretMaterial> materials,
+        CancellationToken ct = default) => RunAsync(operationId, request, materials, ct);
 
     private Task<OperationResult<ApplicationLaunchResult>> RunAsync(
         string operationId,
         ApplicationLaunchRequest request,
-        LaunchSecretMaterial? secret,
+        IReadOnlyList<LaunchSecretMaterial> materials,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(materials);
         var plan = new OperationPlan(operationId,
         [
             new OperationStage("prepare", "Prepare launch", 1, 1, 0),
@@ -49,9 +58,8 @@ public sealed class LaunchOperationWorkflow
                 token.ThrowIfCancellationRequested();
                 execution.Report("prepare", 1, currentItem: request.Target.Subject);
                 token.ThrowIfCancellationRequested();
-                var result = secret is null
-                    ? await _workflow.LaunchAsync(request, token).ConfigureAwait(false)
-                    : await _workflow.LaunchAsync(request, secret, token).ConfigureAwait(false);
+                var result = await _workflow.LaunchAsync(request, materials, token)
+                    .ConfigureAwait(false);
                 execution.Report("launch", 1, currentItem: request.Target.Subject);
                 if (!result.Succeeded)
                 {

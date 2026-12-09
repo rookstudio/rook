@@ -48,10 +48,10 @@ supported.
   key.
 - Launcher, SDK and module versions are owned by their manifests and `Directory.Build.props`; do
   not repeat the numbers here. `scripts/release.sh check` is the one release-identity check and
-  runs in the launcher gate. `ModuleContract.Version` is `2`: the contribution model changed (one
-  `IGameStatus` per game through `AddGame`, a neutral `LauncherInstanceView`, typed launch refusals
-  and seeded platform services), so a module built against contract 1 is refused before load and
-  must be rebuilt. Kernel-contract additions remain additive and are covered by the approval lock.
+  runs in the launcher gate. `ModuleContract.Version` is `3`: multi-material launch projection and
+  provider-derived account session material extend the contribution model, so a module built
+  against an older contract is refused before load and must be rebuilt. Kernel-contract additions
+  remain additive and are covered by the approval lock.
 - The gate writes `SHA256SUMS` and signs it only when `RL_UPDATE_SIGNING_KEY` is set. The release
   workflow requires that key; a local gate run without it is checksum-only. A signature proves the
   sums came from the release key, not that the `install.sh` that checked them is authentic. Obtain
@@ -74,6 +74,10 @@ supported.
   loses its handler and the rest of the surface stays live. A module whose `Register` throws is not
   loaded, and the base CLI still runs. This is degradation, not isolation: admitted code remains
   trusted in-process code.
+- The account contract now carries typed challenges (`DeviceCode`, `BrowserUri`, `Credentials`,
+  `ApiKey`, `None`) and provider-derived named session material. First-party providers use the typed
+  path; the legacy three-string constructor remains source-compatible for a caller that has not
+  migrated. Games still ask by capability, never by provider id.
 - `Re.Module.Contracts` and `Re.Module.Sdk` are packages, not isolation. Contracts owns the entry
   contract, conformance, product/account/share seams, progress and daemon submit contracts; Sdk is
   the full package with a compatibility shim for the old entry names. The gate packs both and
@@ -213,6 +217,9 @@ supported.
 
 - Game-neutral content is read/plan only (`rl content list|search|plan`); the game's own install
   command remains the mutation path, and there is no platform-wide resolver or deployment engine.
+  Search accepts a source token, a one-based page and the instance's game version; a game that
+  publishes no digest uses the observed-integrity cache and records the observed SHA-256, which is
+  corruption evidence, not provider verification.
 - Save snapshots are local manifests only (`rl saves`), for a game that implements `ISaveGame`
   (Minecraft and RimWorld today); no hosted or cross-device save sync is implemented. Their blobs
   are exposed through `IContentReferences`, and a game collector unions that set with its own

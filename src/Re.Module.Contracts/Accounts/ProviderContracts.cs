@@ -1,6 +1,71 @@
 namespace Re.Accounts;
 
-/// <summary>Presents a provider's safe device-code challenge to the person signing in.</summary>
+/// <summary>The shape of an interactive account challenge. A challenge is a protocol fact, not a
+/// pair of strings: the account surface decides how to present it and the provider never touches a
+/// terminal.</summary>
+public enum AccountChallengeKind
+{
+    /// <summary>Show a one-time code and a verification URI.</summary>
+    DeviceCode,
+    /// <summary>Open a browser URI and wait for the provider's callback.</summary>
+    BrowserUri,
+    /// <summary>Ask for username/password/TFA through <see cref="AccountLoginRequest.AskCredentials"/>.</summary>
+    Credentials,
+    /// <summary>Ask for an API key through <see cref="AccountLoginRequest.AskSecret"/>.</summary>
+    ApiKey,
+    /// <summary>The provider needs no interactive challenge.</summary>
+    None,
+}
+
+/// <summary>One safe, provider-neutral sign-in challenge. It carries only what the account surface
+/// must display; credentials and API-key values travel through the dedicated prompt delegates and
+/// never through this record.</summary>
+public sealed record AccountChallenge(
+    AccountChallengeKind Kind,
+    string? Code = null,
+    string? Uri = null,
+    string? Label = null,
+    string? Hint = null)
+{
+    /// <summary>Shows a device code and its verification URI.</summary>
+    public static AccountChallenge DeviceCode(string code, string uri, string? hint = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        ArgumentException.ThrowIfNullOrWhiteSpace(uri);
+        return new AccountChallenge(AccountChallengeKind.DeviceCode, code, uri, Hint: hint);
+    }
+
+    /// <summary>Opens a browser authorization URI. No code is shown to the person.</summary>
+    public static AccountChallenge Browser(string uri, string? hint = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(uri);
+        return new AccountChallenge(AccountChallengeKind.BrowserUri, Uri: uri, Hint: hint);
+    }
+
+    /// <summary>Asks for provider credentials through <see cref="AccountLoginRequest.AskCredentials"/>.</summary>
+    public static AccountChallenge Credentials(string? message = null) =>
+        new(AccountChallengeKind.Credentials, Hint: message);
+
+    /// <summary>Asks for an API key through <see cref="AccountLoginRequest.AskSecret"/>.</summary>
+    public static AccountChallenge ApiKey(string label, string? hint = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(label);
+        return new AccountChallenge(AccountChallengeKind.ApiKey, Label: label, Hint: hint);
+    }
+
+    /// <summary>No interactive challenge is needed.</summary>
+    public static AccountChallenge None() => new(AccountChallengeKind.None);
+}
+
+/// <summary>Presents one typed challenge to the person signing in.</summary>
+public delegate Task AccountChallengeHandler(
+    AccountChallenge challenge,
+    CancellationToken ct);
+
+/// <summary>Legacy three-string challenge callback. New providers must use
+/// <see cref="AccountChallengeHandler"/>; this overload keeps a pre-typed provider source-compatible
+/// while the host maps it to <see cref="AccountChallenge.Browser"/> or
+/// <see cref="AccountChallenge.DeviceCode"/>.</summary>
 public delegate Task AccountChallengePresenter(
     string code,
     string uri,
@@ -31,7 +96,8 @@ public delegate Task<AccountCredentialInput?> AccountCredentialPrompt(
     CancellationToken ct);
 
 /// <summary>Asks for one secret value a provider discovered it needs after a first attempt, such
-/// as a one-time code returned by an authentication challenge. Returning null means cancellation.</summary>
+/// as a one-time code returned by an authentication challenge or an API key. Returning null means
+/// cancellation.</summary>
 public delegate Task<string?> AccountSecretPrompt(
     string label,
     string? hint,
@@ -41,9 +107,27 @@ public delegate Task<string?> AccountSecretPrompt(
 /// local; online providers reject it in the account surface. <see cref="AskCredentials"/> is the
 /// provider-neutral interactive path for username/password/TFA providers.</summary>
 public sealed record AccountLoginRequest(
-    AccountChallengePresenter PresentChallenge,
+    AccountChallengeHandler PresentChallenge,
     string? Name = null)
 {
+    /// <summary>Source-compatibility constructor for providers written against the old flat
+    /// challenge callback. The literal code <c>browser</c> maps to
+    /// <see cref="AccountChallenge.Browser"/>; every other code maps to
+    /// <see cref="AccountChallenge.DeviceCode"/>.</summary>
+    public AccountLoginRequest(
+        AccountChallengePresenter PresentChallenge,
+        string? Name = null)
+        : this(
+            (challenge, ct) => PresentChallenge(
+                challenge.Kind == AccountChallengeKind.BrowserUri
+                    ? "browser"
+                    : challenge.Code ?? string.Empty,
+                challenge.Uri ?? string.Empty,
+                ct),
+            Name)
+    {
+    }
+
     /// <summary>Interactive credential prompt supplied by the account surface, or null when the
     /// caller has no prompt channel. A provider that needs credentials must refuse rather than
     /// read a process-wide environment variable when this is null.</summary>

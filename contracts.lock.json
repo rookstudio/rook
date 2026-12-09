@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 1,
+      "version": 2,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "e48bdfa9fd07e3fb0fec217e68e62f64df8982f1df3ce8ce65c086850e1c27e5",
+      "sha256": "8a13bce498946a781a37932ee4f09208345d73d7f661a3c0b9c56058e582d168",
       "lastDecision": {
-        "date": "2026-12-08",
-        "reason": "add pack admission, game composition conflict reporting, and removable adapter registries for data packs",
+        "date": "2026-12-09",
+        "reason": "contract 3 typed account challenges and content query fields",
         "adr": "",
-        "version": 1
+        "version": 2
       }
     }
   }

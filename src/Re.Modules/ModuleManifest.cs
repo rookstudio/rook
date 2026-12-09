@@ -12,9 +12,12 @@ internal sealed record ModuleManifest
     /// <summary>The manifest file name below one module directory.</summary>
     public const string FileName = "module.json";
 
-    /// <summary>The one manifest schema this host understands. The reset schema carries identity,
-    /// trust, kind, distribution, settings and capabilities; unknown fields are refused.</summary>
-    public const int CurrentSchemaVersion = 1;
+    /// <summary>The newest manifest schema this host understands. Schema 1 predates optional
+    /// ordering; schema 2 adds <see cref="AfterOptional"/>. Both are accepted.</summary>
+    public const int CurrentSchemaVersion = 2;
+
+    /// <summary>The oldest manifest schema this host still understands.</summary>
+    public const int MinimumSchemaVersion = 1;
 
     public string Id { get; init; } = string.Empty;
 
@@ -24,7 +27,11 @@ internal sealed record ModuleManifest
 
     public IReadOnlyList<string>? After { get; init; }
 
-    public int SchemaVersion { get; init; } = CurrentSchemaVersion;
+    /// <summary>Ordering hints, not dependencies. Schema 2 only: each id that is present is ordered
+    /// before this module, while an absent id is ignored and never skips this module.</summary>
+    public IReadOnlyList<string>? AfterOptional { get; init; }
+
+    public int SchemaVersion { get; init; } = MinimumSchemaVersion;
 
     /// <summary>What the module is for: <c>"game"</c> for a playable ecosystem, <c>"extension"</c>
     /// or absent for account providers, tools and shared services. A game module must contribute a
@@ -112,6 +119,7 @@ internal sealed record ModuleManifest
         Execution,
         ContractVersion,
         After?.ToArray() ?? [],
+        SchemaVersion >= 2 ? AfterOptional?.ToArray() ?? [] : [],
         Settings?.ToArray() ?? [],
         Capabilities?.ToArray() ?? []);
 }
@@ -208,10 +216,12 @@ internal static class ModuleCompatibility
     /// <summary>Returns a named reason when this host cannot run the manifest, otherwise null.</summary>
     public static string? Check(ModuleManifest manifest)
     {
-        if (manifest.SchemaVersion != ModuleManifest.CurrentSchemaVersion)
+        if (manifest.SchemaVersion is < ModuleManifest.MinimumSchemaVersion
+            or > ModuleManifest.CurrentSchemaVersion)
         {
             return $"Module '{manifest.Id}' declares manifest schema {manifest.SchemaVersion}; "
-                + $"this host supports schema {ModuleManifest.CurrentSchemaVersion}.";
+                + $"this host supports schemas {ModuleManifest.MinimumSchemaVersion} through "
+                + $"{ModuleManifest.CurrentSchemaVersion}.";
         }
 
         if (manifest.SignatureVersion is not (ModuleSignaturePayload.EntryOnlyVersion

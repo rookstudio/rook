@@ -12,7 +12,7 @@ command that still exists in this checkout.
 | Integration | Hermetic gate | Opt-in command | Status / known limit |
 |---|---|---|---|
 | Minecraft client journey | stub Java/command harness + module host suite | `./scripts/check-minecraft-live.sh artifacts/rl-publish/rl <minecraft-module.tar.gz>` | installs the packaged module, fetches the game files and a real Temurin JVM, client reaches LWJGL, window closes with exit 0 |
-| Hytale offline client | module host suite + fake client/Java; official device-code, archive and mirror install paths | `rl hytale play --allow-launch` | the module owns installation; a real client launch against the live service remains unverified |
+| Hytale offline and official client | module host suite + fake client/Java/catalog/account hosts; official device-code, archive and mirror install paths; OAuth PKCE, game-session minting and process-boundary token injection; catalog dependency resolution; managed Java; instance packages | `rl hytale play --allow-launch`, `rl hytale play --online --allow-launch` | the module owns installation and never patches the client; a real client launch against the live service remains unverified |
 | Deep Rock Galactic module | module host suite + fake Steam library | `rl drg status`, `rl drg play --allow-launch` | Steam owns install and launch; the module owns profiles and the external pak |
 | RimWorld module | module host suite + temporary install layout | `rl rimworld play --allow-launch` | direct native or Steam handoff; no game download |
 | Valheim (recipes pack) | module host suite + fake Steam/Thunderstore | `rl recipe play valheim --allow-launch` | Steam owns install; BepInEx and packages are pack-owned |

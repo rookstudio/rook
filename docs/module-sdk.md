@@ -34,11 +34,11 @@ that experiments and first-party modules use the same surface. See
 
 ## Contract version
 
-`ModuleContract.Version` is **2**. It is the contribution model that replaced the split readiness
+`ModuleContract.Version` is **3**. It is the contribution model that replaced the split readiness
 and launcher-game surfaces: one `IGameStatus` per game, a game-neutral `LauncherInstanceView`,
 typed launch refusals and a seeded platform service set. A module compiled against contract 1 or
-any other stamp is refused and must be rebuilt against host contract 2
-(`Re.Module.Contracts` package 1.0.0, assembly 2.0.0.0).
+any other stamp is refused and must be rebuilt against host contract 3
+(`Re.Module.Contracts` package 2.0.0, assembly 3.0.0.0).
 
 Admission happens twice, in this order:
 
@@ -50,25 +50,26 @@ Admission happens twice, in this order:
   exactly the host's version. That stamp remains the second check for an assembly that lies about
   or omits its reference.
 
-The manifest schema is separate from the assembly contract. `module.json` schema **1** is the one
-format: it carries identity, kind, distribution, permissions, settings and capabilities, and
-unknown fields are rejected. A missing `schemaVersion` means 1. Rebuilt modules declare
-`"minHostApi": 2`; a module that names `minHostApi` 2 on a host that speaks contract 2 loads, and
-one that still names 1 is accepted by the manifest check but then refused by the assembly check if
-it was built against the old contract.
+The manifest schema is separate from the assembly contract. `module.json` schema **1** carries
+identity, kind, distribution, permissions, settings and capabilities; schema **2** adds
+`afterOptional`, a list of ordering hints that never skips the module when an id is absent. Unknown
+fields are rejected. A missing `schemaVersion` means 1, so existing manifests keep their meaning.
+Rebuilt modules declare `"minHostApi": 3`; a module that names `minHostApi` 3 on a host that speaks
+contract 3 loads, and one that still names 1 is accepted by the manifest check but then refused by
+the assembly check if it was built against the old contract.
 
 ## Reference
 
 ```xml
 <!-- extension module: commands, game status, account or share contributions -->
-<PackageReference Include="Re.Module.Contracts" Version="1.0.0" />
+<PackageReference Include="Re.Module.Contracts" Version="2.0.0" />
 
 <!-- game module: also opens kernel sessions, renders terminal UI, uses GameKit/Steam helpers -->
-<PackageReference Include="Re.Module.Sdk" Version="1.0.0" />
+<PackageReference Include="Re.Module.Sdk" Version="2.0.0" />
 ```
 
-Pin the version you tested. The current source line is `1.0.0` with assembly version `2.0.0.0` and
-host contract 2. `dotnet add package` resolves the newest published version, which may not be this
+Pin the version you tested. The current source line is `2.0.0` with assembly version `3.0.0.0` and
+host contract 3. `dotnet add package` resolves the newest published version, which may not be this
 line; use an explicit version in the project file.
 
 `FetchView`, `FetchArt`, `ProductPresentation` and the `Launcher*` payloads live in
@@ -395,7 +396,7 @@ The extended schema is optional:
   "assembly": "Re.Sample.ExternalModule.dll",
   "entry": "Re.Sample.ExternalModule.ExternalModule",
   "after": [],
-  "minHostApi": 2,
+  "minHostApi": 3,
   "permissions": ["network", "process"],
   "settings": ["RELIB_MY_CLIENT_ID"],
   "capabilities": ["example:hello"],
@@ -457,15 +458,16 @@ not a malicious module.
 
 ## Compatibility policy
 
-- Assembly contract: the pre-load PE reference must name `Re.Module.Contracts` major 2, and the
-  post-load assembly stamp must equal `ModuleContract.Version` (2) exactly. Either mismatch is
+- Assembly contract: the pre-load PE reference must name `Re.Module.Contracts` major 3, and the
+  post-load assembly stamp must equal `ModuleContract.Version` (3) exactly. Either mismatch is
   refused before the module type is constructed; rebuild the module against the current Contracts
   package. There is no binary fallback or negotiation.
-- Manifest schema: this host accepts schema 1 only. A missing `schemaVersion` means 1. A future
-  format must add a new schema version rather than silently reusing this one.
+- Manifest schema: this host accepts schema 1 and 2. A missing `schemaVersion` means 1. Schema 2
+  adds `afterOptional`; a future format must add a new schema version rather than silently reusing
+  this one.
 - Host API: `minHostApi` is the minimum assembly API a module needs. Values below 1 or above
-  `ModuleContract.Version` (2) are refused with a named diagnostic. Rebuilt in-tree modules declare
-  2; the scaffold writes `minHostApi: 2` and package version `1.0.0` by default.
+  `ModuleContract.Version` (3) are refused with a named diagnostic. Rebuilt in-tree modules declare
+  3; the scaffold writes `minHostApi: 3` and package version `2.0.0` by default.
 - Fields: unknown manifest fields are rejected instead of ignored. Renaming or removing a field is
   a schema change, not a compatibility shim.
 - Public API baselines cover `Re.Module.Contracts` and every bundled host assembly; this page does
@@ -474,11 +476,11 @@ not a malicious module.
 ## Release and support
 
 - `Re.Module.Contracts` and `Re.Module.Sdk` are released together at the SDK package version;
-  `ModuleContract.Version` is `2`.
+  `ModuleContract.Version` is `3`.
 - `.github/workflows/sdk-release.yml` runs the gate, packs both packages and publishes them from an
   `sdk-vX.Y.Z` tag. It uses NuGet Trusted Publishing with the `NUGET_USER` secret and a policy for
   `rookstudio/rook` + `sdk-release.yml`; `NUGET_SOURCE` can point at a mirror or a staging feed.
-- A module built against contract 2 may run on any host that still speaks contract 2 and satisfies
+- A module built against contract 3 may run on any host that still speaks contract 3 and satisfies
   the manifest's `minHostApi`. A module built against contract 1 is refused before load and must be
   rebuilt; the package version is not a runtime selector: the loader checks the PE reference, the
   assembly stamp and the manifest, not the NuGet version string.
@@ -522,7 +524,7 @@ Version 3 appends the declaration lines before the file lines:
 ```text
 <id>\n<version>\n<sha256>\n<minHostApi>\n<comma-joined permissions>\n3\n
 <schemaVersion>\n<kind>\n<distribution>\n<assembly>\n<entry>\n<execution>\n
-<contractVersion-or-empty>\n<after-joined>\n<sorted settings>\n<sorted capabilities>\n
+<contractVersion-or-empty>\n<after-joined>\n<afterOptional-joined>\n<sorted settings>\n<sorted capabilities>\n
 <path>\t<sha256>\n...
 ```
 
@@ -622,7 +624,7 @@ cannot brick an otherwise valid installation.
 ## Publishing checklist
 
 - Build the module against `Re.Module.Sdk` contract version 2; publish the SDK package version
-  and declare `minHostApi: 2` in the manifest (the scaffold does both by default). Manifest
+  and declare `minHostApi: 3` in the manifest (the scaffold does both by default). Manifest
   schema stays 1 if you use `capabilities`.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.
 - Add an acceptance journey with fake external services; do not claim an untested real platform.
@@ -711,7 +713,9 @@ directory.
 dependency is neither installed nor supplied by the caller is reported and skipped, and modules
 that depend on it are skipped for the same reason. It never loads partially. Removing a module that
 others still name follows the same rule from the other side: the command refuses and lists the
-dependents.
+dependents. Schema 2 `afterOptional` is only an ordering hint: a present id is placed first, an
+absent id is ignored, and the module still loads. A cycle made of required or optional edges is
+still reported.
 
 The writable root defaults to `$XDG_DATA_HOME/rook/user-modules` (or
 `$RL_MODULES` when set for development). Bundled modules load first and cannot be shadowed by a

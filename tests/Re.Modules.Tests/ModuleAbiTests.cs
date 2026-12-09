@@ -42,12 +42,12 @@ public sealed class ModuleAbiTests
     {
         using var tree = new TempTree();
         var path = tree.PathFor("matching/Tiny.dll");
-        TinyAssembly.Write(path, new Version(2, 7, 3, 1));
+        TinyAssembly.Write(path, new Version(ModuleContract.Version, 7, 3, 1));
 
         var check = ModuleAbi.Inspect(path);
 
         check.Admitted.Should().BeTrue();
-        check.ActualVersion.Should().Be(new Version(2, 7, 3, 1));
+        check.ActualVersion.Should().Be(new Version(ModuleContract.Version, 7, 3, 1));
         check.Describe("matching").Should().BeNull();
     }
 
@@ -67,7 +67,7 @@ public sealed class ModuleAbiTests
         text.Should().Contain("MODULE_ABI_MISMATCH")
             .And.Contain("module.abi-mismatch")
             .And.Contain("1.0.0.0")
-            .And.Contain("2.0.0");
+            .And.Contain($"{ModuleContract.Version}.0.0");
     }
 
     [Fact]
@@ -75,13 +75,13 @@ public sealed class ModuleAbiTests
     {
         using var tree = new TempTree();
         var path = tree.PathFor("future/Tiny.dll");
-        TinyAssembly.Write(path, new Version(3, 0, 0, 0));
+        TinyAssembly.Write(path, new Version(ModuleContract.Version + 1, 0, 0, 0));
 
         var check = ModuleAbi.Inspect(path);
 
         check.Admitted.Should().BeFalse();
         check.Code.Should().Be("MODULE_ABI_MISMATCH");
-        check.Describe("future").Should().Contain("3.0.0.0");
+        check.Describe("future").Should().Contain($"{ModuleContract.Version + 1}.0.0.0");
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class ModuleAbiTests
         check.Code.Should().Be("MODULE_ABI_MISMATCH");
         check.Describe("unmanaged").Should().Contain("actual none")
             .And.Contain("no Re.Module.Contracts reference")
-            .And.Contain("major 2");
+            .And.Contain($"major {ModuleContract.Version}");
     }
 
 
@@ -109,7 +109,7 @@ public sealed class ModuleAbiTests
         Directory.CreateDirectory(directory);
         var entry = Path.Combine(directory, "Entry.dll");
         var dependency = Path.Combine(directory, "Shared.dll");
-        TinyAssembly.Write(entry, new Version(2, 0, 0, 0));
+        TinyAssembly.Write(entry, new Version(ModuleContract.Version, 0, 0, 0));
         TinyAssembly.Write(dependency, new Version(1, 0, 0, 0));
 
         var errors = ModuleAbi.InspectDependencies(directory, entry);
@@ -127,7 +127,7 @@ public sealed class ModuleAbiTests
         var directory = tree.PathFor("helpers");
         Directory.CreateDirectory(directory);
         var entry = Path.Combine(directory, "Entry.dll");
-        TinyAssembly.Write(entry, new Version(2, 0, 0, 0));
+        TinyAssembly.Write(entry, new Version(ModuleContract.Version, 0, 0, 0));
         TinyAssembly.Write(Path.Combine(directory, "Helper.dll"), contractVersion: null);
 
         ModuleAbi.InspectDependencies(directory, entry).Should().BeEmpty();

@@ -642,7 +642,7 @@ public static class LauncherModuleLoader
     /// order among independent modules. A module whose declared dependency is neither installed nor
     /// provided by the caller is reported and skipped, never loaded; dependents of a skipped module
     /// are skipped for the same reason.</summary>
-    private static List<ModuleManifest> Order(
+    internal static List<ModuleManifest> Order(
         IReadOnlyList<ModuleManifest> manifests,
         List<string> errors,
         IReadOnlySet<string>? availableModuleIds = null)
@@ -652,6 +652,7 @@ public static class LauncherModuleLoader
         var visiting = new HashSet<string>(StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
         var skipped = new HashSet<string>(StringComparer.Ordinal);
+        var cycleNodes = new HashSet<string>(StringComparer.Ordinal);
 
         bool Visit(ModuleManifest manifest)
         {
@@ -662,6 +663,7 @@ public static class LauncherModuleLoader
             if (!visiting.Add(manifest.Id))
             {
                 errors.Add($"Module dependency cycle reaches '{manifest.Id}'.");
+                cycleNodes.UnionWith(visiting);
                 return false;
             }
 
@@ -684,6 +686,22 @@ public static class LauncherModuleLoader
                         $"Module '{manifest.Id}' requires '{dependency}', which could not be loaded.");
                     loadable = false;
                     break;
+                }
+            }
+
+            if (loadable && manifest.SchemaVersion >= ModuleManifest.CurrentSchemaVersion)
+            {
+                foreach (var dependency in manifest.AfterOptional ?? [])
+                {
+                    if (!byId.TryGetValue(dependency, out var before))
+                        continue;
+
+                    Visit(before);
+                    if (cycleNodes.Contains(manifest.Id))
+                    {
+                        loadable = false;
+                        break;
+                    }
                 }
             }
 

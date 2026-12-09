@@ -32,7 +32,7 @@ public sealed record ModuleTemplateResult(
 public static partial class ModuleTemplate
 {
     /// <summary>The host API the generated manifest requires.</summary>
-    public const int MinimumHostApi = 2;
+    public const int MinimumHostApi = 3;
 
     /// <summary>The default contracts package version written when no project reference is supplied.</summary>
     public const string DefaultContractsVersion = "1.0.0";

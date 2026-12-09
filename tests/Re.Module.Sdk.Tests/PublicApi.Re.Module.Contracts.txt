@@ -31,6 +31,38 @@ type Re.Accounts.AccountBinding
   property System.Int32 SchemaVersion
   property System.String AccountId
   property System.String ConsumerId
+type Re.Accounts.AccountChallenge
+  ctor(Re.Accounts.AccountChallengeKind, System.String, System.String, System.String, System.String)
+  method Re.Accounts.AccountChallenge <Clone>$()
+  method Re.Accounts.AccountChallenge ApiKey(System.String, System.String)
+  method Re.Accounts.AccountChallenge Browser(System.String, System.String)
+  method Re.Accounts.AccountChallenge Credentials(System.String)
+  method Re.Accounts.AccountChallenge DeviceCode(System.String, System.String, System.String)
+  method Re.Accounts.AccountChallenge None()
+  method System.Boolean Equals(Re.Accounts.AccountChallenge)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Accounts.AccountChallenge, Re.Accounts.AccountChallenge)
+  method System.Boolean op_Inequality(Re.Accounts.AccountChallenge, Re.Accounts.AccountChallenge)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Accounts.AccountChallengeKind, ref System.String, ref System.String, ref System.String, ref System.String)
+  property Re.Accounts.AccountChallengeKind Kind
+  property System.String Code
+  property System.String Hint
+  property System.String Label
+  property System.String Uri
+type Re.Accounts.AccountChallengeHandler
+  ctor(System.Object, System.IntPtr)
+  method System.IAsyncResult BeginInvoke(Re.Accounts.AccountChallenge, System.Threading.CancellationToken, System.AsyncCallback, System.Object)
+  method System.Threading.Tasks.Task EndInvoke(System.IAsyncResult)
+  method System.Threading.Tasks.Task Invoke(Re.Accounts.AccountChallenge, System.Threading.CancellationToken)
+type Re.Accounts.AccountChallengeKind
+  field Re.Accounts.AccountChallengeKind ApiKey = 3
+  field Re.Accounts.AccountChallengeKind BrowserUri = 1
+  field Re.Accounts.AccountChallengeKind Credentials = 2
+  field Re.Accounts.AccountChallengeKind DeviceCode = 0
+  field Re.Accounts.AccountChallengeKind None = 4
+  field System.Int32 value__
 type Re.Accounts.AccountChallengePresenter
   ctor(System.Object, System.IntPtr)
   method System.IAsyncResult BeginInvoke(System.String, System.String, System.Threading.CancellationToken, System.AsyncCallback, System.Object)
@@ -109,6 +141,7 @@ type Re.Accounts.AccountDraft
   property System.String ProfileId
   property System.String ProviderAccountId
 type Re.Accounts.AccountLoginRequest
+  ctor(Re.Accounts.AccountChallengeHandler, System.String)
   ctor(Re.Accounts.AccountChallengePresenter, System.String)
   method Re.Accounts.AccountLoginRequest <Clone>$()
   method System.Boolean Equals(Re.Accounts.AccountLoginRequest)
@@ -117,8 +150,8 @@ type Re.Accounts.AccountLoginRequest
   method System.Boolean op_Inequality(Re.Accounts.AccountLoginRequest, Re.Accounts.AccountLoginRequest)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref Re.Accounts.AccountChallengePresenter, ref System.String)
-  property Re.Accounts.AccountChallengePresenter PresentChallenge
+  method System.Void Deconstruct(ref Re.Accounts.AccountChallengeHandler, ref System.String)
+  property Re.Accounts.AccountChallengeHandler PresentChallenge
   property Re.Accounts.AccountCredentialPrompt AskCredentials
   property Re.Accounts.AccountSecretPrompt AskSecret
   property System.String Name
@@ -541,7 +574,7 @@ type Re.Module.Sdk.ModuleConformanceReport
   property System.Collections.Generic.IReadOnlyList<System.Type> Commands
   property System.String ModuleId
 type Re.Module.Sdk.ModuleContract
-  field System.Int32 Version = 2
+  field System.Int32 Version = 3
 type Re.Module.Sdk.ModuleKind
   field Re.Module.Sdk.ModuleKind Extension = 0
   field Re.Module.Sdk.ModuleKind Game = 1
@@ -983,7 +1016,9 @@ type Re.Product.ContentPackageDependency
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean)
   property System.Boolean Required
   property System.String Id
+  property System.String Kind
   property System.String Version
+  property System.String VersionRange
 type Re.Product.ContentPlanRequest
   ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection>, System.String)
   method Re.Product.ContentPlanRequest <Clone>$()
@@ -1040,9 +1075,13 @@ type Re.Product.ContentQuery
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.Int32)
   property System.Int32 Limit
+  property System.Int32 Page
+  property System.String GameVersion
   property System.String InstanceId
   property System.String Kind
+  property System.String Loader
   property System.String Query
+  property System.String Source
 type Re.Product.ContentResolution
   ctor(System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>, System.String)
   method Re.Product.ContentResolution <Clone>$()

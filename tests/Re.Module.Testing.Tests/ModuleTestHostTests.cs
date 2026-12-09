@@ -110,6 +110,66 @@ public sealed class ModuleTestHostTests
     }
 
     [Fact]
+    public async Task SeedsTheAccountStack()
+    {
+        await using var host = await ModuleTestHost.StartAsync(new TestModule());
+
+        host.Services.Require<IAccountDirectory>().Should().BeOfType<AccountRepository>();
+        var broker = host.Services.Require<IAccountSessionBroker>();
+        var service = host.Services.Require<AccountService>();
+        broker.Should().BeSameAs(service);
+        host.Services.Require<IAccountRegistrar>().Should().BeSameAs(service);
+        host.Services.Find<ISecretVault>().Should().BeNull(
+            "credentials stay behind the account seam, not in the module service bag");
+    }
+
+    [Fact]
+    public async Task AccountSeedingCanBeDisabled()
+    {
+        await using var host = await ModuleTestHost.StartAsync(
+            new TestModule(),
+            new ModuleTestHostOptions { SeedAccountServices = false });
+
+        host.Services.Find<IAccountDirectory>().Should().BeNull();
+        host.Services.Find<IAccountSessionBroker>().Should().BeNull();
+        host.Services.Find<IAccountRegistrar>().Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReadsDeclaredSettingsFromAManifestPath()
+    {
+        using var temp = new TestWorkspace("manifest-settings");
+        temp.Write(
+            "module.json",
+            """
+            {
+              "schemaVersion": 1,
+              "id": "test-module",
+              "assembly": "Re.Test.dll",
+              "entry": "Re.Test.Module",
+              "settings": ["RELIB_VISIBLE"]
+            }
+            """);
+
+        await using var host = await ModuleTestHost.StartAsync(
+            new TestModule(),
+            new ModuleTestHostOptions
+            {
+                ManifestPath = temp.Root,
+                Configuration = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["RELIB_VISIBLE"] = "visible",
+                    ["RELIB_HIDDEN"] = "hidden",
+                },
+            });
+
+        var options = host.Services.Require<ModuleOptions>();
+        options.DeclaredSettings.Should().Contain("RELIB_VISIBLE");
+        options.Setting("RELIB_VISIBLE").Should().Be("visible");
+        Assert.Throws<InvalidOperationException>(() => options.Setting("RELIB_HIDDEN"));
+    }
+
+    [Fact]
     public async Task AppliesAccountAndShareContributionsAfterRegistration()
     {
         await using var host = await ModuleTestHost.StartAsync(new ContributionModule());

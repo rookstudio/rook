@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Re.Accounts;
 using Re.Application;
 using Re.Application.Doctor;
@@ -53,6 +54,17 @@ public sealed record ModuleTestHostOptions
 
     /// <summary>Setting names the module may read; empty by default.</summary>
     public IReadOnlyList<string> Settings { get; init; } = [];
+
+    /// <summary>Path to the module's <c>module.json</c> (or its containing directory). When
+    /// <see cref="Settings"/> is empty, the host reads the manifest's declared setting names so a
+    /// test does not duplicate a list that already exists in the module it is testing. Explicit
+    /// <see cref="Settings"/> always wins.</summary>
+    public string? ManifestPath { get; init; }
+
+    /// <summary>Whether to seed the provider-neutral account stack (repository, directory, service,
+    /// broker and registrar) over the host store and vault. Defaults to true; set false when a test
+    /// deliberately exercises a composition where the accounts module is absent.</summary>
+    public bool SeedAccountServices { get; init; } = true;
 
     /// <summary>Progress sink exposed through <c>ModuleOptions.Progress</c>. Defaults to a
     /// <see cref="RecordingProgress"/> owned by the host.</summary>
@@ -535,6 +547,41 @@ public sealed class ModuleTestHost : IAsyncDisposable
         if (services.Find<IJobs>() is null)
             services.Provide<IJobs>(jobs);
 
+        // Account-aware games otherwise rebuild this stack in every fixture. Seed the same
+        // repository/service the accounts module publishes, while preserving any service a test
+        // supplied explicitly. The opt-out keeps a test that deliberately omits the accounts module
+        // honest instead of silently turning absence into availability. The account service owns
+        // credential storage; the root vault stays off the service bag and is reached only through
+        // the account seam.
+        if (options.SeedAccountServices)
+        {
+            var accountRepository = services.Find<AccountRepository>()
+                ?? services.Find<IAccountDirectory>() as AccountRepository;
+            if (accountRepository is null && services.Find<IAccountDirectory>() is null)
+            {
+                accountRepository = new AccountRepository(store);
+                services.Provide(accountRepository);
+            }
+            if (accountRepository is not null && services.Find<IAccountDirectory>() is null)
+                services.Provide<IAccountDirectory>(accountRepository);
+
+            var accountService = services.Find<AccountService>();
+            if (accountService is null && accountRepository is not null
+                && services.Find<IAccountSessionBroker>() is null)
+            {
+                accountService = new AccountService(
+                    accountRepository, accountProviders, () => secrets);
+                services.Provide(accountService);
+            }
+            if (accountService is not null)
+            {
+                if (services.Find<IAccountSessionBroker>() is null)
+                    services.Provide<IAccountSessionBroker>(accountService);
+                if (services.Find<IAccountRegistrar>() is null)
+                    services.Provide<IAccountRegistrar>(accountService);
+            }
+        }
+
         string? tempRoot = null;
         var paths = services.Find<ProductPaths>();
         if (paths is null)
@@ -612,9 +659,11 @@ public sealed class ModuleTestHost : IAsyncDisposable
         };
         IReadOnlyList<string> declaredSettings = options.Settings.Count > 0
             ? options.Settings
-            : existingOptions is { DeclaredSettings.Count: > 0 }
-                ? existingOptions.DeclaredSettings.ToArray()
-                : [];
+            : options.ManifestPath is { Length: > 0 } manifestPath
+                ? ReadManifestSettings(manifestPath)
+                : existingOptions is { DeclaredSettings.Count: > 0 }
+                    ? existingOptions.DeclaredSettings.ToArray()
+                    : [];
         seededOptions = seededOptions.WithSettings(declaredSettings);
         services.Provide(seededOptions);
 
@@ -740,6 +789,36 @@ public sealed class ModuleTestHost : IAsyncDisposable
             {
             }
         }
+    }
+
+    private static IReadOnlyList<string> ReadManifestSettings(string path)
+    {
+        var manifestPath = Directory.Exists(path)
+            ? Path.Combine(path, "module.json")
+            : path;
+        if (!File.Exists(manifestPath))
+            throw new FileNotFoundException(
+                $"Module manifest not found: {manifestPath}", manifestPath);
+
+        using var document = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        if (!document.RootElement.TryGetProperty("settings", out var settings))
+            return [];
+        if (settings.ValueKind != JsonValueKind.Array)
+            throw new InvalidOperationException(
+                $"Module manifest '{manifestPath}' has a non-array settings field.");
+
+        var names = new List<string>();
+        foreach (var item in settings.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String
+                || string.IsNullOrWhiteSpace(item.GetString()))
+            {
+                throw new InvalidOperationException(
+                    $"Module manifest '{manifestPath}' has an invalid setting name.");
+            }
+            names.Add(item.GetString()!);
+        }
+        return names;
     }
 
     private sealed class TestModuleBuilder(ModuleServices services) : IModuleBuilder

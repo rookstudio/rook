@@ -1,0 +1,152 @@
+using Re.Abi;
+
+namespace Re.Accounts;
+
+/// <summary>A capability-specific request for derived session material. Parameters are
+/// provider-neutral hints, never a provider id switch.</summary>
+public sealed record AccountSessionRequest(
+    string Capability,
+    IReadOnlyDictionary<string, string>? Parameters = null);
+
+/// <summary>One named value a provider derived from an account session, such as an identity token
+/// and a session token. The name is stable within the capability; the consumer chooses the
+/// process-boundary placeholder.</summary>
+public sealed record AccountSessionValue(string Name, string Value);
+
+/// <summary>The values and expiry a provider returns for one derived session.</summary>
+public sealed record AccountSessionResult(
+    IReadOnlyList<AccountSessionValue> Values,
+    DateTimeOffset? ExpiryUtc = null);
+
+/// <summary>Implemented by an account provider that can derive game-specific material from an
+/// account access token. The provider never writes to the account vault; the account service owns
+/// the operation-scoped lease.</summary>
+public interface IAccountSessionProvider
+{
+    /// <summary>Derives the named values for one capability. The access token is a short-lived
+    /// projection and must not be retained beyond this call.</summary>
+    Task<AccountSessionResult> CreateSessionAsync(
+        Account account,
+        string accessToken,
+        AccountSessionRequest request,
+        CancellationToken ct = default);
+}
+
+/// <summary>One operation-scoped value leased from a provider. <see cref="Source"/> stays with
+/// the lease; only the reference and name cross into a launch description.</summary>
+public sealed record AccountSecretMaterial(
+    PluginId Provider,
+    ISecretVault Source,
+    SecretRef Reference,
+    string Name,
+    DateTimeOffset? ExpiryUtc = null);
+
+/// <summary>A disposable set of derived session values. Disposing deletes every value the lease
+/// stored, best-effort, in reverse order.</summary>
+public sealed class AccountSessionLease : IAsyncDisposable
+{
+    private readonly SessionSecretVault _source;
+
+    internal AccountSessionLease(
+        SessionSecretVault source,
+        IReadOnlyList<AccountSecretMaterial> materials,
+        DateTimeOffset? expiresUtc)
+    {
+        _source = source;
+        Materials = materials;
+        ExpiresUtc = expiresUtc;
+    }
+
+    /// <summary>The named values, each with its own vault reference and expiry.</summary>
+    public IReadOnlyList<AccountSecretMaterial> Materials { get; }
+
+    /// <summary>The earliest expiry among the account credential and the provider result.</summary>
+    public DateTimeOffset? ExpiresUtc { get; }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => _source.DisposeAsync();
+}
+
+/// <summary>Tracks every value an operation stored so the lease can remove them even when the
+/// provider or caller did not keep the individual references.</summary>
+internal sealed class SessionSecretVault(ISecretVault inner) : ISecretVault, IAsyncDisposable
+{
+    private readonly Lock _gate = new();
+    private readonly List<SecretRef> _references = [];
+    private readonly HashSet<SecretRef> _allowed = [];
+    private bool _disposed;
+
+    public async Task<SecretRef> StoreAsync(string value, CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var reference = await inner.StoreAsync(value, ct).ConfigureAwait(false);
+        lock (_gate)
+        {
+            _references.Add(reference);
+            _allowed.Add(reference);
+        }
+        return reference;
+    }
+
+    public Task<T> UseAsync<T>(
+        SecretRef reference,
+        Func<string, Task<T>> use,
+        CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(use);
+        lock (_gate)
+        {
+            if (!_allowed.Contains(reference))
+            {
+                throw new InvalidOperationException(
+                    "The secret alias is unavailable for this operation.");
+            }
+        }
+        return inner.UseAsync(reference, use, ct);
+    }
+
+    public async Task DeleteAsync(SecretRef reference, CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        lock (_gate)
+        {
+            if (!_allowed.Remove(reference))
+            {
+                throw new InvalidOperationException(
+                    "The secret alias is unavailable for this operation.");
+            }
+            _references.Remove(reference);
+        }
+        await inner.DeleteAsync(reference, ct).ConfigureAwait(false);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        SecretRef[] references;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            references = _references.ToArray();
+            _allowed.Clear();
+        }
+
+        for (var i = references.Length - 1; i >= 0; i--)
+        {
+            try
+            {
+                await inner.DeleteAsync(references[i], CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException
+                or InvalidOperationException)
+            {
+                // A short-lived value that outlives the launch is still bounded by the operation.
+                // A failed cleanup must not hide the launch result.
+            }
+        }
+    }
+}

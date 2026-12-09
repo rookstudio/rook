@@ -100,14 +100,7 @@ internal sealed class AccountOperationsAdapter(
 
         var login = await provider.LoginAsync(
             new AccountLoginRequest(
-                (code, uri, token) => context.Prompt.ShowAsync(
-                    $"{provider.DisplayName} sign-in",
-                    [
-                        $"Open: {uri}",
-                        $"Enter code: {code}",
-                        $"Waiting for {provider.DisplayName} sign-in to complete...",
-                    ],
-                    token),
+                (challenge, token) => ShowChallengeAsync(provider, challenge, context, token),
                 input.Name)
             {
                 AskCredentials = (request, token) => AskCredentialsAsync(
@@ -134,6 +127,47 @@ internal sealed class AccountOperationsAdapter(
                 new ResultField("Selected", selected ? "yes" : "no"),
             ],
             View(account, selected));
+    }
+
+    private static Task ShowChallengeAsync(
+        IAccountProvider provider,
+        AccountChallenge challenge,
+        IExecutionContext context,
+        CancellationToken ct)
+    {
+        var title = $"{provider.DisplayName} sign-in";
+        return challenge.Kind switch
+        {
+            AccountChallengeKind.DeviceCode => context.Prompt.ShowAsync(
+                title,
+                [
+                    $"Open: {challenge.Uri}",
+                    $"Enter code: {challenge.Code}",
+                    $"Waiting for {provider.DisplayName} sign-in to complete...",
+                ],
+                ct),
+            AccountChallengeKind.BrowserUri => context.Prompt.ShowAsync(
+                title,
+                [
+                    $"Open: {challenge.Uri}",
+                    challenge.Hint ?? "Complete sign-in in your browser.",
+                    $"Waiting for {provider.DisplayName} sign-in to complete...",
+                ],
+                ct),
+            AccountChallengeKind.Credentials => context.Prompt.ShowAsync(
+                title,
+                [challenge.Hint ?? "Enter your credentials in the prompt."],
+                ct),
+            AccountChallengeKind.ApiKey => context.Prompt.ShowAsync(
+                title,
+                string.IsNullOrWhiteSpace(challenge.Hint)
+                    ? new[] { challenge.Label ?? "Enter an API key in the prompt." }
+                    : new[] { challenge.Label ?? "Enter an API key in the prompt.", challenge.Hint },
+                ct),
+            AccountChallengeKind.None => Task.CompletedTask,
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(challenge), challenge.Kind, "Unknown account challenge kind."),
+        };
     }
 
     private static async Task<AccountCredentialInput?> AskCredentialsAsync(

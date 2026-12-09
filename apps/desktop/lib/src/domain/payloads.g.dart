@@ -288,22 +288,30 @@ class ContentPackageDependency {
     this.id = '',
     this.version = null,
     this.required = false,
+    this.kind = null,
+    this.versionRange = null,
   });
   final String id;
   final String? version;
   final bool required;
+  final String? kind;
+  final String? versionRange;
 
   factory ContentPackageDependency.fromJson(Map<String, dynamic> json) =>
       ContentPackageDependency(
         id: _string(json['id']),
         version: _stringOrNull(json['version']),
         required: _bool(json['required']),
+        kind: _stringOrNull(json['kind']),
+        versionRange: _stringOrNull(json['versionRange']),
       );
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'version': version,
         'required': required,
+        'kind': kind,
+        'versionRange': versionRange,
       };
 }
 

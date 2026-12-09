@@ -43,6 +43,10 @@ internal sealed record ContentSearchInput(
     string? Instance = null,
     [property: Option("--kind", help: "Only this content kind, for example mod.")]
     string? Kind = null,
+    [property: Option("--source", help: "Catalog token, for example modifold or curseforge.")]
+    string? Source = null,
+    [property: Option("--page", help: "One-based result page.")]
+    int Page = 1,
     [property: Option("--limit", help: "Maximum results (1-100).")]
     int Limit = 50);
 
@@ -169,7 +173,12 @@ internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : ICon
                 profile.InstanceId,
                 input.Query,
                 input.Kind,
-                Math.Clamp(input.Limit, 1, 100)),
+                Math.Clamp(input.Limit, 1, 100))
+            {
+                Source = string.IsNullOrWhiteSpace(input.Source) ? null : input.Source.Trim(),
+                Page = Math.Max(1, input.Page),
+                GameVersion = profile.GameVersion,
+            },
             ct).ConfigureAwait(false);
         var fields = packages.Count == 0
             ? [new ResultField("Results", "none")]

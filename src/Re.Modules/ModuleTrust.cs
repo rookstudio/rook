@@ -377,6 +377,7 @@ public sealed record ModuleSignatureDeclarations(
     string? Execution,
     int? ContractVersion,
     IReadOnlyList<string> After,
+    IReadOnlyList<string> AfterOptional,
     IReadOnlyList<string> Settings,
     IReadOnlyList<string> Capabilities);
 
@@ -422,9 +423,9 @@ public sealed record ModuleSignaturePayload(
     /// with a <c>2\n</c> line appended, then one <c>path\tsha256\n</c> line per file in ordinal path
     /// order. Version 3 appends the declaration lines before the file lines:
     /// schemaVersion, normalized kind, normalized distribution, assembly, entry, normalized
-    /// execution, contractVersion (or empty), declared-after order, sorted settings and sorted
-    /// capabilities. Permissions and capability lists are sorted ordinally and joined with commas;
-    /// an empty set leaves an empty line.</summary>
+    /// execution, contractVersion (or empty), declared-after order, declared-optional order, sorted
+    /// settings and sorted capabilities. Permissions and capability lists are sorted ordinally and
+    /// joined with commas; an empty set leaves an empty line.</summary>
     public string Canonical()
     {
         var permissions = JoinSorted(Permissions);
@@ -452,6 +453,8 @@ public sealed record ModuleSignaturePayload(
                     ?? string.Empty)
                 .Append('\n')
                 .Append(string.Join(",", declarations.After ?? []))
+                .Append('\n')
+                .Append(string.Join(",", declarations.AfterOptional ?? []))
                 .Append('\n')
                 .Append(JoinSorted(declarations.Settings))
                 .Append('\n')

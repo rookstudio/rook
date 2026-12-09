@@ -135,6 +135,7 @@ public sealed class ModuleSignatureVersionTests
         Execution: "in-process",
         ContractVersion: 2,
         After: [],
+        AfterOptional: [],
         Settings: ["RL_SAMPLE"],
         Capabilities: ["sample:read"]);
 

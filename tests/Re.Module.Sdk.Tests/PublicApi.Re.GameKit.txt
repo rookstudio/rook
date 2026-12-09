@@ -98,6 +98,7 @@ type Re.GameKit.ContentFetcher
   ctor(System.Net.Http.HttpClient)
   method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> DownloadToAsync(Re.GameKit.ContentRequest, System.String, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> FetchAsync(Re.GameKit.ContentRequest, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.GameKit.VerifiedContent> FetchObservedAsync(Re.GameKit.ObservedContentRequest, System.IProgress<Re.GameKit.ContentProgress>, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<System.String> HashAsync(System.String, System.String, System.Threading.CancellationToken)
 type Re.GameKit.ContentProgress
   ctor(System.Int64, System.Nullable<System.Int64>)
@@ -134,6 +135,66 @@ type Re.GameKit.DisplayText
   method System.String Home(System.String, System.String)
   method System.String Playtime(System.Int64, System.String, System.Boolean)
   method System.String PlaytimeOrNever(System.Int64)
+type Re.GameKit.GamePackageArchive
+  method System.Threading.Tasks.Task ExtractAsync(System.String, System.String, Re.GameKit.ArchiveLimits, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.GameKit.GamePackageResult> CreateAsync(Re.GameKit.GamePackageCreateRequest, System.Func<System.IO.Compression.ZipArchive, System.Threading.CancellationToken, System.Threading.Tasks.Task>, System.IProgress<Re.GameKit.GamePackageProgress>, System.Threading.CancellationToken)
+type Re.GameKit.GamePackageCreateRequest
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.GameKit.GamePackageEntry>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.GameKit.GamePackageCreateRequest <Clone>$()
+  method System.Boolean Equals(Re.GameKit.GamePackageCreateRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.GamePackageCreateRequest, Re.GameKit.GamePackageCreateRequest)
+  method System.Boolean op_Inequality(Re.GameKit.GamePackageCreateRequest, Re.GameKit.GamePackageCreateRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.GamePackageEntry>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.GamePackageEntry> Entries
+  property System.Collections.Generic.IReadOnlyList<System.String> SourceRoots
+  property System.String Destination
+type Re.GameKit.GamePackageEntry
+  ctor(System.String, System.String)
+  method Re.GameKit.GamePackageEntry <Clone>$()
+  method System.Boolean Equals(Re.GameKit.GamePackageEntry)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.GamePackageEntry, Re.GameKit.GamePackageEntry)
+  method System.Boolean op_Inequality(Re.GameKit.GamePackageEntry, Re.GameKit.GamePackageEntry)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String)
+  property System.String ArchivePath
+  property System.String SourcePath
+type Re.GameKit.GamePackageException
+  ctor(System.String, System.String, System.Exception)
+  property System.String Code
+type Re.GameKit.GamePackageProgress
+  ctor(System.Int32, System.Int64, System.String)
+  method Re.GameKit.GamePackageProgress <Clone>$()
+  method System.Boolean Equals(Re.GameKit.GamePackageProgress)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.GamePackageProgress, Re.GameKit.GamePackageProgress)
+  method System.Boolean op_Inequality(Re.GameKit.GamePackageProgress, Re.GameKit.GamePackageProgress)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.Int64, ref System.String)
+  property System.Int32 Files
+  property System.Int64 Bytes
+  property System.String Current
+type Re.GameKit.GamePackageResult
+  ctor(System.Int32, System.Int64)
+  method Re.GameKit.GamePackageResult <Clone>$()
+  method System.Boolean Equals(Re.GameKit.GamePackageResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.GamePackageResult, Re.GameKit.GamePackageResult)
+  method System.Boolean op_Inequality(Re.GameKit.GamePackageResult, Re.GameKit.GamePackageResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.Int64)
+  property System.Int32 Files
+  property System.Int64 Bytes
+type Re.GameKit.IntegrityPolicy
+  field Re.GameKit.IntegrityPolicy Observed = 1
+  field Re.GameKit.IntegrityPolicy Required = 0
+  field System.Int32 value__
 type Re.GameKit.JavaHome
   ctor(System.String, System.Int32)
   method System.Boolean Equals(Re.GameKit.JavaHome)
@@ -166,6 +227,78 @@ type Re.GameKit.JavaRequirement
   method System.Void Deconstruct(ref System.Int32, ref System.Collections.Generic.IReadOnlyList<System.String>)
   property System.Collections.Generic.IReadOnlyList<System.String> ExtraRoots
   property System.Int32 MinimumMajor
+type Re.GameKit.JavaRuntimeException
+  ctor(System.String, System.String, System.Exception)
+  property System.String Code
+type Re.GameKit.JavaRuntimeProgress
+  ctor(System.String, System.Nullable<System.Double>, System.Nullable<System.Int64>, System.Nullable<System.Int64>)
+  method Re.GameKit.JavaRuntimeProgress <Clone>$()
+  method System.Boolean Equals(Re.GameKit.JavaRuntimeProgress)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.JavaRuntimeProgress, Re.GameKit.JavaRuntimeProgress)
+  method System.Boolean op_Inequality(Re.GameKit.JavaRuntimeProgress, Re.GameKit.JavaRuntimeProgress)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Nullable<System.Double>, ref System.Nullable<System.Int64>, ref System.Nullable<System.Int64>)
+  property System.Nullable<System.Double> Fraction
+  property System.Nullable<System.Int64> Done
+  property System.Nullable<System.Int64> Total
+  property System.String Stage
+type Re.GameKit.JavaRuntimeProvisioner
+  ctor(System.Net.Http.HttpClient, Re.Platform.IJavaRuntimeProbe)
+  field System.String AdoptiumApiPrefix = https://api.adoptium.net/
+  field System.String AdoptiumBinariesPrefix = https://github.com/adoptium/
+  method System.Threading.Tasks.Task<Re.GameKit.JavaRuntimeResult> FindAsync(Re.GameKit.JavaRuntimeRequest, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.GameKit.JavaRuntimeResult> InstallAsync(Re.GameKit.JavaRuntimeRequest, System.IProgress<Re.GameKit.JavaRuntimeProgress>, System.Threading.CancellationToken)
+type Re.GameKit.JavaRuntimeRequest
+  ctor(System.Int32, System.String, System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.SourceDeclaration>)
+  method Re.GameKit.JavaRuntimeRequest <Clone>$()
+  method System.Boolean Equals(Re.GameKit.JavaRuntimeRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.JavaRuntimeRequest, Re.GameKit.JavaRuntimeRequest)
+  method System.Boolean op_Inequality(Re.GameKit.JavaRuntimeRequest, Re.GameKit.JavaRuntimeRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.SourceDeclaration>)
+  property System.Boolean AllowDownload
+  property System.Collections.Generic.IReadOnlyList<Re.Vocab.Core.SourceDeclaration> Sources
+  property System.Int32 Major
+  property System.String ImageType
+  property System.String Root
+  property System.String Vendor
+type Re.GameKit.JavaRuntimeResult
+  ctor(System.String, System.String, System.String, System.String, System.Boolean)
+  method Re.GameKit.JavaRuntimeResult <Clone>$()
+  method System.Boolean Equals(Re.GameKit.JavaRuntimeResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.JavaRuntimeResult, Re.GameKit.JavaRuntimeResult)
+  method System.Boolean op_Inequality(Re.GameKit.JavaRuntimeResult, Re.GameKit.JavaRuntimeResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean Installed
+  property System.String Arch
+  property System.String JavaExecutable
+  property System.String Os
+  property System.String Version
+type Re.GameKit.ObservedContentRequest
+  ctor(System.Uri, System.String, System.Int64, System.Nullable<System.Int64>, System.String, System.String, System.Boolean)
+  method Re.GameKit.ObservedContentRequest <Clone>$()
+  method System.Boolean Equals(Re.GameKit.ObservedContentRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.ObservedContentRequest, Re.GameKit.ObservedContentRequest)
+  method System.Boolean op_Inequality(Re.GameKit.ObservedContentRequest, Re.GameKit.ObservedContentRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Uri, ref System.String, ref System.Int64, ref System.Nullable<System.Int64>, ref System.String, ref System.String, ref System.Boolean)
+  property Re.GameKit.IntegrityPolicy Policy
+  property System.Boolean AllowFileUri
+  property System.Int64 MaxBytes
+  property System.Nullable<System.Int64> ExpectedBytes
+  property System.String Algorithm
+  property System.String CacheDirectory
+  property System.String CacheExtension
+  property System.Uri Url
 type Re.GameKit.PathSafety
   field System.Int32 MaxRelativeLength = 4096
   method System.Boolean IsWithin(System.String, System.String)

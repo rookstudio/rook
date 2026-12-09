@@ -59,20 +59,30 @@ public sealed class LaunchWorkflow
     /// <summary>Describes and, after explicit approval, starts one subject.</summary>
     public Task<ApplicationLaunchResult> LaunchAsync(
         ApplicationLaunchRequest input,
-        CancellationToken ct = default) => LaunchCoreAsync(input, null, ct);
+        CancellationToken ct = default) => LaunchCoreAsync(input, [], ct);
 
     /// <summary>Starts one subject with provider-owned material projected to a launch-only secret.</summary>
     public Task<ApplicationLaunchResult> LaunchAsync(
         ApplicationLaunchRequest input,
         LaunchSecretMaterial secret,
-        CancellationToken ct = default) => LaunchCoreAsync(input, secret, ct);
+        CancellationToken ct = default) =>
+        LaunchCoreAsync(input, secret is null ? [] : [secret], ct);
+
+    /// <summary>Starts one subject with several provider-owned materials, each projected to its
+    /// own launch-only placeholder. A game session may need more than one value (for example an
+    /// identity token and a session token), and splitting them across launches is not an option.</summary>
+    public Task<ApplicationLaunchResult> LaunchAsync(
+        ApplicationLaunchRequest input,
+        IReadOnlyList<LaunchSecretMaterial> materials,
+        CancellationToken ct = default) => LaunchCoreAsync(input, materials, ct);
 
     private async Task<ApplicationLaunchResult> LaunchCoreAsync(
         ApplicationLaunchRequest input,
-        LaunchSecretMaterial? secret,
+        IReadOnlyList<LaunchSecretMaterial> materials,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(materials);
         var resolution = Resolve(input.Target);
         if (resolution.Refusal is { } resolutionRefusal)
             return Refused(resolutionRefusal);
@@ -130,26 +140,26 @@ public sealed class LaunchWorkflow
             };
         }
 
-        if (secret is not null && description.Secrets.Count != 0)
+        if (materials.Count != 0 && description.Secrets.Count != 0)
         {
             return Refused(route, new LaunchRefusal(
                 "launch.secret-conflict",
-                "A scoped launch credential cannot be combined with consumer-owned secrets."));
+                "Scoped launch credentials cannot be combined with consumer-owned secrets."));
         }
 
-        var (secretLease, secretRefusal) = MintSecret(secret, route, operation);
+        var (secretLeases, secretRefusal) = MintSecrets(materials, route, operation);
         if (secretRefusal is { } refusal)
             return Refused(route, refusal);
-        using var lease = secretLease;
-        if (secretLease is not null)
+        using var secretVault = secretLeases.Count == 0
+            ? null
+            : new CompositeSecretVault(secretLeases);
+        if (secretLeases.Count != 0)
         {
-            description = description with
-            {
-                Secrets = new Dictionary<string, SecretRef>(description.Secrets, StringComparer.Ordinal)
-                {
-                    [secretLease.Placeholder] = secretLease.Alias,
-                },
-            };
+            var secrets = new Dictionary<string, SecretRef>(
+                description.Secrets, StringComparer.Ordinal);
+            foreach (var lease in secretLeases)
+                secrets[lease.Placeholder] = lease.Alias;
+            description = description with { Secrets = secrets };
         }
 
         // A launch is one operation whose steps run in order: any pre-launch hooks, the main
@@ -166,7 +176,7 @@ public sealed class LaunchWorkflow
             storage.WritableRoots,
             storage.Seals,
             grantedProcesses: plan.Processes,
-            secrets: secretLease?.Vault ?? _host.SecretsFor(route.Source),
+            secrets: secretVault ?? _host.SecretsFor(route.Source),
             managedHost: _managedHost);
 
         var recovered = await session.RecoverAsync(ct);
@@ -592,36 +602,68 @@ public sealed class LaunchWorkflow
     private static LaunchRefusal Translate(SubjectRouteRefusal refusal) =>
         new(refusal.Code, refusal.Message, refusal.Next);
 
-    private (LaunchSecretLease? Lease, LaunchRefusal? Refusal) MintSecret(
-        LaunchSecretMaterial? secret,
+    private (IReadOnlyList<LaunchSecretLease> Leases, LaunchRefusal? Refusal) MintSecrets(
+        IReadOnlyList<LaunchSecretMaterial> materials,
         RoutedLaunch route,
         OperationId operation)
     {
-        if (secret is null)
-            return (null, null);
-        if (secret.ExpiryUtc is { } expiry && expiry <= DateTimeOffset.UtcNow)
+        if (materials.Count == 0)
+            return ([], null);
+
+        // Validate the whole set before touching a source vault. A duplicate placeholder or an
+        // expired material must refuse the launch without consuming any provider secret.
+        var placeholders = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var material in materials)
         {
-            return (null, new LaunchRefusal(
-                "launch.credential-expired",
-                "The launch credential has expired."));
+            if (material is null
+                || material.Source is null
+                || string.IsNullOrWhiteSpace(material.Reference.Value))
+            {
+                return ([], new LaunchRefusal(
+                    "launch.credential-invalid",
+                    "Every launch credential needs a source and a reference."));
+            }
+            if (string.IsNullOrWhiteSpace(material.Placeholder))
+            {
+                return ([], new LaunchRefusal(
+                    "launch.credential-invalid",
+                    "Every launch credential needs a placeholder."));
+            }
+            if (!placeholders.Add(material.Placeholder))
+            {
+                return ([], new LaunchRefusal(
+                    "launch.credential-invalid",
+                    "Launch credentials must use distinct placeholders."));
+            }
+            if (material.ExpiryUtc is { } expiry && expiry <= DateTimeOffset.UtcNow)
+            {
+                return ([], new LaunchRefusal(
+                    "launch.credential-expired",
+                    "The launch credential has expired."));
+            }
         }
 
+        var leases = new List<LaunchSecretLease>(materials.Count);
         try
         {
-            return (
-                _secrets.Mint(
-                    secret.Provider,
-                    secret.Source,
-                    secret.Reference,
-                    secret.Placeholder,
+            foreach (var material in materials)
+            {
+                leases.Add(_secrets.Mint(
+                    material.Provider,
+                    material.Source,
+                    material.Reference,
+                    material.Placeholder,
                     route.Source,
                     operation.Value,
-                    TimeSpan.FromMinutes(1)),
-                null);
+                    TimeSpan.FromMinutes(1)));
+            }
+            return (leases, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return (null, new LaunchRefusal("launch.credential-expired", ex.Message));
+            for (var i = leases.Count - 1; i >= 0; i--)
+                leases[i].Dispose();
+            return ([], new LaunchRefusal("launch.credential-expired", ex.Message));
         }
     }
 

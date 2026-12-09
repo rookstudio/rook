@@ -22,7 +22,8 @@ public sealed class LauncherModuleLoaderTests
             .Should().Be(ModuleVerification.Unsigned);
         loaded.Games.Should().BeEmpty();
         loaded.Modules[0].ContractVersion.Should().Be(Re.Module.Sdk.ModuleContract.Version);
-        loaded.Modules[0].ContractAssemblyVersion.Should().Be("2.0.0.0");
+        loaded.Modules[0].ContractAssemblyVersion.Should().Be(
+            $"{ModuleContract.Version}.0.0.0");
     }
 
     [Fact]
@@ -44,6 +45,60 @@ public sealed class LauncherModuleLoaderTests
             && !error.Contains("AddReadiness", StringComparison.Ordinal)
             && !error.Contains("AddLauncherGame", StringComparison.Ordinal));
     }
+
+
+    [Fact]
+    public void OptionalOrderingPlacesPresentModulesBeforeTheDependent()
+    {
+        var errors = new List<string>();
+        var after = Manifest("after", afterOptional: ["before"]);
+        var before = Manifest("before");
+
+        var ordered = LauncherModuleLoader.Order([after, before], errors);
+
+        errors.Should().BeEmpty();
+        ordered.Select(manifest => manifest.Id).Should().Equal("before", "after");
+    }
+
+    [Fact]
+    public void AbsentOptionalModuleIsIgnoredInsteadOfSkippingTheDependent()
+    {
+        var errors = new List<string>();
+
+        var ordered = LauncherModuleLoader.Order(
+            [Manifest("only", afterOptional: ["accounts"])],
+            errors);
+
+        errors.Should().BeEmpty();
+        ordered.Should().ContainSingle(manifest => manifest.Id == "only");
+    }
+
+    [Fact]
+    public void OptionalOrderingCycleIsStillRefused()
+    {
+        var errors = new List<string>();
+
+        var ordered = LauncherModuleLoader.Order(
+            [
+                Manifest("first", afterOptional: ["second"]),
+                Manifest("second", afterOptional: ["first"]),
+            ],
+            errors);
+
+        errors.Should().Contain(error => error.Contains("cycle", StringComparison.Ordinal));
+        ordered.Should().BeEmpty();
+    }
+
+    private static ModuleManifest Manifest(
+        string id,
+        string[]? afterOptional = null) => new()
+        {
+            Id = id,
+            Assembly = id + ".dll",
+            Entry = id,
+            SchemaVersion = 2,
+            AfterOptional = afterOptional,
+        };
 
     private static void CopySample(string directory)
     {

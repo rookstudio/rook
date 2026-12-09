@@ -34,20 +34,21 @@ Add `module.json` next to the project and copy it to the output:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "kind": "game",
   "id": "terraria",
   "version": "1.0.0",
-  "minHostApi": 2,
+  "minHostApi": 3,
   "distribution": "registry",
   "assembly": "Re.Module.Terraria.dll",
   "entry": "Re.Module.Terraria.TerrariaModule",
-  "after": ["accounts"]
+  "afterOptional": ["accounts"]
 }
 ```
 
 `id` is the stable module identity; `assembly` is relative to the module directory; `entry` is the
-`ILauncherModule` type; `after` is an optional topological dependency list. `kind` is `game` for a
+`ILauncherModule` type; `after` is a required topological dependency list, and schema 2
+`afterOptional` is an ordering hint that is ignored when the named module is absent. `kind` is `game` for a
 playable ecosystem and `extension` (or absent) for account providers, tools and shared services. A
 `game` module must contribute one `IGameStatus` with `AddGame(...)`: the loader refuses a
 `kind: "game"` manifest that contributes none, and `ModuleConformance.Inspect(module, kind:

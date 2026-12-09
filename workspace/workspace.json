@@ -67,7 +67,7 @@
     }
   },
   "contracts": {
-    "hostVersion": 2,
+    "hostVersion": 3,
     "hostVersionSource": "rook/src/Re.Module.Contracts/ModuleContracts.cs",
     "locks": {
       "rook-core": "contracts.lock.json",

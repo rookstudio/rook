@@ -49,6 +49,29 @@ public sealed class ContentCommandTests
     }
 
     [Fact]
+    public async Task SearchPassesSourcePageAndProfileVersion()
+    {
+        var registry = new GameStatusRegistry();
+        var game = new FakeGame();
+        registry.Add(game);
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var searched = await adapter.ExecuteAsync(
+            "content.search",
+            new ContentSearchInput(
+                "sodium", Instance: "main", Source: "curseforge", Page: 2),
+            new NoContext(),
+            CancellationToken.None);
+
+        searched.Succeeded.Should().BeTrue();
+        game.LastQuery.Should().NotBeNull();
+        game.LastQuery!.Source.Should().Be("curseforge");
+        game.LastQuery.Page.Should().Be(2);
+        game.LastQuery.GameVersion.Should().Be("1.0");
+        game.LastQuery.InstanceId.Should().Be("main");
+    }
+
+    [Fact]
     public async Task MissingInstanceAndAmbiguousGameAreTypedRefusals()
     {
         var empty = new GameStatusRegistry();
@@ -78,6 +101,8 @@ public sealed class ContentCommandTests
 
     private sealed class FakeGame(string gameId = "eco:test") : IGameStatus, IContentGame
     {
+        public ContentQuery? LastQuery { get; private set; }
+
         public string Id => gameId;
 
         public string DisplayName => "Test game";
@@ -108,13 +133,16 @@ public sealed class ContentCommandTests
             ]);
 
         public Task<IReadOnlyList<ContentPackage>> SearchAsync(
-            ContentQuery query, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ContentPackage>>(
+            ContentQuery query, CancellationToken ct = default)
+        {
+            LastQuery = query;
+            return Task.FromResult<IReadOnlyList<ContentPackage>>(
             [
                 new ContentPackage(
                     "modrinth:sodium", "Sodium", ContentKinds.Mod,
                     Source: "modrinth", Summary: "Rendering"),
             ]);
+        }
 
         public Task<ContentResolution> ResolveAsync(
             ContentPlanRequest request, CancellationToken ct = default) =>

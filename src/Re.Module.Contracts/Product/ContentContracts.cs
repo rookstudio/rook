@@ -126,7 +126,21 @@ public sealed record ContentQuery(
     string? InstanceId = null,
     string Query = "",
     string? Kind = null,
-    int Limit = 50);
+    int Limit = 50)
+{
+    /// <summary>Optional catalog source token, for example <c>modifold</c> or <c>curseforge</c>.
+    /// Null lets the game choose its default source.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>One-based result page. Values below one are treated as the first page.</summary>
+    public int Page { get; init; } = 1;
+
+    /// <summary>The instance's game version, when the caller already resolved it.</summary>
+    public string? GameVersion { get; init; }
+
+    /// <summary>The instance's loader or mod loader family, when the game has one.</summary>
+    public string? Loader { get; init; }
+}
 
 /// <summary>One catalog result. Search results may omit a version and exact download facts; a
 /// resolution result carries the exact version and the immutable facts a plan can apply.</summary>
@@ -152,7 +166,15 @@ public sealed record ContentPackage(
 public sealed record ContentPackageDependency(
     string Id,
     string? Version = null,
-    bool Required = true);
+    bool Required = true)
+{
+    /// <summary>Game-neutral dependency kind token such as <c>required</c>, <c>optional</c>,
+    /// <c>incompatible</c> or <c>embedded</c>. Null when the provider does not publish one.</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>The provider's version range or selector for this edge, when it publishes one.</summary>
+    public string? VersionRange { get; init; }
+}
 
 /// <summary>One requested content change. The package id is the game's stable selector, for
 /// example <c>modrinth:sodium</c>; the version is the exact pinned file or version when known.</summary>

@@ -34,7 +34,7 @@ base launcher contains no game name or launch branch.
 | Game | Integration | Verification | Notes |
 |---|---|---|---|
 | Minecraft: Java Edition | Native | Live-tested (opt-in) | Automated module/host suite plus the opt-in live client journey. Vanilla and Fabric/Quilt/Forge/NeoForge instances, Java management, mods and modpacks, saves, accounts. |
-| Hytale | Native | Automated | Official downloader paths with a fake client; a real service launch is unverified. Offline-first install and launch; no patching, local auth server or account-store reads. |
+| Hytale | Native | Automated | Official downloader, official OAuth account provider and game-session minting, catalog mods with dependency resolution, managed Java and portable instances; all paths use fake clients and hosts. A real service launch is unverified. No client patching, local auth server or account-store reads. |
 | Terraria | Native, external launcher | Automated | A live client run is unverified. Steam owns install, update and process; the module owns the surface and tModLoader enabled-mod state. |
 | RimWorld | Native | Automated | Temporary install layout; a live client run is unverified. GOG or manual install; Steam is used only when an app manifest already exists. |
 | Space Station 14 | Native | Automated | Fake HTTP/processes; real server checks are opt-in. Hub browsing, SS14 sign-in, engine/content resolution and verification, supervised launch, redial. |

@@ -176,3 +176,62 @@ public sealed class TestProcessSessions : IProcessSessions, IAsyncDisposable
     /// <inheritdoc />
     public ValueTask DisposeAsync() => _inner.DisposeAsync();
 }
+
+/// <summary>A disposable, per-test directory under the shared temp root. Tests stop inventing
+/// their own cleanup and keep file I/O confined to one obvious place.</summary>
+public sealed class TestWorkspace : IDisposable
+{
+    /// <summary>Creates the directory immediately, with an optional readable suffix.</summary>
+    public TestWorkspace(string? name = null)
+    {
+        Root = System.IO.Path.Combine(
+            System.IO.Path.GetTempPath(),
+            "re-module-testing",
+            name ?? Guid.NewGuid().ToString("n"));
+        System.IO.Directory.CreateDirectory(Root);
+    }
+
+    /// <summary>The absolute directory owned by this fixture.</summary>
+    public string Root { get; }
+
+    /// <summary>Resolves a path below <see cref="Root"/> without creating it.</summary>
+    public string At(params string[] parts) =>
+        System.IO.Path.Combine([Root, .. parts]);
+
+    /// <summary>Creates a directory below <see cref="Root"/> and returns it.</summary>
+    public string CreateDirectory(string relative)
+    {
+        var path = At(relative);
+        System.IO.Directory.CreateDirectory(path);
+        return path;
+    }
+
+    /// <summary>Writes a text file, creating its parent directory, and returns the path.</summary>
+    public string Write(string relative, string content)
+    {
+        var path = At(relative);
+        var parent = System.IO.Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(parent))
+            System.IO.Directory.CreateDirectory(parent);
+        File.WriteAllText(path, content);
+        return path;
+    }
+
+    /// <summary>Reads a text file below <see cref="Root"/>.</summary>
+    public string Read(string relative) => File.ReadAllText(At(relative));
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        try
+        {
+            System.IO.Directory.Delete(Root, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}

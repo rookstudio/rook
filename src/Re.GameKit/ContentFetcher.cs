@@ -32,6 +32,35 @@ public sealed record ContentRequest(
     bool AllowFileUri = true,
     bool Resume = true);
 
+/// <summary>How a caller can prove downloaded bytes. <see cref="Required"/> means the provider
+/// published a digest and the bytes must match it. <see cref="Observed"/> means no provider digest
+/// exists, so the host records the digest it observed and can detect cache corruption later; it
+/// must never be presented as provider verification.</summary>
+public enum IntegrityPolicy
+{
+    /// <summary>The caller supplies a provider-published checksum.</summary>
+    Required,
+    /// <summary>The host observes and records a checksum because the provider publishes none.</summary>
+    Observed,
+}
+
+/// <summary>A download with no provider-published digest. The host computes SHA-256 (or the
+/// requested algorithm), records it in a sidecar, and re-verifies that sidecar on cache reuse.
+/// This detects cache corruption, not a malicious mirror: the observed digest is evidence of what
+/// arrived, never a claim that the provider signed it.</summary>
+public sealed record ObservedContentRequest(
+    Uri Url,
+    string CacheDirectory,
+    long MaxBytes,
+    long? ExpectedBytes = null,
+    string Algorithm = "sha256",
+    string? CacheExtension = null,
+    bool AllowFileUri = true)
+{
+    /// <summary>Only <see cref="IntegrityPolicy.Observed"/> is accepted by this request.</summary>
+    public IntegrityPolicy Policy { get; init; } = IntegrityPolicy.Observed;
+}
+
 /// <summary>Downloads and caches one content-addressed file. HTTP and file URLs are supported;
 /// cached bytes are re-hashed before reuse, and a failed transfer never replaces the cache entry.
 /// An interrupted HTTP transfer leaves a <c>.part</c> beside the destination with metadata so the
@@ -187,6 +216,207 @@ public sealed class ContentFetcher(HttpClient http)
             DiscardFailedPart(part, exception);
             throw;
         }
+    }
+
+    /// <summary>Downloads a URL that has no provider-published digest, records the observed
+    /// digest in a sidecar and re-verifies it on reuse. The returned checksum is evidence of the
+    /// bytes that arrived, not provider verification; callers that need the latter must use
+    /// <see cref="FetchAsync"/> or <see cref="DownloadToAsync"/>.</summary>
+    public async Task<VerifiedContent> FetchObservedAsync(
+        ObservedContentRequest request,
+        IProgress<ContentProgress>? progress = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Policy != IntegrityPolicy.Observed)
+            throw new ContentException(
+                "content.integrity-policy",
+                "Observed downloads require IntegrityPolicy.Observed.");
+        if (request.MaxBytes <= 0)
+            throw new ContentException(
+                "content.invalid-limit", "Observed downloads require a positive byte limit.");
+        if (request.Url is null || !request.Url.IsAbsoluteUri)
+            throw new ContentException("content.invalid-url", "A content URL must be absolute.");
+        if (request.Url.Scheme is not ("https" or "http" or "file"))
+            throw new ContentException(
+                "content.invalid-url",
+                "Content URLs must use https, http or file.");
+        if (request.Url.IsFile && !request.AllowFileUri)
+            throw new ContentException(
+                "content.file-not-allowed",
+                "Local file content is not allowed for this request.");
+
+        var algorithm = HashAlgorithm(request.Algorithm);
+        var cache = Path.GetFullPath(request.CacheDirectory);
+        Directory.CreateDirectory(cache);
+        var extension = SafeExtension(request.CacheExtension)
+            ?? SafeExtension(request.Url.IsFile
+                ? Path.GetExtension(request.Url.LocalPath)
+                : Path.GetExtension(request.Url.AbsolutePath))
+            ?? ".bin";
+        var key = AtomicFile.Sha256(System.Text.Encoding.UTF8.GetBytes(request.Url.AbsoluteUri));
+        var cached = Path.Combine(cache, "observed-" + key + extension);
+        var sidecar = cached + ".observed";
+
+        var reused = await TryReadObservedCacheAsync(cached, sidecar, request, algorithm, ct)
+            .ConfigureAwait(false);
+        if (reused is not null)
+            return reused;
+
+        TryDelete(cached);
+        TryDelete(sidecar);
+        var part = cached + ".part";
+        try
+        {
+            var (bytes, checksum) = await DownloadObservedAsync(
+                request,
+                part,
+                algorithm,
+                progress,
+                ct).ConfigureAwait(false);
+            if (request.ExpectedBytes is { } expected && bytes != expected)
+            {
+                throw new ContentException(
+                    "content.size-mismatch",
+                    $"Content is {bytes} bytes, expected {expected}.");
+            }
+
+            File.Move(part, cached, overwrite: true);
+            await AtomicFile.WriteAsync(
+                sidecar,
+                System.Text.Encoding.UTF8.GetBytes(
+                    $"{algorithm}\n{checksum}\n{bytes.ToString(CultureInfo.InvariantCulture)}\n"),
+                ct: ct).ConfigureAwait(false);
+            return new VerifiedContent(cached, bytes, algorithm, checksum);
+        }
+        catch
+        {
+            TryDelete(part);
+            throw;
+        }
+    }
+
+    private async Task<VerifiedContent?> TryReadObservedCacheAsync(
+        string cached,
+        string sidecar,
+        ObservedContentRequest request,
+        string algorithm,
+        CancellationToken ct)
+    {
+        if (!File.Exists(cached) || !File.Exists(sidecar))
+            return null;
+        try
+        {
+            var lines = File.ReadAllLines(sidecar);
+            if (lines.Length < 3
+                || !string.Equals(lines[0], algorithm, StringComparison.Ordinal)
+                || !long.TryParse(
+                    lines[2], NumberStyles.None, CultureInfo.InvariantCulture, out var bytes)
+                || bytes < 0
+                || bytes > request.MaxBytes
+                || request.ExpectedBytes is { } expected && bytes != expected)
+            {
+                return null;
+            }
+
+            var file = new FileInfo(cached);
+            if (file.Length != bytes)
+                return null;
+            var actual = await HashAsync(cached, algorithm, ct).ConfigureAwait(false);
+            if (!string.Equals(actual, lines[1], StringComparison.Ordinal))
+                return null;
+            return new VerifiedContent(cached, bytes, algorithm, actual);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<(long Bytes, string Hash)> DownloadObservedAsync(
+        ObservedContentRequest request,
+        string destination,
+        string algorithm,
+        IProgress<ContentProgress>? progress,
+        CancellationToken ct)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        if (request.Url.IsFile)
+        {
+            var source = request.Url.LocalPath;
+            var info = new FileInfo(source);
+            if (!info.Exists)
+                throw new ContentException(
+                    "content.not-found", $"Content file '{source}' does not exist.");
+            if (info.Length > request.MaxBytes)
+                throw new ContentException(
+                    "content.too-large",
+                    $"Content is {info.Length} bytes, above the {request.MaxBytes} byte limit.");
+            await using var input = File.OpenRead(source);
+            return await CopyObservedAsync(input, destination, algorithm, request, progress, ct)
+                .ConfigureAwait(false);
+        }
+
+        using var response = await _http.GetAsync(
+            request.Url,
+            HttpCompletionOption.ResponseHeadersRead,
+            ct).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new ContentException(
+                "content.http-status",
+                $"Content request returned HTTP {(int)response.StatusCode}.");
+        }
+        if (response.Content.Headers.ContentLength is { } length
+            && length > request.MaxBytes)
+        {
+            throw new ContentException(
+                "content.too-large",
+                $"Content is {length} bytes, above the {request.MaxBytes} byte limit.");
+        }
+
+        await using var body = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        return await CopyObservedAsync(body, destination, algorithm, request, progress, ct)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<(long Bytes, string Hash)> CopyObservedAsync(
+        Stream input,
+        string destination,
+        string algorithm,
+        ObservedContentRequest request,
+        IProgress<ContentProgress>? progress,
+        CancellationToken ct)
+    {
+        await using var output = new FileStream(
+            destination,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            BufferSize,
+            FileOptions.Asynchronous);
+        using var hash = IncrementalHash.CreateHash(HashName(algorithm));
+        var buffer = new byte[BufferSize];
+        long total = 0;
+        while (true)
+        {
+            var read = await input.ReadAsync(buffer, ct).ConfigureAwait(false);
+            if (read == 0)
+                break;
+            total += read;
+            if (total > request.MaxBytes)
+            {
+                throw new ContentException(
+                    "content.too-large",
+                    $"Content exceeded the {request.MaxBytes} byte limit.");
+            }
+            hash.AppendData(buffer, 0, read);
+            await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            progress?.Report(new ContentProgress(total, request.ExpectedBytes));
+        }
+        await output.FlushAsync(ct).ConfigureAwait(false);
+        return (total, Convert.ToHexStringLower(hash.GetHashAndReset()));
     }
 
     /// <summary>Hashes an existing file with sha1, sha256 or sha512.</summary>

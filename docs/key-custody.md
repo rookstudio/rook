@@ -67,12 +67,14 @@ artifacts.
 | `UPDATE_PREVIOUS_SIGNING_KEY` (secret), `UPDATE_PREVIOUS_ANCHOR_SHA256` (variable) | `.github/workflows/release.yml` | transition release only |
 | `MODULE_SIGNING_KEY` | `.github/workflows/release.yml`, `rook-modules/.github/workflows/release.yml` | `scripts/publish-modules.sh` via `RL_MODULE_SIGNING_KEY`; `scripts/package-module.sh` / `scripts/sign-module.sh` |
 | `REGISTRY_SIGNING_KEY` | `rook-registry/.github/workflows/release.yml` | `scripts/release-registry.sh` |
-| `NUGET_PUBLISH_APPROVED` (variable) | `rook/.github/workflows/sdk-release.yml` | approval job; `true` only for an explicitly approved platform release |
+| `NUGET_PUBLISH_APPROVED` (variable) | `rook/.github/workflows/sdk-release.yml` | approval job; `true` only for an explicitly approved NuGet publish |
+| `PLATFORM_RELEASED` (variable) | `rook/.github/workflows/sdk-release.yml` | stable NuGet versions; absent means only `0.1.0-pre[.N]` |
 | revocation private key | none | manual `rook-registry/scripts/build-revocations.sh --key`, then publish |
 
 A matching tag triggers each workflow (launcher and modules accept a dispatch naming an existing
-tag). The SDK workflow is additionally locked by `NUGET_PUBLISH_APPROVED` and the protected
-`production` environment; a tag alone never publishes NuGet. The launcher job compares the key
+tag). The SDK workflow is additionally locked by `NUGET_PUBLISH_APPROVED`, the pre-stabilization
+`0.1.0-pre`/`PLATFORM_RELEASED` policy and the protected `production` environment; a tag alone
+never publishes NuGet. The launcher job compares the key
 with the compiled update anchor or pinned module fingerprint; the registry job compares it with
 `rook-registry/keys/official-registry-public.pem`.
 Both run `./gate.sh`, sign, and create one immutable release; `rook-registry` also requires a

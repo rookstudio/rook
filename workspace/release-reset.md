@@ -10,11 +10,12 @@ decision.
 
 ## Hard constraints
 
-1. **NuGet is immutable.** `Re.Module.Sdk` and `Re.Module.Contracts` already publish `1.0.0`,
-   `1.1.0` and `2.0.0`. A clean reset cannot republish any of those versions. Choose a
-   never-published SDK version (for example `1.0.1`) or new package ids before deleting the current
-   SDK release. This is the one collision that deleting GitHub releases cannot fix. The package
-   version is distribution identity, not the contract assembly major.
+1. **NuGet is immutable.** `Re.Module.Sdk` and `Re.Module.Contracts` published `1.0.0`, `1.1.0`
+   and `2.0.0`. Those versions were unlisted and deprecated on 2026-12-10; exact versions remain
+   restorable and none can be republished. The pre-stabilization line is `0.1.0-pre` (or
+   `0.1.0-pre.N`); stable versions require an explicit platform release (`PLATFORM_RELEASED=true`).
+   This is the one collision that deleting GitHub releases cannot fix. The package version is
+   distribution identity, not the contract assembly major.
 2. **Do not blindly reuse tag/asset URLs.** GitHub release assets and the raw/jsDelivr registry
    documents are cached. Recreating the same tag and asset name can briefly serve old bytes. If the
    product version must stay `1.0.0`, delete the old release/tag, purge the CDN cache, and verify the
@@ -28,8 +29,9 @@ decision.
    Bump those only for an actual breaking change.
 5. **NuGet publication stays locked during and after the reset.** A reset does not authorize a
    NuGet publish. The only SDK publisher requires `NUGET_PUBLISH_APPROVED=true` and a reviewer
-   approval on the protected `production` environment; delete the variable immediately after an
-   approved release. See `docs/releasing.md`.
+   approval on the protected `production` environment. Until `PLATFORM_RELEASED=true` is set for an
+   explicit platform release, it also rejects every version except `0.1.0-pre[.N]`. Delete the
+   variables immediately after an approved release. See `docs/releasing.md`.
 6. **Keep the signing keys unless rotation is deliberate.** The update, module, registry and
    revocation keys are anchored in the launcher. Rotating them requires a new launcher anchor and a
    sequenced `UPDATE_PREVIOUS_*` window; do not combine that with a version reset unless planned.
@@ -39,7 +41,7 @@ decision.
 Run the read-only audit with the proposed product and SDK versions:
 
 ```bash
-rook/workspace/release-reset-audit.sh 1.0.1 1.0.1
+rook/workspace/release-reset-audit.sh 1.0.1 0.1.0-pre
 ```
 
 It prints current releases/tags, NuGet versions, the registry branch, version carriers and secret
@@ -51,14 +53,14 @@ Recommended minimum:
 |---|---|---|
 | Launcher | `1.0.1` | Free tag, free NuGet target, and an existing `1.0.0` client can update forward |
 | Modules | `1.0.1` | Free package versions; existing `>=1.0.0` ranges still resolve |
-| SDK package | `1.0.1` | Free on NuGet; `1.0.0`, `1.1.0`, `2.0.0` are already occupied |
+| SDK package | `0.1.0-pre` | Pre-stabilization prerelease; stable versions require a platform release |
 | Contract assembly | unchanged (`3.0.0.0`) | Package version and contract major are independent |
 | Schema/contract | unchanged unless breaking | Do not reset compatibility by accident |
 
-`1.0.1` is the simplest clean start: it is greater than the current `1.0.0`, so the updater moves
-forward without a manual downgrade; it is not published on NuGet; and it does not imply a fake
-`3.0.0` platform major. The SDK package may be `1.0.1` while its contract assembly remains
-`3.0.0.0`.
+Product and module `1.0.1` is the simplest clean start: it is greater than the current `1.0.0`,
+so the updater moves forward without a manual downgrade; it is not published on NuGet; and it does
+not imply a fake `3.0.0` platform major. The SDK package stays on `0.1.0-pre` until the platform
+release is explicitly approved; its contract assembly remains `3.0.0.0`.
 
 Do not reuse `1.0.0` for the clean launcher tag if avoiding stale asset caches matters. `1.0.1`
 has the same public meaning without reusing the old tag; the old `1.0.0` release can be deleted after
@@ -66,26 +68,27 @@ the new one is ready. Do not delete a NuGet package and assume it can be republi
 old version does not free it. Unlisting does hide it from search and floating resolution, so do it
 after the replacement is live, but it is not a clean slate.
 
-## Optional pre-1.0 ladder
+## Pre-stabilization NuGet line
 
-A `0.1.0 -> 1.0.1 -> 2.0.1` ladder is technically valid: all three versions are unused on NuGet,
-and new tags avoid the legacy release-asset cache. It is a reasonable choice if the first public
-line should honestly say "pre-1.0". It does not remove the legacy versions from NuGet.
+Until the platform release is explicitly approved, the SDK package line is `0.1.0-pre` or
+`0.1.0-pre.N`. The workflow rejects any other version because `PLATFORM_RELEASED` is unset. This is
+a prerelease package: it is intentionally below the old `1.0.0`/`1.1.0`/`2.0.0` versions, which are
+unlisted and deprecated but still restorable by exact version.
 
-Conditions for that ladder:
+The product and module lines are independent; they can be `1.0.1` while the SDK package is
+`0.1.0-pre`. Do not reset the contract/API version to match the package version.
 
-- Install `0.1.0` manually over the old `1.0.0` launcher. The updater compares versions and will not
-  downgrade an existing `1.0.0` client to `0.1.0`; from `0.1.0`, the `1.0.1` and `2.0.1` updates
-  work normally.
-- Update every module dependency range, registry entry, template and document that currently names
-  `1.0.0`, `2.0.0` or the old SDK versions. `0.1.0` modules do not satisfy `>=1.0.0` ranges.
-- Keep the module host contract/API version separate from the package version. A `0.1.0` package can
-  still target contract 3.
-- Unlisting `1.0.0`, `1.1.0` and `2.0.0` on NuGet does not free them: exact versions remain
-  restorable and cannot be republished. It does hide them from search and floating resolution, so do
-  it after the new line is live; add deprecation messages pointing at the replacement.
-- If "clean" must include searchable/installable legacy packages, use new package ids instead; that
-  is the only true clean slate on NuGet.
+When the platform release is approved, set both gates for that run:
+
+```bash
+gh variable set NUGET_PUBLISH_APPROVED --repo rookstudio/rook --body true
+gh variable set PLATFORM_RELEASED --repo rookstudio/rook --body true
+# publish and approve the production environment
+gh variable delete NUGET_PUBLISH_APPROVED PLATFORM_RELEASED --repo rookstudio/rook
+```
+
+Without `PLATFORM_RELEASED=true`, only the prerelease line is accepted. Unlisting/deprecating the
+old versions did not free those versions and is not a substitute for the new line.
 
 ## Preflight
 
@@ -214,6 +217,8 @@ Record in the reset ticket:
 - operator, date and reason;
 - old and new product/SDK/module versions;
 - SDK package version and why it was unused before;
+- legacy NuGet versions `1.0.0`, `1.1.0` and `2.0.0` unlisted/deprecated on 2026-12-10; exact
+  installs remain possible;
 - every deleted tag/release and its backup location;
 - new release URLs, registry branch commit and feed digest;
 - clean-profile verification output.

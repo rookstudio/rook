@@ -36,6 +36,30 @@ jobs:
           }
           printf 'NuGet publishing approved for this run; the production environment still requires reviewer approval.\n'
 
+      - name: Enforce the pre-stabilization NuGet version policy
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          TAG: ${{ github.ref_name }}
+          PLATFORM_RELEASED: ${{ vars.PLATFORM_RELEASED }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION:-${TAG#sdk-v}}"
+          [ -n "$version" ] || { printf 'SDK release: version is empty\n' >&2; exit 1; }
+          if [ "${PLATFORM_RELEASED:-}" = "true" ]; then
+            printf 'Platform release approved; stable SDK version %s is allowed.\n' "$version"
+            exit 0
+          fi
+          case "$version" in
+            0.1.0-pre|0.1.0-pre.*) ;;
+            *)
+              printf 'SDK release: before stabilization NuGet versions must be 0.1.0-pre[.N], got %s.\n' "$version" >&2
+              printf 'Set PLATFORM_RELEASED=true only for an explicit platform release.\n' >&2
+              exit 1
+              ;;
+          esac
+          printf 'Pre-stabilization SDK version %s accepted.\n' "$version"
+
   publish:
     name: Pack and publish
     needs: approval

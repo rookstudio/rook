@@ -26,11 +26,21 @@ grep -qF -- 'environment: production' "$workflow" || {
     printf 'check-nuget-approval: publish job does not use the protected production environment\n' >&2
     exit 1
 }
+grep -qF -- 'PLATFORM_RELEASED' "$workflow" || {
+    printf 'check-nuget-approval: SDK release does not read PLATFORM_RELEASED\n' >&2
+    exit 1
+}
+grep -qF -- '0.1.0-pre' "$workflow" || {
+    printf 'check-nuget-approval: pre-stabilization version policy is missing\n' >&2
+    exit 1
+}
 
 guard_line=$(grep -nF -- 'NUGET_PUBLISH_APPROVED' "$workflow" | head -n 1 | cut -d: -f1)
 publish_line=$(grep -nF -- 'publish-sdk.sh' "$workflow" | head -n 1 | cut -d: -f1)
-[ -n "$guard_line" ] && [ -n "$publish_line" ] && [ "$guard_line" -lt "$publish_line" ] || {
-    printf 'check-nuget-approval: the approval guard is not before publish-sdk.sh\n' >&2
+policy_line=$(grep -nF -- 'PLATFORM_RELEASED' "$workflow" | head -n 1 | cut -d: -f1)
+[ -n "$guard_line" ] && [ -n "$policy_line" ] && [ -n "$publish_line" ] &&
+    [ "$guard_line" -lt "$publish_line" ] && [ "$policy_line" -lt "$publish_line" ] || {
+    printf 'check-nuget-approval: the approval/version guards are not before publish-sdk.sh\n' >&2
     exit 1
 }
 

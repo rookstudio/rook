@@ -119,6 +119,14 @@ elif [ "$approval" = "true" ]; then
 else
   warning "NUGET_PUBLISH_APPROVED is set to '$approval'; only the exact value true unlocks publishing"
 fi
+platform_released=$(gh variable list --repo rookstudio/rook --json name,value --jq '.[] | select(.name == "PLATFORM_RELEASED") | .value' 2>/dev/null || true)
+if [ -z "$platform_released" ]; then
+  note PLATFORM_RELEASED "unset (only 0.1.0-pre NuGet versions are allowed)"
+elif [ "$platform_released" = "true" ]; then
+  warning "PLATFORM_RELEASED is true; stable NuGet versions are allowed, delete it after the platform release"
+else
+  warning "PLATFORM_RELEASED is set to '$platform_released'; only true unlocks stable versions"
+fi
 reviewers=$(gh api repos/rookstudio/rook/environments/production   --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length' 2>/dev/null || printf '0')
 if [ "${reviewers:-0}" -eq 0 ]; then
   blocker "the production environment has no required reviewer; NuGet could publish without approval"

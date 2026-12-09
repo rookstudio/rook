@@ -3,23 +3,31 @@
 ## NuGet publication is explicit
 
 No launcher, module or registry release publishes NuGet. The only publisher is
-`.github/workflows/sdk-release.yml`, and it has two independent gates:
+`.github/workflows/sdk-release.yml`, and it has three independent gates:
 
 1. the repository variable `NUGET_PUBLISH_APPROVED` must be exactly `true`; the approval job
    refuses otherwise;
-2. the publish job uses the protected `production` environment, which requires a reviewer.
+2. until the platform release is explicitly approved, the only allowed package version is
+   `0.1.0-pre` or `0.1.0-pre.N`; stable versions require `PLATFORM_RELEASED=true`;
+3. the publish job uses the protected `production` environment, which requires a reviewer.
 
-A `sdk-v*` tag or a manual dispatch is therefore not enough. Set the variable only on an explicit
-platform-release decision, and delete it immediately after the release:
+A `sdk-v*` tag or a manual dispatch is therefore not enough. For a pre-stabilization
+`0.1.0-pre` publish, set only the first variable; for a stable platform release, set both. Delete
+them immediately after the release:
 
 ```bash
+# Pre-stabilization (0.1.0-pre / 0.1.0-pre.N):
 gh variable set NUGET_PUBLISH_APPROVED --repo rookstudio/rook --body true
-gh variable delete NUGET_PUBLISH_APPROVED --repo rookstudio/rook
+
+# Stable platform release only:
+gh variable set PLATFORM_RELEASED --repo rookstudio/rook --body true
+
+gh variable delete NUGET_PUBLISH_APPROVED PLATFORM_RELEASED --repo rookstudio/rook
 ```
 
 The `approval` job runs before the protected environment and before `publish-sdk.sh`; a tag by
-itself fails the release. `scripts/check-nuget-approval.sh` (part of the gate) fails if the guard is
-removed or if another workflow starts calling `publish-sdk.sh`.
+itself fails the release. `scripts/check-nuget-approval.sh` (part of the gate) fails if either guard
+is removed or if another workflow starts calling `publish-sdk.sh`.
 
 A deliberate clean-start reset is a separate, destructive operation. Use the
 [release reset runbook](../workspace/release-reset.md) and its read-only preflight; do not

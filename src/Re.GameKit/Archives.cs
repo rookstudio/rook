@@ -658,7 +658,7 @@ public static class Archives
 
     /// <summary>One archive entry exposed as a stream, charging the shared budget and enforcing
     /// the declared length while <see cref="ConfinedFileSet"/> copies it into its staging file.</summary>
-    private sealed class BoundedEntryStream(
+    internal sealed class BoundedEntryStream(
         Stream input,
         long declaredLength,
         ArchiveBudget budget,
@@ -881,7 +881,7 @@ public static class Archives
 
     /// <summary>Shared per-archive byte budget. It is charged with bytes actually copied, so an
     /// entry cannot borrow against a declared length it does not honour.</summary>
-    private sealed class ArchiveBudget(ArchiveLimits limits)
+    internal sealed class ArchiveBudget(ArchiveLimits limits)
     {
         private long _total;
 

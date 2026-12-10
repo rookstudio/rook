@@ -249,16 +249,27 @@ public sealed class ArchivesTests
     [Fact]
     public void RejectsEntryThatExpandsPastTotalDespiteLowDeclaredLength()
     {
-        using var tree = new TempTree();
-        var archive = tree.PathOf("liar.zip");
-        var payload = new byte[4096];
-        CreateZip(archive, CompressionLevel.NoCompression, ("payload", payload, 0x1A4));
-        PatchZipDeclaredUncompressedSize(archive, declared: 16);
-        var bytes = File.ReadAllBytes(archive);
+        // ZipArchiveEntry.Open bounds a stored entry by the size it trusts, and different runtime
+        // patches disagree on which header wins. Exercise the shared bounded stream directly so
+        // the invariant does not depend on that runtime detail.
+        using var input = new MemoryStream(new byte[4096]);
+        using var bounded = new Archives.BoundedEntryStream(
+            input,
+            declaredLength: 16,
+            new Archives.ArchiveBudget(new ArchiveLimits
+            {
+                MaxEntryBytes = 8192,
+                MaxTotalBytes = 512,
+            }),
+            "payload");
+        var buffer = new byte[8192];
 
-        var act = () => Archives.ReadAll(
-            bytes,
-            new ArchiveLimits { MaxEntryBytes = 8192, MaxTotalBytes = 512 });
+        var act = () =>
+        {
+            while (bounded.Read(buffer, 0, buffer.Length) > 0)
+            {
+            }
+        };
 
         act.Should().Throw<ArchiveLimitException>()
             .WithMessage("*expanded beyond its declared length*");
@@ -547,18 +558,6 @@ public sealed class ArchivesTests
         using var output = File.Create(destination);
         output.Write(stub);
         output.Write(bytes);
-    }
-
-    private static void PatchZipDeclaredUncompressedSize(string path, uint declared)
-    {
-        var bytes = File.ReadAllBytes(path);
-        var signature = new byte[] { 0x50, 0x4B, 0x01, 0x02 };
-        var index = bytes.AsSpan().LastIndexOf(signature);
-        if (index < 0)
-            throw new InvalidOperationException("The ZIP central directory is missing.");
-        // Central directory file header: uncompressed size at offset 24.
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(index + 24, 4), declared);
-        File.WriteAllBytes(path, bytes);
     }
 
     private static void CreateZip(

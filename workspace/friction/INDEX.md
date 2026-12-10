@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-33 entries: 30 fixed, 2 open, 1 accepted.
+34 entries: 31 fixed, 2 open, 1 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 33 |
-| Fixed | 30 |
+| Entries | 34 |
+| Fixed | 31 |
 | Open | 2 |
 | Accepted | 1 |
 | Open P0 | 0 |
 | Open P1 | 1 |
-| Guard references | 63 |
-| Distinct guards | 46 |
+| Guard references | 64 |
+| Distinct guards | 47 |
 
 ## Open
 
@@ -41,6 +41,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0034](ledger/FR-0034-archive-test-depended-on-runtime-zip-header-choice.md) | 2026-12-10 | p1 | tooling/testing | An archive test depended on a runtime ZIP header choice |  | [`test`](../../tests/Re.GameKit.Tests/ArchivesTests.cs) |
 | [FR-0033](ledger/FR-0033-workshop-version-pins-were-advisory.md) | 2026-12-10 | p2 | game/content | Terraria Workshop version pins were advisory |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) |
 | [FR-0032](ledger/FR-0032-content-apply-reported-success-before-deployment.md) | 2026-12-10 | p2 | game/content | Content apply reported success before deployment |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgContentTests.cs) |
 | [FR-0031](ledger/FR-0031-content-apply-continuation-was-prose-only.md) | 2026-12-10 | p2 | sdk/content | Content apply returned only a prose continuation |  | [`test`](../../tests/Re.Cli.Tests/ContentCommandTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Catalog/HytaleContentGameTests.cs) |
@@ -79,8 +80,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | sdk | 14 | 12 | 2 | 0 |
 | launcher | 7 | 6 | 0 | 1 |
 | module | 5 | 5 | 0 | 0 |
+| tooling | 4 | 4 | 0 | 0 |
 | game | 3 | 3 | 0 | 0 |
-| tooling | 3 | 3 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
 ## Shared guards
@@ -100,7 +101,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-34 guards protect a single entry and are linked from that entry.
+35 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

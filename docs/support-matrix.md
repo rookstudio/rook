@@ -28,7 +28,7 @@ assigned a verification level because it has no integration.
 
 ## Official compiled games
 
-These are the seven games under `rook-games/games/` on this line. Each is a startup module; the
+These are the eight games under `rook-games/games/` on this line. Each is a startup module; the
 base launcher contains no game name or launch branch.
 
 | Game | Integration | Verification | Notes |
@@ -40,6 +40,7 @@ base launcher contains no game name or launch branch.
 | Space Station 14 | Native | Automated | Fake HTTP/processes; real server checks are opt-in. Hub browsing, SS14 sign-in, engine/content resolution and verification, supervised launch, redial. No user-content apply: server content is engine state, not a mod profile. |
 | Sunrise | Native | Automated | A fake client/archive; a live client run is unverified. Rook owns the install and starts `sunrise-client` directly; server launch is preview-only. No user-content apply: only local mod listing. |
 | Deep Rock Galactic | Native, external launcher | Automated | A fake Steam library; a live client run is unverified. Steam owns install and process; Rook owns named mod profiles and the external pak; platform content apply writes the active profile and library, rebuilds the integration pak, and restores the profile document if deployment fails. Proton is the Linux path. |
+| Honkai Impact 3rd | Native, external launcher | Automated | A fake install, Steam registry entry and process starter; a live Windows client run and the Sophon patch are unverified. Explicit root discovery, the public HYP global-branch mandatory-version check, read-only structure verification and consented Play; HoYoPlay or Steam owns the client patch and launch. Apply and repair refuse `NotOwned` and name `rl honkai update open`. |
 
 ## Official family packs
 

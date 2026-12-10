@@ -180,6 +180,10 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl sunrise accounts` | `SunriseAccountView` | Whether Play can use an online session |
 | `rl sunrise mods` | `SunriseModList` | Installed Sunrise mod files |
 | `rl sunrise install` / `prepare` / `setup` | `SunriseResultView` | Setup outcome and next command |
+| `rl game update list` | `LauncherGameUpdateList` | Games whose install can be updated; with `--check`, each one's answer |
+| `rl game update check` | `GameUpdateCheck` | Installed vs available client version, mandatory flag, source and the external command when the game's own launcher patches |
+| `rl game update apply` | `GameUpdateResult` | Install update outcome with the from/to versions and the steps that ran |
+| `rl game verify` / `repair` | `GameVerifyResult` | Declared-file findings (kind, path, repaired) and the integrity verdict |
 | `rl content list` | `LauncherContentProfileList` | Every game's installed content profile |
 | `rl content search` | `LauncherContentPackageList` | One instance's catalog results |
 | `rl content plan` | `ContentResolution` | Exact packages and conflicts before any install |
@@ -249,6 +253,15 @@ answers `content.no-edit`; a game that supports some edits answers `content.edit
 the others. The desktop game workspace renders exactly this: `ModsPanel` in
 `apps/desktop/lib/src/ui/mods_panel.dart` is game-neutral and draws a profile's rows, its drag
 handles, its toggles and its conflict banner from the payload alone.
+
+The game-install surface is separate from content on purpose. `GameUpdateCheck` answers one
+question — is the installed client the version the game's own source expects — and carries
+`mandatory` (the ecosystem rule that makes any other version unusable), `source`, and
+`externalCommand` when the game's own launcher owns the patch transport, in which case `apply`
+answers `game-update.not-owned` and a surface runs the named command instead. `GameVerifyResult`
+is the integrity answer: `complete`, `checked`, `missing`, `repaired` and per-file findings with a
+stable `kind`, so a table can mark a row without parsing prose. A repair never moves the version.
+The desktop can render both from the payload alone; the mod table is unrelated and stays content.
 
 The gRPC wire carries no game-shaped message. The home-screen read is
 `RunCommand(['overview'])`: the shell decodes `data.payload` (`LauncherOverview`) into its own

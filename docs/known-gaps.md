@@ -323,3 +323,7 @@ supported.
 - No generic user-content apply for SS14 or Sunrise. SS14 content is server/runtime state, and
   Sunrise exposes local mod files without a catalog or enable/disable state. A synthetic content
   profile would misrepresent both; the platform returns `content.no-apply` instead.
+
+- `IGameUpdateGate.PrepareLaunchAsync` exists and `rl game update` refuses a mandatory-stale
+  install, but no production launch path calls the gate yet; a game whose server requires the
+  current client must be blocked by its own `play` command until a host wires the gate.

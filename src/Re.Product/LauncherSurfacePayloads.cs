@@ -150,6 +150,9 @@ public sealed record LauncherContentUpdateView(
 /// <summary>Every Rook-owned game that exposes updates.</summary>
 public sealed record LauncherContentUpdateList(IReadOnlyList<LauncherContentUpdateView> Updates);
 
+/// <summary>Every installed game that exposes a game-install update.</summary>
+public sealed record LauncherGameUpdateList(IReadOnlyList<GameUpdateCheck> Updates);
+
 /// <summary>One applied game update. <c>Updated=false</c> is a successful no-op.</summary>
 public sealed record LauncherContentUpdateApplyView(
     string GameId,

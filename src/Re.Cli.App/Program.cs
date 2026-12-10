@@ -9,6 +9,7 @@ using Re.Application.Play;
 using Re.Application.Reconciliation;
 using Re.Application.Saving;
 using Re.Application.ContentUpdates;
+using Re.Application.GameUpdates;
 using Re.Cli;
 using Re.Cli.App;
 using Re.Cli.Commands;
@@ -257,6 +258,9 @@ ModuleServices CreateModuleServices(
         services.Require<IGameStatusRegistry>(), settings);
     services.Provide(updateWorkflow);
     services.Provide<IContentUpdateGate>(updateWorkflow);
+    var gameUpdates = new GameUpdateWorkflow(services.Require<IGameStatusRegistry>());
+    services.Provide(gameUpdates);
+    services.Provide<IGameUpdateGate>(gameUpdates);
     services.Provide<IJobs>(jobs);
     services.Provide(store);
     services.Provide(moduleReconciliation ?? reconciliation);
@@ -490,6 +494,10 @@ Add(
 Add(
     ContentUpdatePolicyProductPlugin.Id,
     new ContentUpdatePolicyProductPlugin(moduleServices.Require<ContentUpdateWorkflow>()),
+    TrustLevel.Signed);
+Add(
+    GameUpdateProductPlugin.Id,
+    new GameUpdateProductPlugin(moduleServices.Require<GameUpdateWorkflow>()),
     TrustLevel.Signed);
 Add(
     DoctorProductPlugin.Id,

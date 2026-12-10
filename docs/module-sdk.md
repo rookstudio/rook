@@ -232,6 +232,24 @@ and one lifecycle.
   zero-based position in the active sequence; `ContentProfile.Conflicts` and `.Warnings` describe
   the installed set, not a preview. `rl content show|enable|disable|order|sort` is the neutral
   surface, and a game that cannot mutate content simply does not implement the interface.
+- `IGameUpdate` updates the game **install**, not its content: no mod, no pack. It answers
+  `CheckAsync` with the installed and available client versions and `ApplyAsync` performs the
+  game-owned write. `Mandatory` is the ecosystem's rule, not a string comparison: a server that
+  refuses any other client, or an official launcher that updates before it starts the game. It is
+  the only reason a launch may be blocked before the client starts. When the game's own launcher
+  owns the patch transport, `GameUpdateCheck.ExternalCommand` names the exact command that performs
+  it and `ApplyAsync` refuses with `game-update.not-owned` instead of pretending to update.
+- `IGameVerify` checks the files the game declares and repairs only what verification found, never
+  moving the install to another version. Verification is read-only and never reaches the network;
+  repair fetches only with `AllowDownload`. A game that cannot declare its own files does not
+  implement it.
+- `IGameUpdateGate.PrepareLaunchAsync` is the seam a launch path calls for a game whose version must
+  match its server. It blocks only on a mandatory update that is still available and returns the
+  exact fixing command in `Next`; an adapter failure becomes a `Warning`, never a failed launch.
+- `rl game update list|check|apply` and `rl game verify|repair` are the neutral surfaces. Content
+  updates stay on `rl content update ...`; the two capabilities are deliberately separate because
+  one writes mods and the other writes the client.
+
 - `ISaveGame` returns `SaveSet` records: absolute roots, stable root ids, exclusions and a
   retention count. `SaveSnapshotWorkflow` owns capture, the content-addressed `SaveSnapshot`
   manifest, confirmation, the automatic safety snapshot, retention and restore confinement.

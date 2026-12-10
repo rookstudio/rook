@@ -15,9 +15,10 @@ public static class AtomicFile
     };
 
     /// <summary>Writes bytes through a sibling temporary file and replaces the destination.
-    /// On Linux the final file is published by <see cref="ConfinedFileSet"/> through a no-follow
-    /// parent descriptor; the parent directory is the caller-selected root. The destination is
-    /// replaced even when it is a symbolic link, and no write follows the link.</summary>
+    /// The final file is published by <see cref="ConfinedFileSet"/>; on Linux that uses a no-follow
+    /// parent descriptor, and on Windows/macOS it refuses a reparse-point parent before the move.
+    /// The parent directory is the caller-selected root. The destination is replaced even when it
+    /// is a symbolic link, and no write follows the link.</summary>
     public static void Write(
         string path,
         ReadOnlySpan<byte> bytes,
@@ -27,37 +28,10 @@ public static class AtomicFile
         var full = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(full)
             ?? throw new ArgumentException("The path has no parent directory.", nameof(path));
-        if (OperatingSystem.IsLinux())
-        {
-            var effective = mode ?? ExistingMode(full);
-            using var set = new ConfinedFileSet(directory);
-            set.Write(Path.GetFileName(full), bytes, effective);
-            set.Commit();
-            return;
-        }
-        Directory.CreateDirectory(directory);
-        var temporary = Temporary(path);
-        try
-        {
-            using (var stream = new FileStream(
-                temporary,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                64 * 1024,
-                FileOptions.WriteThrough))
-            {
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-            ApplyMode(temporary, path, mode);
-            File.Move(temporary, path, overwrite: true);
-        }
-        catch
-        {
-            TryDelete(temporary);
-            throw;
-        }
+        var effective = mode ?? ExistingMode(full);
+        using var set = new ConfinedFileSet(directory);
+        set.Write(Path.GetFileName(full), bytes, effective);
+        set.Commit();
     }
 
     /// <summary>Asynchronously writes bytes through a sibling temporary file.</summary>
@@ -71,37 +45,10 @@ public static class AtomicFile
         var full = Path.GetFullPath(path);
         var directory = Path.GetDirectoryName(full)
             ?? throw new ArgumentException("The path has no parent directory.", nameof(path));
-        if (OperatingSystem.IsLinux())
-        {
-            var effective = mode ?? ExistingMode(full);
-            using var set = new ConfinedFileSet(directory);
-            set.Write(Path.GetFileName(full), bytes.Span, effective);
-            await set.CommitAsync(ct).ConfigureAwait(false);
-            return;
-        }
-        Directory.CreateDirectory(directory);
-        var temporary = Temporary(path);
-        try
-        {
-            await using (var stream = new FileStream(
-                temporary,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                64 * 1024,
-                FileOptions.WriteThrough | FileOptions.Asynchronous))
-            {
-                await stream.WriteAsync(bytes, ct).ConfigureAwait(false);
-                await stream.FlushAsync(ct).ConfigureAwait(false);
-            }
-            ApplyMode(temporary, path, mode);
-            File.Move(temporary, path, overwrite: true);
-        }
-        catch
-        {
-            TryDelete(temporary);
-            throw;
-        }
+        var effective = mode ?? ExistingMode(full);
+        using var set = new ConfinedFileSet(directory);
+        set.Write(Path.GetFileName(full), bytes.Span, effective);
+        await set.CommitAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Serializes one value and writes it atomically.</summary>
@@ -175,11 +122,6 @@ public static class AtomicFile
     public static string Sha256(ReadOnlySpan<byte> bytes) =>
         Convert.ToHexStringLower(SHA256.HashData(bytes));
 
-    private static string Temporary(string path) =>
-        Path.Combine(
-            Path.GetDirectoryName(Path.GetFullPath(path))!,
-            "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("n") + ".tmp");
-
     private static UnixFileMode? ExistingMode(string path)
     {
         if (OperatingSystem.IsWindows() || !File.Exists(path))
@@ -191,41 +133,6 @@ public static class AtomicFile
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return null;
-        }
-    }
-
-    private static void ApplyMode(string temporary, string destination, UnixFileMode? mode)
-    {
-        if (OperatingSystem.IsWindows())
-            return;
-        if (mode is { } requested)
-        {
-            File.SetUnixFileMode(temporary, requested);
-            return;
-        }
-        if (File.Exists(destination))
-        {
-            try
-            {
-                File.SetUnixFileMode(temporary, File.GetUnixFileMode(destination));
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                // The destination mode is advisory; the atomic replace still succeeds.
-            }
-        }
-    }
-
-    private static void TryDelete(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-                File.Delete(path);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // Best effort: the original failure is the useful diagnostic.
         }
     }
 }

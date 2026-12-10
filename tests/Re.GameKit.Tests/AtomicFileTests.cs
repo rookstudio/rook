@@ -37,13 +37,21 @@ public sealed class AtomicFileTests
     [Fact]
     public void ReplacesASymbolicLinkWithoutWritingThroughIt()
     {
-        if (OperatingSystem.IsWindows())
-            return;
         using var tree = new TempTree();
         var outside = Path.Combine(tree.Root, "outside.txt");
         File.WriteAllText(outside, "outside");
         var link = Path.Combine(tree.Root, "state.json");
-        File.CreateSymbolicLink(link, outside);
+        try
+        {
+            File.CreateSymbolicLink(link, outside);
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException
+            or IOException
+            or PlatformNotSupportedException)
+        {
+            // Some Windows runners do not grant SeCreateSymbolicLinkPrivilege to the test process.
+            return;
+        }
 
         AtomicFile.Write(link, "inside"u8);
 

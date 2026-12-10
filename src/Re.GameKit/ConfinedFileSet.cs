@@ -447,7 +447,7 @@ public sealed class ConfinedFileSet : IDisposable
         }
         if (write.Replace)
         {
-            AtomicFile.Write(target, write.Bytes!, write.Mode);
+            PublishPortable(target, write.Bytes!, write.Mode);
             return;
         }
         Directory.CreateDirectory(directory);
@@ -477,7 +477,7 @@ public sealed class ConfinedFileSet : IDisposable
         }
         if (write.Replace)
         {
-            await AtomicFile.WriteAsync(target, write.Bytes!, write.Mode, ct).ConfigureAwait(false);
+            await PublishPortableAsync(target, write.Bytes!, write.Mode, ct).ConfigureAwait(false);
             return;
         }
         Directory.CreateDirectory(directory);
@@ -486,6 +486,44 @@ public sealed class ConfinedFileSet : IDisposable
         {
             await WritePortableTempAsync(path, write.Bytes!, write.Mode, ct).ConfigureAwait(false);
             MovePortable(path, target, replace: false);
+        }
+        catch
+        {
+            TryDeletePath(path);
+            throw;
+        }
+    }
+
+    private static void PublishPortable(string target, byte[] bytes, UnixFileMode? mode)
+    {
+        var directory = Path.GetDirectoryName(target)!;
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, TemporaryName());
+        try
+        {
+            WritePortableTemp(path, bytes, mode);
+            MovePortable(path, target, replace: true);
+        }
+        catch
+        {
+            TryDeletePath(path);
+            throw;
+        }
+    }
+
+    private static async Task PublishPortableAsync(
+        string target,
+        byte[] bytes,
+        UnixFileMode? mode,
+        CancellationToken ct)
+    {
+        var directory = Path.GetDirectoryName(target)!;
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, TemporaryName());
+        try
+        {
+            await WritePortableTempAsync(path, bytes, mode, ct).ConfigureAwait(false);
+            MovePortable(path, target, replace: true);
         }
         catch
         {

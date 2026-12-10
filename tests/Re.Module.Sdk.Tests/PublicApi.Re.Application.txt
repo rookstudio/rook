@@ -5,6 +5,17 @@ type Re.Application.Captures.CaptureWorkflow
   method System.Threading.Tasks.Task<Re.Product.CaptureEntry> ResolveAsync(System.String, System.String, System.String, System.String, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.CaptureList> ListAsync(System.String, System.String, System.String, System.Int32, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.Product.CaptureShare> ShareAsync(System.String, System.String, System.String, System.String, System.String, System.Threading.CancellationToken)
+type Re.Application.ContentUpdates.ContentUpdateWorkflow
+  ctor(Re.Product.IGameStatusRegistry, Re.Product.IContentUpdatePolicySettings, System.TimeProvider)
+  field System.Int32 MaximumConcurrency = 4
+  field System.Int32 MinimumConcurrency = 1
+  method System.Threading.Tasks.Task<Re.Product.ContentUpdateGate> PrepareLaunchAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentUpdatePolicy> GetPolicyAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentUpdatePolicy> SetPolicyAsync(System.String, Re.Product.ContentUpdatePolicy, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentUpdateResult> ApplyAsync(System.String, System.String, System.Boolean, System.IProgress<Re.Product.ContentUpdateProgress>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateResult>> RunDueAsync(System.String, System.Boolean, System.IProgress<Re.Product.ContentUpdateProgress>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.ContentUpdateStatus>> ListAsync(System.String, System.String, System.Boolean, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Int32> GetMaxConcurrencyAsync(System.Threading.CancellationToken)
 type Re.Application.Diagnostics.DiagnosticsWorkflow
   ctor(Re.Product.IGameStatusRegistry)
   field System.Int32 MaximumFindings = 100
@@ -1012,17 +1023,6 @@ type Re.Application.Trust.TrustRotationPlan
   property System.String Role
 type Re.Application.Trust.TrustRotationPlanner
   method Re.Application.Trust.TrustRotationPlan Plan(System.String, System.String, System.String)
-type Re.Application.Updates.UpdateWorkflow
-  ctor(Re.Product.IGameStatusRegistry, Re.Product.IUpdatePolicySettings, System.TimeProvider)
-  field System.Int32 MaximumConcurrency = 4
-  field System.Int32 MinimumConcurrency = 1
-  method System.Threading.Tasks.Task<Re.Product.GameUpdateGate> PrepareLaunchAsync(System.String, System.String, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<Re.Product.GameUpdatePolicy> GetPolicyAsync(System.String, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<Re.Product.GameUpdatePolicy> SetPolicyAsync(System.String, Re.Product.GameUpdatePolicy, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<Re.Product.GameUpdateResult> ApplyAsync(System.String, System.String, System.Boolean, System.IProgress<Re.Product.GameUpdateProgress>, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.GameUpdateResult>> RunDueAsync(System.String, System.Boolean, System.IProgress<Re.Product.GameUpdateProgress>, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.GameUpdateStatus>> ListAsync(System.String, System.String, System.Boolean, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<System.Int32> GetMaxConcurrencyAsync(System.Threading.CancellationToken)
 type Re.Product.GameStatusRegistry
   ctor()
   event System.EventHandler Changed

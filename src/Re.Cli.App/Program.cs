@@ -8,7 +8,7 @@ using Re.Application.Operations;
 using Re.Application.Play;
 using Re.Application.Reconciliation;
 using Re.Application.Saving;
-using Re.Application.Updates;
+using Re.Application.ContentUpdates;
 using Re.Cli;
 using Re.Cli.App;
 using Re.Cli.Commands;
@@ -253,10 +253,10 @@ ModuleServices CreateModuleServices(
     services.Provide<IContentReferences>(
         new SaveContentReferences(() => (moduleHost ?? host).Store));
     services.Provide<ISettingsService>(settings);
-    var updateWorkflow = new UpdateWorkflow(
+    var updateWorkflow = new ContentUpdateWorkflow(
         services.Require<IGameStatusRegistry>(), settings);
     services.Provide(updateWorkflow);
-    services.Provide<IUpdateGate>(updateWorkflow);
+    services.Provide<IContentUpdateGate>(updateWorkflow);
     services.Provide<IJobs>(jobs);
     services.Provide(store);
     services.Provide(moduleReconciliation ?? reconciliation);
@@ -488,8 +488,8 @@ Add(
     new CaptureProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
     TrustLevel.Signed);
 Add(
-    UpdatePolicyProductPlugin.Id,
-    new UpdatePolicyProductPlugin(moduleServices.Require<UpdateWorkflow>()),
+    ContentUpdatePolicyProductPlugin.Id,
+    new ContentUpdatePolicyProductPlugin(moduleServices.Require<ContentUpdateWorkflow>()),
     TrustLevel.Signed);
 Add(
     DoctorProductPlugin.Id,
@@ -644,13 +644,12 @@ static IEnumerable<ReCliGroup> PlatformGroups() =>
     new("feed", "Install a signed game-pack feed", 260),
     new("backup", "Export or restore launcher data"),
     new("captures", "Browse game captures"),
-    new("content", "Inspect game content"),
+    new("content", "Inspect game content and manage its updates"),
     new("saves", "Manage game saves"),
     new("session", "Inspect and control game sessions"),
     new("settings", "View and change launcher settings"),
     new("trust", "Inspect launcher trust policy"),
     new("update", "Check and manage launcher updates"),
-    new("updates", "Manage game update policies"),
     new("plan", "Inspect and apply a raw plan", 300),
     new("plugin", "Inspect loaded plugins", 310),
     new("journal", "Read the effect journal", 320),
@@ -793,15 +792,15 @@ async Task RunScheduledUpdatesAsync(ModuleServices services, CancellationToken c
         {
             try
             {
-                var updates = services.Require<UpdateWorkflow>();
+                var updates = services.Require<ContentUpdateWorkflow>();
                 await updates.RunDueAsync(confirmed: true, ct: ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 break;
             }
-            catch (UpdateException exception) when (
-                exception.Code is UpdateErrorCodes.NoCapability or UpdateErrorCodes.NotOwned)
+            catch (ContentUpdateException exception) when (
+                exception.Code is ContentUpdateErrorCodes.NoCapability or ContentUpdateErrorCodes.NotOwned)
             {
                 // No Rook-owned updater is installed; the periodic pass stays silent.
             }

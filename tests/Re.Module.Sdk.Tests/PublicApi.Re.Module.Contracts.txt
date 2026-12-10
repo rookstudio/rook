@@ -1181,6 +1181,138 @@ type Re.Product.ContentSource
   property System.String Kind
   property System.String Prefix
   property System.String Purpose
+type Re.Product.ContentUpdateApplyRequest
+  ctor(System.String, System.String, System.Boolean)
+  method Re.Product.ContentUpdateApplyRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentUpdateApplyRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentUpdateApplyRequest, Re.Product.ContentUpdateApplyRequest)
+  method System.Boolean op_Inequality(Re.Product.ContentUpdateApplyRequest, Re.Product.ContentUpdateApplyRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean)
+  property System.Boolean Confirmed
+  property System.String GameId
+  property System.String InstanceId
+type Re.Product.ContentUpdateCheck
+  ctor(System.String, System.String, System.String, System.String, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.ContentUpdateCheck <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentUpdateCheck)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentUpdateCheck, Re.Product.ContentUpdateCheck)
+  method System.Boolean op_Inequality(Re.Product.ContentUpdateCheck, Re.Product.ContentUpdateCheck)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean Available
+  property System.Collections.Generic.IReadOnlyList<System.String> Changes
+  property System.String AvailableVersion
+  property System.String CurrentVersion
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Summary
+type Re.Product.ContentUpdateErrorCodes
+  field System.String AmbiguousGame = updates.ambiguous-game
+  field System.String ApplyFailed = updates.apply-failed
+  field System.String CheckFailed = updates.check-failed
+  field System.String ConfirmationRequired = updates.confirmation
+  field System.String InvalidPolicy = updates.invalid-policy
+  field System.String NoCapability = updates.unavailable
+  field System.String NoInstance = updates.no-instance
+  field System.String NotDue = updates.not-due
+  field System.String NotOwned = updates.not-owned
+  field System.String WindowClosed = updates.window-closed
+type Re.Product.ContentUpdateException
+  ctor(System.String, System.String)
+  property System.String Code
+type Re.Product.ContentUpdateGate
+  ctor(System.Boolean, System.Boolean, System.String, System.String, System.String)
+  method Re.Product.ContentUpdateGate <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentUpdateGate)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentUpdateGate, Re.Product.ContentUpdateGate)
+  method System.Boolean op_Inequality(Re.Product.ContentUpdateGate, Re.Product.ContentUpdateGate)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.String, ref System.String, ref System.String)
+  property System.Boolean Attempted
+  property System.Boolean Updated
+  property System.String FromVersion
+  property System.String ToVersion
+  property System.String Warning
+type Re.Product.ContentUpdateModes
+  field System.String Always = always
+  field System.String HighPriority = high-priority
+  field System.String Manual = manual
+  field System.String OnLaunch = on-launch
+type Re.Product.ContentUpdatePolicy
+  ctor(System.String, System.String, System.String)
+  method Re.Product.ContentUpdatePolicy <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentUpdatePolicy)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentUpdatePolicy, Re.Product.ContentUpdatePolicy)
+  method System.Boolean op_Inequality(Re.Product.ContentUpdatePolicy, Re.Product.ContentUpdatePolicy)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property Re.Product.ContentUpdatePolicy Default
+  property System.String Mode
+  property System.String WindowEnd
+  property System.String WindowStart
+type Re.Product.ContentUpdateProgress
+  ctor(System.String, System.Nullable<System.Double>, System.Nullable<System.Int64>, System.Nullable<System.Int64>)
+  method Re.Product.ContentUpdateProgress <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentUpdateProgress)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentUpdateProgress, Re.Product.ContentUpdateProgress)
+  method System.Boolean op_Inequality(Re.Product.ContentUpdateProgress, Re.Product.ContentUpdateProgress)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Nullable<System.Double>, ref System.Nullable<System.Int64>, ref System.Nullable<System.Int64>)
+  property System.Nullable<System.Double> Fraction
+  property System.Nullable<System.Int64> Done
+  property System.Nullable<System.Int64> Total
+  property System.String Stage
+type Re.Product.ContentUpdateResult
+  ctor(System.String, System.String, System.Boolean, System.String, System.String, System.Int32, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.ContentUpdateResult <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentUpdateResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentUpdateResult, Re.Product.ContentUpdateResult)
+  method System.Boolean op_Inequality(Re.Product.ContentUpdateResult, Re.Product.ContentUpdateResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.Int32, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Boolean Updated
+  property System.Collections.Generic.IReadOnlyList<System.String> Changes
+  property System.Int32 Applied
+  property System.String FromVersion
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Summary
+  property System.String ToVersion
+type Re.Product.ContentUpdateSettingKeys
+  field System.String MaxConcurrency = updates.max-concurrency
+  field System.String Policies = updates.policies
+type Re.Product.ContentUpdateStatus
+  ctor(System.String, System.String, System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.String)
+  method Re.Product.ContentUpdateStatus <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentUpdateStatus)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentUpdateStatus, Re.Product.ContentUpdateStatus)
+  method System.Boolean op_Inequality(Re.Product.ContentUpdateStatus, Re.Product.ContentUpdateStatus)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String)
+  property System.Boolean Available
+  property System.Boolean Due
+  property System.String AvailableVersion
+  property System.String CurrentVersion
+  property System.String GameId
+  property System.String InstanceId
+  property System.String Mode
+  property System.String Summary
+  property System.String Warning
 type Re.Product.ContentVersionPolicies
   field System.String Exact = exact
   field System.String Latest = latest
@@ -1498,116 +1630,6 @@ type Re.Product.GameSubjectRef
   property System.String DisplayName
   property System.String Id
   property System.String Kind
-type Re.Product.GameUpdateApplyRequest
-  ctor(System.String, System.String, System.Boolean)
-  method Re.Product.GameUpdateApplyRequest <Clone>$()
-  method System.Boolean Equals(Re.Product.GameUpdateApplyRequest)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.GameUpdateApplyRequest, Re.Product.GameUpdateApplyRequest)
-  method System.Boolean op_Inequality(Re.Product.GameUpdateApplyRequest, Re.Product.GameUpdateApplyRequest)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean)
-  property System.Boolean Confirmed
-  property System.String GameId
-  property System.String InstanceId
-type Re.Product.GameUpdateCheck
-  ctor(System.String, System.String, System.String, System.String, System.Boolean, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
-  method Re.Product.GameUpdateCheck <Clone>$()
-  method System.Boolean Equals(Re.Product.GameUpdateCheck)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.GameUpdateCheck, Re.Product.GameUpdateCheck)
-  method System.Boolean op_Inequality(Re.Product.GameUpdateCheck, Re.Product.GameUpdateCheck)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
-  property System.Boolean Available
-  property System.Collections.Generic.IReadOnlyList<System.String> Changes
-  property System.String AvailableVersion
-  property System.String CurrentVersion
-  property System.String GameId
-  property System.String InstanceId
-  property System.String Summary
-type Re.Product.GameUpdateGate
-  ctor(System.Boolean, System.Boolean, System.String, System.String, System.String)
-  method Re.Product.GameUpdateGate <Clone>$()
-  method System.Boolean Equals(Re.Product.GameUpdateGate)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.GameUpdateGate, Re.Product.GameUpdateGate)
-  method System.Boolean op_Inequality(Re.Product.GameUpdateGate, Re.Product.GameUpdateGate)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.Boolean, ref System.Boolean, ref System.String, ref System.String, ref System.String)
-  property System.Boolean Attempted
-  property System.Boolean Updated
-  property System.String FromVersion
-  property System.String ToVersion
-  property System.String Warning
-type Re.Product.GameUpdatePolicy
-  ctor(System.String, System.String, System.String)
-  method Re.Product.GameUpdatePolicy <Clone>$()
-  method System.Boolean Equals(Re.Product.GameUpdatePolicy)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.GameUpdatePolicy, Re.Product.GameUpdatePolicy)
-  method System.Boolean op_Inequality(Re.Product.GameUpdatePolicy, Re.Product.GameUpdatePolicy)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
-  property Re.Product.GameUpdatePolicy Default
-  property System.String Mode
-  property System.String WindowEnd
-  property System.String WindowStart
-type Re.Product.GameUpdateProgress
-  ctor(System.String, System.Nullable<System.Double>, System.Nullable<System.Int64>, System.Nullable<System.Int64>)
-  method Re.Product.GameUpdateProgress <Clone>$()
-  method System.Boolean Equals(Re.Product.GameUpdateProgress)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.GameUpdateProgress, Re.Product.GameUpdateProgress)
-  method System.Boolean op_Inequality(Re.Product.GameUpdateProgress, Re.Product.GameUpdateProgress)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.Nullable<System.Double>, ref System.Nullable<System.Int64>, ref System.Nullable<System.Int64>)
-  property System.Nullable<System.Double> Fraction
-  property System.Nullable<System.Int64> Done
-  property System.Nullable<System.Int64> Total
-  property System.String Stage
-type Re.Product.GameUpdateResult
-  ctor(System.String, System.String, System.Boolean, System.String, System.String, System.Int32, System.String, System.Collections.Generic.IReadOnlyList<System.String>)
-  method Re.Product.GameUpdateResult <Clone>$()
-  method System.Boolean Equals(Re.Product.GameUpdateResult)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.GameUpdateResult, Re.Product.GameUpdateResult)
-  method System.Boolean op_Inequality(Re.Product.GameUpdateResult, Re.Product.GameUpdateResult)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.Int32, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
-  property System.Boolean Updated
-  property System.Collections.Generic.IReadOnlyList<System.String> Changes
-  property System.Int32 Applied
-  property System.String FromVersion
-  property System.String GameId
-  property System.String InstanceId
-  property System.String Summary
-  property System.String ToVersion
-type Re.Product.GameUpdateStatus
-  ctor(System.String, System.String, System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.String)
-  method Re.Product.GameUpdateStatus <Clone>$()
-  method System.Boolean Equals(Re.Product.GameUpdateStatus)
-  method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.GameUpdateStatus, Re.Product.GameUpdateStatus)
-  method System.Boolean op_Inequality(Re.Product.GameUpdateStatus, Re.Product.GameUpdateStatus)
-  method System.Int32 GetHashCode()
-  method System.String ToString()
-  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String)
-  property System.Boolean Available
-  property System.Boolean Due
-  property System.String AvailableVersion
-  property System.String CurrentVersion
-  property System.String GameId
-  property System.String InstanceId
-  property System.String Mode
-  property System.String Summary
-  property System.String Warning
 type Re.Product.IAccountOperations
 type Re.Product.IBackupGame
   method System.Threading.Tasks.Task<Re.Product.BackupRestoreResult> RestoreAsync(Re.Product.BackupRestoreContext, System.Threading.CancellationToken)
@@ -1628,6 +1650,15 @@ type Re.Product.IContentGame
 type Re.Product.IContentOperations
 type Re.Product.IContentReferences
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<System.String>> ListReferencedAsync(System.Threading.CancellationToken)
+type Re.Product.IContentUpdate
+  method System.Threading.Tasks.Task<Re.Product.ContentUpdateCheck> CheckAsync(System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<Re.Product.ContentUpdateResult> ApplyAsync(Re.Product.ContentUpdateApplyRequest, System.IProgress<Re.Product.ContentUpdateProgress>, System.Threading.CancellationToken)
+  property System.String GameId
+type Re.Product.IContentUpdateGate
+  method System.Threading.Tasks.Task<Re.Product.ContentUpdateGate> PrepareLaunchAsync(System.String, System.String, System.Threading.CancellationToken)
+type Re.Product.IContentUpdatePolicySettings
+  method System.Threading.Tasks.Task WriteAsync(System.String, System.String, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.String> ReadAsync(System.String, System.Threading.CancellationToken)
 type Re.Product.IDiagnosticOperations
 type Re.Product.IDiagnostics
   method System.Threading.Tasks.Task<Re.Product.DiagnosticReport> DiagnoseAsync(Re.Product.DiagnosticRequest, System.Threading.CancellationToken)
@@ -1653,10 +1684,6 @@ type Re.Product.IGameStatusRegistry
   method System.Void AddProvider(Re.Product.IGameStatusProvider)
   property System.Collections.Generic.IReadOnlyCollection<System.String> StaticIds
   property System.Int64 Revision
-type Re.Product.IGameUpdate
-  method System.Threading.Tasks.Task<Re.Product.GameUpdateCheck> CheckAsync(System.String, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<Re.Product.GameUpdateResult> ApplyAsync(Re.Product.GameUpdateApplyRequest, System.IProgress<Re.Product.GameUpdateProgress>, System.Threading.CancellationToken)
-  property System.String GameId
 type Re.Product.IInstanceOperations
 type Re.Product.IJavaOperations
 type Re.Product.IModOperations
@@ -1697,11 +1724,6 @@ type Re.Product.IServerBrowser
   property System.String GameId
 type Re.Product.ISnapshotOperations
 type Re.Product.IStoreOperations
-type Re.Product.IUpdateGate
-  method System.Threading.Tasks.Task<Re.Product.GameUpdateGate> PrepareLaunchAsync(System.String, System.String, System.Threading.CancellationToken)
-type Re.Product.IUpdatePolicySettings
-  method System.Threading.Tasks.Task WriteAsync(System.String, System.String, System.Threading.CancellationToken)
-  method System.Threading.Tasks.Task<System.String> ReadAsync(System.String, System.Threading.CancellationToken)
 type Re.Product.IVersionOperations
 type Re.Product.LauncherAccountBindingView
   ctor(System.String, System.String)
@@ -2746,6 +2768,7 @@ type Re.Product.Sharing.ShareApplyRequest
   method System.String ToString()
   method System.Void Deconstruct(ref Re.Product.Sharing.ShareProfileDocument, ref System.String, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.Boolean, ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
   property Re.Product.Sharing.ShareProfileDocument Profile
+  property Re.Product.Sharing.ShareSourceConsent Sources
   property System.Boolean AllowNetwork
   property System.Boolean AllowUserData
   property System.Boolean AllowWrite
@@ -2823,6 +2846,7 @@ type Re.Product.Sharing.ShareCodes
   field System.String InvalidProfile = share.invalid-profile
   field System.String LocalChanges = share.local-changes
   field System.String NoFeed = share.no-feed
+  field System.String PlanChanged = share.plan-changed
   field System.String ProfileNotFound = share.profile-not-found
   field System.String RevisionConflict = share.revision-conflict
   field System.String SourcesNotAllowed = share.sources-not-allowed
@@ -3013,8 +3037,25 @@ type Re.Product.Sharing.ShareSource
   property System.String Kind
   property System.String Prefix
   property System.String Purpose
+type Re.Product.Sharing.ShareSourceConsent
+  ctor(System.Boolean, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.Sharing.ShareSourceConsent <Clone>$()
+  method System.Boolean Allows(System.String)
+  method System.Boolean Equals(Re.Product.Sharing.ShareSourceConsent)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.Sharing.ShareSourceConsent, Re.Product.Sharing.ShareSourceConsent)
+  method System.Boolean op_Inequality(Re.Product.Sharing.ShareSourceConsent, Re.Product.Sharing.ShareSourceConsent)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property Re.Product.Sharing.ShareSourceConsent All
+  property Re.Product.Sharing.ShareSourceConsent None
+  property System.Boolean AllDeclared
+  property System.Boolean Any
+  property System.Collections.Generic.IReadOnlyList<System.String> Prefixes
 type Re.Product.Sharing.ShareStatuses
   field System.String CheckOnly = check-only
+  field System.String ConsentRequired = consent-required
   field System.String Current = current
   field System.String Failed = failed
   field System.String FeedOlder = feed-older
@@ -3023,25 +3064,3 @@ type Re.Product.Sharing.ShareStatuses
   field System.String RevisionConflict = revision-conflict
   field System.String UpdateAvailable = update-available
   field System.String Updated = updated
-type Re.Product.UpdateErrorCodes
-  field System.String AmbiguousGame = updates.ambiguous-game
-  field System.String ApplyFailed = updates.apply-failed
-  field System.String CheckFailed = updates.check-failed
-  field System.String ConfirmationRequired = updates.confirmation
-  field System.String InvalidPolicy = updates.invalid-policy
-  field System.String NoCapability = updates.unavailable
-  field System.String NoInstance = updates.no-instance
-  field System.String NotDue = updates.not-due
-  field System.String NotOwned = updates.not-owned
-  field System.String WindowClosed = updates.window-closed
-type Re.Product.UpdateException
-  ctor(System.String, System.String)
-  property System.String Code
-type Re.Product.UpdateModes
-  field System.String Always = always
-  field System.String HighPriority = high-priority
-  field System.String Manual = manual
-  field System.String OnLaunch = on-launch
-type Re.Product.UpdateSettingKeys
-  field System.String MaxConcurrency = updates.max-concurrency
-  field System.String Policies = updates.policies

@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 3,
+      "version": 4,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "84378c8b9b54aaac120161b77b9b621abfdcff5c830f177650db6d09dfcbeaaf",
+      "sha256": "31627036d0b4e68340fb7ad5096f7218833f844c8337c7fc4843d2e06ee37a61",
       "lastDecision": {
         "date": "2026-12-10",
-        "reason": "Add a typed content-apply continuation and shared command-line rendering",
+        "reason": "Add scoped ShareSourceConsent, plan identity inputs and consent-required status while keeping the legacy AllowNetwork positional argument",
         "adr": "",
-        "version": 3
+        "version": 4
       }
     }
   }

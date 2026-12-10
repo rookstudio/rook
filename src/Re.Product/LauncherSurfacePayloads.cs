@@ -136,7 +136,7 @@ public sealed record LauncherCaptureShareView(
     long Bytes);
 
 /// <summary>One game's update policy and current answer.</summary>
-public sealed record LauncherGameUpdateView(
+public sealed record LauncherContentUpdateView(
     string GameId,
     string? InstanceId,
     string Mode,
@@ -148,10 +148,10 @@ public sealed record LauncherGameUpdateView(
     string? Warning);
 
 /// <summary>Every Rook-owned game that exposes updates.</summary>
-public sealed record LauncherGameUpdateList(IReadOnlyList<LauncherGameUpdateView> Updates);
+public sealed record LauncherContentUpdateList(IReadOnlyList<LauncherContentUpdateView> Updates);
 
 /// <summary>One applied game update. <c>Updated=false</c> is a successful no-op.</summary>
-public sealed record LauncherGameUpdateApplyView(
+public sealed record LauncherContentUpdateApplyView(
     string GameId,
     string? InstanceId,
     bool Updated,

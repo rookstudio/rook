@@ -129,13 +129,13 @@ type Re.Product.LauncherContentProfileList
   method System.String ToString()
   method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentProfile>)
   property System.Collections.Generic.IReadOnlyList<Re.Product.ContentProfile> Profiles
-type Re.Product.LauncherGameUpdateApplyView
+type Re.Product.LauncherContentUpdateApplyView
   ctor(System.String, System.String, System.Boolean, System.String, System.String, System.Int32, System.String)
-  method Re.Product.LauncherGameUpdateApplyView <Clone>$()
-  method System.Boolean Equals(Re.Product.LauncherGameUpdateApplyView)
+  method Re.Product.LauncherContentUpdateApplyView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherContentUpdateApplyView)
   method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.LauncherGameUpdateApplyView, Re.Product.LauncherGameUpdateApplyView)
-  method System.Boolean op_Inequality(Re.Product.LauncherGameUpdateApplyView, Re.Product.LauncherGameUpdateApplyView)
+  method System.Boolean op_Equality(Re.Product.LauncherContentUpdateApplyView, Re.Product.LauncherContentUpdateApplyView)
+  method System.Boolean op_Inequality(Re.Product.LauncherContentUpdateApplyView, Re.Product.LauncherContentUpdateApplyView)
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.Boolean, ref System.String, ref System.String, ref System.Int32, ref System.String)
@@ -146,24 +146,24 @@ type Re.Product.LauncherGameUpdateApplyView
   property System.String InstanceId
   property System.String Summary
   property System.String ToVersion
-type Re.Product.LauncherGameUpdateList
-  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherGameUpdateView>)
-  method Re.Product.LauncherGameUpdateList <Clone>$()
-  method System.Boolean Equals(Re.Product.LauncherGameUpdateList)
+type Re.Product.LauncherContentUpdateList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.LauncherContentUpdateView>)
+  method Re.Product.LauncherContentUpdateList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherContentUpdateList)
   method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.LauncherGameUpdateList, Re.Product.LauncherGameUpdateList)
-  method System.Boolean op_Inequality(Re.Product.LauncherGameUpdateList, Re.Product.LauncherGameUpdateList)
+  method System.Boolean op_Equality(Re.Product.LauncherContentUpdateList, Re.Product.LauncherContentUpdateList)
+  method System.Boolean op_Inequality(Re.Product.LauncherContentUpdateList, Re.Product.LauncherContentUpdateList)
   method System.Int32 GetHashCode()
   method System.String ToString()
-  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherGameUpdateView>)
-  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherGameUpdateView> Updates
-type Re.Product.LauncherGameUpdateView
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.LauncherContentUpdateView>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherContentUpdateView> Updates
+type Re.Product.LauncherContentUpdateView
   ctor(System.String, System.String, System.String, System.String, System.String, System.Boolean, System.Boolean, System.String, System.String)
-  method Re.Product.LauncherGameUpdateView <Clone>$()
-  method System.Boolean Equals(Re.Product.LauncherGameUpdateView)
+  method Re.Product.LauncherContentUpdateView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherContentUpdateView)
   method System.Boolean Equals(System.Object)
-  method System.Boolean op_Equality(Re.Product.LauncherGameUpdateView, Re.Product.LauncherGameUpdateView)
-  method System.Boolean op_Inequality(Re.Product.LauncherGameUpdateView, Re.Product.LauncherGameUpdateView)
+  method System.Boolean op_Equality(Re.Product.LauncherContentUpdateView, Re.Product.LauncherContentUpdateView)
+  method System.Boolean op_Inequality(Re.Product.LauncherContentUpdateView, Re.Product.LauncherContentUpdateView)
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Boolean, ref System.String, ref System.String)
@@ -445,6 +445,7 @@ type Re.Product.LauncherSharePreviewView
   property System.String GameId
   property System.String GameName
   property System.String Name
+  property System.String PlanId
   property System.String ProfileName
   property System.String RevisionId
   property System.String SourceKind

@@ -143,7 +143,7 @@ internal static class LauncherGuide
         _ when games.Contains(name) => Group.Games,
         "account" or "share" or "module" => Group.Setup,
         "daemon" or "ops" or "attach" or "session" => Group.Operations,
-        "launch" or "snapshot" or "stats" or "saves" or "content" or "captures" or "servers" or "diagnose" or "updates" => Group.GameTools,
+        "launch" or "snapshot" or "stats" or "saves" or "content" or "captures" or "servers" or "diagnose" => Group.GameTools,
         "settings" or "update" or "trust" or "storage" or "backup" => Group.Maintenance,
         "commands" or "completion" => Group.Tools,
         "plan" or "plugin" or "journal" or "kernel"

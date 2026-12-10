@@ -1,8 +1,8 @@
 namespace Re.Product;
 
-/// <summary>The stable policy modes a game update may use. A game that does not implement
-/// <see cref="IGameUpdate"/> is not updated by the platform at all.</summary>
-public static class UpdateModes
+/// <summary>The stable policy modes a managed content update may use. A game that does not
+/// implement <see cref="IContentUpdate"/> has its content left untouched by the platform.</summary>
+public static class ContentUpdateModes
 {
     /// <summary>Only an explicit <c>rl updates apply</c> or <c>rl updates run</c> updates.</summary>
     public const string Manual = "manual";
@@ -21,7 +21,7 @@ public static class UpdateModes
 
 /// <summary>The durable setting keys the update workflow reads. They live in the contract so the
 /// application layer never links the CLI's product-settings assembly.</summary>
-public static class UpdateSettingKeys
+public static class ContentUpdateSettingKeys
 {
     /// <summary>Per-game policies as a JSON object keyed by game id.</summary>
     public const string Policies = "updates.policies";
@@ -31,9 +31,9 @@ public static class UpdateSettingKeys
 }
 
 /// <summary>The stable codes an update policy or adapter failure carries.</summary>
-public static class UpdateErrorCodes
+public static class ContentUpdateErrorCodes
 {
-    /// <summary>No installed game exposes <see cref="IGameUpdate"/>.</summary>
+    /// <summary>No installed game exposes <see cref="IContentUpdate"/>.</summary>
     public const string NoCapability = "updates.unavailable";
 
     /// <summary>No game was named and several expose updates.</summary>
@@ -65,27 +65,27 @@ public static class UpdateErrorCodes
 }
 
 /// <summary>A typed update refusal or failure.</summary>
-public sealed class UpdateException(string code, string message) : Exception(message)
+public sealed class ContentUpdateException(string code, string message) : Exception(message)
 {
-    /// <summary>The stable machine code, one of <see cref="UpdateErrorCodes"/>.</summary>
+    /// <summary>The stable machine code, one of <see cref="ContentUpdateErrorCodes"/>.</summary>
     public string Code { get; } = code;
 }
 
 /// <summary>One game's durable update policy. A null window means any time; both endpoints use
 /// <c>HH:mm</c> in local time and a window may wrap midnight. The mode and window are stored per
 /// game; the concurrency cap is global because it bounds one launcher's fetches.</summary>
-public sealed record GameUpdatePolicy(
-    string Mode = UpdateModes.Manual,
+public sealed record ContentUpdatePolicy(
+    string Mode = ContentUpdateModes.Manual,
     string? WindowStart = null,
     string? WindowEnd = null)
 {
     /// <summary>The policy a game gets before anyone changes it.</summary>
-    public static GameUpdatePolicy Default { get; } = new();
+    public static ContentUpdatePolicy Default { get; } = new();
 }
 
 /// <summary>One game's current update answer. <see cref="Changes"/> is a bounded, display-safe list
 /// of the items that would move; the platform never adds update rules of its own.</summary>
-public sealed record GameUpdateCheck(
+public sealed record ContentUpdateCheck(
     string GameId,
     string? InstanceId,
     string? CurrentVersion,
@@ -96,14 +96,14 @@ public sealed record GameUpdateCheck(
 
 /// <summary>One explicit or policy-driven apply. The platform validates ownership, policy and
 /// confirmation; the game owns the actual content mutation and consent model.</summary>
-public sealed record GameUpdateApplyRequest(
+public sealed record ContentUpdateApplyRequest(
     string GameId,
     string? InstanceId = null,
     bool Confirmed = false);
 
 /// <summary>What one apply changed. <see cref="Updated"/> is false when the adapter found nothing
 /// to move, which is a successful no-op rather than an error.</summary>
-public sealed record GameUpdateResult(
+public sealed record ContentUpdateResult(
     string GameId,
     string? InstanceId,
     bool Updated,
@@ -115,38 +115,38 @@ public sealed record GameUpdateResult(
 
 /// <summary>Coarse progress from a game-owned update. The platform does not invent stages or
 /// fractions; an adapter reports only what it knows.</summary>
-public sealed record GameUpdateProgress(
+public sealed record ContentUpdateProgress(
     string Stage,
     double? Fraction = null,
     long? Done = null,
     long? Total = null);
 
-/// <summary>A game's optional content-update capability. It is implemented on the same
+/// <summary>A game's optional managed-content-update capability. It is implemented on the same
 /// <see cref="IGameStatus"/> contribution as content, saves, diagnostics and captures, so a game
 /// keeps one registration and one identity. The platform enforces ownership and policy; the game
 /// owns the mutation.</summary>
-public interface IGameUpdate
+public interface IContentUpdate
 {
     /// <summary>Stable ecosystem id, shared with <see cref="IGameStatus.Id"/>.</summary>
     string GameId { get; }
 
     /// <summary>Checks local desired state against the game's update source. A null instance asks
     /// the adapter to use its selected/default instance. The check must not mutate durable state.</summary>
-    Task<GameUpdateCheck> CheckAsync(
+    Task<ContentUpdateCheck> CheckAsync(
         string? instanceId,
         CancellationToken ct = default);
 
     /// <summary>Applies the update the check described. The caller has already verified ownership,
     /// policy and consent; the adapter still enforces its own source and write rules.</summary>
-    Task<GameUpdateResult> ApplyAsync(
-        GameUpdateApplyRequest request,
-        IProgress<GameUpdateProgress>? progress = null,
+    Task<ContentUpdateResult> ApplyAsync(
+        ContentUpdateApplyRequest request,
+        IProgress<ContentUpdateProgress>? progress = null,
         CancellationToken ct = default);
 }
 
 /// <summary>The result of a launch-time policy gate. <see cref="Attempted"/> distinguishes "no policy"
 /// from "checked and nothing to do"; a warning never blocks the launch by itself.</summary>
-public sealed record GameUpdateGate(
+public sealed record ContentUpdateGate(
     bool Attempted,
     bool Updated,
     string? Warning = null,
@@ -155,7 +155,7 @@ public sealed record GameUpdateGate(
 
 /// <summary>The narrow settings seam the update workflow needs. It keeps the application layer free
 /// of the CLI's full product-settings surface; the host adapter reads and writes the durable keys.</summary>
-public interface IUpdatePolicySettings
+public interface IContentUpdatePolicySettings
 {
     /// <summary>Reads one effective setting value.</summary>
     Task<string> ReadAsync(string key, CancellationToken ct = default);
@@ -167,11 +167,11 @@ public interface IUpdatePolicySettings
 /// <summary>The platform seam a game's launch path calls before starting a Rook-owned game. The
 /// implementation reads the durable policy, checks the window, asks the game to update when due and
 /// returns a warning rather than turning an unavailable update into a failed launch.</summary>
-public interface IUpdateGate
+public interface IContentUpdateGate
 {
     /// <summary>Runs the policy gate for one game/instance. It never throws for an adapter failure;
-    /// the failure travels in <see cref="GameUpdateGate.Warning"/> so the launch can continue.</summary>
-    Task<GameUpdateGate> PrepareLaunchAsync(
+    /// the failure travels in <see cref="ContentUpdateGate.Warning"/> so the launch can continue.</summary>
+    Task<ContentUpdateGate> PrepareLaunchAsync(
         string gameId,
         string? instanceId,
         CancellationToken ct = default);
@@ -179,7 +179,7 @@ public interface IUpdateGate
 
 /// <summary>One row of the update surface: the policy, the last check (when requested), and whether
 /// the policy currently makes the game due.</summary>
-public sealed record GameUpdateStatus(
+public sealed record ContentUpdateStatus(
     string GameId,
     string? InstanceId,
     string Mode,

@@ -490,6 +490,93 @@
         }
       }
     },
+    "LauncherContentUpdateApplyView": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "updated": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "fromVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "toVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "applied": {
+          "type": "integer",
+          "nullable": false
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherContentUpdateList": {
+      "schemaVersion": 2,
+      "properties": {
+        "updates": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherContentUpdateView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherContentUpdateView": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "mode": {
+          "type": "string",
+          "nullable": false
+        },
+        "currentVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "availableVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "available": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "due": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        },
+        "warning": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
     "LauncherDaemonStatusView": {
       "schemaVersion": 2,
       "properties": {
@@ -546,93 +633,6 @@
             "nullable": false
           },
           "nullable": false
-        }
-      }
-    },
-    "LauncherGameUpdateApplyView": {
-      "schemaVersion": 2,
-      "properties": {
-        "gameId": {
-          "type": "string",
-          "nullable": false
-        },
-        "instanceId": {
-          "type": "string",
-          "nullable": true
-        },
-        "updated": {
-          "type": "boolean",
-          "nullable": false
-        },
-        "fromVersion": {
-          "type": "string",
-          "nullable": true
-        },
-        "toVersion": {
-          "type": "string",
-          "nullable": true
-        },
-        "applied": {
-          "type": "integer",
-          "nullable": false
-        },
-        "summary": {
-          "type": "string",
-          "nullable": false
-        }
-      }
-    },
-    "LauncherGameUpdateList": {
-      "schemaVersion": 2,
-      "properties": {
-        "updates": {
-          "type": "array",
-          "items": {
-            "ref": "LauncherGameUpdateView",
-            "nullable": false
-          },
-          "nullable": false
-        }
-      }
-    },
-    "LauncherGameUpdateView": {
-      "schemaVersion": 2,
-      "properties": {
-        "gameId": {
-          "type": "string",
-          "nullable": false
-        },
-        "instanceId": {
-          "type": "string",
-          "nullable": true
-        },
-        "mode": {
-          "type": "string",
-          "nullable": false
-        },
-        "currentVersion": {
-          "type": "string",
-          "nullable": true
-        },
-        "availableVersion": {
-          "type": "string",
-          "nullable": true
-        },
-        "available": {
-          "type": "boolean",
-          "nullable": false
-        },
-        "due": {
-          "type": "boolean",
-          "nullable": false
-        },
-        "summary": {
-          "type": "string",
-          "nullable": false
-        },
-        "warning": {
-          "type": "string",
-          "nullable": true
         }
       }
     },
@@ -894,6 +894,10 @@
             "type": "string",
             "nullable": false
           },
+          "nullable": false
+        },
+        "planId": {
+          "type": "string",
           "nullable": false
         },
         "files": {

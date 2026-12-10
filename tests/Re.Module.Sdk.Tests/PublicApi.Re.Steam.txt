@@ -130,6 +130,7 @@ type Re.Steam.SteamEnvironment
   method Re.Steam.SteamEnvironment Discover(System.Collections.Generic.IReadOnlyCollection<System.UInt32>, Re.Steam.SteamDiscoveryOptions)
   method Re.Steam.SteamEnvironment DiscoverAll(Re.Steam.SteamDiscoveryOptions)
   method Re.Steam.SteamLaunchConfiguration LaunchConfiguration(System.UInt32)
+  method Re.Steam.SteamWorkshopState WorkshopState(System.UInt32)
   method System.Collections.Generic.IReadOnlyList<Re.Steam.SteamArtwork> Artworks(System.UInt32)
   method System.Collections.Generic.IReadOnlyList<System.String> CandidateRoots(Re.Steam.SteamDiscoveryOptions)
   method System.Collections.Generic.IReadOnlyList<System.String> WorkshopContents(System.UInt32)
@@ -241,3 +242,31 @@ type Re.Steam.SteamSessionState
   property System.String AccountName
   property System.String Detail
   property System.String PersonaName
+type Re.Steam.SteamWorkshopItem
+  ctor(System.UInt64, System.Int64, System.Int64, System.Int64)
+  method Re.Steam.SteamWorkshopItem <Clone>$()
+  method System.Boolean Equals(Re.Steam.SteamWorkshopItem)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamWorkshopItem, Re.Steam.SteamWorkshopItem)
+  method System.Boolean op_Inequality(Re.Steam.SteamWorkshopItem, Re.Steam.SteamWorkshopItem)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.UInt64, ref System.Int64, ref System.Int64, ref System.Int64)
+  property System.Int64 ManifestId
+  property System.Int64 Size
+  property System.Int64 TimeUpdated
+  property System.UInt64 ItemId
+type Re.Steam.SteamWorkshopState
+  ctor(System.UInt32, System.Collections.Generic.IReadOnlyList<Re.Steam.SteamWorkshopItem>)
+  method Re.Steam.SteamWorkshopItem Find(System.UInt64)
+  method Re.Steam.SteamWorkshopState <Clone>$()
+  method Re.Steam.SteamWorkshopState Empty(System.UInt32)
+  method System.Boolean Equals(Re.Steam.SteamWorkshopState)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Steam.SteamWorkshopState, Re.Steam.SteamWorkshopState)
+  method System.Boolean op_Inequality(Re.Steam.SteamWorkshopState, Re.Steam.SteamWorkshopState)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.UInt32, ref System.Collections.Generic.IReadOnlyList<Re.Steam.SteamWorkshopItem>)
+  property System.Collections.Generic.IReadOnlyList<Re.Steam.SteamWorkshopItem> Items
+  property System.UInt32 AppId

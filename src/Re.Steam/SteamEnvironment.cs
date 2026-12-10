@@ -169,6 +169,20 @@ public sealed class SteamEnvironment
     /// <summary>The first <c>workshop/content/&lt;appid&gt;</c> directory that exists, or null.</summary>
     public string? WorkshopContent(uint appId) => WorkshopContents(appId).FirstOrDefault();
 
+    /// <summary>Steam's recorded Workshop items for one app, read from the first library that has
+    /// the app's workshop manifest. An app Steam has never downloaded Workshop content for is an
+    /// empty state.</summary>
+    public SteamWorkshopState WorkshopState(uint appId)
+    {
+        foreach (var library in Libraries)
+        {
+            var (state, _) = SteamWorkshopManifest.Read(library, appId);
+            if (state is not null)
+                return state;
+        }
+        return SteamWorkshopState.Empty(appId);
+    }
+
     /// <summary>One downloaded Workshop item's root directory, or null.</summary>
     public string? WorkshopItem(uint appId, ulong itemId)
     {

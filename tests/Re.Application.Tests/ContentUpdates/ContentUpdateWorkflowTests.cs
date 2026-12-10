@@ -1,5 +1,5 @@
 using FluentAssertions;
-using Re.Application.Updates;
+using Re.Application.ContentUpdates;
 using Re.Product;
 
 namespace Re.Application.Tests.Updates;
@@ -9,20 +9,20 @@ public sealed class UpdateWorkflowTests
     [Fact]
     public async Task PolicyRoundTripAndWindowControlDue()
     {
-        var settings = new FakeSettings { [UpdateSettingKeys.MaxConcurrency] = "2" };
+        var settings = new FakeSettings { [ContentUpdateSettingKeys.MaxConcurrency] = "2" };
         var game = new FakeUpdate("eco:test");
         var registry = Registry(game);
         var atNight = new FixedTime(new DateTimeOffset(2026, 12, 7, 3, 0, 0, TimeSpan.Zero));
-        var workflow = new UpdateWorkflow(registry, settings, atNight);
+        var workflow = new ContentUpdateWorkflow(registry, settings, atNight);
 
         var policy = await workflow.SetPolicyAsync(
-            game.GameId, new GameUpdatePolicy(UpdateModes.Always, "02:00", "06:00"));
+            game.GameId, new ContentUpdatePolicy(ContentUpdateModes.Always, "02:00", "06:00"));
 
-        policy.Should().Be(new GameUpdatePolicy(UpdateModes.Always, "02:00", "06:00"));
+        policy.Should().Be(new ContentUpdatePolicy(ContentUpdateModes.Always, "02:00", "06:00"));
         (await workflow.GetPolicyAsync("eco:test")).Should().Be(policy);
         (await workflow.ListAsync(check: false)).Single().Due.Should().BeTrue();
 
-        var daytime = new UpdateWorkflow(
+        var daytime = new ContentUpdateWorkflow(
             registry, settings, new FixedTime(new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero)));
         (await daytime.ListAsync(check: false)).Single().Due.Should().BeFalse();
         (await daytime.GetMaxConcurrencyAsync()).Should().Be(2);
@@ -31,46 +31,46 @@ public sealed class UpdateWorkflowTests
     [Fact]
     public async Task InvalidPolicyAndConfirmationAreStableRefusals()
     {
-        var workflow = new UpdateWorkflow(
+        var workflow = new ContentUpdateWorkflow(
             Registry(new FakeUpdate("eco:test")), new FakeSettings());
 
         var invalidMode = await FluentActions.Awaiting(() =>
                 workflow.SetPolicyAsync(
-                    "eco:test", new GameUpdatePolicy("sometimes")))
-            .Should().ThrowAsync<UpdateException>();
-        invalidMode.Which.Code.Should().Be(UpdateErrorCodes.InvalidPolicy);
+                    "eco:test", new ContentUpdatePolicy("sometimes")))
+            .Should().ThrowAsync<ContentUpdateException>();
+        invalidMode.Which.Code.Should().Be(ContentUpdateErrorCodes.InvalidPolicy);
 
         var incompleteWindow = await FluentActions.Awaiting(() =>
                 workflow.SetPolicyAsync(
-                    "eco:test", new GameUpdatePolicy(UpdateModes.Always, "02:00")))
-            .Should().ThrowAsync<UpdateException>();
-        incompleteWindow.Which.Code.Should().Be(UpdateErrorCodes.InvalidPolicy);
+                    "eco:test", new ContentUpdatePolicy(ContentUpdateModes.Always, "02:00")))
+            .Should().ThrowAsync<ContentUpdateException>();
+        incompleteWindow.Which.Code.Should().Be(ContentUpdateErrorCodes.InvalidPolicy);
 
         var unconfirmed = await FluentActions.Awaiting(() =>
                 workflow.ApplyAsync("eco:test"))
-            .Should().ThrowAsync<UpdateException>();
-        unconfirmed.Which.Code.Should().Be(UpdateErrorCodes.ConfirmationRequired);
+            .Should().ThrowAsync<ContentUpdateException>();
+        unconfirmed.Which.Code.Should().Be(ContentUpdateErrorCodes.ConfirmationRequired);
     }
 
     [Fact]
     public async Task ExternalStoresAreNotSchedulable()
     {
         var game = new FakeUpdate("eco:external") { Managed = false };
-        var workflow = new UpdateWorkflow(Registry(game), new FakeSettings());
+        var workflow = new ContentUpdateWorkflow(Registry(game), new FakeSettings());
 
         var failure = await FluentActions.Awaiting(() =>
                 workflow.ListAsync(check: true))
-            .Should().ThrowAsync<UpdateException>();
-        failure.Which.Code.Should().Be(UpdateErrorCodes.NotOwned);
+            .Should().ThrowAsync<ContentUpdateException>();
+        failure.Which.Code.Should().Be(ContentUpdateErrorCodes.NotOwned);
     }
 
     [Fact]
     public async Task AStoreOwnedGameWithAModSurfaceIsSchedulable()
     {
-        // IGameUpdate mutates content, not the install. A game whose binary Steam owns still
+        // IContentUpdate mutates content, not the install. A game whose binary Steam owns still
         // schedules its own mod updates through the same surface.
         var game = new FakeUpdate("eco:external") { Managed = false, Mods = true };
-        var workflow = new UpdateWorkflow(Registry(game), new FakeSettings());
+        var workflow = new ContentUpdateWorkflow(Registry(game), new FakeSettings());
 
         var rows = await workflow.ListAsync(check: true);
 
@@ -85,12 +85,12 @@ public sealed class UpdateWorkflowTests
     {
         var settings = new FakeSettings();
         var game = new FakeUpdate("eco:test") { Available = true };
-        var workflow = new UpdateWorkflow(
+        var workflow = new ContentUpdateWorkflow(
             Registry(game),
             settings,
             new FixedTime(new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero)));
         await workflow.SetPolicyAsync(
-            game.GameId, new GameUpdatePolicy(UpdateModes.OnLaunch));
+            game.GameId, new ContentUpdatePolicy(ContentUpdateModes.OnLaunch));
 
         var gate = await workflow.PrepareLaunchAsync(game.GameId, "main");
 
@@ -114,13 +114,13 @@ public sealed class UpdateWorkflowTests
         var always = new FakeUpdate("eco:always") { Available = true };
         var onLaunch = new FakeUpdate("eco:on-launch") { Available = true };
         var registry = Registry(manual, always, onLaunch);
-        var workflow = new UpdateWorkflow(
+        var workflow = new ContentUpdateWorkflow(
             registry,
             settings,
             new FixedTime(new DateTimeOffset(2026, 12, 7, 12, 0, 0, TimeSpan.Zero)));
-        await workflow.SetPolicyAsync(always.GameId, new GameUpdatePolicy(UpdateModes.Always));
+        await workflow.SetPolicyAsync(always.GameId, new ContentUpdatePolicy(ContentUpdateModes.Always));
         await workflow.SetPolicyAsync(
-            onLaunch.GameId, new GameUpdatePolicy(UpdateModes.OnLaunch));
+            onLaunch.GameId, new ContentUpdatePolicy(ContentUpdateModes.OnLaunch));
 
         (await workflow.PrepareLaunchAsync(manual.GameId, "main")).Attempted.Should().BeFalse();
         (await workflow.PrepareLaunchAsync(onLaunch.GameId, "main")).Updated.Should().BeTrue();
@@ -131,7 +131,7 @@ public sealed class UpdateWorkflowTests
         onLaunch.Applied.Should().Be(1);
     }
 
-    private static GameStatusRegistry Registry(params IGameUpdate[] games)
+    private static GameStatusRegistry Registry(params IContentUpdate[] games)
     {
         var registry = new GameStatusRegistry();
         foreach (var game in games)
@@ -139,7 +139,7 @@ public sealed class UpdateWorkflowTests
         return registry;
     }
 
-    private sealed class FakeUpdate(string gameId) : IGameStatus, IGameUpdate
+    private sealed class FakeUpdate(string gameId) : IGameStatus, IContentUpdate
     {
         public string Id => gameId;
         public string DisplayName => gameId;
@@ -160,33 +160,33 @@ public sealed class UpdateWorkflowTests
                 },
             });
 
-        public Task<GameUpdateCheck> CheckAsync(
+        public Task<ContentUpdateCheck> CheckAsync(
             string? instanceId,
             CancellationToken ct = default) =>
-            Task.FromResult(new GameUpdateCheck(
+            Task.FromResult(new ContentUpdateCheck(
                 GameId, instanceId ?? "main", "old", Available ? "new" : "old",
                 Available, Available ? "update available" : "current", []));
 
-        public Task<GameUpdateResult> ApplyAsync(
-            GameUpdateApplyRequest request,
-            IProgress<GameUpdateProgress>? progress = null,
+        public Task<ContentUpdateResult> ApplyAsync(
+            ContentUpdateApplyRequest request,
+            IProgress<ContentUpdateProgress>? progress = null,
             CancellationToken ct = default)
         {
             if (FailApply)
-                throw new UpdateException(UpdateErrorCodes.ApplyFailed, "adapter failed");
+                throw new ContentUpdateException(ContentUpdateErrorCodes.ApplyFailed, "adapter failed");
             Applied++;
-            return Task.FromResult(new GameUpdateResult(
+            return Task.FromResult(new ContentUpdateResult(
                 GameId, request.InstanceId ?? "main", true, "old", "new", 1, "updated",
                 ["mod:change"]));
         }
     }
 
-    private sealed class FakeSettings : IUpdatePolicySettings
+    private sealed class FakeSettings : IContentUpdatePolicySettings
     {
         private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal)
         {
-            [UpdateSettingKeys.Policies] = "{}",
-            [UpdateSettingKeys.MaxConcurrency] = "1",
+            [ContentUpdateSettingKeys.Policies] = "{}",
+            [ContentUpdateSettingKeys.MaxConcurrency] = "1",
         };
 
         public string this[string key]

@@ -2,7 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Re.Abi;
-using Re.Application.Updates;
+using Re.Application.ContentUpdates;
 using Re.Cli.App;
 using Re.Kernel;
 using Re.Product;
@@ -10,9 +10,10 @@ using Re.Testing;
 
 namespace Re.Cli.Tests;
 
-/// <summary>The update surface reads one policy store and discovers IGameUpdate from the same game
-/// registration; external stores never appear because they do not claim Rook-owned installs.</summary>
-public sealed class UpdateCommandTests
+/// <summary>The content-update surface reads one policy store and discovers IContentUpdate from the
+/// same game registration. A store-owned game appears only when it also declares a mod surface,
+/// because the capability mutates content and never the install.</summary>
+public sealed class ContentUpdateCommandTests
 {
     [Fact]
     public async Task ListPolicyAndApplyUseTheSharedWorkflow()
@@ -20,38 +21,38 @@ public sealed class UpdateCommandTests
         var games = new GameStatusRegistry();
         var game = new FakeUpdate();
         games.Add(game);
-        var workflow = new UpdateWorkflow(games, new FakeSettings());
+        var workflow = new ContentUpdateWorkflow(games, new FakeSettings());
         var operations = new UpdatePolicyProductOperations(
             new UpdatePolicyProductPluginService(workflow));
         var context = new NoContext();
 
         var listed = await operations.ExecuteAsync(
-            "updates.list", new UpdatesListInput(Check: true), context, CancellationToken.None);
+            "content.update.list", new ContentUpdateListInput(Check: true), context, CancellationToken.None);
         listed.Succeeded.Should().BeTrue();
-        listed.Payload.Should().BeOfType<LauncherGameUpdateList>()
+        listed.Payload.Should().BeOfType<LauncherContentUpdateList>()
             .Which.Updates.Should().ContainSingle(row => row.GameId == "eco:test");
 
         var policy = await operations.ExecuteAsync(
-            "updates.policy",
-            new UpdatesPolicyInput("eco:test", UpdateModes.OnLaunch, "02:00-06:00"),
+            "content.update.policy",
+            new ContentUpdatePolicyInput("eco:test", ContentUpdateModes.OnLaunch, "02:00-06:00"),
             context, CancellationToken.None);
         policy.Succeeded.Should().BeTrue();
 
         var refused = await operations.ExecuteAsync(
-            "updates.apply", new UpdatesApplyInput("eco:test"), context, CancellationToken.None);
+            "content.update.apply", new ContentUpdateApplyInput("eco:test"), context, CancellationToken.None);
         refused.Succeeded.Should().BeFalse();
-        refused.Error!.Code.Should().Be(UpdateErrorCodes.ConfirmationRequired);
+        refused.Error!.Code.Should().Be(ContentUpdateErrorCodes.ConfirmationRequired);
 
         var applied = await operations.ExecuteAsync(
-            "updates.apply", new UpdatesApplyInput("eco:test", Confirmed: true),
+            "content.update.apply", new ContentUpdateApplyInput("eco:test", Confirmed: true),
             context, CancellationToken.None);
         applied.Succeeded.Should().BeTrue();
-        applied.Payload.Should().BeOfType<LauncherGameUpdateApplyView>()
+        applied.Payload.Should().BeOfType<LauncherContentUpdateApplyView>()
             .Which.Updated.Should().BeTrue();
         game.Applied.Should().Be(1);
     }
 
-    private sealed class FakeUpdate : IGameStatus, IGameUpdate
+    private sealed class FakeUpdate : IGameStatus, IContentUpdate
     {
         public string Id => "eco:test";
         public string DisplayName => "Test";
@@ -64,29 +65,29 @@ public sealed class UpdateCommandTests
                 Capabilities = new GameCapabilities { ManagesInstall = true },
             });
 
-        public Task<GameUpdateCheck> CheckAsync(
+        public Task<ContentUpdateCheck> CheckAsync(
             string? instanceId,
             CancellationToken ct = default) =>
-            Task.FromResult(new GameUpdateCheck(
+            Task.FromResult(new ContentUpdateCheck(
                 GameId, instanceId, "old", "new", true, "update available", ["mod:change"]));
 
-        public Task<GameUpdateResult> ApplyAsync(
-            GameUpdateApplyRequest request,
-            IProgress<GameUpdateProgress>? progress = null,
+        public Task<ContentUpdateResult> ApplyAsync(
+            ContentUpdateApplyRequest request,
+            IProgress<ContentUpdateProgress>? progress = null,
             CancellationToken ct = default)
         {
             Applied++;
-            return Task.FromResult(new GameUpdateResult(
+            return Task.FromResult(new ContentUpdateResult(
                 GameId, request.InstanceId, true, "old", "new", 1, "updated", ["mod:change"]));
         }
     }
 
-    private sealed class FakeSettings : IUpdatePolicySettings
+    private sealed class FakeSettings : IContentUpdatePolicySettings
     {
         private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal)
         {
-            [UpdateSettingKeys.Policies] = "{}",
-            [UpdateSettingKeys.MaxConcurrency] = "1",
+            [ContentUpdateSettingKeys.Policies] = "{}",
+            [ContentUpdateSettingKeys.MaxConcurrency] = "1",
         };
 
         public Task<string> ReadAsync(string key, CancellationToken ct = default) =>

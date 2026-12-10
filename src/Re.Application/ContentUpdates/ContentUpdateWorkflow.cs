@@ -2,16 +2,16 @@ using System.Globalization;
 using System.Text.Json;
 using Re.Product;
 
-namespace Re.Application.Updates;
+namespace Re.Application.ContentUpdates;
 
-/// <summary>Discovers a game's optional <see cref="IGameUpdate"/> capability from the same
+/// <summary>Discovers a game's optional <see cref="IContentUpdate"/> capability from the same
 /// registration as its <see cref="IGameStatus"/>, owns the durable per-game policy and runs the
 /// policy gate before a Rook-owned launch. The game owns the update mutation; the platform owns
 /// ownership checks, the window, the concurrency cap and the stable refusals.</summary>
-public sealed class UpdateWorkflow(
+public sealed class ContentUpdateWorkflow(
     IGameStatusRegistry games,
-    IUpdatePolicySettings settings,
-    TimeProvider? time = null) : IUpdateGate
+    IContentUpdatePolicySettings settings,
+    TimeProvider? time = null) : IContentUpdateGate
 {
     /// <summary>The smallest and largest accepted global concurrency cap.</summary>
     public const int MinimumConcurrency = 1;
@@ -21,21 +21,21 @@ public sealed class UpdateWorkflow(
 
     private static readonly string[] Modes =
     [
-        UpdateModes.Manual,
-        UpdateModes.OnLaunch,
-        UpdateModes.Always,
-        UpdateModes.HighPriority,
+        ContentUpdateModes.Manual,
+        ContentUpdateModes.OnLaunch,
+        ContentUpdateModes.Always,
+        ContentUpdateModes.HighPriority,
     ];
 
     private readonly IGameStatusRegistry _games =
         games ?? throw new ArgumentNullException(nameof(games));
-    private readonly IUpdatePolicySettings _settings =
+    private readonly IContentUpdatePolicySettings _settings =
         settings ?? throw new ArgumentNullException(nameof(settings));
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
-    /// <summary>Lists the Rook-owned games that expose updates. With <paramref name="check"/> the
+    /// <summary>Lists the games whose managed content Rook can update. With <paramref name="check"/> the
     /// game's update source is queried; without it only the durable policy is read.</summary>
-    public async Task<IReadOnlyList<GameUpdateStatus>> ListAsync(
+    public async Task<IReadOnlyList<ContentUpdateStatus>> ListAsync(
         string? gameId = null,
         string? instanceId = null,
         bool check = false,
@@ -43,12 +43,12 @@ public sealed class UpdateWorkflow(
     {
         var candidates = await CandidatesAsync(gameId, ct).ConfigureAwait(false);
         var policies = await ReadPoliciesAsync(ct).ConfigureAwait(false);
-        var rows = new List<GameUpdateStatus>(candidates.Count);
+        var rows = new List<ContentUpdateStatus>(candidates.Count);
         foreach (var candidate in candidates)
         {
             ct.ThrowIfCancellationRequested();
             var policy = PolicyFor(policies, candidate.Update.GameId);
-            GameUpdateCheck? update = null;
+            ContentUpdateCheck? update = null;
             string? warning = null;
             if (check)
             {
@@ -57,7 +57,7 @@ public sealed class UpdateWorkflow(
                     update = await candidate.Update.CheckAsync(instanceId, ct).ConfigureAwait(false);
                     ValidateCheck(candidate.Update.GameId, update);
                 }
-                catch (UpdateException exception)
+                catch (ContentUpdateException exception)
                 {
                     warning = exception.Message;
                 }
@@ -69,7 +69,7 @@ public sealed class UpdateWorkflow(
 
             var now = _time.GetLocalNow();
             var due = Due(policy, now);
-            rows.Add(new GameUpdateStatus(
+            rows.Add(new ContentUpdateStatus(
                 candidate.Update.GameId,
                 update?.InstanceId ?? instanceId,
                 policy.Mode,
@@ -85,7 +85,7 @@ public sealed class UpdateWorkflow(
     }
 
     /// <summary>Gets one game's durable policy.</summary>
-    public async Task<GameUpdatePolicy> GetPolicyAsync(
+    public async Task<ContentUpdatePolicy> GetPolicyAsync(
         string gameId,
         CancellationToken ct = default)
     {
@@ -95,9 +95,9 @@ public sealed class UpdateWorkflow(
     }
 
     /// <summary>Replaces one game's policy after validating the mode and local-time window.</summary>
-    public async Task<GameUpdatePolicy> SetPolicyAsync(
+    public async Task<ContentUpdatePolicy> SetPolicyAsync(
         string gameId,
-        GameUpdatePolicy policy,
+        ContentUpdatePolicy policy,
         CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gameId);
@@ -106,7 +106,7 @@ public sealed class UpdateWorkflow(
         var policies = await ReadPoliciesAsync(ct).ConfigureAwait(false);
         policies[gameId] = normalized;
         await _settings.WriteAsync(
-                UpdateSettingKeys.Policies,
+                ContentUpdateSettingKeys.Policies,
                 JsonSerializer.Serialize(policies),
                 ct)
             .ConfigureAwait(false);
@@ -118,7 +118,7 @@ public sealed class UpdateWorkflow(
     public async Task<int> GetMaxConcurrencyAsync(CancellationToken ct = default)
     {
         var setting = await _settings.ReadAsync(
-                UpdateSettingKeys.MaxConcurrency, ct)
+                ContentUpdateSettingKeys.MaxConcurrency, ct)
             .ConfigureAwait(false);
         return int.TryParse(setting, NumberStyles.Integer, CultureInfo.InvariantCulture,
                    out var value)
@@ -128,17 +128,17 @@ public sealed class UpdateWorkflow(
 
     /// <summary>Checks and applies one game explicitly. The caller has already confirmed the write
     /// through the command's <c>--yes</c>; a manual policy is allowed here by design.</summary>
-    public async Task<GameUpdateResult> ApplyAsync(
+    public async Task<ContentUpdateResult> ApplyAsync(
         string gameId,
         string? instanceId = null,
         bool confirmed = false,
-        IProgress<GameUpdateProgress>? progress = null,
+        IProgress<ContentUpdateProgress>? progress = null,
         CancellationToken ct = default)
     {
         if (!confirmed)
         {
-            throw new UpdateException(
-                UpdateErrorCodes.ConfirmationRequired,
+            throw new ContentUpdateException(
+                ContentUpdateErrorCodes.ConfirmationRequired,
                 "Updating content writes files. Re-run with --yes to confirm.");
         }
 
@@ -149,16 +149,16 @@ public sealed class UpdateWorkflow(
     /// <summary>Applies every game whose policy is <c>always</c> or <c>high-priority</c> and whose
     /// window is open. High-priority ignores the window. At most the global concurrency cap run at
     /// once; a failure is returned to the caller as a typed refusal before any later game starts.</summary>
-    public async Task<IReadOnlyList<GameUpdateResult>> RunDueAsync(
+    public async Task<IReadOnlyList<ContentUpdateResult>> RunDueAsync(
         string? gameId = null,
         bool confirmed = false,
-        IProgress<GameUpdateProgress>? progress = null,
+        IProgress<ContentUpdateProgress>? progress = null,
         CancellationToken ct = default)
     {
         if (!confirmed)
         {
-            throw new UpdateException(
-                UpdateErrorCodes.ConfirmationRequired,
+            throw new ContentUpdateException(
+                ContentUpdateErrorCodes.ConfirmationRequired,
                 "Updating content writes files. Re-run with --yes to confirm.");
         }
 
@@ -169,8 +169,8 @@ public sealed class UpdateWorkflow(
             .Where(candidate =>
             {
                 var policy = PolicyFor(policies, candidate.Update.GameId);
-                return policy.Mode is UpdateModes.Always or UpdateModes.HighPriority
-                    && (policy.Mode == UpdateModes.HighPriority || IsWithinWindow(policy, now));
+                return policy.Mode is ContentUpdateModes.Always or ContentUpdateModes.HighPriority
+                    && (policy.Mode == ContentUpdateModes.HighPriority || IsWithinWindow(policy, now));
             })
             .ToArray();
         if (due.Length == 0)
@@ -195,30 +195,30 @@ public sealed class UpdateWorkflow(
 
     /// <summary>The launch gate. It never turns an unavailable update into a failed launch: a policy
     /// refusal or adapter failure travels as a warning, and the game still starts.</summary>
-    public async Task<GameUpdateGate> PrepareLaunchAsync(
+    public async Task<ContentUpdateGate> PrepareLaunchAsync(
         string gameId,
         string? instanceId,
         CancellationToken ct = default)
     {
         Candidate candidate;
-        GameUpdatePolicy policy;
+        ContentUpdatePolicy policy;
         try
         {
             candidate = await ResolveAsync(gameId, ct).ConfigureAwait(false);
             policy = await GetPolicyAsync(gameId, ct).ConfigureAwait(false);
         }
-        catch (UpdateException exception)
+        catch (ContentUpdateException exception)
         {
-            return new GameUpdateGate(false, false, exception.Message);
+            return new ContentUpdateGate(false, false, exception.Message);
         }
 
-        if (policy.Mode == UpdateModes.Manual)
-            return new GameUpdateGate(false, false);
+        if (policy.Mode == ContentUpdateModes.Manual)
+            return new ContentUpdateGate(false, false);
 
         var now = _time.GetLocalNow();
-        if (policy.Mode != UpdateModes.HighPriority && !IsWithinWindow(policy, now))
+        if (policy.Mode != ContentUpdateModes.HighPriority && !IsWithinWindow(policy, now))
         {
-            return new GameUpdateGate(
+            return new ContentUpdateGate(
                 false, false, $"Update window is closed ({policy.WindowStart}-{policy.WindowEnd}).");
         }
 
@@ -227,54 +227,54 @@ public sealed class UpdateWorkflow(
             var check = await candidate.Update.CheckAsync(instanceId, ct).ConfigureAwait(false);
             ValidateCheck(candidate.Update.GameId, check);
             if (!check.Available)
-                return new GameUpdateGate(true, false);
+                return new ContentUpdateGate(true, false);
 
             var result = await ApplyCoreAsync(candidate, instanceId, null, ct).ConfigureAwait(false);
-            return new GameUpdateGate(
+            return new ContentUpdateGate(
                 true, result.Updated, null, result.FromVersion, result.ToVersion);
         }
-        catch (UpdateException exception)
+        catch (ContentUpdateException exception)
         {
-            return new GameUpdateGate(true, false, exception.Message);
+            return new ContentUpdateGate(true, false, exception.Message);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return new GameUpdateGate(true, false, exception.Message);
+            return new ContentUpdateGate(true, false, exception.Message);
         }
     }
 
-    private async Task<GameUpdateResult> ApplyCoreAsync(
+    private async Task<ContentUpdateResult> ApplyCoreAsync(
         Candidate candidate,
         string? instanceId,
-        IProgress<GameUpdateProgress>? progress,
+        IProgress<ContentUpdateProgress>? progress,
         CancellationToken ct)
     {
         try
         {
             var result = await candidate.Update.ApplyAsync(
-                    new GameUpdateApplyRequest(candidate.Update.GameId, instanceId, Confirmed: true),
+                    new ContentUpdateApplyRequest(candidate.Update.GameId, instanceId, Confirmed: true),
                     progress,
                     ct)
                 .ConfigureAwait(false)
-                ?? throw new UpdateException(
-                    UpdateErrorCodes.ApplyFailed,
+                ?? throw new ContentUpdateException(
+                    ContentUpdateErrorCodes.ApplyFailed,
                     $"Game '{candidate.Update.GameId}' returned no update result.");
             if (!string.Equals(result.GameId, candidate.Update.GameId, StringComparison.Ordinal))
             {
-                throw new UpdateException(
-                    UpdateErrorCodes.ApplyFailed,
+                throw new ContentUpdateException(
+                    ContentUpdateErrorCodes.ApplyFailed,
                     $"Game '{candidate.Update.GameId}' returned a result for '{result.GameId}'.");
             }
 
             return result;
         }
-        catch (UpdateException)
+        catch (ContentUpdateException)
         {
             throw;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            throw new UpdateException(UpdateErrorCodes.ApplyFailed, exception.Message);
+            throw new ContentUpdateException(ContentUpdateErrorCodes.ApplyFailed, exception.Message);
         }
     }
 
@@ -288,7 +288,7 @@ public sealed class UpdateWorkflow(
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var candidates = new List<Candidate>();
         foreach (var update in byId.Values
-                     .OfType<IGameUpdate>()
+                     .OfType<IContentUpdate>()
                      .Where(update => string.IsNullOrWhiteSpace(gameId)
                          || string.Equals(update.GameId, gameId, StringComparison.OrdinalIgnoreCase))
                      .OrderBy(update => update.GameId, StringComparer.Ordinal))
@@ -296,7 +296,7 @@ public sealed class UpdateWorkflow(
             if (!byId.TryGetValue(update.GameId, out var status))
                 continue;
             var inspected = await status.InspectAsync(ct).ConfigureAwait(false);
-            // IGameUpdate mutates content, never the install. A store-owned game whose binary the
+            // IContentUpdate mutates content, never the install. A store-owned game whose binary the
             // launcher must not touch can still schedule its own mod updates, so the mod surface is
             // the second qualifying capability.
             if (!inspected.Capabilities.ManagesInstall && !inspected.Capabilities.HasMods)
@@ -307,11 +307,11 @@ public sealed class UpdateWorkflow(
         var candidateRows = candidates.ToArray();
         if (candidateRows.Length == 0)
         {
-            var any = statuses.OfType<IGameUpdate>().Any(update =>
+            var any = statuses.OfType<IContentUpdate>().Any(update =>
                 string.IsNullOrWhiteSpace(gameId)
                 || string.Equals(update.GameId, gameId, StringComparison.OrdinalIgnoreCase));
-            throw new UpdateException(
-                any ? UpdateErrorCodes.NotOwned : UpdateErrorCodes.NoCapability,
+            throw new ContentUpdateException(
+                any ? ContentUpdateErrorCodes.NotOwned : ContentUpdateErrorCodes.NoCapability,
                 string.IsNullOrWhiteSpace(gameId)
                     ? any
                         ? "No installed game exposes Rook-managed content to update."
@@ -331,55 +331,55 @@ public sealed class UpdateWorkflow(
         return candidates.Count switch
         {
             1 => candidates[0],
-            _ => throw new UpdateException(
-                UpdateErrorCodes.AmbiguousGame,
+            _ => throw new ContentUpdateException(
+                ContentUpdateErrorCodes.AmbiguousGame,
                 $"Several games expose updates for '{gameId}'."),
         };
     }
 
-    private static void ValidateCheck(string gameId, GameUpdateCheck check)
+    private static void ValidateCheck(string gameId, ContentUpdateCheck check)
     {
         if (check is null || !string.Equals(check.GameId, gameId, StringComparison.Ordinal))
         {
-            throw new UpdateException(
-                UpdateErrorCodes.CheckFailed,
+            throw new ContentUpdateException(
+                ContentUpdateErrorCodes.CheckFailed,
                 $"Game '{gameId}' returned a check for a different game.");
         }
     }
 
-    private async Task<Dictionary<string, GameUpdatePolicy>> ReadPoliciesAsync(
+    private async Task<Dictionary<string, ContentUpdatePolicy>> ReadPoliciesAsync(
         CancellationToken ct)
     {
-        var setting = await _settings.ReadAsync(UpdateSettingKeys.Policies, ct)
+        var setting = await _settings.ReadAsync(ContentUpdateSettingKeys.Policies, ct)
             .ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(setting) || setting == "{}")
-            return new Dictionary<string, GameUpdatePolicy>(StringComparer.Ordinal);
+            return new Dictionary<string, ContentUpdatePolicy>(StringComparer.Ordinal);
         try
         {
-            return JsonSerializer.Deserialize<Dictionary<string, GameUpdatePolicy>>(
+            return JsonSerializer.Deserialize<Dictionary<string, ContentUpdatePolicy>>(
                        setting)
-                   ?? new Dictionary<string, GameUpdatePolicy>(StringComparer.Ordinal);
+                   ?? new Dictionary<string, ContentUpdatePolicy>(StringComparer.Ordinal);
         }
         catch (JsonException exception)
         {
-            throw new UpdateException(
-                UpdateErrorCodes.InvalidPolicy,
+            throw new ContentUpdateException(
+                ContentUpdateErrorCodes.InvalidPolicy,
                 $"The stored update policy is not valid JSON: {exception.Message}");
         }
     }
 
-    private static GameUpdatePolicy PolicyFor(
-        Dictionary<string, GameUpdatePolicy> policies,
+    private static ContentUpdatePolicy PolicyFor(
+        Dictionary<string, ContentUpdatePolicy> policies,
         string gameId) =>
-        policies.TryGetValue(gameId, out var policy) ? policy : GameUpdatePolicy.Default;
+        policies.TryGetValue(gameId, out var policy) ? policy : ContentUpdatePolicy.Default;
 
-    private static GameUpdatePolicy Normalize(GameUpdatePolicy policy)
+    private static ContentUpdatePolicy Normalize(ContentUpdatePolicy policy)
     {
         var mode = policy.Mode.Trim().ToLowerInvariant();
         if (!Modes.Contains(mode, StringComparer.Ordinal))
         {
-            throw new UpdateException(
-                UpdateErrorCodes.InvalidPolicy,
+            throw new ContentUpdateException(
+                ContentUpdateErrorCodes.InvalidPolicy,
                 $"Unknown update mode '{policy.Mode}'. Use "
                 + string.Join(", ", Modes) + ".");
         }
@@ -388,18 +388,18 @@ public sealed class UpdateWorkflow(
         var end = NormalizeTime(policy.WindowEnd, "window end");
         if ((start is null) != (end is null))
         {
-            throw new UpdateException(
-                UpdateErrorCodes.InvalidPolicy,
+            throw new ContentUpdateException(
+                ContentUpdateErrorCodes.InvalidPolicy,
                 "An update window needs both a start and an end, or neither.");
         }
         if (start is not null && string.Equals(start, end, StringComparison.Ordinal))
         {
-            throw new UpdateException(
-                UpdateErrorCodes.InvalidPolicy,
+            throw new ContentUpdateException(
+                ContentUpdateErrorCodes.InvalidPolicy,
                 "An update window must not start and end at the same minute.");
         }
 
-        return new GameUpdatePolicy(mode, start, end);
+        return new ContentUpdatePolicy(mode, start, end);
     }
 
     private static string? NormalizeTime(string? value, string label)
@@ -410,22 +410,22 @@ public sealed class UpdateWorkflow(
                 value.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None,
                 out var parsed))
         {
-            throw new UpdateException(
-                UpdateErrorCodes.InvalidPolicy,
+            throw new ContentUpdateException(
+                ContentUpdateErrorCodes.InvalidPolicy,
                 $"The {label} must be HH:mm in local time.");
         }
 
         return parsed.ToString("HH:mm", CultureInfo.InvariantCulture);
     }
 
-    private static bool Due(GameUpdatePolicy policy, DateTimeOffset now) => policy.Mode switch
+    private static bool Due(ContentUpdatePolicy policy, DateTimeOffset now) => policy.Mode switch
     {
-        UpdateModes.Always => IsWithinWindow(policy, now),
-        UpdateModes.HighPriority => true,
+        ContentUpdateModes.Always => IsWithinWindow(policy, now),
+        ContentUpdateModes.HighPriority => true,
         _ => false,
     };
 
-    private static bool IsWithinWindow(GameUpdatePolicy policy, DateTimeOffset now)
+    private static bool IsWithinWindow(ContentUpdatePolicy policy, DateTimeOffset now)
     {
         if (policy.WindowStart is null || policy.WindowEnd is null)
             return true;
@@ -437,14 +437,14 @@ public sealed class UpdateWorkflow(
             : local >= start || local < end;
     }
 
-    private static string DescribePolicy(GameUpdatePolicy policy, bool due) => policy.Mode switch
+    private static string DescribePolicy(ContentUpdatePolicy policy, bool due) => policy.Mode switch
     {
-        UpdateModes.Manual => "manual; run `rl updates apply <game> --yes`",
-        UpdateModes.OnLaunch => "checked before launch",
-        UpdateModes.Always => due ? "due within the update window" : "waiting for the update window",
-        UpdateModes.HighPriority => "high priority; checked before launch",
+        ContentUpdateModes.Manual => "manual; run `rl content update apply <game> --yes`",
+        ContentUpdateModes.OnLaunch => "checked before launch",
+        ContentUpdateModes.Always => due ? "due within the update window" : "waiting for the update window",
+        ContentUpdateModes.HighPriority => "high priority; checked before launch",
         _ => policy.Mode,
     };
 
-    private sealed record Candidate(IGameUpdate Update, IGameStatus? Status);
+    private sealed record Candidate(IContentUpdate Update, IGameStatus? Status);
 }

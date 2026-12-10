@@ -314,31 +314,31 @@ the neutral surface. `list` is newest first, `open --path` prints the file inste
 the desktop, and `share --to DIR` copies without overwriting either the original or an existing
 destination. A game with no captures simply does not implement the interface.
 
-A game may also implement `IGameUpdate` on the same status object when it owns content it can
+A game may also implement `IContentUpdate` on the same status object when it owns content it can
 move. The game checks its own source and applies the mutation; the platform admits it on
 `GameCapabilities.ManagesInstall` or `HasMods`, then enforces the durable per-game policy, the
 local-time window and the global concurrency cap:
 
 ```csharp
-internal sealed class AcmeGameStatus(...) : IGameStatus, IGameUpdate
+internal sealed class AcmeGameStatus(...) : IGameStatus, IContentUpdate
 {
     public string GameId => Id;
 
-    public Task<GameUpdateCheck> CheckAsync(string? instanceId, CancellationToken ct) =>
+    public Task<ContentUpdateCheck> CheckAsync(string? instanceId, CancellationToken ct) =>
         // read-only comparison of current and available content; no durable write
         ...;
 
-    public Task<GameUpdateResult> ApplyAsync(
-        GameUpdateApplyRequest request, IProgress<GameUpdateProgress>? progress,
+    public Task<ContentUpdateResult> ApplyAsync(
+        ContentUpdateApplyRequest request, IProgress<ContentUpdateProgress>? progress,
         CancellationToken ct) =>
         // the game's existing governed mutation path, not a second installer
         ...;
 }
 ```
 
-`rl updates list|policy|apply|run` is the neutral surface. Modes are `manual`, `on-launch`,
+`rl content update list|policy|apply|run` is the neutral surface. Modes are `manual`, `on-launch`,
 `always` and `high-priority`; `--window HH:mm-HH:mm` uses local time and may wrap midnight. A launch
-path calls `IUpdateGate.PrepareLaunchAsync`; an adapter failure becomes a warning, never a failed
+path calls `IContentUpdateGate.PrepareLaunchAsync`; an adapter failure becomes a warning, never a failed
 launch. A game that does not implement the interface — or whose install is owned by an external
 store — is never updated by the platform.
 

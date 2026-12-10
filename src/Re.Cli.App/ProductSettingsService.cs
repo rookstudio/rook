@@ -28,7 +28,7 @@ internal sealed record ProductSettingDefinition(
 /// <summary>Reads and writes product settings through the component store. Environment variables
 /// win over stored values, and stored values win over defaults; the reported source makes that
 /// precedence visible instead of silently flattening it.</summary>
-internal sealed class ProductSettingsService(IStore store, ProductPaths? paths = null) : ISettingsService, IUpdatePolicySettings
+internal sealed class ProductSettingsService(IStore store, ProductPaths? paths = null) : ISettingsService, IContentUpdatePolicySettings
 {
     private static EntityRef Ref() => new(ProductSettingsRecord.ComponentId, "product");
 
@@ -118,11 +118,11 @@ internal sealed class ProductSettingsService(IStore store, ProductPaths? paths =
         return Resolve(definition, values);
     }
 
-    async Task<string> IUpdatePolicySettings.ReadAsync(
+    async Task<string> IContentUpdatePolicySettings.ReadAsync(
         string key, CancellationToken ct) =>
         (await GetAsync(key, ct).ConfigureAwait(false)).Value;
 
-    async Task IUpdatePolicySettings.WriteAsync(
+    async Task IContentUpdatePolicySettings.WriteAsync(
         string key, string value, CancellationToken ct) =>
         await SetAsync(key, value, ct).ConfigureAwait(false);
 

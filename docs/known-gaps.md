@@ -163,8 +163,9 @@ supported.
 ## Product behavior
 
 - Shared profiles move by code, file or feed. There is no hosted discovery directory or account
-  backend; a follower needs the owner to publish a new revision. Tracked daemon sync is the
-  unattended path; a one-shot CLI process schedules nothing.
+  backend; a follower needs the owner to publish a new revision. The daemon checks tracked feeds
+  unattended but applies only profiles with per-profile auto-apply on; a one-shot CLI process
+  schedules nothing. Rollback restores a stored generation on this machine and needs no feed.
 - Shared attachments are capped at 24 MiB total; worlds and large asset packs remain outside the
   feature.
 - Plan-time metadata reads happen before a reconciliation capability exists and are outside the

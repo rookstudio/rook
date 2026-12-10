@@ -13,13 +13,23 @@ public enum ShareRole
     Followed,
 }
 
-/// <summary>One applied generation, retained for an audit trail and a later rollback decision.
-/// The adapter keeps the local generation; this record only remembers what was applied.</summary>
+/// <summary>One applied generation, retained for an audit trail and a later rollback. The snapshot
+/// is the canonical document with attachment data replaced by the blob digests; a row written by
+/// an earlier build may not carry one, in which case that generation is not rollbackable.</summary>
 public sealed record ShareAppliedRevision(
     int Revision,
     string RevisionId,
     string? LocalTarget,
-    DateTimeOffset AppliedAt);
+    DateTimeOffset AppliedAt)
+{
+    /// <summary>The generation as it was applied. Null on a legacy row that only stored the
+    /// revision number and id.</summary>
+    public ShareProfileDocument? Document { get; init; }
+
+    /// <summary>The platform checkpoint taken immediately before this generation was applied, or
+    /// null when the target declared no checkpoint or the row predates checkpointing.</summary>
+    public string? CheckpointId { get; init; }
+}
 
 /// <summary>The durable record behind one shared profile. It stores the canonical document with
 /// attachment bytes stripped (the blob store owns those), plus the linkage to the local instance
@@ -30,7 +40,9 @@ public sealed record ShareRecord
     /// <summary>The component kind the host registers.</summary>
     public const string ComponentId = "re.sharing/profile";
 
-    /// <summary>The schema this build writes.</summary>
+    /// <summary>The schema this build writes. Optional properties may be added without a bump so
+    /// existing rows keep loading; removing one needs a migration instead of a version bump that
+    /// would quarantine the old record.</summary>
     public const int SchemaVersion = 1;
 
     /// <summary>The profile id, also the store entity id.</summary>
@@ -53,12 +65,21 @@ public sealed record ShareRecord
     /// <summary>The local target's display name at the last apply.</summary>
     public string? LocalTargetName { get; init; }
 
+    /// <summary>The platform target kind token (<c>instance</c>, <c>profile</c> or <c>global</c>)
+    /// observed at the last apply. A feed that would move this record to another kind is refused
+    /// instead of silently changing what the followed target means.</summary>
+    public string? TargetKind { get; init; }
+
     /// <summary>A file path or http(s) URL that serves the newest code for this profile, or null
     /// when the profile is a one-shot snapshot.</summary>
     public string? Feed { get; init; }
 
     /// <summary><c>pinned</c> never auto-updates; <c>track</c> follows <see cref="Feed"/>.</summary>
     public string Policy { get; init; } = PolicyNames.Pinned;
+
+    /// <summary>Whether the background timer may apply a newer revision without a person running
+    /// an update. Off by default, so following a feed only checks until the user opts in.</summary>
+    public bool AutoApply { get; init; }
 
     /// <summary>The adapter fingerprint of managed state at the last apply, used to detect local
     /// edits before an automatic update.</summary>
@@ -67,8 +88,14 @@ public sealed record ShareRecord
     /// <summary><c>code</c>, <c>file</c> or <c>url</c>.</summary>
     public string SourceKind { get; init; } = "code";
 
-    /// <summary>Whether the follow already consented to the profile's declared sources.</summary>
+    /// <summary>Legacy schema-1 flag. Older builds stored a single bit meaning "every source this
+    /// document declared at import". New writes leave it false; <see cref="ConsentSourcePrefixes"/>
+    /// is authoritative and a prefix added by a later revision is not covered by this bit.</summary>
     public bool ConsentSources { get; init; }
+
+    /// <summary>The exact source prefixes this record may reach. A later revision that declares a
+    /// new prefix is reported as consent-required until the caller grants it.</summary>
+    public IReadOnlyList<string> ConsentSourcePrefixes { get; init; } = [];
 
     /// <summary>Whether the follow already consented to local writes.</summary>
     public bool ConsentWrite { get; init; }
@@ -78,9 +105,6 @@ public sealed record ShareRecord
 
     /// <summary>Whether the follow already consented to replacing existing files.</summary>
     public bool ConsentReplace { get; init; }
-
-    /// <summary>Whether an automatic update may overwrite local edits.</summary>
-    public bool ConsentLocalChanges { get; init; }
 
     /// <summary>Whether an owner capture included user-owned files; a refresh repeats the same
     /// choice rather than silently adding or dropping configs.</summary>

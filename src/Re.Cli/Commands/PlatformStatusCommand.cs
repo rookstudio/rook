@@ -328,6 +328,7 @@ internal static class GameStatusProjection
         status.SelectedInstanceId,
         status.SelectedAccountId)
     {
+        Targets = status.Targets.Select(GameTargetTokens.View).ToArray(),
         Capabilities = status.Capabilities,
         InstallState = status.InstallState,
         InstallDetail = status.InstallDetail,

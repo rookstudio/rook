@@ -415,6 +415,7 @@ class GameCapabilities {
     this.hasMods = false,
     this.managesInstall = false,
     this.managesLaunch = false,
+    this.requiresCurrentVersion = false,
     this.externalStore = '',
   });
 
@@ -423,6 +424,7 @@ class GameCapabilities {
   final bool hasMods;
   final bool managesInstall;
   final bool managesLaunch;
+  final bool requiresCurrentVersion;
 
   /// Empty when the launcher owns install and launch.
   final String externalStore;
@@ -435,6 +437,7 @@ class GameCapabilities {
       hasMods: _bool(value['hasMods']),
       managesInstall: _bool(value['managesInstall']),
       managesLaunch: _bool(value['managesLaunch']),
+      requiresCurrentVersion: _bool(value['requiresCurrentVersion']),
       externalStore: _string(value['externalStore']),
     );
   }
@@ -445,6 +448,7 @@ class GameCapabilities {
     hasMods: hasMods,
     managesInstall: managesInstall,
     managesLaunch: managesLaunch,
+    requiresCurrentVersion: requiresCurrentVersion,
     externalStore: externalStore,
   );
 }

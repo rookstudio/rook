@@ -82,6 +82,43 @@ public sealed record LauncherNextCommand(string Route, IReadOnlyList<string> Arg
     }
 }
 
+/// <summary>One local workspace target as a GUI or terminal surface reads it.</summary>
+public sealed record LauncherGameTargetView(
+    string GameId,
+    string GameName,
+    string Id,
+    string Name,
+    string Kind,
+    string Isolation,
+    string? Version,
+    int ContentCount,
+    bool Active,
+    bool Installed,
+    string? Detail)
+{
+    /// <summary>The stable capability tokens the target declares.</summary>
+    public IReadOnlyList<string> Capabilities { get; init; } = [];
+
+    /// <summary>Game-owned display facts keyed by a stable token.</summary>
+    public IReadOnlyDictionary<string, string> Facts { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Whether the game exposes an explicit activation rule.</summary>
+    public bool CanSelect { get; init; }
+
+    /// <summary>Whether the game exposes a creation rule for this target family.</summary>
+    public bool CanCreate { get; init; }
+
+    /// <summary>Whether the game exposes a deletion rule for this target.</summary>
+    public bool CanDelete { get; init; }
+
+    /// <summary>Whether the platform may apply a newer revision without a person.</summary>
+    public bool AllowsAutoApply { get; init; }
+
+    /// <summary>Whether the game must be closed before the target changes.</summary>
+    public bool RequiresClosedGame { get; init; }
+}
+
 /// <summary>One installed game as a GUI or terminal surface reads it: readiness, install evidence,
 /// selection and every instance. This is the wire projection of <see cref="GameStatus"/>; the
 /// contribution model is not serialized directly, so a surface never depends on a game's internal
@@ -97,6 +134,10 @@ public sealed record LauncherGameView(
     string? SelectedInstanceId,
     string? SelectedAccountId)
 {
+    /// <summary>The canonical platform targets for this game, including profiles and global
+    /// targets that have no instance row.</summary>
+    public IReadOnlyList<LauncherGameTargetView> Targets { get; init; } = [];
+
     /// <summary>What this game actually fills. Defaults to none so a surface never invents an
     /// instance or account affordance.</summary>
     public GameCapabilities Capabilities { get; init; } = new();
@@ -135,6 +176,26 @@ public sealed record LauncherGameView(
 
 /// <summary>Every installed game's readiness, the home screen's first read.</summary>
 public sealed record LauncherGameList(IReadOnlyList<LauncherGameView> Games);
+
+/// <summary>Every platform target across installed games, optionally filtered to one game.</summary>
+public sealed record LauncherGameTargetList(IReadOnlyList<LauncherGameTargetView> Targets);
+
+/// <summary>One local, platform-owned checkpoint of a target's game-owned bytes.</summary>
+public sealed record LauncherGameTargetCheckpointView(
+    string Id,
+    string GameId,
+    string GameName,
+    string TargetId,
+    string TargetName,
+    DateTimeOffset CreatedAt,
+    string Reason,
+    int Files,
+    long Bytes,
+    IReadOnlyList<string> Warnings);
+
+/// <summary>Checkpoints for one target or the whole platform.</summary>
+public sealed record LauncherGameTargetCheckpointList(
+    IReadOnlyList<LauncherGameTargetCheckpointView> Checkpoints);
 
 /// <summary>One doctor finding with stable tokens instead of display prose.</summary>
 public sealed record LauncherDoctorDiagnosticView(

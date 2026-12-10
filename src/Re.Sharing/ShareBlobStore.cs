@@ -105,6 +105,39 @@ public sealed class ShareBlobStore(string root)
         return document with { Attachments = hydrated };
     }
 
+    /// <summary>Deletes blob files no durable record still references. A caller holds the sharing
+    /// lease, so a concurrent save cannot publish a blob between the reference scan and the sweep.
+    /// Invalid file names are left alone; this is garbage collection, not repair.</summary>
+    public Task<int> CollectAsync(
+        IReadOnlyCollection<string> referenced,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(referenced);
+        ct.ThrowIfCancellationRequested();
+        if (!Directory.Exists(_root))
+            return Task.FromResult(0);
+        var keep = referenced
+            .Where(value => value.Length == 64)
+            .Select(value => value.ToLowerInvariant())
+            .ToHashSet(StringComparer.Ordinal);
+        var removed = 0;
+        foreach (var path in Directory.EnumerateFiles(_root, "*.blob", SearchOption.TopDirectoryOnly))
+        {
+            ct.ThrowIfCancellationRequested();
+            var hash = Path.GetFileNameWithoutExtension(path);
+            if (hash.Length != 64
+                || hash.Any(character => character is not (>= '0' and <= '9'
+                    or >= 'a' and <= 'f'))
+                || keep.Contains(hash))
+            {
+                continue;
+            }
+            File.Delete(path);
+            removed++;
+        }
+        return Task.FromResult(removed);
+    }
+
     private string PathFor(string sha256)
     {
         var normalized = sha256.ToLowerInvariant();

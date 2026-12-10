@@ -191,13 +191,17 @@ internal sealed record ContentInstallInput(
         Effect = ParamEffect.Write)]
     bool Yes = false);
 
-internal sealed class ContentProductPlugin(IGameStatusRegistry games) : IPlugin
+internal sealed class ContentProductPlugin(
+    IGameStatusRegistry games,
+    IGameTargetRegistry? targets = null,
+    IGameTargetCheckpoints? checkpoints = null) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.content");
 
     public void Configure(IPluginBuilder builder)
     {
-        builder.Export<IContentOperations>(_ => new ContentOperationsAdapter(games));
+        builder.Export<IContentOperations>(
+            _ => new ContentOperationsAdapter(games, targets, checkpoints));
         builder.AddCommand<ContentListCommand, ContentListInput, ProductCommandResult>();
         builder.AddCommand<ContentSearchCommand, ContentSearchInput, ProductCommandResult>();
         builder.AddCommand<ContentPlanCommand, ContentPlanInput, ProductCommandResult>();
@@ -210,8 +214,14 @@ internal sealed class ContentProductPlugin(IGameStatusRegistry games) : IPlugin
     public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
-internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : IContentOperations
+internal sealed class ContentOperationsAdapter(
+    IGameStatusRegistry games,
+    IGameTargetRegistry? targets = null,
+    IGameTargetCheckpoints? checkpoints = null) : IContentOperations
 {
+    private readonly IGameTargetRegistry? _targets = targets;
+    private readonly IGameTargetCheckpoints? _checkpoints = checkpoints;
+
     public async Task<ProductCommandResult> ExecuteAsync(
         string operation,
         object input,
@@ -381,15 +391,63 @@ internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : ICon
         var (game, profile) = await ResolveApplyAsync(
             input.Game, input.Instance, ct).ConfigureAwait(false);
         var selections = ParseSelections(input.Packages);
-        var result = await game.ApplyAsync(
-            new ContentApplyRequest(
-                profile.InstanceId,
-                selections,
-                input.Policy,
-                input.AllowDownload,
-                Confirmed: true),
-            progress: null,
-            ct).ConfigureAwait(false);
+        string? checkpointId = null;
+        if (_targets is not null && _checkpoints is not null)
+        {
+            var target = await _targets.FindAsync(game.GameId, profile.InstanceId, ct)
+                .ConfigureAwait(false);
+            if (target?.HasCapability(GameTargetCapabilities.Backup) == true)
+            {
+                try
+                {
+                    checkpointId = (await _checkpoints.CreateAsync(
+                        game.GameId,
+                        target.Id,
+                        $"content install {profile.InstanceId}",
+                        ct).ConfigureAwait(false)).Id;
+                }
+                catch (GameTargetException exception)
+                {
+                    return ProductCommandResult.Refusal(
+                        exception.Code == GameTargetErrorCodes.NoCheckpoint
+                            ? GameTargetErrorCodes.NoCheckpoint
+                            : GameTargetErrorCodes.CheckpointFailed,
+                        exception.Message);
+                }
+            }
+        }
+
+        ContentApplyResult result;
+        try
+        {
+            result = await game.ApplyAsync(
+                new ContentApplyRequest(
+                    profile.InstanceId,
+                    selections,
+                    input.Policy,
+                    input.AllowDownload,
+                    Confirmed: true),
+                progress: null,
+                ct).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            var restore = await RestoreCheckpointAsync(checkpointId, ct).ConfigureAwait(false);
+            return ProductCommandResult.Refusal(
+                ContentErrorCodes.NoApply,
+                exception.Message + restore);
+        }
+        if (!result.Applied && checkpointId is not null)
+        {
+            var restore = await RestoreCheckpointAsync(checkpointId, ct).ConfigureAwait(false);
+            return new RichProductResult(
+                false,
+                [new ResultField("Instance", profile.InstanceId)],
+                ProductPresentation.Panel(
+                    "Content install did not apply",
+                    [new ResultField("Detail", result.Next ?? "The game reported no applied change."
+                        + restore)]));
+        }
 
         var fields = new List<ResultField>
         {
@@ -615,6 +673,29 @@ internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : ICon
         }
 
         return selections;
+    }
+
+    private async Task<string> RestoreCheckpointAsync(
+        string? checkpointId,
+        CancellationToken ct)
+    {
+        if (checkpointId is null || _checkpoints is null)
+            return string.Empty;
+        try
+        {
+            var restored = await _checkpoints.RestoreAsync(checkpointId, ct).ConfigureAwait(false);
+            return restored.Failures.Count == 0
+                ? " The content checkpoint was restored."
+                : " Checkpoint restore reported: " + string.Join("; ", restored.Failures);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return $" The content checkpoint could not be restored: {exception.Message}";
+        }
     }
 
     private async Task<(IContentApply Game, ContentProfile Profile)> ResolveApplyAsync(

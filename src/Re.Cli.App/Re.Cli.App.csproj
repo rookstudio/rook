@@ -23,6 +23,7 @@
     <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" />
     <ProjectReference Include="..\Re.Product\Re.Product.csproj" />
     <ProjectReference Include="..\Re.Application\Re.Application.csproj" />
+    <ProjectReference Include="..\Re.Sharing\Re.Sharing.csproj" />
     <ProjectReference Include="..\Re.Platform.Local\Re.Platform.Local.csproj" />
   </ItemGroup>
 </Project>

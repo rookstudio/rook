@@ -176,6 +176,40 @@ type Re.Product.LauncherContentUpdateView
   property System.String Mode
   property System.String Summary
   property System.String Warning
+type Re.Product.LauncherGameUpdateList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.GameUpdateCheck>)
+  method Re.Product.LauncherGameUpdateList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherGameUpdateList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherGameUpdateList, Re.Product.LauncherGameUpdateList)
+  method System.Boolean op_Inequality(Re.Product.LauncherGameUpdateList, Re.Product.LauncherGameUpdateList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.GameUpdateCheck>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.GameUpdateCheck> Updates
+type Re.Product.LauncherGameUpdatePolicyView
+  ctor(System.Boolean, System.String)
+  method Re.Product.LauncherGameUpdatePolicyView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherGameUpdatePolicyView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherGameUpdatePolicyView, Re.Product.LauncherGameUpdatePolicyView)
+  method System.Boolean op_Inequality(Re.Product.LauncherGameUpdatePolicyView, Re.Product.LauncherGameUpdatePolicyView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.String)
+  property System.Boolean Strict
+  property System.String Summary
+type Re.Product.LauncherGameVersionList
+  ctor(System.Collections.Generic.IReadOnlyList<Re.Product.GameVersionInfo>)
+  method Re.Product.LauncherGameVersionList <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherGameVersionList)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherGameVersionList, Re.Product.LauncherGameVersionList)
+  method System.Boolean op_Inequality(Re.Product.LauncherGameVersionList, Re.Product.LauncherGameVersionList)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.Product.GameVersionInfo>)
+  property System.Collections.Generic.IReadOnlyList<Re.Product.GameVersionInfo> Versions
 type Re.Product.LauncherJavaInstallView
   ctor(System.String, System.String, System.String, System.Nullable<System.Int32>, System.Int32)
   method Re.Product.LauncherJavaInstallView <Clone>$()
@@ -471,6 +505,8 @@ type Re.Product.LauncherShareProfileView
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32, ref System.Int64, ref System.String, ref System.String, ref System.DateTimeOffset, ref System.DateTimeOffset, ref System.Nullable<System.DateTimeOffset>, ref System.String, ref System.String, ref System.String)
+  property System.Boolean AutoApply
+  property System.Collections.Generic.IReadOnlyList<Re.Product.LauncherShareRevisionView> History
   property System.DateTimeOffset CreatedAt
   property System.DateTimeOffset UpdatedAt
   property System.Int32 Attachments
@@ -504,7 +540,37 @@ type Re.Product.LauncherSharePublishView
   method System.String ToString()
   method System.Void Deconstruct(ref Re.Product.LauncherShareProfileView, ref System.String)
   property Re.Product.LauncherShareProfileView Profile
+  property System.Boolean Refreshed
   property System.String Path
+type Re.Product.LauncherShareRevisionView
+  ctor(System.Int32, System.String, System.DateTimeOffset, System.Boolean)
+  method Re.Product.LauncherShareRevisionView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareRevisionView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareRevisionView, Re.Product.LauncherShareRevisionView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareRevisionView, Re.Product.LauncherShareRevisionView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Int32, ref System.String, ref System.DateTimeOffset, ref System.Boolean)
+  property System.Boolean HasSnapshot
+  property System.DateTimeOffset AppliedAt
+  property System.Int32 Revision
+  property System.String RevisionId
+type Re.Product.LauncherShareRollbackView
+  ctor(Re.Product.LauncherShareProfileView, System.Int32, System.Int32, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LauncherShareRollbackView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherShareRollbackView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherShareRollbackView, Re.Product.LauncherShareRollbackView)
+  method System.Boolean op_Inequality(Re.Product.LauncherShareRollbackView, Re.Product.LauncherShareRollbackView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref Re.Product.LauncherShareProfileView, ref System.Int32, ref System.Int32, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property Re.Product.LauncherShareProfileView Profile
+  property System.Collections.Generic.IReadOnlyList<System.String> Applied
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.Int32 FromRevision
+  property System.Int32 ToRevision
 type Re.Product.LauncherShareSourceView
   ctor(System.String, System.String, System.String)
   method Re.Product.LauncherShareSourceView <Clone>$()
@@ -567,11 +633,15 @@ type Re.Product.LauncherShareTargetView
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Int32)
+  property System.Boolean AllowsAutoApply
+  property System.Boolean CanSelect
   property System.Int32 ContentCount
   property System.String Detail
   property System.String GameId
   property System.String GameName
   property System.String Id
+  property System.String Isolation
+  property System.String Kind
   property System.String Name
   property System.String Version
 type Re.Product.LauncherSnapshotDeleteView

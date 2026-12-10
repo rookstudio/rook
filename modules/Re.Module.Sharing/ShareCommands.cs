@@ -107,7 +107,9 @@ public sealed record ShareCodeInput(
     Execution = CommandExecution.ReadOnly,
     Description =
         "Decodes and verifies the profile, inspects what its game adapter would do, and lists "
-        + "every outside source and byte count. It writes nothing and downloads nothing.",
+        + "every outside source, per-file row and byte count. It writes nothing and downloads "
+        + "nothing. --only/--skip bind the selection into the plan id that 'rl share import "
+        + "--expect-plan' can require.",
     Examples = new[]
     {
         "rl share preview RLSHARE1:...",
@@ -120,7 +122,16 @@ public sealed class SharePreviewCommand(IShareOperations service)
 /// <summary>Input for preview.</summary>
 public sealed record SharePreviewInput(
     [property: Argument("code", help: "A share code, a .rlshare file, a folder or an http(s) URL.")]
-    string Code);
+    string Code,
+    [property: Flag("--replace", help:
+        "Preview with the replacement consent an import would use; it participates in the plan id.")]
+    bool Replace = false,
+    [property: Option("--only", help:
+        "Comma-separated content entry ids to include. The selection participates in the plan id.")]
+    string? Only = null,
+    [property: Option("--skip", help:
+        "Comma-separated content entry ids to leave out. Cannot be combined with --only.")]
+    string? Skip = null);
 
 /// <summary>Imports a shared profile and materializes its exact build.</summary>
 [Command("re.product/share.import", Summary = "Import a shared game profile",
@@ -128,13 +139,14 @@ public sealed record SharePreviewInput(
     Execution = CommandExecution.LongRunning,
     Description =
         "Materializes the profile through the game module's own installer. Requires --yes for "
-        + "local writes and --allow-sources all when the profile declares downloads. With "
-        + "--follow from a file, folder or URL, later revisions can be applied by 'rl share sync'.",
+        + "local writes and the exact source prefixes the profile declares. With --follow from a "
+        + "file, folder or URL, later revisions can be applied by 'rl share sync'. Pass the plan id "
+        + "from 'rl share preview' with --expect-plan to refuse a source that changed in between.",
     Examples = new[]
     {
         "rl share import RLSHARE1:... --yes --allow-sources all",
         "rl share import Coop.rlshare --yes --allow-sources all --follow",
-        "rl share import https://example.invalid/coop.rlshare --yes --allow-sources all --follow",
+        "rl share import https://example.invalid/coop.rlshare --yes --allow-sources all --follow --auto-apply",
     })]
 public sealed class ShareImportCommand(IShareOperations service)
     : ProductCommand<IShareOperations, ShareImportInput>(service, "share.import");
@@ -148,16 +160,27 @@ public sealed record ShareImportInput(
     [property: Flag("--follow", help:
         "Track the file, folder or URL for newer revisions. Refused for a one-shot code.")]
     bool Follow = false,
+    [property: Flag("--auto-apply", help:
+        "With --follow, let the background timer apply newer revisions without asking. Off by "
+        + "default; local edits still stop an automatic apply.")]
+    bool AutoApply = false,
     [property: Option("--allow-sources", help:
-        "Allow the profile's declared downloads by host prefix or 'all'. Downloads are refused "
-        + "without it.", Effect = ParamEffect.Network)]
+        "Comma-separated source prefixes exactly as 'rl share preview' printed them, or 'all'. "
+        + "Downloads are refused without it; a prefix added by a later revision needs a new grant.",
+        Effect = ParamEffect.Network)]
     string? AllowSources = null,
+    [property: Option("--expect-plan", help:
+        "Refuse unless the import plan still matches this id from 'rl share preview'.")]
+    string? ExpectPlan = null,
+    [property: Option("--expect-revision", help:
+        "Refuse unless the decoded document still has this revision id.")]
+    string? ExpectRevision = null,
     [property: Flag("--yes", help: "Confirm creating and writing the local game target.",
         Effect = ParamEffect.Write)]
     bool Yes = false,
     [property: Flag("--force", help:
-        "Apply even when the local target has edits or the incoming revision is older.",
-        Effect = ParamEffect.Write)]
+        "Apply despite local edits or an older revision for this run only; later syncs do not "
+        + "inherit it.", Effect = ParamEffect.Write)]
     bool Force = false,
     [property: Flag("--allow-user-data", help:
         "Allow the profile to place files under user-owned data paths.",
@@ -181,8 +204,8 @@ public sealed record ShareImportInput(
     Execution = CommandExecution.LongRunning,
     Description =
         "Without --check this reads the feed and applies a newer revision using the consent "
-        + "recorded at follow time. Local edits stop an automatic apply unless the profile was "
-        + "followed with --force.",
+        + "recorded at follow time. Local edits stop an automatic apply unless --force is passed "
+        + "for this run.",
     Examples = new[]
     {
         "rl share update Coop --check",
@@ -198,7 +221,8 @@ public sealed record ShareUpdateInput(
         "Only read the feed and report the relative state; exit 0 when the check completed, "
         + "1 only when the feed could not be read.")]
     bool Check = false,
-    [property: Flag("--force", help: "Apply despite local edits or a feed rollback.",
+    [property: Flag("--force", help:
+        "Apply despite local edits or a feed rollback for this run only.",
         Effect = ParamEffect.Write)]
     bool Force = false);
 
@@ -208,8 +232,10 @@ public sealed record ShareUpdateInput(
     Execution = CommandExecution.LongRunning,
     Description =
         "Reads each tracked feed, applies newer revisions under the consent recorded at follow "
-        + "time, and reports per-profile outcomes. A failed profile keeps its previous generation. "
-        + "The desktop shell runs this after its share page opens.",
+        + "time, and reports per-profile outcomes. This is the explicit manual run, so it applies "
+        + "every tracked profile; the background timer applies only profiles with auto-apply on. "
+        + "A failed profile keeps its previous generation. The desktop shell runs "
+        + "'share sync --check' when its page opens.",
     Examples = new[]
     {
         "rl share sync",
@@ -228,7 +254,65 @@ public sealed record ShareSyncInput(
         "Only report what would change; write nothing. Exit 0 when every feed was read, "
         + "1 only when a feed could not be read.")]
     bool Check = false,
-    [property: Flag("--force", help: "Apply despite local edits or a feed rollback.",
+    [property: Flag("--force", help:
+        "Apply despite local edits or a feed rollback for this run only.",
+        Effect = ParamEffect.Write)]
+    bool Force = false);
+
+/// <summary>Turns background auto-apply on or off for one followed profile.</summary>
+[Command("re.product/share.policy", Summary = "Set a followed profile's auto-apply policy",
+    PayloadType = "LauncherShareProfileView",
+    Execution = CommandExecution.Standard,
+    Description =
+        "Following a feed checks it but never writes a newer revision unless auto-apply is on "
+        + "for that profile. The timer always reports the newer revision either way; local edits "
+        + "still stop an automatic apply.",
+    Examples = new[]
+    {
+        "rl share policy Coop --auto-apply",
+        "rl share policy Coop --no-auto-apply",
+    })]
+public sealed class SharePolicyCommand(IShareOperations service)
+    : ProductCommand<IShareOperations, SharePolicyInput>(service, "share.policy");
+
+/// <summary>Input for the auto-apply policy.</summary>
+public sealed record SharePolicyInput(
+    [property: Argument("profile", help: "Followed profile name or id.")] string Profile,
+    [property: Flag("--auto-apply", help:
+        "Allow the background timer to apply newer revisions without a person running an update.",
+        Effect = ParamEffect.Write)]
+    bool AutoApply = false,
+    [property: Flag("--no-auto-apply", help:
+        "Keep checking the feed but never apply automatically.", Effect = ParamEffect.Write)]
+    bool NoAutoApply = false);
+
+/// <summary>Restores a generation that was already applied on this machine.</summary>
+[Command("re.product/share.rollback", Summary = "Restore an earlier applied shared-profile revision",
+    PayloadType = "LauncherShareRollbackView",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Restores a locally stored generation without reading the feed. The default is the "
+        + "previous distinct generation; name one with --revision. Rollback turns auto-apply off "
+        + "so the next background check does not immediately undo it.",
+    Examples = new[]
+    {
+        "rl share rollback Coop --yes",
+        "rl share rollback Coop --revision 3 --yes",
+    })]
+public sealed class ShareRollbackCommand(IShareOperations service)
+    : ProductCommand<IShareOperations, ShareRollbackInput>(service, "share.rollback");
+
+/// <summary>Input for rollback.</summary>
+public sealed record ShareRollbackInput(
+    [property: Argument("profile", help: "Followed profile name or id.")] string Profile,
+    [property: Option("--revision", help:
+        "The stored revision to restore. Omit for the previous distinct generation.")]
+    int? Revision = null,
+    [property: Flag("--yes", help: "Confirm rewriting the local target.",
+        Effect = ParamEffect.Write)]
+    bool Yes = false,
+    [property: Flag("--force", help:
+        "Pass the adapter's one-shot force flag while restoring this generation.",
         Effect = ParamEffect.Write)]
     bool Force = false);
 
@@ -236,9 +320,10 @@ public sealed record ShareSyncInput(
 [Command("re.product/share.publish", Summary = "Publish a shared profile's code to a feed",
     PayloadType = "LauncherSharePublishView",
     Description =
-        "Writes the code atomically into a folder (as <name>.rlshare) or to one file. A "
-        + "cloud-synced folder or a static web root is then the transport; the launcher needs "
-        + "no server of its own.",
+        "Captures the current local target first when its fingerprint changed, then writes the "
+        + "code atomically into a folder (as <name>.rlshare) or to one file. A cloud-synced "
+        + "folder or a static web root is then the transport; the launcher needs no server of its "
+        + "own.",
     Examples = new[]
     {
         "rl share publish Coop --to ~/Sync/rl-profiles",
@@ -302,6 +387,8 @@ public static class ShareCommandRegistration
         builder.AddCommand<ShareImportCommand, ShareImportInput, ProductCommandResult>();
         builder.AddCommand<ShareUpdateCommand, ShareUpdateInput, ProductCommandResult>();
         builder.AddCommand<ShareSyncCommand, ShareSyncInput, ProductCommandResult>();
+        builder.AddCommand<SharePolicyCommand, SharePolicyInput, ProductCommandResult>();
+        builder.AddCommand<ShareRollbackCommand, ShareRollbackInput, ProductCommandResult>();
         builder.AddCommand<SharePublishCommand, SharePublishInput, ProductCommandResult>();
         builder.AddCommand<ShareRefreshCommand, ShareRefreshInput, ProductCommandResult>();
         builder.AddCommand<ShareRemoveCommand, ShareRemoveInput, ProductCommandResult>();

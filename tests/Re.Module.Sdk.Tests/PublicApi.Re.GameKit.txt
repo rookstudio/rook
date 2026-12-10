@@ -71,6 +71,60 @@ type Re.GameKit.AtomicFileSet
   method System.Void Remove(System.String)
   method System.Void Write(System.String, System.ReadOnlySpan<System.Byte>, System.Nullable<System.IO.UnixFileMode>)
   property System.Int32 Count
+type Re.GameKit.BaselineComparison
+  ctor(System.Boolean, System.Int32, System.Int32, System.Collections.Generic.IReadOnlyList<Re.GameKit.BaselineFinding>)
+  method Re.GameKit.BaselineComparison <Clone>$()
+  method System.Boolean Equals(Re.GameKit.BaselineComparison)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.BaselineComparison, Re.GameKit.BaselineComparison)
+  method System.Boolean op_Inequality(Re.GameKit.BaselineComparison, Re.GameKit.BaselineComparison)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Int32, ref System.Int32, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.BaselineFinding>)
+  property System.Boolean Complete
+  property System.Boolean Empty
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.BaselineFinding> Findings
+  property System.Int32 Checked
+  property System.Int32 Missing
+type Re.GameKit.BaselineFile
+  ctor(System.String, System.Int64, System.String, System.Boolean)
+  method Re.GameKit.BaselineFile <Clone>$()
+  method System.Boolean Equals(Re.GameKit.BaselineFile)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.BaselineFile, Re.GameKit.BaselineFile)
+  method System.Boolean op_Inequality(Re.GameKit.BaselineFile, Re.GameKit.BaselineFile)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.String, ref System.Boolean)
+  property System.Boolean Hashed
+  property System.Int64 Bytes
+  property System.String Path
+  property System.String Sha256
+type Re.GameKit.BaselineFinding
+  ctor(System.String, System.String, System.String)
+  method Re.GameKit.BaselineFinding <Clone>$()
+  method System.Boolean Equals(Re.GameKit.BaselineFinding)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.BaselineFinding, Re.GameKit.BaselineFinding)
+  method System.Boolean op_Inequality(Re.GameKit.BaselineFinding, Re.GameKit.BaselineFinding)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String Kind
+  property System.String Message
+  property System.String Path
+type Re.GameKit.BaselineOptions
+  ctor()
+  method Re.GameKit.BaselineOptions <Clone>$()
+  method System.Boolean Equals(Re.GameKit.BaselineOptions)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.BaselineOptions, Re.GameKit.BaselineOptions)
+  method System.Boolean op_Inequality(Re.GameKit.BaselineOptions, Re.GameKit.BaselineOptions)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  property System.Int32 MaxFiles
+  property System.Int64 MaxHashedFileBytes
+  property System.Int64 MaxHashedTotalBytes
 type Re.GameKit.CommandLine
   method System.Collections.Generic.IReadOnlyList<System.String> Split(System.String)
 type Re.GameKit.ConfinedFileSet
@@ -135,6 +189,9 @@ type Re.GameKit.DisplayText
   method System.String Home(System.String, System.String)
   method System.String Playtime(System.Int64, System.String, System.Boolean)
   method System.String PlaytimeOrNever(System.Int64)
+type Re.GameKit.FileBaseline
+  method System.Threading.Tasks.Task<Re.GameKit.BaselineComparison> CompareAsync(System.String, System.Collections.Generic.IReadOnlyList<Re.GameKit.BaselineFile>, System.Threading.CancellationToken)
+  method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.GameKit.BaselineFile>> RecordAsync(System.String, Re.GameKit.BaselineOptions, System.Threading.CancellationToken)
 type Re.GameKit.GamePackageArchive
   method System.Threading.Tasks.Task ExtractAsync(System.String, System.String, Re.GameKit.ArchiveLimits, System.Threading.CancellationToken)
   method System.Threading.Tasks.Task<Re.GameKit.GamePackageResult> CreateAsync(Re.GameKit.GamePackageCreateRequest, System.Func<System.IO.Compression.ZipArchive, System.Threading.CancellationToken, System.Threading.Tasks.Task>, System.IProgress<Re.GameKit.GamePackageProgress>, System.Threading.CancellationToken)
@@ -191,6 +248,53 @@ type Re.GameKit.GamePackageResult
   method System.Void Deconstruct(ref System.Int32, ref System.Int64)
   property System.Int32 Files
   property System.Int64 Bytes
+type Re.GameKit.InstallProbe
+  field System.Int32 WrapperDepth = 1
+  method Re.GameKit.InstallProbeResult Find(System.String, Re.GameKit.InstallProbeLayout)
+  method Re.GameKit.InstallProbeResult Inspect(System.String, Re.GameKit.InstallProbeLayout)
+  method System.Boolean ExecutableLooksReal(System.String, Re.GameKit.InstallProbeLayout, ref Re.GameKit.InstallProbeFinding)
+type Re.GameKit.InstallProbeFinding
+  ctor(System.String, System.String, System.String)
+  method Re.GameKit.InstallProbeFinding <Clone>$()
+  method System.Boolean Equals(Re.GameKit.InstallProbeFinding)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.InstallProbeFinding, Re.GameKit.InstallProbeFinding)
+  method System.Boolean op_Inequality(Re.GameKit.InstallProbeFinding, Re.GameKit.InstallProbeFinding)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String Kind
+  property System.String Message
+  property System.String Path
+type Re.GameKit.InstallProbeLayout
+  ctor(System.String, System.Int64, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.GameKit.InstallProbeLayout <Clone>$()
+  method System.Boolean Equals(Re.GameKit.InstallProbeLayout)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.InstallProbeLayout, Re.GameKit.InstallProbeLayout)
+  method System.Boolean op_Inequality(Re.GameKit.InstallProbeLayout, Re.GameKit.InstallProbeLayout)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int64, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Directories
+  property System.Collections.Generic.IReadOnlyList<System.String> Files
+  property System.Int64 MinimumExecutableBytes
+  property System.String Executable
+type Re.GameKit.InstallProbeResult
+  ctor(System.String, System.Boolean, System.Collections.Generic.IReadOnlyList<Re.GameKit.InstallProbeFinding>)
+  method Re.GameKit.InstallProbeResult <Clone>$()
+  method Re.GameKit.InstallProbeResult Missing(System.String)
+  method System.Boolean Equals(Re.GameKit.InstallProbeResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.InstallProbeResult, Re.GameKit.InstallProbeResult)
+  method System.Boolean op_Inequality(Re.GameKit.InstallProbeResult, Re.GameKit.InstallProbeResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.InstallProbeFinding>)
+  property System.Boolean Usable
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.InstallProbeFinding> Findings
+  property System.Collections.Generic.IReadOnlyList<System.String> Problems
+  property System.String Root
 type Re.GameKit.Installs.ExternalInstallCandidate
   ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
   method Re.GameKit.Installs.ExternalInstallCandidate <Clone>$()

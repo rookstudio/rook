@@ -17,6 +17,26 @@ public sealed record ShareAttachment(
 /// existing, bounded paths.</summary>
 public sealed record ShareSource(string Kind, string Prefix, string Purpose);
 
+/// <summary>The source prefixes a caller explicitly granted for one import or update. The core
+/// matches the exact prefixes a document declares, so a new host in a later revision needs a new
+/// grant instead of inheriting the previous one. <see cref="AllDeclared"/> is the explicit
+/// shortcut for every prefix the document declares at the moment of the grant.</summary>
+public sealed record ShareSourceConsent(bool AllDeclared, IReadOnlyList<string> Prefixes)
+{
+    /// <summary>Grants no outside reach.</summary>
+    public static ShareSourceConsent None { get; } = new(false, []);
+
+    /// <summary>Grants every prefix the document declares.</summary>
+    public static ShareSourceConsent All { get; } = new(true, []);
+
+    /// <summary>True when this grant covers <paramref name="prefix"/> exactly.</summary>
+    public bool Allows(string prefix) =>
+        AllDeclared || Prefixes.Contains(prefix, StringComparer.Ordinal);
+
+    /// <summary>True when at least one prefix was granted.</summary>
+    public bool Any => AllDeclared || Prefixes.Count > 0;
+}
+
 /// <summary>The stable kinds a manifest entry may carry. A game may add its own kind; a surface
 /// renders known kinds and ignores the rest.</summary>
 public static class ShareContentKinds
@@ -149,13 +169,27 @@ public sealed record ShareCapture(
     public ShareContentManifest? Manifest { get; init; }
 }
 
-/// <summary>Read-only preview of importing one profile onto this machine.</summary>
+/// <summary>Read-only preview of importing one profile onto this machine. The selection is part
+/// of preview so the adapter can explain exactly what it would write and the plan identity binds
+/// the same choice an import will use.</summary>
 public sealed record SharePreviewRequest(
     ShareProfileDocument Profile,
     string? LocalTargetId,
-    bool Replace);
+    bool Replace)
+{
+    /// <summary>Manifest entry ids the caller would include, or null for every entry.</summary>
+    public IReadOnlyList<string>? Include { get; init; }
 
-/// <summary>What an import would do, before any byte or durable record is written.</summary>
+    /// <summary>Manifest entry ids the caller would skip, or null for none. The adapter's
+    /// <see cref="SharePreview.Files"/> remains the full manifest so a surface can re-enable a
+    /// skipped row; the selection only changes the plan and the eventual write.</summary>
+    public IReadOnlyList<string>? Exclude { get; init; }
+}
+
+/// <summary>What an import would do, before any byte or durable record is written. An adapter must
+/// make this deterministic for the same document and local target: the core hashes it into the
+/// plan identity an import can require, so an unstable step, byte count or warning invalidates a
+/// preview that should still be valid.</summary>
 public sealed record SharePreview(
     bool CanApply,
     string Summary,
@@ -167,10 +201,26 @@ public sealed record SharePreview(
 {
     /// <summary>The per-file review rows, empty when the profile has no manifest.</summary>
     public IReadOnlyList<ShareFileChange> Files { get; init; } = [];
+
+    /// <summary>How a first import can be materialized as a new target, or null when the
+    /// adapter has no staging recipe. The platform creates and cleans up that target; the
+    /// adapter remains the owner of the target format.</summary>
+    public ShareStagePlan? Stage { get; init; }
 }
 
+/// <summary>A game adapter's recipe for a fresh target that can hold one imported generation.
+/// The platform creates it through <see cref="IGameTargetLifecycle"/>, passes its id to
+/// <see cref="IShareGame.ApplyAsync"/>, and deletes it when the apply fails.</summary>
+public sealed record ShareStagePlan(
+    GameTargetKind Kind,
+    string Name,
+    IReadOnlyDictionary<string, string>? Options = null);
+
 /// <summary>The consent a caller grants to one import or update. A game adapter must not fetch
-/// or write outside what these flags permit.</summary>
+/// or write outside what these capabilities permit. <see cref="Sources"/> carries the exact
+/// prefixes the core accepted; <see cref="AllowNetwork"/> remains the pre-prefix positional
+/// argument so modules compiled against an earlier contract still construct the record. A new
+/// adapter must prefer <see cref="Sources"/> and fall back to the bit only for a legacy caller.</summary>
 public sealed record ShareApplyRequest(
     ShareProfileDocument Profile,
     string? LocalTargetId,
@@ -181,7 +231,13 @@ public sealed record ShareApplyRequest(
     bool Force,
     string? LocalTargetName,
     IReadOnlyList<string>? Include = null,
-    IReadOnlyList<string>? Exclude = null);
+    IReadOnlyList<string>? Exclude = null)
+{
+    /// <summary>The exact prefixes the core granted. A legacy caller that only set
+    /// <see cref="AllowNetwork"/> leaves this empty; the adapter then treats the bit as the old
+    /// broad grant. New callers set both.</summary>
+    public ShareSourceConsent Sources { get; init; } = ShareSourceConsent.None;
+}
 
 /// <summary>One materialized profile generation. <see cref="LocalTargetId"/> is the game-owned id
 /// (instance id, profile name) the next play command uses.</summary>
@@ -309,6 +365,26 @@ public static class ShareCodes
 
     /// <summary>The game adapter refused or failed to materialize the profile.</summary>
     public const string ApplyFailed = "share.apply-failed";
+
+    /// <summary>The source changed between preview and import, or the caller named a different
+    /// expected plan/revision than the one it reviewed.</summary>
+    public const string PlanChanged = "share.plan-changed";
+
+    /// <summary>No stored generation can satisfy the rollback, or the named one is current.</summary>
+    public const string RollbackUnavailable = "share.rollback-unavailable";
+
+    /// <summary>The target's game-declared rules do not allow a background apply.</summary>
+    public const string AutoApplyUnsupported = "share.auto-apply-unsupported";
+
+    /// <summary>The target did not declare a checkpoint before a mutation.</summary>
+    public const string CheckpointRequired = "share.checkpoint-required";
+
+    /// <summary>The platform checkpoint failed before or during apply.</summary>
+    public const string CheckpointFailed = "share.checkpoint-failed";
+
+    /// <summary>The feed now serves a different game or target identity. A new record is needed
+    /// instead of mutating the followed one.</summary>
+    public const string FeedIdentityChanged = "share.feed-identity-changed";
 }
 
 /// <summary>The exception every sharing refusal uses so a command can return a stable code and an
@@ -349,6 +425,12 @@ public static class ShareStatuses
 
     /// <summary>The feed reused a revision number with different content.</summary>
     public const string RevisionConflict = "revision-conflict";
+
+    /// <summary>A rollback restored an earlier stored generation.</summary>
+    public const string RolledBack = "rolled-back";
+
+    /// <summary>A newer revision declares a source prefix this record was never granted.</summary>
+    public const string ConsentRequired = "consent-required";
 
     /// <summary>The update failed; the previous generation remains active.</summary>
     public const string Failed = "failed";

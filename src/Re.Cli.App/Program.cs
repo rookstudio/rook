@@ -25,6 +25,7 @@ using Re.Platform.Local.Jobs;
 using Re.Platform.Local.Secrets;
 using Re.Product;
 using Re.Product.Sharing;
+using Re.Sharing;
 using Respect.CommandLine;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -248,6 +249,13 @@ ModuleServices CreateModuleServices(
     // One live registry per composition/generation. Modules register dynamic providers against it
     // during Register; the host seeds the static game contributions after the load succeeds.
     services.Provide<IGameStatusRegistry>(new GameStatusRegistry());
+    services.Provide<IGameTargetRegistry>(
+        new GameTargetRegistry(services.Require<IGameStatusRegistry>()));
+    services.Provide<IGameTargetCheckpoints>(
+        new GameTargetCheckpoints(
+            services.Require<IGameTargetRegistry>(),
+            services.Require<IGameStatusRegistry>(),
+            Path.Combine(paths.Data, "target-checkpoints")));
     services.Provide(paths);
     services.Provide(workspace);
     services.Provide<IStore>((moduleHost ?? host).Store);
@@ -258,7 +266,6 @@ ModuleServices CreateModuleServices(
         services.Require<IGameStatusRegistry>(), settings);
     services.Provide(updateWorkflow);
     services.Provide<IContentUpdateGate>(updateWorkflow);
-    var gameUpdates = new GameUpdateWorkflow(services.Require<IGameStatusRegistry>());
     var gameUpdates = new GameUpdateWorkflow(
         services.Require<IGameStatusRegistry>(), new GameUpdateSettings(settings));
     services.Provide(gameUpdates);
@@ -272,6 +279,7 @@ ModuleServices CreateModuleServices(
     services.Provide<IPlayTracker>(playStats);
     services.Provide(daemonGateway);
     services.Provide(http);
+    services.Provide(new ShareHttpClient(feedHttp));
     // Platform seams a game reads instead of calling System.Environment/Process directly. The
     // Re.Platform.Local adapters are host-owned and seeded once, like the store and job runner.
     services.Provide<TimeProvider>(TimeProvider.System);
@@ -467,6 +475,12 @@ Add(
         playStats),
     TrustLevel.Signed);
 Add(
+    GameTargetProductPlugin.Id,
+    new GameTargetProductPlugin(
+        moduleServices.Require<IGameTargetRegistry>(),
+        moduleServices.Require<IGameTargetCheckpoints>()),
+    TrustLevel.Signed);
+Add(
     PlayStatsProductPlugin.Id,
     new PlayStatsProductPlugin(playStats, playStats),
     TrustLevel.Trusted);
@@ -484,7 +498,10 @@ Add(
     TrustLevel.Trusted);
 Add(
     ContentProductPlugin.Id,
-    new ContentProductPlugin(moduleServices.Require<IGameStatusRegistry>()),
+    new ContentProductPlugin(
+        moduleServices.Require<IGameStatusRegistry>(),
+        moduleServices.Require<IGameTargetRegistry>(),
+        moduleServices.Require<IGameTargetCheckpoints>()),
     TrustLevel.Signed);
 Add(
     DiagnosticsProductPlugin.Id,

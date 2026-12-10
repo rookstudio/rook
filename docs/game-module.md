@@ -209,6 +209,51 @@ declares post-exit hooks cannot detach: an explicit `--detach` is refused with
 `launch.detach-hooks`, and the daemon's default detach keeps that launch supervised so the hooks
 run in order. A plain `rl launch` without `--detach` is still supervised.
 
+### Game targets and profiles
+
+Every game contributes its local workspace through `GameStatus.Targets`. A target is one of:
+
+- `Instance` - a separately materialized copy (Minecraft, Hytale, Sunrise);
+- `Profile` - a named desired state inside one install (RimWorld profiles, DRG profiles);
+- `Global` - the one live state a game owns (tModLoader's enabled set, SS14's server list).
+
+`GameTarget` carries the stable id, name, version, content count, active/installed state,
+capability tokens, and `GameTargetRules`. The rules are the compiled module's policy:
+
+```csharp
+new GameTarget(
+    Id, DisplayName, profile.Name, profile.Name,
+    GameTargetKind.Profile,
+    GameTargetIsolation.Switched,
+    profile.GameVersion, profile.ModCount, Active: false)
+{
+    Detail = "saved load order",
+    Capabilities = [GameTargetCapabilities.Share],
+    Rules = new GameTargetRules(AllowsAutoApply: false),
+};
+```
+
+A game that can activate a target implements `IGameTargetSwitch`. The platform routes
+`rl targets use GAME TARGET --yes` to that method; a `Global` target that has no selection rule
+refuses instead of pretending it can switch. A game that can create or delete a target implements
+`IGameTargetLifecycle`; `GameTargetRules.CanCreate` and `CanDelete` describe the policy, and
+`rl targets create|delete` routes through the same compiled contribution. The platform owns
+confirmation, naming and the neutral descriptor; the game owns what `--options` mean.
+
+A destructive target declares `GameTargetCapabilities.Backup` and, when only part of its backup
+sets belongs to the target, `CheckpointSets`. The platform's `IGameTargetCheckpoints` copies those
+sets into a local checkpoint, verifies every digest, restores through the confined writer and then
+asks the game's `IBackupGame` to repair metadata. `rl content install` takes the same checkpoint
+before `IContentApply` when the content target declares `Backup`; a failed apply restores it.
+`AllowsAutoApply` is the only permission the background timer consults; sharing additionally
+requires a checkpoint for a `Switched` or `GlobalMutation` target. A game that has no
+checkpoint-safe write leaves it false.
+
+The platform registry projects legacy `Instances` into `Instance` targets when a module has not
+migrated yet. New modules should publish `Targets` explicitly; `LauncherInstanceView` remains the
+home-card projection, not a second target list. Sharing, content, saves and launch address the
+same target ids.
+
 ### Content and save capabilities
 
 The same `IGameStatus` contribution may implement `IContentGame`, `IContentApply` and/or
@@ -248,8 +293,9 @@ internal sealed class AcmeGameStatus(...)
 `IContentGame` is read/plan only; `IContentApply` is the one neutral mutation path and owns its
 consent and effect ordering. Set `ContentApplyResult.NextCommand` when the apply has an exact
 continuation; `ToCommandLine()` renders it and the legacy `Next` string remains for compatibility.
-Use `ContentInstanceIds.Single` for a game with one install and no platform instance model; use the
-game's own profile/instance id otherwise. Report apply progress
+Use `ContentInstanceIds.Single` as the target id for a game with one install and no platform
+instance model; use the game's own target/profile/instance id otherwise. The id must also appear in
+`GameStatus.Targets`. Report apply progress
 with `ContentApplyStages` (`resolve`, `download`, `write`, `verify`, `complete`) so a surface never
 parses game-specific stage text. The platform commands are `rl content list|search|plan|install`
 and `rl saves list|create|restore|delete`; a game may keep its own command surface over the same
@@ -665,6 +711,7 @@ return new GameStatus(Id, DisplayName, ready, summary, steps, next)
         HasMods = true,
         ManagesInstall = false,       // external store owns download and update
         ManagesLaunch = false,        // external store owns the process
+        RequiresCurrentVersion = true,// server rejects a mismatched client
         ExternalStore = "steam",
     },
     InstallState = LauncherGameInstallState.Installed,
@@ -674,6 +721,10 @@ return new GameStatus(Id, DisplayName, ready, summary, steps, next)
     Image = new ImageRef(ImageRole.Emblem, path),
 };
 ```
+
+`RequiresCurrentVersion` is a local fact, not a network probe: the overview shows that the game
+will not join on another version, and the launch path asks `IGameUpdateGate` before starting the
+process. A game that never enforces a server version leaves it false.
 
 The install-state vocabulary is `unknown`, `unavailable`, `not-installed`, `queued`, `installing`,
 `update-pending`, `installed`, and `files-corrupt`. A game must use the state it can prove: an
@@ -706,8 +757,12 @@ fingerprints its managed state so local edits are detected before an automatic u
 the `rl share` surface; the game module never names a terminal or the sharing manager.
 
 Reuse the game's existing install path. A generation that can be created atomically should be a new
-local instance/profile, so the previous target remains the rollback. Never put sessions, tokens or
-machine paths in the payload, and confine every attachment path under the adapter's own target root.
+local instance/profile, so the previous target remains the rollback. For a first import, return a
+`SharePreview.Stage` recipe naming the target kind, display name and game-owned options; the
+platform creates it through `IGameTargetLifecycle`, passes its id to `ApplyAsync`, and deletes it if
+the adapter refuses. Existing targets use the platform checkpoint instead. Never put sessions,
+tokens or machine paths in the payload, and confine every attachment path under the adapter's own
+target root.
 See [`sharing.md`](sharing.md) for the contract and the consent rules.
 
 ## 8. Build, publish, tests

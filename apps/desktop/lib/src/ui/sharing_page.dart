@@ -15,8 +15,10 @@ class _ShareProfile {
     required this.name,
     required this.gameName,
     required this.revision,
+    required this.revisionId,
     required this.role,
     required this.policy,
+    required this.autoApply,
     required this.localTarget,
     required this.feed,
     required this.sourceKind,
@@ -24,6 +26,7 @@ class _ShareProfile {
     required this.description,
     required this.lastError,
     required this.publishedPath,
+    required this.history,
   });
 
   factory _ShareProfile.fromJson(Map<String, dynamic> json) => _ShareProfile(
@@ -33,8 +36,10 @@ class _ShareProfile {
         : text(json['name']),
     gameName: text(json['gameName']),
     revision: integer(json['revision']),
+    revisionId: text(json['revisionId']),
     role: text(json['role']),
     policy: text(json['policy']),
+    autoApply: boolean(json['autoApply']),
     localTarget: text(json['localTarget']),
     feed: text(json['feed']),
     sourceKind: text(json['sourceKind']),
@@ -42,14 +47,24 @@ class _ShareProfile {
     description: text(json['description']),
     lastError: text(json['lastError']),
     publishedPath: text(json['publishedPath']),
+    history: [
+      for (final item in objectList(json['history']))
+        _ShareRevision(
+          revision: integer(item['revision']),
+          revisionId: text(item['revisionId']),
+          hasSnapshot: boolean(item['hasSnapshot']),
+        ),
+    ],
   );
 
   final String id;
   final String name;
   final String gameName;
   final int revision;
+  final String revisionId;
   final String role;
   final String policy;
+  final bool autoApply;
   final String localTarget;
   final String feed;
   final String sourceKind;
@@ -57,10 +72,31 @@ class _ShareProfile {
   final String description;
   final String lastError;
   final String publishedPath;
+  final List<_ShareRevision> history;
 
   String get reference => name.isNotEmpty ? name : id;
   bool get owned =>
       role.toLowerCase() == 'owner' || role.toLowerCase() == 'owned';
+
+  _ShareRevision? get previousRevision {
+    for (var index = history.length - 1; index >= 0; index--) {
+      final entry = history[index];
+      if (entry.hasSnapshot && entry.revisionId != revisionId) return entry;
+    }
+    return null;
+  }
+}
+
+class _ShareRevision {
+  const _ShareRevision({
+    required this.revision,
+    required this.revisionId,
+    required this.hasSnapshot,
+  });
+
+  final int revision;
+  final String revisionId;
+  final bool hasSnapshot;
 }
 
 class _ShareTarget {
@@ -107,6 +143,39 @@ class _ShareSource {
   final String purpose;
 }
 
+class _ShareFile {
+  const _ShareFile({
+    required this.id,
+    required this.change,
+    required this.name,
+    required this.version,
+    required this.size,
+    required this.required,
+    required this.trusted,
+    required this.reason,
+  });
+
+  factory _ShareFile.fromJson(Map<String, dynamic> json) => _ShareFile(
+    id: text(json['id']),
+    change: text(json['change']),
+    name: text(json['name']),
+    version: text(json['version']),
+    size: integer(json['size']),
+    required: boolean(json['required']),
+    trusted: boolean(json['trusted']),
+    reason: text(json['reason']),
+  );
+
+  final String id;
+  final String change;
+  final String name;
+  final String version;
+  final int size;
+  final bool required;
+  final bool trusted;
+  final String reason;
+}
+
 class _SharePreview {
   const _SharePreview({
     required this.name,
@@ -121,6 +190,8 @@ class _SharePreview {
     required this.warnings,
     required this.sourceKind,
     required this.feed,
+    required this.planId,
+    required this.files,
   });
 
   factory _SharePreview.fromJson(Map<String, dynamic> json) => _SharePreview(
@@ -143,6 +214,10 @@ class _SharePreview {
     warnings: _strings(json['warnings']),
     sourceKind: text(json['sourceKind']),
     feed: text(json['feed']),
+    planId: text(json['planId']),
+    files: [
+      for (final file in objectList(json['files'])) _ShareFile.fromJson(file),
+    ],
   );
 
   final String name;
@@ -157,6 +232,8 @@ class _SharePreview {
   final List<String> warnings;
   final String sourceKind;
   final String feed;
+  final String planId;
+  final List<_ShareFile> files;
 }
 
 class _SyncItem {
@@ -199,6 +276,8 @@ class _SharingPageState extends State<SharingPage> {
   _ShareTarget? _target;
   _SharePreview? _preview;
   String? _previewedCode;
+  final Set<String> _skipped = {};
+  bool _follow = false;
   String? _previewError;
   String? _listError;
   String? _actionMessage;
@@ -361,10 +440,16 @@ class _SharingPageState extends State<SharingPage> {
     ]);
     if (!mounted) return;
     final payload = commandPayload(result);
+    final profileJson = payload?['profile'];
+    final revision = profileJson is Map<String, dynamic>
+        ? integer(profileJson['revision'])
+        : profile.revision;
+    final refreshed = boolean(payload?['refreshed']);
     setState(() {
       _busy = false;
       _actionMessage = result.succeeded
-          ? 'Published ${profile.name} to ${text(payload?['path'], destination.trim())}.'
+          ? 'Published ${profile.name} to ${text(payload?['path'], destination.trim())} '
+                '(revision $revision${refreshed ? ', refreshed from the local target' : ''}).'
           : (result.error.isEmpty
                 ? 'The launcher core refused to publish ${profile.name}.'
                 : result.error);
@@ -397,11 +482,19 @@ class _SharingPageState extends State<SharingPage> {
       return;
     }
     if (status == 'update-available') {
-      setState(() {
-        _busy = false;
-        _actionMessage =
-            'Revision $remote is available for ${profile.name}; applying it now.';
-      });
+      setState(() => _busy = false);
+      final approved = await showSheet<bool>(
+        context: context,
+        props: SheetProps(backgroundColor: context.colorScheme.surface),
+        builder: (context) => _UpdateSheet(profile: profile, revision: remote),
+      );
+      if (!mounted || approved != true) {
+        setState(() {
+          _actionMessage =
+              'Revision $remote is available for ${profile.name}; not applied.';
+        });
+        return;
+      }
       await widget.controller.startCommand([
         'share',
         'update',
@@ -415,6 +508,69 @@ class _SharingPageState extends State<SharingPage> {
           ? '${profile.name}: ${_statusLabel(status)} (revision $remote).'
           : '${profile.name}: ${_statusLabel(status)}.';
     });
+  }
+
+  Future<void> _setAutoApply(_ShareProfile profile, bool enabled) async {
+    setState(() {
+      _busy = true;
+      _actionMessage = null;
+    });
+    final result = await widget.controller.runCommand([
+      'share',
+      'policy',
+      profile.reference,
+      enabled ? '--auto-apply' : '--no-auto-apply',
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _actionMessage = result.succeeded
+          ? enabled
+                ? 'Auto-apply is on for ${profile.name}; newer revisions can be applied '
+                      'by the background check.'
+                : 'Auto-apply is off for ${profile.name}; the background check will only '
+                      'report newer revisions.'
+          : (result.error.isEmpty
+                ? 'The launcher core refused the policy change for ${profile.name}.'
+                : result.error);
+    });
+    if (result.succeeded) await _loadList();
+  }
+
+  Future<void> _rollback(_ShareProfile profile) async {
+    final target = profile.previousRevision;
+    if (target == null) return;
+    final approved = await showSheet<bool>(
+      context: context,
+      props: SheetProps(backgroundColor: context.colorScheme.surface),
+      builder: (context) => _RollbackSheet(profile: profile, target: target),
+    );
+    if (!mounted || approved != true) return;
+    setState(() {
+      _busy = true;
+      _actionMessage = null;
+    });
+    final result = await widget.controller.runCommand([
+      'share',
+      'rollback',
+      profile.reference,
+      '--revision',
+      '${target.revision}',
+      '--yes',
+    ]);
+    if (!mounted) return;
+    final payload = commandPayload(result);
+    final toRevision = integer(payload?['toRevision'], target.revision);
+    setState(() {
+      _busy = false;
+      _actionMessage = result.succeeded
+          ? 'Rolled ${profile.name} back to revision $toRevision. Auto-apply is off; '
+                'the next check will only report newer revisions.'
+          : (result.error.isEmpty
+                ? 'The launcher core refused to roll back ${profile.name}.'
+                : result.error);
+    });
+    if (result.succeeded) await _loadList();
   }
 
   Future<void> _remove(_ShareProfile profile) async {
@@ -470,26 +626,44 @@ class _SharingPageState extends State<SharingPage> {
       _previewing = true;
       _previewError = null;
     });
-    final result = await widget.controller.runCommand([
-      'share',
-      'preview',
-      value,
-    ]);
+    final skipped = _skipped.toList()..sort();
+    final argv = ['share', 'preview', value];
+    if (skipped.isNotEmpty) argv.addAll(['--skip', skipped.join(',')]);
+    final result = await widget.controller.runCommand(argv);
     if (!mounted) return;
     final payload = commandPayload(result);
     setState(() {
       _previewing = false;
       if (result.succeeded && payload != null) {
-        _preview = _SharePreview.fromJson(payload);
+        final preview = _SharePreview.fromJson(payload);
+        _preview = preview;
+        _skipped.removeWhere(
+          (id) => !preview.files.any((file) => file.id == id && !file.required),
+        );
         _previewedCode = value;
+        _follow = false;
       } else {
         _preview = null;
         _previewedCode = null;
+        _skipped.clear();
+        _follow = false;
         _previewError = result.error.isEmpty
             ? 'The launcher core could not preview this profile.'
             : result.error;
       }
     });
+  }
+
+  void _toggleFile(_ShareFile file, bool included) {
+    if (file.required || _locked || _previewing) return;
+    setState(() {
+      if (included) {
+        _skipped.remove(file.id);
+      } else {
+        _skipped.add(file.id);
+      }
+    });
+    _previewCode();
   }
 
   Future<void> _join() async {
@@ -502,11 +676,21 @@ class _SharingPageState extends State<SharingPage> {
       return;
     }
     final argv = ['share', 'import', value, '--yes'];
-    if (preview.sources.isNotEmpty) {
-      argv.addAll(['--allow-sources', 'all']);
+    if (preview.planId.isNotEmpty) {
+      argv.addAll(['--expect-plan', preview.planId]);
     }
-    if (!_isBareCode(value)) {
+    if (preview.sources.isNotEmpty) {
+      argv.addAll([
+        '--allow-sources',
+        preview.sources.map((source) => source.prefix).join(','),
+      ]);
+    }
+    if (_follow && !_isBareCode(value)) {
       argv.add('--follow');
+    }
+    final skipped = _skipped.toList()..sort();
+    if (skipped.isNotEmpty) {
+      argv.addAll(['--skip', skipped.join(',')]);
     }
     setState(() {
       _awaitingImport = true;
@@ -673,7 +857,7 @@ class _SharingPageState extends State<SharingPage> {
           title: 'Your profiles',
           caption:
               'Owned profiles are captured from a local target. Followed profiles '
-              'track a feed and can be checked or updated here.',
+              'check a feed; auto-apply and rollback are explicit per profile.',
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -723,6 +907,8 @@ class _SharingPageState extends State<SharingPage> {
               onCopy: () => _copyCode(profile),
               onPublish: () => _publish(profile),
               onCheck: () => _checkUpdate(profile),
+              onAutoApply: (value) => _setAutoApply(profile, value),
+              onRollback: () => _rollback(profile),
               onRemove: () => _remove(profile),
             ),
             const SizedBox(height: 10),
@@ -829,7 +1015,9 @@ class _SharingPageState extends State<SharingPage> {
             controller: _code,
             minLines: 3,
             maxLines: 6,
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => setState(() {
+              if (_code.text.trim() != _previewedCode) _skipped.clear();
+            }),
             decoration: const InputDecoration(
               hintText: 'RLSHARE1:…, /path/to/coop.rlshare or https://…',
             ),
@@ -865,6 +1053,29 @@ class _SharingPageState extends State<SharingPage> {
           if (preview != null) ...[
             const SizedBox(height: 14),
             _previewBody(context, preview),
+            if (preview.feed.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Keep this build updated. The launcher will check the '
+                      'folder or URL while it runs and apply newer revisions '
+                      'under the consent you grant now.',
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                  ),
+                  Switch(
+                    value: _follow,
+                    onChanged: _locked
+                        ? null
+                        : (value) => setState(() => _follow = value),
+                  ),
+                ],
+              ),
+            ],
           ],
         ],
       ),
@@ -901,6 +1112,10 @@ class _SharingPageState extends State<SharingPage> {
         if (preview.summary.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(preview.summary, style: AppTextStyle.footnote.of(context)),
+        ],
+        if (preview.files.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          _fileReview(context, preview),
         ],
         if (preview.steps.isNotEmpty) ...[
           const SizedBox(height: 10),
@@ -949,13 +1164,162 @@ class _SharingPageState extends State<SharingPage> {
         if (preview.sources.isNotEmpty) ...[
           const SizedBox(height: 10),
           Text(
-            'Joining grants --allow-sources all for the declared prefixes.',
+            'Joining grants only the exact prefixes listed above. A later '
+            'revision that adds a host needs a new approval.',
+            style: AppTextStyle.caption2
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ],
+        if (preview.canApply) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Before writing a followed target, Rook records a platform checkpoint. '
+            'A failed apply restores it; a first import into a new target removes the '
+            'staged target instead.',
             style: AppTextStyle.caption2
                 .of(context)
                 .copyWith(color: scheme.onSurfaceVariant),
           ),
         ],
       ],
+    );
+  }
+
+  Widget _fileReview(BuildContext context, _SharePreview preview) {
+    final scheme = context.colorScheme;
+    final selected = preview.files
+        .where((file) => file.required || !_skipped.contains(file.id))
+        .length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              'Files',
+              style: AppTextStyle.caption1
+                  .of(context, emphasized: true)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const Spacer(),
+            Text(
+              '$selected of ${preview.files.length} included',
+              style: AppTextStyle.caption2
+                  .of(context)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        for (final file in preview.files) _fileRow(context, file),
+        const SizedBox(height: 2),
+        Text(
+          'Required entries stay included. Optional entries you clear are passed as '
+          '--skip and recorded for later updates.',
+          style: AppTextStyle.caption2
+              .of(context)
+              .copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+
+  Widget _fileRow(BuildContext context, _ShareFile file) {
+    final scheme = context.colorScheme;
+    final included = file.required || !_skipped.contains(file.id);
+    final tone = switch (file.change) {
+      'add' => scheme.primary,
+      'update' => scheme.secondary,
+      'remove' => scheme.error,
+      'keep' => scheme.onSurfaceVariant,
+      _ => scheme.onSurfaceVariant,
+    };
+    final details = [
+      if (file.version.isNotEmpty) file.version,
+      if (file.size > 0) formatBytes(file.size),
+      if (file.required) 'required',
+      file.trusted ? 'hash verified' : 'unverified',
+      if (file.reason.isNotEmpty) file.reason,
+    ].join(' · ');
+    return GestureDetector(
+      onTap: file.required || _locked || _previewing
+          ? null
+          : () => _toggleFile(file, !included),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 18,
+              height: 18,
+              margin: const EdgeInsets.only(top: 1),
+              alignment: Alignment.center,
+              decoration: ShapeDecoration(
+                color: included ? tone.withValues(alpha: 0.16) : null,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(5),
+                  side: BorderSide(
+                    color: file.required
+                        ? tone.withValues(alpha: 0.7)
+                        : scheme.outlineVariant,
+                  ),
+                ),
+              ),
+              child: included
+                  ? Text(
+                      '✓',
+                      style: TextStyle(
+                        color: tone,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          file.name.isEmpty ? file.id : file.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyle.caption1.of(
+                            context,
+                            emphasized: included,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        file.change.toUpperCase(),
+                        style: AppTextStyle.caption2
+                            .of(context, emphasized: true)
+                            .copyWith(color: tone, fontFamily: 'monospace'),
+                      ),
+                    ],
+                  ),
+                  if (details.isNotEmpty)
+                    Text(
+                      details,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.caption2
+                          .of(context)
+                          .copyWith(color: scheme.onSurfaceVariant),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1244,11 +1608,13 @@ class _SharingPageState extends State<SharingPage> {
     'current' => 'Current',
     'update-available' => 'Update available',
     'updated' => 'Updated',
+    'rolled-back' => 'Rolled back',
     'pinned' => 'Pinned',
     'check-only' => 'Check only',
     'local-changes' => 'Local edits',
     'feed-older' => 'Feed older',
     'revision-conflict' => 'Revision conflict',
+    'consent-required' => 'New sources need consent',
     'failed' => 'Failed',
     _ => status.isEmpty ? 'Unknown' : status,
   };
@@ -1256,11 +1622,12 @@ class _SharingPageState extends State<SharingPage> {
   Color _statusColor(BuildContext context, String status) {
     final scheme = context.colorScheme;
     return switch (status) {
-      'current' || 'updated' || 'check-only' => scheme.primary,
+      'current' || 'updated' || 'rolled-back' || 'check-only' => scheme.primary,
       'update-available' => scheme.secondary,
       'local-changes' ||
       'feed-older' ||
       'revision-conflict' ||
+      'consent-required' ||
       'failed' => scheme.error,
       _ => scheme.onSurfaceVariant,
     };
@@ -1276,6 +1643,8 @@ class _ProfileCard extends StatelessWidget {
     required this.onCopy,
     required this.onPublish,
     required this.onCheck,
+    required this.onAutoApply,
+    required this.onRollback,
     required this.onRemove,
   });
 
@@ -1284,6 +1653,8 @@ class _ProfileCard extends StatelessWidget {
   final VoidCallback onCopy;
   final VoidCallback onPublish;
   final VoidCallback onCheck;
+  final ValueChanged<bool> onAutoApply;
+  final VoidCallback onRollback;
   final VoidCallback onRemove;
 
   @override
@@ -1370,6 +1741,39 @@ class _ProfileCard extends StatelessWidget {
                   .of(context)
                   .copyWith(color: scheme.error),
             ),
+          if (!profile.owned && profile.feed.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Auto-apply',
+                        style: AppTextStyle.footnote.of(
+                          context,
+                          emphasized: true,
+                        ),
+                      ),
+                      Text(
+                        profile.autoApply
+                            ? 'The background check may apply newer revisions.'
+                            : 'The background check only reports newer revisions.',
+                        style: AppTextStyle.caption2
+                            .of(context)
+                            .copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: profile.autoApply,
+                  onChanged: busy ? null : onAutoApply,
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
@@ -1386,10 +1790,20 @@ class _ProfileCard extends StatelessWidget {
                 label: const Text('Publish'),
               ),
               OutlinedButton.icon(
-                onPressed: busy || profile.feed.isEmpty ? null : onCheck,
+                onPressed: busy || profile.owned || profile.feed.isEmpty
+                    ? null
+                    : onCheck,
                 icon: GlyphIcon(LauncherGlyphs.refresh, size: 14),
-                label: const Text('Check/Update'),
+                label: const Text('Check for updates'),
               ),
+              if (profile.previousRevision != null)
+                OutlinedButton.icon(
+                  onPressed: busy ? null : onRollback,
+                  icon: GlyphIcon(LauncherGlyphs.refresh, size: 14),
+                  label: Text(
+                    'Roll back to r${profile.previousRevision!.revision}',
+                  ),
+                ),
               TextButton.icon(
                 onPressed: busy ? null : onRemove,
                 icon: GlyphIcon(LauncherGlyphs.trash, size: 14),
@@ -1679,6 +2093,111 @@ class _PublishSheetState extends State<_PublishSheet> {
                       ? null
                       : () => Navigator.of(context).pop(_path.text.trim()),
                   child: const Text('Publish'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UpdateSheet extends StatelessWidget {
+  const _UpdateSheet({required this.profile, required this.revision});
+
+  final _ShareProfile profile;
+  final int revision;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(26, 28, 26, 26),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Update ${profile.name}?',
+            style: AppTextStyle.title2.of(context, emphasized: true),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Revision $revision is available and will replace the managed local '
+            'target. Local edits made since the last apply will stop the update.',
+            style: AppTextStyle.body
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant, height: 1.45),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Not now'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: const Text('Apply update'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RollbackSheet extends StatelessWidget {
+  const _RollbackSheet({required this.profile, required this.target});
+
+  final _ShareProfile profile;
+  final _ShareRevision target;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(26, 28, 26, 26),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Roll back ${profile.name}?',
+            style: AppTextStyle.title2.of(context, emphasized: true),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Restores the stored revision ${target.revision} over the local target. '
+            'This does not read the feed. Auto-apply will be turned off so the next '
+            'background check does not immediately undo the rollback.',
+            style: AppTextStyle.body
+                .of(context)
+                .copyWith(color: scheme.onSurfaceVariant, height: 1.45),
+          ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pop(false),
+                  child: const Text('Cancel'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: () => Navigator.of(context).pop(true),
+                  child: Text('Restore r${target.revision}'),
                 ),
               ),
             ],

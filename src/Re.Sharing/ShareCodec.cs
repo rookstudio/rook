@@ -158,6 +158,47 @@ public static class ShareCodec
         return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 
+    /// <summary>Computes the opaque identity of one previewed import. The adapter's preview and
+    /// the exact per-file selection are part of the hash, so a changed local target, a changed
+    /// document, a different selection or a different adapter plan invalidates the token before
+    /// any write. Import recomputes the same identity and refuses a mismatch instead of applying
+    /// something the caller never reviewed.</summary>
+    public static string ComputePlanId(
+        ShareProfileDocument document,
+        SharePreview preview,
+        string? localTargetId,
+        bool replace,
+        IReadOnlyList<string>? include = null,
+        IReadOnlyList<string>? exclude = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(preview);
+        var identity = new SharePlanIdentity(
+            document.RevisionId,
+            localTargetId,
+            replace,
+            Selection(include),
+            Selection(exclude),
+            preview);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(identity, Json);
+        return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
+    }
+
+    private static string[] Selection(IReadOnlyList<string>? ids) =>
+        ids is null
+            ? []
+            : ids.Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+
+    private sealed record SharePlanIdentity(
+        string RevisionId,
+        string? LocalTargetId,
+        bool Replace,
+        IReadOnlyList<string> Include,
+        IReadOnlyList<string> Exclude,
+        SharePreview Preview);
+
     /// <summary>Validates a document without serializing it. <paramref name="requireAttachmentData"/>
     /// is false for a persisted record, whose bytes live in the blob store.</summary>
     public static void Validate(ShareProfileDocument document, bool requireAttachmentData)

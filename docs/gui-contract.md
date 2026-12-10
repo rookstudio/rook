@@ -218,11 +218,24 @@ control runs `module registry install <id>` and refreshes the same overview/cata
 | `rl share targets` | `LauncherShareTargetList` | Local targets the installed games can export |
 | `rl share create` / `show` / `refresh` | `LauncherShareProfileView` | Captured or refreshed profile detail |
 | `rl share code` | `LauncherShareCodeView` | One-line code for clipboard or file output |
-| `rl share preview` | `LauncherSharePreviewView` | Consent dialog: steps, sources, bytes, conflicts |
+| `rl share preview` | `LauncherSharePreviewView` | Consent dialog: steps, sources, per-file rows, bytes, conflicts and plan id |
 | `rl share import` | `LauncherShareImportView` | Materialized profile and local target |
 | `rl share update` | `LauncherShareCheckView` | One profile's feed state or applied update |
 | `rl share sync` | `LauncherShareSyncView` | Per-profile results of a tracked run |
-| `rl share publish` | `LauncherSharePublishView` | Published file and feed path |
+| `rl share policy` | `LauncherShareProfileView` | Auto-apply permission for one followed profile |
+| `rl share rollback` | `LauncherShareRollbackView` | Restored generation and adapter result |
+| `rl share publish` | `LauncherSharePublishView` | Published file, feed path and whether publish refreshed |
+| `rl targets list` | `LauncherGameTargetList` | Canonical instances, profiles and global targets |
+| `rl targets use` | `LauncherGameTargetView` | Activated target after the game's own rule runs |
+| `rl targets create` | `LauncherGameTargetView` | New target through the game's lifecycle rule |
+| `rl targets delete` | `LauncherGameTargetView` | Deleted target after explicit confirmation |
+| `rl targets checkpoint` | `LauncherGameTargetCheckpointView` | Platform checkpoint before a mutation |
+| `rl targets checkpoints` | `LauncherGameTargetCheckpointList` | Local checkpoints, newest first |
+| `rl targets restore` | `LauncherGameTargetCheckpointView` | Verified checkpoint restore |
+
+The share preview carries `files` as the per-file diff; `required` entries are locked and the
+desktop passes the remaining `id`s as `--skip` to both preview and import so `planId` binds the
+exact selection. `planId` is required by the desktop before it enables Join.
 
 `rl share publish` always takes `--to PATH`; there is no feed-less publish form. `rl share code`
 prints only the bare transfer code on stdout when stdout is redirected and `--out` is omitted, or

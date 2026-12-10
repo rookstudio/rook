@@ -22,6 +22,18 @@ internal sealed class FakeShareGame : IShareGame
 
     public ShareApplyRequest? LastApply { get; private set; }
 
+    public ShareStagePlan? StagePlan { get; set; }
+
+    public bool FailApply { get; set; }
+
+    public List<ShareSource> Sources { get; } =
+    [
+        new ShareSource("net", "https://example.invalid/", "fake downloads"),
+    ];
+
+    public void AddSource(string prefix) =>
+        Sources.Add(new ShareSource("net", prefix, "fake downloads"));
+
     public Task<IReadOnlyList<ShareLocalTarget>> ListTargetsAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<ShareLocalTarget>>(
         [
@@ -44,7 +56,7 @@ internal sealed class FakeShareGame : IShareGame
         return Task.FromResult(new ShareCapture(
             new ShareGamePayload("fake/v1", payload),
             [attachment],
-            [new ShareSource("net", "https://example.invalid/", "fake downloads")],
+            Sources.ToArray(),
             ApproximateBytes: 4096)
         {
             Manifest = new ShareContentManifest(
@@ -53,6 +65,10 @@ internal sealed class FakeShareGame : IShareGame
                     "mods/a.jar", "a.jar", ShareContentKinds.Mod,
                     Version: "1.0", Provider: "fake", Sha256: new string('a', 64),
                     Size: 4096, Required: true),
+                new ShareContentEntry(
+                    "mods/b.jar", "b.jar", ShareContentKinds.Mod,
+                    Version: "1.0", Provider: "fake", Sha256: new string('b', 64),
+                    Size: 1024, Required: false),
             ]),
         });
     }
@@ -71,6 +87,7 @@ internal sealed class FakeShareGame : IShareGame
             Files = request.Profile.Manifest?.Entries.Select(entry => new ShareFileChange(
                 entry.Id, ShareFileChanges.Add, entry.Name, entry.Version, entry.Size,
                 entry.Required, Trusted: entry.Sha256 is not null)).ToArray() ?? [],
+            Stage = StagePlan,
         });
 
     public Task<ShareApplyResult> ApplyAsync(
@@ -78,6 +95,15 @@ internal sealed class FakeShareGame : IShareGame
     {
         ApplyCount++;
         LastApply = request;
+        if (FailApply)
+        {
+            return Task.FromResult(new ShareApplyResult(
+                false,
+                request.LocalTargetId,
+                "the fake adapter refused the write",
+                [],
+                []));
+        }
         _fingerprint = request.Profile.RevisionId;
         return Task.FromResult(new ShareApplyResult(
             true,

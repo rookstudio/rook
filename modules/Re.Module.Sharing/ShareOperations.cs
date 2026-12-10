@@ -3,6 +3,7 @@ using System.Text;
 using Microsoft.Extensions.Logging;
 using Re.Abi;
 using Re.GameKit;
+using Re.Product;
 using Re.Product.Sharing;
 using Re.Sharing;
 using Re.Vocab.Core;
@@ -61,8 +62,9 @@ internal sealed class ShareProductPlugin(
     }
 
     /// <summary>The daemon checks tracked feeds on a fixed cadence, but never competes with the
-    /// first minute of startup. Each profile carries the consent granted at follow time; a failure
-    /// is logged and leaves that profile's last applied generation active.</summary>
+    /// first minute of startup. Only a profile whose auto-apply permission is on may be written;
+    /// every other profile is checked and reported. A failure is logged and leaves that profile's
+    /// last applied generation active.</summary>
     private async Task RunSyncLoopAsync(IActivationContext context, CancellationToken ct)
     {
         try
@@ -74,13 +76,26 @@ internal sealed class ShareProductPlugin(
                 try
                 {
                     var result = await manager.SyncAsync(
-                            reference: null, checkOnly: false, force: false, ct)
+                            reference: null,
+                            checkOnly: false,
+                            force: false,
+                            autoApplyOnly: true,
+                            ct)
                         .ConfigureAwait(false);
                     var changed = result.Items.Count(item => item.Status == ShareStatuses.Updated);
                     if (changed > 0)
                     {
                         context.Log.LogInformation(
                             "Shared-profile timer applied {Count} revision(s).", changed);
+                    }
+                    var checkedOnly = result.Items.Count(
+                        item => item.Status == ShareStatuses.CheckOnly);
+                    if (checkedOnly > 0)
+                    {
+                        context.Log.LogInformation(
+                            "Shared-profile timer found {Count} newer revision(s) waiting for an "
+                            + "explicit update.",
+                            checkedOnly);
                     }
                     foreach (var item in result.Items.Where(item =>
                                  item.Status == ShareStatuses.Failed))
@@ -133,6 +148,8 @@ internal sealed class ShareOperations(
                 ("share.import", ShareImportInput value) => await ImportAsync(value, ct),
                 ("share.update", ShareUpdateInput value) => await UpdateAsync(value, ct),
                 ("share.sync", ShareSyncInput value) => await SyncAsync(value, ct),
+                ("share.policy", SharePolicyInput value) => await PolicyAsync(value, ct),
+                ("share.rollback", ShareRollbackInput value) => await RollbackAsync(value, ct),
                 ("share.publish", SharePublishInput value) => await PublishAsync(value, ct),
                 ("share.refresh", ShareRefreshInput value) => await RefreshAsync(value, ct),
                 ("share.remove", ShareRemoveInput value) => await RemoveAsync(value, ct),
@@ -142,11 +159,7 @@ internal sealed class ShareOperations(
         }
         catch (ShareException exception)
         {
-            return new ProductCommandResult(false,
-            [
-                new ResultField("Error code", exception.Code),
-                new ResultField("Error", exception.Message),
-            ]);
+            return ProductCommandResult.Refusal(exception.Code, exception.Message);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -203,9 +216,11 @@ internal sealed class ShareOperations(
         {
             fields.Add(new ResultField(
                 $"{target.GameName}: {target.Name}",
-                $"{target.Id}"
+                $"{target.Id} · {GameTargetTokens.Kind(target.Kind)} · "
+                + $"{GameTargetTokens.Isolation(target.Isolation)}"
                 + (string.IsNullOrWhiteSpace(target.Version) ? string.Empty : $" · {target.Version}")
-                + $" · {target.ContentCount} content"));
+                + $" · {target.ContentCount} content"
+                + (target.Rules.AllowsAutoApply ? " · auto-apply" : string.Empty)));
         }
         if (listing.Targets.Count == 0)
             fields.Add(new ResultField("Targets", "no installed game exposes a share adapter"));
@@ -217,14 +232,16 @@ internal sealed class ShareOperations(
             fields,
             ProductPresentation.Table(
                 "Exportable local targets",
-                ["Game", "Target", "Id", "Version", "Detail"],
+                ["Game", "Target", "Id", "Kind", "Isolation", "Version", "Detail"],
                 listing.Targets.Select(target => new[]
                 {
                     ProductPresentation.Cell(target.GameName),
                     ProductPresentation.Cell(target.Name, Emphasis.Accent),
                     ProductPresentation.Cell(target.Id, Emphasis.Muted),
+                    ProductPresentation.Cell(GameTargetTokens.Kind(target.Kind)),
+                    ProductPresentation.Cell(GameTargetTokens.Isolation(target.Isolation)),
                     ProductPresentation.Cell(target.Version ?? "—"),
-                    ProductPresentation.Cell(target.Detail, Emphasis.Muted),
+                    ProductPresentation.Cell(target.Detail ?? "—", Emphasis.Muted),
                 })),
             new LauncherShareTargetList(
                 listing.Targets.Select(target => new LauncherShareTargetView(
@@ -233,8 +250,14 @@ internal sealed class ShareOperations(
                     target.Id,
                     target.Name,
                     target.Version,
-                    target.Detail,
-                    target.ContentCount)).ToArray(),
+                    target.Detail ?? string.Empty,
+                    target.ContentCount)
+                {
+                    Kind = GameTargetTokens.Kind(target.Kind),
+                    Isolation = GameTargetTokens.Isolation(target.Isolation),
+                    CanSelect = target.Rules.CanSelect,
+                    AllowsAutoApply = target.Rules.AllowsAutoApply,
+                }).ToArray(),
                 listing.Errors));
     }
 
@@ -345,7 +368,18 @@ internal sealed class ShareOperations(
     private async Task<ProductCommandResult> PreviewAsync(
         SharePreviewInput input, CancellationToken ct)
     {
-        var result = await manager.PreviewAsync(input.Code, ct).ConfigureAwait(false);
+        var include = ParseEntries(input.Only);
+        var exclude = ParseEntries(input.Skip);
+        if (include.Count != 0 && exclude.Count != 0)
+            return ProductCommandResult.Failure("Use --only or --skip, not both.");
+        var result = await manager.PreviewAsync(
+            input.Code,
+            new SharePreviewOptions(input.Replace)
+            {
+                Include = include,
+                Exclude = exclude,
+            },
+            ct).ConfigureAwait(false);
         var document = result.Document;
         var preview = result.Preview;
         var fields = new List<ResultField>
@@ -353,6 +387,8 @@ internal sealed class ShareOperations(
             new("Profile", document.Name),
             new("Game", document.GameName),
             new("Revision", $"{document.Revision} ({Short(document.RevisionId)})"),
+            new("Revision id", document.RevisionId),
+            new("Plan id", result.PlanId),
             new("Source", result.SourceKind),
             new("Code length", result.CodeLength.ToString(CultureInfo.InvariantCulture)),
             new("Can apply", preview.CanApply ? "yes" : "no"),
@@ -371,12 +407,30 @@ internal sealed class ShareOperations(
                 + (file.Reason is null ? string.Empty : " — " + file.Reason))));
         fields.AddRange(preview.Warnings.Select(warning =>
             new ResultField("Warning", warning)));
+        if (preview.Stage is { } stage)
+        {
+            fields.Add(new ResultField(
+                "Staging",
+                $"{GameTargetTokens.Kind(stage.Kind)} '{stage.Name}' "
+                + "will be created before the first write."));
+        }
+        var sources = preview.Sources
+            .Select(source => source.Prefix)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var selection = include.Count > 0
+            ? " --only " + string.Join(",", include)
+            : exclude.Count > 0
+                ? " --skip " + string.Join(",", exclude)
+                : string.Empty;
         fields.Add(new ResultField(
             "Next",
             preview.CanApply
-                ? "rl share import <code> --yes" + (preview.Sources.Count > 0
-                    ? " --allow-sources all"
-                    : string.Empty)
+                ? "rl share import <code> --yes --expect-plan " + result.PlanId
+                    + (sources.Length > 0
+                        ? " --allow-sources " + string.Join(",", sources)
+                        : string.Empty)
+                    + selection
                 : "resolve the conflicts, then preview again"));
         return new RichProductResult(
             true,
@@ -401,6 +455,7 @@ internal sealed class ShareOperations(
                 preview.Conflicts,
                 preview.Warnings)
             {
+                PlanId = result.PlanId,
                 Files = preview.Files.Select(file => new LauncherShareFileView(
                     file.Id,
                     file.Change,
@@ -416,9 +471,7 @@ internal sealed class ShareOperations(
     private async Task<ProductCommandResult> ImportAsync(
         ShareImportInput input, CancellationToken ct)
     {
-        var allowSources = ParseSources(input.AllowSources, out var sourceError);
-        if (sourceError is not null)
-            return ProductCommandResult.Failure(sourceError);
+        var allowSources = ParseSources(input.AllowSources);
         var include = ParseEntries(input.Only);
         var exclude = ParseEntries(input.Skip);
         if (include.Count != 0 && exclude.Count != 0)
@@ -426,15 +479,18 @@ internal sealed class ShareOperations(
         var result = await manager.ImportAsync(
             input.Code,
             new ShareImportOptions(
-                input.Name,
-                input.Follow,
-                allowSources,
-                input.Yes,
-                input.AllowUserData,
-                input.Replace,
-                input.Force,
-                include,
-                exclude),
+                Name: input.Name,
+                Follow: input.Follow,
+                AutoApply: input.AutoApply,
+                Sources: allowSources,
+                AllowWrite: input.Yes,
+                AllowUserData: input.AllowUserData,
+                Replace: input.Replace,
+                Force: input.Force,
+                Include: include,
+                Exclude: exclude,
+                ExpectedPlanId: input.ExpectPlan,
+                ExpectedRevisionId: input.ExpectRevision),
             ct).ConfigureAwait(false);
         var record = result.Record;
         var fields = new List<ResultField>
@@ -444,6 +500,7 @@ internal sealed class ShareOperations(
             new("Revision", record.Document.Revision.ToString(CultureInfo.InvariantCulture)),
             new("Local target", record.LocalTarget ?? "—"),
             new("Policy", Policy(record)),
+            new("Auto-apply", record.AutoApply ? "on" : "off"),
             new("Feed", record.Feed ?? "one-shot code"),
             new("Updated", result.Updated ? "yes" : "no"),
         };
@@ -487,16 +544,24 @@ internal sealed class ShareOperations(
                     check.Detail));
         }
 
-        var sync = await manager.SyncAsync(input.Profile, checkOnly: false, input.Force, ct)
+        var sync = await manager.SyncAsync(
+                input.Profile,
+                checkOnly: false,
+                force: input.Force,
+                autoApplyOnly: false,
+                ct: ct)
             .ConfigureAwait(false);
         var item = sync.Items.Single();
-        if (item.Status == ShareStatuses.Failed)
-            return new ProductCommandResult(false,
-            [
-                new ResultField("Error code", ShareCodes.ApplyFailed),
-                new ResultField("Error", item.Detail ?? "The update failed."),
-                new ResultField("Profile", item.Name),
-            ]);
+        if (item.Status is ShareStatuses.Failed or ShareStatuses.ConsentRequired)
+        {
+            var code = item.Status == ShareStatuses.Failed
+                ? ShareCodes.ApplyFailed
+                : ShareCodes.SourcesNotAllowed;
+            var message = item.Detail ?? (item.Status == ShareStatuses.Failed
+                ? "The update failed."
+                : "The update needs a new source consent.");
+            return ProductCommandResult.Refusal(code, message);
+        }
         var updated = await manager.RequireAsync(item.ProfileId, ct).ConfigureAwait(false);
         var fields = new List<ResultField>
         {
@@ -520,7 +585,12 @@ internal sealed class ShareOperations(
     private async Task<ProductCommandResult> SyncAsync(
         ShareSyncInput input, CancellationToken ct)
     {
-        var result = await manager.SyncAsync(input.Profile, input.Check, input.Force, ct)
+        var result = await manager.SyncAsync(
+                input.Profile,
+                input.Check,
+                input.Force,
+                autoApplyOnly: false,
+                ct)
             .ConfigureAwait(false);
         var fields = new List<ResultField>();
         foreach (var item in result.Items)
@@ -570,6 +640,67 @@ internal sealed class ShareOperations(
                     item.Detail)).ToArray()));
     }
 
+    private async Task<ProductCommandResult> PolicyAsync(
+        SharePolicyInput input, CancellationToken ct)
+    {
+        if (input.AutoApply == input.NoAutoApply)
+        {
+            return ProductCommandResult.Failure(
+                "Use exactly one of --auto-apply or --no-auto-apply.");
+        }
+        var record = await manager.SetAutoApplyAsync(input.Profile, input.AutoApply, ct)
+            .ConfigureAwait(false);
+        var fields = new List<ResultField>
+        {
+            new("Profile", record.Name),
+            new("Policy", Policy(record)),
+            new("Auto-apply", record.AutoApply ? "on" : "off"),
+            new("Next", record.AutoApply
+                ? "the background timer may apply newer revisions"
+                : "the background timer only checks; apply with 'rl share update'"),
+        };
+        return new RichProductResult(
+            true,
+            fields,
+            ProductPresentation.Panel($"Policy: {record.Name}", fields),
+            View(record));
+    }
+
+    private async Task<ProductCommandResult> RollbackAsync(
+        ShareRollbackInput input, CancellationToken ct)
+    {
+        if (!input.Yes)
+        {
+            return ProductCommandResult.Failure(
+                "Rolling back rewrites the local target. Re-run with --yes: "
+                + $"rl share rollback {input.Profile} --yes");
+        }
+        var result = await manager.RollbackAsync(
+            input.Profile, input.Revision, input.Force, ct).ConfigureAwait(false);
+        var record = result.Record;
+        var fields = new List<ResultField>
+        {
+            new("Profile", record.Name),
+            new("From revision", result.FromRevision.ToString(CultureInfo.InvariantCulture)),
+            new("To revision", result.ToRevision.ToString(CultureInfo.InvariantCulture)),
+            new("Local target", record.LocalTarget ?? "—"),
+            new("Auto-apply", "off"),
+            new("Next", "review the restored build, then play through the game's own command"),
+        };
+        fields.AddRange(result.Applied.Select(item => new ResultField("Applied", item)));
+        fields.AddRange(result.Warnings.Select(item => new ResultField("Warning", item)));
+        return new RichProductResult(
+            true,
+            fields,
+            ProductPresentation.Panel($"Rolled back {record.Name}", fields),
+            new LauncherShareRollbackView(
+                View(record),
+                result.FromRevision,
+                result.ToRevision,
+                result.Applied,
+                result.Warnings));
+    }
+
     private async Task<ProductCommandResult> PublishAsync(
         SharePublishInput input, CancellationToken ct)
     {
@@ -579,6 +710,7 @@ internal sealed class ShareOperations(
         {
             new("Profile", record.Name),
             new("Revision", record.Document.Revision.ToString(CultureInfo.InvariantCulture)),
+            new("Refreshed", result.Refreshed ? "yes" : "no"),
             new("File", result.Path),
             new("Feed", record.Feed ?? result.Path),
             new("Next", "send the folder/URL; followers run: rl share import <path> --follow --yes"),
@@ -587,7 +719,10 @@ internal sealed class ShareOperations(
             true,
             fields,
             ProductPresentation.Panel("Published shared profile", fields),
-            new LauncherSharePublishView(View(record), result.Path));
+            new LauncherSharePublishView(View(record), result.Path)
+            {
+                Refreshed = result.Refreshed,
+            });
     }
 
     private async Task<ProductCommandResult> RefreshAsync(
@@ -643,6 +778,7 @@ internal sealed class ShareOperations(
             new("Game", record.Document.GameName),
             new("Role", record.Role == ShareRole.Owned ? "owned" : "followed"),
             new("Policy", Policy(record)),
+            new("Auto-apply", record.AutoApply ? "on" : "off"),
             new("Revision", record.Document.Revision.ToString(CultureInfo.InvariantCulture)),
             new("Revision id", Short(record.Document.RevisionId)),
             new("Local target", record.LocalTarget ?? "—"),
@@ -661,6 +797,14 @@ internal sealed class ShareOperations(
             fields.Add(new ResultField("Author", record.Document.Author));
         if (!string.IsNullOrWhiteSpace(record.CaptureWarning))
             fields.Add(new ResultField("Capture warning", record.CaptureWarning));
+        if (record.History.Count > 0)
+        {
+            var history = string.Join(", ", record.History.Select(entry =>
+                entry.Document is null
+                    ? $"r{entry.Revision}"
+                    : $"r{entry.Revision}*"));
+            fields.Add(new ResultField("History", history));
+        }
         return fields;
     }
 
@@ -696,7 +840,17 @@ internal sealed class ShareOperations(
             record.LastCheckedAt,
             record.LastError,
             record.PublishedPath,
-            record.PublishedRevisionId);
+            record.PublishedRevisionId)
+        {
+            AutoApply = record.AutoApply,
+            History = record.History
+                .Select(entry => new LauncherShareRevisionView(
+                    entry.Revision,
+                    entry.RevisionId,
+                    entry.AppliedAt,
+                    entry.Document is not null))
+                .ToArray(),
+        };
 
     private static string Policy(ShareRecord record) =>
         record.Policy == PolicyNames.Track ? "track" : "pinned";
@@ -717,15 +871,17 @@ internal sealed class ShareOperations(
                 ? $"{bytes / 1024.0:0.0} KiB"
                 : $"{bytes / (1024.0 * 1024.0):0.0} MiB";
 
-    private static bool ParseSources(string? value, out string? error)
+    private static ShareSourceConsent ParseSources(string? value)
     {
-        error = null;
         if (string.IsNullOrWhiteSpace(value))
-            return false;
-        if (string.Equals(value.Trim(), "all", StringComparison.OrdinalIgnoreCase))
-            return true;
-        error = "Shared profiles use one coarse source consent: --allow-sources all. "
-            + "Run 'rl share preview' to see every prefix before granting it.";
-        return false;
+            return ShareSourceConsent.None;
+        var named = value.Split(
+            [',', ';'],
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (named.Any(entry => string.Equals(entry, "all", StringComparison.OrdinalIgnoreCase)))
+            return ShareSourceConsent.All;
+        return new ShareSourceConsent(
+            false,
+            named.Distinct(StringComparer.Ordinal).ToArray());
     }
 }

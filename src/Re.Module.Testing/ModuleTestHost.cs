@@ -542,6 +542,8 @@ public sealed class ModuleTestHost : IAsyncDisposable
             services.Provide(serverBrowsers);
         if (services.Find<IGameStatusRegistry>() is null)
             services.Provide<IGameStatusRegistry>(gameStatuses);
+        if (services.Find<IGameTargetRegistry>() is null)
+            services.Provide<IGameTargetRegistry>(new GameTargetRegistry(gameStatuses));
         if (services.Find<IEvents>() is null)
             services.Provide<IEvents>(events);
         if (services.Find<IJobs>() is null)
@@ -596,6 +598,11 @@ public sealed class ModuleTestHost : IAsyncDisposable
                 Path.Combine(tempRoot, "run"));
             services.Provide(paths);
         }
+        if (services.Find<IGameTargetCheckpoints>() is null)
+            services.Provide<IGameTargetCheckpoints>(new GameTargetCheckpoints(
+                services.Require<IGameTargetRegistry>(),
+                gameStatuses,
+                Path.Combine(paths.Data, "target-checkpoints")));
 
         var workspace = services.Find<KernelWorkspace>() ?? new KernelWorkspace(paths.KernelWorkspace);
         if (services.Find<KernelWorkspace>() is null)

@@ -69,6 +69,71 @@
         }
       }
     },
+    "ContentProfile": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": false
+        },
+        "displayName": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "ref": "ContentEntry",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "policy": {
+          "ref": "ContentPolicy",
+          "nullable": false
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "ref": "ContentSource",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "hasPack": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "ref": "ContentConflict",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "edit": {
+          "ref": "ContentEditView",
+          "nullable": false
+        }
+      }
+    },
     "ContentResolution": {
       "schemaVersion": 2,
       "properties": {
@@ -331,6 +396,161 @@
         "currentSession": {
           "ref": "PlaySession",
           "nullable": true
+        }
+      }
+    },
+    "GameUpdateCheck": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "installedVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "availableVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "available": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "mandatory": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        },
+        "source": {
+          "type": "string",
+          "nullable": true
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        },
+        "downloadBytes": {
+          "type": "integer",
+          "nullable": true
+        },
+        "externalCommand": {
+          "type": "string",
+          "nullable": true
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "GameUpdateResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "updated": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "fromVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "toVersion": {
+          "type": "string",
+          "nullable": true
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "GameVerifyResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "instanceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "complete": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "checked": {
+          "type": "integer",
+          "nullable": false
+        },
+        "missing": {
+          "type": "integer",
+          "nullable": false
+        },
+        "repaired": {
+          "type": "integer",
+          "nullable": false
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "ref": "GameVerifyFinding",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "checksKind": {
+          "type": "string",
+          "nullable": false
         }
       }
     },
@@ -630,6 +850,206 @@
           "type": "array",
           "items": {
             "ref": "LauncherGameView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherGameTargetCheckpointList": {
+      "schemaVersion": 2,
+      "properties": {
+        "checkpoints": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherGameTargetCheckpointView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherGameTargetCheckpointView": {
+      "schemaVersion": 2,
+      "properties": {
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameName": {
+          "type": "string",
+          "nullable": false
+        },
+        "targetId": {
+          "type": "string",
+          "nullable": false
+        },
+        "targetName": {
+          "type": "string",
+          "nullable": false
+        },
+        "createdAt": {
+          "type": "string",
+          "nullable": false,
+          "format": null
+        },
+        "reason": {
+          "type": "string",
+          "nullable": false
+        },
+        "files": {
+          "type": "integer",
+          "nullable": false
+        },
+        "bytes": {
+          "type": "integer",
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherGameTargetList": {
+      "schemaVersion": 2,
+      "properties": {
+        "targets": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherGameTargetView",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherGameTargetView": {
+      "schemaVersion": 2,
+      "properties": {
+        "gameId": {
+          "type": "string",
+          "nullable": false
+        },
+        "gameName": {
+          "type": "string",
+          "nullable": false
+        },
+        "id": {
+          "type": "string",
+          "nullable": false
+        },
+        "name": {
+          "type": "string",
+          "nullable": false
+        },
+        "kind": {
+          "type": "string",
+          "nullable": false
+        },
+        "isolation": {
+          "type": "string",
+          "nullable": false
+        },
+        "version": {
+          "type": "string",
+          "nullable": true
+        },
+        "contentCount": {
+          "type": "integer",
+          "nullable": false
+        },
+        "active": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "installed": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "detail": {
+          "type": "string",
+          "nullable": true
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "facts": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "canSelect": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "canCreate": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "canDelete": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "allowsAutoApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "requiresClosedGame": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherGameUpdateList": {
+      "schemaVersion": 2,
+      "properties": {
+        "updates": {
+          "type": "array",
+          "items": {
+            "ref": "GameUpdateCheck",
+            "nullable": false
+          },
+          "nullable": false
+        }
+      }
+    },
+    "LauncherGameUpdatePolicyView": {
+      "schemaVersion": 2,
+      "properties": {
+        "strict": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "summary": {
+          "type": "string",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherGameVersionList": {
+      "schemaVersion": 2,
+      "properties": {
+        "versions": {
+          "type": "array",
+          "items": {
+            "ref": "GameVersionInfo",
             "nullable": false
           },
           "nullable": false
@@ -1016,6 +1436,18 @@
         "publishedRevisionId": {
           "type": "string",
           "nullable": true
+        },
+        "autoApply": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "ref": "LauncherShareRevisionView",
+            "nullable": false
+          },
+          "nullable": false
         }
       }
     },
@@ -1028,6 +1460,43 @@
         },
         "path": {
           "type": "string",
+          "nullable": false
+        },
+        "refreshed": {
+          "type": "boolean",
+          "nullable": false
+        }
+      }
+    },
+    "LauncherShareRollbackView": {
+      "schemaVersion": 2,
+      "properties": {
+        "profile": {
+          "ref": "LauncherShareProfileView",
+          "nullable": false
+        },
+        "fromRevision": {
+          "type": "integer",
+          "nullable": false
+        },
+        "toRevision": {
+          "type": "integer",
+          "nullable": false
+        },
+        "applied": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
           "nullable": false
         }
       }

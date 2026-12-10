@@ -51,6 +51,8 @@ public sealed class SharingModuleTests : IDisposable
                 "ShareImportCommand",
                 "ShareUpdateCommand",
                 "ShareSyncCommand",
+                "SharePolicyCommand",
+                "ShareRollbackCommand",
                 "SharePublishCommand",
                 "ShareRefreshCommand",
                 "ShareRemoveCommand",
@@ -85,11 +87,15 @@ public sealed class SharingModuleTests : IDisposable
 
         var preview = await follower.RunAsync("--json", "share", "preview", shareCode!);
         preview.Succeeded.Should().BeTrue(preview.StandardError);
-        Payload(preview.StandardOutput).GetProperty("canApply").GetBoolean().Should().BeTrue();
+        var previewPayload = Payload(preview.StandardOutput);
+        previewPayload.GetProperty("canApply").GetBoolean().Should().BeTrue();
+        var planId = previewPayload.GetProperty("planId").GetString();
+        planId.Should().NotBeNullOrEmpty();
 
         var imported = await follower.RunAsync(
             "--json", "share", "import", shareCode!,
-            "--yes", "--allow-sources", "all");
+            "--yes", "--allow-sources", "https://example.invalid/",
+            "--expect-plan", planId!);
         imported.Succeeded.Should().BeTrue(imported.StandardError);
         var profile = Payload(imported.StandardOutput).GetProperty("profile");
         profile.GetProperty("role").GetString().Should().Be("followed");
@@ -124,8 +130,66 @@ public sealed class SharingModuleTests : IDisposable
             "--json", "share", "publish", "Coop", "--to", destination);
         publish.Succeeded.Should().BeTrue(publish.StandardError);
         File.Exists(destination).Should().BeTrue();
-        Payload(publish.StandardOutput).GetProperty("path").GetString()
-            .Should().Be(destination);
+        var payload = Payload(publish.StandardOutput);
+        payload.GetProperty("path").GetString().Should().Be(destination);
+        payload.GetProperty("refreshed").GetBoolean().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PolicyAndRollbackCommandsUseTheStoredGeneration()
+    {
+        await using var owner = await ModuleTestHost.StartAsync(
+            new SharingModule(),
+            new ModuleTestHostOptions { Services = Services("policy-owner") });
+        await using var follower = await ModuleTestHost.StartAsync(
+            new SharingModule(),
+            new ModuleTestHostOptions { Services = Services("policy-follower") });
+
+        var feed = Path.Combine(_root, "policy-feed", "coop.rlshare");
+        var create = await owner.RunAsync(
+            "--json", "share", "create", "demo", "--game", "eco:fake", "--name", "Coop");
+        create.Succeeded.Should().BeTrue(create.StandardError);
+        var publish = await owner.RunAsync("--json", "share", "publish", "Coop", "--to", feed);
+        publish.Succeeded.Should().BeTrue(publish.StandardError);
+        var import = await follower.RunAsync(
+            "--json", "share", "import", feed, "--yes", "--allow-sources", "all",
+            "--follow", "--auto-apply");
+        import.Succeeded.Should().BeTrue(import.StandardError);
+        Payload(import.StandardOutput).GetProperty("profile")
+            .GetProperty("autoApply").GetBoolean().Should().BeTrue();
+
+        var policy = await follower.RunAsync(
+            "--json", "share", "policy", "Coop", "--no-auto-apply");
+        policy.Succeeded.Should().BeTrue(policy.StandardError);
+        Payload(policy.StandardOutput).GetProperty("autoApply").GetBoolean().Should().BeFalse();
+
+        var blocked = await follower.RunAsync(
+            "--json", "share", "policy", "Coop", "--auto-apply");
+        blocked.Succeeded.Should().BeFalse();
+        blocked.StandardError.Should().Contain("global state");
+
+        await owner.RunAsync("share", "refresh", "Coop");
+        await owner.RunAsync("share", "publish", "Coop", "--to", feed);
+        var firstUpdate = await follower.RunAsync("--json", "share", "update", "Coop");
+        firstUpdate.Succeeded.Should().BeTrue(firstUpdate.StandardError);
+
+        await owner.RunAsync("share", "refresh", "Coop");
+        await owner.RunAsync("share", "publish", "Coop", "--to", feed);
+        var secondUpdate = await follower.RunAsync("--json", "share", "update", "Coop");
+        secondUpdate.Succeeded.Should().BeTrue(secondUpdate.StandardError);
+
+        var previous = await follower.RunAsync(
+            "--json", "share", "rollback", "Coop", "--yes");
+        previous.Succeeded.Should().BeTrue(previous.StandardError);
+        Payload(previous.StandardOutput).GetProperty("toRevision").GetInt32().Should().Be(2);
+
+        var rollback = await follower.RunAsync(
+            "--json", "share", "rollback", "Coop", "--revision", "1", "--yes");
+        rollback.Succeeded.Should().BeTrue(rollback.StandardError);
+        var rollbackPayload = Payload(rollback.StandardOutput);
+        rollbackPayload.GetProperty("toRevision").GetInt32().Should().Be(1);
+        rollbackPayload.GetProperty("profile").GetProperty("autoApply").GetBoolean()
+            .Should().BeFalse();
     }
 
     [Fact]

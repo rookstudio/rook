@@ -9,6 +9,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return CompletionCacheStatus.fromJson(json);
     case 'ContentApplyResult':
       return ContentApplyResult.fromJson(json);
+    case 'ContentProfile':
+      return ContentProfile.fromJson(json);
     case 'ContentResolution':
       return ContentResolution.fromJson(json);
     case 'ContentStoreRebalance':
@@ -23,6 +25,12 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return DiagnosticReport.fromJson(json);
     case 'GameStats':
       return GameStats.fromJson(json);
+    case 'GameUpdateCheck':
+      return GameUpdateCheck.fromJson(json);
+    case 'GameUpdateResult':
+      return GameUpdateResult.fromJson(json);
+    case 'GameVerifyResult':
+      return GameVerifyResult.fromJson(json);
     case 'LauncherAccountBindingsView':
       return LauncherAccountBindingsView.fromJson(json);
     case 'LauncherAccountList':
@@ -51,6 +59,20 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return LauncherDoctorView.fromJson(json);
     case 'LauncherGameList':
       return LauncherGameList.fromJson(json);
+    case 'LauncherGameTargetCheckpointList':
+      return LauncherGameTargetCheckpointList.fromJson(json);
+    case 'LauncherGameTargetCheckpointView':
+      return LauncherGameTargetCheckpointView.fromJson(json);
+    case 'LauncherGameTargetList':
+      return LauncherGameTargetList.fromJson(json);
+    case 'LauncherGameTargetView':
+      return LauncherGameTargetView.fromJson(json);
+    case 'LauncherGameUpdateList':
+      return LauncherGameUpdateList.fromJson(json);
+    case 'LauncherGameUpdatePolicyView':
+      return LauncherGameUpdatePolicyView.fromJson(json);
+    case 'LauncherGameVersionList':
+      return LauncherGameVersionList.fromJson(json);
     case 'LauncherOperationListView':
       return LauncherOperationListView.fromJson(json);
     case 'LauncherOverview':
@@ -77,6 +99,8 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
       return LauncherShareProfileView.fromJson(json);
     case 'LauncherSharePublishView':
       return LauncherSharePublishView.fromJson(json);
+    case 'LauncherShareRollbackView':
+      return LauncherShareRollbackView.fromJson(json);
     case 'LauncherShareSyncView':
       return LauncherShareSyncView.fromJson(json);
     case 'LauncherShareTargetList':
@@ -120,6 +144,7 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
 const Map<String, int> payloadSchemaVersions = {
   'CompletionCacheStatus': 2,
   'ContentApplyResult': 2,
+  'ContentProfile': 2,
   'ContentResolution': 2,
   'ContentStoreRebalance': 2,
   'ContentStoreRelocation': 2,
@@ -127,6 +152,9 @@ const Map<String, int> payloadSchemaVersions = {
   'ContentStoreVerification': 2,
   'DiagnosticReport': 2,
   'GameStats': 2,
+  'GameUpdateCheck': 2,
+  'GameUpdateResult': 2,
+  'GameVerifyResult': 2,
   'LauncherAccountBindingsView': 2,
   'LauncherAccountList': 2,
   'LauncherCaptureList': 2,
@@ -141,6 +169,13 @@ const Map<String, int> payloadSchemaVersions = {
   'LauncherDaemonStatusView': 2,
   'LauncherDoctorView': 2,
   'LauncherGameList': 2,
+  'LauncherGameTargetCheckpointList': 2,
+  'LauncherGameTargetCheckpointView': 2,
+  'LauncherGameTargetList': 2,
+  'LauncherGameTargetView': 2,
+  'LauncherGameUpdateList': 2,
+  'LauncherGameUpdatePolicyView': 2,
+  'LauncherGameVersionList': 2,
   'LauncherOperationListView': 2,
   'LauncherOverview': 2,
   'LauncherSaveSetList': 2,
@@ -154,6 +189,7 @@ const Map<String, int> payloadSchemaVersions = {
   'LauncherShareProfileList': 2,
   'LauncherShareProfileView': 2,
   'LauncherSharePublishView': 2,
+  'LauncherShareRollbackView': 2,
   'LauncherShareSyncView': 2,
   'LauncherShareTargetList': 2,
   'LauncherUpdateApplyView': 2,
@@ -269,6 +305,30 @@ class ContentConflict {
       };
 }
 
+class ContentEditView {
+  const ContentEditView({
+    this.enabled = false,
+    this.order = false,
+    this.sort = false,
+  });
+  final bool enabled;
+  final bool order;
+  final bool sort;
+
+  factory ContentEditView.fromJson(Map<String, dynamic> json) =>
+      ContentEditView(
+        enabled: _bool(json['enabled']),
+        order: _bool(json['order']),
+        sort: _bool(json['sort']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'order': order,
+        'sort': sort,
+      };
+}
+
 class ContentEntry {
   const ContentEntry({
     this.id = '',
@@ -280,6 +340,7 @@ class ContentEntry {
     this.pinned = false,
     this.dependencies = const [],
     this.facts = const {},
+    this.order = null,
   });
   final String id;
   final String name;
@@ -290,6 +351,7 @@ class ContentEntry {
   final bool pinned;
   final List<String> dependencies;
   final Map<String, String> facts;
+  final int? order;
 
   factory ContentEntry.fromJson(Map<String, dynamic> json) =>
       ContentEntry(
@@ -302,6 +364,7 @@ class ContentEntry {
         pinned: _bool(json['pinned']),
         dependencies: _list(json['dependencies'], (item) => _string(item)),
         facts: _map(json['facts'], (item) => _string(item)),
+        order: _intOrNull(json['order']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -314,6 +377,7 @@ class ContentEntry {
         'pinned': pinned,
         'dependencies': dependencies,
         'facts': facts,
+        'order': order,
       };
 }
 
@@ -431,6 +495,9 @@ class ContentProfile {
     required this.policy,
     this.sources = const [],
     this.hasPack = false,
+    this.conflicts = const [],
+    this.warnings = const [],
+    required this.edit,
   });
   final String gameId;
   final String instanceId;
@@ -440,6 +507,9 @@ class ContentProfile {
   final ContentPolicy policy;
   final List<ContentSource> sources;
   final bool hasPack;
+  final List<ContentConflict> conflicts;
+  final List<String> warnings;
+  final ContentEditView edit;
 
   factory ContentProfile.fromJson(Map<String, dynamic> json) =>
       ContentProfile(
@@ -451,6 +521,9 @@ class ContentProfile {
         policy: ContentPolicy.fromJson(_object(json['policy'])),
         sources: _list(json['sources'], (item) => ContentSource.fromJson(_object(item))),
         hasPack: _bool(json['hasPack']),
+        conflicts: _list(json['conflicts'], (item) => ContentConflict.fromJson(_object(item))),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+        edit: ContentEditView.fromJson(_object(json['edit'])),
       );
 
   Map<String, dynamic> toJson() => {
@@ -462,6 +535,9 @@ class ContentProfile {
         'policy': policy.toJson(),
         'sources': [for (final item in sources) item.toJson()],
         'hasPack': hasPack,
+        'conflicts': [for (final item in conflicts) item.toJson()],
+        'warnings': warnings,
+        'edit': edit.toJson(),
       };
 }
 
@@ -900,6 +976,7 @@ class GameCapabilities {
     this.hasMods = false,
     this.managesInstall = false,
     this.managesLaunch = false,
+    this.requiresCurrentVersion = false,
     this.externalStore = null,
   });
   final bool contributesInstances;
@@ -907,6 +984,7 @@ class GameCapabilities {
   final bool hasMods;
   final bool managesInstall;
   final bool managesLaunch;
+  final bool requiresCurrentVersion;
   final String? externalStore;
 
   factory GameCapabilities.fromJson(Map<String, dynamic> json) =>
@@ -916,6 +994,7 @@ class GameCapabilities {
         hasMods: _bool(json['hasMods']),
         managesInstall: _bool(json['managesInstall']),
         managesLaunch: _bool(json['managesLaunch']),
+        requiresCurrentVersion: _bool(json['requiresCurrentVersion']),
         externalStore: _stringOrNull(json['externalStore']),
       );
 
@@ -925,6 +1004,7 @@ class GameCapabilities {
         'hasMods': hasMods,
         'managesInstall': managesInstall,
         'managesLaunch': managesLaunch,
+        'requiresCurrentVersion': requiresCurrentVersion,
         'externalStore': externalStore,
       };
 }
@@ -1002,6 +1082,230 @@ class GameSubjectRef {
         'kind': kind,
         'id': id,
         'displayName': displayName,
+      };
+}
+
+class GameUpdateCheck {
+  const GameUpdateCheck({
+    this.gameId = '',
+    this.instanceId = null,
+    this.installedVersion = null,
+    this.availableVersion = null,
+    this.available = false,
+    this.mandatory = false,
+    this.summary = '',
+    this.source = null,
+    this.detail = null,
+    this.downloadBytes = null,
+    this.externalCommand = null,
+    this.changes = const [],
+  });
+  final String gameId;
+  final String? instanceId;
+  final String? installedVersion;
+  final String? availableVersion;
+  final bool available;
+  final bool mandatory;
+  final String summary;
+  final String? source;
+  final String? detail;
+  final int? downloadBytes;
+  final String? externalCommand;
+  final List<String> changes;
+
+  factory GameUpdateCheck.fromJson(Map<String, dynamic> json) =>
+      GameUpdateCheck(
+        gameId: _string(json['gameId']),
+        instanceId: _stringOrNull(json['instanceId']),
+        installedVersion: _stringOrNull(json['installedVersion']),
+        availableVersion: _stringOrNull(json['availableVersion']),
+        available: _bool(json['available']),
+        mandatory: _bool(json['mandatory']),
+        summary: _string(json['summary']),
+        source: _stringOrNull(json['source']),
+        detail: _stringOrNull(json['detail']),
+        downloadBytes: _intOrNull(json['downloadBytes']),
+        externalCommand: _stringOrNull(json['externalCommand']),
+        changes: _list(json['changes'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'installedVersion': installedVersion,
+        'availableVersion': availableVersion,
+        'available': available,
+        'mandatory': mandatory,
+        'summary': summary,
+        'source': source,
+        'detail': detail,
+        'downloadBytes': downloadBytes,
+        'externalCommand': externalCommand,
+        'changes': changes,
+      };
+}
+
+class GameUpdateResult {
+  const GameUpdateResult({
+    this.gameId = '',
+    this.instanceId = null,
+    this.updated = false,
+    this.fromVersion = null,
+    this.toVersion = null,
+    this.summary = '',
+    this.steps = const [],
+    this.warnings = const [],
+  });
+  final String gameId;
+  final String? instanceId;
+  final bool updated;
+  final String? fromVersion;
+  final String? toVersion;
+  final String summary;
+  final List<String> steps;
+  final List<String> warnings;
+
+  factory GameUpdateResult.fromJson(Map<String, dynamic> json) =>
+      GameUpdateResult(
+        gameId: _string(json['gameId']),
+        instanceId: _stringOrNull(json['instanceId']),
+        updated: _bool(json['updated']),
+        fromVersion: _stringOrNull(json['fromVersion']),
+        toVersion: _stringOrNull(json['toVersion']),
+        summary: _string(json['summary']),
+        steps: _list(json['steps'], (item) => _string(item)),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'updated': updated,
+        'fromVersion': fromVersion,
+        'toVersion': toVersion,
+        'summary': summary,
+        'steps': steps,
+        'warnings': warnings,
+      };
+}
+
+class GameVerifyFinding {
+  const GameVerifyFinding({
+    this.kind = '',
+    this.message = '',
+    this.path = null,
+    this.repaired = false,
+  });
+  final String kind;
+  final String message;
+  final String? path;
+  final bool repaired;
+
+  factory GameVerifyFinding.fromJson(Map<String, dynamic> json) =>
+      GameVerifyFinding(
+        kind: _string(json['kind']),
+        message: _string(json['message']),
+        path: _stringOrNull(json['path']),
+        repaired: _bool(json['repaired']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'kind': kind,
+        'message': message,
+        'path': path,
+        'repaired': repaired,
+      };
+}
+
+class GameVerifyResult {
+  const GameVerifyResult({
+    this.gameId = '',
+    this.instanceId = null,
+    this.complete = false,
+    this.checked = 0,
+    this.missing = 0,
+    this.repaired = 0,
+    this.summary = '',
+    this.findings = const [],
+    this.warnings = const [],
+    this.checksKind = '',
+  });
+  final String gameId;
+  final String? instanceId;
+  final bool complete;
+  final int checked;
+  final int missing;
+  final int repaired;
+  final String summary;
+  final List<GameVerifyFinding> findings;
+  final List<String> warnings;
+  final String checksKind;
+
+  factory GameVerifyResult.fromJson(Map<String, dynamic> json) =>
+      GameVerifyResult(
+        gameId: _string(json['gameId']),
+        instanceId: _stringOrNull(json['instanceId']),
+        complete: _bool(json['complete']),
+        checked: _int(json['checked']),
+        missing: _int(json['missing']),
+        repaired: _int(json['repaired']),
+        summary: _string(json['summary']),
+        findings: _list(json['findings'], (item) => GameVerifyFinding.fromJson(_object(item))),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+        checksKind: _string(json['checksKind']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'instanceId': instanceId,
+        'complete': complete,
+        'checked': checked,
+        'missing': missing,
+        'repaired': repaired,
+        'summary': summary,
+        'findings': [for (final item in findings) item.toJson()],
+        'warnings': warnings,
+        'checksKind': checksKind,
+      };
+}
+
+class GameVersionInfo {
+  const GameVersionInfo({
+    this.version = '',
+    this.channel = null,
+    this.label = null,
+    this.installed = false,
+    this.sizeBytes = null,
+    this.source = null,
+    this.notes = const [],
+  });
+  final String version;
+  final String? channel;
+  final String? label;
+  final bool installed;
+  final int? sizeBytes;
+  final String? source;
+  final List<String> notes;
+
+  factory GameVersionInfo.fromJson(Map<String, dynamic> json) =>
+      GameVersionInfo(
+        version: _string(json['version']),
+        channel: _stringOrNull(json['channel']),
+        label: _stringOrNull(json['label']),
+        installed: _bool(json['installed']),
+        sizeBytes: _intOrNull(json['sizeBytes']),
+        source: _stringOrNull(json['source']),
+        notes: _list(json['notes'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'version': version,
+        'channel': channel,
+        'label': label,
+        'installed': installed,
+        'sizeBytes': sizeBytes,
+        'source': source,
+        'notes': notes,
       };
 }
 
@@ -1669,6 +1973,226 @@ class LauncherGameList {
       };
 }
 
+class LauncherGameTargetCheckpointList {
+  const LauncherGameTargetCheckpointList({
+    this.checkpoints = const [],
+  });
+  final List<LauncherGameTargetCheckpointView> checkpoints;
+
+  factory LauncherGameTargetCheckpointList.fromJson(Map<String, dynamic> json) =>
+      LauncherGameTargetCheckpointList(
+        checkpoints: _list(json['checkpoints'], (item) => LauncherGameTargetCheckpointView.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'checkpoints': [for (final item in checkpoints) item.toJson()],
+      };
+}
+
+class LauncherGameTargetCheckpointView {
+  const LauncherGameTargetCheckpointView({
+    this.id = '',
+    this.gameId = '',
+    this.gameName = '',
+    this.targetId = '',
+    this.targetName = '',
+    this.createdAt = '',
+    this.reason = '',
+    this.files = 0,
+    this.bytes = 0,
+    this.warnings = const [],
+  });
+  final String id;
+  final String gameId;
+  final String gameName;
+  final String targetId;
+  final String targetName;
+  final String createdAt;
+  final String reason;
+  final int files;
+  final int bytes;
+  final List<String> warnings;
+
+  factory LauncherGameTargetCheckpointView.fromJson(Map<String, dynamic> json) =>
+      LauncherGameTargetCheckpointView(
+        id: _string(json['id']),
+        gameId: _string(json['gameId']),
+        gameName: _string(json['gameName']),
+        targetId: _string(json['targetId']),
+        targetName: _string(json['targetName']),
+        createdAt: _string(json['createdAt']),
+        reason: _string(json['reason']),
+        files: _int(json['files']),
+        bytes: _int(json['bytes']),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'gameId': gameId,
+        'gameName': gameName,
+        'targetId': targetId,
+        'targetName': targetName,
+        'createdAt': createdAt,
+        'reason': reason,
+        'files': files,
+        'bytes': bytes,
+        'warnings': warnings,
+      };
+}
+
+class LauncherGameTargetList {
+  const LauncherGameTargetList({
+    this.targets = const [],
+  });
+  final List<LauncherGameTargetView> targets;
+
+  factory LauncherGameTargetList.fromJson(Map<String, dynamic> json) =>
+      LauncherGameTargetList(
+        targets: _list(json['targets'], (item) => LauncherGameTargetView.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'targets': [for (final item in targets) item.toJson()],
+      };
+}
+
+class LauncherGameTargetView {
+  const LauncherGameTargetView({
+    this.gameId = '',
+    this.gameName = '',
+    this.id = '',
+    this.name = '',
+    this.kind = '',
+    this.isolation = '',
+    this.version = null,
+    this.contentCount = 0,
+    this.active = false,
+    this.installed = false,
+    this.detail = null,
+    this.capabilities = const [],
+    this.facts = const {},
+    this.canSelect = false,
+    this.canCreate = false,
+    this.canDelete = false,
+    this.allowsAutoApply = false,
+    this.requiresClosedGame = false,
+  });
+  final String gameId;
+  final String gameName;
+  final String id;
+  final String name;
+  final String kind;
+  final String isolation;
+  final String? version;
+  final int contentCount;
+  final bool active;
+  final bool installed;
+  final String? detail;
+  final List<String> capabilities;
+  final Map<String, String> facts;
+  final bool canSelect;
+  final bool canCreate;
+  final bool canDelete;
+  final bool allowsAutoApply;
+  final bool requiresClosedGame;
+
+  factory LauncherGameTargetView.fromJson(Map<String, dynamic> json) =>
+      LauncherGameTargetView(
+        gameId: _string(json['gameId']),
+        gameName: _string(json['gameName']),
+        id: _string(json['id']),
+        name: _string(json['name']),
+        kind: _string(json['kind']),
+        isolation: _string(json['isolation']),
+        version: _stringOrNull(json['version']),
+        contentCount: _int(json['contentCount']),
+        active: _bool(json['active']),
+        installed: _bool(json['installed']),
+        detail: _stringOrNull(json['detail']),
+        capabilities: _list(json['capabilities'], (item) => _string(item)),
+        facts: _map(json['facts'], (item) => _string(item)),
+        canSelect: _bool(json['canSelect']),
+        canCreate: _bool(json['canCreate']),
+        canDelete: _bool(json['canDelete']),
+        allowsAutoApply: _bool(json['allowsAutoApply']),
+        requiresClosedGame: _bool(json['requiresClosedGame']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'gameId': gameId,
+        'gameName': gameName,
+        'id': id,
+        'name': name,
+        'kind': kind,
+        'isolation': isolation,
+        'version': version,
+        'contentCount': contentCount,
+        'active': active,
+        'installed': installed,
+        'detail': detail,
+        'capabilities': capabilities,
+        'facts': facts,
+        'canSelect': canSelect,
+        'canCreate': canCreate,
+        'canDelete': canDelete,
+        'allowsAutoApply': allowsAutoApply,
+        'requiresClosedGame': requiresClosedGame,
+      };
+}
+
+class LauncherGameUpdateList {
+  const LauncherGameUpdateList({
+    this.updates = const [],
+  });
+  final List<GameUpdateCheck> updates;
+
+  factory LauncherGameUpdateList.fromJson(Map<String, dynamic> json) =>
+      LauncherGameUpdateList(
+        updates: _list(json['updates'], (item) => GameUpdateCheck.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'updates': [for (final item in updates) item.toJson()],
+      };
+}
+
+class LauncherGameUpdatePolicyView {
+  const LauncherGameUpdatePolicyView({
+    this.strict = false,
+    this.summary = '',
+  });
+  final bool strict;
+  final String summary;
+
+  factory LauncherGameUpdatePolicyView.fromJson(Map<String, dynamic> json) =>
+      LauncherGameUpdatePolicyView(
+        strict: _bool(json['strict']),
+        summary: _string(json['summary']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'strict': strict,
+        'summary': summary,
+      };
+}
+
+class LauncherGameVersionList {
+  const LauncherGameVersionList({
+    this.versions = const [],
+  });
+  final List<GameVersionInfo> versions;
+
+  factory LauncherGameVersionList.fromJson(Map<String, dynamic> json) =>
+      LauncherGameVersionList(
+        versions: _list(json['versions'], (item) => GameVersionInfo.fromJson(_object(item))),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'versions': [for (final item in versions) item.toJson()],
+      };
+}
+
 class LauncherGameView {
   const LauncherGameView({
     this.id = '',
@@ -1680,6 +2204,7 @@ class LauncherGameView {
     this.instances = const [],
     this.selectedInstanceId = null,
     this.selectedAccountId = null,
+    this.targets = const [],
     required this.capabilities,
     this.installState = '',
     this.installDetail = null,
@@ -1700,6 +2225,7 @@ class LauncherGameView {
   final List<LauncherInstanceView> instances;
   final String? selectedInstanceId;
   final String? selectedAccountId;
+  final List<LauncherGameTargetView> targets;
   final GameCapabilities capabilities;
   final String installState;
   final String? installDetail;
@@ -1722,6 +2248,7 @@ class LauncherGameView {
         instances: _list(json['instances'], (item) => LauncherInstanceView.fromJson(_object(item))),
         selectedInstanceId: _stringOrNull(json['selectedInstanceId']),
         selectedAccountId: _stringOrNull(json['selectedAccountId']),
+        targets: _list(json['targets'], (item) => LauncherGameTargetView.fromJson(_object(item))),
         capabilities: GameCapabilities.fromJson(_object(json['capabilities'])),
         installState: _string(json['installState']),
         installDetail: _stringOrNull(json['installDetail']),
@@ -1744,6 +2271,7 @@ class LauncherGameView {
         'instances': [for (final item in instances) item.toJson()],
         'selectedInstanceId': selectedInstanceId,
         'selectedAccountId': selectedAccountId,
+        'targets': [for (final item in targets) item.toJson()],
         'capabilities': capabilities.toJson(),
         'installState': installState,
         'installDetail': installDetail,
@@ -2421,6 +2949,8 @@ class LauncherShareProfileView {
     this.lastError = null,
     this.publishedPath = null,
     this.publishedRevisionId = null,
+    this.autoApply = false,
+    this.history = const [],
   });
   final String profileId;
   final String name;
@@ -2444,6 +2974,8 @@ class LauncherShareProfileView {
   final String? lastError;
   final String? publishedPath;
   final String? publishedRevisionId;
+  final bool autoApply;
+  final List<LauncherShareRevisionView> history;
 
   factory LauncherShareProfileView.fromJson(Map<String, dynamic> json) =>
       LauncherShareProfileView(
@@ -2469,6 +3001,8 @@ class LauncherShareProfileView {
         lastError: _stringOrNull(json['lastError']),
         publishedPath: _stringOrNull(json['publishedPath']),
         publishedRevisionId: _stringOrNull(json['publishedRevisionId']),
+        autoApply: _bool(json['autoApply']),
+        history: _list(json['history'], (item) => LauncherShareRevisionView.fromJson(_object(item))),
       );
 
   Map<String, dynamic> toJson() => {
@@ -2494,6 +3028,8 @@ class LauncherShareProfileView {
         'lastError': lastError,
         'publishedPath': publishedPath,
         'publishedRevisionId': publishedRevisionId,
+        'autoApply': autoApply,
+        'history': [for (final item in history) item.toJson()],
       };
 }
 
@@ -2501,19 +3037,83 @@ class LauncherSharePublishView {
   const LauncherSharePublishView({
     required this.profile,
     this.path = '',
+    this.refreshed = false,
   });
   final LauncherShareProfileView profile;
   final String path;
+  final bool refreshed;
 
   factory LauncherSharePublishView.fromJson(Map<String, dynamic> json) =>
       LauncherSharePublishView(
         profile: LauncherShareProfileView.fromJson(_object(json['profile'])),
         path: _string(json['path']),
+        refreshed: _bool(json['refreshed']),
       );
 
   Map<String, dynamic> toJson() => {
         'profile': profile.toJson(),
         'path': path,
+        'refreshed': refreshed,
+      };
+}
+
+class LauncherShareRevisionView {
+  const LauncherShareRevisionView({
+    this.revision = 0,
+    this.revisionId = '',
+    this.appliedAt = '',
+    this.hasSnapshot = false,
+  });
+  final int revision;
+  final String revisionId;
+  final String appliedAt;
+  final bool hasSnapshot;
+
+  factory LauncherShareRevisionView.fromJson(Map<String, dynamic> json) =>
+      LauncherShareRevisionView(
+        revision: _int(json['revision']),
+        revisionId: _string(json['revisionId']),
+        appliedAt: _string(json['appliedAt']),
+        hasSnapshot: _bool(json['hasSnapshot']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'revision': revision,
+        'revisionId': revisionId,
+        'appliedAt': appliedAt,
+        'hasSnapshot': hasSnapshot,
+      };
+}
+
+class LauncherShareRollbackView {
+  const LauncherShareRollbackView({
+    required this.profile,
+    this.fromRevision = 0,
+    this.toRevision = 0,
+    this.applied = const [],
+    this.warnings = const [],
+  });
+  final LauncherShareProfileView profile;
+  final int fromRevision;
+  final int toRevision;
+  final List<String> applied;
+  final List<String> warnings;
+
+  factory LauncherShareRollbackView.fromJson(Map<String, dynamic> json) =>
+      LauncherShareRollbackView(
+        profile: LauncherShareProfileView.fromJson(_object(json['profile'])),
+        fromRevision: _int(json['fromRevision']),
+        toRevision: _int(json['toRevision']),
+        applied: _list(json['applied'], (item) => _string(item)),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'profile': profile.toJson(),
+        'fromRevision': fromRevision,
+        'toRevision': toRevision,
+        'applied': applied,
+        'warnings': warnings,
       };
 }
 
@@ -2622,6 +3222,10 @@ class LauncherShareTargetView {
     this.version = null,
     this.detail = '',
     this.contentCount = 0,
+    this.kind = '',
+    this.isolation = '',
+    this.canSelect = false,
+    this.allowsAutoApply = false,
   });
   final String gameId;
   final String gameName;
@@ -2630,6 +3234,10 @@ class LauncherShareTargetView {
   final String? version;
   final String detail;
   final int contentCount;
+  final String kind;
+  final String isolation;
+  final bool canSelect;
+  final bool allowsAutoApply;
 
   factory LauncherShareTargetView.fromJson(Map<String, dynamic> json) =>
       LauncherShareTargetView(
@@ -2640,6 +3248,10 @@ class LauncherShareTargetView {
         version: _stringOrNull(json['version']),
         detail: _string(json['detail']),
         contentCount: _int(json['contentCount']),
+        kind: _string(json['kind']),
+        isolation: _string(json['isolation']),
+        canSelect: _bool(json['canSelect']),
+        allowsAutoApply: _bool(json['allowsAutoApply']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -2650,6 +3262,10 @@ class LauncherShareTargetView {
         'version': version,
         'detail': detail,
         'contentCount': contentCount,
+        'kind': kind,
+        'isolation': isolation,
+        'canSelect': canSelect,
+        'allowsAutoApply': allowsAutoApply,
       };
 }
 

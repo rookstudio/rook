@@ -25,7 +25,22 @@ public sealed record LauncherShareProfileView(
     DateTimeOffset? LastCheckedAt,
     string? LastError,
     string? PublishedPath,
-    string? PublishedRevisionId);
+    string? PublishedRevisionId)
+{
+    /// <summary>Whether the background timer may apply a newer revision without a person.</summary>
+    public bool AutoApply { get; init; }
+
+    /// <summary>The locally stored generations, newest last. Only a row with
+    /// <see cref="LauncherShareRevisionView.HasSnapshot"/> can be restored offline.</summary>
+    public IReadOnlyList<LauncherShareRevisionView> History { get; init; } = [];
+}
+
+/// <summary>One generation recorded for a followed profile.</summary>
+public sealed record LauncherShareRevisionView(
+    int Revision,
+    string RevisionId,
+    DateTimeOffset AppliedAt,
+    bool HasSnapshot);
 
 /// <summary>Every durable shared profile.</summary>
 public sealed record LauncherShareProfileList(IReadOnlyList<LauncherShareProfileView> Profiles);
@@ -38,7 +53,20 @@ public sealed record LauncherShareTargetView(
     string Name,
     string? Version,
     string Detail,
-    int ContentCount);
+    int ContentCount)
+{
+    /// <summary>The platform target kind token: instance, profile or global.</summary>
+    public string Kind { get; init; } = string.Empty;
+
+    /// <summary>The platform isolation token.</summary>
+    public string Isolation { get; init; } = string.Empty;
+
+    /// <summary>Whether this target declares a platform selection rule.</summary>
+    public bool CanSelect { get; init; }
+
+    /// <summary>Whether the compiled game module permits a background apply.</summary>
+    public bool AllowsAutoApply { get; init; }
+}
 
 /// <summary>Every exportable local target plus adapters that could not be read.</summary>
 public sealed record LauncherShareTargetList(
@@ -78,6 +106,10 @@ public sealed record LauncherSharePreviewView(
     IReadOnlyList<string> Conflicts,
     IReadOnlyList<string> Warnings)
 {
+    /// <summary>The opaque plan identity this previewed document and local target produced. A
+    /// surface passes it to import so the source cannot change between review and apply.</summary>
+    public string PlanId { get; init; } = string.Empty;
+
     /// <summary>The per-file review rows, empty when the profile has no manifest.</summary>
     public IReadOnlyList<LauncherShareFileView> Files { get; init; } = [];
 }
@@ -122,4 +154,16 @@ public sealed record LauncherShareSyncView(IReadOnlyList<LauncherShareSyncItemVi
 /// <summary>A published profile and the exact file written.</summary>
 public sealed record LauncherSharePublishView(
     LauncherShareProfileView Profile,
-    string Path);
+    string Path)
+{
+    /// <summary>Whether publish captured the current local target first.</summary>
+    public bool Refreshed { get; init; }
+}
+
+/// <summary>A restored generation and what the adapter did to materialize it.</summary>
+public sealed record LauncherShareRollbackView(
+    LauncherShareProfileView Profile,
+    int FromRevision,
+    int ToRevision,
+    IReadOnlyList<string> Applied,
+    IReadOnlyList<string> Warnings);

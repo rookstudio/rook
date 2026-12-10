@@ -203,10 +203,15 @@ A game's one `IGameStatus` contribution may also implement `IContentGame`, `ICon
 platform discovers them by type from `IGameStatusRegistry.ListAsync`, so a game keeps one identity
 and one lifecycle.
 
+- `GameStatus.Targets` is the canonical workspace list: instances, named profiles and global
+  states, with `GameTargetKind`, `GameTargetIsolation` and `GameTargetRules`. A legacy module's
+  `Instances` rows are projected by the platform, but new modules publish `Targets` explicitly.
+  `IGameTargetSwitch` is the optional activation rule; `rl targets list|use` is the neutral
+  surface. Sharing, content, saves and launch use the same ids.
 - `IContentGame` returns `ContentProfile` records (installed entries, version policy and declared
   source prefixes), searches a catalog, and resolves a `ContentPlanRequest` into exact
   `ContentPackage` records. Resolution is a preview. `rl content list|search|plan` is the neutral
-  read surface.
+  read surface. `ContentProfile.InstanceId` is a `GameTarget.Id`.
 - `IContentApply` applies the same selection shape after explicit consent. The platform refuses
   `rl content install` without `--yes`, passes `--allow-download` as the network grant, and hands
   the game a neutral `ContentApplyRequest`; the game must refuse before any effect when a required

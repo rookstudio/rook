@@ -111,6 +111,28 @@ public sealed class ContentCommandTests
     }
 
     [Fact]
+    public async Task InstallTakesACheckpointBeforeTheGameWrites()
+    {
+        var registry = new GameStatusRegistry();
+        var game = new FakeGame();
+        registry.Add(game);
+        var checkpoints = new FakeCheckpoints();
+        var adapter = new ContentOperationsAdapter(
+            registry, new FakeTargets(game.GameId), checkpoints);
+
+        var installed = await adapter.ExecuteAsync(
+            "content.install",
+            new ContentInstallInput(
+                "modrinth:sodium", Instance: "main", AllowDownload: true, Yes: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        installed.Succeeded.Should().BeTrue(installed.Error?.Message);
+        checkpoints.Created.Should().Be("main");
+        game.LastApplyRequest.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task InstallWithoutConfirmationIsRefusedBeforeApply()
     {
         var registry = new GameStatusRegistry();
@@ -255,6 +277,69 @@ public sealed class ContentCommandTests
                 NextCommand = new LauncherNextCommand("content list", []),
             });
         }
+    }
+
+    private sealed class FakeTargets(string gameId) : IGameTargetRegistry
+    {
+        private readonly GameTarget _target = new(
+            gameId, "Test game", "main", "Test instance",
+            GameTargetKind.Profile, GameTargetIsolation.Switched,
+            "1.0", 1, Active: true)
+        {
+            Capabilities =
+            [
+                GameTargetCapabilities.Content,
+                GameTargetCapabilities.Backup,
+            ],
+            CheckpointSets = ["main"],
+        };
+
+        public Task<IReadOnlyList<GameTarget>> ListAsync(
+            string? game = null, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<GameTarget>>([_target]);
+
+        public Task<GameTarget?> FindAsync(
+            string game, string targetId, CancellationToken ct = default) =>
+            Task.FromResult<GameTarget?>(string.Equals(targetId, "main", StringComparison.Ordinal)
+                ? _target
+                : null);
+
+        public Task<GameTarget> SelectAsync(
+            string game, string targetId, CancellationToken ct = default) =>
+            Task.FromResult(_target);
+
+        public Task<GameTarget> CreateAsync(
+            string game, GameTargetCreateRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task DeleteAsync(
+            string game, string targetId, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class FakeCheckpoints : IGameTargetCheckpoints
+    {
+        public string? Created { get; private set; }
+
+        public Task<IReadOnlyList<GameTargetCheckpoint>> ListAsync(
+            string? gameId = null, string? targetId = null, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<GameTargetCheckpoint>>([]);
+
+        public Task<GameTargetCheckpoint> CreateAsync(
+            string gameId, string targetId, string reason, CancellationToken ct = default)
+        {
+            Created = targetId;
+            return Task.FromResult(new GameTargetCheckpoint(
+                "cp-content", gameId, "Test game", targetId, "Test instance",
+                DateTimeOffset.UtcNow, reason, 1, 1, []));
+        }
+
+        public Task<GameTargetCheckpointRestore> RestoreAsync(
+            string checkpointId, CancellationToken ct = default) =>
+            Task.FromResult(new GameTargetCheckpointRestore(checkpointId, 1, 1, [], []));
+
+        public Task<bool> RemoveAsync(string checkpointId, CancellationToken ct = default) =>
+            Task.FromResult(false);
     }
 
     private sealed class PlanOnlyGame : IGameStatus, IContentGame

@@ -53,12 +53,15 @@ rl share create TARGET [--game GAME] [--name NAME] [--description TEXT] [--autho
 rl share list
 rl share show PROFILE
 rl share code PROFILE [--out FILE|-]
-rl share preview CODE_OR_FILE_OR_FOLDER_OR_URL
-rl share import CODE_OR_FILE_OR_FOLDER_OR_URL [--name NAME] [--follow]
-                       [--allow-sources all] [--yes] [--force]
+rl share preview CODE_OR_FILE_OR_FOLDER_OR_URL [--replace]
+rl share import CODE_OR_FILE_OR_FOLDER_OR_URL [--name NAME] [--follow] [--auto-apply]
+                       [--allow-sources PREFIX[,PREFIX]|all] [--yes] [--force]
+                       [--expect-plan ID] [--expect-revision ID]
                        [--allow-user-data] [--replace] [--only IDS] [--skip IDS]
 rl share update PROFILE [--check] [--force]
 rl share sync [PROFILE] [--check] [--force]
+rl share policy PROFILE [--auto-apply|--no-auto-apply]
+rl share rollback PROFILE [--revision N] [--yes] [--force]
 rl share refresh PROFILE
 rl share publish PROFILE --to FILE_OR_FOLDER
 rl share remove PROFILE --yes
@@ -67,8 +70,8 @@ rl share remove PROFILE --yes
 A complete owner path:
 
 ```bash
-rl share targets
-# the first argument is the target id printed by `rl share targets`, not a display name
+rl targets list --game eco:example
+# the first argument is the target id printed by `rl targets list`, not a display name
 rl share create my-instance --game eco:minecraft --name "Friday Coop"
 rl share code "Friday Coop" --out FridayCoop.rlshare
 # send the file, or publish it where friends can read it
@@ -83,8 +86,11 @@ A friend:
 ```bash
 rl share preview FridayCoop.rlshare
 rl share import FridayCoop.rlshare --yes --allow-sources all --follow
-# after that, any of these keeps the build current
-rl share sync
+# after that, check or apply explicitly
+rl share update "Friday Coop" --check
+rl share update "Friday Coop"
+# opt in if the background timer should apply newer revisions without asking
+rl share policy "Friday Coop" --auto-apply
 ```
 
 After a local mod change, the owner refreshes and republishes:
@@ -95,7 +101,10 @@ rl share publish "Friday Coop" --to "$HOME/Sync/rl-profiles"
 ```
 
 `rl share refresh` captures the local target again and increments the revision. `publish` writes
-that revision atomically; a follower's next `sync` applies it.
+the current target atomically: if its adapter fingerprint changed since the last capture, publish
+refreshes first and writes the new revision, so a stale saved revision is never sent. A follower's
+next manual `sync` or explicit `update` applies it; the background timer only checks unless
+auto-apply is on for that profile.
 
 
 ### Content manifest and per-file review
@@ -106,8 +115,10 @@ entry is required. The platform does not parse a game archive: the game adapter 
 manifest and remains the only component that understands it. This build writes and accepts schema 2
 only; a schema 1 document is refused.
 
-`rl share preview` prints the manifest rows as `add`, `update`, `remove` or `keep`. A one-shot
-import can select entries explicitly:
+`rl share preview` prints the manifest rows as `add`, `update`, `remove` or `keep`. The desktop
+renders every row with a required lock, its change kind, version, size and trust mark; clearing an
+optional row re-previews with `--skip` so the plan id binds the exact selection. A one-shot import
+can select entries explicitly from the CLI too:
 
 ```bash
 rl share preview Coop.rlshare
@@ -129,36 +140,83 @@ so `rl share code Coop > Coop.rlshare` and `rl share code Coop --out - | pbcopy`
 `--out FILE` still writes the file instead. `--json` keeps the machine envelope and its payload;
 it never mixes the bare line into stdout.
 
+### Preview and import identity
+
+`rl share preview` returns an opaque plan id derived from the decoded revision, the existing local
+target, the adapter's preview, the `--replace` choice and the exact `--only`/`--skip` selection. An
+import can require it with `--expect-plan`; `--expect-revision` binds only the document hash. A feed that changed between
+preview and import, or a local target whose plan changed, is refused as `share.plan-changed` before
+any adapter write. The desktop passes the plan id from its preview automatically. Preview remains
+read-only: it does not reserve a target or lock the feed.
+
 ### Check exits
 
 `rl share update PROFILE --check` and `rl share sync --check` share one rule: exit 0 when the
-check completed, with the outcome (`current`, `update-available`, `local-changes`, `feed-older`,
-`revision-conflict`, `pinned`) in the status fields and typed payload. Exit 1 is reserved for a
-real failure: the feed could not be reached or read, it did not contain a valid code, or it served
-a different profile. A CI job can therefore poll for the outcome without treating every drift as
-an error.
+check completed, with the outcome (`current`, `update-available`, `local-changes`,
+`consent-required`, `feed-older`, `revision-conflict`, `pinned`) in the status fields and typed
+payload. Exit 1 is reserved for a real failure: the feed could not be reached or read, it did not
+contain a valid code, or it served a different profile. A CI job can therefore poll for the
+outcome without treating every drift as an error.
 
 ## Update policy and safety
 
 - **pinned** is the default for a one-shot code. The exact revision is reproduced once and never
   polled.
-- **track** is set by `--follow` from a file, folder or URL. The follow records the consent flags
-  in force, so `rl share sync` does not re-ask on every run. A one-shot code cannot be followed;
-  without a feed there is nothing to poll, and the command says so instead of pretending.
+- **track** is set by `--follow` from a file, folder or URL. The follow records the exact source
+  prefixes granted at import time, so `rl share sync` does not re-ask for those hosts. A later
+  revision that declares a new prefix reports `consent-required` instead of inheriting the old
+  grant. A one-shot code cannot be followed; without a feed there is nothing to poll, and the
+  command says so instead of pretending.
+- **Auto-apply is off by default.** `--follow` makes the launcher check the feed; it does not make
+  it write a newer revision. `rl share import ... --follow --auto-apply` or
+  `rl share policy PROFILE --auto-apply` opts one profile in. The background timer only applies
+  profiles with that flag; every other tracked profile is reported as `check-only`. A manual
+  `rl share update` or `rl share sync` applies regardless, because a person asked for it.
+  `rl share policy PROFILE --no-auto-apply` turns the permission off again.
+- **Publish is current.** `rl share publish` compares the owned target's adapter fingerprint with
+  the last capture. If it changed, publish captures and increments the revision before writing;
+  the panel says `Refreshed: yes`. This removes the old failure where Publish announced success
+  while followers received the previous build. It does not create a new revision when nothing
+  changed.
+- **Rollback is local and explicit.** `rl share rollback PROFILE --yes` restores the previous
+  distinct applied generation from a stored snapshot; `--revision N` names one. It reads no feed,
+  requires the adapter preview to succeed, and turns auto-apply off so the next background check
+  cannot immediately undo it. Only generations applied by this build carry a snapshot; an older
+  record reports `share.rollback-unavailable` instead of guessing.
 - **Local edits stop an automatic update.** Each adapter computes a fingerprint of its managed
   state at apply time. If the local target changed before a newer revision arrives, `sync` reports
-  `local-changes` and leaves the current generation active. `--force` (or following with `--force`)
-  is the explicit override.
-- **A failed apply keeps the previous generation.** The adapter materializes into a new local
-  target where its game allows one; the durable record only moves after the adapter reports
-  success. A feed read failure is reported per profile and does not blank other results.
+  `local-changes` and leaves the current generation active. `--force` overrides this for that one
+  run only; it is never stored on the record or inherited by a later sync.
+- **A failed apply keeps the previous generation.** For a first import the adapter may publish a
+  `ShareStagePlan`; the platform creates that fresh target through the game's target lifecycle,
+  passes its id to the adapter, and deletes it when the adapter refuses. A successful apply keeps
+  the staged target and records its platform kind. Before a write to an existing target, the
+  platform takes a checkpoint from the target's declared backup sets
+  and records its id on the applied generation. A failed adapter write restores that checkpoint;
+  a target that changes shared state but declares no checkpoint is refused. The checkpoint is
+  platform-owned and game-neutral; the game only supplies `IBackupGame` sets. `rl content install`
+  uses the same checkpoint service around a content target that declares `Backup`.
+- **A feed read failure is reported per profile and does not blank other results.** Feed reads
+  use the redirect-safe client: at most three redirects, only `http`/`https`, a 30-second deadline
+  and the existing body cap. A redirect to a file or another scheme is refused before it is read.
+- **Required manifest entries cannot be omitted.** `--skip` refuses a required entry and `--only`
+  refuses a selection that leaves one out. The adapter still owns what "required" means; the core
+  rejects a selection that contradicts the declared manifest.
+- **Removing a record reclaims its bytes.** `share remove` deletes the durable record, scans every
+  remaining current and historical document, and removes only blob files no record references. The
+  local game target is still untouched.
 - **A feed cannot silently change identity.** A feed serving a different profile id than the
-  record is refused as invalid. A reused revision number with different content is a conflict; a
-  lower revision is reported as `feed-older` and is not applied unless `--force`.
-- **Consent is explicit and coarse.** `--yes` covers local writes; `--allow-sources all` covers
-  every source prefix the profile declares, which `preview` lists with its purpose. The game
-  adapter still uses its own bounded installer and its own source declarations; the share consent
-  does not widen what the ecosystem can reach.
+  record is refused as invalid. A feed that switches to another game id or moves the local target
+  to another platform target kind (`instance`, `profile`, `global`) is refused as
+  `share.feed-identity-changed`; the planner never applies it to the followed target. A reused
+  revision number with different content is a conflict; a lower revision is reported as
+  `feed-older` and is not applied by sync. An explicit `rl share import --force` is the separate
+  downgrade path for a new revision, not for a new identity.
+- **Consent is explicit and prefix-scoped.** `--yes` covers local writes; `--allow-sources`
+  accepts the exact prefixes `preview` printed (or the explicit broad shortcut `all`). A prefix the
+  document does not declare is refused rather than granted, and a prefix added by a later revision
+  needs a new grant. The game adapter still uses its own bounded installer and its own source
+  declarations; the share consent does not widen what the ecosystem can reach.
 - **No credentials travel.** Adapters strip sessions, tokens and machine paths at capture time.
   The core has no secret field.
 
@@ -167,9 +225,8 @@ an error.
 | Game | Targets | Content | User files |
 |---|---|---|---|
 | Minecraft | named instances | game version, loader and an embedded `.mrpack` generation; overrides travel in the pack | only what the pack's overrides already carry |
-| Valheim | BepInEx profiles | exact Thunderstore package versions and enabled state | `BepInEx/config` files with `--include-user-files`, capped |
 | RimWorld | saved load-order profiles | ordered `ActiveMods` and game version | none; mods must already be installed and missing ids are reported |
-| Terraria | the `enabled` mod set | Workshop ids, names, versions and enabled state | none |
+| Terraria | the `install` state | Workshop ids, names, versions and enabled state | none |
 
 A game that has no adapter still works normally; it simply has no `rl share` target. Removing the
 game module removes its adapter, and the core's sharing module keeps working for every other game.
@@ -187,8 +244,14 @@ game module removes its adapter, and the core's sharing module keeps working for
 
 An adapter should reuse the game's existing install/mod/profile machinery, not grow a second
 installer. A generation that cannot be made atomic should materialize a new instance/profile and
-switch to it; the previous target is then the rollback. Adapters must never read a credential into
+switch to it; the previous target is then the rollback. `SharePreview.Stage` is that recipe when a
+first import needs a fresh target: the platform owns creation and cleanup, the adapter names the
+target kind and the game-owned options. Adapters must never read a credential into
 the payload, and must confine attachment paths under their own target root.
+
+Rollback is a normal `ApplyAsync` of the stored document, not a separate adapter operation. The
+core stores the document snapshot and supplies the old generation; the adapter's preview must
+refuse if it cannot remove newer files or otherwise restore that generation cleanly.
 
 ## Storage and limits
 
@@ -209,8 +272,9 @@ custom asset pack belongs in the game's own distribution, not in a share code.
 ## Desktop shell
 
 The Sharing page is generated from the same commands the terminal uses: a profile list, a target
-picker for capture, a code preview with sources and byte counts, one-click copy, join, update and
-publish. It runs `rl share sync --check` when it opens for a read-only status, and the explicit
-"Sync now" action applies what the recorded consent allows. The desktop's `rookd` daemon also
-runs a tracked-profile check every fifteen minutes, so a followed build stays current while the
-launcher is running; a one-shot CLI process schedules nothing.
+picker for capture, a code preview with sources and byte counts, one-click copy, join, check,
+auto-apply switch, rollback and publish. It runs `rl share sync --check` when it opens for a
+read-only status. "Check for updates" asks before applying a newer revision; "Sync now" is the
+explicit manual apply for every tracked profile. The desktop's `rookd` daemon runs a tracked-profile
+check every fifteen minutes, but applies only profiles whose auto-apply switch is on; a one-shot
+CLI process schedules nothing.

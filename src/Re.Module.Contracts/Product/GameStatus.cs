@@ -102,6 +102,11 @@ public sealed record GameStatus(
     /// an instance from a path or a process; the game returns exactly what it owns.</summary>
     public IReadOnlyList<LauncherInstanceView> Instances { get; init; } = [];
 
+    /// <summary>The canonical local workspace targets, including profiles and global targets a
+    /// game has no platform instances for. A game that omits this list is projected from
+    /// <see cref="Instances"/> by the platform for compatibility.</summary>
+    public IReadOnlyList<GameTarget> Targets { get; init; } = [];
+
     /// <summary>The instance the game would launch by default, or null when none is selected.</summary>
     public string? SelectedInstanceId { get; init; }
 

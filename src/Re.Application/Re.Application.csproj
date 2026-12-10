@@ -13,5 +13,6 @@
     <ProjectReference Include="..\Re.Module.Contracts\Re.Module.Contracts.csproj" />
     <ProjectReference Include="..\Re.Host\Re.Host.csproj" />
     <ProjectReference Include="..\Re.Kernel\Re.Kernel.csproj" />
+    <ProjectReference Include="..\Re.GameKit\Re.GameKit.csproj" />
   </ItemGroup>
 </Project>

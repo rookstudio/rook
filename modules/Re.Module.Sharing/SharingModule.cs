@@ -2,6 +2,7 @@ using System.Net.Http;
 using Re.Abi;
 using Re.Module.Sdk;
 using Re.Platform.Local;
+using Re.Product;
 using Re.Product.Sharing;
 using Re.Sharing;
 
@@ -33,7 +34,9 @@ public sealed class SharingModule : ILauncherModule
             services.Require<ShareGameRegistry>(),
             services.Require<IStore>(),
             services.Require<ProductPaths>().Data,
-            services.Require<HttpClient>());
+            services.Find<ShareHttpClient>()?.Client ?? services.Require<HttpClient>(),
+            targets: services.Find<IGameTargetRegistry>(),
+            checkpoints: services.Find<IGameTargetCheckpoints>());
         var console = services.Find<IShareConsole>() ?? new SystemShareConsole();
 
         builder.AddPlugin(ShareProductPlugin.Id, new ShareProductPlugin(

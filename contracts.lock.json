@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 4,
+      "version": 12,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "31627036d0b4e68340fb7ad5096f7218833f844c8337c7fc4843d2e06ee37a61",
+      "sha256": "c3ac717d22c958c8652cca358806ace8e9af508c627c33cb8c221d4aa58047ae",
       "lastDecision": {
         "date": "2026-12-10",
-        "reason": "Add scoped ShareSourceConsent, plan identity inputs and consent-required status while keeping the legacy AllowNetwork positional argument",
+        "reason": "Add the game-install version list, the composed launch gate and the install-update policy seam",
         "adr": "",
-        "version": 4
+        "version": 12
       }
     }
   }

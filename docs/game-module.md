@@ -246,8 +246,13 @@ internal sealed class AcmeGameStatus(...)
 ```
 
 `IContentGame` is read/plan only; `IContentApply` is the one neutral mutation path and owns its
-consent and effect ordering. The platform commands are `rl content list|search|plan|install` and
-`rl saves list|create|restore|delete`; a game may keep its own command surface over the same
+consent and effect ordering. Set `ContentApplyResult.NextCommand` when the apply has an exact
+continuation; `ToCommandLine()` renders it and the legacy `Next` string remains for compatibility.
+Use `ContentInstanceIds.Single` for a game with one install and no platform instance model; use the
+game's own profile/instance id otherwise. Report apply progress
+with `ContentApplyStages` (`resolve`, `download`, `write`, `verify`, `complete`) so a surface never
+parses game-specific stage text. The platform commands are `rl content list|search|plan|install`
+and `rl saves list|create|restore|delete`; a game may keep its own command surface over the same
 service. `ISaveGame` declares roots; `SaveSnapshotWorkflow` owns capture, the shared
 `platform/save-snapshot` manifest, confirmation, the safety snapshot, retention and restore
 confinement.

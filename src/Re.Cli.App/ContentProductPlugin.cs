@@ -308,7 +308,9 @@ internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : ICon
             package.Id,
             $"{package.Version ?? "—"} — {package.Source ?? "unknown"}")));
         fields.AddRange(result.Warnings.Select(warning => new ResultField("Warning", warning)));
-        if (!string.IsNullOrWhiteSpace(result.Next))
+        if (result.NextCommand is { } nextCommand)
+            fields.Add(new ResultField("Next", nextCommand.ToCommandLine()));
+        else if (!string.IsNullOrWhiteSpace(result.Next))
             fields.Add(new ResultField("Next", result.Next));
 
         var view = ProductPresentation.Table(

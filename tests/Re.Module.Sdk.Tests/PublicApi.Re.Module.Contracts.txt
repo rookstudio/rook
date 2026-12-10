@@ -979,10 +979,17 @@ type Re.Product.ContentApplyResult
   method System.Int32 GetHashCode()
   method System.String ToString()
   method System.Void Deconstruct(ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String)
+  property Re.Product.LauncherNextCommand NextCommand
   property System.Boolean Applied
   property System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage> Packages
   property System.Collections.Generic.IReadOnlyList<System.String> Warnings
   property System.String Next
+type Re.Product.ContentApplyStages
+  field System.String Complete = complete
+  field System.String Download = download
+  field System.String Resolve = resolve
+  field System.String Verify = verify
+  field System.String Write = write
 type Re.Product.ContentCapabilityException
   ctor(System.String, System.String)
   property System.String Code
@@ -1027,6 +1034,8 @@ type Re.Product.ContentErrorCodes
   field System.String NoGame = content.no-game
   field System.String NoInstance = content.no-instance
   field System.String Unresolvable = content.unresolvable
+type Re.Product.ContentInstanceIds
+  field System.String Single = install
 type Re.Product.ContentKinds
   field System.String DataPack = datapack
   field System.String Mod = mod
@@ -2126,6 +2135,7 @@ type Re.Product.LauncherNextCommand
   method System.Boolean op_Equality(Re.Product.LauncherNextCommand, Re.Product.LauncherNextCommand)
   method System.Boolean op_Inequality(Re.Product.LauncherNextCommand, Re.Product.LauncherNextCommand)
   method System.Int32 GetHashCode()
+  method System.String ToCommandLine()
   method System.String ToString()
   method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
   property System.Collections.Generic.IReadOnlyList<System.String> Arguments

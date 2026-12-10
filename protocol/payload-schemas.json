@@ -28,6 +28,10 @@
         "next": {
           "type": "string",
           "nullable": true
+        },
+        "nextCommand": {
+          "ref": "LauncherNextCommand",
+          "nullable": true
         }
       }
     },

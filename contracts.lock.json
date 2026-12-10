@@ -5,10 +5,10 @@
       "state": "unstable",
       "version": 3,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "7bffca4dd7493444437689cbed514b479f918b397ae232d881e12c7580e2b6f9",
+      "sha256": "84378c8b9b54aaac120161b77b9b621abfdcff5c830f177650db6d09dfcbeaaf",
       "lastDecision": {
         "date": "2026-12-10",
-        "reason": "Wave 3 typed content apply, selected identity and next command",
+        "reason": "Add a typed content-apply continuation and shared command-line rendering",
         "adr": "",
         "version": 3
       }

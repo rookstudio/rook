@@ -5,6 +5,7 @@ using Re.Abi;
 using Re.Cli.App;
 using Re.Product;
 using Re.Testing;
+using Re.Vocab.Core;
 
 namespace Re.Cli.Tests;
 
@@ -96,6 +97,9 @@ public sealed class ContentCommandTests
         result.Applied.Should().BeTrue();
         result.Packages.Should().HaveCount(2);
         result.Warnings.Should().ContainSingle().Which.Should().Be("fixture warning");
+        result.NextCommand.Should().NotBeNull();
+        installed.Fields.Should().ContainEquivalentOf(
+            new ResultField("Next", "rl content list"));
         var request = game.LastApplyRequest;
         request.Should().NotBeNull();
         request!.InstanceId.Should().Be("main");
@@ -235,7 +239,8 @@ public sealed class ContentCommandTests
             CancellationToken ct = default)
         {
             LastApplyRequest = request;
-            progress?.Report(new ContentApplyProgress("write", 1, 1, 1));
+            progress?.Report(new ContentApplyProgress(
+                ContentApplyStages.Write, 1, 1, 1));
             return Task.FromResult(new ContentApplyResult(
                 true,
                 request.Selections.Select(selection => new ContentPackage(
@@ -245,7 +250,10 @@ public sealed class ContentCommandTests
                     selection.Version ?? "0.5.0",
                     "modrinth")).ToArray(),
                 ["fixture warning"],
-                "rl content list"));
+                "legacy content list")
+            {
+                NextCommand = new LauncherNextCommand("content list", []),
+            });
         }
     }
 

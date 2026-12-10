@@ -54,6 +54,8 @@ using System.Runtime.CompilerServices;
 [assembly: TypeForwardedTo(typeof(global::Re.Product.IContentReferences))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.ContentKinds))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.ContentVersionPolicies))]
+[assembly: TypeForwardedTo(typeof(global::Re.Product.ContentInstanceIds))]
+[assembly: TypeForwardedTo(typeof(global::Re.Product.ContentApplyStages))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.ContentPolicy))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.ContentSource))]
 [assembly: TypeForwardedTo(typeof(global::Re.Product.ContentEntry))]

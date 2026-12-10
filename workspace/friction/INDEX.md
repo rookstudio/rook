@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-29 entries: 26 fixed, 2 open, 1 accepted.
+31 entries: 28 fixed, 2 open, 1 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 29 |
-| Fixed | 26 |
+| Entries | 31 |
+| Fixed | 28 |
 | Open | 2 |
 | Accepted | 1 |
 | Open P0 | 0 |
 | Open P1 | 1 |
-| Guard references | 57 |
-| Distinct guards | 41 |
+| Guard references | 61 |
+| Distinct guards | 45 |
 
 ## Open
 
@@ -41,6 +41,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0031](ledger/FR-0031-content-apply-continuation-was-prose-only.md) | 2026-12-10 | p2 | sdk/content | Content apply returned only a prose continuation |  | [`test`](../../tests/Re.Cli.Tests/ContentCommandTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Catalog/HytaleContentGameTests.cs) |
+| [FR-0030](ledger/FR-0030-single-install-games-had-no-stable-content-instance-id.md) | 2026-12-10 | p2 | sdk/content | Single-install games had no stable content instance id |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Module.RimWorld.Tests/RimWorldContentTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) |
 | [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) | 2026-12-10 | p1 | tooling/contracts | A host API bump was rejected by three registry builders |  | [`gate`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`check`](../../workspace/check-state.sh) |
 | [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md) | 2026-12-10 | p2 | tooling/gates | Checking one game required rebuilding every game |  | [`gate`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`check`](../../workspace/verify.sh) |
 | [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) | 2026-12-10 | p1 | sdk/accounts | Account login and session contracts assume one auth shape |  | [`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountChallengeTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountProviderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs)<br>[`test`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) |
@@ -72,7 +74,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
-| sdk | 12 | 10 | 2 | 0 |
+| sdk | 14 | 12 | 2 | 0 |
 | launcher | 7 | 6 | 0 | 1 |
 | module | 5 | 5 | 0 | 0 |
 | tooling | 3 | 3 | 0 | 0 |
@@ -95,7 +97,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-30 guards protect a single entry and are linked from that entry.
+34 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

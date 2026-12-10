@@ -213,7 +213,15 @@ and one lifecycle.
   grant is absent and must return the exact applied closure in `ContentApplyResult`. A game that
   cannot mutate content simply does not implement it, and the platform returns
   `content.no-apply`. A game-specific install command may remain as an advanced surface over the
-  same service.
+  same service. `ContentApplyResult.NextCommand` carries the exact continuation when the game has
+  one; `ToCommandLine()` renders it for a text surface and the legacy `Next` string stays for
+  compatibility.
+- A game with one install and no platform instance model uses `ContentInstanceIds.Single` as its
+  profile id. A game with profiles or platform instances uses the id it already owns, so
+  `--instance` never asks the platform to guess.
+- `ContentApplyStages` names the shared progress tokens (`resolve`, `download`, `write`, `verify`,
+  `complete`). A game may add its own token, but the first-party apply paths use these for a
+  neutral progress surface.
 - `ISaveGame` returns `SaveSet` records: absolute roots, stable root ids, exclusions and a
   retention count. `SaveSnapshotWorkflow` owns capture, the content-addressed `SaveSnapshot`
   manifest, confirmation, the automatic safety snapshot, retention and restore confinement.
@@ -636,7 +644,7 @@ cannot brick an otherwise valid installation.
 
 ## Publishing checklist
 
-- Build the module against `Re.Module.Sdk` contract version 2; publish the SDK package version
+- Build the module against `Re.Module.Sdk` contract version 3; publish the SDK package version
   and declare `minHostApi: 3` in the manifest (the scaffold does both by default). Manifest
   schema stays 1 if you use `capabilities`.
 - Run `ModuleConformance.Inspect` in CI and keep the report empty.

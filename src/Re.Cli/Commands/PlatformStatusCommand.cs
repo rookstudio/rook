@@ -373,9 +373,7 @@ internal static class GameStatusProjection
     internal static string CommandLine(LauncherNextCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var parts = new List<string> { "rl", command.Route.Trim() };
-        parts.AddRange(command.Arguments.Where(argument => argument.Length != 0));
-        return string.Join(' ', parts.Where(part => part.Length != 0));
+        return command.ToCommandLine();
     }
 
     /// <summary>A Steam card and a dedicated game module can describe the same installed game.

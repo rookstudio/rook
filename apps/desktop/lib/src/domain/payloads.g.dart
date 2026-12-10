@@ -176,11 +176,13 @@ class ContentApplyResult {
     this.packages = const [],
     this.warnings = const [],
     this.next = null,
+    this.nextCommand = null,
   });
   final bool applied;
   final List<ContentPackage> packages;
   final List<String> warnings;
   final String? next;
+  final LauncherNextCommand? nextCommand;
 
   factory ContentApplyResult.fromJson(Map<String, dynamic> json) =>
       ContentApplyResult(
@@ -188,6 +190,7 @@ class ContentApplyResult {
         packages: _list(json['packages'], (item) => ContentPackage.fromJson(_object(item))),
         warnings: _list(json['warnings'], (item) => _string(item)),
         next: _stringOrNull(json['next']),
+        nextCommand: json['nextCommand'] == null ? null : LauncherNextCommand.fromJson(_object(json['nextCommand'])),
       );
 
   Map<String, dynamic> toJson() => {
@@ -195,6 +198,7 @@ class ContentApplyResult {
         'packages': [for (final item in packages) item.toJson()],
         'warnings': warnings,
         'next': next,
+        'nextCommand': nextCommand?.toJson(),
       };
 }
 

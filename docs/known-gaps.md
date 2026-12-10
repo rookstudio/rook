@@ -223,7 +223,12 @@ supported.
   closure, consent and deployment, and a game without the capability returns `content.no-apply`.
   Search accepts a source token, a one-based page and the instance's game version; a game that
   publishes no digest uses the observed-integrity cache and records the observed SHA-256, which is
-  corruption evidence, not provider verification.
+  corruption evidence, not provider verification. Hytale, Minecraft, RimWorld, Terraria and DRG
+  implement apply; SS14 and Sunrise expose no user-content mutation path. DRG apply writes the
+  active profile and content-addressed library; its integration pak is still deployed by
+  `rl drg mods apply --allow-write`, which the apply result names as the next command. Terraria
+  Steam Workshop serves the current published item, so a pinned `ContentSelection.Version` is
+  reported as a warning rather than enforced.
 - Save snapshots are local manifests only (`rl saves`), for a game that implements `ISaveGame`
   (Minecraft and RimWorld today); no hosted or cross-device save sync is implemented. Their blobs
   are exposed through `IContentReferences`, and a game collector unions that set with its own

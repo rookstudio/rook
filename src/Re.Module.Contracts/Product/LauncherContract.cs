@@ -70,7 +70,17 @@ public sealed record LauncherIdentityView(string Kind, string Id, string Display
 /// <summary>An exact next command: the CLI route without the <c>rl</c> prefix and its arguments.
 /// A surface can render or dispatch it without parsing a prose sentence; the legacy
 /// <see cref="LauncherGameView.Next"/> string remains for compatibility.</summary>
-public sealed record LauncherNextCommand(string Route, IReadOnlyList<string> Arguments);
+public sealed record LauncherNextCommand(string Route, IReadOnlyList<string> Arguments)
+{
+    /// <summary>Renders the exact shell line a text surface shows, including the <c>rl</c>
+    /// prefix. The route is the CLI path without that prefix.</summary>
+    public string ToCommandLine()
+    {
+        var parts = new List<string> { "rl", Route.Trim() };
+        parts.AddRange(Arguments.Where(argument => argument.Length != 0));
+        return string.Join(' ', parts.Where(part => part.Length != 0));
+    }
+}
 
 /// <summary>One installed game as a GUI or terminal surface reads it: readiness, install evidence,
 /// selection and every instance. This is the wire projection of <see cref="GameStatus"/>; the

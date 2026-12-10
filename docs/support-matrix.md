@@ -33,13 +33,13 @@ base launcher contains no game name or launch branch.
 
 | Game | Integration | Verification | Notes |
 |---|---|---|---|
-| Minecraft: Java Edition | Native | Live-tested (opt-in) | Automated module/host suite plus the opt-in live client journey. Vanilla and Fabric/Quilt/Forge/NeoForge instances, Java management, mods and modpacks, saves, accounts. |
-| Hytale | Native | Automated | Official downloader, official OAuth account provider and game-session minting, catalog mods with dependency resolution, managed Java and portable instances; all paths use fake clients and hosts. A real service launch is unverified. No client patching, local auth server or account-store reads. |
-| Terraria | Native, external launcher | Automated | A live client run is unverified. Steam owns install, update and process; the module owns the surface and tModLoader enabled-mod state. |
-| RimWorld | Native | Automated | Temporary install layout; a live client run is unverified. GOG or manual install; Steam is used only when an app manifest already exists. |
-| Space Station 14 | Native | Automated | Fake HTTP/processes; real server checks are opt-in. Hub browsing, SS14 sign-in, engine/content resolution and verification, supervised launch, redial. |
-| Sunrise | Native | Automated | A fake client/archive; a live client run is unverified. Rook owns the install and starts `sunrise-client` directly; server launch is preview-only. |
-| Deep Rock Galactic | Native, external launcher | Automated | A fake Steam library; a live client run is unverified. Steam owns install and process; Rook owns named mod profiles and the external pak. Proton is the Linux path. |
+| Minecraft: Java Edition | Native | Live-tested (opt-in) | Automated module/host suite plus the opt-in live client journey. Vanilla and Fabric/Quilt/Forge/NeoForge instances, Java management, mods and modpacks, saves, accounts; platform content apply is backed by the existing mod desired-state path. |
+| Hytale | Native | Automated | Official downloader, official OAuth account provider and game-session minting, catalog mods with dependency resolution, managed Java and portable instances; all paths use fake clients and hosts. A real service launch is unverified. Platform content apply uses the same mods service. No client patching, local auth server or account-store reads. |
+| Terraria | Native, external launcher | Automated | A live client run is unverified. Steam owns install, update and process; the module owns the surface and tModLoader enabled-mod state; platform content apply installs Workshop mods through the same service. Pinned versions are reported but not enforced because Steam serves the current item. |
+| RimWorld | Native | Automated | Temporary install layout; a live client run is unverified. GOG or manual install; Steam is used only when an app manifest already exists. Platform content apply toggles installed mods through the journaled ModsConfig path; there is no remote catalog. |
+| Space Station 14 | Native | Automated | Fake HTTP/processes; real server checks are opt-in. Hub browsing, SS14 sign-in, engine/content resolution and verification, supervised launch, redial. No user-content apply: server content is engine state, not a mod profile. |
+| Sunrise | Native | Automated | A fake client/archive; a live client run is unverified. Rook owns the install and starts `sunrise-client` directly; server launch is preview-only. No user-content apply: only local mod listing. |
+| Deep Rock Galactic | Native, external launcher | Automated | A fake Steam library; a live client run is unverified. Steam owns install and process; Rook owns named mod profiles and the external pak; platform content apply writes the active profile and library, then names `rl drg mods apply --allow-write` as the deployment step. Proton is the Linux path. |
 
 ## Official family packs
 

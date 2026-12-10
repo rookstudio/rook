@@ -40,6 +40,35 @@ public static class ContentVersionPolicies
     public const string LatestCompatible = "latest-compatible";
 }
 
+/// <summary>Stable profile ids for games that own one install instead of a platform instance list.
+/// A game with one content profile returns this id and the platform command uses it unchanged.</summary>
+public static class ContentInstanceIds
+{
+    /// <summary>The single install a game with no platform instance model exposes.</summary>
+    public const string Single = "install";
+}
+
+/// <summary>The stage tokens a content apply reports through <see cref="ContentApplyProgress"/>.
+/// A surface renders the stage without knowing the game; a game may add its own token, but these
+/// are the ones every first-party apply shares.</summary>
+public static class ContentApplyStages
+{
+    /// <summary>Resolving selectors and the dependency closure.</summary>
+    public const string Resolve = "resolve";
+
+    /// <summary>Fetching bytes from a catalog.</summary>
+    public const string Download = "download";
+
+    /// <summary>Writing the resolved content into the instance.</summary>
+    public const string Write = "write";
+
+    /// <summary>Re-reading local state to prove the write landed.</summary>
+    public const string Verify = "verify";
+
+    /// <summary>The apply finished; the result carries the exact closure it wrote.</summary>
+    public const string Complete = "complete";
+}
+
 /// <summary>How a game resolves content. The policy is data, not a sequence of game-specific
 /// branches in a surface: a pack pins exact versions, a loose mod resolves the newest compatible
 /// dependency closure, and a game that cannot resolve dependencies says so.</summary>
@@ -247,7 +276,12 @@ public sealed record ContentApplyResult(
     bool Applied,
     IReadOnlyList<ContentPackage> Packages,
     IReadOnlyList<string> Warnings,
-    string? Next = null);
+    string? Next = null)
+{
+    /// <summary>The exact next command, when the game can name one. A surface can dispatch it
+    /// without parsing <see cref="Next"/>; the text field remains for compatibility.</summary>
+    public LauncherNextCommand? NextCommand { get; init; }
+}
 
 /// <summary>One game's consented content apply. A game publishes this on the same
 /// <see cref="IGameStatus"/> object as <see cref="IContentGame"/>; a game that cannot mutate an

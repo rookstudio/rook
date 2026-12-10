@@ -8,8 +8,9 @@ using Re.Testing;
 
 namespace Re.Cli.Tests;
 
-/// <summary>The platform content surface reads a game's IContentGame capability from the same
-/// IGameStatus contribution; listing and planning never mutate an instance.</summary>
+/// <summary>The platform content surface reads a game's IContentGame and IContentApply
+/// capabilities from the same IGameStatus contribution; listing and planning never mutate an
+/// instance, and install carries explicit consent to the game.</summary>
 public sealed class ContentCommandTests
 {
     [Fact]
@@ -72,6 +73,76 @@ public sealed class ContentCommandTests
     }
 
     [Fact]
+    public async Task InstallCarriesConsentAndReturnsTheAppliedClosure()
+    {
+        var registry = new GameStatusRegistry();
+        var game = new FakeGame();
+        registry.Add(game);
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var installed = await adapter.ExecuteAsync(
+            "content.install",
+            new ContentInstallInput(
+                "modrinth:sodium@1.0,modrinth:iris",
+                Instance: "main",
+                Policy: ContentVersionPolicies.Exact,
+                AllowDownload: true,
+                Yes: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        installed.Succeeded.Should().BeTrue(installed.Error?.Message);
+        var result = installed.Payload.Should().BeOfType<ContentApplyResult>().Subject;
+        result.Applied.Should().BeTrue();
+        result.Packages.Should().HaveCount(2);
+        result.Warnings.Should().ContainSingle().Which.Should().Be("fixture warning");
+        var request = game.LastApplyRequest;
+        request.Should().NotBeNull();
+        request!.InstanceId.Should().Be("main");
+        request.Confirmed.Should().BeTrue();
+        request.AllowDownload.Should().BeTrue();
+        request.Policy.Should().Be(ContentVersionPolicies.Exact);
+        request.Selections.Should().Contain(selection =>
+            selection.PackageId == "modrinth:sodium" && selection.Version == "1.0");
+    }
+
+    [Fact]
+    public async Task InstallWithoutConfirmationIsRefusedBeforeApply()
+    {
+        var registry = new GameStatusRegistry();
+        var game = new FakeGame();
+        registry.Add(game);
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var installed = await adapter.ExecuteAsync(
+            "content.install",
+            new ContentInstallInput("modrinth:sodium", Instance: "main", AllowDownload: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        installed.Succeeded.Should().BeFalse();
+        installed.Error!.Code.Should().Be(ContentErrorCodes.ConsentRequired);
+        game.LastApplyRequest.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task InstallOnAPlanOnlyGameIsATypedRefusal()
+    {
+        var registry = new GameStatusRegistry();
+        registry.Add(new PlanOnlyGame());
+        var adapter = new ContentOperationsAdapter(registry);
+
+        var installed = await adapter.ExecuteAsync(
+            "content.install",
+            new ContentInstallInput("modrinth:sodium", Instance: "main", Yes: true),
+            new NoContext(),
+            CancellationToken.None);
+
+        installed.Succeeded.Should().BeFalse();
+        installed.Error!.Code.Should().Be(ContentErrorCodes.NoApply);
+    }
+
+    [Fact]
     public async Task MissingInstanceAndAmbiguousGameAreTypedRefusals()
     {
         var empty = new GameStatusRegistry();
@@ -99,9 +170,12 @@ public sealed class ContentCommandTests
         ambiguous.Error!.Code.Should().Be(ContentErrorCodes.Ambiguous);
     }
 
-    private sealed class FakeGame(string gameId = "eco:test") : IGameStatus, IContentGame
+    private sealed class FakeGame(string gameId = "eco:test")
+        : IGameStatus, IContentGame, IContentApply
     {
         public ContentQuery? LastQuery { get; private set; }
+
+        public ContentApplyRequest? LastApplyRequest { get; private set; }
 
         public string Id => gameId;
 
@@ -154,6 +228,53 @@ public sealed class ContentCommandTests
                     ContentKinds.Mod,
                     selection.Version ?? "0.5.0",
                     "modrinth")).ToArray()));
+
+        public Task<ContentApplyResult> ApplyAsync(
+            ContentApplyRequest request,
+            IProgress<ContentApplyProgress>? progress,
+            CancellationToken ct = default)
+        {
+            LastApplyRequest = request;
+            progress?.Report(new ContentApplyProgress("write", 1, 1, 1));
+            return Task.FromResult(new ContentApplyResult(
+                true,
+                request.Selections.Select(selection => new ContentPackage(
+                    selection.PackageId,
+                    selection.PackageId,
+                    ContentKinds.Mod,
+                    selection.Version ?? "0.5.0",
+                    "modrinth")).ToArray(),
+                ["fixture warning"],
+                "rl content list"));
+        }
+    }
+
+    private sealed class PlanOnlyGame : IGameStatus, IContentGame
+    {
+        public string Id => "eco:plan";
+
+        public string DisplayName => "Plan only";
+
+        public string GameId => Id;
+
+        public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
+            Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", []));
+
+        public Task<IReadOnlyList<ContentProfile>> ListProfilesAsync(
+            CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentProfile>>(
+            [
+                new ContentProfile(
+                    GameId, "main", "Plan instance", "1.0", [], new ContentPolicy()),
+            ]);
+
+        public Task<IReadOnlyList<ContentPackage>> SearchAsync(
+            ContentQuery query, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ContentPackage>>([]);
+
+        public Task<ContentResolution> ResolveAsync(
+            ContentPlanRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new ContentResolution(true, []));
     }
 
     private sealed class NoContext : IExecutionContext

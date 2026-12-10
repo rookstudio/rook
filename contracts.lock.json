@@ -3,14 +3,14 @@
   "contracts": {
     "Re.Module.Contracts": {
       "state": "unstable",
-      "version": 2,
+      "version": 3,
       "file": "tests/Re.Module.Sdk.Tests/PublicApi.Re.Module.Contracts.txt",
-      "sha256": "8a13bce498946a781a37932ee4f09208345d73d7f661a3c0b9c56058e582d168",
+      "sha256": "7bffca4dd7493444437689cbed514b479f918b397ae232d881e12c7580e2b6f9",
       "lastDecision": {
-        "date": "2026-12-09",
-        "reason": "contract 3 typed account challenges and content query fields",
+        "date": "2026-12-10",
+        "reason": "Wave 3 typed content apply, selected identity and next command",
         "adr": "",
-        "version": 2
+        "version": 3
       }
     }
   }

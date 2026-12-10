@@ -130,6 +130,14 @@ public sealed record GameStatus(
     /// keeps using <see cref="SelectedInstanceId"/>.</summary>
     public GameSubjectRef? SelectedSubject { get; init; }
 
+    /// <summary>The typed account or offline-profile identity this game would act on. The legacy
+    /// <see cref="SelectedAccountId"/> remains for account-only consumers.</summary>
+    public LauncherIdentityView? SelectedIdentity { get; init; }
+
+    /// <summary>The exact next command, when the game can name one. The legacy <see cref="Next"/>
+    /// string remains for text surfaces and older scripts.</summary>
+    public LauncherNextCommand? NextCommand { get; init; }
+
     /// <summary>Game-owned display facts that are not instances: account, engine, server status,
     /// branch, or anything else the game considers stable. A surface renders known keys and ignores
     /// the rest; it never parses them to make a launch decision.</summary>

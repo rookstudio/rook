@@ -211,11 +211,13 @@ run in order. A plain `rl launch` without `--detach` is still supervised.
 
 ### Content and save capabilities
 
-The same `IGameStatus` contribution may implement `IContentGame` and/or `ISaveGame`. This is how a
-game exposes a neutral content profile and its user-owned save roots without a second registration:
+The same `IGameStatus` contribution may implement `IContentGame`, `IContentApply` and/or
+`ISaveGame`. This is how a game exposes a neutral content profile, a consented apply and its
+user-owned save roots without a second registration:
 
 ```csharp
-internal sealed class AcmeGameStatus(...) : IGameStatus, IContentGame, ISaveGame
+internal sealed class AcmeGameStatus(...)
+    : IGameStatus, IContentGame, IContentApply, ISaveGame
 {
     public string Id => "eco:acme";
     public string GameId => Id;
@@ -225,7 +227,14 @@ internal sealed class AcmeGameStatus(...) : IGameStatus, IContentGame, ISaveGame
         ...;
 
     public Task<ContentResolution> ResolveAsync(ContentPlanRequest request, CancellationToken ct) =>
-        // pure plan; the existing install command remains the mutation path
+        // pure plan; the same closure the apply path will resolve
+        ...;
+
+    public Task<ContentApplyResult> ApplyAsync(
+        ContentApplyRequest request,
+        IProgress<ContentApplyProgress>? progress,
+        CancellationToken ct = default) =>
+        // refuse before any effect without request.Confirmed/AllowDownload
         ...;
 
     public Task<IReadOnlyList<SaveSet>> ListAsync(CancellationToken ct) =>
@@ -236,11 +245,12 @@ internal sealed class AcmeGameStatus(...) : IGameStatus, IContentGame, ISaveGame
 }
 ```
 
-`IContentGame` is read/plan only. `ISaveGame` declares roots; `SaveSnapshotWorkflow` owns capture,
-the shared `platform/save-snapshot` manifest, confirmation, the safety snapshot, retention and
-restore confinement. The platform commands are `rl content list|search|plan` and
+`IContentGame` is read/plan only; `IContentApply` is the one neutral mutation path and owns its
+consent and effect ordering. The platform commands are `rl content list|search|plan|install` and
 `rl saves list|create|restore|delete`; a game may keep its own command surface over the same
-records.
+service. `ISaveGame` declares roots; `SaveSnapshotWorkflow` owns capture, the shared
+`platform/save-snapshot` manifest, confirmation, the safety snapshot, retention and restore
+confinement.
 
 A game may also implement `IBackupGame`. It returns one `BackupSet` per instance or profile set:
 an absolute root, a stable id, and `BackupItem`s classified as `Metadata`, `LocalContent`,
@@ -379,8 +389,10 @@ public sealed record CreateInput(
     [property: Argument("name", help: "World name.")] string Name);
 ```
 
-Register commands in the product plugin with `builder.AddCommand<TCommand, TInput, TResult>()`.
-The command root is the module's `ModuleCommandGroup`; the core must not know it. A module's
+Register commands in the product plugin with `builder.AddCommand<TCommand, TInput, TResult>()`,
+or let `builder.AddCommandsFromAssembly(assembly, serviceType)` register every `[Command]` type
+whose constructor takes that plugin's service. The attribute remains the one route declaration;
+the command root is the module's `ModuleCommandGroup`; the core must not know it. A module's
 ecosystem id takes the form `eco:<root>` (for example `eco:terraria` next to the `terraria` command
 group); the GUI uses that local name to join an overview game to its declared commands and its
 account-binding consumer. A product command

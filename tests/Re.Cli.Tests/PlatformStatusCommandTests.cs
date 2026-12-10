@@ -219,6 +219,10 @@ public sealed class PlatformStatusCommandTests
             ],
             SelectedInstanceId = "inst:one",
             SelectedAccountId = "acc",
+            SelectedIdentity = new LauncherIdentityView(
+                LauncherIdentityKinds.Account, "acc", "Ada"),
+            NextCommand = new LauncherNextCommand(
+                "forest play", ["--allow-launch"]),
             Capabilities = new GameCapabilities
             {
                 ContributesInstances = true,
@@ -238,6 +242,14 @@ public sealed class PlatformStatusCommandTests
             .GetProperty("payload").GetProperty("games")[0];
         game.GetProperty("selectedInstanceId").GetString().Should().Be("inst:one");
         game.GetProperty("selectedAccountId").GetString().Should().Be("acc");
+        var identity = game.GetProperty("selectedIdentity");
+        identity.GetProperty("kind").GetString().Should().Be(LauncherIdentityKinds.Account);
+        identity.GetProperty("id").GetString().Should().Be("acc");
+        identity.GetProperty("displayName").GetString().Should().Be("Ada");
+        var next = game.GetProperty("nextCommand");
+        next.GetProperty("route").GetString().Should().Be("forest play");
+        next.GetProperty("arguments")[0].GetString().Should().Be("--allow-launch");
+        game.GetProperty("next").GetString().Should().Be("rl forest play --allow-launch");
         game.GetProperty("installState").GetString().Should().Be("installed");
         game.GetProperty("capabilities").GetProperty("contributesInstances").GetBoolean()
             .Should().BeTrue();

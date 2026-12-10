@@ -334,6 +334,8 @@ internal static class GameStatusProjection
         InstallEvidence = status.InstallEvidence,
         Image = status.Image,
         SelectedSubject = status.SelectedSubject,
+        SelectedIdentity = status.SelectedIdentity,
+        NextCommand = status.NextCommand,
         Facts = status.Facts,
     };
 
@@ -347,6 +349,8 @@ internal static class GameStatusProjection
     internal static string Next(GameStatus status)
     {
         ArgumentNullException.ThrowIfNull(status);
+        if (status.NextCommand is { } command)
+            return CommandLine(command);
         if (!string.IsNullOrWhiteSpace(status.Next))
             return status.Next!;
         foreach (var step in status.Steps)
@@ -362,6 +366,16 @@ internal static class GameStatusProjection
         }
 
         return Ready;
+    }
+
+    /// <summary>Renders the typed next command as the same shell line text surfaces already show.
+    /// The route is the command path without the <c>rl</c> prefix.</summary>
+    internal static string CommandLine(LauncherNextCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var parts = new List<string> { "rl", command.Route.Trim() };
+        parts.AddRange(command.Arguments.Where(argument => argument.Length != 0));
+        return string.Join(' ', parts.Where(part => part.Length != 0));
     }
 
     /// <summary>A Steam card and a dedicated game module can describe the same installed game.

@@ -185,6 +185,12 @@ record; the platform projects it to `LauncherGameView` for a surface, so a GUI n
 game's internal naming. The platform vocabulary (subject kinds) is host-owned and stays trusted
 even when the module's plugins are admitted at `Unsigned` under permissive trust.
 
+`GameStatus.SelectedIdentity` names the selected account or game-owned offline profile with a
+stable kind, id and display name; `SelectedAccountId` remains for account-only consumers.
+`GameStatus.NextCommand` is the exact CLI route plus arguments, and the projected
+`LauncherGameView.Next` string is its shell rendering. A game that cannot name an exact command
+leaves `NextCommand` null and keeps the prose `Next` for the compatibility field.
+
 Account and share contributions are collected during registration, then applied to the seeded
 `AccountProviderRegistry` and `ShareGameRegistry` only after the whole load succeeds. A failed
 install validation therefore never mutates the live composition. Duplicate provider or game ids are
@@ -192,15 +198,22 @@ reported by the loader and by conformance.
 
 ### Content and save capabilities
 
-A game's one `IGameStatus` contribution may also implement `IContentGame` and/or `ISaveGame`.
-They are optional capabilities on the same object, not a second registration: the platform
-discovers them by type from `IGameStatusRegistry.ListAsync`, so a game keeps one identity and one
-lifecycle.
+A game's one `IGameStatus` contribution may also implement `IContentGame`, `IContentApply` and/or
+`ISaveGame`. They are optional capabilities on the same object, not a second registration: the
+platform discovers them by type from `IGameStatusRegistry.ListAsync`, so a game keeps one identity
+and one lifecycle.
 
 - `IContentGame` returns `ContentProfile` records (installed entries, version policy and declared
   source prefixes), searches a catalog, and resolves a `ContentPlanRequest` into exact
-  `ContentPackage` records. Resolution is a preview; the game's existing install command remains
-  the only mutation path. `rl content list|search|plan` is the neutral read surface.
+  `ContentPackage` records. Resolution is a preview. `rl content list|search|plan` is the neutral
+  read surface.
+- `IContentApply` applies the same selection shape after explicit consent. The platform refuses
+  `rl content install` without `--yes`, passes `--allow-download` as the network grant, and hands
+  the game a neutral `ContentApplyRequest`; the game must refuse before any effect when a required
+  grant is absent and must return the exact applied closure in `ContentApplyResult`. A game that
+  cannot mutate content simply does not implement it, and the platform returns
+  `content.no-apply`. A game-specific install command may remain as an advanced surface over the
+  same service.
 - `ISaveGame` returns `SaveSet` records: absolute roots, stable root ids, exclusions and a
   retention count. `SaveSnapshotWorkflow` owns capture, the content-addressed `SaveSnapshot`
   manifest, confirmation, the automatic safety snapshot, retention and restore confinement.

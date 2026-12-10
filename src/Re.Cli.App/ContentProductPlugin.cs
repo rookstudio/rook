@@ -5,9 +5,10 @@ using Re.Vocab.Core;
 
 namespace Re.Cli.App;
 
-/// <summary>The platform-wide content surface. It discovers <see cref="IContentGame"/> capabilities
-/// on the game contributions the host already registered, so a game needs no second registration.
-/// Listing and planning are read-only: a game's own install command remains the only mutation path.</summary>
+/// <summary>The platform-wide content surface. It discovers <see cref="IContentGame"/> and
+/// <see cref="IContentApply"/> capabilities on the game contributions the host already registered,
+/// so a game needs no second registration. Listing and planning are read-only; install delegates
+/// the consented apply to the game that owns the instance format.</summary>
 [Command("re.platform/content.list", Summary = "List installed content profiles",
     PayloadType = "LauncherContentProfileList",
     Description =
@@ -70,6 +71,38 @@ internal sealed record ContentPlanInput(
     [property: Option("--policy", help: "exact, latest or latest-compatible.")]
     string Policy = ContentVersionPolicies.LatestCompatible);
 
+[Command("re.platform/content.install", Summary = "Install content into an instance",
+    PayloadType = "ContentApplyResult",
+    Execution = CommandExecution.LongRunning,
+    Description =
+        "Applies comma-separated provider:project[@version] selectors through the game's own "
+        + "consented content apply. The game must expose IContentApply; the command refuses "
+        + "without --yes and passes --allow-download to the game's network gate. The game's "
+        + "specific install command remains available for advanced options.",
+    Examples = new[]
+    {
+        "rl content install modrinth:sodium,modrinth:iris --game eco:example --instance main "
+            + "--allow-download --yes",
+    })]
+internal sealed class ContentInstallCommand(IContentOperations service)
+    : ProductCommand<IContentOperations, ContentInstallInput>(service, "content.install");
+
+internal sealed record ContentInstallInput(
+    [property: Argument("packages", help: "Comma-separated provider:project[@version] selectors.")]
+    string Packages,
+    [property: Option("--game", help: "Game whose apply to use; required when ambiguous.")]
+    string? Game = null,
+    [property: Option("--instance", help: "Instance that receives the exact resolved content.")]
+    string? Instance = null,
+    [property: Option("--policy", help: "exact, latest or latest-compatible.")]
+    string Policy = ContentVersionPolicies.LatestCompatible,
+    [property: Flag("--allow-download", help: "Allow any network access the game needs.",
+        Effect = ParamEffect.Network)]
+    bool AllowDownload = false,
+    [property: Flag("--yes", help: "Confirm writing content into the instance.",
+        Effect = ParamEffect.Write)]
+    bool Yes = false);
+
 internal sealed class ContentProductPlugin(IGameStatusRegistry games) : IPlugin
 {
     internal static readonly PluginId Id = new("re.platform.content");
@@ -80,6 +113,7 @@ internal sealed class ContentProductPlugin(IGameStatusRegistry games) : IPlugin
         builder.AddCommand<ContentListCommand, ContentListInput, ProductCommandResult>();
         builder.AddCommand<ContentSearchCommand, ContentSearchInput, ProductCommandResult>();
         builder.AddCommand<ContentPlanCommand, ContentPlanInput, ProductCommandResult>();
+        builder.AddCommand<ContentInstallCommand, ContentInstallInput, ProductCommandResult>();
     }
 
     public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
@@ -103,6 +137,7 @@ internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : ICon
                 ("content.list", ContentListInput value) => await ListAsync(value, ct),
                 ("content.search", ContentSearchInput value) => await SearchAsync(value, ct),
                 ("content.plan", ContentPlanInput value) => await PlanAsync(value, ct),
+                ("content.install", ContentInstallInput value) => await InstallAsync(value, ct),
                 _ => ProductCommandResult.Failure(
                     $"Content operation '{operation}' is not available in this build."),
             };
@@ -207,20 +242,7 @@ internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : ICon
     {
         var (game, profile) = await ResolveAsync(
             input.Game, input.Instance, ct).ConfigureAwait(false);
-        var selections = new List<ContentSelection>();
-        foreach (var token in input.Packages.Split(
-                     [',', ';', ' '], StringSplitOptions.RemoveEmptyEntries))
-        {
-            var at = token.LastIndexOf('@');
-            if (at > 0 && at < token.Length - 1)
-            {
-                selections.Add(new ContentSelection(token[..at], token[(at + 1)..]));
-            }
-            else
-            {
-                selections.Add(new ContentSelection(token));
-            }
-        }
+        var selections = ParseSelections(input.Packages);
 
         var resolution = await game.ResolveAsync(
             new ContentPlanRequest(profile.InstanceId, selections, input.Policy), ct)
@@ -250,6 +272,95 @@ internal sealed class ContentOperationsAdapter(IGameStatusRegistry games) : ICon
                         : string.Join(", ", package.Dependencies.Select(dependency => dependency.Id))),
             }));
         return new RichProductResult(true, fields, view, resolution);
+    }
+
+    private async Task<ProductCommandResult> InstallAsync(
+        ContentInstallInput input,
+        CancellationToken ct)
+    {
+        if (!input.Yes)
+        {
+            throw new ContentCapabilityException(
+                ContentErrorCodes.ConsentRequired,
+                "Installing content writes an instance; re-run with --yes.");
+        }
+
+        var (game, profile) = await ResolveApplyAsync(
+            input.Game, input.Instance, ct).ConfigureAwait(false);
+        var selections = ParseSelections(input.Packages);
+        var result = await game.ApplyAsync(
+            new ContentApplyRequest(
+                profile.InstanceId,
+                selections,
+                input.Policy,
+                input.AllowDownload,
+                Confirmed: true),
+            progress: null,
+            ct).ConfigureAwait(false);
+
+        var fields = new List<ResultField>
+        {
+            new("Instance", $"{profile.DisplayName} ({profile.InstanceId})"),
+            new("Applied", result.Applied ? "yes" : "no"),
+            new("Packages", result.Packages.Count.ToString()),
+        };
+        fields.AddRange(result.Packages.Select(package => new ResultField(
+            package.Id,
+            $"{package.Version ?? "—"} — {package.Source ?? "unknown"}")));
+        fields.AddRange(result.Warnings.Select(warning => new ResultField("Warning", warning)));
+        if (!string.IsNullOrWhiteSpace(result.Next))
+            fields.Add(new ResultField("Next", result.Next));
+
+        var view = ProductPresentation.Table(
+            $"Content applied to {profile.DisplayName}",
+            ["Package", "Name", "Version", "Source"],
+            result.Packages.Select(package => new[]
+            {
+                ProductPresentation.Cell(package.Id, Emphasis.Accent),
+                ProductPresentation.Cell(package.Name),
+                ProductPresentation.Cell(package.Version),
+                ProductPresentation.Cell(package.Source, Emphasis.Muted),
+            }));
+        return new RichProductResult(true, fields, view, result);
+    }
+
+    private static IReadOnlyList<ContentSelection> ParseSelections(string packages)
+    {
+        var selections = new List<ContentSelection>();
+        foreach (var token in packages.Split(
+                     [',', ';', ' '], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var at = token.LastIndexOf('@');
+            var id = at > 0 ? token[..at] : token;
+            selections.Add(at > 0 && at < token.Length - 1
+                ? new ContentSelection(id, token[(at + 1)..])
+                : new ContentSelection(id));
+        }
+
+        if (selections.Count == 0)
+        {
+            throw new ContentCapabilityException(
+                ContentErrorCodes.InvalidPackage,
+                "Add at least one provider:project selector.");
+        }
+
+        return selections;
+    }
+
+    private async Task<(IContentApply Game, ContentProfile Profile)> ResolveApplyAsync(
+        string? gameId,
+        string? instanceId,
+        CancellationToken ct)
+    {
+        var (game, profile) = await ResolveAsync(gameId, instanceId, ct).ConfigureAwait(false);
+        if (game is not IContentApply apply)
+        {
+            throw new ContentCapabilityException(
+                ContentErrorCodes.NoApply,
+                $"'{game.GameId}' exposes content listing and planning but not apply.");
+        }
+
+        return (apply, profile);
     }
 
     private async Task<IReadOnlyList<IContentGame>> CandidatesAsync(

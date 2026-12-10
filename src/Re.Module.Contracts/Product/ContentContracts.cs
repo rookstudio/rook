@@ -70,6 +70,15 @@ public static class ContentErrorCodes
 
     /// <summary>The game cannot resolve content for this request.</summary>
     public const string Unresolvable = "content.unresolvable";
+
+    /// <summary>The caller did not confirm the write; no content mutation was attempted.</summary>
+    public const string ConsentRequired = "content.consent-required";
+
+    /// <summary>The game needs network access but the caller did not grant it.</summary>
+    public const string DownloadNotAllowed = "content.download-not-allowed";
+
+    /// <summary>The selected game exposes listing and planning but not apply.</summary>
+    public const string NoApply = "content.no-apply";
 }
 
 /// <summary>A refusal or failure from a content capability. The code is stable and safe to branch
@@ -210,11 +219,59 @@ public sealed record ContentResolution(
     public IReadOnlyList<string> Warnings { get; init; } = [];
 }
 
+/// <summary>A consented content apply. <see cref="Confirmed"/> is the write confirmation and
+/// <see cref="AllowDownload"/> is the network confirmation; a game must refuse before any effect
+/// when either required grant is absent. The selection shape is the same one a plan uses, so a
+/// plan and its apply resolve the same closure.</summary>
+public sealed record ContentApplyRequest(
+    string InstanceId,
+    IReadOnlyList<ContentSelection> Selections,
+    string Policy = ContentVersionPolicies.LatestCompatible,
+    bool AllowDownload = false,
+    bool Confirmed = false);
+
+/// <summary>Neutral progress for a content apply. <see cref="Stage"/> is a stable token such as
+/// <c>resolve</c>, <c>download</c> or <c>write</c>; a surface renders it without game knowledge.
+/// <see cref="Done"/> and <see cref="Total"/> are item counts, and <see cref="Fraction"/> is an
+/// optional byte or work fraction when the game can estimate one.</summary>
+public sealed record ContentApplyProgress(
+    string Stage,
+    int Done = 0,
+    int Total = 0,
+    double? Fraction = null);
+
+/// <summary>The outcome of one apply. <see cref="Packages"/> is the exact closure the game wrote,
+/// not a replay of the requested selectors, and <see cref="Next"/> is the game's own continuation
+/// command when it has one.</summary>
+public sealed record ContentApplyResult(
+    bool Applied,
+    IReadOnlyList<ContentPackage> Packages,
+    IReadOnlyList<string> Warnings,
+    string? Next = null);
+
+/// <summary>One game's consented content apply. A game publishes this on the same
+/// <see cref="IGameStatus"/> object as <see cref="IContentGame"/>; a game that cannot mutate an
+/// instance simply does not implement it. Implementations own consent and effect ordering; the
+/// platform only carries the typed request and result.</summary>
+public interface IContentApply
+{
+    /// <summary>Stable ecosystem id, shared with <see cref="IGameStatus.Id"/>.</summary>
+    string GameId { get; }
+
+    /// <summary>Applies the resolved closure. The game must refuse without
+    /// <see cref="ContentApplyRequest.Confirmed"/> or a required network grant, and must not leave
+    /// a partial content write when the batch fails.</summary>
+    Task<ContentApplyResult> ApplyAsync(
+        ContentApplyRequest request,
+        IProgress<ContentApplyProgress>? progress,
+        CancellationToken ct = default);
+}
+
 /// <summary>One game's content surface: list what an instance has, search a catalog, and resolve a
 /// desired set into exact packages. A game's <see cref="IGameStatus"/> contribution may also
-/// implement this interface; the platform discovers the capability from the same object, so a game
-/// has one identity and one registration. Implementations are trusted startup code, exactly like
-/// every other module extension.</summary>
+/// implement this interface and the optional <see cref="IContentApply"/>; the platform discovers
+/// the capabilities from the same object, so a game has one identity and one registration.
+/// Implementations are trusted startup code, exactly like every other module extension.</summary>
 public interface IContentGame
 {
     /// <summary>Stable ecosystem id, shared with <see cref="IGameStatus.Id"/>.</summary>

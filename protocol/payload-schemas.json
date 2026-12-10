@@ -2,6 +2,35 @@
   "generatedBy": "tools/Re.PayloadGen",
   "schemaVersion": 2,
   "payloads": {
+    "ContentApplyResult": {
+      "schemaVersion": 2,
+      "properties": {
+        "applied": {
+          "type": "boolean",
+          "nullable": false
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "ref": "ContentPackage",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "nullable": false
+          },
+          "nullable": false
+        },
+        "next": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
     "ContentResolution": {
       "schemaVersion": 2,
       "properties": {

@@ -48,10 +48,11 @@ supported.
   key.
 - Launcher, SDK and module versions are owned by their manifests and `Directory.Build.props`; do
   not repeat the numbers here. `scripts/release.sh check` is the one release-identity check and
-  runs in the launcher gate. `ModuleContract.Version` is `3`: multi-material launch projection and
-  provider-derived account session material extend the contribution model, so a module built
-  against an older contract is refused before load and must be rebuilt. Kernel-contract additions
-  remain additive and are covered by the approval lock.
+  runs in the launcher gate. `ModuleContract.Version` is `3`: multi-material launch projection,
+  provider-derived account session material, typed account challenges, optional ordering, content
+  query/apply and typed selected identity extend the contribution model, so a module built against
+  an older contract is refused before load and must be rebuilt. Kernel-contract additions remain
+  additive and are covered by the approval lock.
 - The gate writes `SHA256SUMS` and signs it only when `RL_UPDATE_SIGNING_KEY` is set. The release
   workflow requires that key; a local gate run without it is checksum-only. A signature proves the
   sums came from the release key, not that the `install.sh` that checked them is authentic. Obtain
@@ -88,10 +89,12 @@ supported.
   host, not a second ABI; WASM or fully out-of-process registration would still be a separate module
   ABI.
 - A module is one hand-written `ILauncherModule.Register`: commands are registered with
-  `builder.AddCommand<TCommand, TInput, TResult>()` and their typed payload is named by the
-  declaration's `PayloadType` string. There is no generator that derives the command surface or the
-  payload registry from a schema; the built-in Dart/JSON payload registry covers the platform
-  payloads, and a module payload is handed to a GUI as a raw map for the module's own adapter.
+  `builder.AddCommand<TCommand, TInput, TResult>()` or
+  `builder.AddCommandsFromAssembly(assembly, serviceType)` and their typed payload is named by the
+  declaration's `PayloadType` string. The assembly helper removes the hand-maintained generic list
+  but does not generate input records or payload shapes; there is no schema generator for those.
+  The built-in Dart/JSON payload registry covers the platform payloads, and a module payload is
+  handed to a GUI as a raw map for the module's own adapter.
 - Consent is enforced by the command handler, not by the platform. `ParamEffect`, `preflight`,
   `execution` and the generated form's authorization switch are catalog/presentation metadata; the
   command still has to refuse without `--allow-sources`, `--allow-launch` or `--yes`. A third-party
@@ -215,8 +218,9 @@ supported.
   loopback endpoint record, keeping no store of its own; `rl ops list` and the desktop see the same
   operations.
 
-- Game-neutral content is read/plan only (`rl content list|search|plan`); the game's own install
-  command remains the mutation path, and there is no platform-wide resolver or deployment engine.
+- Game-neutral content is read/plan/install (`rl content list|search|plan|install`). Install is a
+  delegated `IContentApply`, not a platform resolver or deployment engine: the game owns the
+  closure, consent and deployment, and a game without the capability returns `content.no-apply`.
   Search accepts a source token, a one-based page and the instance's game version; a game that
   publishes no digest uses the observed-integrity cache and records the observed SHA-256, which is
   corruption evidence, not provider verification.

@@ -5,6 +5,8 @@
 /// Decodes one declared payload by its contract name.
 Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
   switch (type) {
+    case 'ContentApplyResult':
+      return ContentApplyResult.fromJson(json);
     case 'ContentResolution':
       return ContentResolution.fromJson(json);
     case 'ContentStoreRebalance':
@@ -114,6 +116,7 @@ Object? decodeTypedPayload(String type, Map<String, dynamic> json) {
 
 /// The schema version each payload root declares.
 const Map<String, int> payloadSchemaVersions = {
+  'ContentApplyResult': 2,
   'ContentResolution': 2,
   'ContentStoreRebalance': 2,
   'ContentStoreRelocation': 2,
@@ -166,6 +169,34 @@ const Map<String, int> payloadSchemaVersions = {
   'SaveRestore': 2,
   'SaveSnapshot': 2,
 };
+
+class ContentApplyResult {
+  const ContentApplyResult({
+    this.applied = false,
+    this.packages = const [],
+    this.warnings = const [],
+    this.next = null,
+  });
+  final bool applied;
+  final List<ContentPackage> packages;
+  final List<String> warnings;
+  final String? next;
+
+  factory ContentApplyResult.fromJson(Map<String, dynamic> json) =>
+      ContentApplyResult(
+        applied: _bool(json['applied']),
+        packages: _list(json['packages'], (item) => ContentPackage.fromJson(_object(item))),
+        warnings: _list(json['warnings'], (item) => _string(item)),
+        next: _stringOrNull(json['next']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'applied': applied,
+        'packages': [for (final item in packages) item.toJson()],
+        'warnings': warnings,
+        'next': next,
+      };
+}
 
 class ContentConflict {
   const ContentConflict({
@@ -1608,6 +1639,8 @@ class LauncherGameView {
     this.installEvidence = null,
     this.image = null,
     this.selectedSubject = null,
+    this.selectedIdentity = null,
+    this.nextCommand = null,
     this.facts = const {},
     this.stats = null,
   });
@@ -1626,6 +1659,8 @@ class LauncherGameView {
   final LauncherGameInstallEvidence? installEvidence;
   final ImageRef? image;
   final GameSubjectRef? selectedSubject;
+  final LauncherIdentityView? selectedIdentity;
+  final LauncherNextCommand? nextCommand;
   final Map<String, String> facts;
   final LauncherPlayGameStatsView? stats;
 
@@ -1646,6 +1681,8 @@ class LauncherGameView {
         installEvidence: json['installEvidence'] == null ? null : LauncherGameInstallEvidence.fromJson(_object(json['installEvidence'])),
         image: json['image'] == null ? null : ImageRef.fromJson(_object(json['image'])),
         selectedSubject: json['selectedSubject'] == null ? null : GameSubjectRef.fromJson(_object(json['selectedSubject'])),
+        selectedIdentity: json['selectedIdentity'] == null ? null : LauncherIdentityView.fromJson(_object(json['selectedIdentity'])),
+        nextCommand: json['nextCommand'] == null ? null : LauncherNextCommand.fromJson(_object(json['nextCommand'])),
         facts: _map(json['facts'], (item) => _string(item)),
         stats: json['stats'] == null ? null : LauncherPlayGameStatsView.fromJson(_object(json['stats'])),
       );
@@ -1666,8 +1703,34 @@ class LauncherGameView {
         'installEvidence': installEvidence?.toJson(),
         'image': image?.toJson(),
         'selectedSubject': selectedSubject?.toJson(),
+        'selectedIdentity': selectedIdentity?.toJson(),
+        'nextCommand': nextCommand?.toJson(),
         'facts': facts,
         'stats': stats?.toJson(),
+      };
+}
+
+class LauncherIdentityView {
+  const LauncherIdentityView({
+    this.kind = '',
+    this.id = '',
+    this.displayName = '',
+  });
+  final String kind;
+  final String id;
+  final String displayName;
+
+  factory LauncherIdentityView.fromJson(Map<String, dynamic> json) =>
+      LauncherIdentityView(
+        kind: _string(json['kind']),
+        id: _string(json['id']),
+        displayName: _string(json['displayName']),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'kind': kind,
+        'id': id,
+        'displayName': displayName,
       };
 }
 
@@ -1720,6 +1783,26 @@ class LauncherInstanceView {
         'accountId': accountId,
         'facts': facts,
         'image': image?.toJson(),
+      };
+}
+
+class LauncherNextCommand {
+  const LauncherNextCommand({
+    this.route = '',
+    this.arguments = const [],
+  });
+  final String route;
+  final List<String> arguments;
+
+  factory LauncherNextCommand.fromJson(Map<String, dynamic> json) =>
+      LauncherNextCommand(
+        route: _string(json['route']),
+        arguments: _list(json['arguments'], (item) => _string(item)),
+      );
+
+  Map<String, dynamic> toJson() => {
+        'route': route,
+        'arguments': arguments,
       };
 }
 

@@ -52,6 +52,26 @@ public sealed record LauncherAccountSelection(string AccountId, string Consumer)
 /// <summary>One first-run step in a game's readiness report.</summary>
 public sealed record LauncherStepView(string Label, bool Done, string? Command);
 
+/// <summary>The stable identity kinds a game can select. A surface renders the kind and never
+/// infers an account from a profile or the reverse.</summary>
+public static class LauncherIdentityKinds
+{
+    /// <summary>A selected shared account.</summary>
+    public const string Account = "account";
+
+    /// <summary>A selected game-owned offline profile.</summary>
+    public const string Profile = "profile";
+}
+
+/// <summary>The identity a game would act on by default, with a stable kind and no credential
+/// material.</summary>
+public sealed record LauncherIdentityView(string Kind, string Id, string DisplayName);
+
+/// <summary>An exact next command: the CLI route without the <c>rl</c> prefix and its arguments.
+/// A surface can render or dispatch it without parsing a prose sentence; the legacy
+/// <see cref="LauncherGameView.Next"/> string remains for compatibility.</summary>
+public sealed record LauncherNextCommand(string Route, IReadOnlyList<string> Arguments);
+
 /// <summary>One installed game as a GUI or terminal surface reads it: readiness, install evidence,
 /// selection and every instance. This is the wire projection of <see cref="GameStatus"/>; the
 /// contribution model is not serialized directly, so a surface never depends on a game's internal
@@ -86,6 +106,14 @@ public sealed record LauncherGameView(
     /// <summary>The subject this game would act on by default, when it has one that is not an
     /// instance. Server-oriented games publish their selected server here.</summary>
     public GameSubjectRef? SelectedSubject { get; init; }
+
+    /// <summary>The typed account or offline-profile identity this game would act on. The legacy
+    /// <see cref="SelectedAccountId"/> remains for account-only consumers.</summary>
+    public LauncherIdentityView? SelectedIdentity { get; init; }
+
+    /// <summary>The exact next command, when the game can name one. The legacy
+    /// <see cref="Next"/> string remains for text surfaces and older scripts.</summary>
+    public LauncherNextCommand? NextCommand { get; init; }
 
     /// <summary>Game-owned display facts that are not instances.</summary>
     public IReadOnlyDictionary<string, string> Facts { get; init; } =

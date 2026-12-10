@@ -511,6 +511,9 @@ type Re.Application.Operations.SubmitSpec
   property System.Func<System.IProgress<Re.Application.OperationProgress>, System.Threading.CancellationToken, System.Threading.Tasks.Task<Re.Application.Operations.OperationTerminal>> Run
   property System.String OperationId
   property System.String Title
+type Re.Module.Sdk.CommandRegistrationExtensions
+  method System.Int32 AddCommandsFromAssembly(Re.Abi.IPluginBuilder, System.Reflection.Assembly)
+  method System.Int32 AddCommandsFromAssembly(Re.Abi.IPluginBuilder, System.Reflection.Assembly, System.Type)
 type Re.Module.Sdk.ILauncherModule
   method System.Void Register(Re.Module.Sdk.IModuleBuilder)
   property System.Collections.Generic.IReadOnlyList<Re.Module.Sdk.ModuleCommandGroup> Groups
@@ -937,6 +940,49 @@ type Re.Product.CaptureSourceRequest
   method System.String ToString()
   method System.Void Deconstruct(ref System.String)
   property System.String InstanceId
+type Re.Product.ContentApplyProgress
+  ctor(System.String, System.Int32, System.Int32, System.Nullable<System.Double>)
+  method Re.Product.ContentApplyProgress <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentApplyProgress)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentApplyProgress, Re.Product.ContentApplyProgress)
+  method System.Boolean op_Inequality(Re.Product.ContentApplyProgress, Re.Product.ContentApplyProgress)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Int32, ref System.Int32, ref System.Nullable<System.Double>)
+  property System.Int32 Done
+  property System.Int32 Total
+  property System.Nullable<System.Double> Fraction
+  property System.String Stage
+type Re.Product.ContentApplyRequest
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection>, System.String, System.Boolean, System.Boolean)
+  method Re.Product.ContentApplyRequest <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentApplyRequest)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentApplyRequest, Re.Product.ContentApplyRequest)
+  method System.Boolean op_Inequality(Re.Product.ContentApplyRequest, Re.Product.ContentApplyRequest)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection>, ref System.String, ref System.Boolean, ref System.Boolean)
+  property System.Boolean AllowDownload
+  property System.Boolean Confirmed
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentSelection> Selections
+  property System.String InstanceId
+  property System.String Policy
+type Re.Product.ContentApplyResult
+  ctor(System.Boolean, System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>, System.Collections.Generic.IReadOnlyList<System.String>, System.String)
+  method Re.Product.ContentApplyResult <Clone>$()
+  method System.Boolean Equals(Re.Product.ContentApplyResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.ContentApplyResult, Re.Product.ContentApplyResult)
+  method System.Boolean op_Inequality(Re.Product.ContentApplyResult, Re.Product.ContentApplyResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Boolean, ref System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.String)
+  property System.Boolean Applied
+  property System.Collections.Generic.IReadOnlyList<Re.Product.ContentPackage> Packages
+  property System.Collections.Generic.IReadOnlyList<System.String> Warnings
+  property System.String Next
 type Re.Product.ContentCapabilityException
   ctor(System.String, System.String)
   property System.String Code
@@ -974,7 +1020,10 @@ type Re.Product.ContentEntry
   property System.String Version
 type Re.Product.ContentErrorCodes
   field System.String Ambiguous = content.ambiguous
+  field System.String ConsentRequired = content.consent-required
+  field System.String DownloadNotAllowed = content.download-not-allowed
   field System.String InvalidPackage = content.invalid-package
+  field System.String NoApply = content.no-apply
   field System.String NoGame = content.no-game
   field System.String NoInstance = content.no-instance
   field System.String Unresolvable = content.unresolvable
@@ -1399,6 +1448,8 @@ type Re.Product.GameStatus
   property Re.Product.GameCapabilities Capabilities
   property Re.Product.GameSubjectRef SelectedSubject
   property Re.Product.LauncherGameInstallEvidence InstallEvidence
+  property Re.Product.LauncherIdentityView SelectedIdentity
+  property Re.Product.LauncherNextCommand NextCommand
   property Re.Vocab.Core.ImageRef Image
   property System.Boolean Ready
   property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Facts
@@ -1556,6 +1607,9 @@ type Re.Product.IBackupGame
 type Re.Product.ICaptureOperations
 type Re.Product.ICaptureSource
   method System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Re.Product.CaptureRoot>> ListRootsAsync(Re.Product.CaptureSourceRequest, System.Threading.CancellationToken)
+  property System.String GameId
+type Re.Product.IContentApply
+  method System.Threading.Tasks.Task<Re.Product.ContentApplyResult> ApplyAsync(Re.Product.ContentApplyRequest, System.IProgress<Re.Product.ContentApplyProgress>, System.Threading.CancellationToken)
   property System.String GameId
 type Re.Product.IContentGame
   method System.Threading.Tasks.Task<Re.Product.ContentResolution> ResolveAsync(Re.Product.ContentPlanRequest, System.Threading.CancellationToken)
@@ -1810,6 +1864,8 @@ type Re.Product.LauncherGameView
   property Re.Product.GameCapabilities Capabilities
   property Re.Product.GameSubjectRef SelectedSubject
   property Re.Product.LauncherGameInstallEvidence InstallEvidence
+  property Re.Product.LauncherIdentityView SelectedIdentity
+  property Re.Product.LauncherNextCommand NextCommand
   property Re.Product.LauncherPlayGameStatsView Stats
   property Re.Vocab.Core.ImageRef Image
   property System.Boolean Ready
@@ -1824,6 +1880,22 @@ type Re.Product.LauncherGameView
   property System.String SelectedAccountId
   property System.String SelectedInstanceId
   property System.String Summary
+type Re.Product.LauncherIdentityKinds
+  field System.String Account = account
+  field System.String Profile = profile
+type Re.Product.LauncherIdentityView
+  ctor(System.String, System.String, System.String)
+  method Re.Product.LauncherIdentityView <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherIdentityView)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherIdentityView, Re.Product.LauncherIdentityView)
+  method System.Boolean op_Inequality(Re.Product.LauncherIdentityView, Re.Product.LauncherIdentityView)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String DisplayName
+  property System.String Id
+  property System.String Kind
 type Re.Product.LauncherInstallPlanView
   ctor(System.String, System.Int32, System.Int64, System.Int64, System.Collections.Generic.IReadOnlyList<Re.Product.LauncherSourceView>, System.Collections.Generic.IReadOnlyList<Re.Product.LauncherPlanStageView>)
   method Re.Product.LauncherInstallPlanView <Clone>$()
@@ -2046,6 +2118,18 @@ type Re.Product.LauncherModView
   property System.String ProjectId
   property System.String Provider
   property System.String Version
+type Re.Product.LauncherNextCommand
+  ctor(System.String, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.Product.LauncherNextCommand <Clone>$()
+  method System.Boolean Equals(Re.Product.LauncherNextCommand)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.Product.LauncherNextCommand, Re.Product.LauncherNextCommand)
+  method System.Boolean op_Inequality(Re.Product.LauncherNextCommand, Re.Product.LauncherNextCommand)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<System.String> Arguments
+  property System.String Route
 type Re.Product.LauncherOperationView
   ctor(System.String, System.String)
   method Re.Product.LauncherOperationView <Clone>$()

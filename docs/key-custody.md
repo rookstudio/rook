@@ -183,6 +183,24 @@ public-PEM SHA-256 in `rook-registry/keys/README.md`; the tag workflow has no `-
 override. Sign `index.json`, every child registry, `relays.json` and `relay-revocations.json` with
 the new key, and publish a new immutable `registry-v*` tag and generated branch.
 
+## Custody drill
+
+`scripts/check-custody-drill.sh` is the executable part of the rotation/revocation runbook. It
+reads no official private key and uses throwaway P-256 keys:
+
+```bash
+./scripts/check-custody-drill.sh
+```
+
+It verifies that the four public anchors agree, exercises the update/manifest rotation window, runs
+the registry/revocation/feed publisher end to end, checks the module-feed key refusal, and runs the
+module signature and dual-anchor revocation tests. It expects sibling `rook-registry` and
+`rook-modules` checkouts; override `RookRegistryRoot`/`RookModulesRoot` for another layout.
+
+The drill proves the scripts and documents, not custody of the official keys. Required reviewers,
+the offline encrypted backup and the recorded two-person acknowledgement remain environment and
+operator controls.
+
 ## Withdrawing a release
 
 Never delete or rewrite a published asset, tag or generated branch document; immutable assets are history.

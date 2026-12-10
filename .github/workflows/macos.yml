@@ -1,0 +1,80 @@
+name: macOS native
+
+# Builds the native CLI and daemon on Apple silicon, then runs the endpoint unit tests and a
+# detached daemon smoke. This is build/integration evidence, not a live game claim: no game client
+# is installed on the runner.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  cli:
+    name: Build and smoke the native CLI
+    runs-on: macos-latest
+    timeout-minutes: 35
+    env:
+      RespectRoot: ${{ github.workspace }}/respect
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: rook
+          submodules: recursive
+
+      - uses: actions/checkout@v4
+        with:
+          repository: rookstudio/rook-core
+          path: rook-core
+          ref: main
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Hoxiee/Respect.CommandLine
+          path: respect
+          ref: 592078ead1a78ce9e6d8c6fdae2446cb0abc5121
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: rook/global.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install protobuf
+        run: brew install protobuf
+
+      - name: Build the native CLI
+        working-directory: rook
+        run: >-
+          dotnet build src/Re.Cli.App/Re.Cli.App.csproj
+          --configuration Release --runtime osx-arm64 --self-contained false --nologo
+
+      - name: Build the daemon
+        working-directory: rook
+        run: cargo build --release --locked --manifest-path daemon/Cargo.toml
+
+      - name: Test the daemon endpoint
+        working-directory: rook
+        run: >-
+          dotnet test tests/Re.Application.Tests/Re.Application.Tests.csproj
+          --configuration Release --nologo
+          --filter "FullyQualifiedName~DaemonEndpointTests"
+
+      - name: Smoke the detached daemon
+        shell: bash
+        working-directory: rook
+        run: |
+          set -euo pipefail
+          rl=src/Re.Cli.App/bin/Release/net10.0/osx-arm64/rl
+          "$rl" --help >/dev/null
+          "$rl" daemon start --no-color
+          trap '"$rl" daemon stop --no-color || true' EXIT
+          "$rl" daemon status --no-color

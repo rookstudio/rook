@@ -53,6 +53,37 @@ jobs:
           --configuration Release --runtime win-x64 --self-contained false --nologo
         working-directory: rook
 
+      - name: Build the AOT completion frontend
+        run: >-
+          dotnet publish tools/Re.Cli.Completion/Re.Cli.Completion.csproj
+          --configuration Release --runtime win-x64 --self-contained true
+          -p:PublishAot=true -p:NuGetAudit=false
+          --output artifacts/rl-complete-win-x64 --nologo
+        working-directory: rook
+
+      - name: Smoke cached completion against the live CLI
+        shell: pwsh
+        working-directory: rook
+        run: |
+          $rl = (Resolve-Path 'src/Re.Cli.App/bin/Release/net10.0/win-x64/rl.exe').Path
+          $frontend = (Resolve-Path 'artifacts/rl-complete-win-x64/rl-complete.exe').Path
+          $live = Join-Path $env:RUNNER_TEMP 'live-completion.txt'
+          $cached = Join-Path $env:RUNNER_TEMP 'cached-completion.txt'
+          & $rl completion complete -- 'rl ' > $live
+          if ($LASTEXITCODE -ne 0) { throw "live completion exited $LASTEXITCODE" }
+          & $frontend --app rl -- 'rl ' > $cached
+          if ($LASTEXITCODE -ne 0) { throw "cached completion exited $LASTEXITCODE" }
+          $liveText = (Get-Content $live -Raw) -replace "`r`n", "`n"
+          $cachedText = (Get-Content $cached -Raw) -replace "`r`n", "`n"
+          if ($liveText -ne $cachedText) { throw 'cached completion differs from live completion' }
+
+      - name: Upload the Windows completion frontend
+        uses: actions/upload-artifact@v4
+        with:
+          name: rl-complete-windows-x64
+          path: rook/artifacts/rl-complete-win-x64/rl-complete.exe
+          if-no-files-found: error
+
       - name: Build rookd
         run: cargo build --release --locked --manifest-path daemon/Cargo.toml
         working-directory: rook

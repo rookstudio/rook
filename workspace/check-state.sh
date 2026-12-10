@@ -131,8 +131,13 @@ listed in workspace.json externalRepos may be pinned."
         repo = ""
       }
     ' "$wf")
-    [ -z "$pin_bad" ] || ws_fail "$name workflow pin disagrees with workspace.json:
+    # A pull request cannot update every sibling's pin atomically. In caller mode the owning
+    # repository must match the manifest; siblings are checked by their own pull requests. The
+    # nightly train and local runs (no --caller) still enforce every repository.
+    if [ -z "$caller" ] || [ "$name" = "$caller" ]; then
+      [ -z "$pin_bad" ] || ws_fail "$name workflow pin disagrees with workspace.json:
 $pin_bad"
+    fi
     bad=$(grep -nE '^[[:space:]]+ref:[[:space:]]*[^$[:space:]]' "$wf" \
       | grep -vE 'ref:[[:space:]]*(main|refs/heads/main|[0-9a-f]{40})[[:space:]]*$' || true)
     [ -z "$bad" ] || ws_fail "$name uses a non-main, non-expression ref in $wf:

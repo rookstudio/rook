@@ -84,6 +84,33 @@ public sealed class SteamWorkshopStateTests : IDisposable
     }
 
     [Fact]
+    public void FindsAnItemInAnyLibraryNotOnlyTheFirst()
+    {
+        var primary = Path.Combine(_root, "steam");
+        var second = Path.Combine(_root, "library");
+        Library(primary);
+        Directory.CreateDirectory(Path.Combine(primary, "steamapps", "workshop", "content", "294100"));
+        var secondItems = Path.Combine(
+            second, "steamapps", "workshop", "content", "294100", "2557224146", "About");
+        Directory.CreateDirectory(secondItems);
+        File.WriteAllText(Path.Combine(secondItems, "About.xml"), "<ModMetaData />");
+        var path = Path.Combine(primary, "steamapps", "libraryfolders.vdf");
+        File.WriteAllText(path, $$"""
+            "libraryfolders"
+            {
+                "0" { "path" "{{primary.Replace("\\", "\\\\")}}" }
+                "1" { "path" "{{second.Replace("\\", "\\\\")}}" }
+            }
+            """);
+
+        var environment = Environment(primary);
+
+        environment.WorkshopItem(RimWorld, 2557224146).Should().Be(
+            Path.Combine(second, "steamapps", "workshop", "content", "294100", "2557224146"));
+        environment.WorkshopItem(RimWorld, 999).Should().BeNull();
+    }
+
+    [Fact]
     public void AnAppWithoutAManifestIsAnEmptyState()
     {
         var primary = Path.Combine(_root, "steam");

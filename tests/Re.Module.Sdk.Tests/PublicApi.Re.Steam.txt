@@ -256,6 +256,9 @@ type Re.Steam.SteamWorkshopItem
   property System.Int64 Size
   property System.Int64 TimeUpdated
   property System.UInt64 ItemId
+type Re.Steam.SteamWorkshopSettle
+  field System.TimeSpan DefaultInterval
+  method System.Threading.Tasks.Task<T> WaitForStableAsync<T>(System.Func<System.Nullable<T>>, System.TimeSpan, System.String, System.Action, System.Func<System.TimeSpan, System.Threading.CancellationToken, System.Threading.Tasks.Task>, System.Nullable<System.TimeSpan>, System.Threading.CancellationToken)
 type Re.Steam.SteamWorkshopState
   ctor(System.UInt32, System.Collections.Generic.IReadOnlyList<Re.Steam.SteamWorkshopItem>)
   method Re.Steam.SteamWorkshopItem Find(System.UInt64)

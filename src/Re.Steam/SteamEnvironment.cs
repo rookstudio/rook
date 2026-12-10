@@ -183,14 +183,19 @@ public sealed class SteamEnvironment
         return SteamWorkshopState.Empty(appId);
     }
 
-    /// <summary>One downloaded Workshop item's root directory, or null.</summary>
+    /// <summary>One downloaded Workshop item's root directory, or null. Every library is checked:
+    /// Steam puts an item wherever its content directory already is, which is not always the first
+    /// library that has the app.</summary>
     public string? WorkshopItem(uint appId, ulong itemId)
     {
-        var content = WorkshopContent(appId);
-        if (content is null)
-            return null;
-        var path = Path.Combine(content, itemId.ToString(CultureInfo.InvariantCulture));
-        return Directory.Exists(path) ? path : null;
+        var name = itemId.ToString(CultureInfo.InvariantCulture);
+        foreach (var content in WorkshopContents(appId))
+        {
+            var path = Path.Combine(content, name);
+            if (Directory.Exists(path))
+                return path;
+        }
+        return null;
     }
 
     /// <summary>Discovers Steam from explicit options, the environment, or the usual Linux roots.

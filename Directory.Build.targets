@@ -11,7 +11,7 @@
        the project name (e.g. Re.Abi, Re.Testing). Override PackageDescription per project in its
        csproj if a specific description is wanted. -->
   <PropertyGroup Condition="'$(IsPackable)' != 'false'">
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageLicenseExpression Condition="'$(PackageLicenseExpression)' == ''">MPL-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>launcher;plugin;multigame;extensibility</PackageTags>
     <Authors>Hoxiee</Authors>

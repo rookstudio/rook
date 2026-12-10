@@ -1238,7 +1238,7 @@ public sealed class ModuleRegistryTests
                 Optional: optional,
                 Default: defaults,
                 Tags: tags,
-                License: "MIT",
+                License: "MPL-2.0",
                 Source: "https://example.invalid/source",
                 Dependencies: dependencies);
         }

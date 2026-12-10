@@ -1,7 +1,7 @@
 # ROOK
 
 [![CI](https://github.com/rookstudio/rook/actions/workflows/ci.yml/badge.svg)](https://github.com/rookstudio/rook/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/net-10.0-512BD4.svg)](Directory.Build.props)
 [![Status: active development](https://img.shields.io/badge/status-active%20development-orange.svg)](STATUS.md)
 
@@ -300,4 +300,5 @@ for the exact policy and the gate.
 
 ## License
 
-[MIT](LICENSE)
+[MPL-2.0](LICENSE) for the platform, Apache-2.0 for the module contract package, and
+GPL-3.0-only for `apps/desktop`. See [LICENSING.md](LICENSING.md) for the path-by-path scope.

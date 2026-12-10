@@ -163,8 +163,9 @@ flutter test
 changes. `check-desktop-daemon.sh` starts an isolated core daemon and gRPC edge, then runs the
 transport contract against them; it is part of `gate.sh`.
 
-## License note
+## License
 
-`prism_ui` is GPL-3.0 while this repository is MIT. A distributed binary that
-includes both is a combined work under GPL-3.0 until the dependency is
-relicensed or replaced.
+`apps/desktop` is GPL-3.0-only because the GPL-3.0-only `prism_ui` submodule is compiled into the
+bundle. The rest of the repository is MPL-2.0, with Apache-2.0 for the module contract package; see
+[`../../LICENSING.md`](../../LICENSING.md) and [`LICENSING.md`](LICENSING.md). Replacing `prism_ui`
+would allow this directory to move to MPL-2.0.

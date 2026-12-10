@@ -90,8 +90,11 @@ for repo in $repos; do
       || ws_fail "$repo: ruleset creation failed (repository administration required)"
     printf '  created ruleset\n'
   fi
-  gh api "$endpoint/rulesets" --jq \
-    '.[] | select(.name == "main-protected") | "  enforcement=\(.enforcement) checks=\([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | join(","))"' \
+  applied=$(gh api "$endpoint/rulesets" --jq \
+    '.[] | select(.name == "main-protected") | .id' 2>/dev/null || true)
+  [ -n "$applied" ] || ws_fail "$repo: could not find the applied ruleset"
+  gh api "$endpoint/rulesets/$applied" --jq \
+    '"  enforcement=\(.enforcement) checks=\([.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | join(","))"' \
     || ws_fail "$repo: could not read back the ruleset"
 done
 

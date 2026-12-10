@@ -65,6 +65,22 @@ public sealed class UpdateWorkflowTests
     }
 
     [Fact]
+    public async Task AStoreOwnedGameWithAModSurfaceIsSchedulable()
+    {
+        // IGameUpdate mutates content, not the install. A game whose binary Steam owns still
+        // schedules its own mod updates through the same surface.
+        var game = new FakeUpdate("eco:external") { Managed = false, Mods = true };
+        var workflow = new UpdateWorkflow(Registry(game), new FakeSettings());
+
+        var rows = await workflow.ListAsync(check: true);
+
+        rows.Should().ContainSingle();
+        rows[0].GameId.Should().Be("eco:external");
+        rows[0].Available.Should().BeFalse();
+        game.Applied.Should().Be(0);
+    }
+
+    [Fact]
     public async Task LaunchGateAppliesAnAvailableUpdateAndReportsARefusalAsWarning()
     {
         var settings = new FakeSettings();
@@ -129,6 +145,7 @@ public sealed class UpdateWorkflowTests
         public string DisplayName => gameId;
         public string GameId => gameId;
         public bool Managed { get; init; } = true;
+        public bool Mods { get; init; }
         public bool Available { get; set; }
         public bool FailApply { get; set; }
         public int Applied { get; private set; }
@@ -136,7 +153,11 @@ public sealed class UpdateWorkflowTests
         public Task<GameStatus> InspectAsync(CancellationToken ct = default) =>
             Task.FromResult(new GameStatus(Id, DisplayName, true, "ready", [])
             {
-                Capabilities = new GameCapabilities { ManagesInstall = Managed },
+                Capabilities = new GameCapabilities
+                {
+                    ManagesInstall = Managed,
+                    HasMods = Mods,
+                },
             });
 
         public Task<GameUpdateCheck> CheckAsync(

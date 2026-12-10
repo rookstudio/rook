@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-36 entries: 33 fixed, 0 open, 3 accepted.
+37 entries: 34 fixed, 0 open, 3 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 36 |
-| Fixed | 33 |
+| Entries | 37 |
+| Fixed | 34 |
 | Open | 0 |
 | Accepted | 3 |
 | Open P0 | 0 |
 | Open P1 | 0 |
-| Guard references | 68 |
-| Distinct guards | 51 |
+| Guard references | 69 |
+| Distinct guards | 52 |
 
 ## Open
 
@@ -41,6 +41,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0037](ledger/FR-0037-ss14-engine-host-wrote-through-a-read-only-connection.md) | 2026-12-10 | p0 | game/ss14 | The default SS14 engine host wrote its content registration through a read-only connection |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/ss14/tests/Re.Eco.SS14.Tests/SS14ClientFilesTests.cs) |
 | [FR-0036](ledger/FR-0036-every-module-signature-v3-payload-omitted-afteroptional.md) | 2026-12-10 | p1 | launcher/release | Every module signature-v3 payload omitted afterOptional |  | [`check`](../../scripts/check-module-signing.sh) |
 | [FR-0034](ledger/FR-0034-archive-test-depended-on-runtime-zip-header-choice.md) | 2026-12-10 | p1 | tooling/testing | An archive test depended on a runtime ZIP header choice |  | [`test`](../../tests/Re.GameKit.Tests/ArchivesTests.cs) |
 | [FR-0033](ledger/FR-0033-workshop-version-pins-were-advisory.md) | 2026-12-10 | p2 | game/content | Terraria Workshop version pins were advisory |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) |
@@ -81,8 +82,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 |---|---:|---:|---:|---:|
 | sdk | 14 | 13 | 0 | 1 |
 | launcher | 8 | 7 | 0 | 1 |
+| game | 5 | 4 | 0 | 1 |
 | module | 5 | 5 | 0 | 0 |
-| game | 4 | 3 | 0 | 1 |
 | tooling | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
@@ -103,7 +104,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-39 guards protect a single entry and are linked from that entry.
+40 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

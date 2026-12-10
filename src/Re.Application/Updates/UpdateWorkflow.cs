@@ -296,7 +296,10 @@ public sealed class UpdateWorkflow(
             if (!byId.TryGetValue(update.GameId, out var status))
                 continue;
             var inspected = await status.InspectAsync(ct).ConfigureAwait(false);
-            if (!inspected.Capabilities.ManagesInstall)
+            // IGameUpdate mutates content, never the install. A store-owned game whose binary the
+            // launcher must not touch can still schedule its own mod updates, so the mod surface is
+            // the second qualifying capability.
+            if (!inspected.Capabilities.ManagesInstall && !inspected.Capabilities.HasMods)
                 continue;
             candidates.Add(new Candidate(update, status));
         }
@@ -311,10 +314,10 @@ public sealed class UpdateWorkflow(
                 any ? UpdateErrorCodes.NotOwned : UpdateErrorCodes.NoCapability,
                 string.IsNullOrWhiteSpace(gameId)
                     ? any
-                        ? "No Rook-owned game exposes updates; external stores keep their own updater."
+                        ? "No installed game exposes Rook-managed content to update."
                         : "No installed game exposes updates."
                     : any
-                        ? $"Game '{gameId}' is not Rook-owned; its external store updates it."
+                        ? $"Game '{gameId}' has no Rook-managed content to update."
                         : $"No installed game exposes updates for '{gameId}'.");
         }
 

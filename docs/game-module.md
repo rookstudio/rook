@@ -314,10 +314,10 @@ the neutral surface. `list` is newest first, `open --path` prints the file inste
 the desktop, and `share --to DIR` copies without overwriting either the original or an existing
 destination. A game with no captures simply does not implement the interface.
 
-A game may also implement `IGameUpdate` on the same status object when the launcher owns its
-content. The game checks its own source and applies the mutation; the platform enforces
-`GameCapabilities.ManagesInstall`, the durable per-game policy, the local-time window and the
-global concurrency cap:
+A game may also implement `IGameUpdate` on the same status object when it owns content it can
+move. The game checks its own source and applies the mutation; the platform admits it on
+`GameCapabilities.ManagesInstall` or `HasMods`, then enforces the durable per-game policy, the
+local-time window and the global concurrency cap:
 
 ```csharp
 internal sealed class AcmeGameStatus(...) : IGameStatus, IGameUpdate

@@ -278,12 +278,16 @@ captures does not implement the interface; no second game registration is needed
 
 ### Update policy capability
 
-A Rook-owned game may implement `IGameUpdate` on its `IGameStatus` contribution. `CheckAsync` must
-be a read-only comparison against the game's own source; `ApplyAsync` must reuse the game's existing
-governed mutation. The platform's `UpdateWorkflow` checks `GameCapabilities.ManagesInstall`, reads
-the durable per-game policy and runs `IUpdateGate` before a launch. Modes are `manual`, `on-launch`,
-`always` and `high-priority`; a window is local `HH:mm-HH:mm` and may wrap midnight. The global
-`updates.max-concurrency` cap bounds one `rl updates run`.
+A game may implement `IGameUpdate` on its `IGameStatus` contribution when it owns content it can
+move. The capability mutates content, never the install, so the platform's `UpdateWorkflow` admits a
+game with `GameCapabilities.ManagesInstall` or `GameCapabilities.HasMods`; a store-owned game
+therefore schedules its own mod updates while Steam keeps the binary. `CheckAsync` must be a
+read-only comparison against the game's own source; `ApplyAsync` must reuse the game's existing
+governed mutation. A game whose store publishes no installed-vs-latest pair reports
+`Available = false` and names the explicit refresh command instead of claiming an update is due.
+The workflow reads the durable per-game policy and runs `IUpdateGate` before a launch. Modes are
+`manual`, `on-launch`, `always` and `high-priority`; a window is local `HH:mm-HH:mm` and may wrap
+midnight. The global `updates.max-concurrency` cap bounds one `rl updates run`.
 
 ```bash
 rl updates list [--game ID] [--check]

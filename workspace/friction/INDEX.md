@@ -6,7 +6,7 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-35 entries: 32 fixed, 2 open, 1 accepted.
+35 entries: 32 fixed, 0 open, 3 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
@@ -15,25 +15,25 @@ Open entries are the live work; fixed entries carry the evidence and the guard.
 |---|---:|
 | Entries | 35 |
 | Fixed | 32 |
-| Open | 2 |
-| Accepted | 1 |
+| Open | 0 |
+| Accepted | 3 |
 | Open P0 | 0 |
-| Open P1 | 1 |
-| Guard references | 65 |
-| Distinct guards | 48 |
+| Open P1 | 0 |
+| Guard references | 67 |
+| Distinct guards | 50 |
 
 ## Open
 
 | ID | Severity | Area | Title | Next |
 |---|---|---|---|---|
-| [FR-0035](ledger/FR-0035-hytale-offline-launch-assumed-local-identity.md) | p1 | game/hytale | Hytale offline launch assumed a local identity | Determine the current client's offline contract with a real launch. |
-| [FR-0018](ledger/FR-0018-consent-was-descriptive-metadata.md) | p2 | sdk/consent | Consent is descriptive metadata | Add `IConsentGate.Require(Effect, flag, message)` or `[RequiresConsent(Effect.Write, nameof(AllowWrite))]` and enforce it centrally. |
 
 ## Accepted
 
 | ID | Severity | Area | Title | Decision |
 |---|---|---|---|---|
 | [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) | p1 | launcher/install | The old install root was abandoned without migration | Rook does not scan for or silently migrate an old root. `--root`, `RL_PORTABLE_ROOT` or a `rook.portable` marker select a profile explicitly, and schema 0 is refused rather than migrated. `--root` selects a profile layout; it does not reinterpret a legacy one. The old directory is left untouched. The accepted cost is that old data is not usable until a user-requested importer exists. A first-run warning for a detected legacy root is not implemented. Exit condition: a one-time importer that writes a verified backup before touching the old tree. |
+| [FR-0035](ledger/FR-0035-hytale-offline-launch-assumed-local-identity.md) | p1 | game/hytale | Hytale offline launch assumed a local identity | The official Hytale module keeps the stock local-identity path for older clients, but no longer claims it is playable. The caveat, README and known gaps say the path is unverified, that current clients may require an offline token, and that local testing without an account belongs to the separate unofficial `hytale-offline` module. That module mints a local session, patches the client and is explicitly outside the registry; it is not an official account path. The official module does not fake a token, run a local auth server or patch the client. The accepted cost is that `rl hytale play` can still start a client that refuses a world join; the user is told before the launch and pointed at the test module. Exit condition: a recorded live run proves the current client's offline contract, or an official offline-token flow is implemented through the account/session seam. |
+| [FR-0018](ledger/FR-0018-consent-was-descriptive-metadata.md) | p2 | sdk/consent | Consent is descriptive metadata | `OptionAttribute.Requires` and `FlagAttribute.Requires` are no longer descriptive. The command adapter maps them to Respect `DependsOn`, so supplying an option without its required sibling is refused before the handler runs; `CommandBindingTests.RequiresIsEnforcedBeforeTheHandlerRuns` locks the refusal and the evidence that the handler did not run. `ParamEffect` remains a surface warning, not an automatic transaction scope. A standalone effect flag still requires the handler to refuse without it; an automatic proof would need effect-scoped transactions or a per-handler declaration of every possible mutation, and the platform does not have that shape. The accepted cost is that a new handler can still forget a standalone `--allow-write` or `--yes` check. The guard is the central dependency test plus command review; adding `IConsentGate` without a transaction boundary would move the same manual call into another type. Exit condition for full enforcement: a command that performs a declared effect without the corresponding effect flag is refused by the adapter, not by the handler. |
 
 ## Fixed
 
@@ -78,10 +78,10 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
-| sdk | 14 | 13 | 1 | 0 |
+| sdk | 14 | 13 | 0 | 1 |
 | launcher | 7 | 6 | 0 | 1 |
 | module | 5 | 5 | 0 | 0 |
-| game | 4 | 3 | 1 | 0 |
+| game | 4 | 3 | 0 | 1 |
 | tooling | 4 | 4 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
@@ -102,7 +102,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-36 guards protect a single entry and are linked from that entry.
+38 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

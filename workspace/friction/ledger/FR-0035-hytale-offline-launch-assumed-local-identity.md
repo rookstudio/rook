@@ -1,9 +1,10 @@
 # FR-0035: Hytale offline launch assumed a local identity
 
-- **Status:** open
+- **Status:** accepted
 - **Severity:** p1
 - **Area:** game/hytale
 - **Found:** 2026-12-10
+- **Guard:** test: rook-games/unofficial/hytale-offline/tests/Re.Module.HytaleOffline.Tests/HytaleOfflineTokensTests.cs
 - **Source:** `rook-games/games/hytale/src/Re.Eco.Hytale/HytaleLaunch.cs`
 
 ## Symptom
@@ -23,14 +24,22 @@ The module treated "offline" as a local identity convention. It does not mint or
 offline token, does not patch the client and does not run a local authentication server. That was
 the correct boundary, but the client contract behind it was never verified.
 
-## Next
+## Decision
 
-Determine the current client's offline contract with a real launch. If an official offline token
-flow exists, implement it through the existing account/session seam without faking a token, local
-auth server or patched client. If it does not exist, refuse offline play with an actionable message
-and require online play; keep the local profile only for a client version that accepts it.
+The official Hytale module keeps the stock local-identity path for older clients, but no longer
+claims it is playable. The caveat, README and known gaps say the path is unverified, that current
+clients may require an offline token, and that local testing without an account belongs to the
+separate unofficial `hytale-offline` module. That module mints a local session, patches the client
+and is explicitly outside the registry; it is not an official account path.
+
+The official module does not fake a token, run a local auth server or patch the client. The accepted
+cost is that `rl hytale play` can still start a client that refuses a world join; the user is told
+before the launch and pointed at the test module. Exit condition: a recorded live run proves the
+current client's offline contract, or an official offline-token flow is implemented through the
+account/session seam.
 
 ## Guard
 
-No test can prove a live client accepts an offline identity. The exit criterion is a recorded live
-run on the current client, plus a refusal path that names the account requirement when it does not.
+`HytaleOfflineTokensTests` locks the local test module's token shape and signature; the official
+module's caveat is the user-facing boundary. No test can prove a live client accepts an offline
+identity.

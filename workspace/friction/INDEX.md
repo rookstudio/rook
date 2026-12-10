@@ -6,21 +6,21 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-31 entries: 28 fixed, 2 open, 1 accepted.
+33 entries: 30 fixed, 2 open, 1 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 31 |
-| Fixed | 28 |
+| Entries | 33 |
+| Fixed | 30 |
 | Open | 2 |
 | Accepted | 1 |
 | Open P0 | 0 |
 | Open P1 | 1 |
-| Guard references | 61 |
-| Distinct guards | 45 |
+| Guard references | 63 |
+| Distinct guards | 46 |
 
 ## Open
 
@@ -41,6 +41,8 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | ID | Fixed | Severity | Area | Title | Evidence | Guards |
 |---|---|---|---|---|---|---|
+| [FR-0033](ledger/FR-0033-workshop-version-pins-were-advisory.md) | 2026-12-10 | p2 | game/content | Terraria Workshop version pins were advisory |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) |
+| [FR-0032](ledger/FR-0032-content-apply-reported-success-before-deployment.md) | 2026-12-10 | p2 | game/content | Content apply reported success before deployment |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/drg/tests/Re.Module.Drg.Tests/DrgContentTests.cs) |
 | [FR-0031](ledger/FR-0031-content-apply-continuation-was-prose-only.md) | 2026-12-10 | p2 | sdk/content | Content apply returned only a prose continuation |  | [`test`](../../tests/Re.Cli.Tests/ContentCommandTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Catalog/HytaleContentGameTests.cs) |
 | [FR-0030](ledger/FR-0030-single-install-games-had-no-stable-content-instance-id.md) | 2026-12-10 | p2 | sdk/content | Single-install games had no stable content instance id |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/rimworld/tests/Re.Module.RimWorld.Tests/RimWorldContentTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) |
 | [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) | 2026-12-10 | p1 | tooling/contracts | A host API bump was rejected by three registry builders |  | [`gate`](https://github.com/rookstudio/rook-games/blob/main/gate.sh)<br>[`check`](../../workspace/check-state.sh) |
@@ -77,9 +79,9 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | sdk | 14 | 12 | 2 | 0 |
 | launcher | 7 | 6 | 0 | 1 |
 | module | 5 | 5 | 0 | 0 |
+| game | 3 | 3 | 0 | 0 |
 | tooling | 3 | 3 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
-| game | 1 | 1 | 0 | 0 |
 
 ## Shared guards
 
@@ -91,6 +93,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/workspace/verify.sh`](../../workspace/verify.sh) | check | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md), [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md) |
 | [`rook-games/gate.sh`](https://github.com/rookstudio/rook-games/blob/main/gate.sh) | gate | [FR-0028](ledger/FR-0028-checking-one-game-required-rebuilding-every-game.md), [FR-0029](ledger/FR-0029-a-host-api-bump-was-rejected-by-three-registry-builders.md) |
 | [`rook-games/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
+| [`rook-games/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs`](https://github.com/rookstudio/rook-games/blob/main/games/terraria/tests/Re.Module.Terraria.Tests/TerrariaContentTests.cs) | test | [FR-0030](ledger/FR-0030-single-install-games-had-no-stable-content-instance-id.md), [FR-0033](ledger/FR-0033-workshop-version-pins-were-advisory.md) |
 | [`rook-modules/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs) | test | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs`](../../tests/Re.Application.Tests/Product/GameStatusRegistryTests.cs) | test | [FR-0006](ledger/FR-0006-status-model-was-one-games-model.md), [FR-0011](ledger/FR-0011-game-cards-were-a-startup-snapshot.md) |
 | [`rook/tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0026](ledger/FR-0026-every-account-aware-test-rebuilt-the-account-stack.md) |

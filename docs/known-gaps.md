@@ -224,11 +224,11 @@ supported.
   Search accepts a source token, a one-based page and the instance's game version; a game that
   publishes no digest uses the observed-integrity cache and records the observed SHA-256, which is
   corruption evidence, not provider verification. Hytale, Minecraft, RimWorld, Terraria and DRG
-  implement apply; SS14 and Sunrise expose no user-content mutation path. DRG apply writes the
-  active profile and content-addressed library; its integration pak is still deployed by
-  `rl drg mods apply --allow-write`, which the apply result names as the next command. Terraria
-  Steam Workshop serves the current published item, so a pinned `ContentSelection.Version` is
-  reported as a warning rather than enforced.
+  implement apply; SS14 and Sunrise expose no user-content mutation path because their content is
+  server/runtime state, not a user-owned mod profile. DRG apply writes the active profile and
+  content-addressed library, then rebuilds the integration pak; a failed deployment restores the
+  profile document. Terraria verifies a pinned `ContentSelection.Version` against the current
+  Workshop catalog and refuses a mismatch instead of silently installing the current item.
 - Save snapshots are local manifests only (`rl saves`), for a game that implements `ISaveGame`
   (Minecraft and RimWorld today); no hosted or cross-device save sync is implemented. Their blobs
   are exposed through `IContentReferences`, and a game collector unions that set with its own
@@ -312,3 +312,6 @@ supported.
 - No hosted launcher account, telemetry service or profile directory.
 - No claim that a signed module is sandboxed.
 - No release claim for a platform that has not been built and started on that platform.
+- No generic user-content apply for SS14 or Sunrise. SS14 content is server/runtime state, and
+  Sunrise exposes local mod files without a catalog or enable/disable state. A synthetic content
+  profile would misrepresent both; the platform returns `content.no-apply` instead.

@@ -509,6 +509,12 @@ can be `Network | Process`. The catalog carries the effect as a lowercase string
 form shows the selected effects. This is presentation, not enforcement: the command still refuses
 without the flag.
 
+`Requires` is different: the command adapter turns it into a Respect dependency, so an option or
+flag supplied while a required sibling is absent is refused before the handler runs. Use it for a
+destructive modifier that only makes sense with its confirmation flag, for example
+`Requires = ["--yes"]`. It does not prove that a handler honored a standalone effect flag; that
+remains the handler's contract.
+
 Declare how a surface should route the command:
 
 ```csharp

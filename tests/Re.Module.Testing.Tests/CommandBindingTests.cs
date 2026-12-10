@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Re.Abi;
 using Re.Application;
+using Re.Contracts.Commands;
 using Re.Module.Sdk;
 using Re.Product;
 using Re.Testing;
@@ -66,4 +67,66 @@ public sealed class CommandBindingTests
 
     private sealed record EchoInput(
         [property: Passthrough] string[] Tail);
+}
+
+/// <summary>Consent metadata is enforced before the handler runs: an option that declares a
+/// dependency cannot reach the command without it.</summary>
+public sealed class ConsentBindingTests
+{
+    [Fact]
+    public async Task RequiresIsEnforcedBeforeTheHandlerRuns()
+    {
+        ConsentCommand.Invoked = false;
+        await using var host = await ModuleTestHost.StartAsync(new ConsentModule());
+
+        var refused = await host.RunAsync("consent", "--apply");
+
+        refused.ExitCode.Should().Be(2, refused.StandardOutput + refused.StandardError);
+        refused.StandardError.Should().Contain("requires '--yes'");
+        ConsentCommand.Invoked.Should().BeFalse();
+
+        var allowed = await host.RunAsync("consent", "--apply", "--yes");
+
+        allowed.ExitCode.Should().Be(0, allowed.StandardOutput + allowed.StandardError);
+        ConsentCommand.Invoked.Should().BeTrue();
+    }
+
+    private sealed class ConsentModule : ILauncherModule
+    {
+        public string Id => "test.consent.module";
+        public IReadOnlyList<ModuleCommandGroup> Groups => [new("test", "Test commands")];
+
+        public void Register(IModuleBuilder builder) =>
+            builder.AddPlugin(new PluginId("test.consent.plugin"), new ConsentPlugin());
+    }
+
+    private sealed class ConsentPlugin : IPlugin
+    {
+        public void Configure(IPluginBuilder builder) =>
+            builder.AddCommand<ConsentCommand, ConsentInput, ProductCommandResult>();
+
+        public Task ActivateAsync(IActivationContext context, CancellationToken ct) =>
+            Task.CompletedTask;
+
+        public Task DeactivateAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+
+    [Command("test.consent", Summary = "Exercise consent dependency enforcement")]
+    private sealed class ConsentCommand : ICommand<ConsentInput, ProductCommandResult>
+    {
+        public static bool Invoked { get; set; }
+
+        public Task<ProductCommandResult> HandleAsync(
+            ConsentInput input,
+            IExecutionContext context,
+            CancellationToken ct)
+        {
+            Invoked = true;
+            return Task.FromResult(ProductCommandResult.Success("Applied", "yes"));
+        }
+    }
+
+    private sealed record ConsentInput(
+        [property: Flag("--apply", Effect = ParamEffect.Write, Requires = ["--yes"])] bool Apply,
+        [property: Flag("--yes")] bool Yes);
 }

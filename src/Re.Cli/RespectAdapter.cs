@@ -203,7 +203,15 @@ internal static class RespectAdapter
         AllowedValues = AllowedValues(p),
         Summary = p.Help,
         Completion = MapCompletionHint(pluginId, commandId, p),
+        DependsOn = Requirements(p),
     };
+
+    private static ImmutableArray<string> Requirements(ParamDeclaration p) =>
+        p.Requires is { Length: > 0 } values
+            ? [.. values
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value.TrimStart('-'))]
+            : [];
 
     private static OptionDescriptor ToFlag(ParamDeclaration p) => new()
     {
@@ -212,6 +220,7 @@ internal static class RespectAdapter
         ValueType = ValueTypeRef.Boolean,
         Arity = Arity.Zero,
         Summary = p.Help,
+        DependsOn = Requirements(p),
     };
 
     /// <summary>The short alias as a bare character; the ABI documents it with its dash, which is

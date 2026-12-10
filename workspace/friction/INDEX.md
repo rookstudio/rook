@@ -6,27 +6,27 @@ A necrology of failure modes: one record per friction, with the guard that preve
 recurrence. Necrology is the voice, not the metric — an entry is an obituary for a class of
 failure, not a defect count. This is an engineering postmortem register, not an audit trail.
 
-34 entries: 31 fixed, 2 open, 1 accepted.
+35 entries: 32 fixed, 2 open, 1 accepted.
 Open entries are the live work; fixed entries carry the evidence and the guard.
 
 ## Numbers
 
 | Measure | Value |
 |---|---:|
-| Entries | 34 |
-| Fixed | 31 |
+| Entries | 35 |
+| Fixed | 32 |
 | Open | 2 |
 | Accepted | 1 |
 | Open P0 | 0 |
 | Open P1 | 1 |
-| Guard references | 64 |
-| Distinct guards | 47 |
+| Guard references | 65 |
+| Distinct guards | 48 |
 
 ## Open
 
 | ID | Severity | Area | Title | Next |
 |---|---|---|---|---|
-| [FR-0017](ledger/FR-0017-no-external-install-or-import-seam.md) | p1 | sdk/install | An existing install had to be rediscovered by hand | Add `IExternalInstallProvider` and `ILauncherImportSource` to the SDK, with official, Flatpak, HyPrism and hrs as separate providers. |
+| [FR-0035](ledger/FR-0035-hytale-offline-launch-assumed-local-identity.md) | p1 | game/hytale | Hytale offline launch assumed a local identity | Determine the current client's offline contract with a real launch. |
 | [FR-0018](ledger/FR-0018-consent-was-descriptive-metadata.md) | p2 | sdk/consent | Consent is descriptive metadata | Add `IConsentGate.Require(Effect, flag, message)` or `[RequiresConsent(Effect.Write, nameof(AllowWrite))]` and enforce it centrally. |
 
 ## Accepted
@@ -52,6 +52,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [FR-0026](ledger/FR-0026-every-account-aware-test-rebuilt-the-account-stack.md) | 2026-12-10 | p2 | module/testing | Every account-aware test rebuilt the account stack |  | [`test`](../../tests/Re.Module.Testing.Tests/ModuleTestHostTests.cs) |
 | [FR-0025](ledger/FR-0025-an-online-game-session-needed-two-secrets-through-a-one-secr.md) | 2026-12-10 | p2 | game/hytale | An online game session needed two secrets through a one-secret seam |  | [`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleOnlineLaunchTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Accounts.Tests/AccountMaterialTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/Accounts/HytaleAccountSessionProviderTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleSessionMaterialTests.cs) |
 | [FR-0019](ledger/FR-0019-command-registration-is-hand-written.md) | 2026-12-10 | p2 | sdk/commands | A new command required six hand-written edits |  | [`test`](../../tests/Re.Module.Sdk.Tests/CommandRegistrationTests.cs)<br>[`test`](https://github.com/rookstudio/rook-games/blob/main/games/hytale/tests/Re.Eco.Hytale.Tests/HytaleModuleTests.cs) |
+| [FR-0017](ledger/FR-0017-no-external-install-or-import-seam.md) | 2026-12-10 | p1 | sdk/install | An existing install had to be rediscovered by hand |  | [`test`](../../tests/Re.GameKit.Tests/ExternalInstallTests.cs) |
 | [FR-0022](ledger/FR-0022-release-gate-loaded-no-modules.md) | 2026-12-08 | p0 | launcher/release | The release gate loaded no modules | [8b0880d](https://github.com/rookstudio/rook/commit/8b0880d)<br>[49749dc](https://github.com/rookstudio/rook/commit/49749dc)<br>[8b5ca3e](https://github.com/rookstudio/rook-registry/commit/8b5ca3e) | [`gate`](../../gate.sh)<br>[`gate`](../../scripts/publish-modules.sh) |
 | [FR-0021](ledger/FR-0021-cross-repository-guarantees-lived-in-prose.md) | 2026-12-08 | p1 | conductor/contracts | The cross-repository guarantees lived in prose | [ea6e53f](https://github.com/rookstudio/rook/commit/ea6e53f) | [`check`](../../workspace/verify.sh)<br>[`check`](../../workspace/check-state.sh) |
 | [FR-0020](ledger/FR-0020-status-materialized-the-whole-storefront.md) | 2026-12-08 | p1 | launcher/status | Status materialized the whole storefront | [6ea2170](https://github.com/rookstudio/rook/commit/6ea2170)<br>[b913e4d](https://github.com/rookstudio/rook/commit/b913e4d)<br>[52d3679](https://github.com/rookstudio/rook-modules/commit/52d3679) | [`test`](../../tests/Re.Cli.Tests/PlatformStatusCommandTests.cs)<br>[`test`](https://github.com/rookstudio/rook-modules/blob/main/tests/Re.Module.Recipes.Tests/RecipeModuleTests.cs) |
@@ -77,11 +78,11 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 
 | Root | Entries | Fixed | Open | Accepted |
 |---|---:|---:|---:|---:|
-| sdk | 14 | 12 | 2 | 0 |
+| sdk | 14 | 13 | 1 | 0 |
 | launcher | 7 | 6 | 0 | 1 |
 | module | 5 | 5 | 0 | 0 |
+| game | 4 | 3 | 1 | 0 |
 | tooling | 4 | 4 | 0 | 0 |
-| game | 3 | 3 | 0 | 0 |
 | conductor | 1 | 1 | 0 | 0 |
 
 ## Shared guards
@@ -101,7 +102,7 @@ Commit evidence is the short SHA; guard labels link to the test, gate, contract 
 | [`rook/tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs`](../../tests/Re.Modules.Tests/LauncherModuleLoaderTests.cs) | test | [FR-0002](ledger/FR-0002-unsigned-module-could-not-launch.md), [FR-0027](ledger/FR-0027-account-login-and-session-contracts-assume-one-auth-shape.md) |
 | [`rook/tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs`](../../tests/Re.Platform.Local.Tests/SqliteAppStoreTests.cs) | test | [FR-0013](ledger/FR-0013-launcher-had-no-backup-of-a-modded-build.md), [FR-0016](ledger/FR-0016-old-install-root-was-abandoned.md) |
 
-35 guards protect a single entry and are linked from that entry.
+36 guards protect a single entry and are linked from that entry.
 
 ## Reports
 

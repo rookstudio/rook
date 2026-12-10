@@ -365,6 +365,22 @@ launch, so a surface never calls the ecosystem a second time to render argv. Und
 an unsigned module may contribute subject kinds and launch through this workflow; signatures are
 admission control, not launch authorization.
 
+### External installs and imports
+
+A game that can already be installed by another launcher does not hand-scan those paths. Compose
+the read-only providers in `Re.GameKit.Installs` instead:
+
+- `IExternalInstallProvider.Discover` returns neutral `ExternalInstallCandidate` evidence for one
+  launcher family. `ExternalInstallDiscovery.Discover` runs the providers in order, removes duplicate
+  game trees, reports every searched root and isolates one provider's failure.
+- `ILauncherImportSource.Read` returns profiles or instances another launcher owns. The host
+  registers what it chooses; the source launcher's files, tokens and account records stay untouched.
+
+Providers never write, repair or launch a tree. The game module maps the neutral candidate to its
+own instance record and keeps its game-specific path rules in one shared support type, not in each
+provider. Hytale's official, Flatpak, HyPrism, hrs-launcher and explicit-tree discovery is the
+reference composition.
+
 ### Rooted effects
 
 A step can address a writable root outside the kernel world. `IStorageBoundaryProvider` declares

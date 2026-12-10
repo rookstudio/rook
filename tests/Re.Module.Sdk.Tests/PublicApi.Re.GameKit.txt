@@ -191,6 +191,143 @@ type Re.GameKit.GamePackageResult
   method System.Void Deconstruct(ref System.Int32, ref System.Int64)
   property System.Int32 Files
   property System.Int64 Bytes
+type Re.GameKit.Installs.ExternalInstallCandidate
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.GameKit.Installs.ExternalInstallCandidate <Clone>$()
+  method System.Boolean Equals(Re.GameKit.Installs.ExternalInstallCandidate)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.Installs.ExternalInstallCandidate, Re.GameKit.Installs.ExternalInstallCandidate)
+  method System.Boolean op_Inequality(Re.GameKit.Installs.ExternalInstallCandidate, Re.GameKit.Installs.ExternalInstallCandidate)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Facts
+  property System.String Branch
+  property System.String Build
+  property System.String DisplayName
+  property System.String GameDirectory
+  property System.String GameId
+  property System.String InstallId
+  property System.String ProviderId
+  property System.String ProviderName
+  property System.String RootDirectory
+  property System.String RuntimeExecutable
+  property System.String Source
+  property System.String UserDataDirectory
+  property System.String VersionName
+type Re.GameKit.Installs.ExternalInstallContext
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String)
+  method Re.GameKit.Installs.ExternalInstallContext <Clone>$()
+  method System.Boolean Equals(Re.GameKit.Installs.ExternalInstallContext)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.Installs.ExternalInstallContext, Re.GameKit.Installs.ExternalInstallContext)
+  method System.Boolean op_Inequality(Re.GameKit.Installs.ExternalInstallContext, Re.GameKit.Installs.ExternalInstallContext)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String DataHome
+  property System.String GameDirectory
+  property System.String GameId
+  property System.String Home
+  property System.String LocalAppData
+  property System.String Root
+  property System.String RuntimeExecutable
+  property System.String UserDataDirectory
+type Re.GameKit.Installs.ExternalInstallDiscovery
+  method Re.GameKit.Installs.ExternalInstallReport Discover(System.Collections.Generic.IEnumerable<Re.GameKit.Installs.IExternalInstallProvider>, Re.GameKit.Installs.ExternalInstallContext, System.Threading.CancellationToken)
+type Re.GameKit.Installs.ExternalInstallFailure
+  ctor(System.String, System.String, System.String)
+  method Re.GameKit.Installs.ExternalInstallFailure <Clone>$()
+  method System.Boolean Equals(Re.GameKit.Installs.ExternalInstallFailure)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.Installs.ExternalInstallFailure, Re.GameKit.Installs.ExternalInstallFailure)
+  method System.Boolean op_Inequality(Re.GameKit.Installs.ExternalInstallFailure, Re.GameKit.Installs.ExternalInstallFailure)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String)
+  property System.String Message
+  property System.String ProviderId
+  property System.String ProviderName
+type Re.GameKit.Installs.ExternalInstallProviderResult
+  ctor(System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.ExternalInstallCandidate>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.GameKit.Installs.ExternalInstallProviderResult <Clone>$()
+  method System.Boolean Equals(Re.GameKit.Installs.ExternalInstallProviderResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.Installs.ExternalInstallProviderResult, Re.GameKit.Installs.ExternalInstallProviderResult)
+  method System.Boolean op_Inequality(Re.GameKit.Installs.ExternalInstallProviderResult, Re.GameKit.Installs.ExternalInstallProviderResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.ExternalInstallCandidate>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.ExternalInstallCandidate> Candidates
+  property System.Collections.Generic.IReadOnlyList<System.String> Searched
+type Re.GameKit.Installs.ExternalInstallReport
+  ctor(System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.ExternalInstallCandidate>, System.Collections.Generic.IReadOnlyList<System.String>, System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.ExternalInstallFailure>)
+  method Re.GameKit.Installs.ExternalInstallReport <Clone>$()
+  method System.Boolean Equals(Re.GameKit.Installs.ExternalInstallReport)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.Installs.ExternalInstallReport, Re.GameKit.Installs.ExternalInstallReport)
+  method System.Boolean op_Inequality(Re.GameKit.Installs.ExternalInstallReport, Re.GameKit.Installs.ExternalInstallReport)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.ExternalInstallCandidate>, ref System.Collections.Generic.IReadOnlyList<System.String>, ref System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.ExternalInstallFailure>)
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.ExternalInstallCandidate> Candidates
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.ExternalInstallFailure> Failures
+  property System.Collections.Generic.IReadOnlyList<System.String> Searched
+type Re.GameKit.Installs.IExternalInstallProvider
+  method Re.GameKit.Installs.ExternalInstallProviderResult Discover(Re.GameKit.Installs.ExternalInstallContext, System.Threading.CancellationToken)
+  property System.String DisplayName
+  property System.String Id
+type Re.GameKit.Installs.ILauncherImportSource
+  method Re.GameKit.Installs.LauncherImportResult Read(Re.GameKit.Installs.LauncherImportContext, System.Threading.CancellationToken)
+  property System.String DisplayName
+  property System.String Id
+type Re.GameKit.Installs.LauncherImportCandidate
+  ctor(System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.String, System.Boolean, System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  method Re.GameKit.Installs.LauncherImportCandidate <Clone>$()
+  method System.Boolean Equals(Re.GameKit.Installs.LauncherImportCandidate)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.Installs.LauncherImportCandidate, Re.GameKit.Installs.LauncherImportCandidate)
+  method System.Boolean op_Inequality(Re.GameKit.Installs.LauncherImportCandidate, Re.GameKit.Installs.LauncherImportCandidate)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.String, ref System.Boolean, ref System.Collections.Generic.IReadOnlyDictionary<System.String, System.String>)
+  property System.Boolean IsOfficial
+  property System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> Facts
+  property System.String DisplayName
+  property System.String GameDirectory
+  property System.String GameId
+  property System.String InstallId
+  property System.String ProfileId
+  property System.String SourceId
+  property System.String SourceName
+  property System.String UserDataDirectory
+type Re.GameKit.Installs.LauncherImportContext
+  ctor(System.String, System.String, System.String, System.String, System.String)
+  method Re.GameKit.Installs.LauncherImportContext <Clone>$()
+  method System.Boolean Equals(Re.GameKit.Installs.LauncherImportContext)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.Installs.LauncherImportContext, Re.GameKit.Installs.LauncherImportContext)
+  method System.Boolean op_Inequality(Re.GameKit.Installs.LauncherImportContext, Re.GameKit.Installs.LauncherImportContext)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.String, ref System.String, ref System.String, ref System.String, ref System.String)
+  property System.String DataHome
+  property System.String GameId
+  property System.String Home
+  property System.String LocalAppData
+  property System.String Root
+type Re.GameKit.Installs.LauncherImportResult
+  ctor(System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.LauncherImportCandidate>, System.Collections.Generic.IReadOnlyList<System.String>)
+  method Re.GameKit.Installs.LauncherImportResult <Clone>$()
+  method System.Boolean Equals(Re.GameKit.Installs.LauncherImportResult)
+  method System.Boolean Equals(System.Object)
+  method System.Boolean op_Equality(Re.GameKit.Installs.LauncherImportResult, Re.GameKit.Installs.LauncherImportResult)
+  method System.Boolean op_Inequality(Re.GameKit.Installs.LauncherImportResult, Re.GameKit.Installs.LauncherImportResult)
+  method System.Int32 GetHashCode()
+  method System.String ToString()
+  method System.Void Deconstruct(ref System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.LauncherImportCandidate>, ref System.Collections.Generic.IReadOnlyList<System.String>)
+  property System.Collections.Generic.IReadOnlyList<Re.GameKit.Installs.LauncherImportCandidate> Profiles
+  property System.Collections.Generic.IReadOnlyList<System.String> Searched
 type Re.GameKit.IntegrityPolicy
   field Re.GameKit.IntegrityPolicy Observed = 1
   field Re.GameKit.IntegrityPolicy Required = 0

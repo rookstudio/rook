@@ -298,6 +298,10 @@ supported.
   See the 2026-11-29 amendment in [`canon.md`](canon.md).
 - Minecraft's plan and install path is proven against the gate's stub and an opt-in live client; a
   cold live run needs network, a display and a managed Java runtime.
+- Hytale offline launch has no live evidence. The module passes a local name and UUID to the stock
+  client and never patches it or runs an authentication server; the current client is reported to
+  require an offline token, so the path may refuse. The official downloader also needs account-bound
+  device approval, and no mirror is bundled. `FR-0035` tracks the offline contract.
 - ReLib's `DescribeNatives`/`ExtractNativesAsync` handle both metadata shapes: the legacy per-OS
   `natives` map and a modern standalone library whose coordinate carries `:natives-<platform>`.
   Hermetic tests cover both; a live LWJGL 2 extraction run remains manual.

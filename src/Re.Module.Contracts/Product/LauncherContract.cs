@@ -414,6 +414,11 @@ public sealed record GameCapabilities
     /// to an external client and cannot report the game's exit.</summary>
     public bool ManagesLaunch { get; init; }
 
+    /// <summary>Whether the game refuses to run on a version other than the server's. The
+    /// overview shows this without a network call; the launch path asks the game's
+    /// <c>IGameUpdateGate</c> before it starts the process.</summary>
+    public bool RequiresCurrentVersion { get; init; }
+
     /// <summary>The external client that owns install and launch, such as <c>steam</c>, or null.</summary>
     public string? ExternalStore { get; init; }
 }
